@@ -144,7 +144,7 @@ pub(crate) mod lane_unit_polymorphic_tests;
 #[path = "compiled/lane_sites.rs"]
 pub(crate) mod lane_sites;
 #[path = "compiled/lane_allocations.rs"] pub(crate) mod lane_allocations;
-use lane_allocations::{binary_in_lane, concat_pair_in_lane, flatten_string_in_lane, scalar_native_in_lane, new_array_in_lane, new_closure_in_lane, new_concat_in_lane, new_const_array_in_lane, compiled_new_object, new_object_literal_in_lane, new_object_pair_in_lane, lane_new_regexp, new_template_in_lane};
+use lane_allocations::{binary_in_lane, collection_lookup_in_lane, concat_pair_in_lane, flatten_string_in_lane, scalar_native_in_lane, new_array_in_lane, new_closure_in_lane, new_concat_in_lane, new_const_array_in_lane, compiled_new_object, new_object_literal_in_lane, new_object_pair_in_lane, lane_new_regexp, new_template_in_lane};
 #[path = "compiled/lane_compile.rs"]
 pub(crate) mod lane_compile;
 #[path = "compiled/lane_method.rs"] pub(crate) mod lane_method;
@@ -1207,6 +1207,8 @@ lane_helper_inventory! {
     ThrowStep => base_body::throw_step,
     DefineElementStep => base_body::define_element_step,
     CallOutStep => base_body::call_out_step,
+    /// A collection lookup a call runs by its callee's identity (`lane_allocations::collection_lookup_in_lane`).
+    CollectionLookup => collection_lookup_in_lane,
 }
 
 thread_local! {
@@ -4172,7 +4174,7 @@ impl JsStepDispatch {
         Self {
             head: JsStepHead {
                 loop_entry: 0,
-                array_record_base: 0, string_record_base: 0, object_record_base: 0, function_record_base: 0,
+                array_record_base: 0, collection_record_base: 0, string_record_base: 0, object_record_base: 0, function_record_base: 0,
                 object_mark_blocks: 0, object_mark_block_count: 0, function_mark_blocks: 0, function_mark_block_count: 0,
                 property_buffer: 0, field_entries: 0, native_locals: std::ptr::null_mut(), local_count: 0,
                 epoch: 0, method_cache_atoms: 0, method_cache_atom_words: 0, stores_specialized: 0, store_watch: 0,
@@ -4234,6 +4236,7 @@ impl JsStepDispatch {
             && self.empty_string != Value::DELETED.to_bits() && self.ascii_unit_strings != 0
             && self.empty_object_proto == vm.realm_object_prototype(vm.realm.globals).to_bits()
             && self.empty_array_proto == vm.array_prototype_for_realm(vm.realm.globals).to_bits()
+            && self.collection_record_base == vm.heap_reads().collection_record_base().map_or(0, |base| base as usize)
         {
             return;
         }
@@ -4256,6 +4259,7 @@ impl JsStepDispatch {
         self.object_record_base = vm.heap_reads().object_record_base().map_or(0, |base| base as usize);
         self.function_record_base = vm.heap_reads().function_record_base().map_or(0, |base| base as usize);
         self.array_record_base = vm.heap_reads().array_record_base().map_or(0, |base| base as usize);
+        self.collection_record_base = vm.heap_reads().collection_record_base().map_or(0, |base| base as usize);
         self.string_record_base = vm.heap_reads().string_record_base().map_or(0, |base| base as usize);
         self.ascii_unit_strings = vm.heap_reads().ascii_unit_strings_base().map_or(0, |base| base as usize);
         let (directory, pages) = vm.heap_reads().typed_view_directory();

@@ -3716,7 +3716,7 @@ fn row_index_read(context: *mut (), ip: Ip, base: Value, key: Value) -> Option<V
 
 /// A typed array's element at an index key (`Vm::plain_typed_element`), which no dense array
 /// read before it serves: the site then reads it through its typed element row
-/// (`TYPED_SITE`), whose kind the record's immediate holds (`requicken_typed`).
+/// (`TYPED_KIND_SITES`), whose site fixes the kind (`requicken_typed`).
 fn row_typed_element(ip: Ip, vm: &mut Vm, base: Value, key: Value) -> Option<Value> {
     let value = vm.plain_typed_element(base, key)?;
     vm.publish_typed_view(base);
@@ -3853,7 +3853,7 @@ fn row_index_write(context: *mut (), ip: Ip, object: Value, key: Value, value: V
 }
 
 /// A store of a number at an index of a typed array, which none of the array and symbol
-/// paths before it serve: the site then stores through its typed element row (`TYPED_SITE`).
+/// paths before it serve: the site then stores through its typed element row (`TYPED_KIND_SITES`).
 fn row_typed_store(ip: Ip, vm: &mut Vm, object: Value, key: Value, value: Value) -> bool {
     let stored = vm
         .array_index_key(key)
@@ -4410,55 +4410,62 @@ const FIELD_LEAF_READ: u16 = {
     }
 };
 
-/// The site fact of a keyed access of a typed array's element (`requicken_typed`): the row proves
-/// the array's view for the element kind its record's immediate holds (`LaneFrame::kept_view`),
-/// and reads or stores the element inline; a miss takes the host path (`row_index_read_miss`,
-/// `row_index_write`), which records the kind again.
-// merge: HEAD's typed element rows are restored: the shared `requicken_typed` and `row_typed_element` use them.
-pub(crate) const TYPED_SITE: u8 = own_site(false, OWN_FORMS.len() + 26);
-
-/// The typed sites whose rows fix the element kind when compiled: the first three native kinds
-/// (`typed_elements::native_kind_at` 0, 1, 2: Float64, Int32, Uint8), the kinds most code indexes. Their
-/// rows read and store with no dispatch on the kind; any other kind's record keeps `TYPED_SITE`, whose
-/// row reads the kind from its immediate.
-pub(crate) const TYPED_FLOAT64_SITE: u8 = own_site(false, OWN_FORMS.len() + 27);
-pub(crate) const TYPED_INT32_SITE: u8 = own_site(false, OWN_FORMS.len() + 28);
-pub(crate) const TYPED_UINT8_SITE: u8 = own_site(false, OWN_FORMS.len() + 29);
-
-/// The native kind index a typed site fixes (`TYPED_FLOAT64_SITE`..), `None` for any other site.
-pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
-    match site {
-        TYPED_FLOAT64_SITE => Some(0),
-        TYPED_INT32_SITE => Some(1),
-        TYPED_UINT8_SITE => Some(2),
-        _ => None,
+/// The site facts of a keyed access of a typed array's element, one per native kind
+/// (`typed_elements::native_kind_at`; `requicken_typed`): the row proves the array's view for
+/// the kind its site fixes (`LaneFrame::kept_view`) and reads or stores the element inline with
+/// no dispatch on the kind; a miss takes the host path (`row_index_read_miss`, `row_index_write`),
+/// which records the kind again.
+const TYPED_KIND_SITES: [u8; quench_runtime::staged::typed_elements::NATIVE_KINDS] = {
+    const FORMS: [usize; quench_runtime::staged::typed_elements::NATIVE_KINDS] = [26, 27, 28, 29, 51, 52, 53, 54, 55];
+    let mut sites = [0; quench_runtime::staged::typed_elements::NATIVE_KINDS];
+    let mut index = 0;
+    while index < FORMS.len() {
+        sites[index] = own_site(false, OWN_FORMS.len() + FORMS[index]);
+        index += 1;
     }
+    sites
+};
+
+/// The native kind index a typed site fixes (`TYPED_KIND_SITES`), `None` for any other site.
+pub(crate) const fn typed_site_kind(site: u8) -> Option<u32> {
+    let mut index = 0;
+    while index < TYPED_KIND_SITES.len() {
+        if TYPED_KIND_SITES[index] == site {
+            return Some(index as u32);
+        }
+        index += 1;
+    }
+    None
 }
 
-/// The generated typed keyed read (`generated_row` of `ELEMENT_READ`, `TYPED_SITE`).
-pub(crate) const fn element_typed_read_row() -> Handler { generated_row!(ELEMENT_READ, ACC_NONE, TYPED_SITE) }
-
-/// The generated typed keyed write (`generated_row` of `ELEMENT_WRITE`, `TYPED_SITE`).
-pub(crate) const fn element_typed_write_row() -> Handler { generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_SITE) }
-
-/// The typed keyed read or write row of the native kind at `index`: a fixed kind's own row
-/// (`typed_site_kind`), else the row that reads the kind from the record.
+/// The typed keyed read or write row of the native kind at `index`, whose site fixes the kind.
 pub(crate) const fn element_typed_row(read: bool, index: u32) -> Handler {
-    match (read, index) {
-        (true, 0) => generated_row!(ELEMENT_READ, ACC_NONE, TYPED_FLOAT64_SITE),
-        (true, 1) => generated_row!(ELEMENT_READ, ACC_NONE, TYPED_INT32_SITE),
-        (true, 2) => generated_row!(ELEMENT_READ, ACC_NONE, TYPED_UINT8_SITE),
-        (true, _) => element_typed_read_row(),
-        (false, 0) => generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_FLOAT64_SITE),
-        (false, 1) => generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_INT32_SITE),
-        (false, 2) => generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_UINT8_SITE),
-        (false, _) => element_typed_write_row(),
+    macro_rules! rows {
+        ($($index:literal)*) => {
+            match (read, index) {
+                $((true, $index) => generated_row!(ELEMENT_READ, ACC_NONE, TYPED_KIND_SITES[$index]),
+                (false, $index) => generated_row!(ELEMENT_WRITE, ACC_NONE, TYPED_KIND_SITES[$index]),)*
+                _ => panic!("no native typed kind at this index"),
+            }
+        };
     }
+    rows!(0 1 2 3 4 5 6 7 8)
+}
+
+/// The typed array kind the element record at `pc` of `view` observed, where its row is a typed
+/// element row (`requicken_typed`); `None` for any other record.
+pub(crate) fn typed_element_kind(view: &LaneView, pc: usize) -> Option<TypedArrayKind> {
+    if pc >= view.records.len() { return None; }
+    // SAFETY: `pc` names a record of the view.
+    let record = unsafe { &*view.records.base().add(pc) };
+    (is_typed_element_row(record.handler, true) || is_typed_element_row(record.handler, false))
+        // SAFETY: a typed element record's immediate is its native kind's index (`requicken_typed`).
+        .then(|| quench_runtime::staged::typed_elements::native_kind_at(unsafe { record.operand.imm }).kind)
 }
 
 /// Whether `handler` is a typed keyed read row (`read`) or write row, of any kind (`element_typed_row`).
 pub(crate) fn is_typed_element_row(handler: *const (), read: bool) -> bool {
-    (0..4).any(|index| element_typed_row(read, index) as *const () == handler)
+    (0..TYPED_KIND_SITES.len() as u32).any(|index| element_typed_row(read, index) as *const () == handler)
 }
 
 /// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
@@ -4563,6 +4570,17 @@ pub(crate) const CELL_OWN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 6);
 /// is the slot load past the layout guard.
 pub(crate) const CELL_RUN_THIS: u8 = own_site(true, OWN_FORMS.len() + 7);
 pub(crate) const CELL_RUN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 7);
+/// The cell-own sites of an arena run of slot words where slots hold raw doubles (`switches::float_slots`, every JIT
+/// mode): the row folds the layout's form and decodes the word as a float slot's (`decode_float_word`), with no
+/// test of the switch or the hint layout's form, as an own-field site of the untagged run form does.
+pub(crate) const CELL_FLOAT_RUN_THIS: u8 = own_site(true, OWN_FORMS.len() + 31);
+pub(crate) const CELL_FLOAT_RUN_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 31);
+/// The float cell-own sites of a run with an extras block (a function with many static members, `EXTRAS_FORM`).
+pub(crate) const CELL_FLOAT_EXTRAS_THIS: u8 = own_site(true, OWN_FORMS.len() + 32);
+pub(crate) const CELL_FLOAT_EXTRAS_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 32);
+/// The cell-own sites of a run with an extras block where slots hold tagged words: the slot load past the layout guard.
+pub(crate) const CELL_EXTRAS_THIS: u8 = own_site(true, OWN_FORMS.len() + 33);
+pub(crate) const CELL_EXTRAS_REGISTER: u8 = own_site(false, OWN_FORMS.len() + 33);
 
 /// The site fact of a `GetField` of a local slot's row (`local_field_handler`): an own-field read of a
 /// plain local, whose hint the record binds like an own read's. Own-form index 30, a
@@ -4775,6 +4793,8 @@ fn returning_own_row(handler: *const ()) -> bool {
 
 pub(crate) const fn cell_own_site(site: u8) -> bool {
     site == CELL_OWN_THIS || site == CELL_OWN_REGISTER || site == CELL_RUN_THIS || site == CELL_RUN_REGISTER
+        || site == CELL_FLOAT_RUN_THIS || site == CELL_FLOAT_RUN_REGISTER || site == CELL_FLOAT_EXTRAS_THIS || site == CELL_FLOAT_EXTRAS_REGISTER
+        || site == CELL_EXTRAS_THIS || site == CELL_EXTRAS_REGISTER
 }
 
 /// Whether site `site` reads through the record's inherited hint; of any receiver (`other`).
@@ -4796,6 +4816,9 @@ pub(crate) const fn own_site_form(site: u8) -> u32 {
     let index = (site.wrapping_sub(1) / 2) as usize;
     if index < OWN_FORMS.len() { OWN_FORMS[index] }
     else if index == OWN_FORMS.len() + 7 { quench_runtime::staged::TAGGED_SLOTS }
+    else if index == OWN_FORMS.len() + 31 { 0 }
+    else if index == OWN_FORMS.len() + 32 { quench_runtime::value_vec::EXTRAS_FORM }
+    else if index == OWN_FORMS.len() + 33 { quench_runtime::value_vec::EXTRAS_FORM | quench_runtime::staged::TAGGED_SLOTS }
     else { HINTED_FORM }
 }
 
@@ -5316,11 +5339,20 @@ script_handler! {
                         set_record_hint(ip, layout, slot);
                         // A tagged arena run is a fixed form: the row folds the layout's form test and the slot decode.
                         use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
-                        let run = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM) == 0
-                            && !quench_runtime::vm::switches::float_slots();
-                        Some(if run {
+                        let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
+                        let run = form == 0;
+                        Some(if run && !quench_runtime::vm::switches::float_slots() {
                             single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_THIS),
                                 generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_RUN_REGISTER), general_handler(i.b))
+                        } else if run {
+                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_RUN_THIS),
+                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_RUN_REGISTER), general_handler(i.b))
+                        } else if form == EXTRAS_FORM && quench_runtime::vm::switches::float_slots() {
+                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_EXTRAS_THIS),
+                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_FLOAT_EXTRAS_REGISTER), general_handler(i.b))
+                        } else if form == EXTRAS_FORM {
+                            single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_THIS),
+                                generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_EXTRAS_REGISTER), general_handler(i.b))
                         } else {
                             single_base_handler(i.b, generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_OWN_THIS),
                                 generated_row!(FIELD_LEAF_READ, ACC_NONE, CELL_OWN_REGISTER), general_handler(i.b))
@@ -16893,9 +16925,10 @@ pub(crate) fn derive_lane_view<'live>(
             }
         }
     }
-    let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| (routes.fuse)(&mut records, &decoded, live().map(|masks| &**masks), loop_tier, function.handlers.is_empty()));
+    let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| (routes.fuse)(&mut records, &decoded, constants, live().map(|masks| &**masks), loop_tier, function.handlers.is_empty()));
     if let Some(kinds) = int_kinds.as_ref() {
         prove_loop_steps(&decoded, &mut records, kinds, &mut int_speculating);
+        prove_compare_jumps(constants, &mut records, kinds, &mut int_speculating);
     }
     // A record reads the accumulator its predecessor produced only when control reaches it
     // from that predecessor running its own handler. A fusion replaces a record's handler, or
@@ -17225,11 +17258,12 @@ fn arithmetic_binary(instruction: WideInstruction) -> bool {
 /// Where the registers' int32 kinds (`kinds`) prove every register operand of a record with no
 /// accumulator field an int32, it takes the proven form (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`),
 /// which reads them with no tag test; one that reads a speculative register is listed in
-/// `speculating` with its checked form (`LaneView::retire_int_speculation`).
+/// `speculating` with its checked form (`LaneView::retire_int_speculation`). Where the kinds prove no such
+/// operand, a register pair takes the guarded form (`OPERANDS_GUARDED`): it tests the tags and runs the proven one.
 fn specialize_plain_operators(decoded: &[WideInstruction], constants: &[Value], records: &mut [LaneInstruction], accumulator_free: bool,
     kinds: Option<&int_kinds::IntKinds>, speculating: &mut Vec<(u32, *const (), *const ())>) {
     use quench_runtime::bytecode::OperandKind::{Constant, Register};
-    use lane_frame::{OPERANDS_ANY, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTERS, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32};
+    use lane_frame::{OPERANDS_ANY, OPERANDS_GUARDED, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32, OPERANDS_REGISTERS, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32};
     macro_rules! row_at {
         ($acc:expr) => {
             generated_row!(quench_runtime::staged::BINARY_ROW, $acc, FLAG_UNREAD) as Handler as *const ()
@@ -17303,6 +17337,16 @@ fn specialize_plain_operators(decoded: &[WideInstruction], constants: &[Value], 
                     speculating.push((pc as u32, proven_handler as *const (), handler as *const ()));
                 }
                 records[pc].handler = proven_handler as *const ();
+            }
+            // The guarded form, where the kinds prove neither register of a register pair: the same operator's
+            // instance that tests the tags once and runs the proven one (`OPERANDS_GUARDED`). Not listed in
+            // `speculating`: its guard is the check, and its general form is the record's requicken target. A
+            // register and an int32 constant keep their int32 form, which tests one tag already.
+            macro_rules! guarded_at {
+                ($op:expr) => { operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE, { $op as u8 }, OPERANDS_GUARDED> as Handler };
+            }
+            if proven_form.is_none() && form == OPERANDS_REGISTERS && acc == 0 && let Some(guarded_handler) = arithmetic_operators!(instruction.binary_operator(), guarded_at) {
+                records[pc].handler = guarded_handler as *const ();
             }
         } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictEquality as u32 {
             records[pc].handler = strict_equality_row::<false> as Handler as *const ();
@@ -17514,6 +17558,29 @@ fn prove_loop_steps(decoded: &[WideInstruction], records: &mut [LaneInstruction]
             speculating.push((head as u32, proven as *const (), checked as *const ()));
         }
         records[head].handler = proven as *const ();
+    }
+}
+
+/// The comparison jumps whose operands the int32 kinds prove (`lane_frame::proven_compare_jump`): each takes its proven
+/// instance, which reads its register operands untagged. One that reads a speculative register is listed in
+/// `speculating` with its formed instance (`LaneView::retire_int_speculation`), which it takes back once an update
+/// overflows that register. A register pair the kinds do not prove takes its guarded instance (`guarded_compare_jump`),
+/// which tests the tags once per execution. Runs after fusion, so the fused runs and back edges keep the plain rows they were built on.
+fn prove_compare_jumps(constants: &[Value], records: &mut [LaneInstruction], kinds: &int_kinds::IntKinds,
+    speculating: &mut Vec<(u32, *const (), *const ())>) {
+    use quench_runtime::bytecode::Operand;
+    let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(register));
+    let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(register) == int_kinds::Kind::Speculative);
+    for (pc, record) in records.iter_mut().enumerate() {
+        let (left, right) = (Operand(record.b), Operand(record.c));
+        let Some((proven_handler, formed)) = lane_frame::proven_compare_jump(record, constants, proven) else {
+            if let Some(guarded) = lane_frame::guarded_compare_jump(record) { record.handler = guarded as *const (); }
+            continue
+        };
+        if speculative(left) || speculative(right) {
+            speculating.push((pc as u32, proven_handler as *const (), formed as *const ()));
+        }
+        record.handler = proven_handler as *const ();
     }
 }
 

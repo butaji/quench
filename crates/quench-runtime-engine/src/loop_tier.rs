@@ -299,13 +299,15 @@ pub(crate) fn loop_compile_in_lane(
         .filter(|array| array.field.is_none())
         .filter_map(|array| machine.typed_array_kind(r.get(array.register)).map(|kind| (array.register, kind))).collect();
     let operand_kinds = machine.region_operand_kinds(machine.active_program, function, region.header as usize..=region.backedge as usize);
+    let typed_rows: Vec<_> = (region.header as usize..=region.backedge as usize)
+        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc))).collect();
     let frame_captures: Vec<(usize, usize)> = region.inlining.as_deref()
         .map(|inlining| inlining.frames.iter().map(|frame| machine.callee_capture_slots(frame.callee)).collect()).unwrap_or_default();
     // A construction site's plan, where the region may keep its receiver as its field values.
     let construct_plans = |function: u32, pc: u32| super::unit_targets_in_lane(cx, function, pc).first().and_then(|target| target.identity())
         .and_then(|callee| super::scalar_construct_plan(unsafe { vm(cx) }, callee));
     let observation = crate::compiled::Observation { native_field_loads: &native_field_loads, store_loads: &store_loads, number_arrays, abandoned: &tier.abandoned, int_entries, typed_captures, int_captures, typed_kinds: &typed_kinds,
-        entry_types: &types, string_entries: &strings, operand_kinds: &operand_kinds, entry_bounds: !tier.unbounded, frame_captures: &frame_captures,
+        entry_types: &types, string_entries: &strings, operand_kinds: &operand_kinds, typed_rows: &typed_rows, entry_bounds: !tier.unbounded, frame_captures: &frame_captures,
         construct_plans: Some(&construct_plans) };
     let policy = machine.heap_reads().memory_policy();
     // A BaseJIT region inlines the calls its sites recorded.
@@ -402,7 +404,7 @@ pub(crate) fn loop_arrays_in_lane(vm: &mut Vm, r: Registers, region: &LoopRegion
         Some(index) => entry.field_value(region, index),
     };
     let doubles = !region.arrays.is_empty() && region.arrays.iter().all(|array| {
-        vm.heap_reads().record_array(value_of((array.register, array.field), &*entry)).is_some_and(|object| object.elements().double_values().is_some())
+        vm.heap_reads().record_array(value_of((array.register, array.field), &*entry)).is_some_and(|object| object.elements().packed_double_values().is_some())
     });
     if quench_runtime::trace::Channel::JsJit.on() {
         for array in &region.arrays {
@@ -461,7 +463,7 @@ fn push_double_array(vm: &mut Vm, value: Value, written: bool, entry: &mut LoopE
     if written && elements.owner_count() != 1 {
         return None;
     }
-    let words = elements.double_values()?;
+    let words = elements.packed_double_values()?;
     entry.push_array(words.as_ptr().cast_mut(), words.len(), words.len())
 }
 
@@ -588,11 +590,14 @@ pub(crate) fn sample_array(vm: &Vm, value: Value) -> Option<quench_runtime::type
         use quench_runtime::tier_surface::TypedArrayKind as Kind;
         return matches!(kind, Kind::Float16 | Kind::Float32 | Kind::Float64).then_some(Type::NUMBER);
     }
-    let elements = vm.heap_reads().record_array(value)?.elements().as_slice();
-    let sample = &elements[..elements.len().min(SAMPLED_ELEMENTS)];
-    if sample.is_empty() { return None; }
-    if sample.iter().all(|value| value.as_int().is_some()) { Some(Type::INT32) }
-    else { sample.iter().all(|value| value.as_number().is_some()).then_some(Type::NUMBER) }
+    let elements = vm.heap_reads().record_array(value)?.elements();
+    if elements.len() == 0 { return None; }
+    // A double backing's form is its element kind: Numbers where it holds no hole, read off
+    // its header with no element touched (decoding it whole would cost a copy per entry).
+    if elements.is_double() { return elements.packed_double_values().map(|_| Type::NUMBER); }
+    let sample = || (0..elements.len().min(SAMPLED_ELEMENTS)).map(|index| elements.get(index).unwrap_or(Value::DELETED));
+    if sample().all(|value| value.as_int().is_some()) { Some(Type::INT32) }
+    else { sample().all(|value| value.as_number().is_some()).then_some(Type::NUMBER) }
 }
 
 /// The registers of the running activation that hold int32s at entry and that the loop writes,
