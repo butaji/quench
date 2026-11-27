@@ -132,9 +132,10 @@ pub(crate) use crate::staged::encodings::NARROW_LEN;
 /// (`replace_in_place`, `push_double`); any other write makes it generic first (`make_mut`),
 /// for good (`KEEP_WIDE`). An all-int32 backing becomes double where it takes its first
 /// other Number. Dense capacities stay below this bit (`grow_to`), and no backing is both
-/// narrow and double. Format: research/nojit/n2-n4/double-kind-format.txt. Native readers
-/// miss on it with the narrow flag (`ENCODED_LEN`), and only `QUENCH_DEV=double-elements`
-/// makes one until compiled tiers guard it.
+/// narrow and double. Format: research/nojit/n2-n4/double-kind-format.txt. Double backings
+/// are on by default (`new Array(n)` starts as one). Native element readers miss on it with
+/// the narrow flag (`ENCODED_LEN`) unless they take a double view; the native `length` read
+/// masks both flags off.
 pub use crate::staged::encodings::DOUBLE_LEN;
 
 /// Either flag of a backing whose values are not 8-byte `Value`s in place.
@@ -739,6 +740,21 @@ impl ArrayElements {
                 return false;
             };
             assert!(index < self.len(), "array store index out of bounds");
+            // Holes alone (`double_holes`, `new Array(n)` not yet written) taking an int32 become
+            // the wide holes they were before the double kind: a hole's word is the same in both
+            // kinds and `others` counts each hole in both, so only the flag changes. An int32-only
+            // array then reads its elements as `Value`s, as every native element read does, rather
+            // than boxing a double per read; its first other Number still turns it double once it
+            // holds no hole (`replace_in_place`). The running lane's proofs read the flag, so they
+            // retire first.
+            if other(value) == 0 && self.header().others as usize == self.len() {
+                super::array_proofs::retire_array_storage_proofs();
+                // SAFETY: a backing this array alone owns, every one of its `len` words a hole.
+                unsafe { (*self.header.as_ptr()).head.len &= !DOUBLE_LEN };
+                // SAFETY: `UniqueElements` is a transparent wrapper; the backing is now this array's own and wide.
+                unsafe { &mut *(self as *mut Self).cast::<UniqueElements>() }.set(index, value);
+                return true;
+            }
             // SAFETY: a double backing this array alone owns holds `len` words.
             unsafe {
                 let word = self.double_words().add(index);

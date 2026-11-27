@@ -159,9 +159,10 @@ fn loop_carries(instructions: &[WideInstruction], leaders: &BitSet, start: usize
 }
 
 /// A typed array view an access proved (`Proofs::typed`): the register holding the base, its native kind, the view's elements and
-/// length, and whether it was proved for stores (which also answers reads).
+/// length, whether it was proved for stores (which also answers reads), and whether an instruction that may change a view
+/// ran since (`kept`): a kept view is the same view once the code holds views (`Lowering::typed_view_of`).
 #[derive(Clone, Copy, PartialEq)]
-struct TypedProof { register: Register, kind: quench_runtime::tier_surface::TypedArrayKind, values: ir::Value, length: ir::Value, writable: bool }
+struct TypedProof { register: Register, kind: quench_runtime::tier_surface::TypedArrayKind, values: ir::Value, length: ir::Value, writable: bool, kept: bool }
 /// A block reads the captures of a few inlined callees; more spill without a limit.
 const INLINE_CAPTURE_ADMISSIONS: usize = 4;
 /// A header and a short latch usually need only a few guarded inputs.
@@ -291,6 +292,12 @@ struct LocalProofs {
 }
 
 impl LocalProofs {
+    /// Keeps the typed views past an instruction that may change one: the next access takes a kept view only
+    /// where the code holds views (`Lowering::typed_view_of`), else proves it again.
+    pub(crate) fn keep_typed_views(&mut self) {
+        for view in &mut self.typed { view.kept = true; }
+    }
+
     /// Notes that tagged `bits` read as the double `number`: the most recent views win a full
     /// list (a loop body that proves many Numbers keeps the ones its next reads name).
     pub(crate) fn note_number(&mut self, bits: ir::Value, number: quench_runtime::staged::Float64<ir::Value>) {
@@ -364,7 +371,7 @@ impl State {
         self.proofs.fields.clear();
         self.proofs.int32_projections.clear();
         self.proofs.arrays.clear();
-        self.proofs.typed.clear();
+        self.proofs.keep_typed_views();
         // Guest code may move a callee's captures or start another admission epoch: the next read probes again.
         self.proofs.admitted_captures.clear();
         self.proofs.headers.fill(None);
@@ -416,6 +423,8 @@ struct Entry {
     /// The running activation's dense capture slots (`EnvironmentSlots::native_dense_view`).
     capture_values: Variable,
     capture_len: Variable,
+    /// Whether those slots admit every direct store (the captures word's `CAPTURE_STORES_BIT`).
+    capture_stores: Variable,
     /// The word of the storage the activation's environment-owned locals live in (`JsStepDispatch::environment_storage`),
     /// read once at entry and again after an operation that makes an environment (`Lowering::reload_environment`).
     environment: Variable,
@@ -1097,8 +1106,8 @@ impl<'a, 'f> Lowering<'a, 'f> {
             .all(|other| other.admitted_captures.contains(view))).collect();
         state.proofs.arrays = first.arrays.iter().copied().filter(|view| rest.iter()
             .all(|other| other.arrays.contains(view))).collect();
-        state.proofs.typed = first.typed.iter().copied().filter(|view| rest.iter()
-            .all(|other| other.typed.contains(view))).collect();
+        state.proofs.typed = first.typed.iter().copied().filter_map(|view| rest.iter().try_fold(view, |joined, other| other.typed.iter()
+            .find(|proof| TypedProof { kept: joined.kept, ..**proof } == joined).map(|proof| TypedProof { kept: joined.kept | proof.kept, ..joined }))).collect();
         state.proofs.stable = first.stable && rest.iter().all(|other| other.stable);
         state.proofs.realm = first.realm && rest.iter().all(|other| other.realm);
         state.proofs.specialized = first.specialized && rest.iter().all(|other| other.specialized);
@@ -1309,6 +1318,15 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// the frame's own PC there (the PC itself for the innermost, its call's for each frame
     /// around it).
     fn is_live(&self, pc: usize, register: Register) -> bool {
+        // An inlined frame bound by its function (a closed-world call, `CalleeBinding::Function`) names
+        // no closure: a leave inside it rebuilds the activation from the closure its callee register
+        // holds (`body_inlined_activation_in_lane`), so that register lives through the frame.
+        let mut open = match self.unit.origins.get(pc).copied() { Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(frame), _ => None };
+        while let Some(index) = open {
+            let inlined = self.unit.frames[index];
+            if inlined.target.identity().is_none() && inlined.callee_register == register { return true; }
+            open = inlined.parent;
+        }
         let (caller, frames) = match &self.live {
             Liveness::Unit(masks) => return masks.as_deref().is_none_or(|live| live.is_live(pc, register)),
             Liveness::Frames { caller, frames } => (caller, frames),
@@ -1887,8 +1905,9 @@ pub(crate) fn lower_body(
 /// its pinned registers), and a base body leaves the same way.
 #[derive(Clone, Copy)]
 pub(crate) struct AheadLeaves<'a> {
-    /// By unit PC, the calls the closed world proves whose records the body reads (`ProvenCall`).
-    pub(crate) calls: &'a BTreeMap<usize, ProvenCall>,
+    /// By unit PC, the calls the closed world proves whose records the body reads (`ProvenCall`): one, or one per
+    /// function of a method read's closed set (`AotFacts::call_targets`).
+    pub(crate) calls: &'a BTreeMap<usize, Vec<ProvenCall>>,
     /// By constant pool slot, the heap value key (`HeapValueRecipe::String`) of each string
     /// constant the unit loads.
     pub(crate) strings: &'a BTreeMap<usize, u32>,
@@ -2578,7 +2597,9 @@ impl Lowering<'_, '_> {
         state.proofs.int32_projections.retain(|projection| incoming.proofs.int32_projections.contains(projection));
         state.proofs.numbers.retain(|projection| incoming.proofs.numbers.contains(projection));
         state.proofs.admitted_captures.retain(|view| incoming.proofs.admitted_captures.contains(view));
-        state.proofs.typed.retain(|view| incoming.proofs.typed.contains(view));
+        // A view both arrivals prove is the join's, kept where either arrival kept it (`keep_typed_views`).
+        state.proofs.typed.retain_mut(|view| incoming.proofs.typed.iter().find(|other| TypedProof { kept: view.kept, ..**other } == *view)
+            .map(|other| view.kept |= other.kept).is_some());
         state.proofs.meet_homed(&incoming.proofs.homed);
         for (index, incoming) in incoming.values.iter().copied().enumerate() {
             let current = state.values[index];
@@ -2719,13 +2740,13 @@ impl Lowering<'_, '_> {
 
     /// The running activation's dense capture slots (address, count): a lane body's caller
     /// packs them in the entry's word (`entry_cell::capture_word`), a loop region reads its window's header.
-    fn entry_capture_words(&mut self) -> (ir::Value, ir::Value) {
-        if !self.body_entry() {
+    fn entry_capture_words(&mut self) -> (ir::Value, ir::Value, ir::Value) {
+        let word = if self.body_entry() { self.entry_words.1 } else {
             let window = self.loop_window();
-            let word = emit_frame_word(&mut self.builder, window, quench_runtime::staged::frame::CONTEXT_BODY);
-            return self.capture_slots_of(word);
-        }
-        self.entry_capture_slots()
+            emit_frame_word(&mut self.builder, window, quench_runtime::staged::frame::CONTEXT_BODY)
+        };
+        let (values, len) = self.capture_slots_of(word);
+        (values, len, self.raw_binary_imm(Binary::And, word, quench_bjit::shared_words::CAPTURE_STORES_BIT as i64))
     }
 
     /// The window a loop region runs in: its payload's register file, whose header holds its receiver and captures word.
@@ -2746,7 +2767,10 @@ impl Lowering<'_, '_> {
             _ => self.entry_receiver_bits(),
         };
         let accesses_fields = self.accesses_fields(instructions);
-        let receiver = if accesses_fields { emit_lane_receiver(&mut self.builder, self.payload, this_bits) } else { self.absent_receiver() };
+        // Code that holds the lane's `this` trust takes the receiver as a direct object (`StableFacts::this_trust`).
+        let trusted = accesses_fields && self.vm.this_trusted && self.vm.online.is_some() && self.completion == Completion::Body;
+        self.stable.this_trust |= trusted;
+        let receiver = if accesses_fields { emit_lane_receiver(&mut self.builder, self.payload, this_bits, trusted) } else { self.absent_receiver() };
         let this = self.builder.declare_var(types::I64);
         self.builder.def_var(this, this_bits);
         let receiver_shapes = self.entry_receiver_shapes(&receiver);
@@ -2756,9 +2780,11 @@ impl Lowering<'_, '_> {
         // have stored to it.
         let capture_values = self.builder.declare_var(types::I64);
         let capture_len = self.builder.declare_var(types::I64);
-        let (values, len) = self.entry_capture_words();
+        let capture_stores = self.builder.declare_var(types::I64);
+        let (values, len, stores) = self.entry_capture_words();
         self.builder.def_var(capture_values, values);
         self.builder.def_var(capture_len, len);
+        self.builder.def_var(capture_stores, stores);
         let environment = self.builder.declare_var(types::I64);
         let storage = self.environment_word();
         self.builder.def_var(environment, storage);
@@ -2902,7 +2928,7 @@ impl Lowering<'_, '_> {
             self.return_at(origin(self.coverage.entry()));
             self.builder.switch_to_block(admitted);
         }
-        Entry { receiver, object_table, records, receiver_shapes, store_atoms, capture_values, capture_len, environment, this, fields, calls, call_receivers }
+        Entry { receiver, object_table, records, receiver_shapes, store_atoms, capture_values, capture_len, capture_stores, environment, this, fields, calls, call_receivers }
     }
 
     /// Per receiver shape a field site folds, whether the receiver has it.
@@ -2952,13 +2978,13 @@ impl Lowering<'_, '_> {
         self.facts.reached(pc) && !self.generic.contains(&entry_leave(self.unit))
     }
 
-    /// `invariant_field_records`, unless the body left at its entry: it binds no receiver record
-    /// there, the reads it hoisted ran under a branch (`packet != null`) and the run declined at
-    /// its start.
+    /// `invariant_field_records`; a body that left at its entry binds only its own receiver's
+    /// record there (an object on every run of a method): the reads of a register it hoisted ran
+    /// under a branch (`packet != null`) and the run declined at its start.
     fn entry_field_records(&mut self, instructions: &[WideInstruction], receiver: &LaneReceiver,
         object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>) -> Vec<Option<ObjectRecord>> {
-        if self.generic.contains(&entry_leave(self.unit)) { return vec![None; usize::from(self.unit.registers) + 1]; }
-        self.invariant_field_records(instructions, receiver, object_table, miss)
+        let receiver_only = self.generic.contains(&entry_leave(self.unit));
+        self.invariant_field_records(instructions, receiver, object_table, miss, receiver_only)
     }
 
     /// The register (or `unit.registers` for `this`) whose object the field access at `pc` reads or
@@ -2986,7 +3012,7 @@ impl Lowering<'_, '_> {
     /// Bind physical receiver facts once. The expanded unit's write set owns
     /// invariance, including renamed callee registers and synthesized returns.
     fn invariant_field_records(&mut self, instructions: &[WideInstruction], receiver: &LaneReceiver,
-        object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>) -> Vec<Option<ObjectRecord>> {
+        object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>, receiver_only: bool) -> Vec<Option<ObjectRecord>> {
         let count = usize::from(self.unit.registers);
         let mut owners: BitSet = BitSet::with_capacity(count + 1);
         let mut reachable = false;
@@ -2995,7 +3021,7 @@ impl Lowering<'_, '_> {
             if !reachable { continue; }
             let owner = self.field_owner(pc, *instruction);
             if let Some(owner) = owner.filter(|owner| *owner == count
-                || (*owner < usize::from(self.unit.caller_registers) && !self.written.contains(*owner))) {
+                || (!receiver_only && *owner < usize::from(self.unit.caller_registers) && !self.written.contains(*owner))) {
                 owners.insert(owner);
             }
             if instruction.returns_from_frame() || instruction.op().control_flow_layout() == ControlFlowLayout::Terminal {
@@ -3068,12 +3094,18 @@ impl Lowering<'_, '_> {
     }
 
     fn emit_store_atom_admitted(&mut self, atom: Atom) -> ir::Value {
-        if let Some(held) = self.loop_held_atom(atom) { return held; }
+        self.emit_store_atom_admission(atom).0
+    }
+
+    /// `emit_store_atom_admitted`, with its two parts where it tests both at the store
+    /// (`store_atom_admission`).
+    fn emit_store_atom_admission(&mut self, atom: Atom) -> (ir::Value, Option<(ir::Value, ir::Value)>) {
+        if let Some(held) = self.loop_held_atom(atom) { return (held, None); }
         let specialized = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.stores_specialized));
         let specialized = self.raw_compare_imm(Relation::NotEqual, specialized, 0);
-        if let Some(held) = self.store_held_unnamed(atom, specialized) { return held; }
+        if let Some(held) = self.store_held_unnamed(atom, specialized) { return (held, None); }
         let free = self.atom_unnamed(atom);
-        self.raw_binary(Binary::And, specialized, free)
+        (self.raw_binary(Binary::And, specialized, free), Some((specialized, free)))
     }
 
     /// Conform the entry's state to the facts at `pc`. A lane body's failed input proof
@@ -3130,9 +3162,15 @@ impl Lowering<'_, '_> {
         }
         self.left_here = self.generic.contains(&pc);
         self.advance_inductions(pc);
-        if self.unit.markers.contains(&pc) || !retains_array_views(&self.program.constants, instruction) {
+        if let Some(frame) = self.unit.markers.iter().position(|marker| *marker == pc) {
             state.proofs.arrays.clear();
-            state.proofs.typed.clear();
+            // A call marker runs the call's guards and binds its frame's registers (from `base` up), and no guest
+            // code: the views of the registers below stay proved.
+            let base = self.unit.frames[frame].base;
+            state.proofs.typed.retain(|view| view.register < base);
+        } else if !retains_array_views(&self.program.constants, instruction) {
+            state.proofs.arrays.clear();
+            state.proofs.keep_typed_views();
         }
         if let Some(read) = self.hoisted.get(&pc).copied() {
             self.hoisted_read(state, pc, instruction, read);
@@ -3428,16 +3466,17 @@ impl Lowering<'_, '_> {
         let mut stage = Emit { builder: &mut self.builder, property_values, gate, payload: Some(self.payload) };
         let fields = access.map(|(plans, held)| FieldFacts { plans, entry: self.entry.as_ref(), native_calls: self.native_calls,
             held,
-            stable: StableHold { holders: &mut self.stable.holders, shapes: &mut self.stable.shapes, loops: &self.stable.stable_loops, online: self.vm.online, at: self.at } });
+            stable: StableHold { holders: &mut self.stable.holders, shapes: &mut self.stable.shapes, views: &mut self.stable.views, loops: &self.stable.stable_loops, online: self.vm.online, at: self.at } });
         let mut frame = EmitFrame { registers: &mut self.registers, written: &mut self.written,
             state, edges, constants: &self.program.constants, this: self.entry.as_ref().map(|entry| entry.this),
             payload: self.payload, helpers: self.helpers, locals, polls: &mut self.polls,
             roots: &mut self.stable.roots, number_returns: &mut self.number_returns, fields,
             call_out: sites.call_out, capture: sites.capture, html_dda: self.vm.html_dda, tiers: self.vm.tiers,
             prototype: sites.prototype, table_entry: self.entry.as_ref(),
-            held: self.held_view.take(), hole_leaves: std::mem::take(&mut self.hole_leaves), arrays_fixed: self.arrays_fixed, site, proven_arguments: Default::default(), rebinds: Default::default() };
+            held: self.held_view.take(), hole_leaves: std::mem::take(&mut self.hole_leaves), arrays_fixed: self.arrays_fixed, site, proven_arguments: Default::default(), rebinds: Default::default(),
+            this_trust: (self.vm.this_trusted && self.vm.online.is_some()).then_some(&mut self.stable.this_trust) };
         super::record_boxed_numbers();
-        let step = quench_runtime::staged::step(&mut stage, &mut frame, operation);
+        let step = quench_runtime::staged::step_apart(&mut stage, &mut frame, operation);
         // A Number the step boxed (a raw-double slot's read) reads back as the word it boxed.
         for (bits, number) in super::take_boxed_numbers() {
             let bits = self.builder.func.dfg.resolve_aliases(bits);
@@ -3754,6 +3793,10 @@ impl Lowering<'_, '_> {
         // it cannot unwind from is made by the lane.
         let origin = self.unit.origins.get(pc).copied().filter(|_| self.raises_from(pc));
         let (Some(super::lane_unit::Origin::Caller(record)), Some(Operation::Call(CallOperation::Site(site)))) = (origin, decoded) else {
+            if quench_runtime::trace::Channel::AotLanes.on() {
+                eprintln!("aot-lanes: function {} call at unit pc {pc} leaves: origin {:?}, raises from {}, decoded as a call site {}", self.function_id,
+                    self.unit.origins.get(pc), self.raises_from(pc), matches!(decoded, Some(Operation::Call(CallOperation::Site(_)))));
+            }
             self.exit(state, pc as u32);
             return false;
         };
@@ -3770,7 +3813,8 @@ impl Lowering<'_, '_> {
         let callees: Vec<&DirectCallee> = self.direct.get(&pc).map(|sites| sites.iter().map(|callee| unsafe { &**callee }).collect()).unwrap_or_default();
         // An image's call the closed world proves reads its callee's words from the site's record (`ProvenCall`): a
         // construction takes the VM's call, as the proven callee is not a construction's.
-        let proven = self.vm.ahead.and_then(|ahead| ahead.calls.get(&pc).copied()).filter(|_| !site.constructs());
+        let arms: &[ProvenCall] = self.vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice);
+        let proven = arms.first().copied().filter(|_| arms.len() == 1);
         // The declared result the call's completion conforms to: the callee's, where every candidate declares the same one.
         let returns = callees.iter().filter(|_| !site.constructs())
             .map(|callee| declared::declared_return(self.program, callee.target.function))
@@ -3781,6 +3825,8 @@ impl Lowering<'_, '_> {
         match site.callee {
             quench_runtime::staged::forms::Callee::Register(register) if callees.len() >= 2 && !site.constructs() =>
                 self.polymorphic_call(state, site, record, register, &callees, (completed, missed, raised)),
+            quench_runtime::staged::forms::Callee::Register(register) if callees.is_empty() && arms.len() >= 2 =>
+                self.closed_set_call(state, site, record, register, arms, (completed, missed, raised)),
             _ => {
                 let owned = callees.first().copied();
                 let callee = owned.map(DirectSite::Owned).or(proven.map(DirectSite::Proven));
@@ -3900,6 +3946,41 @@ impl Lowering<'_, '_> {
         self.builder.switch_to_block(fallback);
         let miss = cold_block(&mut self.builder);
         let call = CallSite { callee: None, record, context, registers, completed, returned: None, missed, raised, stop, leave, initializing: None };
+        self.step_with(state, frame::Edges::ValueGuarded { miss }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
+    }
+
+    /// A call of a register callee that the closed world proves is one of a closed set of functions (`arms`, an image's
+    /// method read whose name the program stores each of them under): a chain of tests of the callee register against
+    /// the identity each arm's record holds, each leading to that arm's direct call, and the last to the VM's call,
+    /// which binds the record of the function it reaches (`rebind_ahead_call`). As `polymorphic_call`, with identities
+    /// read from the records rather than known when the body compiles. The last arm's guard is the last test.
+    fn closed_set_call(&mut self, state: &mut State, site: quench_runtime::staged::Invocation, record: u32, register: Register,
+        arms: &[ProvenCall], (completed, missed, raised): (ir::Block, ir::Block, ir::Block)) {
+        use quench_runtime::staged::{CallOperation, Operation};
+        let (stop, leave, context, registers) = (self.call_out_stop(), self.leave_site(), self.context, self.registers_base);
+        let word = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(register));
+        // A record is bound by the VM's call, which runs between this body's runs and inside its calls out: read it at each test.
+        let record_flags = regions::flags(quench_runtime::staged::Region::EntryCell.mutable());
+        if quench_runtime::trace::Channel::AotLanes.on() {
+            eprintln!("aot-lanes: function {} closed-set call at record {record}: arms {:?}", self.function_id, arms.iter().map(|arm| arm.function).collect::<Vec<_>>());
+        }
+        let Some((&last, tested)) = arms.split_last() else { return };
+        for &arm in tested {
+            let at = crate::symbol_words::symbol_address(&mut self.builder, arm.record.0, arm.record.1);
+            let identity = self.raw_load(Lane::I64, record_flags, at, std::mem::offset_of!(quench_bjit::call_record::CallRecord, callee) as i32);
+            let matched = self.raw_compare(Relation::Equal, word, identity);
+            let (taken, next) = (self.builder.create_block(), self.builder.create_block());
+            self.branch_if(matched, (taken, &[]), (next, &[]));
+            self.builder.switch_to_block(taken);
+            let miss = cold_block(&mut self.builder);
+            let call = CallSite { callee: Some(DirectSite::Proven(arm)), record, context, registers, completed, returned: None, missed, raised, stop, leave, initializing: None };
+            self.step_with(state, frame::Edges::ValueGuarded { miss }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
+            self.builder.switch_to_block(next);
+        }
+        // The last arm's own identity guard is the chain's last test: its miss is the VM's call, which binds the record
+        // of whichever function of the set it reaches (`rebind_ahead_call`), as a one-target call's miss does.
+        let miss = cold_block(&mut self.builder);
+        let call = CallSite { callee: Some(DirectSite::Proven(last)), record, context, registers, completed, returned: None, missed, raised, stop, leave, initializing: None };
         self.step_with(state, frame::Edges::ValueGuarded { miss }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
     }
 
@@ -4436,8 +4517,7 @@ impl Lowering<'_, '_> {
                     let kind = array.views.observed_kind().and_then(NativeKind::new);
                     // A view an access before the loop proved and kept for the same register and kind is the loop's.
                     let register = match array.source { ArraySource::Register(register) => Some(register), _ => None };
-                    let kept = register.zip(kind).and_then(|(register, native)| state.proofs.typed.iter()
-                        .find(|view| view.register == register && view.kind == native.kind && (view.writable || !array.writable)).copied());
+                    let kept = register.zip(kind).and_then(|(register, native)| self.typed_view_of(state, (register, native.kind, array.writable), exit));
                     match kept {
                         Some(view) => {
                             self.builder.def_var(variables.values, view.values);
@@ -4448,7 +4528,7 @@ impl Lowering<'_, '_> {
                             if let (Some(register), Some(native)) = (register, kind) {
                                 let (values, length) = (self.builder.use_var(variables.values), self.builder.use_var(variables.length));
                                 state.proofs.typed.retain(|view| view.register != register);
-                                state.proofs.typed.push(TypedProof { register, kind: native.kind, values, length, writable: array.writable });
+                                state.proofs.typed.push(TypedProof { register, kind: native.kind, values, length, writable: array.writable, kept: false });
                             }
                         }
                     }
@@ -4929,10 +5009,16 @@ impl Lowering<'_, '_> {
         (atom, site, ty): (Atom, u16, Type), exit: ir::Block) -> Option<()> {
         let (arms, join) = self.site_store_plan(site, ty);
         let plan = StorePlan::of(&arms, join);
-        let admitted = (!arms.is_empty() || join == StoreJoin::Bound).then(|| self.store_atom_admitted(state, atom, exit));
-        let leaves = join == StoreJoin::Host && self.store_leaves();
+        let (admitted, split) = if !arms.is_empty() || join == StoreJoin::Bound {
+            let (admitted, split) = self.store_atom_admission(state, atom, exit);
+            (Some(admitted), split.filter(|_| !arms.is_empty()))
+        } else { (None, None) };
+        // A store whose one arm is an ahead image's layout (`StoreArm::layout`) is of the class the closed world
+        // gives its site: a miss leaves, so the layout's proof holds past the store.
+        let layout = matches!(&arms[..], [arm] if arm.layout);
+        let leaves = join == StoreJoin::Host && (self.store_leaves() || layout);
         state.proofs.write_field(atom);
-        self.store_step(state, operation, (plan, HeldRead { admitted, leaves, ..HeldRead::default() }), exit)?;
+        self.store_step(state, operation, (plan, HeldRead { admitted, split, leaves, ..HeldRead::default() }), exit)?;
         if leaves { return Some(()); }
         self.after_store(state, join);
         Some(())
@@ -4952,7 +5038,8 @@ impl Lowering<'_, '_> {
     /// `site`, which the row runs (`StorePlan::of`): one arm for each of the site's own shapes
     /// whose layout the plan admits and whose slot the value's type fits or widens by a test
     /// (`StoreArm::of`); the VM's own-field hit where no arm takes the store, through the slot
-    /// the entry bound for the site where there is one; and in a body that completes through
+    /// the entry bound for the site where there is one, with no arm whose test the value's type
+    /// never passes; and in a body that completes through
     /// the VM's polymorphic entries (`status_and_pc`) a site of several shapes ends in its
     /// adding entry.
     fn site_store_plan(&self, site: u16, ty: Type) -> (Vec<StoreArm>, StoreJoin) {
@@ -4960,7 +5047,12 @@ impl Lowering<'_, '_> {
         let bound = self.entry.as_ref().is_some_and(|entry| entry.fields.iter().any(|(known, _)| *known == site));
         let arms = own.iter().filter(|load| load.valid())
             .filter_map(|load| StoreArm::of_rep((load.shape, load.slot), load.ty, ty,
-                (load.raw_double, quench_runtime::staged::Form::of(load.storage, load.storage_len)))).collect();
+                (load.raw_double, quench_runtime::staged::Form::of(load.storage, load.storage_len)))
+                .map(|arm| if load.image_layout() { arm.as_layout() } else { arm }))
+            // An arm whose test no value of `ty` passes would take its shape's store and miss: a
+            // shape the image guessed once per stored class (`ahead_images::fields`) keeps the
+            // class the value may be.
+            .filter(|arm: &StoreArm| arm.holds.is_none_or(|holds| holds.is_subtype(ty))).collect();
         let join = if own.len() > 1 && self.completion.status_and_pc() { StoreJoin::Add }
             else if bound { StoreJoin::Bound } else { StoreJoin::Host };
         (arms, join)
@@ -5025,13 +5117,19 @@ impl Lowering<'_, '_> {
     /// cache that names the atom only after a call; one that does not tests it once, at
     /// entry (`Lowering::entry_facts`).
     fn store_atom_admitted(&mut self, state: &mut State, atom: Atom, exit: ir::Block) -> ir::Value {
-        if self.native_calls {
-            if let Some(held) = self.called_held_atom(state, atom, exit) { return held; }
-            if let Some(held) = self.online_store_held(state, atom, exit) { return held; }
-            self.emit_store_atom_admitted(atom)
-        } else {
-            self.builder.use_var(self.entry.as_ref().expect("entry facts").store_atoms[&atom])
+        self.store_atom_admission(state, atom, exit).0
+    }
+
+    /// `store_atom_admitted`, and where the run tests both at the store, its two parts: that its
+    /// stores specialize, and that no method cache names the atom (`HeldRead::split`), which an
+    /// in-place arm may do without for a quiet store (`store::admit_named`).
+    fn store_atom_admission(&mut self, state: &mut State, atom: Atom, exit: ir::Block) -> (ir::Value, Option<(ir::Value, ir::Value)>) {
+        if !self.native_calls {
+            return (self.builder.use_var(self.entry.as_ref().expect("entry facts").store_atoms[&atom]), None);
         }
+        if let Some(held) = self.called_held_atom(state, atom, exit) { return (held, None); }
+        if let Some(held) = self.online_store_held(state, atom, exit) { return (held, None); }
+        self.emit_store_atom_admission(atom)
     }
 
     /// `+source` or `-source` of a Number: the shared Number unary denotation, with the

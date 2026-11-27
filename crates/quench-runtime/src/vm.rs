@@ -2176,6 +2176,9 @@ pub struct Vm {
     pub spare_lane_stacks: Vec<Box<crate::vm::engine_types::LaneStack>>,
     /// Whether Wasm functions with a compiled denotation run as native code.
     pub execution_mode: ExecutionMode,
+    /// Whether any compiled tier may run under this execution mode and memory policy, decided at
+    /// the first lane run after either changes (`Vm::lane_tiers_run`): none until then.
+    pub lane_tiers_run: Option<bool>,
     pub native_execution_rejections: u64,
     /// Numeric function bodies whose compile runs on the code generator's thread (`Vm::js_tier_compile`).
     pub js_tier_pending: FxHashMap<(ProgramId, u32), jit_backend::OffThread<Option<crate::vm::engine_types::NumericImage>>>,
@@ -2199,6 +2202,10 @@ pub struct Vm {
     /// the only source of with objects, so until it runs no environment
     /// carries any.
     pub with_scope_entered: bool,
+    /// Whether the lane's rows may trust every activation's `this` as a direct object
+    /// (`dispatch_fast::note_lane_this`): 1 trusted from the start (every tier checks the `this` it binds
+    /// once, `CallFrame::call_this_bound`, and the lane each frame it takes over), 2 retired for good.
+    pub this_trust: std::cell::Cell<u8>,
     /// What lane reads of names past an eval's scope rely on (`name_scope`).
     pub scope_names: name_scope::DynamicScopeNames,
     test262_agent: Test262AgentState,
@@ -3582,11 +3589,13 @@ impl Vm {
         }
     }
 
-    /// Only native code (Cranelift's or `--b-jit`'s stencils) reads slot representations, so only a runtime that
-    /// runs lane bodies keeps them, from its shape table and what its live objects hold: from its first compile
-    /// on (each compile entry asks; the first call starts them), so a run that never compiles never pays for them.
+    /// Only native code (Cranelift's, `--b-jit`'s stencils, or an AOT image's) reads slot representations, so only a
+    /// runtime that runs native bodies keeps them, from its shape table and what its live objects hold: from its first
+    /// compile or image install on (each such entry asks; the first call starts them), so a run that never compiles
+    /// never pays for them. No mode decides it: an image's typed field reads under `--no-jit` stand on the slots'
+    /// types as a JIT body's do, and a slot nobody tracks has no type for them to stand on.
     pub fn keep_slot_representations(&mut self) {
-        if !self.heap.tracks_slot_representations() && self.programs.js_jit_lane_methods_enabled() && (crate::jit_mode::tiers_allowed(crate::jit_mode::Tier::CRANELIFT) || crate::jit_mode::base_only()) {
+        if !self.heap.tracks_slot_representations() {
             let layouts = self.shape_layouts();
             self.heap.track_slot_representations(&layouts);
         }

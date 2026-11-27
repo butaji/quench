@@ -81,6 +81,9 @@ pub(crate) struct EmitFrame<'a> {
     pub(crate) proven_arguments: std::cell::Cell<bool>,
     /// Whether that call reads its closure and captures from the callee's bound words (`DirectCallee::bound`).
     pub(crate) rebinds: std::cell::Cell<bool>,
+    /// Where the code holds the lane's `this` trust (`VmFacts::this_trusted`): set once a call's bound
+    /// `this` is guarded a direct object (`CallFrame::call_this_bound`, `StableFacts::this_trust`).
+    pub(crate) this_trust: Option<&'a mut bool>,
     /// What a capture access reaches, where the lowering made it (`captures`).
     pub(crate) capture: Option<&'a super::captures::CaptureSite>,
     /// Whether an IsHTMLDDA object can exist (`VmFacts::html_dda`).
@@ -196,9 +199,9 @@ impl quench_runtime::staged::Frame<Emit<'_, '_>> for EmitFrame<'_> {
     /// (`captures::store_capture`).
     #[inline(always)]
     fn store_capture(&mut self, stage: &mut Emit<'_, '_>, depth: u16, slot: u16, value: ir::Value) -> Option<()> {
-        self.capture?;
+        let site = self.capture?;
         let Edges::ValueGuarded { miss } = self.edges else { return None };
-        super::captures::store_capture(stage.builder, (self.payload, self.helpers), (depth, slot), value, miss);
+        super::captures::store_capture(stage.builder, (self.payload, self.helpers), site, (depth, slot), value, miss);
         Some(())
     }
 

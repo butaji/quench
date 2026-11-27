@@ -7,8 +7,9 @@ use super::{constructors, NativeSourceKey};
 use crate::Engine;
 use oxc_ast::ast::{
     AssignmentExpression, AssignmentTargetPropertyProperty, BinaryExpression, BindingIdentifier,
-    BindingPattern, BindingProperty, ComputedMemberExpression, Expression, IdentifierReference, Program,
-    SimpleAssignmentTarget, StaticMemberExpression, UpdateExpression, VariableDeclarator, WithStatement,
+    BindingPattern, BindingProperty, CallExpression, ComputedMemberExpression, Expression, IdentifierReference,
+    NewExpression, Program, SimpleAssignmentTarget, StaticMemberExpression, UpdateExpression, VariableDeclarator,
+    WithStatement,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_semantic::{Scoping, SymbolId};
@@ -23,7 +24,8 @@ const REFLECT: &str = "Reflect";
 /// Source obligations of one program: literal constructor sources to precompile,
 /// and the offsets of every site that may receive other source at execution.
 ///
-/// A program requires dynamic source when any list is nonempty. Sites:
+/// A program requires dynamic source when `eval`, `function` or `reflective` is
+/// nonempty; `computed` records index-like reads for diagnostics alone. Sites:
 /// - `eval`: an unshadowed global `eval` identifier in any position (direct or
 ///   indirect call, alias, `typeof`), a member named `eval` on any object
 ///   (`globalThis.eval`, `globalThis["eval"]`), or a destructured `eval` key.
@@ -35,9 +37,11 @@ const REFLECT: &str = "Reflect";
 ///   follows: an unshadowed global `Function` or `Reflect` identifier (so
 ///   `Reflect.construct/apply` of them), except as the right operand of
 ///   `instanceof`; any member or destructured key named `constructor` or
-///   `Function`; and any computed member or key whose name is not a literal
-///   (it may evaluate to `constructor` or `eval`), except a binding that only
-///   ever holds numbers (`NumericBindings`).
+///   `Function`; any object-literal computed key whose name is not a literal; and
+///   a computed member read only where it is called (`o[k]()`), since a read
+///   alone (`a[c]`) is an index, not a name the program proves dynamic. A key
+///   that only ever holds numbers (`NumericBindings`) is an index even where
+///   the read is called.
 ///
 /// Forms outside this list (for example `Object.getOwnPropertyDescriptor` with
 /// a computed name) are not detected: an image linked execution-only keeps the
@@ -48,6 +52,9 @@ pub struct SourceDemands {
     pub eval: Vec<u32>,
     pub function: Vec<u32>,
     pub reflective: Vec<u32>,
+    /// Computed member reads whose key is no literal (`a[c]`): an index, not a name the
+    /// program proves dynamic. They become a hazard only where the read is called.
+    pub computed: Vec<u32>,
 }
 
 impl SourceDemands {
@@ -140,21 +147,29 @@ struct Hazards<'s> {
     numeric: HashSet<SymbolId>,
     eval: Vec<u32>,
     reflective: Vec<u32>,
+    computed: Vec<u32>,
 }
 
 impl Hazards<'_> {
-    /// A member or key expression's hazard: literal names are exact, a numeric binding names an
-    /// index, anything else may be any name.
-    fn expression_hazard(&self, key: &Expression<'_>) -> Option<Hazard> {
+    /// A member key's hazard where the key names its property: literal names are exact, and a
+    /// numeric literal or a numeric binding names an index. `None` where the key may be any
+    /// name (a computed read, `a[c]`).
+    fn literal_key(&self, key: &Expression<'_>) -> Option<Option<Hazard>> {
         match key.get_inner_expression() {
-            Expression::StringLiteral(text) => named(text.value.as_str()),
-            Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) => None,
-            Expression::TemplateLiteral(template) => template.single_quasi().map_or(Some(Hazard::Reflective), |text| named(text.as_str())),
+            Expression::StringLiteral(text) => Some(named(text.value.as_str())),
+            Expression::NumericLiteral(_) | Expression::BigIntLiteral(_) => Some(None),
+            Expression::TemplateLiteral(template) => template.single_quasi().map(|text| named(text.as_str())),
             Expression::Identifier(name) if name.reference_id.get()
                 .and_then(|id| self.scoping.get_reference(id).symbol_id())
-                .is_some_and(|symbol| self.numeric.contains(&symbol)) => None,
-            _ => Some(Hazard::Reflective),
+                .is_some_and(|symbol| self.numeric.contains(&symbol)) => Some(None),
+            _ => None,
         }
+    }
+
+    /// Whether a call or `new` of `callee` calls a computed read (`o[k]()`), which may reach
+    /// any method, `constructor` included.
+    fn calls_computed(&self, callee: &Expression<'_>) -> bool {
+        matches!(callee.get_inner_expression(), Expression::ComputedMemberExpression(member) if self.literal_key(&member.expression).is_none())
     }
 
     fn note(&mut self, hazard: Option<Hazard>, offset: u32) {
@@ -197,8 +212,28 @@ impl<'a> Visit<'a> for Hazards<'_> {
     }
 
     fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
-        self.note(self.expression_hazard(&member.expression), member.span.start);
+        // A literal key names its property (`o["eval"]`); a numeric key, or a binding that only
+        // ever holds numbers (`NumericBindings`), is an index; any other key is a computed read
+        // (`a[c]`), which is no dynamic source unless it is called.
+        match self.literal_key(&member.expression) {
+            Some(hazard) => self.note(hazard, member.span.start),
+            None => self.computed.push(member.span.start),
+        }
         walk::walk_computed_member_expression(self, member);
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        if self.calls_computed(&call.callee) {
+            self.note(Some(Hazard::Reflective), call.span.start);
+        }
+        walk::walk_call_expression(self, call);
+    }
+
+    fn visit_new_expression(&mut self, call: &NewExpression<'a>) {
+        if self.calls_computed(&call.callee) {
+            self.note(Some(Hazard::Reflective), call.span.start);
+        }
+        walk::walk_new_expression(self, call);
     }
 
     fn visit_binding_property(&mut self, property: &BindingProperty<'a>) {
@@ -223,21 +258,27 @@ impl Engine {
     /// known at execution (see [`SourceDemands`]), over the caller's authoritative scopes.
     pub fn source_demands(program: &Program<'_>, scoping: &Scoping, specialized: bool) -> SourceDemands {
         let (keys, function) = constructors::analyze(program, scoping, specialized);
-        let mut hazards = Hazards { scoping, numeric: NumericBindings::symbols(program, scoping), eval: Vec::new(), reflective: Vec::new() };
+        let mut hazards = Hazards { scoping, numeric: NumericBindings::symbols(program, scoping), eval: Vec::new(), reflective: Vec::new(), computed: Vec::new() };
         hazards.visit_program(program);
         for sites in [&mut hazards.eval, &mut hazards.reflective] { sites.sort_unstable(); sites.dedup(); }
-        SourceDemands { keys, eval: hazards.eval, function, reflective: hazards.reflective }
+        hazards.computed.sort_unstable(); hazards.computed.dedup();
+        SourceDemands { keys, eval: hazards.eval, function, reflective: hazards.reflective, computed: hazards.computed }
     }
 
     /// Whether a standalone Script or Module may receive source first known at
     /// execution. Source that does not parse cannot be proved closed.
     /// Without the source routes (`source_routes`) the answer is the conservative one.
     pub fn source_requires_dynamic_source(source: &str, kind: crate::SourceKind) -> bool {
-        crate::compile::source_routes::routes().is_none_or(|routes| (routes.requires_dynamic_source)(source, kind))
+        Self::standalone_source_demands(source, kind).is_none_or(|demands| demands.requires_dynamic_source())
     }
 
-    /// The demands (`source_demands`) of a standalone Script or Module; `None` where it does not parse.
+    /// The demands (`source_demands`) of a standalone Script or Module; `None` where it does not
+    /// parse, or without the source routes (`source_routes`), which link the parser.
     pub fn standalone_source_demands(source: &str, kind: crate::SourceKind) -> Option<SourceDemands> {
+        crate::compile::source_routes::routes().and_then(|routes| (routes.standalone_source_demands)(source, kind))
+    }
+
+    pub(crate) fn standalone_source_demands_parsed(source: &str, kind: crate::SourceKind) -> Option<SourceDemands> {
         let allocator = oxc_allocator::Allocator::default();
         let source_type = match kind {
             crate::SourceKind::Module => oxc_span::SourceType::mjs(),
@@ -247,10 +288,6 @@ impl Engine {
         if !parsed.diagnostics.is_empty() { return None; }
         let semantic = oxc_semantic::SemanticBuilder::new().build(&parsed.program);
         Some(Self::source_demands(&parsed.program, semantic.semantic.scoping(), true))
-    }
-
-    pub(crate) fn source_requires_dynamic_source_parsed(source: &str, kind: crate::SourceKind) -> bool {
-        Self::standalone_source_demands(source, kind).is_none_or(|demands| demands.requires_dynamic_source())
     }
 }
 
@@ -267,13 +304,17 @@ mod tests {
             "eval('1')", "const e = eval; e('1')", "globalThis.eval('1')", "globalThis['eval']('1')", "({ eval } = globalThis)",
             "new Function('a', 'return a')", "Function(s)", "const F = Function; new F(s)",
             "(function () {}).constructor('return 1')", "(async () => {}).constructor(s)", "x.constructor(s)", "x?.constructor",
-            "o[k]", "o[`${k}`]", "o['constructor']", "const { constructor: C } = f", "const { [k]: v } = o",
+            "o[k]()", "new o[k]()", "o['constructor']", "const { constructor: C } = f", "const { [k]: v } = o",
             "Reflect.construct(Function, [s])", "Reflect.apply(f, null, [])",
-            "let i = 0; i = 'constructor'; o[i]", "let i = 0; i += 'x'; o[i]", "var i = 0; var i = s; o[i]",
-            "let i = 0; [i] = a; o[i]", "let i = 0; ({ i } = a); o[i]", "let i = 0; i ||= s; o[i]", "let i; o[i]",
-            "function f(i) { return o[i]; }", "var i = 0; with (o) { o[i]; }", "for (let k in o) o[k]",
+            "let i = 0; i = 'constructor'; o[i]()", "let i = 0; i += 'x'; o[i]()", "var i = 0; var i = s; o[i]()",
+            "let i = 0; [i] = a; o[i]()", "let i = 0; ({ i } = a); o[i]()", "let i = 0; i ||= s; o[i]()", "let i; o[i]()",
+            "function f(i) { return o[i](); }", "var i = 0; with (o) { o[i](); }", "for (let k in o) o[k]()", "o[`eval`]",
         ] {
             assert!(requires(source), "{source}");
+        }
+        // A computed read alone is an index, not a name the program proves dynamic.
+        for source in ["o[k]", "o[`${k}`]", "a[i + 1]", "shapes[n].position"] {
+            assert!(!requires(source), "{source}");
         }
     }
 
@@ -283,7 +324,7 @@ mod tests {
             "const o = { a: 1 }; o.a + o['b'] + [1, 2][0] + o[1];", "function f(eval, Function) { return eval(Function); }",
             "x instanceof Function", "'use strict'; const { a, b: c } = o; let g = 'eval';",
             "for (let i = 1; i < a.length; i++) s += Number(a[i]);", "let i = 0; i += 2; i *= s; i = 3; i <<= 1; o[i]",
-            "const n = 4; o[n]; let j = 0; function f() { j--; return o[j]; }",
+            "const n = 4; o[n](); let j = 0; function f() { j--; return new o[j](); }", "o['f']()",
         ] {
             assert!(!requires(source), "{source}");
         }

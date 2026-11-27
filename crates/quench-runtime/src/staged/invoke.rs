@@ -21,7 +21,7 @@
 use super::plan::{CallEntry, CalleeKind, DirectPlan, Identity, NativeId, WordList};
 use super::region::Region;
 use super::property::get_field;
-use super::protocol::{bind_this_with, complete_call, fill_call, guard_callee, guard_callee_word, guard_received};
+use super::protocol::{bind_this_with, complete_call, fill_call, guard_received};
 use super::{word_bytes, word_offset, Arguments, CallFacts, CallOperation, Callee, Frame, Invocation, Operation, Passed, PropertyFrame,
     Receiver, Register, RegisterList, Stage, Step};
 #[cfg(not(stencil_build))]
@@ -148,11 +148,28 @@ pub trait CallFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// The bound target's admission word and the run's it must equal, where the frame reads them (a
+    /// lane's script call entry: generation, program and proof, `Admission`; an image's call record:
+    /// the cell's validity word and the one it was bound under), checked with the callee's identity in
+    /// one guard (`call::guard_bound_target`); `None` where the plan proved it.
+    #[inline(always)]
+    fn call_admission(&mut self, _stage: &mut S) -> Option<(S::Word, S::Word)> {
+        None
+    }
+
     /// The global object a sloppy callee binds, where the frame reads it as a word (an image's call
     /// record); `None` where the plan's global is the constant itself.
     #[inline(always)]
     fn call_global(&mut self, _stage: &mut S) -> Option<S::Word> {
         None
+    }
+
+    /// Checks the `this` the call bound (`bind_this_with`) once, where the frame's tier holds the lane's
+    /// `this` trust (`Vm::this_trust`): the callee takes it as a direct object, so one that is none leaves at
+    /// `miss`, where the interpreter binds it and retires the trust. Nothing for a frame that holds none.
+    #[inline(always)]
+    fn call_this_bound(&mut self, _stage: &mut S, _this: S::Word, _miss: S::Miss) -> Option<()> {
+        Some(())
     }
 
     /// The base an accessor's call binds (`Receiver::Base`).
@@ -338,10 +355,11 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, fram
         (Callee::Method { atom, site: index }, Identity::Guarded(_)) => frame.call_method(stage, receiver?, atom, index, miss)?,
         (_, identity) => return Some(frame.call_identity(stage).unwrap_or_else(|| stage.constant(identity.word()))),
     };
-    match frame.call_identity(stage) {
-        Some(expected) => guard_callee_word(stage, held, expected, miss)?,
-        None => guard_callee(stage, held, plan.identity.word(), miss)?,
-    }
+    // One guard for the bound target: the callee is the one it holds, and its admission word is the
+    // run's (`CallFrame::call_admission`), folded into one branch (`call::guard_bound_target`).
+    let expected = frame.call_identity(stage).unwrap_or_else(|| stage.constant(plan.identity.word()));
+    let admission = frame.call_admission(stage);
+    super::call::guard_bound_target(stage, held, expected, admission, miss)?;
     Some(held)
 }
 
@@ -359,8 +377,11 @@ pub(super) fn callee_this<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &
     let receiver = receiver_word(stage, frame, file, miss, site.receiver)?;
     callee_word(stage, frame, file, miss, (site, plan, Some(receiver)))?;
     let this = plan.bound.map_or(receiver, |bound| stage.constant(bound.this));
-    let global = plan.sloppy.map(|global| move |stage: &mut S| frame.call_global(stage).unwrap_or_else(|| stage.constant(global)));
-    bind_this_with(stage, this, global, miss)
+    let binder = &mut *frame;
+    let global = plan.sloppy.map(|global| move |stage: &mut S| binder.call_global(stage).unwrap_or_else(|| stage.constant(global)));
+    let this = bind_this_with(stage, this, global, miss)?;
+    frame.call_this_bound(stage, this, miss)?;
+    Some(this)
 }
 
 /// The callee's window at `top` of `registers` words, filled from the bound function's arguments

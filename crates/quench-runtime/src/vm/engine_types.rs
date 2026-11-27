@@ -86,7 +86,7 @@ pub struct LaneStack {
     /// The headers the segments hold, which `activation_count` counts.
     pub sealed: std::cell::Cell<usize>,
     /// The admission bound emitted code checks native headers against (`JsStepDispatch::plain_depth_limit`):
-    /// the activation limit while the frames are bound (`native_frames_enabled`), else 0. Rust's frame
+    /// the activation limit while the frames are bound, else 0. Rust's frame
     /// changes void it (`frames_changed`), so emitted calls take the helper row until the next binding.
     pub plain_depth_limit: Box<std::cell::Cell<usize>>,
     /// The frames below the plain headers, records and sealed alike (`frames_below_plain`), as of the last
@@ -287,6 +287,9 @@ pub struct LaneView {
     /// How a lane call activates the function without a frame; `None`
     /// when its activation needs a frame (locals outside registers).
     pub activation: Option<ActivationShape>,
+    /// Whether its records may read a field through the activation's `this` (a `this` site), so a
+    /// row of it may trust `this` (`dispatch_fast::note_lane_this`); conservative.
+    pub this_rows: bool,
     /// The facts of its body a frameless call target records (`TargetBody`), found on its
     /// first resolution: every closure of the function shares them.
     pub target_body: std::cell::OnceCell<TargetBody>,
@@ -334,18 +337,18 @@ pub struct LaneView {
     pub accumulator_registers: Box<[u16]>,
     pub plain_backward_jump_sites: usize,
     pub osr_rejections: Option<Box<[(RegionRejection, usize)]>>,
-    /// The `GetField`, `SetField` and `LoadCapture` records past the loop headers its sites
-    /// hold, whose own-field hints a shape compaction clears.
+    /// The `GetField`, `SetField` and `LoadCapture` records past its sites' loop headers, whose own-field hints a shape compaction clears.
     pub field_records: Box<[u32]>,
-    /// The by-name load and store records past the loop headers its sites hold, whose
-    /// global-object hints (`name_row`, the `StoreName` row's `global_name_store`)
-    /// a shape compaction clears, and a change of the global
-    /// lexical names they answer past (`LaneView::clear_name_hints`).
+    /// The by-name records past its sites' loop headers, whose global-object hints (`name_row`, `global_name_store`) a shape
+    /// compaction clears, and a change of the global lexical names they answer past (`LaneView::clear_name_hints`).
     pub name_records: Box<[u32]>,
-    /// The operator records whose proven form reads a speculative int32 register
-    /// (`Kind::Speculative`), each with that proven handler and its checked form:
-    /// what `retire_int_speculation` restores once an update overflowed one.
+    /// The operator records whose proven form reads a `Kind::Speculative` register, each with that proven handler and its
+    /// checked form: what `retire_int_speculation` restores once an update overflowed one.
     pub int_speculating: Box<[(u32, *const (), *const ())]>,
+    /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).
+    pub proven_counters: Box<[(u32, u16, bool)]>,
+    /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
+    pub speculative_registers: Box<[u16]>,
 }
 
 /// The state every compiled function receives. Field offsets are the ABI
@@ -978,17 +981,16 @@ pub struct LaneMethod {
 
 /// The lane-body tier's per-function state (`LaneView::tier`).
 pub struct LaneTier {
-    /// The frameless body the prologue runs once the JavaScript tier declined the
-    /// function (`Vm::compile_lane_method`).
+    /// The frameless body the prologue runs once the JavaScript tier declined the function (`Vm::compile_lane_method`).
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
     /// The warming tick (`body_tier_in_lane::warm_ticks`) of the entry its body began warming at, which a function
     /// entered rarely but for long (`LaneView::recurrent`) specializes by.
     pub warm_since: std::cell::Cell<u32>,
-    /// Counts each specialization attempt (`LaneView::specialize_lane_body`): a loop site's refused
-    /// compile is retried once this moves (`LoopSite::refuse_warming`).
+    /// Counts specialization attempts (`specialize_lane_body`); a refused loop compile retries once it moves.
     pub body_epoch: std::cell::Cell<u32>,
-    /// Every body it published, kept until the view drops: a native frame running a body that
-    /// retired recovers its leave through `Activation::body`.
+    /// (epoch, from, at): entries in `from..at` at that epoch skip the weighing (`counted_between_attempts`).
+    pub weigh_at: std::cell::Cell<(u32, u32, u32)>,
+    /// Every body it published, kept until the view drops: a retired body's frame leaves through `Activation::body`.
     pub pinned: std::cell::RefCell<Vec<std::rc::Rc<LaneMethod>>>,
     /// What its bodies cost and earned so far (`LaneBodyHistory`).
     pub history: std::cell::Cell<LaneBodyHistory>,
@@ -1180,7 +1182,7 @@ pub struct ScriptCallTarget {
     /// The `this` a plain call (an `undefined` receiver) binds: an arrow's own
     /// (`ThisBinding::Lexical`), found in its environment when it was resolved, the realm's
     /// global object for a sloppy function, `undefined` for any other binding. A plain call
-    /// reads it in one load (`lane_plain_activation`).
+    /// reads it in one load (`plain_call_activation`).
     pub lexical_this: Value,
     /// `TARGET_CONSTRUCTS` where `new` may activate it too (`Vm::inline_constructible`), and
     /// `TARGET_INITIALIZES` where `new` may run its body as the stores alone
@@ -1201,6 +1203,12 @@ pub struct ScriptCallTarget {
     /// cache entry its size.
     pub forwarded_method: u16,
 }
+
+/// Where the call row's one guard (`staged::call::guard_bound_target`) reads a `ScriptCallTarget`: its
+/// callee word and its admission word, and the entry's size, for a tier that addresses the entries itself.
+pub const SCRIPT_TARGET_CALLEE_OFFSET: usize = core::mem::offset_of!(ScriptCallTarget, callee);
+pub const SCRIPT_TARGET_ADMISSION_OFFSET: usize = core::mem::offset_of!(ScriptCallTarget, admission);
+pub const SCRIPT_TARGET_BYTES: usize = core::mem::size_of::<ScriptCallTarget>();
 
 /// A lane run's generation (`LaneStack::generation`), narrow so a cache entry stays one
 /// line; its wrap clears every entry, so no stale one can match a reused number.
@@ -1367,6 +1375,12 @@ pub struct StableFacts {
     /// The program whose root constant the code folds (`Lowering::root_constant_read`): its
     /// publication subscribes the program's second root run (`ProgramStore::subscribe_root_constants`).
     pub root_program: Option<crate::vm::program_store::ProgramId>,
+    /// Whether it holds the typed views it proved past a call (`staged::HeldViews`): the first
+    /// change of a live view retires it (`heap::subscribe_typed_views`).
+    pub views: bool,
+    /// Whether it takes every activation's `this` as a direct object under the lane's `this` trust
+    /// (`Vm::this_trust`): retiring the trust retires it (`heap::subscribe_this_trust`).
+    pub this_trust: bool,
 }
 
 /// A loop analysis failure attributed to the function PC whose requirement blocked it.
@@ -1433,6 +1447,9 @@ pub struct LoopRegion {
     pub live: Option<std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
     /// Where an inlining region's instructions come from, when the region inlines calls.
     pub inlining: Option<Box<Inlining>>,
+    /// Whether its iterations leave natively (at a call no row completes, a throw), so only the stencil tier
+    /// takes it, which lowers each instruction: Cranelift never compiles it (`osr_loop::admit_region`).
+    pub stencil_only: bool,
 }
 
 /// Storage and guest-call allowance proved before an inlined body runs.
@@ -1681,6 +1698,15 @@ pub struct LaneBodyHistory {
     /// function as the warm-up's are, which a recompile's pricing counts with its own warm-up's
     /// (Lindy: a function that ran this long runs on), rather than starting again from none.
     pub runs: u32,
+    /// Whether a u-jit body of it gave up (no run completed, or its leaves outweighed its runs) where
+    /// the stencil tier also runs: the tier below serves it from then on (`tier_model::Pick::Base`), so
+    /// the default mode never runs it costlier than `--b-jit` would.
+    pub base_fallback: bool,
+    /// Whether its current body is the b-jit body the default mode starts every function with (the tier
+    /// below u-jit, by construction): its completions weigh the u-jit compile (`tier_model::promotes`).
+    pub base_first: bool,
+    /// Whether its b-jit body's completions repaid the u-jit compile over it: the next compile is u-jit.
+    pub promoted: bool,
 }
 
 /// A view's lane-body counters, which only a diagnostics run keeps
@@ -1713,7 +1739,7 @@ pub struct LaneBodyStats {
 
 /// What a leaf's records read of the context its call runs them in (`leaf_body`), which is
 /// what the call makes its own and its return restores: the forms of its call
-/// (`script_call_leaf_miss`), its entry (`CallEntry::leaf`) and its return records
+/// (`script_call_leaf_prove_miss`), its entry (`CallEntry::leaf`) and its return records
 /// (`LaneView::specialize_leaf_returns`). `NOT_LEAF` is a record of no leaf's records.
 /// The forms are the staged leaf row's (`staged::call_leaf`), the one definition every tier reads.
 pub type LeafForm = crate::staged::call_leaf::LeafForm;
@@ -1763,6 +1789,9 @@ pub struct LoopTier {
     /// bound misses every versioned entry.
     pub entry_misses: u16,
     pub unbounded: bool,
+    /// Runs in a row that left inside the loop before its first backward edge (`LoopTier::weigh_run`): code that
+    /// pays its entry for no iteration, whose site gives up its native code past `widen_after_leaves` of them.
+    pub fruitless: u16,
     /// Whether the current code (or the compile under way) is a b-jit region the default mode
     /// picked (`loop_model::base_region`), which moves to u-jit once its iterations repay that
     /// compile (`promote`).
@@ -1776,6 +1805,18 @@ pub struct LoopTier {
     /// The entries up to which the site is known to repay its native code (`LoopSite::settle`):
     /// the iterations only add, so until the entries pass this count the check is not due.
     pub settle_at: u64,
+    /// The current code's native runs and those that left inside the loop: what the u-jit region a
+    /// promotion publishes is measured against (`LoopTier::weigh_run`).
+    pub tier_runs: u32,
+    pub tier_left: u32,
+    /// The b-jit region's share of runs that left, per mille, measured when the u-jit region took its
+    /// place; none before a promotion publishes.
+    pub base_left_permille: Option<u32>,
+    /// Whether the u-jit region left more often than the b-jit region it replaced: the site keeps the
+    /// b-jit region from then on (`loop_model::base_region` is not asked again).
+    pub demoted: bool,
+    /// Whether BaseJIT declined the site's b-jit region in the default mode: the site compiles u-jit regions only.
+    pub stencil_declined: bool,
 }
 
 /// What a call site's read target answered with (`script_call_memo_miss`), so the site's
@@ -2876,7 +2917,7 @@ pub struct BoundCalls {
     /// The records the direct rows read in place.
     pub records: BoundRecords,
     /// Each record's key by its site, sorted: the VM's call of a site finds its record here.
-    pub sites: Box<[((u32, u32), usize)]>,
+    pub sites: Box<[((u32, u32, u32), usize)]>,
     pub held: Rc<Held>,
     /// Whether the heap roots `held` (`Heap::hold_folded_roots`), which the first binding asks.
     pub rooted: std::cell::Cell<bool>,
@@ -3603,7 +3644,7 @@ pub struct LaneContext {
     /// toward one (`body_activate_in_lane`): its caller's leave says nothing of the caller's own
     /// specialization (`leave_counts_in_lane`).
     pub callee_warming: bool,
-    /// The leaf call whose records run (`script_call_leaf_miss`), which holds what its
+    /// The leaf call whose records run (`script_call_leaf_prove_miss`), which holds what its
     /// activation would until its return or materialization; `NO_LEAF_CALL` for none.
     pub leaf: LeafCall,
     /// The dispatch payload of the native loop region running on this activation, zero for none
@@ -4129,7 +4170,7 @@ pub enum CallEntry {
     /// (`Completion::SettlesPromise`).
     Settles,
     /// Its body is a leaf (`leaf_body`): a plain call of its own program runs its records on
-    /// a window of the lane stack without an activation (`script_call_leaf_miss`), which
+    /// a window of the lane stack without an activation (`script_call_leaf_prove_miss`), which
     /// anything observing activations makes first (`materialize_leaf_in_lane`). Any other
     /// call activates it as `Activates`.
     Leaf,
@@ -4161,7 +4202,7 @@ impl Admission {
     /// cell body unpublished. Every entry is remembered with it (`ScriptTargets::remember`), and
     /// publishing a body sets it again on every entry of the view (`Vm::unprove_view_entries`).
     /// The lane's admission never carries it, so the proved call's one admission compare
-    /// (`script_call_miss`) also tests the proof; every other test of an entry ignores it
+    /// (`script_call_prove_miss`) also tests the proof; every other test of an entry ignores it
     /// (`Admission::admits`).
     pub const UNPROVEN: u64 = 1 << 61;
 }
@@ -4649,6 +4690,21 @@ impl LaneView {
                     site.header_handler.set(checked);
                 }
             }
+        }
+    }
+
+    /// Gives every record whose handler `map` names another that one, the loop headers' held
+    /// handlers too: a retired speculation's rows take their checked forms.
+    pub fn rewrite_handlers(&self, map: &impl Fn(*const ()) -> Option<*const ()>) {
+        for cell in self.records.cells.iter() {
+            let record = std::cell::UnsafeCell::raw_get(cell);
+            // SAFETY: the lane runs on the view's thread, and no reference to a handler field is live.
+            unsafe {
+                if let Some(checked) = map((*record).handler) { (*record).handler = checked; }
+            }
+        }
+        for site in &self.loops {
+            if let Some(checked) = map(site.header_handler.get()) { site.header_handler.set(checked); }
         }
     }
 
@@ -5563,6 +5619,7 @@ impl Default for LaneTier {
             tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0, recompiles: 0, stuck: LaneLeaves::NONE }),
             warm_since: std::cell::Cell::new(0),
             body_epoch: std::cell::Cell::new(0),
+            weigh_at: std::cell::Cell::new((0, 0, 0)),
             pinned: std::cell::RefCell::default(),
             history: Default::default(),
             audit_epochs: Default::default(),
@@ -5996,6 +6053,8 @@ impl EntryCell {
         self.proven_body.set(0);
         self.recovery.set(std::ptr::addr_of!(NO_RECOVERY).addr());
         self.body.set(0);
+        // The stub's entry reads the receiver from the header as any body without row entries does (`publish`).
+        self.uses_this.set(1);
     }
 
     /// Publishes `method`'s entry and recovery space; it takes the cell back when it retires: the
@@ -6010,7 +6069,9 @@ impl EntryCell {
         self.rows.set(0);
         self.proven.set(0);
         self.numbers.set(0);
-        self.uses_this.set(0);
+        // A body without row entries (a u-jit body) takes the receiver its caller writes, so a b-jit call row
+        // writes it always: a b-jit caller of a body promoted to u-jit read a stale receiver otherwise.
+        self.uses_this.set(1);
         if let Some(entries) = body.row_entries() {
             self.rows.set(entries.rows);
             method.on_retire(&self.rows, entries.rows, 0);

@@ -15,6 +15,8 @@ mod parse_stacks;
 mod byte_class;
 use byte_class::{byte_class, byte_class_of, exponent_mark, JsonByteClass};
 #[cfg(target_arch = "x86_64")]
+use byte_class::WHITESPACE_BYTES;
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::{
     __m128i, _mm_and_si128, _mm_cmpeq_epi16, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_min_epu8, _mm_movemask_epi8,
     _mm_or_si128, _mm_packs_epi16, _mm_set1_epi16, _mm_set1_epi8, _mm_setzero_si128,

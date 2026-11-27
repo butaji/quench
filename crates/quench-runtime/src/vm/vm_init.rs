@@ -46,6 +46,8 @@ impl Vm {
     ) -> Self {
         super::layer_hooks::enable_jit();
         super::layer_hooks::install_intl();
+        // A build without the WebAssembly frontend (`wasm` off) links none of its JS API.
+        #[cfg(feature = "wasm")]
         super::wasm_js::enable_wasm_js();
         // A static image's support (no `source`) links no parser: its routes never install.
         #[cfg(feature = "source")]
@@ -132,6 +134,7 @@ impl Vm {
             lane_roots: Vec::new(),
             spare_lane_stacks: Vec::new(),
             execution_mode: ExecutionMode::default(),
+            lane_tiers_run: None,
             native_execution_rejections: 0,
             js_tier_pending: FxHashMap::default(),
             #[cfg(feature = "native-execution")]
@@ -143,7 +146,7 @@ impl Vm {
             prepared_roots: vec![],
             step_native_proofs: Default::default(),
             with_stack: vec![],
-            with_scope_entered: false, scope_names: Default::default(),
+            with_scope_entered: false, this_trust: std::cell::Cell::new(1), scope_names: Default::default(),
             test262_agent: Default::default(),
             shared_async_waiters: Vec::new(),
             programs: ProgramStore::default(),

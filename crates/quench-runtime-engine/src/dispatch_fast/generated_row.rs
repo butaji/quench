@@ -53,6 +53,11 @@ view_handler! {
                     requicken(ip, generated_row!(OP, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
                 }
             }
+            // A store instance missed: the plain row stores it, with the VM's stores the instance does not
+            // carry (`frame.stores`), and re-chooses the instance from the hint it leaves (`requicken_store_form`).
+            if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                sibling!(generated_row!(OP, ACC_NONE, FLAG_UNREAD), r, ip, Carried::script_in(script, view))
+            }
             if this_store {
                 sibling!(crate::dispatch_fast::row_set_field_classify::<OP, true>, r, ip, Carried::script_in(script, view))
             }
@@ -69,7 +74,10 @@ view_handler! {
                 }
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) {
                     std::hint::assert_unchecked(i.b == quench_runtime::bytecode::FieldBase::THIS.0);
-                } else if const { FLAG != crate::dispatch_fast::NESTED_SITE && !crate::dispatch_fast::sink_site(FLAG) && FLAG != crate::dispatch_fast::LOCAL_FIELD_SITE } {
+                } else if const { crate::dispatch_fast::nested_site(FLAG) } {
+                    // A nested record's lookup is its site (`set_field_lookup_site`): `b` names the nested base, `c` is zero.
+                    std::hint::assert_unchecked(i.b == quench_runtime::bytecode::FieldBase::NESTED && i.c == 0);
+                } else if const { !crate::dispatch_fast::nested_site(FLAG) && !crate::dispatch_fast::sink_site(FLAG) && FLAG != crate::dispatch_fast::LOCAL_FIELD_SITE } {
                     // A nested read's base is its site's, not the record's operand; a local's, its slot's.
                     std::hint::assert_unchecked(i.b <= quench_runtime::bytecode::REGISTER_MASK);
                 }
@@ -87,21 +95,20 @@ view_handler! {
         }
         // The cached, private and general reads answer at their record before the staged plan runs: a
         // direct call of the lane's own read, with no erased host. A miss takes the site's miss.
-        if property && const { crate::dispatch_fast::cached_field_site(FLAG) || crate::dispatch_fast::private_field_site(FLAG) || crate::dispatch_fast::general_site(FLAG) } {
+        // A private read (its brand check throws) and a general read (it may run a getter) take the record's
+        // address and the lane's helpers, so they leave the row through `field_read_slow_row`.
+        if property && const { crate::dispatch_fast::private_field_site(FLAG) || crate::dispatch_fast::general_site(FLAG) } {
+            sibling!(field_read_slow_row::<OP, ACC, FLAG>, r, ip, view)
+        }
+        if property && const { crate::dispatch_fast::cached_field_site(FLAG) } {
             let script: *mut LaneContext = view.memory.bytes.cast();
             // The base: `this` for a `this` site, else the register the record names.
             let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
-            // A deleted `this` is no object for a cached or private read; the general read takes it as before.
-            if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() { property_miss!() }
+            // A deleted `this` is no object for a cached read; the general read takes it as before.
+            if receiver.is_deleted() { property_miss!() }
             // SAFETY: the context's program outlives the lane run.
             let code = unsafe { &*(*script).code };
-            let read = if const { crate::dispatch_fast::cached_field_site(FLAG) } {
-                LaneFrame::<ACC>::cached_read(script, code, receiver, i.imm(), i.c, 0)
-            } else if const { crate::dispatch_fast::private_field_site(FLAG) } {
-                LaneFrame::<ACC>::private_value(script, ip.addr(), code, receiver, i.imm())
-            } else {
-                crate::dispatch_fast::general_field_read(script.cast(), ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
-            };
+            let read = LaneFrame::<ACC>::cached_read(script, code, receiver, i.imm(), i.c, 0);
             match read {
                 Some(value) => {
                     // The general read's word decodes as the staged row decodes its value (`own_site_decodes`).
@@ -154,6 +161,7 @@ view_handler! {
             Concrete::storing_in(unsafe { vm(view.memory.bytes.cast::<LaneContext>()) })
         } else { Concrete::new(property_values) };
         let mut frame = row_frame::<OP, ACC, FLAG>(cx, r, ip, i, view);
+        frame.trust_this = TRUSTS_THIS;
         // A numeric local target: the frame's slot the value moves to, and the register of that number the
         // row writes, put back once it has (`FLAG_LOCAL_RESULT`). A record outside a frame run takes the
         // general step.
@@ -182,12 +190,14 @@ view_handler! {
             // `this` as the VM's own-field hit resolves it (`fixed_this_in_lane`), so a fixed one stores;
             // a plain own-field store row keeps the record's `this` and no call on its path.
             if this_store {
-                frame.this = if const { FLAG == FLAG_UNREAD } { r.this() }
+                frame.this = if const { FLAG == FLAG_UNREAD || crate::dispatch_fast::store_formed_site(FLAG) } { r.this() }
                     else { unsafe { crate::dispatch_fast::fixed_this_in_lane(cx, r) }.unwrap_or(Value::DELETED) };
             }
             // The VM's stores complete what a row's plan refuses (`PropertyFrame::field_store_host` and
-            // its siblings), at every store row.
-            frame.stores = Some(FieldStores::of(script));
+            // its siblings), at every plain store row.
+            // A store instance (`store_formed_site`) carries none: what its plan refuses, the plain row
+            // completes (`store_miss!`), so the instance makes no call and keeps its values in registers.
+            if const { !crate::dispatch_fast::store_formed_site(FLAG) } { frame.stores = Some(FieldStores::of(script)); }
             frame.plan = Some(if const { FLAG == crate::dispatch_fast::ADD_SITE } {
                 RecordPlan::own_add()
             } else if const { FLAG == crate::dispatch_fast::GENERAL_SITE } {
@@ -200,6 +210,11 @@ view_handler! {
                 RecordPlan::own_hinted(hint.receiver, hint.slot, records, const { FLAG == crate::dispatch_fast::NARROW_SITE })
             } else {
                 let hint = i.field_hint();
+                // A store instance's form is its hint layout's own: the requicken that chose the row proved it
+                // (`requicken_store_form`), and a hint a store moves retires the row (`store_miss!`, the success arm).
+                if const { crate::dispatch_fast::store_formed_site(FLAG) } {
+                    unsafe { std::hint::assert_unchecked(quench_runtime::staged::ic::layout_form(hint.receiver) == const { crate::dispatch_fast::own_site_form(FLAG) }) }
+                }
                 RecordPlan::own_store(hint.receiver, hint.slot, records)
             });
         } else if property {
@@ -231,11 +246,21 @@ view_handler! {
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
                 let other = if others { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
                 frame.plan = Some(RecordPlan::held(guard, watch, value, machine.heap_reads().live_object_records() as u64, other));
-            } else if const { FLAG == crate::dispatch_fast::NESTED_SITE || crate::dispatch_fast::sink_site(FLAG) } {
+            } else if const { crate::dispatch_fast::nested_site(FLAG) || crate::dispatch_fast::sink_site(FLAG) } {
                 // A nested read's two own hops: the record's hint is the first step's layout and
                 // slot, the site's second entry the second, both primary own entries; the base is
                 // the site's (`PropertyFrame::nested_base`). A hop the record does not hold misses.
                 let machine = unsafe { vm(script) };
+                if const { FLAG != crate::dispatch_fast::NESTED_SITE && !crate::dispatch_fast::sink_site(FLAG) } {
+                    // A formed instance's hops are its record's (`requicken_nested`): the hint the first,
+                    // `mode` the second and the base. Their guards are the check, so nothing is looked up.
+                    let hint = i.field_hint();
+                    let (layout, slot, base) = crate::dispatch_fast::nested_mode_parts(i.mode);
+                    if base == quench_runtime::bytecode::FieldBase::THIS { frame.this = r.this(); }
+                    let forms = const { crate::dispatch_fast::nested_hop_forms(FLAG) };
+                    frame.plan = Some(RecordPlan::nested_formed((hint.receiver, hint.slot, forms[0]), (layout, slot, forms[1]), base,
+                        machine.heap_reads().live_object_records() as u64));
+                } else {
                 let code = unsafe { &*(*script).code };
                 let site = unsafe { code.field_sites.get_unchecked(i.imm() as usize) };
                 let Some((_, cache)) = site.second else { property_miss!() };
@@ -256,8 +281,10 @@ view_handler! {
                     frame.stores = Some(FieldStores::of(script));
                 }
                 if site.base == quench_runtime::bytecode::FieldBase::THIS { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::nested((hint.receiver, hint.slot), (entry.receiver, entry.slot), site.base,
+                let forms = const { crate::dispatch_fast::nested_hop_forms(FLAG) };
+                frame.plan = Some(RecordPlan::nested((hint.receiver, hint.slot, forms[0]), (entry.receiver, entry.slot, forms[1]), site.base,
                     machine.heap_reads().live_object_records() as u64));
+                }
             } else if const { crate::dispatch_fast::private_field_site(FLAG) } {
                 // A private name's field of the record, under the brand its site names (`FieldPlan::Private`).
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
@@ -399,6 +426,15 @@ view_handler! {
                         }
                     }
                 }
+                // A plain store's record takes the instance of its hint's storage form (`requicken_store_form`, which
+                // leaves a tracked or narrow record to its own site). An instance whose hint a VM store moved retires.
+                if const { FLAG == FLAG_UNREAD } {
+                    let layout = frame.stored.map_or_else(|| i.field_hint().receiver, |hint| hint.receiver);
+                    crate::dispatch_fast::requicken_store_form::<OP>(script, ip, layout);
+                }
+                if const { crate::dispatch_fast::store_formed_site(FLAG) } && frame.stored.is_some() {
+                    requicken(ip, generated_row!(OP, ACC_NONE, FLAG_UNREAD));
+                }
                 next!(script, r, following(ip), Carried::script_in(script, view))
             }
             Step::Unresolved if store => store_miss!(),
@@ -475,6 +511,39 @@ view_handler! {
                 if let Some((register, _, kept)) = local { r.set(register, kept); }
                 sibling!(const { row_miss::<FLAG>(LaneFields::<OP, FLAG>::OPCODE) }, r, ip, view)
             }
+        }
+    }
+}
+
+view_handler! {
+    /// The private and general reads of a field row, out of line: a private read's brand check throws,
+    /// and a general read may run a getter, so neither runs in the row (`generated_row`). Its record's
+    /// address is the one the row named; its miss is the row's property miss.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn field_read_slow_row<OP: u16, ACC: u8, FLAG: u8>(cx, r, ip, i, view) {
+        let script: *mut LaneContext = view.memory.bytes.cast();
+        // The base: `this` for a `this` site, else the register the record names.
+        let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(i.b) };
+        // A deleted `this` is no object for a private read; the general read takes it as before.
+        if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() {
+            sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view)
+        }
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*script).code };
+        let read = if const { crate::dispatch_fast::private_field_site(FLAG) } {
+            LaneFrame::<ACC>::private_value(script, ip.addr(), code, receiver, i.imm())
+        } else {
+            crate::dispatch_fast::general_field_read(script.cast(), ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
+        };
+        match read {
+            Some(value) => {
+                // The general read's word decodes as the staged row decodes its value (`own_site_decodes`).
+                let value = if const { crate::dispatch_fast::own_site_decodes(FLAG) } { crate::dispatch_fast::own_site_decode(FLAG, value.to_bits()) } else { value };
+                r.set(i.a, value);
+                next!(script, r, following(ip), Carried::script_in(script, view))
+            }
+            None => sibling!(property_miss_row::<OP, ACC, FLAG>, r, ip, view),
         }
     }
 }

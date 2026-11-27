@@ -956,7 +956,9 @@ fn emit_narrow_read(builder: &mut FunctionBuilder<'_>, narrow: ir::Value,
 /// Establish a lane body's `LaneReceiver` once, at entry: `NO_FIELD_RECEIVER` as its shape
 /// where the receiver is no direct object or the heap bases are absent, which no folded
 /// field matches.
-fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir::Value, this: ir::Value) -> LaneReceiver {
+/// `trusted`: the code holds the lane's `this` trust (`VmFacts::this_trusted`), so `this` is a direct
+/// object the binding checked once, and only the tables are tested.
+fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir::Value, this: ir::Value, trusted: bool) -> LaneReceiver {
     use quench_runtime::staged::machine::{Binary, Lane, Relation, Unary};
     let layout = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT;
     let receiver = LaneReceiver {
@@ -976,12 +978,14 @@ fn emit_lane_receiver(builder: &mut FunctionBuilder<'_>, payload: ir::Value, thi
     stage.builder.def_var(receiver.shape, none);
     stage.builder.def_var(receiver.inline, outside);
     stage.builder.def_var(receiver.object, null);
-    let object = quench_runtime::staged::value::is_direct_object(&mut stage, this);
     let record_id = stage.raw_unary(Unary::Narrow(Lane::I32), this);
     let in_range = stage.raw_compare_imm(Relation::UnsignedLess, record_id, layout.record_capacity as i64);
     let has_records = stage.raw_compare_imm(Relation::NotEqual, records, 0);
     let has_properties = stage.raw_compare_imm(Relation::NotEqual, properties, 0);
-    let ok = stage.raw_binary(Binary::And, object, in_range);
+    let ok = if trusted { in_range } else {
+        let object = quench_runtime::staged::value::is_direct_object(&mut stage, this);
+        stage.raw_binary(Binary::And, object, in_range)
+    };
     let ok = stage.raw_binary(Binary::And, ok, has_records);
     let ok = stage.raw_binary(Binary::And, ok, has_properties);
     stage.branch_if(ok, (found, &[]), (done, &[]));
@@ -1338,7 +1342,7 @@ impl LaneHelpers {
     }
 
     /// Whether helpers are symbols a loader resolves, not table entries.
-    fn names_symbols(self) -> bool {
+    pub(crate) fn names_symbols(self) -> bool {
         matches!(self, Self::Numeric | Self::Ahead)
     }
 
@@ -1527,6 +1531,9 @@ pub(crate) struct VmFacts<'a> {
     /// Whether a lane body's entry is its proven entry (`lane_region::LoweredLane::proven`): its parameters' entry guards
     /// are taken as proved by the caller, so the lowering states them as held rather than testing them.
     pub(crate) proven_entry: bool,
+    /// Whether the lane trusts every activation's `this` as a direct object (`Vm::this_trust`): code that
+    /// holds the trust (`StableFacts::this_trust`) takes its receiver as one, and retires with the trust.
+    pub(crate) this_trusted: bool,
 }
 
 /// What offline code holds of the atoms it stores (`VmFacts::held_atoms`): the names method caches
@@ -1542,7 +1549,7 @@ impl VmFacts<'static> {
     /// The facts of no particular VM, for code shared across VMs, as a static image's is:
     /// an IsHTMLDDA object possible, no diagnostics, no known `call`, and no Stable facts.
     pub(crate) const STATIC: Self = Self { html_dda: true, diagnostics: false, tiers: tier_policy::STATIC_ROWS, online: None, frozen: false,
-        frozen_fields: None, frozen_constants: None, scalar: None, held_atoms: None, construct_plans: None, ahead: None, closed: None, proven_entry: false };
+        frozen_fields: None, frozen_constants: None, scalar: None, held_atoms: None, construct_plans: None, ahead: None, closed: None, proven_entry: false, this_trusted: false };
 }
 
 #[quench_macros::ext(CompiledVm)]
@@ -1550,7 +1557,8 @@ impl Vm {
     pub(crate) fn vm_facts(&self) -> VmFacts<'static> {
         let html_dda = self.host.globals().iter().any(|global| global.capability == quench_runtime::host::CapabilityId::IsHTMLDDA);
         VmFacts { html_dda, diagnostics: self.programs.js_jit_diagnostics_enabled(), tiers: self.programs.tiers(), online: None, frozen: false,
-            frozen_fields: None, frozen_constants: None, scalar: None, held_atoms: None, construct_plans: None, ahead: None, closed: None, proven_entry: false }
+            frozen_fields: None, frozen_constants: None, scalar: None, held_atoms: None, construct_plans: None, ahead: None, closed: None, proven_entry: false,
+            this_trusted: self.this_trust.get() == 1 }
     }
 }
 
@@ -3864,6 +3872,8 @@ impl Vm {
         let frame = frame_in_lane();
         // SAFETY: as `run_lane_method`; the caller's entry made the frame.
         let saved = unsafe { LaneEntry::of(&(*frame).dispatch) };
+        // SAFETY: as above.
+        let admits_frames = unsafe { (*frame).admits_frames };
         let moved_from = self.cache_epochs.field_entries;
         // Reentrant entries lend the same TLS context. Preserve the outer
         // recovery landing and its binding before the inner entry overwrites them.
@@ -3886,6 +3896,7 @@ impl Vm {
             // binds none of them again (`BodyRunContext::bind_run`); the per-entry words go back.
             let saved = if saved.residual == 0 && saved.field_entries == 0 { saved.keeping_run_of(&(*frame).dispatch) } else { saved };
             saved.install(&mut (*frame).dispatch);
+            (*frame).admits_frames = admits_frames;
             if self.cache_epochs.field_entries != moved_from { self.rebind_lane_field_entries(); }
             let context = &mut (*frame).context;
             (context.stack_limit, context.entry_stack, context.interrupt,
@@ -3912,6 +3923,20 @@ impl Vm {
     /// (`JsStepDispatch::refresh_object_bases`): a helper that allocated or ran guest code may
     /// have moved the record tables or the barrier's mark blocks. Every call, construct and step
     /// helper ends with it, so a row after one reads current bases and checks none.
+    /// Binds the running body's direct-call stack words again (`stack_entry_in_lane`) after a helper's call that
+    /// completed: the call's frames pushed and popped through the general loop (`LaneStack::frames_changed`), which
+    /// zeroed the plain depth limit, and without a new binding every later direct call of the run would refuse to
+    /// the helper row too. Only for a run whose body names direct calls (`admits_frames`), whether or not it entered
+    /// as a leaf: the helper's call materialized the leaf (`materialize_running_leaf_in_lane`).
+    pub(crate) fn rearm_direct_calls(&mut self) {
+        let lane = frame_in_lane();
+        // SAFETY: as below.
+        if !unsafe { (*lane).admits_frames } || self.lane_stack.plain_depth_limit.get() != 0 { return; }
+        let entry = self.stack_entry_in_lane(SHADOW_FRAMES);
+        // SAFETY: the frame lives for the thread; the running body's helper is the payload's only user.
+        unsafe { entry.bind(&mut (*lane).dispatch) };
+    }
+
     pub(crate) fn refresh_body_bases(&mut self) {
         let lane = frame_in_lane();
         // SAFETY: the frame lives for the thread; the running body's helper is the payload's only user.
@@ -4017,11 +4042,10 @@ impl LaneEntry {
     }
 }
 
-/// The words of the dispatch payload and context that stay as they are for every entry of one
-/// lane run: its VM, program, residual and store specialization, and what follows
-/// from them, the program's field cache entries (`BodyRunContext::bind_run`). An entry writes them
-/// only where its run is not the one that bound them; the words it writes per entry are its lane
-/// context (compared here only after it is written), its registers and the stack's room.
+/// The words of the dispatch payload and context that stand for every entry of one lane run: its VM, program, residual,
+/// store specialization and lane stack (its values' top word's address), and what follows from them, the field cache
+/// entries and the stack's storage addresses (`BodyRunContext::bind_run`). Per entry it writes its lane context
+/// (compared only after it is written), its registers and the stack's room.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct LaneRun {
     vm: usize,
@@ -4029,12 +4053,13 @@ struct LaneRun {
     lane_context: usize,
     residual: usize,
     stores_specialized: usize,
+    stack: usize,
 }
 
 impl LaneRun {
     #[inline]
     fn of(dispatch: &JsStepDispatch) -> Self {
-        Self { vm: dispatch.vm, program_id: dispatch.program_id, lane_context: dispatch.lane_context, residual: dispatch.residual, stores_specialized: dispatch.stores_specialized }
+        Self { vm: dispatch.vm, program_id: dispatch.program_id, lane_context: dispatch.lane_context, residual: dispatch.residual, stores_specialized: dispatch.stores_specialized, stack: dispatch.lane_values_top }
     }
 }
 
@@ -4045,22 +4070,24 @@ struct BodyRunContext {
     dispatch: JsStepDispatch,
     /// The registers of an inlined callee its lane body left inside.
     scratch: Vec<Value>,
+    /// Whether the running body's entry admitted direct-call frames (`bind_body_entry`): a helper's completed call
+    /// binds them again for it (`Vm::rearm_direct_calls`). A nested entry keeps its caller's (`run_nested_lane_method`).
+    admits_frames: bool,
 }
 
 impl BodyRunContext {
-    /// Binds the payload and context to `run`'s words, written once per run: a nested entry
-    /// of the same run (`Vm::run_nested_lane_method`) and each next entry of the lane's calls
-    /// find them standing. `field_entries` derives the program's field cache entries, which
-    /// stand until the table moves (`Vm::rebind_lane_field_entries`). The run's VM is bound
-    /// after it (`JsStepDispatch::bind_lane_storage`), so a VM that is not the last entry's
-    /// makes a new run. The native stack's limit is anchored where the run binds: the lane
-    /// run's frame is at one depth for all its entries (its calls are activations, not native
-    /// frames), a deeper run (a native callback's) has its own context and so binds its own,
-    /// and the nested entries of one run (`Vm::run_nested_lane_method`) spend the run's budget.
-    /// The interrupt and the payload, whose address is the frame's, bind once per interrupt owner.
+    /// Binds the payload and context to `run`'s words, written once per run: a nested entry of the same run
+    /// (`Vm::run_nested_lane_method`) and each next entry of the lane's calls find them standing. `field_entries` derives
+    /// the program's field cache entries, which stand until the table moves (`Vm::rebind_lane_field_entries`). The run's VM
+    /// is bound after it (`JsStepDispatch::bind_lane_storage`), so a VM that is not the last entry's makes a new run. The
+    /// native stack's limit is anchored where the run binds: the lane run's frame is at one depth for all its entries (its
+    /// calls are activations, not native frames), a deeper run (a native callback's) has its own context and so binds its
+    /// own, and the nested entries of one run (`Vm::run_nested_lane_method`) spend the run's budget. The interrupt and the
+    /// payload, whose address is the frame's, bind once per interrupt owner. The lane stack's storage addresses (`storage`)
+    /// bind with the run: no reallocation moves them.
     /// Whether the entry bound a different run than the last one's.
     #[inline(always)]
-    fn bind_run(&mut self, run: LaneRun, interrupt: &quench_runtime::ExecutionInterrupt, field_entries: impl FnOnce() -> usize) -> bool {
+    fn bind_run(&mut self, run: LaneRun, interrupt: &quench_runtime::ExecutionInterrupt, field_entries: impl FnOnce() -> usize, storage: impl FnOnce() -> crate::dispatch_fast::LaneStackStorage) -> bool {
         let owner = std::ptr::from_ref(interrupt);
         // The lane context is the entry's own activation, written by every entry; the other
         // words stand for the whole run.
@@ -4072,6 +4099,7 @@ impl BodyRunContext {
             self.dispatch.program_id = run.program_id;
             self.dispatch.residual = run.residual;
             self.dispatch.stores_specialized = run.stores_specialized;
+            storage().bind(&mut self.dispatch);
         }
         if self.context.interrupt_owner != owner {
             self.context.interrupt = interrupt.atomic_flag() as *const _;
@@ -4088,6 +4116,7 @@ impl BodyRunContext {
             context,
             dispatch: JsStepDispatch::idle(),
             scratch: Vec::new(),
+            admits_frames: false,
         }
     }
 }
@@ -7553,6 +7582,7 @@ const FUNCTION_ALIGNMENT: usize = 64;
 impl Vm {
     pub(crate) fn set_execution_mode(&mut self, mode: ExecutionMode) {
         self.execution_mode = mode;
+        self.lane_tiers_run = None;
         #[cfg(feature = "jit")]
         crate::regexp_native::enable(mode != ExecutionMode::Interpreted, (self.programs.tiers().regexp_stitch_runs(), self.programs.tiers().regexp_native_runs));
         self.set_narrow_runs(mode == ExecutionMode::Interpreted);
@@ -7607,6 +7637,16 @@ impl Vm {
     /// resume the protected-page fault back into the interpreter.
     pub(crate) fn compiled_poll_page(&self) -> Option<(usize, usize)> {
         native_poll_page(&self.execution_interrupt)
+    }
+
+    /// Whether any compiled tier may run (`tier_may_run` of every tier), decided once per execution
+    /// mode and memory policy rather than at every lane entry.
+    #[inline]
+    pub(crate) fn tiers_run_in_lanes(&mut self) -> bool {
+        match self.lane_tiers_run {
+            Some(run) => run,
+            None => *self.lane_tiers_run.insert(self.tier_may_run(crate::compiled::admission::Tier::ANY)),
+        }
     }
 
     /// Whether any of `tiers` runs: compiled execution under a memory policy
@@ -9801,7 +9841,7 @@ mod tests {
             builder.seal_all_blocks();
             builder.finalize(isa.frontend_config());
             if !observe_counter {
-                let converted = quench_runtime::vm::jit_backend::compile_function(function.clone(), &*isa, None, |_, native| {
+                let converted = quench_runtime::vm::jit_backend::compile_function_reading(function.clone(), &*isa, None, false, |_, native| {
                     let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(native);
                     let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(native, &cfg);
                     let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();

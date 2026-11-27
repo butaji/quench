@@ -11,10 +11,45 @@ pub(crate) use quench_runtime::vm::engine_types::LoopTier;
 
 #[quench_macros::ext(LoopTierOps1)]
 impl LoopTier {
-    pub(crate) fn weigh_run(&mut self, backedges: u64) {
+    /// Weighs a run that took `backedges` backward edges; `left` where it left inside the loop rather than at its
+    /// exit. Runs that each leave before their first backward edge, `widen_after_leaves` in a row, pay their entry
+    /// for nothing: the code goes and the site compiles no more, so its backward jump stays the interpreter's.
+    /// A run that keeps the code may move it to u-jit (`promote`).
+    pub(crate) fn weigh_run(&mut self, tiers: &Tiers, backedges: u64, left: bool) {
         self.runs = self.runs.saturating_add(1);
-        self.entry_misses = 0;
+        // A run does not clear `entry_misses`: a site whose published code misses its entry guard and then
+        // runs another way (the interpreter or a lower tier) would otherwise reset the count on every outer
+        // iteration and never widen (v_array_push_grow: a fresh array each outer trip, ~2,350 Ir per miss).
         self.iterations = self.iterations.saturating_add(backedges);
+        self.fruitless = if left && backedges == 0 { self.fruitless.saturating_add(1) } else { 0 };
+        self.tier_runs = self.tier_runs.saturating_add(1);
+        self.tier_left = self.tier_left.saturating_add(u32::from(left));
+        if self.demotes(tiers) {
+            // Measured: the u-jit region leaves more often than the b-jit region it replaced, so each of its
+            // runs pays more exits than its code saves. The site goes back to b-jit for good.
+            self.demoted = true;
+            self.base = true;
+            self.promote_at = None;
+            if let Some(code) = self.code.take() { code.retire(); }
+        }
+        if self.fruitless >= tiers.loops.widen_after_leaves {
+            self.compilations = tiers.loops.max_compilations;
+            if let Some(code) = self.code.take() { code.retire(); }
+        }
+        self.promote(tiers);
+    }
+
+    /// The run share that left inside the loop, per mille, of the current code's runs.
+    fn left_permille(&self) -> u32 {
+        (u64::from(self.tier_left) * quench_runtime::vm::tier_policy::PER_MILLE / u64::from(self.tier_runs.max(1))) as u32
+    }
+
+    /// Whether the u-jit region a promotion published has left more often than the b-jit region it
+    /// replaced (`base_left_permille`), over a window of `loops.warmup_taken` runs, where a compilation remains.
+    fn demotes(&self, tiers: &Tiers) -> bool {
+        let Some(base) = self.base_left_permille else { return false };
+        !self.base && !self.demoted && self.compilations < tiers.loops.max_compilations
+            && self.tier_runs >= tiers.loops.warmup_taken && self.left_permille() > base
     }
 
     /// Moves a b-jit region the default mode picked to u-jit once the loop's iterations reach
@@ -42,7 +77,7 @@ impl LoopTier {
         self.promoting && self.pending.is_none()
     }
 
-    /// Counts an entry the published code's guards declined: past `widen_after_leaves` in a row,
+    /// Counts an entry the published code's guards declined: past `widen_after_leaves` over the code's life,
     /// the code goes and the next compilation versions no loop bound on entry, once.
     pub(crate) fn missed_entry(&mut self, tiers: &Tiers) {
         if self.unbounded || self.compilations >= tiers.loops.max_compilations { return; }
@@ -214,6 +249,9 @@ impl LoopTier {
     fn publish(&mut self, vm: &mut Vm, region: crate::compiled::CompiledOsrRegion) {
         // A promoted site's stencil code goes as the u-jit region takes its place.
         if let Some(replaced) = self.code.take() { replaced.retire(); }
+        // The b-jit region's measured exits, which the u-jit region taking its place is held to (`demotes`).
+        if self.promoting { self.base_left_permille = Some(self.left_permille()); }
+        (self.tier_runs, self.tier_left) = (0, 0);
         self.promoting = false;
         self.code = Some({ let (mut facts, programs) = vm.fact_watch(); programs.publish_region(region, &mut facts) });
     }
@@ -223,9 +261,7 @@ impl LoopTier {
 fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
     tier.compilations += 1;
     crate::compiled::base_region::count(crate::compiled::base_region::Event::Compiled);
-    if site.diagnostics {
-        site.compile_attempts.set(site.compile_attempts.get().saturating_add(1));
-    }
+    if site.diagnostics { site.compile_attempts.set(site.compile_attempts.get().saturating_add(1)); }
 }
 
 /// The type each of the region's entry registers holds in the running activation's registers `r`, by
@@ -271,12 +307,12 @@ pub(crate) fn loop_compile_in_lane(
     let machine = unsafe { vm(cx) };
     // Native code reads slot representations, which the runtime keeps from its first compile on.
     machine.keep_slot_representations();
-    // The tier of this compile: b-jit where the u-jit region is not yet ahead of it, counting
-    // the interpreter's jumps and the native iterations the loop took so far.
-    let base = crate::compiled::loop_model::base_region(machine.programs.tiers(), site.span(),
-        u64::from(site.taken.get()).saturating_add(tier.iterations));
+    // The tier of this compile: b-jit first, u-jit once the loop's native iterations repay it (`base_region`).
+    // A loop whose iterations leave natively takes the stencil tier alone (`LoopRegion::stencil_only`), never promoted.
+    let base = compiles_base(machine.programs.tiers(), site, region, tier);
     tier.base = base && !crate::compiled::admission::stencil_regions();
-    tier.promote_at = crate::compiled::loop_model::promotion_taken(machine.programs.tiers(), site.span());
+    let _mark = quench_runtime::trace::CompileMark::begin(if base { "b-jit" } else { "u-jit" }, "region", site.function(), u32::from(region.header), || site.span() as usize);
+    tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);
     let program = machine.programs.get(machine.active_program);
     let function = site.function();
     let helpers = crate::compiled::process_lane_helpers();
@@ -330,7 +366,56 @@ pub(crate) fn loop_compile_in_lane(
         machine.programs.note_pending_native_calls(&watch, callees);
     }
     machine.host.after_native_compilation();
+    // BaseJIT declined the default mode's b-jit region: the site compiles again at once as a u-jit region, from the
+    // u-jit region's own inputs (its online facts, its direct callees), never the b-jit region's.
+    if recompiles_ultra(region, tier, [base, started.is_none(), admitted.is_some()]) {
+        drop(_mark);
+        return ultra_compile_when_due(cx, r, site, region, tier, (number_arrays, int_entries), (typed_captures, int_captures));
+    }
     tier.start(started, machine, site);
+}
+
+/// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
+/// or one not yet repaid at u-jit (`loop_model::base_region`); a site BaseJIT declined in the default mode compiles as a
+/// u-jit region (`LoopTier::stencil_declined`).
+fn compiles_base(tiers: &quench_runtime::vm::tier_policy::Tiers, site: &LoopSite, region: &crate::compiled::LoopRegion, tier: &LoopTier) -> bool {
+    region.stencil_only || (!tier.stencil_declined && (tier.demoted || crate::compiled::loop_model::base_region(tiers, site.span(), tier.iterations)))
+}
+
+/// The iterations at which the site's b-jit region moves to u-jit (`loop_model::promotion_taken`): never for the stencil
+/// tier's own loop, nor for a demoted site, which keeps its b-jit region (`LoopTier::demotes`).
+fn promotion_at(tiers: &quench_runtime::vm::tier_policy::Tiers, site: &LoopSite, region: &crate::compiled::LoopRegion, tier: &LoopTier) -> Option<u64> {
+    crate::compiled::loop_model::promotion_taken(tiers, site.span()).filter(|_| !region.stencil_only && !tier.demoted)
+}
+
+/// Whether a site whose b-jit region BaseJIT declined compiles again as a u-jit region: in the default mode, once
+/// (`LoopTier::stencil_declined`, which it sets), where the loop is not the stencil tier's alone.
+fn recompiles_ultra(region: &crate::compiled::LoopRegion, tier: &mut LoopTier, [base, unstarted, admitted]: [bool; 3]) -> bool {
+    use crate::compiled::admission::{stencil_regions, tier_runs, Tier};
+    let recompiles = base && unstarted && admitted && !region.stencil_only && !tier.stencil_declined && !stencil_regions() && tier_runs(&[Tier::Ultra]);
+    tier.stencil_declined |= recompiles;
+    recompiles
+}
+
+/// Compiles the u-jit region of a site whose b-jit region BaseJIT declined, once it has run long enough to repay the
+/// compile (`loop_model::ultra_region_taken`). One not repaid yet interprets on until it is (`LoopSite::interprets`),
+/// and its next attempt compiles the u-jit region (`compiles_base`, the site being `stencil_declined`).
+#[allow(clippy::type_complexity)]
+fn ultra_compile_when_due(
+    cx: *mut LaneContext,
+    r: Registers,
+    site: &LoopSite,
+    region: &crate::compiled::LoopRegion,
+    tier: &mut LoopTier,
+    (number_arrays, int_entries): (&[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)], &[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::IntRange)]),
+    (typed_captures, int_captures): (&[u16], &[u16]),
+) {
+    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
+    let due = crate::compiled::loop_model::ultra_region_taken(unsafe { vm(cx) }.programs.tiers(), site.span());
+    if u64::from(site.taken.get()) >= due {
+        return loop_compile_in_lane(cx, r, site, region, tier, number_arrays, int_entries, typed_captures, int_captures);
+    }
+    site.needed.set(u32::try_from(due).unwrap_or(u32::MAX));
 }
 
 /// The calls of `function` that a BaseJIT region of it may inline: the callees its call sites
@@ -406,15 +491,6 @@ pub(crate) fn loop_arrays_in_lane(vm: &mut Vm, r: Registers, region: &LoopRegion
     let doubles = !region.arrays.is_empty() && region.arrays.iter().all(|array| {
         vm.heap_reads().record_array(value_of((array.register, array.field), &*entry)).is_some_and(|object| object.elements().packed_double_values().is_some())
     });
-    if quench_runtime::trace::Channel::JsJit.on() {
-        for array in &region.arrays {
-            let value = value_of((array.register, array.field), &*entry);
-            let record = vm.heap_reads().record_array(value).map(|object| object.elements());
-            eprintln!("ARRAY reg={} written={} double={} dvals={}", array.register, array.written,
-                record.is_some_and(|elements| elements.is_double()),
-                record.is_some_and(|elements| elements.double_values().is_some()));
-        }
-    }
     // The view is per region: a `Dense` view reads and writes `Value`s, which a double
     // backing's words are not. A region with one double array and one that is no double
     // declines the entry rather than widen the double one for good (a `Dense` view widens
@@ -606,4 +682,17 @@ pub(crate) fn sample_array(vm: &Vm, value: Value) -> Option<quench_runtime::type
 pub(crate) fn int_entries(r: Registers, region: &LoopRegion) -> Vec<(Register, quench_runtime::typed_ir::IntRange)> {
     region.entry_registers().filter_map(|register| r.get(register).as_int()
         .map(|value| (register, quench_runtime::typed_ir::IntRange::entering(value)))).collect()
+}
+
+/// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while
+/// it warms up, counting its back edges as `interprets` does, and from then on only once an enclosing
+/// loop has warmed up too. A hot inner loop whose outer loop runs too few iterations to warm (a
+/// function called once) takes its own region instead of running as plain jumps for good.
+pub(crate) fn defers_to_enclosing(site: &LoopSite) -> bool {
+    if site.warm_backedge() { return true; }
+    site.enclosing.get().is_some_and(|enclosing| enclosing.iter().any(|outer| {
+        // SAFETY: as `inside_admitted_loop`: the sites are boxed with the lane view that runs.
+        let outer = unsafe { &**outer };
+        outer.is_admitted() && outer.enters() && outer.taken.get() >= outer.needed.get()
+    }))
 }

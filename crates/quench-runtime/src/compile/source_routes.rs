@@ -31,7 +31,7 @@ pub(crate) struct SourceRoutes {
     pub(crate) static_module_exports: fn(&str, &str) -> Option<Vec<(String, Constant)>>,
     pub(crate) typescript_has_module_syntax: fn(&str) -> Option<bool>,
     pub(crate) typescript_parameter_sites: fn(&str) -> Option<Vec<ParameterSite>>,
-    pub(crate) requires_dynamic_source: fn(&str, crate::SourceKind) -> bool,
+    pub(crate) standalone_source_demands: fn(&str, crate::SourceKind) -> Option<super::SourceDemands>,
     /// The call sites of `source`, frozen once (`call_printer::freeze_source_call_sites`).
     pub(crate) freeze_call_sites: fn(&ProgramSource),
     /// The call sites a throwing function's text gives before its source froze any.
@@ -66,7 +66,7 @@ pub fn enable() {
         static_module_exports: Engine::static_module_exports_source,
         typescript_has_module_syntax: Engine::typescript_has_module_syntax_source,
         typescript_parameter_sites: Engine::typescript_parameter_sites_source,
-        requires_dynamic_source: Engine::source_requires_dynamic_source_parsed,
+        standalone_source_demands: Engine::standalone_source_demands_parsed,
         freeze_call_sites: crate::vm::call_printer::freeze_source_call_sites,
         unfrozen_call_sites: crate::vm::call_printer::unfrozen_call_sites,
     });

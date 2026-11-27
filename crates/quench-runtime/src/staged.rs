@@ -24,7 +24,7 @@ mod concrete;
 mod word_ops;
 pub mod numeric;
 pub mod proof;
-pub use proof::{Float64, HeldLayouts, HeldShapes, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ShapeFact, Shaped};
+pub use proof::{Float64, HeldLayouts, HeldShapes, HeldViews, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ShapeFact, Shaped, TypedViewFact, Viewed};
 /// The stencil layout numbers, one source for the stencils (`#[path]`) and the runtime's const checks.
 pub mod layout_offsets;
 /// The const checks of `layout_offsets` against the runtime's own layouts.
@@ -217,6 +217,8 @@ pub mod poll;
 pub mod bump;
 mod guard;
 mod steps;
+mod apart;
+pub use apart::step_apart;
 mod control;
 mod generic;
 #[allow(unused_imports)]
@@ -266,7 +268,7 @@ pub use ic::{HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hint
 pub use object::{Form, Layout, Slots, concrete_own_read, arena_extras_layout};
 
 mod stage;
-pub use stage::{fill_by_rows, Passed, StagedRecordSpace, Stage, Table, word_bytes, word_offset};
+pub use stage::{fill_by_rows, ImageWord, Passed, StagedRecordSpace, Stage, Table, word_bytes, word_offset};
 
 mod register_frame;
 #[allow(unused_imports)]
@@ -625,6 +627,9 @@ pub const fn chain_raw_eligible(chain: [u16; 4]) -> u8 {
 /// Its operands are read as Numbers (`numeric::binary_operation`), so a raw double operand is one. These
 /// are the only rows a raw result (`MODE_RAW_OUT`) may feed: a Unary's operand reads as an int32 first.
 pub const BINARY_ROW: u16 = Op::Binary as u16;
+/// The truth jumps a `Binary` equality fuses with into one fixed-equality record (`FUSED_ROWS`' `Binary` pairs),
+/// false-jump first: the lane names their rows from here, never by opcode.
+pub const EQUALITY_JUMP_ROWS: [u16; 2] = [Op::JumpFalse as u16, Op::JumpTrue as u16];
 /// The row of `NumericAdd`, a Number binary operator (see `BINARY_ROW`).
 pub const NUMERIC_ADD_ROW: u16 = Op::NumericAdd as u16;
 /// The row of `NumericMultiply`, a Number binary operator (see `BINARY_ROW`).
@@ -1131,11 +1136,6 @@ pub const fn awaits(op: Op) -> bool { matches!(op, Op::Await) }
 pub const fn constructs(op: Op) -> bool { matches!(op, Op::Construct) }
 /// Selects a case by a string (`StringCaseIndex`).
 pub const fn selects_string_case(op: Op) -> bool { matches!(op, Op::StringCaseIndex) }
-/// Selects a case of a dense int switch (`IntCaseIndex`), whose slot the `WasmBranchTable` after it
-/// reads as an int32.
-pub const fn selects_int_case(op: Op) -> bool { matches!(op, Op::IntCaseIndex) }
-/// A branch table (`WasmBranchTable`): the jump a dense int switch or a Wasm `br_table` takes.
-pub const fn branch_table(op: Op) -> bool { matches!(op, Op::WasmBranchTable) }
 /// Stores an environment slot (`StoreEnvLocal`).
 pub const fn writes_environment_slot(op: Op) -> bool { matches!(op, Op::StoreEnvLocal) }
 /// Checks an iterator result object (`RequireIteratorResult`).

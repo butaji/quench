@@ -258,6 +258,7 @@ impl Lowered {
         let Some(mut lowered) = job.run().filter(|lowered| lowered.region.native != 0) else { return Self::Nothing };
         let native = std::mem::replace(&mut lowered.region.function, ir::Function::new());
         let ir = native.dfg.num_insts();
+        super::lane_facts::note_lane_compile(super::lane_facts::Lowers::Body, job.unit.instructions.len(), ir);
         if replans && ir * lane_region::LANE_BODY_CODE_BYTES_PER_IR > crate::compiled::tier_policy::LANE_BODY_MAX_CODE_BYTES {
             return Self::Oversized;
         }
@@ -557,22 +558,31 @@ impl Vm {
         let tiers = self.programs.tiers();
         // Before its first plan, a body's size is at least its own bytecodes' (`ir_per_bytecode`
         // each, the loop region's measure): inlining only adds to it.
-        let own_ir = |bytecodes: u64| usize::try_from(bytecodes.saturating_mul(tiers.loops.ir_per_bytecode)).unwrap_or(usize::MAX);
+        let own_ir = |bytecodes: u64| super::lane_facts::unplanned_ir(&tiers.loops, bytecodes);
         let planned = self.programs.planned_lane_ir(&site);
         let estimated = planned.unwrap_or_else(|| own_ir(program.function_get(function as usize).map_or(0, |body| body.code.len()) as u64));
         // A quick body whose runs repaid the optimizing compile was priced at that (`LaneView::optimize_due`).
         let optimize = entry.is_none() && caller.optimize_due();
+        // A function the loaded image gave a body was paid for ahead of time: a plan after that body
+        // left (a fact it took weakened) respecializes at once, as the image's install did.
+        let ahead = super::admission::ahead_unit(function).is_some() && self.programs.ahead_images(self.active_program, program).is_some();
         // The pure reads phase A decides on: the pick the observed entries price, and the level the pick leaves.
         let mut level = super::jit_backend::CompileLevel::run_default();
         let mut pick = None;
-        if let Some(entries) = observed && !optimize {
+        // A function the u-jit gave up on takes the tier below's body (`LaneBodyHistory::base_fallback`).
+        if caller.tier().history.get().base_fallback { pick = Some(super::tier_model::Pick::Base); }
+        // A function that calls itself back through other functions runs a call tree per entry,
+        // as a loop does, before any of its calls is direct (`lane_facts::recursion_cycle`).
+        let cycle = super::lane_facts::recursion_cycle(program, function, targets);
+        let recursive = entry.is_none() && !cycle.is_empty();
+        if let Some(entries) = observed && !optimize && !ahead && pick.is_none() {
             let ir = estimated;
-            pick = Some(pays_compile(tiers, program, function, entries, ir, caller, true, false));
+            pick = Some(pays_compile(tiers, program, function, (entries, recursive), ir, caller, true, false));
             if level == super::jit_backend::CompileLevel::Optimized {
                 level = super::admission::compile_level(tiers, program, function, entries, ir, caller);
             }
         }
-        let looped_taken = looped.is_none_or(|(span, taken)| taken >= super::loop_model::body_taken(tiers, span, planned.unwrap_or_else(|| own_ir(span)), true));
+        let looped_taken = ahead || looped.is_none_or(|(span, taken)| taken >= super::loop_model::body_taken(tiers, span, planned.unwrap_or_else(|| own_ir(span)), true));
         // Phase A: the compile bound, the pick and the looped iterations, in that order (`admission::LanePlan`).
         let compiles_left = self.programs.compiles_left_in_lane(&site, tiers.lane_body.compile_bound(entry.is_some()));
         let plan_unit = match super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::LanePlan,
@@ -588,12 +598,9 @@ impl Vm {
         if entry.is_none() { caller.note_compile_level(level == super::jit_backend::CompileLevel::Quick, estimated); }
         super::base_region::count(super::base_region::Event::BodyPlanned);
         let plan_started = std::time::Instant::now();
+        let _mark = quench_runtime::trace::CompileMark::begin("u-jit", "plan", function, entry.unwrap_or(0), || program.function_get(function as usize).map_or(0, |body| body.instructions().count()));
         // A unit too short to amortize its entry, or whose key a published body holds, is known
         // before its lowering; the same tests after it stay, for the unit a smaller budget made.
-        // A function that calls itself back through other functions runs a call tree per entry,
-        // as a loop does, before any of its calls is direct (`lane_facts::recursion_cycle`).
-        let cycle = super::lane_facts::recursion_cycle(program, function, targets);
-        let recursive = entry.is_none() && !cycle.is_empty();
         // A member of the cycle is called, not inlined: inlined, its call back to `function`
         // leaves the body (a direct call runs only from the body's own frame), while called it
         // is a direct call of its own body once one exists, as `function`'s self calls are.
@@ -661,7 +668,10 @@ impl Vm {
         let plan = LanePlan { unit, lowered: lane_region::LoweredLane::default(), fields, direct, closed, function, invalidation, budget, tiers };
         let watch = Rc::new(quench_runtime::code_dependencies::PublishedCode::new(()));
         let replans = !plan.unit.frames.is_empty() && budget > 0;
-        let code = super::jit_backend::OffThread::guarded((job, census, replans, level), |(job, census, replans, level)| Lowered::of(&job, census, replans, level));
+        let code = super::jit_backend::OffThread::guarded((job, census, replans, level, (function, entry.unwrap_or(0), plan.unit.instructions.len())), |(job, census, replans, level, (function, pc, bytecodes))| {
+            let _mark = quench_runtime::trace::CompileMark::begin("u-jit", "body", function, pc, || bytecodes);
+            Lowered::of(&job, census, replans, level)
+        });
         self.programs.note_pending_native_calls(&watch, plan.callees());
         Ok(PendingLaneMethod { plan, generic: generic.to_vec(), watch, code, key, site, taken: Box::new(taken) })
     }
@@ -684,7 +694,9 @@ impl Vm {
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>, work: LaneBodyWork<'_>, entry: Option<u32>) -> LaneBodyOutcome {
         // Native code reads slot representations, which the runtime keeps from its first compile on.
         self.keep_slot_representations();
-
+        if !cfg!(feature = "jit") {
+            return LaneBodyOutcome::Declined; // no run-time compile without the JIT: only image bodies run natively
+        }
         // Without the JIT's routes (`jit_routes`) the body declines and the interpreter runs.
         match crate::jit_routes::jit() {
             Some(routes) => (routes.body)(self, program, function, targets, trips, captures, direct, work, entry),
@@ -696,6 +708,8 @@ impl Vm {
     fn compile_body_work(&mut self, program: &ResidualProgram, function: u32,
         targets: &dyn Fn(u32, u32) -> Vec<CallTarget>, trips: &dyn Fn(u32, u32) -> Option<u64>, captures: &dyn Fn(Value) -> (usize, usize),
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>, work: LaneBodyWork<'_>, entry: Option<u32>) -> LaneBodyOutcome {
+        // Native code reads slot representations, which the runtime keeps from its first compile on.
+        self.keep_slot_representations();
         // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
         let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
         let (mut observed, mut looped, mut called, mut arrays) = (None, None, false, Vec::new());
@@ -713,8 +727,14 @@ impl Vm {
         loop {
             let (generic, budget) = pending;
             // A function with an ahead-of-time body takes it where a first compile would.
+            // One the image's body repaid the optimizing compile for (`LaneView::optimize_due`) compiles instead.
             if let Some(unit) = super::admission::ahead_unit(function)
-                && let Some(published) = self.install_ahead_body(unit, program, function, entry, &generic) { return LaneBodyOutcome::Published(published); }
+                && !caller.is_some_and(|view| view.optimize_due())
+                && let Some(published) = self.install_ahead_body(unit, program, function, entry, &generic)
+            {
+                if let Some(view) = caller { view.note_compile_level(true, super::ahead_images::ahead_quick_ir(self.programs.tiers(), program, function)); }
+                return LaneBodyOutcome::Published(published);
+            }
             let direct = direct(self);
             let started = match self.start_lane_method(program, function, targets, trips, captures, &direct, &generic, budget, entry, (observed, looped), called, caller.expect("a started body names its view"), &arrays) {
                 Ok(started) => started,
@@ -882,7 +902,7 @@ impl LanePlan {
             unit: self.unit, stable: std::mem::take(&mut lowered.region.stable), fields: self.fields,
             direct: self.direct, closed: self.closed, function: self.function, invalidation: self.invalidation,
             tiers: self.tiers, fault_poll: lowered.region.fault_poll,
-            exits: std::mem::take(&mut lowered.region.exits), summary: lowered.region.summary.take(), clif: lowered.clif,
+            exits: std::mem::take(&mut lowered.region.exits), summary: lowered.region.summary.take(), clif: lowered.clif, proven_calls: false,
         };
         finish_lane_method(memory, scalar, proven, facts)
     }

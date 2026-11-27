@@ -9,7 +9,10 @@
 //!
 //! Owner: one pipeline (image lowering).
 
-use quench_runtime::vm::jit_backend::relocatable_code::{RelocatableCode, Relocation};
+use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
+#[cfg(target_arch = "aarch64")]
+use quench_runtime::vm::jit_backend::relocatable_code::Relocation;
+#[cfg(target_arch = "aarch64")]
 use cranelift_codegen::binemit::Reloc;
 
 /// AArch64 `ldr xN, label` and the branch over its word.

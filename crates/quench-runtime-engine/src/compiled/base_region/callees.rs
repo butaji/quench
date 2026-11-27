@@ -183,7 +183,11 @@ impl Callees {
         facts: &quench_runtime::compile::aot_facts::AotFacts) -> Self {
         let facts = facts.function_facts(function);
         let proven = code.iter().enumerate().map(|(pc, instruction)| {
-            let callee = facts.call_target(pc as u32).filter(|_| chains(*instruction))?;
+            let target = facts.call_target(pc as u32);
+            if target.is_some() && !chains(*instruction) && quench_runtime::trace::Channel::AotLanes.on() {
+                eprintln!("aot-lanes: function {function} call at {pc} has a target but no chain: {:?}", instruction.op());
+            }
+            let callee = target.filter(|_| chains(*instruction))?;
             program.function_get(callee as usize).map(|body| proven_facts(callee, body))
         }).collect();
         Self { proven, ..Self::default() }
@@ -244,10 +248,7 @@ impl Callees {
     /// The call `shape` planned as its callee's rows (`targets`: what each site recorded), in
     /// `context`, which it spends from; none where the callee stays a call.
     pub(crate) fn inlined_call(&self, targets: &[Vec<DirectFacts>], region: &LoopRegion, context: &mut Context, shape: &CallShape) -> Option<InlineSite> {
-        // A method call's callee is read into a scratch register, not the callee register an inlined site proves.
-        if shape.method.is_some() {
-            return None;
-        }
+        // A method call's callee is the scratch register its site read writes first (`calls::method_call_inlined`).
         let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| body.numbers.get(&index).copied().or_else(|| region.number_constant(index));

@@ -147,9 +147,18 @@ impl Vm {
         let LaneStart { code, program, root, registers, base, this, pending, executing, inline_calls, script_calls, script_constructs, floor } = start;
         // The root's receiver is its window's context word (`Registers::this`); its environment
         // and captures are the window's to write where it has its own (a frame's run has none).
+        // A run's start is where the lane resumes an activation it did not bind: its `this` is checked here (`note_lane_this`).
+        crate::dispatch_fast::note_lane_this(self, this, || match root {
+            LaneRoot::Frame(frame) => self.programs.views_in_lane(program)
+                .and_then(|views| views.get(self.frames[frame].function as usize))
+                .and_then(quench_runtime::vm::program_store::derived_lane_view)
+                .is_none_or(|view| view.this_rows),
+            LaneRoot::Job(_) => true,
+        });
         registers.set_this(this);
         registers.set_env(Value::DELETED);
         registers.set_capture(std::ptr::null());
+        let tiers_run = self.tiers_run_in_lanes();
         let (views, constants) = self.programs.lane_tables(program);
         let (views, constants) = (std::ptr::from_ref(views), std::ptr::from_ref(constants));
         LaneContext {
@@ -167,7 +176,7 @@ impl Vm {
             inline_calls: inline_calls && code.kind == quench_runtime::bytecode::ProgramKind::Wasm,
             script_calls,
             script_constructs,
-            tiers_run: self.tier_may_run(crate::compiled::admission::Tier::ANY),
+            tiers_run,
             // `script_calls` starts on only where `inline_calls` is.
             returns_script_frame: false,
             instance: Value::DELETED,
@@ -246,7 +255,7 @@ impl Vm {
         };
         // SAFETY: the context's program outlives the run; `ip` is a record of
         // the innermost activation's view.
-        let (code, pc) = unsafe { (&*(*cx).code, ip.offset_from((*cx).base) as usize) };
+        let (code, pc) = unsafe { (&*(*cx).code, record_pc(cx, ip) as usize) };
         let Some(body) = code.function_get(activation.function() as usize) else {
             return;
         };
@@ -421,7 +430,7 @@ impl Vm {
         }
         // SAFETY: handlers only return records of the active view, which is the innermost
         // frame's, the lane's activations having become frames.
-        let pc = unsafe { ip.offset_from(context.base) } as usize;
+        let pc = unsafe { pc_in_view(context.base, ip) };
         let frame = context.frame();
         self.frames[frame].pc = pc;
         let raised = self.lane_completion.take_raised();

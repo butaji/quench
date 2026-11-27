@@ -24,6 +24,13 @@ pub enum World {
     Closed = 2,
 }
 
+impl World {
+    /// The world a byte (`World as u8`, an image file's) names; `None` for any other byte.
+    pub fn from_byte(byte: u8) -> Option<Self> {
+        [Self::Open, Self::Locals, Self::Closed].into_iter().find(|world| *world as u8 == byte)
+    }
+}
+
 /// How closed `program` is: its source's demands (`Engine::standalone_source_demands`, the
 /// decision every producer makes), and whether it calls a dynamic import. A program whose source
 /// is not kept is not proved closed.

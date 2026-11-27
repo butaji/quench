@@ -22,11 +22,11 @@ use quench_runtime::vm::ProgramId;
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
 #[cfg(feature = "jit")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn lane_view<'a>(vm: &Vm, function: u32, code: &Function, constants: &[Value], kind: ProgramKind,
+pub(crate) fn view_in_lane<'a>(vm: &Vm, function: u32, code: &Function, constants: &[Value], kind: ProgramKind,
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>, sites: &[FieldSite], image: bool) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(function, code, constants, vm.heap_reads(), kind, live, sites,
         crate::compiled::admission::record_plan(vm.tier_may_run(crate::compiled::admission::Tier::ANY)),
-        vm.programs.reports_on_drop(), vm.programs.tiers());
+        vm.programs.reports_on_drop(), vm.host.proper_tail_calls(), vm.programs.tiers());
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution_mode.allows_dynamic_execution() { view.admit_every_record(); }
     view
@@ -37,7 +37,7 @@ pub(crate) fn lane_view<'a>(vm: &Vm, function: u32, code: &Function, constants: 
 /// general loop.
 #[cfg(not(feature = "jit"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn lane_view<'a>(vm: &Vm, _function: u32, code: &Function, constants: &[Value], _kind: ProgramKind,
+pub(crate) fn view_in_lane<'a>(vm: &Vm, _function: u32, code: &Function, constants: &[Value], _kind: ProgramKind,
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>, _sites: &[FieldSite], _image: bool) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
@@ -60,6 +60,7 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
         tiers,
         memory_register: None,
         activation: ActivationShape::of(function),
+        this_rows: true,
         target_body: std::cell::OnceCell::new(),
         _string_case_filters: Box::new([]),
         environment_window: None,
@@ -79,6 +80,8 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        proven_counters: Box::new([]),
+        speculative_registers: Box::new([]),
     }
 }
 

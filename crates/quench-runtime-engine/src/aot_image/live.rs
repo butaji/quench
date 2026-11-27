@@ -54,7 +54,7 @@ impl Veneers<'_> {
 }
 
 /// The stub space one lane body's placement may need (`link_lane_at`).
-pub(crate) fn lane_stub_bytes(code: &RelocatableCode) -> usize {
+pub(crate) fn stub_bytes_in_lane(code: &RelocatableCode) -> usize {
     code.relocations.iter().filter(|relocation| relocation.kind == cranelift_codegen::binemit::Reloc::Arm64Call).count() * VENEER_BYTES
 }
 
@@ -133,7 +133,7 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
         let places = Places { bases: &bases, helpers: None, invalidation: invalidation.address(), calls: calls.records(),
             values: values as u64, value_counts: (image.atoms.len(), image.heap_values.len(), image.shapes.len()) };
         let mut veneers = Veneers { base: values as u64 + value_bytes as u64, next: 0, out: veneer_out };
-        place(image, &layout, (pointer.addr(), &places), (code_out, linked.as_mut_slice()), &unresolved, &mut veneers)
+        place(image, vm, &layout, (pointer.addr(), &places), (code_out, linked.as_mut_slice()), &unresolved, &mut veneers)
     })?;
     let start = code.pointer().addr();
     let bases: Box<[usize]> = layout.bases.iter().map(|at| start + at).collect();
@@ -215,12 +215,7 @@ pub(crate) fn link_lane_at(image: &AotImage, vm: &mut Vm, live: &LiveImage, func
     let mut symbol = None;
     let code = lane.code.link_through(address, |namespace, key| {
         symbol = SymbolTable::decode(image, namespace, key);
-        // A guard reads the shape the VM's caches built for its slot, or `NO_SHAPE` where none.
-        let word = match symbol {
-            Some(Symbol::GuardShape(guard)) => u64::from(symbols::guarded_shape(image, vm, guard)
-                .map_or(symbols::NO_SHAPE, |(shape, _, _)| shape)),
-            _ => resolve(image, &places, namespace, key)?,
-        };
+        let word = resolve(image, vm, &places, namespace, key)?;
         if let Some(Symbol::HeapValue(heap)) = symbol {
             roots.embed_heap_identity(quench_runtime::Value::from_bits(heap_values[heap as usize]));
         }
@@ -282,9 +277,14 @@ fn placed_heap_values(image: &AotImage, out: &[u8], at: usize) -> Box<[u64]> {
 }
 
 /// Fails where `code` names a value `unresolved` (`(namespace, key)`) could not fill.
+/// A guard of a recipe the program has not made yet is unresolved too: linked now, it would name
+/// no shape and refuse every object the program makes later; linked when it is published, it
+/// names the shape the program made (`symbols::guarded_shape`).
 pub(crate) fn require_placed(code: &RelocatableCode, unresolved: &[(u32, u32)]) -> Result<(), String> {
-    match unresolved.iter().copied().find(|&(namespace, key)| code.relocations.iter()
-        .any(|relocation| relocation.namespace == namespace && relocation.key == key))
+    use super::super::compiled::RelocKind;
+    let names = |relocation: &quench_runtime::vm::jit_backend::relocatable_code::Relocation, (namespace, key): (u32, u32)| (relocation.namespace == namespace && relocation.key == key)
+        || (namespace == RelocKind::Shape as u32 && relocation.namespace == RelocKind::GuardShape as u32 && symbols::guard_recipe(relocation.key) == key);
+    match unresolved.iter().copied().find(|&site| code.relocations.iter().any(|relocation| names(relocation, site)))
     {
         Some((namespace, key)) if namespace == super::super::compiled::RelocKind::Shape as u32 => {
             Err(format!("an AOT image shape {key} does not resolve"))
@@ -312,9 +312,9 @@ fn layout(image: &AotImage) -> Layout {
 /// image fixes at load, so one that does not link fails the image; a lane body may name what the
 /// program makes as it runs (`HeapValueRecipe::PrototypeOf`, a callee's entry cell), which
 /// resolves when it is published (`link_lane_at`), so one that does not link yet is left unplaced.
-fn place(image: &AotImage, layout: &Layout, (start, places): (usize, &Places<'_>),
+fn place(image: &AotImage, vm: &mut Vm, layout: &Layout, (start, places): (usize, &Places<'_>),
     (out, linked): (&mut [u8], &mut [bool]), unresolved: &[(u32, u32)], veneers: &mut Veneers<'_>) -> Result<(), String> {
-    let mut address = |namespace: u32, key: u32| resolve(image, places, namespace, key);
+    let mut address = |namespace: u32, key: u32| resolve(image, vm, places, namespace, key);
     for (function, body) in image.functions.iter().enumerate() {
         link_into(out, start, layout.bases[function], &body.base.code, &mut address, veneers)?;
         if let (Some(lane), Some(at)) = (&body.lane, layout.lanes[function]) {
@@ -334,7 +334,7 @@ fn link_into(out: &mut [u8], start: usize, at: usize, code: &RelocatableCode, re
 }
 
 /// The address of symbol `(namespace, key)` in this process, or `None` where it resolves to none yet.
-fn resolve(image: &AotImage, places: &Places<'_>, namespace: u32, key: u32) -> Option<u64> {
+fn resolve(image: &AotImage, vm: &mut Vm, places: &Places<'_>, namespace: u32, key: u32) -> Option<u64> {
     let symbol = SymbolTable::decode(image, namespace, key)?;
     match symbol {
         // The linked image's helpers are the ones its object names, so the linker keeps no other; an image placed in
@@ -352,9 +352,9 @@ fn resolve(image: &AotImage, places: &Places<'_>, namespace: u32, key: u32) -> O
         Symbol::NarrowUpperWords => Some(quench_runtime::value::NarrowLayout::upper_words() as u64),
         Symbol::Attention => Some(quench_runtime::execution_interrupt::attention_address()),
         Symbol::BasePc { function, pc } => base_pc(image, places.bases, function, pc),
-        // A guard names the shape the VM built for the field's slot (`link_lane_at`, which has the
-        // VM); a placement without one leaves the body unlinked (`require_placed`).
-        Symbol::GuardShape(_) | Symbol::EntryCell(_) | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) => None,
+        // A guard's shape is the immediate it compares (`object_slots::emit`), resolved in this VM.
+        Symbol::GuardShape(_) | Symbol::HolderLink(_) | Symbol::HolderValue(_) | Symbol::GuardLayout(_) => symbols::resolve_recipe(symbol, image, vm),
+        Symbol::EntryCell(_) | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) => None,
     }
 }
 

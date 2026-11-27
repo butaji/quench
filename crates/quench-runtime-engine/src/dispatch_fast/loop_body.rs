@@ -196,9 +196,10 @@ fn plan_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: &Loo
 }
 
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.
+#[cfg(feature = "jit")]
 fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
     let ir = vm.programs.planned_lane_ir(&(vm.active_program.raw(), site.function, Some(site.header)))
-        .unwrap_or_else(|| usize::try_from(site.span().saturating_mul(vm.programs.tiers().loops.ir_per_bytecode)).unwrap_or(usize::MAX));
+        .unwrap_or_else(|| crate::compiled::lane_facts::unplanned_ir(&vm.programs.tiers().loops, site.span()));
     crate::compiled::loop_model::body_taken(vm.programs.tiers(), site.span(), ir, true)
 }
 

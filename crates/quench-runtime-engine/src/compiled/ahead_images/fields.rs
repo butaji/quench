@@ -6,12 +6,13 @@
 //! symbol (`Symbol::GuardShape`), which the loader resolves to the shape's id, or to an id no
 //! record has where the VM builds none or the slot's words are not tagged values. A guess is
 //! never an observation: a miss asks the VM's caches (`NativeFieldLoad::probes_misses`), so a wrong
-//! guess costs a compare, never a leave. A store of the name guesses the same shapes, for each class
-//! of value it stores in place (`GuardAccess`): an int32, or a direct object or `null` (`StoreArm::of`
-//! of a slot typed as the class), the class the construction's own store of the field names
-//! (`stored_classes`), both where it names neither. Each guard resolves only where the slot's type
-//! holds every value of its class, so the store needs no join, and any other store, or a miss, takes
-//! the VM's store as it did before.
+//! guess costs a compare, never a leave. A store of the name takes the same shapes, with the one
+//! class of value every store of the name in the program writes (`AotFacts::field_type`): an int32,
+//! a direct object or `null`, or any tagged word. The loader admits the slot to that class, so the
+//! store is one arm whose slot holds what it writes, and a miss takes the VM's store as before. A
+//! read of a field of one class reads it as that class (`GuardAccess::ReadInt32`,
+//! `GuardAccess::ReadReference`) under the slot's dependency, the fact proven where the slot is
+//! written: its miss leaves (`NativeFieldLoad::probes_misses`), so the value it defines keeps it.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
@@ -25,41 +26,54 @@ pub(crate) fn guessed_fields(program: &ResidualProgram, unit: &lane_unit::Unit, 
     let owners = field_owners(program, facts);
     let inherited = prototype_owners(facts, &owners);
     if owners.is_empty() && inherited.is_empty() { return Vec::new(); }
-    let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit.instructions.iter().filter_map(|instruction| {
-            let (atom, site, store) = accessed(*instruction)?;
-            let loads = match (owners.get(&atom), inherited.get(&atom)) {
-                (Some(owners), _) => owners.iter()
-                    .flat_map(|&owner| if store { stored_classes(program, owner.0, atom) } else { vec![GuardAccess::Read] }.into_iter().map(move |access| (owner, access)))
-                    .map(|(owner, access)| guessed_load(program, owner, access, symbols)).collect::<Option<Vec<_>>>()?,
-                (None, Some(holders)) if !store => holders.iter().map(|&(function, slot, len)| guessed_holder_load(program, (function, slot, len), atom, symbols))
-                    .collect::<Option<Vec<_>>>()?,
-                _ => return None,
+    let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit.instructions.iter().flat_map(|instruction| accessed(program, *instruction)).filter_map(|(atom, site, store)| {
+            // A name both constructions store and prototypes hold (a task's `queue` field, the
+            // scheduler's `queue` method) guesses both: a read of either receiver finds its arm.
+            let (read, stored) = GuardAccess::of_field(facts.field_type(atom));
+            let access = if store { stored } else { read };
+            let own = owners.get(&atom).map(|owners| owners.iter()
+                .map(|&owner| guessed_load(program, owner, access, &mut *symbols)).collect::<Option<Vec<_>>>());
+            let held = inherited.get(&atom).filter(|_| !store).map(|holders| holders.iter()
+                .map(|&(function, slot, len)| guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)).collect::<Option<Vec<_>>>());
+            let loads: Vec<NativeFieldLoad> = match (own, held) {
+                (None, None) => return None,
+                (own, held) => own.unwrap_or(Some(Vec::new()))?.into_iter().chain(held.unwrap_or(Some(Vec::new()))?).collect(),
             };
+            if loads.len() > GUESSED_SHAPES { return None; }
             if loads.is_empty() { return None; }
             Some((usize::from(site), loads))
         }).collect();
     if quench_runtime::trace::Channel::AotLanes.on() {
-        let unguessed: Vec<_> = unit.instructions.iter().filter_map(|instruction| accessed(*instruction))
+        let unguessed: Vec<_> = unit.instructions.iter().flat_map(|instruction| accessed(program, *instruction))
             .filter(|(atom, _, _)| !owners.contains_key(atom) && !inherited.contains_key(atom)).filter_map(|(atom, _, _)| program.atoms.get(atom as usize)).collect();
         eprintln!("aot-lanes: guesses {} field reads ({} own names, {} prototype names), not {unguessed:?}", sites.len(), owners.len(), inherited.len());
     }
     lane_region::flat_table(sites)
 }
 
-/// The name, field-cache site and kind (a store) of a named field access: a read by name, or a
-/// named store (`Operation::is_field_store`).
-fn accessed(instruction: WideInstruction) -> Option<(u32, u16, bool)> {
+/// The name, field-cache site and kind (a store) of each named field access of `instruction`: a
+/// read by name; each read of a nested site (`FieldLookup::Site`: `this.currentTcb.link`), the
+/// first and the second, and the store into the current `this` it sinks to; or a named store
+/// (`Operation::is_field_store`).
+fn accessed(program: &ResidualProgram, instruction: WideInstruction) -> Vec<(u32, u16, bool)> {
     use quench_runtime::staged::Operation;
     if Operation::<u64, ()>::is_field_read(instruction) {
-        let Some(FieldLookup::Atom { atom, cache_site, .. }) = instruction.field_lookup() else { return None };
-        return Some((atom, cache_site, false));
+        return match instruction.field_lookup() {
+            Some(FieldLookup::Atom { atom, cache_site, .. }) => vec![(atom, cache_site, false)],
+            Some(FieldLookup::Site(index)) => program.field_sites.get(index).map(|site| {
+                let reads = [Some(site.first), site.second].into_iter().flatten().map(|(atom, cache)| (atom, cache, false));
+                let sink = site.sink.filter(|_| instruction.writes_current_this()).map(|(atom, cache)| (atom, cache, true));
+                reads.chain(sink).collect()
+            }).unwrap_or_default(),
+            None => Vec::new(),
+        };
     }
-    Operation::<u64, ()>::is_field_store(instruction).then(|| (instruction.atom_index(), instruction.cache_site_index(), true))
+    if Operation::<u64, ()>::is_field_store(instruction) { vec![(instruction.atom_index(), instruction.cache_site_index(), true)] } else { Vec::new() }
 }
 
 /// The most constructed functions a read guesses its receiver is made by: a family of shapes behind
 /// one guard each (`object_slots::field_load_groups`).
-const GUESSED_SHAPES: usize = 4;
+const GUESSED_SHAPES: usize = 8;
 
 /// By field name, the constructed functions that store a field of that name into `this`, each with
 /// the field's slot in the shape its construction makes; a name more than `GUESSED_SHAPES` such
@@ -76,10 +90,10 @@ fn field_owners(program: &ResidualProgram, facts: &AotFacts) -> BTreeMap<u32, Ve
     owners
 }
 
-/// By method name, the constructed functions whose `prototype` the program gives that name and no
-/// construction stores it into `this` (`AotFacts::prototype_fields`), each with the slot the name
-/// takes in the prototype after its `constructor` and the prototype's field count; a name more
-/// than `GUESSED_SHAPES` prototypes take is guessed by none.
+/// By method name, the constructed functions whose `prototype` the program gives that name
+/// (`AotFacts::prototype_fields`), each with the slot the name takes in the prototype after its
+/// `constructor` and the prototype's field count; a name more than `GUESSED_SHAPES` prototypes and
+/// constructions take together is guessed by none.
 fn prototype_owners(facts: &AotFacts, owners: &BTreeMap<u32, Vec<(u32, u16)>>) -> BTreeMap<u32, Vec<(u32, u16, usize)>> {
     let mut holders: BTreeMap<u32, Vec<(u32, u16, usize)>> = BTreeMap::new();
     for function in facts.constructed_functions() {
@@ -89,7 +103,7 @@ fn prototype_owners(facts: &AotFacts, owners: &BTreeMap<u32, Vec<(u32, u16)>>) -
             holders.entry(atom).or_default().push((function, slot, fields.len() + 1));
         }
     }
-    holders.retain(|atom, holders| holders.len() <= GUESSED_SHAPES && !owners.contains_key(atom));
+    holders.retain(|atom, holders| holders.len() + owners.get(atom).map_or(0, Vec::len) <= GUESSED_SHAPES);
     holders
 }
 
@@ -103,39 +117,6 @@ fn this_fields(program: &ResidualProgram, function: u32) -> Vec<u32> {
         if !fields.contains(&atom) { fields.push(atom); }
     }
     fields
-}
-
-/// The classes of value a store of field `atom` into an object `function` constructs stores in place
-/// (`GuardAccess`): the class of the constant each of the construction's own stores of the field
-/// writes (the staged row of a load of a constant into the stored register just before it: an
-/// int32 Number, or `null`),
-/// both classes where a store writes anything else (a parameter, a computed value), which the
-/// construction's stores do not tell; a constant of neither class, which a later store may still
-/// widen, adds none.
-fn stored_classes(program: &ResidualProgram, function: u32, atom: u32) -> Vec<GuardAccess> {
-    use quench_runtime::staged::{DecodeContext, Operation};
-    use quench_runtime::typed_ir::Type;
-    const BOTH: [GuardAccess; 2] = [GuardAccess::StoreInt32, GuardAccess::StoreReference];
-    let Some(body) = program.function_get(function as usize) else { return BOTH.to_vec() };
-    // The program's primitive constants as values, the table the staged row decodes a `LoadConst` from.
-    let table = |index: usize| program.constants.get(index).and_then(crate::compiled::facts::immediate).map(quench_runtime::staged::Constant::untyped);
-    let context = DecodeContext { constant_at: Some(&table), ..DecodeContext::EMPTY };
-    let instructions: Vec<WideInstruction> = body.instructions().collect();
-    let mut classes = Vec::new();
-    for (pc, store) in instructions.iter().enumerate().filter(|(_, instruction)| instruction.stores_to_this() && instruction.imm() == atom) {
-        let loaded = pc.checked_sub(1).and_then(|before| match Operation::<(), ()>::decode(instructions[before], context) {
-            Some(Operation::LoadConst { destination, constant }) if destination == store.register_a() => Some(Type::immediate(constant.value)),
-            _ => None,
-        });
-        let class = match loaded {
-            Some(ty) if ty.is_subtype(Type::INT32) => &[GuardAccess::StoreInt32][..],
-            Some(ty) if ty.is_subtype(Type::language(quench_runtime::ValueType::Null)) => &[GuardAccess::StoreReference][..],
-            Some(_) => &[][..],
-            None => &BOTH[..],
-        };
-        for access in class { if !classes.contains(access) { classes.push(*access); } }
-    }
-    classes
 }
 
 /// The read of method `atom` of an object a construction of `function` makes, which its
@@ -168,6 +149,6 @@ fn guessed_load(program: &ResidualProgram, (function, slot): (u32, u16), access:
     let key = symbols.guard_shape(recipe, slot, access)?;
     (key < quench_runtime::staged::ic::SYMBOLIC_SHAPE).then_some(NativeFieldLoad {
         shape: quench_runtime::staged::ic::SYMBOLIC_SHAPE | key, holder: None, slot, storage_len: fields.len(), storage: None,
-        ty: access.stored().unwrap_or(quench_runtime::typed_ir::Type::ANY), inherited: None, function_shape: false, raw_double: false, formed: None, holder_id: None,
+        ty: access.stored().or(access.read()).unwrap_or(quench_runtime::typed_ir::Type::ANY), inherited: None, function_shape: false, raw_double: false, formed: None, holder_id: None,
     })
 }

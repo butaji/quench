@@ -94,12 +94,11 @@ pub(crate) fn loop_arrays(unit: &super::super::lane_unit::Unit, loops: &[(usize,
             let resolved = base.and_then(|base| array_source(unit, leaders, &written, (|at| captured(header, at), &held),
                 |slot| typed_captures.contains(&slot), pc, base));
             let Some(source) = resolved else { continue };
-            let kind = base.filter(|base| !written.contains(base))
-                .and_then(|base| typed_kinds.iter().find(|(own, _)| *own == base).map(|(_, kind)| *kind))
-                .or_else(|| match source {
-                    ArraySource::Register(register) => typed_kinds.iter().find(|(own, _)| *own == register).map(|(_, kind)| *kind),
-                    ArraySource::Capture(_) | ArraySource::Field(_) => None,
-                });
+            let kind_of = |register: Register| typed_kinds.iter().find(|(own, _)| *own == register).map(|(_, kind)| *kind);
+            let kind = match source {
+                ArraySource::Register(register) => base.filter(|base| !written.contains(base)).and_then(kind_of).or_else(|| kind_of(register)),
+                ArraySource::Capture(_) | ArraySource::Field(_) => None,
+            };
             // A double region stores raw doubles: a typed capture's raw NaN could carry a hole's
             // bits (`heap::DOUBLE_LEN`), so its elements are read boxed, NaN canonical.
             if views == ElementViews::Double && matches!(source, ArraySource::Capture(_)) { continue; }

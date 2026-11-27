@@ -154,6 +154,9 @@ impl SharedNodeState {
     }
 
     /// The source set in `slot`, if any.
+    pub(crate) fn poll_source(&self, slot: PollSlot) -> Option<PollSource> {
+        self.poll_sources[slot as usize]
+    }
 
     /// The release hooks of each state its module wrote, in teardown order (`Armed`).
     pub(crate) fn armed_hooks(&self) -> impl Iterator<Item = Hooks> {

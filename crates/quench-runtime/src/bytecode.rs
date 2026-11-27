@@ -62,7 +62,7 @@ pub use unary_operators::*;
 mod source_positions;
 pub(crate) use source_positions::{SourcePositions, SourcePositionsBuilder};
 mod function_caches;
-pub use function_caches::{FunctionCaches, LazyFlag};
+pub use function_caches::{FunctionCaches, LazyFlag, ProvenArgsEntry, PROVEN_ARGS_SEEDS};
 pub use atoms::{AtomSequence, AtomTable};
 
 /// Infix of the compiler's hidden atom for a named function expression's own binding:
@@ -2652,6 +2652,15 @@ impl Function {
             // A direct eval beside names resolved through a scope may declare dynamic bindings, which only
             // a frame (or a suspended record) keeps: the scope's other names the window's handlers serve.
             || self.evals_in_scope() && self.instructions_of(|op| matches!(op, Op::ResolveName | Op::LoadResolvedName)).next().is_some()
+    }
+
+    /// This function with `instructions` as its code and `registers` registers: the code of an
+    /// inlining unit (N7, `lane_unit::Unit`), whose records a lane view derives as its own. Every
+    /// other fact is the function's: its per-PC tables stay the original's, which the unit's
+    /// origins map to. `None` where the unit is too long to index.
+    pub fn with_unit_code(&self, instructions: &[WideInstruction], registers: u16) -> Option<Function> {
+        let code = (0..instructions.len()).map(Instr::wide).collect::<Option<Vec<_>>>()?;
+        Some(Function { code, wide: instructions.to_vec(), registers, ..self.clone() })
     }
 
     /// Every instruction in fixed-width form.

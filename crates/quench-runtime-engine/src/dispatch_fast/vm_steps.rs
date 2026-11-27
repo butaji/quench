@@ -221,8 +221,7 @@ unsafe fn owner_step_in(cx: *mut LaneContext, call_pc: u64, record: WideInstruct
 /// dropped after it (`clone_env`). The step runs as `stepped` runs one.
 ///
 /// # Safety
-/// As `body_general_step_record`; `context` is the running lane's, and `call_pc` a record of its
-/// running body.
+/// `context` is the running lane's, and `call_pc` a record of its running body.
 pub(crate) unsafe extern "C" fn body_general_step(_vm: u64, _residual: u64, context: u64, call_pc: u64) -> u64 {
     #[cfg(not(feature = "jit"))] return crate::compiled::LANE_CALL_MISSED;
     // An ahead body runs from its entry trampoline, with no lane run to step in: it leaves at
@@ -252,6 +251,9 @@ pub(crate) unsafe extern "C" fn body_general_step(_vm: u64, _residual: u64, cont
 /// # Safety
 /// As `body_general_step`.
 pub(crate) unsafe extern "C" fn owner_step(_vm: u64, _residual: u64, context: u64, call_pc: u64) -> u64 {
+    #[cfg(not(feature = "jit"))] return crate::compiled::LANE_CALL_MISSED;
+    // As `body_general_step`: an ahead body has no lane run, so the record is the interpreter's.
+    if context == 0 { return crate::compiled::LANE_CALL_MISSED; }
     unsafe { stepped(context, |cx| {
         let body = (&*(*cx).code).function(running_function_in_lane(cx) as usize);
         let record = body.widened(body.code[call_pc as usize]);

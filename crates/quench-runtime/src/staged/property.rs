@@ -12,6 +12,7 @@
 #[path = "property_slots.rs"]
 mod slots;
 use slots::{formed_slot, kept_slot, word_formed_slot};
+pub(super) use slots::guard_receiver_layout;
 use super::ic::{self, IcOp, Reached};
 use super::object::{object_record_at, Form, Layout};
 use super::{value, Frame, NumericFrame, NumericStage, Operation, Stage, Step};
@@ -138,6 +139,9 @@ pub struct StoreArm {
     /// Whether the site left the record's storage form open (`Form::Either`): a raw store
     /// then tests the inline flag at run time, which a proven arena run skips.
     pub(crate) unformed: bool,
+    /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):
+    /// its guard compares the record's own word, which proves the form, so the store tests none.
+    pub layout: bool,
 }
 
 impl StoreArm {
@@ -146,9 +150,9 @@ impl StoreArm {
     /// the arm admits an int32, or for a slot that holds any direct object, that type; `None`
     /// where the slot's type holds no such value, so every store of it goes through the VM.
     pub fn of((shape, slot): (u32, u16), slot_ty: Type, fact: Type) -> Option<Self> {
-        if fact.is_subtype(slot_ty) { return Some(Self { shape, slot, holds: None, raw_double: false, unformed: false }); }
+        if fact.is_subtype(slot_ty) { return Some(Self { shape, slot, holds: None, raw_double: false, unformed: false, layout: false }); }
         let holds = if slot_ty.direct_object_part() == Some(Type::DIRECT_OBJECT_FAMILY) { slot_ty } else { Type::INT32 };
-        holds.is_subtype(slot_ty).then_some(Self { shape, slot, holds: Some(holds), raw_double: false, unformed: false })
+        holds.is_subtype(slot_ty).then_some(Self { shape, slot, holds: Some(holds), raw_double: false, unformed: false, layout: false })
     }
 
     /// `StoreArm::of` for a slot whose arena words are raw doubles where `raw_double`: only a
@@ -160,6 +164,11 @@ impl StoreArm {
         if !raw_double { return Some(arm); }
         (arm.holds.is_none() && fact.is_subtype(Type::NUMBER) && form != super::Form::Packed)
             .then_some(Self { raw_double: true, unformed: form == super::Form::Either, ..arm })
+    }
+
+    /// This arm guarded by the layout id `shape` names (`layout`), where it stores a tagged word.
+    pub fn as_layout(self) -> Self {
+        Self { layout: !self.raw_double, ..self }
     }
 }
 
@@ -227,17 +236,19 @@ pub trait PlanSource {
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
     /// The store plan of cache site `site`.
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>>;
-    /// The two own hops `(exact shape, slot)` of a nested read `a.b.c` the source holds as data (a
-    /// lane record's hint and its site's second entry); `None` where it holds none.
+    /// The two own hops `(guard, slot, form)` of a nested read `a.b.c` the source holds as data (a
+    /// lane record's hint and its site's second entry): the guard an exact shape's compare
+    /// (`IcOp::GuardShape`), or a layout id's that proves the form too (`IcOp::GuardFormed`); each form
+    /// the storage form its site fixed (`Form::Either` where it fixed none); `None` where it holds none.
     #[inline(always)]
-    fn nested_hops(&self) -> Option<[(u32, u16); 2]> { None }
+    fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> { None }
 }
 
 impl<P: PlanSource> PlanSource for &P {
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>> { (**self).field_plan(lookup) }
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>> { (**self).store_plan(site) }
     #[inline(always)]
-    fn nested_hops(&self) -> Option<[(u32, u16); 2]> { (**self).nested_hops() }
+    fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> { (**self).nested_hops() }
 }
 
 /// The plans of a frame that proved none.
@@ -450,6 +461,15 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
     #[inline(always)]
     fn store_admitted(&mut self, _stage: &mut S, _miss: S::Miss) -> Option<()> { Some(()) }
 
+    /// `store_admitted` for an in-place store, split: what every store needs is tested here; the
+    /// test that no method cache names the atom is answered instead, for the arm to take unless
+    /// the store is quiet (`store::admit_named`). `None` inside where nothing is left to test.
+    #[inline(always)]
+    fn store_admission(&mut self, stage: &mut S, miss: S::Miss) -> Option<Option<S::Cond>> {
+        self.store_admitted(stage, miss)?;
+        Some(None)
+    }
+
     /// What `fast` stores, which leaves at the edge it is given; where it misses, `slow` (the
     /// VM's store) instead, and past the join only what both prove holds.
     #[inline(always)]
@@ -597,6 +617,9 @@ fn run_owned<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F, (owner
     if let [IcOp::GuardLayout(word), IcOp::LoadSlot { slot, storage_len, rep, .. }] = ops {
         return word_formed_slot(stage, frame, (owner, direct), &at, *word, (*slot, *rep, *storage_len), miss);
     }
+    if let [IcOp::GuardImageLayout(key), IcOp::LoadSlot { slot, storage_len, rep, .. }] = ops {
+        return slots::image_layout_slot(stage, frame, (owner, true), &at, *key, (*slot, *rep, *storage_len), miss);
+    }
     let [IcOp::GuardShape(shape), rest @ ..] = ops else { return ic::run(stage, ops, at, records, miss) };
     if direct && let [IcOp::LoadSlot { slot, form: Form::Arena, rep, storage_len }] = rest
         && frame.proven_shape(stage, owner).map(|(proven, _)| proven) != Some(*shape)
@@ -641,6 +664,15 @@ fn chain<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F, first: (Ow
     Some(object)
 }
 
+/// One own hop of a nested read: `object`'s record, under `guard`, its `slot` in `form`.
+#[inline(always)]
+fn nested_hop<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F, object: S::Word,
+    (guard, slot, form): (IcOp<'static>, u16, Form), miss: S::Miss) -> Option<S::Word> {
+    let at = frame.receiver_record(stage, Owner::Temporary, object, false, miss)?;
+    let ops = [guard, IcOp::LoadSlot { slot, form, storage_len: usize::from(slot) + 1, rep: crate::typed_ir::Representation::Tagged }];
+    ic::run(stage, &ops, at, None, miss)
+}
+
 /// `GetField`: `base`'s value, as the loop's entry or the record of an OSR region already
 /// holds it, else read through `lookup`'s plan.
 #[inline(always)]
@@ -651,15 +683,11 @@ pub(super) fn get_field<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mu
     if base.0 == FieldBase::NESTED {
         // A nested lookup's base is the site's, which the frame names; its links keep no proof.
         // Two own hops inline, each one exact-shape compare and one slot load, as the hand read.
-        let hops = frame.plans().nested_hops()?;
-        let mut object = frame.nested_base(stage, miss)?;
-        for (shape, slot) in hops {
-            let at = frame.receiver_record(stage, Owner::Temporary, object, false, miss)?;
-            let ops = [IcOp::GuardShape(shape), IcOp::LoadSlot { slot, form: Form::Either,
-                storage_len: usize::from(slot) + 1, rep: crate::typed_ir::Representation::Tagged }];
-            object = ic::run(stage, &ops, at, None, miss)?;
-        }
-        return Some(object);
+        // The two hops written out, not looped, so each hop's guard folds to its own compare.
+        let [first, second] = frame.plans().nested_hops()?;
+        let base = frame.nested_base(stage, miss)?;
+        let middle = nested_hop(stage, frame, base, first, miss)?;
+        return nested_hop(stage, frame, middle, second, miss);
     }
     // A local base is read through the frame's local (`PropertyFrame::local_base`), which keeps no
     // proof of its object, as a temporary's.

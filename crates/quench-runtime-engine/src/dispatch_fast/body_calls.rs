@@ -155,6 +155,10 @@ pub(crate) unsafe fn body_call_status(context: u64, call_pc: u64) -> (u64, bool)
     };
     // SAFETY: `context` is the running lane's.
     unsafe { refresh_body_bases(context) };
+    let vm = unsafe { self::vm(cx) };
+    // A completed call leaves the running body's frames as it found them: its run's direct calls are bound again,
+    // once its own activation stands (a body entered through its cell is a leaf until its first helper call).
+    if status == LANE_CALL_COMPLETED && unsafe { (*cx).leaf.call }.is_null() { vm.rearm_direct_calls(); }
     note_call_status(cx, "call", call_pc, status);
     (status, in_place)
 }
@@ -338,12 +342,20 @@ fn construct_admitted(cx: *mut LaneContext, vm: &Vm) -> Result<(), u64> {
 }
 
 /// The receiver `callee`'s plan finishes (`planned_construction`, or a forwarding constructor's
-/// fields), else, for `new Array()` of the realm's own `Array`, ArrayCreate(0), an empty array of
-/// `Array.prototype`, which calls nothing.
+/// fields), else, for `new Array(...)` of the realm's own `Array`, the array the lane's own
+/// construction makes (`Vm::intrinsic_array_construction`: `new Array(n)`'s holes, or the
+/// values), which calls nothing; an invalid length is a miss, whose RangeError the VM throws.
 fn constructed_in_place(vm: &mut Vm, call: &BodyCall, callee: Value) -> Option<Value> {
     let this = planned_construction(vm, callee, call.argument())
         .or_else(|| forwarded_fields_in_lane(vm, callee, call.argument()))
-        .or_else(|| (call.argc() == 0 && vm.realm_array_constructor(callee)).then(|| vm.hole_array(0)))?;
+        .or_else(|| {
+            if !vm.realm_array_constructor(callee) { return None; }
+            if call.argc() == 0 { return Some(vm.hole_array(0)); }
+            // SAFETY: the registers do not move while the values are read; the array is made after.
+            let values = unsafe { call.values() };
+            let values: smallvec::SmallVec<[Value; 4]> = values.iter().copied().collect();
+            vm.intrinsic_array_construction(callee, &values)
+        })?;
     note_allocation(vm);
     Some(this)
 }
@@ -581,8 +593,13 @@ pub(crate) fn enter_published_body(cx: *mut LaneContext, ip: Ip, r: Registers, v
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
     // A function of a program with a loaded AOT image takes the image's body at its first entry, no warm-up.
-    if own.cell_body().is_none() && own.body_view_in_lane().is_none() && vm.programs.ahead_images(program, code).is_some() {
-        specialize_in_lane(cx, own, function, true, &[], None);
+    // One the image holds no lane body for gives its prologue back, once: its entries run its records,
+    // not this path and the image lookup again (as `tier_enter_in_lane` releases a declined body).
+    if own.cell_body().is_none() && own.body_view_in_lane().is_none() && !own.declined_in_lane() && vm.programs.ahead_images(program, code).is_some()
+        && !specialize_in_lane(cx, own, function, true, &[], None)
+    {
+        own.release_from_tier();
+        return Resumed::At(r, base, Carried::script_in(cx, view));
     }
     // A body a lifecycle edge retired gives its prologue back and warms again.
     let Some(method) = own.cell_body().or_else(|| own.body_view_in_lane()) else { own.settle_retired_body(); return Resumed::At(r, base, Carried::script_in(cx, view)) };

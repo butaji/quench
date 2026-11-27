@@ -36,6 +36,8 @@ pub(crate) enum EmitImm {
     /// Shape recipe `key` of an ahead image (`ic::SYMBOLIC_SHAPE`): the symbol its loader resolves
     /// to the shape's id in the VM it links to, or to an id no record has where it builds none.
     Shape(u32),
+    /// A word an ahead image's loader resolves for a holder guard key (`staged::ImageWord`).
+    Image(quench_runtime::staged::ImageWord, u32),
 }
 
 impl From<u64> for EmitImm { fn from(bits: u64) -> Self { Self::Const(bits) } }
@@ -55,6 +57,7 @@ impl Emit<'_, '_> {
         match imm {
             EmitImm::Const(bits) => self.constant(bits),
             EmitImm::Shape(key) => crate::symbol_words::symbol_address(self.builder, crate::compiled::lane_region::relocs::RelocKind::GuardShape as u32, key),
+            EmitImm::Image(word, key) => crate::symbol_words::symbol_address(self.builder, crate::compiled::lane_region::relocs::RelocKind::of_image_word(word) as u32, key),
         }
     }
     fn compare(&mut self, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value { self.raw_compare(relation, a, b) }
@@ -63,7 +66,7 @@ impl Emit<'_, '_> {
     fn compare_imm(&mut self, relation: Relation, a: ir::Value, imm: EmitImm) -> ir::Value {
         match imm {
             EmitImm::Const(bits) => self.raw_compare_imm(relation, a, bits as i64),
-            EmitImm::Shape(_) => {
+            EmitImm::Shape(_) | EmitImm::Image(..) => {
                 let symbol = self.word(imm);
                 let b = if self.builder.func.dfg.value_type(a) == ir::types::I32 { self.narrow(symbol) } else { symbol };
                 self.raw_compare(relation, a, b)
@@ -88,10 +91,11 @@ impl Stage for Emit<'_, '_> {
         let tag = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
         if shape & tag != 0 { EmitImm::Shape(shape & !tag) } else { EmitImm::Const(u64::from(shape)) }
     }
+    fn image_word(&mut self, word: quench_runtime::staged::ImageWord, key: u32) -> EmitImm { EmitImm::Image(word, key) }
     fn load_site(&mut self, at: Access, base: ir::Value, offset: EmitImm) -> ir::Value {
         match offset {
             EmitImm::Const(bits) => self.load_u64(at, base, bits as i32),
-            EmitImm::Shape(_) => unreachable!("a shape is never an offset"),
+            EmitImm::Shape(_) | EmitImm::Image(..) => unreachable!("a shape or a holder's word is never an offset"),
         }
     }
     fn shape_in_site(&mut self, shape: ir::Value, shapes: &[u32]) -> ir::Value { self.shape_in(shape, shapes) }
@@ -124,7 +128,6 @@ impl Stage for Emit<'_, '_> {
     fn or(&mut self, a: ir::Value, b: ir::Value) -> ir::Value { self.raw_binary(Binary::Or, a, b) }
     fn and(&mut self, a: ir::Value, b: ir::Value) -> ir::Value { self.raw_binary(Binary::And, a, b) }
     fn shr(&mut self, a: ir::Value, b: ir::Value) -> ir::Value { self.raw_binary(Binary::ShiftRightUnsigned, a, b) }
-    fn imm_word(&mut self, imm: EmitImm) -> ir::Value { self.word(imm) }
     /// The immediate forms (`iadd_imm_s`, `imul_imm_s`, ...): a constant an operand of the
     /// instruction, not a register holding it. An element's address is then an index scaled in
     /// the load itself (`[values, index, lsl #3]`) where a `mov` of 8 and a `mul` left two
@@ -132,9 +135,13 @@ impl Stage for Emit<'_, '_> {
     fn add_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().iadd_imm_s(a, bits as i64),
-            EmitImm::Shape(_) => unreachable!("a shape is never an offset"),
+            imm => {
+                let v = self.word(imm);
+                self.raw_binary(Binary::Add, a, v)
+            }
         }
     }
+    fn imm_word(&mut self, imm: EmitImm) -> ir::Value { self.word(imm) }
     fn mul_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match (imm.into(), self.raw_lane(a)) {
             // A power of two is a shift, which the backend folds into the addressing mode of
@@ -145,7 +152,6 @@ impl Stage for Emit<'_, '_> {
                 self.builder.ins().ishl_imm_s(a, bits.trailing_zeros() as i64)
             }
             (EmitImm::Const(bits), Lane::I64) => self.builder.ins().imul_imm_s(a, bits as i64),
-            (EmitImm::Shape(_), _) => unreachable!("a shape is never an offset"),
             (imm, _) => {
                 let v = self.word(imm);
                 self.raw_binary(Binary::Mul, a, v)
@@ -155,19 +161,28 @@ impl Stage for Emit<'_, '_> {
     fn and_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().band_imm_s(a, bits as i64),
-            EmitImm::Shape(_) => unreachable!("a shape is never an offset"),
+            imm => {
+                let v = self.word(imm);
+                self.raw_binary(Binary::And, a, v)
+            }
         }
     }
     fn or_imm(&mut self, a: ir::Value, imm: impl Into<EmitImm>) -> ir::Value {
         match imm.into() {
             EmitImm::Const(bits) => self.builder.ins().bor_imm_s(a, bits as i64),
-            EmitImm::Shape(_) => unreachable!("a shape is never an offset"),
+            imm => {
+                let v = self.word(imm);
+                self.raw_binary(Binary::Or, a, v)
+            }
         }
     }
     fn shr_imm(&mut self, a: ir::Value, shift: impl Into<EmitImm>) -> ir::Value {
         match shift.into() {
             EmitImm::Const(bits) => self.builder.ins().ushr_imm_s(a, bits as i64),
-            EmitImm::Shape(_) => unreachable!("a shape is never an offset"),
+            shift => {
+                let v = self.word(shift);
+                self.raw_binary(Binary::ShiftRightUnsigned, a, v)
+            }
         }
     }
     fn sar32_imm(&mut self, a: ir::Value, shift: u32) -> ir::Value {
@@ -209,20 +224,7 @@ impl Stage for Emit<'_, '_> {
     /// proved immediate never asks (`staged::store`); a stage with no payload answers no, and
     /// the store leaves at its miss.
     fn store_gate(&mut self, space: quench_runtime::staged::StagedRecordSpace, record_id: ir::Value, value: ir::Value) -> ir::Value {
-        let Some(payload) = self.gate else { return self.ult(record_id, record_id) };
-        let (logged, join) = (self.builder.create_block(), self.builder.create_block());
-        self.builder.set_cold_block(logged);
-        let open = self.builder.append_block_param(join, types::I8);
-        let watch = std::mem::offset_of!(super::super::JsStepDispatch, head.store_watch);
-        quench_runtime::staged::barrier::store_unlogged(self, payload, watch, super::super::store_mark_list(space), record_id, value, logged)
-            .expect("an Emit guard always continues");
-        let yes = self.raw_const(Lane::I8, 1);
-        self.goto(join, &[yes]);
-        self.builder.switch_to_block(logged);
-        let no = self.raw_const(Lane::I8, 0);
-        self.goto(join, &[no]);
-        self.builder.switch_to_block(join);
-        open
+        self.gate_word(|stage, payload, watch, logged| quench_runtime::staged::barrier::store_unlogged(stage, payload, watch, super::super::store_mark_list(space), record_id, value, logged))
     }
     /// Whether a store of a value the slot's type holds needs no barrier log
     /// (`Heap::held_store_unlogged`): slot observation sees nothing of it, so the tracking bit of
@@ -545,5 +547,7 @@ impl NumericStage for Emit<'_, '_> {
 #[cfg(all(test, feature = "jit"))]
 pub(crate) mod tests;
 mod effects;
+mod gate;
 #[cfg(all(test, feature = "jit"))] mod tier_homomorphism_tests;
 #[cfg(all(test, feature = "jit", target_arch = "x86_64"))] mod ir_predict_tests;
+

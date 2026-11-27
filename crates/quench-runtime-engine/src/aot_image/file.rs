@@ -1,4 +1,4 @@
-//! The file form of an `AotImage`: magic, build id, fingerprint, whether its program is closed, the recipe tables and atom
+//! The file form of an `AotImage`: magic, build id, fingerprint, how closed its program is, the recipe tables and atom
 //! texts, the base PC labels, operand records and proven call sites, then per function its base and lane code with
 //! relocations. Every number is
 //! little-endian; `Words` reads it back and rejects a file that ends early or names an unknown tag.
@@ -51,11 +51,7 @@ pub(crate) fn from_bytes(bytes: &[u8]) -> Result<AotImage, String> {
         return Err("images from another quench-node build".into());
     }
     let fingerprint = words.quad()?;
-    let world = match words.byte()? {
-        0 => quench_runtime::compile::aot_facts::World::Open,
-        1 => quench_runtime::compile::aot_facts::World::Locals,
-        _ => quench_runtime::compile::aot_facts::World::Closed,
-    };
+    let world = quench_runtime::compile::aot_facts::World::from_byte(words.byte()?).ok_or("an AOT image's world is unknown")?;
     let (shapes, heap_values, atoms) = read_recipes(&mut words)?;
     let labels = (0..words.half()?).map(|_| Ok((words.half()?, words.half()?))).collect::<Result<_, String>>()?;
     let calls = (0..words.half()?).map(|_| read_call(&mut words)).collect::<Result<_, String>>()?;

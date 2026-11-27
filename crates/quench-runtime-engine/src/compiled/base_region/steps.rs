@@ -346,7 +346,7 @@ fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -
     let helper = if shape.form == CallForm::Plain { layout.ending.call_helper() } else { shape.form.helper() };
     let helper = call_plan::helper_address(helpers, helper).ok_or("call: no helper address")?;
     let (spills, reloads) = (layout.spills(pc), if shape.returning { Vec::new() } else { layout.spills(pc + 1) });
-    let proven_args = if layout.inlined(pc) { 0 } else { layout.proven_args.get(shape.call_pc as usize).copied().unwrap_or(0) };
+    let proven_args = if layout.inlined(pc) || layout.callees(shape.call_pc).is_empty() { 0 } else { layout.proven_args.at(shape.call_pc as usize) };
     let read = shape.method.map(|method| super::plan::method_read(shape.this, method.cache, method.scratch)).transpose()?;
     let chain = shape.method.map_or_else(Vec::new, |method| super::plan::chain_reads(layout, shape.this, method.cache, method.scratch));
     // The holders the chain's reads answer through: the body subscribes to them, so a change of their values retires it.
@@ -354,7 +354,9 @@ fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -
     let plan = CallPlan { shape, direct: layout.callees(shape.call_pc), helper, spills: &spills, reloads: &reloads, proven_args, read, chain, builtin: layout.builtin(shape.call_pc) };
     let CallChain { mut parts, records: record, choice } = call_plan::plan_call(&plan)?;
     // An image's direct rows name the site's record (`name_records`).
-    if helpers == LaneHelpers::Ahead { name_records(&mut parts, &record, crate::aot_image::Symbol::CallRecord { function: layout.id, pc: shape.call_pc }); }
+    if helpers == LaneHelpers::Ahead && let Some(callee) = layout.callees(shape.call_pc).first() {
+        name_records(&mut parts, &record, crate::aot_image::Symbol::CallRecord { function: layout.id, pc: shape.call_pc, callee: callee.function });
+    }
     note(|totals, _| if choice == Choice::Direct { totals.direct_calls += 1 } else { totals.helper_calls += 1 });
     if choice != Choice::Direct && quench_runtime::fallback::on() {
         quench_runtime::fallback::note_at_focus(quench_runtime::fallback::Fallback::HelperCall,

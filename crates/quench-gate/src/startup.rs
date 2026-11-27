@@ -4,6 +4,12 @@
 //! module, written into the scratch directory by this step), and the peak resident set of the
 //! first two: `wait4`'s `ru_maxrss` of the child (Linux, in kilobytes).
 //!
+//! It also holds the peak resident set of each V8-v7 fixture in `--no-jit` and the default mode, the
+//! median of three runs (`V8_SUITE`), and the focus fixtures' touched text (`TEXT_FIXTURES`): the kilobytes of the host's
+//! own functions the run executes (cachegrind's functions with instructions, sized by `nm`). Peak
+//! resident set moves with the box's page cache and the link layout; touched text moves only when
+//! a change makes a run execute more of the binary.
+//!
 //! Each measurement is held to `crates/quench-tier-corpus/startup_budgets.txt`, one row per
 //! `<case> <mode> <metric> <ceiling>`. More than 2% over its ceiling fails. More than 10% under it
 //! fails too, with the value to lower the ceiling to, so the ceilings only shrink. A run with
@@ -20,7 +26,6 @@ use std::{
     ffi::{c_int, c_long},
     fmt::Write as _,
     fs::{self, File},
-    io,
     os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
@@ -38,8 +43,19 @@ const DEFAULT: &str = "default";
 /// The cases measured under callgrind, and the cases whose peak resident set is measured.
 const CASES: [&str; 3] = ["empty", "hello", "module"];
 const RSS_CASES: [&str; 2] = ["empty", "hello"];
+/// The V8-v7 suite (the `quench-bench/js-engine-benchmark` submodule; its fixtures are what its `run.js`
+/// loads), whose peak resident set per fixture is held in the bars' two modes: each fixture is `base.js`, the fixture and a runner that
+/// throws on a failed validation. The median of `V8_RUNS` runs, as file pages make one run noisy.
+const V8_SUITE: &str = "quench-bench/js-engine-benchmark/v8-v7";
+const V8_MODES: [&str; 2] = [INTERPRETER, DEFAULT];
+const V8_RUNS: usize = 3;
+/// The fixtures whose touched text is held: the bench the plan works on (a cachegrind run of a
+/// fixture takes about a minute).
+const TEXT_FIXTURES: [&str; 1] = ["v8-richards"];
+const V8_RUNNER: &str = "BenchmarkSuite.RunSuites({ NotifyError(name, error) { throw error; } });\n";
 const IR: &str = "ir";
 const RSS: &str = "rss_kb";
+const TEXT: &str = "text_kb";
 /// Functions in the generated module the `module` case requires.
 const FUNCTIONS: usize = 200;
 /// A measurement more than this many percent over its ceiling fails.
@@ -188,6 +204,25 @@ fn write_scripts(scratch: &Path) -> Result<BTreeMap<&'static str, PathBuf>, Stri
     Ok(BTreeMap::from([("empty", empty), ("hello", hello), ("module", main)]))
 }
 
+/// The suite's fixtures, as its own `run.js` loads them after `base.js`.
+fn v8_fixtures(run: &str) -> Vec<&str> {
+    run.lines().filter_map(|line| line.trim().strip_prefix("load('")?.strip_suffix("');")?.strip_suffix(".js")).filter(|name| *name != "base").collect()
+}
+
+/// The V8-v7 fixtures as runnable scripts in `scratch`, by case name (`v8-<fixture>`).
+fn write_v8_scripts(root: &Path, scratch: &Path) -> Result<Vec<(String, PathBuf)>, String> {
+    let suite = root.join(V8_SUITE);
+    let read = |name: &str| fs::read_to_string(suite.join(name))
+        .map_err(|error| format!("{}: {error} (git submodule update --init {V8_SUITE})", suite.join(name).display()));
+    let base = read("base.js")?;
+    let run = read("run.js")?;
+    v8_fixtures(&run).into_iter().map(|fixture| {
+        let path = scratch.join("scripts").join(format!("v8-{fixture}.js"));
+        write_file(&path, &format!("{base}\n{}\n{V8_RUNNER}", read(&format!("{fixture}.js"))?))?;
+        Ok((format!("v8-{fixture}"), path))
+    }).collect()
+}
+
 /// The environment every measured run starts with: the mode's JIT flags, no caches, a fresh
 /// cache directory.
 fn environment(command: &mut Command, mode: &str, scratch: &Path) {
@@ -221,6 +256,65 @@ fn instructions(config: &Config, host: &Path, mode: &str, script: &Path, scratch
     parse_totals(&text).ok_or_else(|| format!("{}: no totals line", out.display()))
 }
 
+/// The size in bytes of each function symbol of `host`, by mangled name (symbols sharing a name
+/// add up).
+fn function_sizes(config: &Config, host: &Path) -> Result<BTreeMap<String, u64>, String> {
+    let listing = process::run(config.command("nm").arg("-S").arg("--defined-only").arg(host))?;
+    if !listing.success {
+        return Err(listing.excerpt());
+    }
+    let mut sizes = BTreeMap::new();
+    for line in listing.stdout.lines() {
+        if let [_, size, kind, name] = line.split_whitespace().collect::<Vec<_>>()[..]
+            && matches!(kind, "t" | "T" | "w" | "W")
+            && let Ok(size) = u64::from_str_radix(size, 16)
+        {
+            *sizes.entry(name.to_owned()).or_insert(0) += size;
+        }
+    }
+    Ok(sizes)
+}
+
+/// The functions with instructions in a cachegrind output file.
+fn executed_functions(text: &str) -> std::collections::BTreeSet<&str> {
+    let mut executed = std::collections::BTreeSet::new();
+    let mut function = None;
+    for line in text.lines() {
+        if let Some(name) = line.strip_prefix("fn=") {
+            function = Some(name);
+        } else if let (Some(name), Some(count)) = (function, line.split_whitespace().nth(1))
+            && line.starts_with(|c: char| c.is_ascii_digit())
+            && count != "0"
+        {
+            executed.insert(name);
+        }
+    }
+    executed
+}
+
+/// The kilobytes of `host`'s own functions one run of `host mode script` executes, under cachegrind.
+fn touched_text_kb(config: &Config, host: &Path, mode: &str, script: &Path, scratch: &Path, sizes: &BTreeMap<String, u64>) -> Result<u64, String> {
+    let out = scratch.join("cachegrind.out");
+    let mut command = config.command("valgrind");
+    command
+        .arg("--tool=cachegrind")
+        .arg("--cache-sim=no")
+        .arg("--demangle=no")
+        .arg(format!("--cachegrind-out-file={}", out.display()))
+        .args((mode != INTERPRETER).then_some("--smc-check=all"))
+        .arg(host)
+        .args((mode != DEFAULT).then_some(mode))
+        .arg(script);
+    environment(&mut command, mode, scratch);
+    let run = process::run(&mut command)?;
+    if !run.success {
+        return Err(format!("{} {mode} {} failed under cachegrind\n{}", host.display(), script.display(), run.excerpt()));
+    }
+    let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    let _ = fs::remove_file(&out);
+    Ok(executed_functions(&text).into_iter().filter_map(|name| sizes.get(name)).sum::<u64>() / 1024)
+}
+
 /// The `rusage` of a finished child, laid out as glibc's `struct rusage` on 64-bit Linux.
 #[repr(C)]
 #[derive(Default)]
@@ -235,26 +329,46 @@ unsafe extern "C" {
     fn wait4(pid: c_int, status: *mut c_int, options: c_int, rusage: *mut Rusage) -> c_int;
 }
 
-/// The peak resident set of one run of `host mode script`, in kilobytes: the child's `ru_maxrss`
-/// from `wait4`. The child's output goes to files in `scratch`, so nothing blocks on a full pipe.
+/// The first argument of a re-run of this gate binary that measures one child (`measure_child`): then the file to
+/// write its peak to and the command.
+const MEASURE_RSS: &str = "--measure-rss";
+
+/// The peak resident set of one run of `host mode script`, in kilobytes. A child's `ru_maxrss`
+/// starts at the high-water mark of the process that spawned it (Linux carries it through `exec`),
+/// and this gate grows past the runs it measures (35 MB after reading cachegrind output), so a fresh
+/// copy of this binary spawns the run (`measure_child`). The output goes to files in `scratch`.
 fn peak_rss_kb(config: &Config, host: &Path, mode: &str, script: &Path, scratch: &Path) -> Result<u64, String> {
     let open = |name: &str| File::create(scratch.join(name)).map_err(|error| format!("{}: {error}", scratch.join(name).display()));
-    let mut command = config.command(host);
-    command.args((mode != DEFAULT).then_some(mode)).arg(script).stdout(open("stdout")?).stderr(open("stderr")?);
+    let out = scratch.join("peak_rss_kb");
+    let gate = env::current_exe().map_err(|error| format!("current_exe: {error}"))?;
+    let mut command = config.command(gate);
+    command.arg(MEASURE_RSS).arg(&out).arg(host).args((mode != DEFAULT).then_some(mode)).arg(script).stdout(open("stdout")?).stderr(open("stderr")?);
     environment(&mut command, mode, scratch);
-    let child = command.spawn().map_err(|error| format!("cannot run {}: {error}", host.display()))?;
+    let status = command.status().map_err(|error| format!("cannot run {}: {error}", host.display()))?;
+    if !status.success() {
+        return Err(format!("{} {mode} {} exited with {status}", host.display(), script.display()));
+    }
+    let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
+    text.trim().parse().map_err(|error| format!("{}: {error}", out.display()))
+}
+
+/// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
+/// `ru_maxrss` (kilobytes) to `OUT`, and exits with its status.
+pub fn measure_child() -> Option<std::process::ExitCode> {
+    let mut args = env::args_os().skip(1);
+    if args.next()? != MEASURE_RSS {
+        return None;
+    }
+    let (out, command) = (args.next()?, args.collect::<Vec<_>>());
+    let child = Command::new(&command[0]).args(&command[1..]).spawn();
+    let Ok(child) = child else { return Some(std::process::ExitCode::from(127)) };
     let (mut status, mut usage): (c_int, Rusage) = (0, Rusage::default());
     // SAFETY: `child` is an unwaited child of this process, and `status` and `usage` are valid
     // for writes for the duration of the call.
-    let reaped = unsafe { wait4(child.id() as c_int, &mut status, 0, &mut usage) };
-    if reaped < 0 {
-        return Err(format!("wait4: {}", io::Error::last_os_error()));
+    if unsafe { wait4(child.id() as c_int, &mut status, 0, &mut usage) } < 0 || fs::write(out, usage.maxrss.to_string()).is_err() {
+        return Some(std::process::ExitCode::from(126));
     }
-    let exit = ExitStatus::from_raw(status);
-    if !exit.success() {
-        return Err(format!("{} {mode} {} exited with {exit}", host.display(), script.display()));
-    }
-    Ok(usage.maxrss as u64)
+    Some(std::process::ExitCode::from(if ExitStatus::from_raw(status).success() { 0 } else { 1 }))
 }
 
 /// The measurements as a table: name, measured value, ceiling.
@@ -284,6 +398,21 @@ pub fn run(config: &Config) -> Verdict {
             measured.insert(key(case, mode, RSS), kilobytes);
         }
     }
+    let sizes = function_sizes(config, &host)?;
+    for (case, script) in write_v8_scripts(&config.root, &scratch)? {
+        for mode in V8_MODES {
+            if TEXT_FIXTURES.contains(&case.as_str()) {
+                measured.insert(key(&case, mode, TEXT), touched_text_kb(config, &host, mode, &script, &scratch, &sizes)?);
+            }
+            // The default mode's peak moves 3-4% with its background compile's timing: no ceiling can hold it
+            // without a band, so its code creep is held by touched text and its peak by the scoreboard.
+            if mode == INTERPRETER {
+                let mut runs = (0..V8_RUNS).map(|_| peak_rss_kb(config, &host, mode, &script, &scratch)).collect::<Result<Vec<_>, _>>()?;
+                runs.sort_unstable();
+                measured.insert(key(&case, mode, RSS), runs[V8_RUNS / 2]);
+            }
+        }
+    }
     let _ = fs::remove_dir_all(&scratch);
 
     let path = config.root.join(BUDGETS);
@@ -311,6 +440,17 @@ mod tests {
 
     fn rows(entries: &[(&str, &str, &str, u64)]) -> Ceilings {
         entries.iter().map(|&(case, mode, metric, value)| (key(case, mode, metric), value)).collect()
+    }
+
+    #[test]
+    fn v8_fixtures_are_what_run_js_loads_after_base() {
+        assert_eq!(v8_fixtures("// x\nload('base.js');\nload('richards.js');\nload('earley-boyer.js');\n"), ["richards", "earley-boyer"]);
+    }
+
+    #[test]
+    fn executed_functions_are_those_with_instructions() {
+        let text = "events: Ir\nfl=a.rs\nfn=_RNv1\n3 0\nfn=_RNv2\n4 0\n5 7\nfn=_RNv3\n1 0\n";
+        assert_eq!(executed_functions(text).into_iter().collect::<Vec<_>>(), ["_RNv2"]);
     }
 
     #[test]
