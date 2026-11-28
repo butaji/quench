@@ -1409,12 +1409,6 @@ pub(super) fn enter_cell_body_in_lane(
     // SAFETY: the program store keeps a derived view alive with its program.
     let own = unsafe { &*target.view };
     let method = own.cell_method()?;
-    // Most entries of a published body come through its cell: one of the audit's interpreted
-    // epoch activates the call as the lane's own would (`lane_body_audit`).
-    // SAFETY: the running context; its records are the caller's.
-    if own.audit_entry(false, || unsafe { (*cx).base } == own.records() || activation_reentered(vm, own.records(), 1)) {
-        return None;
-    }
     let window = fill_window_in_lane(vm, target, passed, argc);
     if !body_admits_in_lane(cx, method, CALLEE_ACTIVATION_PENDING) {
         // SAFETY: the window starts at the stack's top, which the fill moved.
