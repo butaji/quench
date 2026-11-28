@@ -257,6 +257,7 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
         let (any, total) = facts.any_fields();
         eprintln!("aot-lanes: any fields {any} of {total}");
         eprintln!("aot-lanes: closed world {world:?}: {} call targets ({} guessed), {} closed sets, {} constructions, {} field owners, {} this classes", facts.call_targets.len(), facts.guessed_calls.len(), facts.call_candidates.len(), facts.construct_targets.len(), facts.field_owners.len(), facts.this_classes.len());
+        eprintln!("aot-lanes: numbers {} functions, prototype fields {} functions, field types {}", facts.numbers.len(), facts.prototype_fields.len(), facts.field_types.len());
     }
     facts
 }
