@@ -200,6 +200,9 @@ fn solve_with(program: &ResidualProgram, world: World, openers: Option<&[u32]>, 
     resolved.retain(|key, _| !undominated.contains(&census::fact_key(*key)));
     let flows = analyze_typed(&resolved, &accessor_names, None, &none);
     let mut census = Census::of(&flows, world, classes.clone());
+    // The first pass's dominance used the untyped flows; the typed pass joins a capture's global to the closure its
+    // store writes, so the same keys are judged again over the flows the call targets read (`frozen`).
+    let (undominated, _) = frozen::undominated_closures(program, &flows, &first_facts, &census, &first_escapes);
     census.undominated = undominated;
     census.phases = phase::folds(program, &flows, &census);
     let mut facts = AotFacts::unsolved(world);

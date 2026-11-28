@@ -36,6 +36,8 @@ pub(crate) mod live;
 pub(crate) mod file;
 #[path = "aot_image/page.rs"]
 mod page;
+#[path = "aot_image/value_table.rs"]
+pub(crate) mod value_table;
 #[path = "aot_image/demand.rs"]
 pub mod demand;
 #[cfg(feature = "jit")]

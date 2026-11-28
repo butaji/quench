@@ -216,11 +216,11 @@ impl Record {
         // A capture of the parent's environment reads the parent's slot: its cell is the slot's settled cell, which the
         // function depends on as a `Key::Slot` (`AotFacts::captured_slot_cell`).
         if let Some(crate::staged::Operation::LoadCapture { depth, slot, .. }) = decoded(instruction)
-            && let Some(owner) = ctx.scope.owner(ctx.id, depth)
+            && let Some(key) = ctx.scope.capture_key(ctx.id, depth, slot)
         {
-            self.reads.insert(Key::Slot { owner, slot });
-            self.key_reads.push((pc as u32, Key::Slot { owner, slot }));
-            if depth == 0 {
+            self.reads.insert(key);
+            self.key_reads.push((pc as u32, key));
+            if depth == 0 && let Some(owner) = ctx.scope.owner(ctx.id, depth) {
                 self.captures.insert((owner, slot));
             }
         }

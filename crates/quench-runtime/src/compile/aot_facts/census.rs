@@ -269,9 +269,13 @@ impl Census {
         }).collect()
     }
 
-    /// The function a callee fact names: a closure, or the single closure of a binding.
+    /// The function a callee fact names: a closure, or the single closure of a binding. A binding whose store does not
+    /// dominate every read holds `undefined` at a read before it (`Census::undominated`), so the cell's closure is no
+    /// call target there: the load's value is the binding's, not the closure the cell joins.
     pub(super) fn target(&self, callee: Word) -> Option<u32> {
-        if let Some(function) = callee.cell.ty.body_index() {
+        let unproven = callee.origin.and_then(Origin::key)
+            .is_some_and(|key| !self.wild(key) && self.undominated.contains(&fact_key(key)));
+        if !unproven && let Some(function) = callee.cell.ty.body_index() {
             return Some(function);
         }
         match callee.origin? {

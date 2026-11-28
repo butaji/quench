@@ -66,6 +66,11 @@ const TYPED_ARRAY_CONSTRUCTORS: [(&str, TypedArrayKind); 9] = [
 pub(super) struct Scope {
     /// Each function's parent, by function id.
     parents: Vec<Option<u32>>,
+    /// The root script activation's environment names, by capture slot: its function and `var` declarations are
+    /// the global object's bindings, so a capture of one is a read of that global.
+    root_environment: Vec<u32>,
+    /// Whether the root is a Script, whose root `var` and function declarations are global properties.
+    script_root: bool,
     /// Whether the program is a Module: its root is strict code, whose `this` is `undefined` (`root_this_is_global`).
     module: bool,
     /// The atoms that name the global object.
@@ -133,6 +138,8 @@ impl Scope {
             parents: (0..program.function_count())
                 .map(|id| program.with_record(id, |function| function.parent))
                 .collect(),
+            root_environment: program.function(0).environment_atoms.iter().copied().collect(),
+            script_root: matches!(program.kind, ProgramKind::Script),
             module: matches!(program.kind, ProgramKind::Module),
             protocols: program.atoms.iter().enumerate().filter(|(_, name)| super::readers::PROTOCOL_NAMES.contains(&name.as_ref())).map(|(atom, _)| atom as u32).collect(),
             constant_types: program.constants.iter().zip(constant_atoms(program))
@@ -317,6 +324,19 @@ impl Scope {
     /// The function owning the environment `depth` levels out from `function`, which a capture reads.
     pub(super) fn owner(&self, function: u32, depth: u16) -> Option<u32> {
         (0..=depth).try_fold(function, |owner, _| self.parents.get(owner as usize).copied().flatten())
+    }
+
+    /// The binding a capture of `slot` at `depth` reads from `function`: a root Script's environment slot names the
+    /// same global the root's `StoreName` writes, so a function declaration read through a closure resolves as the
+    /// global binding (`Key::Global`) rather than a slot no write records.
+    pub(super) fn capture_key(&self, function: u32, depth: u16, slot: u16) -> Option<Key> {
+        let owner = self.owner(function, depth)?;
+        if self.script_root && owner == 0
+            && let Some(&atom) = self.root_environment.get(usize::from(slot))
+        {
+            return Some(Key::Global(atom));
+        }
+        Some(Key::Slot { owner, slot })
     }
 }
 

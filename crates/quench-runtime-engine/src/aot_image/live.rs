@@ -10,7 +10,7 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AotImage, base::NO_ENTRY, symbols::{self, Symbol, SymbolTable}};
+use super::{AotImage, base::NO_ENTRY, symbols::{self, Symbol, SymbolTable}, value_table::ValueTable};
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::folded_roots::FoldedRoots;
 use quench_runtime::vm::Vm;
@@ -84,12 +84,11 @@ struct Places<'a> {
     helpers: Option<&'a [usize]>,
     invalidation: usize,
     calls: &'a [UnsafeCell<CallRecord>],
-    /// The address of the value table (`Symbol::Atom`, `HeapValue`, `Shape`): one 64-bit word per
-    /// atom (its id), heap value (its bits) and shape (its id), placed beside the code so an
-    /// `adrp` reaches it and a value relocation can load it.
+    /// The address of the value table (`ValueTable`): one 64-bit word per run-time symbol, placed beside the code so
+    /// a link-time `adrp/add` pair reaches it and the code loads the word or address the VM fills.
     values: u64,
-    /// How many words that table holds, per section.
-    value_counts: (usize, usize, usize),
+    /// The symbols each slot holds.
+    table: &'a ValueTable,
 }
 
 /// Registers the image's RegExp searches: placed from the image where the JIT links it, else
@@ -121,19 +120,20 @@ pub(crate) fn install(image: &AotImage, vm: &mut Vm) -> Result<LiveImage, String
     let invalidation = Invalidation::default();
     let calls = BoundCalls::of(image);
     let mut linked = vec![false; image.functions.len()];
-    let value_bytes = value_words(image) * std::mem::size_of::<u64>();
+    let table = ValueTable::of(image);
+    let value_bytes = table.len() * std::mem::size_of::<u64>();
     let code = CodeMemory::assemble(layout.length + value_bytes + veneer_bytes(image), |pointer, out| {
         let (code_out, veneer_out) = out.split_at_mut(layout.length + value_bytes);
         let bases: Box<[u64]> = layout.bases.iter().map(|at| (pointer.addr() + at) as u64).collect();
         let values = pointer.addr() + layout.length;
-        let unresolved = place_values(image, vm, code_out, layout.length)?;
+        let unresolved = place_values(image, vm, invalidation.address(), code_out, layout.length)?;
         // A base body names only what the image itself fixes; a lane body may name a heap value the
         // program has not made yet, which `place` leaves unplaced until it is published.
         for function in &image.functions { require_placed(&function.base.code, &unresolved)?; }
         let places = Places { bases: &bases, helpers: None, invalidation: invalidation.address(), calls: calls.records(),
-            values: values as u64, value_counts: (image.atoms.len(), image.heap_values.len(), image.shapes.len()) };
+            values: values as u64, table: &table };
         let mut veneers = Veneers { base: values as u64 + value_bytes as u64, next: 0, out: veneer_out };
-        place(image, vm, &layout, (pointer.addr(), &places), (code_out, linked.as_mut_slice()), &unresolved, &mut veneers)
+        place(image, &layout, (pointer.addr(), &places), (code_out, linked.as_mut_slice()), &unresolved, &mut veneers)
     })?;
     let start = code.pointer().addr();
     let bases: Box<[usize]> = layout.bases.iter().map(|at| start + at).collect();
@@ -192,60 +192,24 @@ pub(crate) fn linked(image: &AotImage, table: &LinkedTable) -> Result<LiveImage,
         entries: table.entries.into(), bases: table.bases.into(), lanes, lane_values: table.lane_values, helpers: Some(table.helpers) })
 }
 
-/// Links `function`'s lane body in place in the executable's lane text (`LiveImage::lanes`), its value table the image's
-/// one (`LiveImage::lane_values`), refilled first from this VM: every word and every immediate is written, whatever the
-/// text held (a dumped image's text holds the dumping run's). The text is writable only while it links. Returns the code's
-/// address and length, and the heap identities it embeds.
+/// Fills the image's writable value table for `function`'s lane body and returns the body's address, length and the
+/// heap identities its slots name. The body was linked into the executable's text by the system linker, against the
+/// table slots and the image's own static symbols (`object`), so the process writes data only: no code page is made
+/// writable or patched.
 #[cfg(unix)]
 pub(crate) fn link_placed_lane(image: &AotImage, vm: &mut Vm, live: &LiveImage, function: u32) -> Result<(usize, usize, FoldedRoots), String> {
     let lane = image.functions.get(function as usize).and_then(|function| function.lane.as_ref()).ok_or("no lane body")?;
     let address = live.lanes.get(function as usize).copied().flatten().ok_or("the image placed no lane text for it")?;
-    let code_len = lane.code.code.len();
-    let length = code_len + stub_bytes_in_lane(&lane.code);
-    let value_bytes = value_words(image) * std::mem::size_of::<u64>();
-    writable_text(&[(live.lane_values, value_bytes), (address, length)], || {
-        // SAFETY: the object placed `value_words` words of lane value table at `lane_values`, and `length` bytes of lane text
-        // at `address` (`object::lane_text`); both are writable for this closure.
-        let values = unsafe { std::slice::from_raw_parts_mut(live.lane_values as *mut u8, value_bytes) };
-        let unresolved = place_values(image, vm, values, 0)?;
-        require_placed(&lane.code, &unresolved)?;
-        let heap_values = placed_heap_values(image, values, 0);
-        // SAFETY: as above.
-        let out = unsafe { std::slice::from_raw_parts_mut(address as *mut u8, length) };
-        let (code_out, veneer_out) = out.split_at_mut(code_len);
-        let mut veneers = Veneers { base: (address + code_len) as u64, next: 0, out: veneer_out };
-        let places = live_places(image, live, live.lane_values as u64);
-        let roots = link_code(image, vm, &places, (lane, &heap_values), address as u64, &mut veneers, code_out)?;
-        Ok((address, length, roots))
-    })
-}
-
-/// Runs `link` with each `(address, length)` span of executable text writable, then makes them executable again and
-/// flushes the instruction cache over them.
-#[cfg(unix)]
-fn writable_text<T>(spans: &[(usize, usize)], link: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    // SAFETY: sysconf has no preconditions.
-    let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).map_err(|_| "no page size")?;
-    let pages = |(address, length): (usize, usize)| {
-        let start = address & !(page - 1);
-        (start, (address + length).next_multiple_of(page) - start)
-    };
-    let protect = |protection| spans.iter().filter(|span| span.1 > 0).try_for_each(|&span| {
-        let (start, bytes) = pages(span);
-        // SAFETY: the spans are the executable's own lane text, mapped for the process.
-        if unsafe { libc::mprotect(start as *mut libc::c_void, bytes, protection) } == 0 { Ok(()) }
-        else { Err(format!("mprotect of the lane text failed: {}", std::io::Error::last_os_error())) }
-    });
-    protect(libc::PROT_READ | libc::PROT_WRITE)?;
-    // Written, the pages are no longer the file's: a resident-set release must keep them.
-    for &span in spans.iter().filter(|span| span.1 > 0) {
-        let (start, bytes) = pages(span);
-        quench_runtime::placed_text::note_written(start, start + bytes);
-    }
-    let linked = link();
-    protect(libc::PROT_READ | libc::PROT_EXEC)?;
-    for &(address, length) in spans { crate::compiled::code_heap::views::flush_icache(address as *mut u8, length); }
-    linked
+    let table = ValueTable::of(image);
+    let value_bytes = table.len() * std::mem::size_of::<u64>();
+    // SAFETY: the object placed `table.len()` words of lane value table at `lane_values` (`object::value_data`).
+    let values = unsafe { std::slice::from_raw_parts_mut(live.lane_values as *mut u8, value_bytes) };
+    let unresolved = place_values(image, vm, live.invalidation.address(), values, 0)?;
+    require_placed(&lane.code, &unresolved)?;
+    let heap_values = placed_heap_values(image, &table, values, 0);
+    let mut roots = FoldedRoots::default();
+    for value in heap_values.iter() { roots.embed_heap_identity(quench_runtime::Value::from_bits(*value)); }
+    Ok((address, lane.code.code.len(), roots.settled()))
 }
 
 /// Links `function`'s lane body at `address`, where it will run, writing its code and value table
@@ -256,25 +220,26 @@ pub(crate) fn link_lane_at(image: &AotImage, vm: &mut Vm, live: &LiveImage, func
     let lane = image.functions.get(function as usize).and_then(|function| function.lane.as_ref())
         .ok_or_else(|| "no lane body".to_owned())?;
     let code_len = lane.code.code.len();
-    let value_bytes = value_words(image) * std::mem::size_of::<u64>();
+    let table = ValueTable::of(image);
+    let value_bytes = table.len() * std::mem::size_of::<u64>();
     let stubs = lane.code.relocations.iter().filter(|relocation| relocation.kind == PatchKind::Arm64Call).count() * VENEER_BYTES;
     if out.len() < code_len + value_bytes + stubs { return Err("lane body is larger than its placement".to_owned()) }
     let (code_out, veneer_out) = out.split_at_mut(code_len + value_bytes);
     // The value table follows the code in the same block, so its `adrp` is in range.
-    let unresolved = place_values(image, vm, code_out, code_len)?;
+    let unresolved = place_values(image, vm, live.invalidation.address(), code_out, code_len)?;
     require_placed(&lane.code, &unresolved)?;
     // The symbols resolve to the table's slots, so a heap value's identity is the word it holds.
-    let heap_values = placed_heap_values(image, code_out, code_len);
+    let heap_values = placed_heap_values(image, &table, code_out, code_len);
     let mut veneers = Veneers { base: address + (code_len + value_bytes) as u64, next: 0, out: veneer_out };
     let places = live_places(image, live, address + code_len as u64);
-    link_code(image, vm, &places, (lane, &heap_values), address, &mut veneers, &mut code_out[..code_len])
+    link_code(image, &places, (lane, &heap_values), address, &mut veneers, &mut code_out[..code_len])
 }
 
 /// The places a lane body of `live` resolves its symbols to, its value table at `values`.
 fn live_places<'a>(image: &AotImage, live: &'a LiveImage, values: u64) -> PlacesOwned<'a> {
     PlacesOwned {
         bases: live.bases.iter().map(|base| *base as u64).collect(), helpers: live.helpers, invalidation: live.invalidation.address(),
-        calls: live.calls.records(), values, value_counts: (image.atoms.len(), image.heap_values.len(), image.shapes.len()),
+        calls: live.calls.records(), values, table: Box::new(ValueTable::of(image)),
     }
 }
 
@@ -285,20 +250,20 @@ struct PlacesOwned<'a> {
     invalidation: usize,
     calls: &'a [UnsafeCell<CallRecord>],
     values: u64,
-    value_counts: (usize, usize, usize),
+    table: Box<ValueTable>,
 }
 
 /// Links `lane`'s code to run at `address` into `out`, its symbols at `places`; `heap_values` are the value table's heap
 /// words, whose identities the code embeds and the returned roots keep.
-fn link_code(image: &AotImage, vm: &mut Vm, places: &PlacesOwned<'_>, (lane, heap_values): (&quench_runtime::vm::engine_types::LaneImage, &[u64]), address: u64,
+fn link_code(image: &AotImage, places: &PlacesOwned<'_>, (lane, heap_values): (&quench_runtime::vm::engine_types::LaneImage, &[u64]), address: u64,
     veneers: &mut Veneers<'_>, out: &mut [u8]) -> Result<FoldedRoots, String> {
     let places = Places { bases: &places.bases, helpers: places.helpers, invalidation: places.invalidation, calls: places.calls,
-        values: places.values, value_counts: places.value_counts };
+        values: places.values, table: &places.table };
     let mut roots = FoldedRoots::default();
     let mut symbol = None;
     let code = lane.code.link_through(address, |namespace, key| {
         symbol = SymbolTable::decode(image, namespace, key);
-        let word = resolve(image, vm, &places, namespace, key)?;
+        let word = resolve(image, &places, namespace, key)?;
         if let Some(Symbol::HeapValue(heap)) = symbol {
             roots.embed_heap_identity(quench_runtime::Value::from_bits(heap_values[heap as usize]));
         }
@@ -308,54 +273,48 @@ fn link_code(image: &AotImage, vm: &mut Vm, places: &PlacesOwned<'_>, (lane, hea
     Ok(roots.settled())
 }
 
-/// The words the value table holds: one per atom, heap value and shape.
+/// The words the value table holds: one per run-time symbol the image's code names.
 pub(crate) fn value_words(image: &AotImage) -> usize {
-    image.atoms.len() + image.heap_values.len() + image.shapes.len()
+    ValueTable::of(image).len()
 }
 
-/// The slot of value `index` (atom, then heap value, then shape) in `places`' table.
-fn value_slot(places: &Places<'_>, index: u32) -> Option<u64> {
-    let (atoms, heap, shapes) = places.value_counts;
-    ((index as usize) < atoms + heap + shapes).then(|| places.values + u64::from(index) * std::mem::size_of::<u64>() as u64)
+/// The slot of runtime symbol `(namespace, key)` in `places`' table.
+fn value_slot(places: &Places<'_>, namespace: u32, key: u32) -> Option<u64> {
+    places.table.index(namespace, key).map(|slot| places.values + u64::from(slot) * std::mem::size_of::<u64>() as u64)
 }
 
-/// Fills the value table at `at`: each atom's id, heap value's bits and shape's id, as this VM
-/// resolved them, so a linking lowering's `adrp` loads the word it names. A recipe the running
-/// program has not made yet keeps `undefined` and is reported, so a body that names it is not
-/// placed (`require_placed`) until the program makes it.
-fn place_values(image: &AotImage, vm: &mut Vm, out: &mut [u8], at: usize) -> Result<Vec<(u32, u32)>, String> {
+/// Fills the value table at `at`: each slot's word (an atom id, heap value's bits, shape's id, guard word) or address
+/// (an entry cell, descriptor, capture words, constant pool, class-method base) as this VM resolves it. A recipe the
+/// running program has not made yet keeps `undefined` and is reported, so a body that names it is not placed
+/// (`require_placed`) until the program makes it.
+fn place_values(image: &AotImage, vm: &mut Vm, invalidation: usize, out: &mut [u8], at: usize) -> Result<Vec<(u32, u32)>, String> {
+    let table = ValueTable::of(image);
     let size = std::mem::size_of::<u64>();
-    let table = out.get_mut(at..at + value_words(image) * size).ok_or("AOT image block is too small for its values")?;
-    let mut words = table.chunks_exact_mut(size);
-    for text in &image.atoms {
-        words.next().expect("the table holds every atom").copy_from_slice(&u64::from(vm.intern_atom(text)).to_le_bytes());
-    }
+    let bytes = out.get_mut(at..at + table.len() * size).ok_or("AOT image block is too small for its values")?;
     let mut unresolved = Vec::new();
-    for key in 0..image.heap_values.len() as u32 {
-        let value = symbols::resolve_recipe(Symbol::HeapValue(key), image, vm).unwrap_or_else(|| {
-            unresolved.push((super::super::compiled::RelocKind::HeapValue as u32, key));
+    for (slot, word) in table.slots().iter().zip(bytes.chunks_exact_mut(size)) {
+        let value = symbols::resolve_slot(image, vm, invalidation, slot).unwrap_or_else(|| {
+            unresolved.push((slot.namespace, slot.key));
             quench_runtime::Value::UNDEFINED.to_bits()
         });
-        words.next().expect("the table holds every heap value").copy_from_slice(&value.to_le_bytes());
-    }
-    for key in 0..image.shapes.len() as u32 {
-        let shape = symbols::resolve_recipe(Symbol::Shape(key), image, vm).unwrap_or_else(|| {
-            unresolved.push((super::super::compiled::RelocKind::Shape as u32, key));
-            0
-        });
-        words.next().expect("the table holds every shape").copy_from_slice(&shape.to_le_bytes());
+        word.copy_from_slice(&value.to_le_bytes());
     }
     Ok(unresolved)
 }
 
-/// The heap values the table at `at` holds, as the bits a linked body loads from it: a root keeps
-/// the object itself, not the address of the word that names it.
-fn placed_heap_values(image: &AotImage, out: &[u8], at: usize) -> Box<[u64]> {
+/// The heap values the table at `at` holds, in heap-value key order, as the bits a linked body loads from it: a root
+/// keeps the object itself, not the address of the word that names it.
+fn placed_heap_values(image: &AotImage, table: &ValueTable, out: &[u8], at: usize) -> Box<[u64]> {
     let size = std::mem::size_of::<u64>();
-    let first = at + image.atoms.len() * size;
-    (0..image.heap_values.len()).map(|key| {
-        let word = &out[first + key * size..first + (key + 1) * size];
-        u64::from_le_bytes(word.try_into().expect("a value word is eight bytes"))
+    (0..image.heap_values.len() as u32).map(|key| {
+        let namespace = crate::compiled::RelocKind::HeapValue as u32;
+        match table.index(namespace, key) {
+            Some(slot) => {
+                let word = &out[at + slot as usize * size..at + (slot as usize + 1) * size];
+                u64::from_le_bytes(word.try_into().expect("a value word is eight bytes"))
+            }
+            None => 0,
+        }
     }).collect()
 }
 
@@ -372,7 +331,7 @@ pub(crate) fn require_placed(code: &RelocatableCode, unresolved: &[(u32, u32)]) 
         Some((namespace, key)) if namespace == super::super::compiled::RelocKind::Shape as u32 => {
             Err(format!("an AOT image shape {key} does not resolve"))
         }
-        Some((_, key)) => Err(format!("an AOT image heap value {key} does not resolve")),
+        Some((namespace, key)) => Err(format!("an AOT image run-time symbol ({namespace}, {key}) does not resolve")),
         None => Ok(()),
     }
 }
@@ -395,9 +354,9 @@ fn layout(image: &AotImage) -> Layout {
 /// image fixes at load, so one that does not link fails the image; a lane body may name what the
 /// program makes as it runs (`HeapValueRecipe::PrototypeOf`, a callee's entry cell), which
 /// resolves when it is published (`link_lane_at`), so one that does not link yet is left unplaced.
-fn place(image: &AotImage, vm: &mut Vm, layout: &Layout, (start, places): (usize, &Places<'_>),
+fn place(image: &AotImage, layout: &Layout, (start, places): (usize, &Places<'_>),
     (out, linked): (&mut [u8], &mut [bool]), unresolved: &[(u32, u32)], veneers: &mut Veneers<'_>) -> Result<(), String> {
-    let mut address = |namespace: u32, key: u32| resolve(image, vm, places, namespace, key);
+    let mut address = |namespace: u32, key: u32| resolve(image, places, namespace, key);
     for (function, body) in image.functions.iter().enumerate() {
         link_into(out, start, layout.bases[function], &body.base.code, &mut address, veneers)?;
         if let (Some(lane), Some(at)) = (&body.lane, layout.lanes[function]) {
@@ -417,7 +376,7 @@ fn link_into(out: &mut [u8], start: usize, at: usize, code: &RelocatableCode, re
 }
 
 /// The address of symbol `(namespace, key)` in this process, or `None` where it resolves to none yet.
-fn resolve(image: &AotImage, vm: &mut Vm, places: &Places<'_>, namespace: u32, key: u32) -> Option<u64> {
+fn resolve(image: &AotImage, places: &Places<'_>, namespace: u32, key: u32) -> Option<u64> {
     let symbol = SymbolTable::decode(image, namespace, key)?;
     match symbol {
         // The linked image's helpers are the ones its object names, so the linker keeps no other; an image placed in
@@ -428,19 +387,14 @@ fn resolve(image: &AotImage, vm: &mut Vm, places: &Places<'_>, namespace: u32, k
             None => None,
         },
         Symbol::CallRecord { .. } => places.calls.get(key as usize).map(|record| record.get().addr() as u64),
-        Symbol::Atom(atom) => value_slot(places, image.atoms.get(atom as usize).map(|_| u32::from(atom))?),
-        Symbol::HeapValue(key) => value_slot(places, u32::from(key) + image.atoms.len() as u32),
-        Symbol::Shape(key) => value_slot(places, u32::from(key) + (image.atoms.len() + image.heap_values.len()) as u32),
-        Symbol::Invalidation => Some(places.invalidation as u64),
+        Symbol::Atom(_) | Symbol::HeapValue(_) | Symbol::Shape(_) | Symbol::GuardShape(_) | Symbol::HolderLink(_)
+        | Symbol::HolderValue(_) | Symbol::GuardLayout(_) | Symbol::ClassLayout(_) | Symbol::EntryCell(_)
+        | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) | Symbol::ClassMethods
+        | Symbol::Invalidation => value_slot(places, namespace, key),
         Symbol::NarrowUpperWords => Some(quench_runtime::value::NarrowLayout::upper_words() as u64),
         Symbol::Attention => Some(quench_runtime::execution_interrupt::attention_address()),
         Symbol::BasePc { function, pc } => base_pc(image, places.bases, function, pc),
-        // A guard's shape is the immediate it compares (`object_slots::emit`), resolved in this VM.
-        Symbol::GuardShape(_) | Symbol::HolderLink(_) | Symbol::HolderValue(_) | Symbol::GuardLayout(_) | Symbol::ClassLayout(_) =>
-            symbols::resolve_recipe(symbol, image, vm),
-        Symbol::ClassMethods => Some(quench_runtime::tier_surface::layouts::class_methods_base() as u64),
         Symbol::EntryStub => Some(crate::compiled::lane_body_abi::entry_stub() as u64),
-        Symbol::EntryCell(_) | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) => None,
     }
 }
 

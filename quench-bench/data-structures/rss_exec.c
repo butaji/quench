@@ -15,7 +15,13 @@ int main(int argc, char **argv) {
   wait4(pid, &st, 0, &ru);
   const char *out = getenv("RSS_OUT");
   FILE *f = out ? fopen(out, "w") : NULL;
-  fprintf(f ? f : stderr, "%ld\n", ru.ru_maxrss);
+  /* Darwin counts bytes in ru_maxrss, Linux KiB: the tool reports KiB on both. */
+#ifdef __APPLE__
+  long maxrss_kib = ru.ru_maxrss / 1024;
+#else
+  long maxrss_kib = ru.ru_maxrss;
+#endif
+  fprintf(f ? f : stderr, "%ld\n", maxrss_kib);
   if (f) fclose(f);
   return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 }

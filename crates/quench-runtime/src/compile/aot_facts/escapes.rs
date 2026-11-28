@@ -362,8 +362,11 @@ impl Round<'_> {
         let mut plain: Vec<Word> = self.handed.plain.iter().chain(&self.plain_reached).copied().collect();
         // An element store is held where its array's class (`ElementClasses::root`, every link joined) is one a held array is of,
         // or the unnamed class, which every array of no origin is of: unknown code reads those arrays. Held arrays add classes.
-        let unnamed = self.elements.root(ElementClass::Unnamed);
-        let mut held_classes: BTreeSet<ElementClass> = BTreeSet::from([unnamed]);
+        // An element store hands its value to the array's element cell; the value escapes only when
+        // unknown code holds the array itself. A held array adds its class below, and its elements are
+        // then held in turn. Starting with no class keeps a program's own array (a `blocks` or `a2`)
+        // from opening the classes of everything stored in it.
+        let mut held_classes: BTreeSet<ElementClass> = BTreeSet::new();
         // An array literal's definitions are its elements: held as its element stores are.
         let mut elements: Vec<(ElementClass, Word)> = self.defined_elements.iter().map(|&(class, word)| (self.elements.root(class), word)).collect();
         let mut named = Vec::new();

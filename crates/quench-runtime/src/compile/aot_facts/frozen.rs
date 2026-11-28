@@ -117,11 +117,23 @@ pub(super) fn undominated_closures(program: &crate::bytecode::ResidualProgram, f
 /// owner runs and whatever escapes (`dominating_store` asks only the body that runs once).
 fn prologue_store(program: &crate::bytecode::ResidualProgram, key: FactKey, sites: &[(u32, u32, Word)]) -> bool {
     use crate::bytecode::Op;
-    let (FactKey::Slot { owner, .. }, [(function, pc, _)]) = (key, sites) else { return false };
-    if *function != owner { return false; }
-    program.with_record(owner as usize, |body| (*pc as usize) < body.code.len()
-        && body.instruction_at(*pc as usize).op() == Op::StoreEnvLocal
-        && (0..*pc as usize).all(|at| matches!(body.instruction_at(at).op(), Op::MakeClosure | Op::StoreEnvLocal)))
+    let [(function, pc, _)] = sites else { return false };
+    match key {
+        FactKey::Slot { owner, .. } if *function == owner => program.with_record(owner as usize, |body| {
+            (*pc as usize) < body.code.len()
+                && body.instruction_at(*pc as usize).op() == Op::StoreEnvLocal
+                && (0..*pc as usize).all(|at| matches!(body.instruction_at(at).op(), Op::MakeClosure | Op::StoreEnvLocal))
+        }),
+        // A script's function declarations are hoisted: the root stores every one before its first read
+        // or call, so a read in any function that runs after the root starts sees the store.
+        FactKey::Global(_) if *function == 0 => program.with_record(0, |body| {
+            (*pc as usize) < body.code.len()
+                && matches!(body.instruction_at(*pc as usize).op(), Op::StoreName)
+                && (0..*pc as usize).all(|at| matches!(body.instruction_at(at).op(),
+                    Op::MakeClosure | Op::StoreName | Op::StoreEnvLocal))
+        }),
+        _ => false,
+    }
 }
 
 /// The writes and the reads of each frozen key group of `flows`, by key group (`fact_group`), in flow order.

@@ -410,8 +410,8 @@ fn value_of(
         Some(Operation::LoadEnvLocal { slot, .. }) => resolved(ctx, Key::Slot { owner: ctx.id, slot }),
         Some(Operation::LoadCapture { depth, slot, .. }) => ctx
             .scope
-            .owner(ctx.id, depth)
-            .map_or(Word::UNKNOWN, |owner| resolved(ctx, Key::Slot { owner, slot })),
+            .capture_key(ctx.id, depth, slot)
+            .map_or(Word::UNKNOWN, |key| resolved(ctx, key)),
         Some(Operation::Allocate { allocation: Allocation::Closure { function }, .. }) => Word::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
         Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),

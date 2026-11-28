@@ -486,10 +486,14 @@ pub(super) fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts,
     use super::flow::Target;
     let target_facts = facts.function_facts(function);
     match call.target {
-        Target::Register if call.construct => target_facts.construct_target(call.pc).into_iter().collect(),
+        Target::Register if call.construct => target_facts.construct_target(call.pc)
+            .or_else(|| census.target(call.callee)).into_iter().collect(),
         Target::Register => {
             let proven = target_facts.call_targets(call.pc);
             if !proven.is_empty() { return proven; }
+            // A binding the census proves holds one closure (a global function declaration among them):
+            // its load names that closure without a call-site fact.
+            if let Some(target) = census.target(call.callee) { return vec![target]; }
             // A method read the census resolves no closure for (`o.m` off an instance, whose class
             // stores its methods by plain field stores): the closures stored under its name.
             match call.callee.origin {

@@ -24,12 +24,17 @@ CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NO
 
 
 def run(argv, env=None):
-    """(stdout, exit status, peak RSS in KiB) of one run."""
+    """(stdout, exit status, peak RSS in MiB) of one run."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env or CLEAN_ENV)
     out = proc.stdout.read().decode(errors="replace")
     _, status, usage = os.wait4(proc.pid, 0)
     proc.returncode = os.waitstatus_to_exitcode(status)
-    return out, proc.returncode, usage.ru_maxrss
+    return out, proc.returncode, peak_mib(usage.ru_maxrss)
+
+
+def peak_mib(maxrss):
+    """The peak resident set `wait4` reports as MiB: Darwin counts bytes, Linux KiB."""
+    return maxrss / (1024.0 * 1024.0) if sys.platform == "darwin" else maxrss / 1024.0
 
 
 def js_score(out):
@@ -75,7 +80,7 @@ def measure(argv, score_of, env, runs):
         if status != 0 or s is None:
             notes.add(f"exit {status}" if status else "no score")
             continue
-        scores.append(s); rss.append(peak / 1024); walls.append(wall)
+        scores.append(s); rss.append(peak); walls.append(wall)
     med = lambda xs: statistics.median(xs) if xs else None
     return med(scores), med(rss), med(walls), ", ".join(sorted(notes))
 

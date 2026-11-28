@@ -372,6 +372,9 @@ impl Vm {
     /// Materializes `holder`'s lazy member `key`, which the closure reaches. Its initializer is reached too: an image
     /// whose run reads the member materializes it again, so the initializer's native stays in the closed table.
     fn materialize_reached(&mut self, entry: &ResidualProgram, closure: &mut Closure, holder: Value, key: PropertyKey) -> Result<(), JsError> {
+        // The accessor is the one native that materializes a lazy member in the image's own VM: the closure
+        // materializes it here, so its table must keep the accessor too (`vm/lazy_data_property.rs`).
+        closure.natives.insert(Native::LazyDataProperty);
         if let Some(initializer) = self.lazy_initializer(holder, key) {
             self.enqueue(closure, initializer);
         }

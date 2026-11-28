@@ -464,3 +464,19 @@ fn data_attributes(bits: u8) -> DataAttributes {
         configurable: bits & ATTRIBUTE_CONFIGURABLE != 0,
     }
 }
+
+/// The word a run-time table slot holds in `vm`: a value's bits, a shape's id, a guard word, or the address of a
+/// run-time structure. `None` where this VM cannot resolve it yet (a recipe the program has not made, an entry cell or
+/// descriptor whose owner has not published).
+pub(crate) fn resolve_slot(image: &AotImage, vm: &mut Vm, invalidation: usize, slot: &super::value_table::Slot) -> Option<u64> {
+    let symbol = SymbolTable::decode(image, slot.namespace, slot.key)?;
+    match symbol {
+        Symbol::Atom(atom) => Some(u64::from(vm.intern_atom(image.atoms.get(atom as usize)?))),
+        Symbol::ClassMethods => Some(quench_runtime::tier_surface::layouts::class_methods_base() as u64),
+        Symbol::Invalidation => Some(invalidation as u64),
+        Symbol::HeapValue(_) | Symbol::Shape(_) | Symbol::GuardShape(_) | Symbol::HolderLink(_) | Symbol::HolderValue(_)
+        | Symbol::GuardLayout(_) | Symbol::ClassLayout(_) => resolve_recipe(symbol, image, vm),
+        Symbol::EntryCell(_) | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) => None,
+        _ => None,
+    }
+}

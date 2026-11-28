@@ -124,7 +124,10 @@ pub(crate) fn address(helpers: LaneHelpers, builder: &mut FunctionBuilder<'_>, k
     let symbol = crate::symbol_words::symbol_address(builder, kind as u32, key);
     // A value's symbol is a word the loader resolves to the value itself — a heap value's bits, an
     // atom's id, a shape's id (`aot_image::live::resolve`); every other symbol is the address used.
-    if kind.is_value() {
+    // Every run-time word or address is a slot the image's loader fills: a value (an atom id, a heap value's bits, a
+    // shape's id, a guard word) is the word itself, an address (an entry cell, a descriptor, captures, a constant pool)
+    // is the process pointer the code uses. The code loads the slot, so no image text is patched.
+    if crate::aot_image::value_table::is_runtime(kind as u32) {
         let mut stage = emit(builder);
         return stage.raw_load(Lane::I64, super::super::invariant(), symbol, 0);
     }
