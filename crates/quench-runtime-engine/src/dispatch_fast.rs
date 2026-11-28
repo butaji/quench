@@ -5129,11 +5129,9 @@ impl Vm {
     pub(crate) fn stack_entry_in_lane(&mut self, frames: usize) -> LaneStackEntry {
         let stack = &mut self.lane_stack;
         let frames = frames.min(stack.activation_limit.get().saturating_sub(stack.activation_count() + 1));
-        // The one spill left for emitted code (one-frame-one-call.md F5): its direct calls push
-        // native frames onto the records' top and read no header yet. A run admitting no frames
-        // pushes none (its bound is the top itself, so every push refuses to the helper row, which
-        // spills), so its plain frames stay where they are.
-        if frames != 0 { stack.activations(); }
+        // A run's direct calls push native frames (plain headers with a body-table entry) over the
+        // plain frames where they are: no spill at entry. A run admitting no frames pushes none
+        // (its bound is the top itself, so every push refuses to the helper row).
         // SAFETY: reads the records' top alone; no reference into them lives.
         let records = unsafe { &mut *stack.activation_records.get() };
         let frames_end = records.top_ptr().wrapping_add(frames).addr();
