@@ -2440,11 +2440,38 @@ pub(crate) fn lower(
     lowering.builder.seal_all_blocks();
     lowering.builder.finalize(isa.frontend_config());
     super::jit_backend::builder::keep_context(builder_context);
+    name_process_statics(&mut native, helpers);
     let decided = known_branches::decide(&mut native);
     if clif_census::enabled() { eprintln!("QUENCH_CLIF_DECIDED {decided}"); }
     if let Some(owner) = interrupt_owner { specialize_closed_polls(&mut native, &reentries, &mut polls, owner); }
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
     Some(LoweredRegion { function: native, native: native_count, fault_poll, number_result, hoists_arrays, stable, summary, entry_types: proven_types, exits })
+}
+
+/// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
+/// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
+/// where this process's addresses mean nothing, so its loader fills the symbol (`aot_image::Symbol::NarrowUpperWords`,
+/// or the object's own copy of a bound lowering). One table of statics, as the stencil rows name theirs
+/// (`base_region::function::name_process_statics`). A live lowering keeps the addresses.
+fn name_process_statics(function: &mut ir::Function, helpers: LaneHelpers) {
+    let table = quench_runtime::value::NarrowLayout::upper_words() as u64 as i64;
+    let (namespace, key) = match helpers {
+        LaneHelpers::Ahead => (crate::aot_image::symbols::NARROW_WORDS_NAMESPACE, 0),
+        LaneHelpers::Bound(_, symbol) => (super::native_object::NATIVE_DATA_NAMESPACE, symbol),
+        _ => return,
+    };
+    use cranelift_codegen::cursor::Cursor;
+    let mut global = None;
+    let mut cursor = cranelift_codegen::cursor::FuncCursor::new(function);
+    while cursor.next_block().is_some() {
+        while let Some(inst) = cursor.next_inst() {
+            let ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } = cursor.func.dfg.insts[inst] else { continue };
+            if imm.bits() != table || cursor.func.dfg.ctrl_typevar(inst) != ir::types::I64 { continue; }
+            let symbol = *global.get_or_insert_with(|| quench_runtime::vm::jit_backend::declare_symbol(cursor.func, namespace, key));
+            // The same result value and type, now the symbol's address.
+            cursor.func.dfg.insts[inst] = ir::InstructionData::UnaryGlobalValue { opcode: ir::Opcode::SymbolValue, global_value: symbol };
+        }
+    }
 }
 
 impl Lowering<'_, '_> {
