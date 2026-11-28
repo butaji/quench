@@ -103,6 +103,13 @@ fn leaf_callee(code: &quench_runtime::ResidualProgram, function: u32) -> bool {
 /// derived as the function's second record array, its call markers made `inlined_call_marker`
 /// records. The view and its unit's register count; `None`, registering nothing, where it inlines
 /// no call or the function is one N7a leaves (handlers, generators, async, dynamic scopes).
+/// An execution-only build (no `jit` feature) derives no lane views at run time, so it inlines nothing.
+#[cfg(not(feature = "jit"))]
+pub(crate) fn make_inlined_view(_: *mut super::LaneContext, _: u32, _: *const LaneView) -> Option<(*const LaneView, u16)> {
+    None
+}
+
+#[cfg(feature = "jit")]
 pub(crate) fn make_inlined_view(cx: *mut super::LaneContext, function: u32, original: *const LaneView) -> Option<(*const LaneView, u16)> {
     // SAFETY: the running lane's context; its program outlives the run.
     let (vm, code, program) = unsafe { (super::vm(cx), &*(*cx).code, (*cx).program) };
