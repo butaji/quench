@@ -1,25 +1,23 @@
 //! The object linker: an `AotImage` as a `NativeJsModule` for the system linker. Each function's
-//! entry is its base body; each lane body (`LANE_TEXT`) is an ordinary text definition with its
-//! relocations. Helpers and semantic entries are imports the linker binds; a code relocation names
-//! its target by declaration index, with a PC leave's offset as addend. The generic rows' operand
-//! records are one data record, named with the record's offset as addend, and the proven calls'
-//! records another, writable: each names no callee until the runtime binds it
+//! entry is its base body; lane bodies stay in the image file, which the VM relinks each from
+//! when it installs it (`live::link_lane`). Helpers and semantic entries are imports the linker binds;
+//! a code relocation names its target by declaration index, with a PC leave's offset as addend. The
+//! generic rows' operand records are one data record, named with the record's offset as addend, and
+//! the proven calls' records another, writable: each names no callee until the runtime binds it
 //! (`bound::BoundCalls::bind`), so its direct row takes the helper meanwhile.
-//! Every symbol whose value only a VM knows (atoms, shapes, heap values, guard words, entry cells)
-//! is a slot of one writable `__DATA` table (`value_table`), reached by a link-time `adrp/add` pair.
-//! The process fills those slots and never writes code text.
+//! Symbols whose value is only known in a VM (atoms, shapes, heap values, cells) have no object
+//! form yet and are rejected here rather than linked to a wrong address.
 //!
 //! Owner: one pipeline.
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-use super::{AotFunction, AotImage, base::NO_ENTRY, demand::Demand, file, symbols::{Symbol, SymbolTable}, value_table::{ValueTable, is_runtime}};
+use super::{AotFunction, AotImage, base::NO_ENTRY, file, symbols::{Symbol, SymbolTable}};
 use quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode;
 use crate::native_object::{NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE, NativeCode, NativeData, NativeFunction, NativeDataAddress, NativeFunctionAddress, NativeJsModule, NativeReloc};
 use cranelift_codegen::{ir, isa::{CallConv, TargetIsa}};
 use quench_bjit::call_record::CallRecord;
 use std::collections::BTreeMap;
-#[allow(unused_imports)] use quench_runtime::staged::glue_prelude::*;
 
 /// The system linker's name of lane helper number `helper`, which the runtime binds.
 /// Every body starts at this alignment in the object.
@@ -36,11 +34,6 @@ const CALL_RECORDS_RECORD: u32 = 2;
 const HELPERS_RECORD: u32 = 3;
 /// The data record of the RegExp literals' searches (`regexp_data`).
 const REGEXPS_RECORD: u32 = 4;
-/// The writable run-time value table (`value_data`), which the code reaches by a link-time `adrp/add` pair.
-const VALUES_RECORD: u32 = 5;
-/// The infix of every lane symbol (`{namespace}_qlane_{id}`, `{namespace}_qlane_values`), each an ordinary definition
-/// the system linker places (`lane_definitions`, `value_data`).
-pub(crate) const LANE_TEXT: &str = "_qlane_";
 /// The bytes of one call record (`CallRecord`).
 const CALL_RECORD_BYTES: i64 = std::mem::size_of::<CallRecord>() as i64;
 
@@ -51,52 +44,36 @@ struct Targets<'a> {
     imports: &'a BTreeMap<(u32, u32), u32>,
     /// The declaration index of each function's base body, by function.
     bases: &'a [u32],
-    /// The writable table's slot of each run-time symbol the code names.
-    values: &'a ValueTable,
-    /// The convention of the lane bodies' code (`BODY_CALL_CONV`).
-    body_conv: CallConv,
+    conv: CallConv,
 }
 
 /// The object of `image`, its symbols named under `namespace`.
-pub(crate) fn emit(image: &AotImage, namespace: &str, target: &super::ImageTarget, demand: Demand) -> Result<NativeJsModule, String> {
+pub(crate) fn emit(image: &AotImage, namespace: &str, target: &super::ImageTarget) -> Result<NativeJsModule, String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
     let isa = &*isa;
     let mut functions = vec![NativeFunction::Import {
         name: quench_runtime::NATIVE_JS_ABI_SYMBOL.into(),
         signature: ir::Signature::new(isa.default_call_conv()),
     }];
-    let values = ValueTable::of(image);
     let imports = import_symbols(image, isa, &mut functions)?;
     let helpers = helper_data(namespace, image, &imports);
     let first = u32::try_from(functions.len()).map_err(|_| "native symbol count exceeds u32")?;
     let bases = base_declarations(image, first)?;
-    let targets = Targets { image, imports: &imports, bases: &bases, values: &values, body_conv: crate::compiled::BODY_CALL_CONV };
+    let targets = Targets { image, imports: &imports, bases: &bases, conv: isa.default_call_conv() };
     let definitions = image.functions.iter().map(|function| entry_definition(namespace, function, &targets)).collect::<Result<Vec<_>, String>>()?;
     functions.extend(definitions);
-    let lanes = lane_definitions(namespace, image, &mut functions, &targets)?;
-    let regexps = regexp_data(namespace, image, &mut functions, isa.default_call_conv())?;
+    let regexps = regexp_data(namespace, image, &mut functions, targets.conv)?;
     let file = file::to_bytes(image);
-    let table = entry_table(isa, namespace, (&bases, first, &lanes), (file.len(), image.regexps.len(), VALUES_RECORD))?;
-    let data = vec![image_data(namespace, file), table, call_data(namespace, image), helpers, regexps, value_data(namespace, &values)];
-    Ok(NativeJsModule::of(functions, data, ENTRY_TABLE_RECORD, demand))
+    let table = entry_table(isa, namespace, (&bases, first), (file.len(), image.regexps.len()))?;
+    let data = vec![image_data(namespace, file), table, call_data(namespace, image), helpers, regexps];
+    Ok(NativeJsModule::of(functions, data, ENTRY_TABLE_RECORD))
 }
 
-/// The lane bodies (`LANE_TEXT`): each lowered body as an ordinary text definition with its relocations, so the system
-/// linker resolves its `adrp/add` pairs to the writable value table, its calls to imported helpers, and its leaves to
-/// the base bodies' PC entries. Returns, per function, the declaration of its lane body.
-fn lane_definitions(namespace: &str, image: &AotImage, functions: &mut Vec<NativeFunction>, targets: &Targets<'_>) -> Result<Vec<Option<u32>>, String> {
-    let mut bodies = Vec::with_capacity(image.functions.len());
-    for function in &image.functions {
-        bodies.push(match &function.lane {
-            Some(lane) => {
-                let index = u32::try_from(functions.len()).map_err(|_| "native symbol count exceeds u32")?;
-                functions.push(definition(format!("{namespace}{LANE_TEXT}{}", function.id), &lane.code, targets)?);
-                Some(index)
-            }
-            None => None,
-        });
-    }
-    Ok(bodies)
+/// The code the object places for an image's function: its base body. A lane body names VM
+/// symbols (atoms, heap values, the invalidation word) only a loader resolves, so the VM links
+/// it from the image file when it installs it (`live::link_lane`), as it does in-process.
+fn codes(function: &AotFunction) -> impl Iterator<Item = &RelocatableCode> {
+    std::iter::once(&function.base.code)
 }
 
 /// Declares the helper and semantic-entry symbols the code names, after `functions`' existing
@@ -104,21 +81,19 @@ fn lane_definitions(namespace: &str, image: &AotImage, functions: &mut Vec<Nativ
 /// lane body names, which the VM links it to from the helper record (`helper_data`).
 fn import_symbols(image: &AotImage, isa: &dyn TargetIsa, functions: &mut Vec<NativeFunction>) -> Result<BTreeMap<(u32, u32), u32>, String> {
     let mut imports = BTreeMap::new();
-    let relocations = image.functions.iter()
-        .flat_map(|function| std::iter::once(&function.base.code).chain(function.lane.as_ref().map(|lane| &lane.code)))
-        .flat_map(|code| code.relocations.iter());
-    for reloc in relocations {
+    let lanes = image.functions.iter().filter_map(|function| function.lane.as_ref()).flat_map(|lane| lane.code.relocations.iter())
+        .filter(|reloc| matches!(SymbolTable::decode(image, reloc.namespace, reloc.key), Some(Symbol::Helper(_))));
+    for reloc in image.functions.iter().flat_map(codes).flat_map(|code| code.relocations.iter()).chain(lanes) {
         let key = (reloc.namespace, reloc.key);
-        // A run-time word or address is a slot of the writable table (`Targets::of`), not an import.
-        if imports.contains_key(&key) || is_runtime(key.0) { continue; }
+        if imports.contains_key(&key) {
+            continue;
+        }
         let import = match SymbolTable::decode(image, key.0, key.1) {
             Some(Symbol::Helper(helper)) => helper_import(isa, helper)?,
             // The runtime exports the byte by name; the system linker resolves the word to it.
             Some(Symbol::Attention) => NativeFunction::Import { name: quench_runtime::execution_interrupt::ATTENTION_SYMBOL.into(), signature: ir::Signature::new(isa.default_call_conv()) },
             // The runtime exports the narrow decode's table by name: one table for every image.
             Some(Symbol::NarrowUpperWords) => NativeFunction::Import { name: quench_runtime::staged::value_encoding::NARROW_UPPER_WORDS_SYMBOL.into(), signature: ir::Signature::new(isa.default_call_conv()) },
-            // The image's entry object defines its entry stub (`lane_body_abi::link_lane_stubs`).
-            Some(Symbol::EntryStub) => NativeFunction::Import { name: quench_runtime::native_image::LANE_ENTRY_STUB_SYMBOL.into(), signature: ir::Signature::new(isa.default_call_conv()) },
             Some(Symbol::BasePc { .. } | Symbol::CallRecord { .. }) => continue,
             Some(symbol) => return Err(format!("{symbol:?} has no object form yet")),
             None => return Err("an AOT image names an unknown symbol".into()),
@@ -154,20 +129,16 @@ fn definition(name: String, code: &RelocatableCode, targets: &Targets<'_>) -> Re
     }).collect::<Result<Vec<_>, String>>()?;
     Ok(NativeFunction::Code(NativeCode {
         name,
-        signature: ir::Signature::new(targets.body_conv),
+        signature: ir::Signature::new(targets.conv),
         code: code.code.to_vec(),
         alignment: CODE_ALIGNMENT,
         relocations,
-        section: None,
     }))
 }
 
 impl Targets<'_> {
     /// The native namespace, declaration and addend of symbol `(namespace, key)` under `addend`.
     fn of(&self, namespace: u32, key: u32, addend: i64) -> Result<(u32, u32, i64), String> {
-        if let Some(slot) = self.values.index(namespace, key) {
-            return Ok((NATIVE_DATA_NAMESPACE, VALUES_RECORD, addend + i64::from(slot) * std::mem::size_of::<u64>() as i64));
-        }
         match SymbolTable::decode(self.image, namespace, key) {
             Some(Symbol::BasePc { function, pc }) => {
                 let offset = self.image.functions.get(function as usize)
@@ -222,7 +193,7 @@ fn regexp_data(namespace: &str, image: &AotImage, functions: &mut Vec<NativeFunc
     for (index, regexp) in image.regexps.iter().enumerate() {
         let function = u32::try_from(functions.len()).map_err(|_| "native symbol count exceeds u32")?;
         functions.push(NativeFunction::Code(NativeCode { name: format!("{namespace}_regexp_{index}"), signature: ir::Signature::new(conv),
-            code: regexp.code.to_vec(), alignment: CODE_ALIGNMENT, relocations: Vec::new(), section: None }));
+            code: regexp.code.to_vec(), alignment: CODE_ALIGNMENT, relocations: Vec::new() }));
         function_addresses.push(NativeFunctionAddress { offset: u32::try_from(index * pointer).map_err(|_| "RegExp table exceeds relocation offsets")?, function });
     }
     Ok(NativeData { name: format!("{namespace}_regexps"), bytes: vec![0; image.regexps.len().max(1) * pointer], alignment: pointer as u64,
@@ -242,13 +213,14 @@ fn call_data(namespace: &str, image: &AotImage) -> NativeData {
     }
 }
 
-/// The bytes of `record` as the direct row reads them: each field at its offset, the padding zero. The callee record
-/// is the loader's (`BoundCalls::of`), so the template's pointer is zero.
+/// The bytes of `record` as the direct row reads them: each field at its offset, the padding zero.
 fn record_bytes(record: &CallRecord) -> Vec<u8> {
     use std::mem::offset_of;
     let mut bytes = vec![0; std::mem::size_of::<CallRecord>()];
-    let words = [(offset_of!(CallRecord, call), record.call), (offset_of!(CallRecord, caller_base), record.caller_base),
-        (offset_of!(CallRecord, packed), record.packed), (offset_of!(CallRecord, proven_args), record.proven_args)];
+    let words = [(offset_of!(CallRecord, callee), record.callee), (offset_of!(CallRecord, cell), record.cell), (offset_of!(CallRecord, expected), record.expected),
+        (offset_of!(CallRecord, captures), record.captures), (offset_of!(CallRecord, global_this), record.global_this),
+        (offset_of!(CallRecord, call), record.call), (offset_of!(CallRecord, caller_base), record.caller_base), (offset_of!(CallRecord, packed), record.packed),
+        (offset_of!(CallRecord, proven_args), record.proven_args), (offset_of!(CallRecord, descriptor), record.descriptor)];
     let registers = [(offset_of!(CallRecord, callee_register), record.callee_register), (offset_of!(CallRecord, this_register), record.this_register),
         (offset_of!(CallRecord, args_register), record.args_register), (offset_of!(CallRecord, result_register), record.result_register)];
     words.iter().for_each(|&(at, word)| bytes[at..at + std::mem::size_of::<u64>()].copy_from_slice(&word.to_ne_bytes()));
@@ -258,25 +230,11 @@ fn record_bytes(record: &CallRecord) -> Vec<u8> {
     bytes
 }
 
-/// The writable run-time value table: one zeroed 64-bit slot per symbol the code names (`ValueTable`). The VM fills
-/// them at load/lane publication; no code page is written.
-fn value_data(namespace: &str, table: &ValueTable) -> NativeData {
-    NativeData {
-        name: format!("{namespace}{LANE_TEXT}values"),
-        bytes: vec![0; table.len().max(1) * std::mem::size_of::<u64>()],
-        alignment: std::mem::align_of::<u64>() as u64,
-        writable: true,
-        function_addresses: Vec::new(),
-        data_addresses: Vec::new(),
-    }
-}
-
 /// The entry table (`crate::native_program::LinkedTable` reads it): the ABI header word; one
 /// entry per function, each the address of its entry definition (`first` plus the ID); one base body
-/// address per function (`bases`, by declaration); one lane text address per function (0 where it has
-/// none); then the image file's address and length, the call records' address, the helper record's
-/// address and count, the RegExp record's address and count, and the lane value table's address.
-fn entry_table(isa: &dyn TargetIsa, namespace: &str, (bases, first, lanes): (&[u32], u32, &[Option<u32>]), (file_length, regexps, values_record): (usize, usize, u32)) -> Result<NativeData, String> {
+/// address per function (`bases`, by declaration); then the image file's address and length, the
+/// call records' address, the helper record's address and count, and the RegExp record's address and count.
+fn entry_table(isa: &dyn TargetIsa, namespace: &str, (bases, first): (&[u32], u32), (file_length, regexps): (usize, usize)) -> Result<NativeData, String> {
     let pointer_bytes = usize::from(isa.pointer_bytes());
     if pointer_bytes != std::mem::size_of::<usize>() {
         return Err("native image pointer width differs from host".into());
@@ -287,19 +245,15 @@ fn entry_table(isa: &dyn TargetIsa, namespace: &str, (bases, first, lanes): (&[u
     for id in 0..count {
         addresses.push(NativeFunctionAddress { offset: offset(header + id)?, function: first + id as u32 });
         addresses.push(NativeFunctionAddress { offset: offset(header + count + id)?, function: bases[id] });
-        if let Some(lane) = lanes[id] {
-            addresses.push(NativeFunctionAddress { offset: offset(header + 2 * count + id)?, function: lane });
-        }
     }
-    let tail = header + 3 * count;
+    let tail = header + 2 * count;
     let data_addresses = vec![
         NativeDataAddress { offset: offset(tail)?, data: IMAGE_RECORD, addend: 0 },
         NativeDataAddress { offset: offset(tail + 2)?, data: CALL_RECORDS_RECORD, addend: 0 },
         NativeDataAddress { offset: offset(tail + 3)?, data: HELPERS_RECORD, addend: 0 },
         NativeDataAddress { offset: offset(tail + 5)?, data: REGEXPS_RECORD, addend: 0 },
-        NativeDataAddress { offset: offset(tail + 7)?, data: values_record, addend: 0 },
     ];
-    let mut bytes = vec![0; (tail + 8) * pointer_bytes];
+    let mut bytes = vec![0; (tail + 7) * pointer_bytes];
     bytes[(tail + 6) * pointer_bytes..(tail + 7) * pointer_bytes].copy_from_slice(&regexps.to_ne_bytes());
     bytes[(tail + 1) * pointer_bytes..(tail + 2) * pointer_bytes].copy_from_slice(&file_length.to_ne_bytes());
     bytes[(tail + 4) * pointer_bytes..(tail + 5) * pointer_bytes].copy_from_slice(&crate::compiled::LaneHelper::COUNT.to_ne_bytes());

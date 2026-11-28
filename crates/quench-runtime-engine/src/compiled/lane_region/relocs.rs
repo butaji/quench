@@ -13,7 +13,7 @@ use quench_runtime::staged::machine::{Lane, MachineScalar};
 pub(crate) enum RelocKind {
     /// The entry cell of function `key`.
     EntryCell,
-    /// The `DirectArm` descriptor of the call to function `key`.
+    /// The `DirectCallee` descriptor of the call to function `key`.
     Descriptor,
     /// The dense capture words of function `key`.
     CaptureWords,
@@ -38,17 +38,9 @@ pub(crate) enum RelocKind {
     HolderLink,
     /// The value that holder's slot holds when the code links (`staged::ImageWord::HolderValue`).
     HolderValue,
-    /// The class id of the cell a construction makes, by a field guard key
-    /// (`staged::ImageWord::Layout`): an id no class has where the guard does not resolve.
+    /// The layout id of the objects a construction makes, by a field guard key
+    /// (`staged::ImageWord::Layout`): an id no record has where the guard does not resolve.
     GuardLayout,
-    /// The layout id of the instances the shape recipe `key` builds (`staged::ImageWord::ClassLayout`): an id no
-    /// record has where the recipe's prototype does not resolve.
-    ClassLayout,
-    /// The base of the class method table (`layouts::class_methods_base`), which a closed-set indirect call reads each
-    /// class's method vector from. Keyed 0.
-    ClassMethods,
-    /// The entry stub (`lane_body_abi::entry_stub`), which a sibling tail call compares a callee's entry with. Keyed 0.
-    EntryStub,
 }
 
 impl RelocKind {
@@ -58,7 +50,6 @@ impl RelocKind {
             quench_runtime::staged::ImageWord::HolderLink => Self::HolderLink,
             quench_runtime::staged::ImageWord::HolderValue => Self::HolderValue,
             quench_runtime::staged::ImageWord::Layout => Self::GuardLayout,
-            quench_runtime::staged::ImageWord::ClassLayout => Self::ClassLayout,
         }
     }
 }
@@ -124,10 +115,7 @@ pub(crate) fn address(helpers: LaneHelpers, builder: &mut FunctionBuilder<'_>, k
     let symbol = crate::symbol_words::symbol_address(builder, kind as u32, key);
     // A value's symbol is a word the loader resolves to the value itself — a heap value's bits, an
     // atom's id, a shape's id (`aot_image::live::resolve`); every other symbol is the address used.
-    // Every run-time word or address is a slot the image's loader fills: a value (an atom id, a heap value's bits, a
-    // shape's id, a guard word) is the word itself, an address (an entry cell, a descriptor, captures, a constant pool)
-    // is the process pointer the code uses. The code loads the slot, so no image text is patched.
-    if crate::aot_image::value_table::is_runtime(kind as u32) {
+    if kind.is_value() {
         let mut stage = emit(builder);
         return stage.raw_load(Lane::I64, super::super::invariant(), symbol, 0);
     }
