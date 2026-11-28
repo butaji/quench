@@ -1,4 +1,4 @@
-mod audit;
+pub(in crate::native_link) mod audit;
 use audit::audit;
 
 use super::NativeImageInputs;
@@ -38,13 +38,13 @@ pub struct NativeSupport {
     layers: Option<PathBuf>,
     /// The allocator (`quench-alloc`), which a core image names as its global allocator.
     alloc: Option<PathBuf>,
+    /// The standard library a minimal static support built itself (`-Zbuild-std`, `aot/cli.rs`), which the driver
+    /// links in place of the sysroot's; `None` where the support links the sysroot's.
+    built_std: Option<PathBuf>,
     native_paths: BTreeSet<PathBuf>,
     optimization: String,
     rust_lto: bool,
     support: NativeImageSupport,
-    /// Whether the support carries the source frontend (and the interpreter that runs code it
-    /// compiles): a `CoreDynamic` image links it beside its ahead-of-time code and no JIT.
-    source_frontend: bool,
     host_semantic_exports: bool,
     /// The host's executable link arguments (kind, function order), applied to each image.
     executable_link_args: &'static [&'static str],
@@ -65,11 +65,11 @@ impl NativeSupport {
         let mut engine = None;
         let mut layers = None;
         let mut alloc = None;
+        let mut built_std = None;
         let mut native_paths = BTreeSet::new();
         let mut optimization = None;
         let mut completed = false;
         let mut host_semantic_exports = false;
-        let mut source_frontend = false;
         for line in report.lines() {
             let artifact: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
             match artifact["reason"].as_str() {
@@ -88,6 +88,10 @@ impl NativeSupport {
                     // A dynamic-source image links the standard build's artifacts (default features:
                     // `bundled-sources`, `jit`); a static image's support excludes both, and its link's
                     // symbol audit checks that the compiler is dropped.
+                    if name == "std" {
+                        built_std = artifact["filenames"].as_array().into_iter().flatten().filter_map(Value::as_str)
+                            .find(|file| file.ends_with(".rlib")).map(PathBuf::from);
+                    }
                     if let Some(library) = layer_library(&artifact, name)? {
                         match name {
                             "quench_runtime_engine" => engine = Some(library),
@@ -96,7 +100,6 @@ impl NativeSupport {
                         }
                     }
                     if name == host_crate || name == "quench_runtime" {
-                        source_frontend |= features.iter().any(|feature| feature == "source");
                         if !features.iter().any(|feature| feature == "native-execution")
                             || (!support.allows_dynamic_source() && features.iter().any(|feature| {
                                 matches!(feature.as_str(), Some("aot" | "bundled-sources" | "jit"))
@@ -164,16 +167,27 @@ impl NativeSupport {
             host,
             host_crate: host_crate.to_owned(),
             support,
-            source_frontend,
             rust_lto,
             host_semantic_exports,
             runtime: runtime.ok_or("Cargo report has no runtime support library")?,
             engine,
             layers,
             alloc,
+            built_std,
             native_paths,
             optimization: optimization.ok_or("Cargo report has no support optimization level")?, executable_link_args: &[],
         })
+    }
+
+    /// The identity of the support's libraries as built (path, length and modification time of each), for keying what
+    /// a link of them computes (`aot::host_operations`'s closure cache): a rebuild of any library changes it.
+    pub fn build_stamp(&self) -> String {
+        let libraries = [Some(&self.host), Some(&self.runtime), self.engine.as_ref(), self.layers.as_ref(), self.alloc.as_ref(), self.built_std.as_ref()];
+        libraries.into_iter().flatten().map(|path| {
+            let metadata = std::fs::metadata(path).ok();
+            let modified = metadata.as_ref().and_then(|metadata| metadata.modified().ok()).and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
+            format!("{}:{}:{}\n", path.display(), metadata.map_or(0, |metadata| metadata.len()), modified.map_or(0, |time| time.as_nanos()))
+        }).collect::<String>() + &format!("{}:{}:{:?}", self.optimization, self.rust_lto, self.executable_link_args)
     }
 
     /// Fails unless the engine library is the build this compiler is (`AHEAD_BUILD_ID_MARK`, which
@@ -206,7 +220,7 @@ impl NativeSupport {
         serde_json::json!({ "host_library": self.host, "host_crate": self.host_crate, "runtime_library": self.runtime,
             "optimization_level": self.optimization, "native_search_paths": self.native_paths,
             "driver_panic_strategy": "abort", "rust_lto": self.rust_lto,
-            "dynamic_source": self.support.allows_dynamic_source(), "source_frontend": self.source_frontend, "host_semantic_exports": self.host_semantic_exports, "executable_link_args": self.executable_link_args })
+            "dynamic_source": self.support.allows_dynamic_source(), "host_semantic_exports": self.host_semantic_exports, "executable_link_args": self.executable_link_args })
     }
 
     /// The SDK already owns the opcode-derived C ABI helpers for its host.
@@ -245,8 +259,8 @@ impl NativeSupport {
         self.apply_link_options(&mut command, inputs, executable)?;
         self.add_objects(&mut command, inputs, executable);
         let interface = super::exports::configure(&mut command, inputs, executable)?;
-        checked_output(&mut command, "native image link")?;
-        let symbols = audit(inputs, executable, self.support, self.source_frontend)?;
+        checked_link(&mut command)?;
+        let symbols = audit(inputs, executable, self.support)?;
         let footprint = super::footprint::read(executable, &symbols)?;
         let dynamic_interface = interface.verify(executable)?;
         Ok(NativeLinkAudit { dynamic_interface, footprint })
@@ -271,6 +285,13 @@ impl NativeSupport {
         let parent = |path: &Path, what: &str| path.parent().ok_or_else(|| format!("{what} has no parent")).map(Path::to_path_buf);
         command.arg("--extern").arg(format!("quench_runtime={}", self.runtime.display()))
             .arg("-L").arg(format!("dependency={}", parent(&self.runtime, "runtime library")?.display()));
+        // A minimal static support built its own standard library (`-Zbuild-std`, `aot/cli.rs`), with the
+        // `immediate-abort` panic strategy: the driver links that `std`, not the sysroot's, under the same strategy.
+        if let Some(std) = &self.built_std {
+            command.env("RUSTC_BOOTSTRAP", "1")
+                .args(["-Z", "unstable-options", "-C", "panic=immediate-abort"])
+                .arg("--extern").arg(format!("noprelude:std={}", std.display()));
+        }
         if node_host {
             command.arg("--extern").arg(format!("{}={}", self.host_crate, self.host.display()))
                 .arg("-L").arg(format!("dependency={}", parent(&self.host, "support library")?.display()));
@@ -292,14 +313,11 @@ impl NativeSupport {
         if self.support.allows_dynamic_source() {
             command.args(["--cfg", "quench_native_dynamic_source"]);
         }
-        if self.source_frontend {
-            command.args(["--cfg", "quench_native_source"]);
-        }
         if let Some(bootstrap) = &inputs.bootstrap {
             command.args(["--cfg", "quench_native_bootstrap"]).env("QUENCH_NATIVE_BOOTSTRAP", bootstrap);
         }
         if self.rust_lto {
-            command.args(["-C", "lto=thin"]);
+            command.args(["-C", "lto=fat"]);
         }
         self.apply_platform_flags(command, inputs, executable)?;
         for path in &self.native_paths {
@@ -332,6 +350,7 @@ impl NativeSupport {
             std::fs::write(&script, DISCARD_UNWIND_TABLES).map_err(|error| format!("{}: {error}", script.display()))?;
             command.arg("-C").arg("link-arg=-Wl,--no-eh-frame-hdr")
                 .arg("-C").arg(format!("link-arg=-Wl,-T,{}", script.display()));
+            apply_static_layout_flags(command);
         }
         // Apple Silicon's macOS floor already supports chained fixups. Request them explicitly:
         // rustc's default deployment target otherwise selects classic relocations, dirtying every
@@ -377,6 +396,23 @@ impl NativeSupport {
             }
         }
     }
+}
+
+/// The static image's section and code layout: unreferenced sections are collected, and identical
+/// functions fold. Folding (`--icf`) is an lld feature, so the link uses lld when it is on the
+/// path. `-z norelro` drops the RELRO page: a static non-PIE image has no dynamic relocations
+/// for it to protect.
+#[cfg(target_os = "linux")]
+fn apply_static_layout_flags(command: &mut Command) {
+    command.args(["-C", "link-arg=-Wl,--gc-sections", "-C", "link-arg=-Wl,-z,norelro"]);
+    if lld_on_path() {
+        command.args(["-C", "link-arg=-fuse-ld=lld", "-C", "link-arg=-Wl,--icf=all"]);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn lld_on_path() -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join("ld.lld").is_file()))
 }
 
 // LLVM's raw and wrapper bitcode signatures (BitCodeFormat.html). Detect
@@ -487,6 +523,17 @@ fn exact_dependency(file: &Path, name: &str, reported_files: &[Value]) -> Result
         ));
     }
     Ok(matches.remove(0))
+}
+
+/// The image link's driver. A successful link's stderr reaches this process's stderr, so the
+/// linker's reports (a `QUENCH_EXTRA_LINK_ARGS` `--why-live` chain) are not discarded.
+fn checked_link(command: &mut Command) -> Result<(), String> {
+    let output = command.output().map_err(|error| format!("native image link: {error}"))?;
+    if !output.status.success() {
+        return Err(format!("native image link failed ({}):\n{}", output.status, String::from_utf8_lossy(&output.stderr)));
+    }
+    eprint!("{}", String::from_utf8_lossy(&output.stderr));
+    Ok(())
 }
 
 pub fn checked_output(command: &mut Command, operation: &str) -> Result<Vec<u8>, String> {
@@ -625,3 +672,4 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
