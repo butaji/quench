@@ -1,16 +1,9 @@
-//! The keys that let a build-script rerun skip a shard's rustc: a shard object is reused when the key written beside
-//! it (`rows_<cpu>_<shard>.key`) equals the key of the inputs it would be built from now. The key covers the
-//! toolchain (rustc's path and its `-vV`), the target, every argument of the shard's command (cpu, cfgs, the flags
-//! file's flags), the shard's instance file, the call-rows file, and the contents of every watched source. Cargo
-//! reruns the script on any watched change, a merge or a branch switch; the shards whose inputs are byte for byte
-//! the same are not compiled again, and their rows' checks still run on every read.
+//! The key of a shard's object, the name it is kept under in `OUT_DIR/objects/` and in the shared cache: the
+//! toolchain (rustc's path and its `-vV`), the target, every argument of the shard's optimized compile (cpu, cfgs, the
+//! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
+//! same, on any rerun, branch or box; the rows' checks still run on every read.
 
-use std::{
-    collections::BTreeSet,
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+use std::{path::Path, process::Command};
 
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
@@ -38,38 +31,21 @@ impl Fnv {
     }
 }
 
-/// The key of everything every shard shares: the toolchain and the contents of the watched sources (`watched`, the
-/// `#[path]` graph, files and directories; a directory's files are themselves in it) and `extra`, relative to
-/// `crate_dir`.
-pub fn sources_key(rustc: &Path, crate_dir: &Path, watched: &BTreeSet<PathBuf>, extra: &[&str]) -> u128 {
-    sources_key_of(rustc, crate_dir, watched, extra, |file| fs::read(file).unwrap_or_else(|e| panic!("read {}: {e}", file.display())))
-}
-
-/// `sources_key` with each file's content from `read` (a snapshot's, where the files are what they were), for the
-/// files that exist now.
-pub fn sources_key_of(rustc: &Path, crate_dir: &Path, watched: &BTreeSet<PathBuf>, extra: &[&str], read: impl Fn(&Path) -> Vec<u8>) -> u128 {
+/// The key of a shard object built by `rustc` with `args` from rows whose IR closure is `closure`, as hex.
+pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
     let mut hash = Fnv::new();
     hash.field(rustc.as_os_str().as_encoded_bytes());
-    let version = Command::new(rustc).arg("-vV").output().map(|output| output.stdout).unwrap_or_default();
-    hash.field(&version);
+    hash.field(&toolchain(rustc));
     hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
-    let files: BTreeSet<PathBuf> = watched.iter().cloned().chain(extra.iter().map(|path| crate_dir.join(path))).filter(|path| path.is_file()).collect();
-    for file in files {
-        hash.field(file.strip_prefix(crate_dir).unwrap_or(&file).as_os_str().as_encoded_bytes());
-        hash.field(&read(&file));
-    }
-    hash.0
-}
-
-/// The key of one shard's object: the shared `sources` key, the shard command's arguments, and the contents of the
-/// generated files it includes, as hex.
-pub fn shard_key(sources: u128, args: &[String], inputs: &[&Path]) -> String {
-    let mut hash = Fnv(sources);
     for arg in args {
         hash.field(arg.as_bytes());
     }
-    for input in inputs {
-        hash.field(&fs::read(input).unwrap_or_else(|e| panic!("read {}: {e}", input.display())));
-    }
-    format!("{:032x}\n", hash.0)
+    hash.field(closure.as_bytes());
+    format!("{:032x}", hash.0)
+}
+
+/// `rustc -vV`, read once.
+fn toolchain(rustc: &Path) -> Vec<u8> {
+    static VERSION: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| Command::new(rustc).arg("-vV").output().map(|output| output.stdout).unwrap_or_default()).clone()
 }
