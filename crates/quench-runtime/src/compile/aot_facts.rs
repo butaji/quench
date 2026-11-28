@@ -59,6 +59,10 @@ pub struct AotFacts {
     pub(crate) field_owners: BTreeMap<(u32, u32), u32>,
     /// Per function, the class of every `this` its recorded calls pass, from the settled types: a guess.
     pub(crate) this_classes: BTreeMap<u32, u32>,
+    /// Per constructed class, its closed field layout: the names its instance stores and their types.
+    pub layouts: BTreeMap<u32, Vec<(u32, crate::typed_ir::Type)>>,
+    /// Per array element class, the type its element stores write.
+    pub element_types: BTreeMap<u32, crate::typed_ir::Type>,
 }
 
 impl AotFacts {
@@ -78,6 +82,24 @@ impl AotFacts {
     /// anything else retires the code. Any value where a store may write the name unseen.
     pub fn field_type(&self, atom: u32) -> crate::typed_ir::Type {
         self.field_types.get(&atom).copied().unwrap_or(crate::typed_ir::Type::ANY)
+    }
+
+    /// The closed layout of constructed class `class`: the names its instance stores, each with the
+    /// type every store of the name writes.
+    pub fn layout(&self, class: u32) -> &[(u32, crate::typed_ir::Type)] {
+        self.layouts.get(&class).map_or(&[], |fields| fields.as_slice())
+    }
+
+    /// The closed-set dispatch tables of `function`: each call PC whose receiver is a proven class
+    /// set, with the body of every class's own method, sorted by class id.
+    pub fn closed_call_sets(&self, function: u32) -> Vec<(u32, Vec<u32>)> {
+        self.call_candidates.iter().filter(|((caller, _), _)| *caller == function)
+            .map(|((_, pc), set)| (*pc, set.to_vec())).collect()
+    }
+
+    /// The type an array's element stores write, by its element class.
+    pub fn element_type(&self, class: u32) -> crate::typed_ir::Type {
+        self.element_types.get(&class).copied().unwrap_or(crate::typed_ir::Type::ANY)
     }
 
     /// The Any ratchet: how many field names the program stores whose type is `any`, and how many
@@ -147,6 +169,15 @@ impl<'a> FunctionFacts<'a> {
     }
 }
 
+/// The method name and `instance` bit of a callee origin, for a closed-set dispatch.
+fn method_site(origin: Option<value::Origin>) -> Option<(u32, bool)> {
+    match origin? {
+        value::Origin::Member(atom) => Some((atom, true)),
+        value::Origin::MemberOn { atom, instance, .. } => Some((atom, instance)),
+        _ => None,
+    }
+}
+
 /// The facts of `program`, or none where the program can add code at run time.
 pub fn analyze(program: &ResidualProgram) -> AotFacts {
     analyze_as(program, world(program))
@@ -193,7 +224,12 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
             if !call.construct && let Some(set) = census.candidates(call.callee) {
                 facts.call_candidates.insert((id, call.pc), set.iter().copied().collect());
             }
-            let Some(target) = census.target(call.callee) else { continue };
+            let Some(target) = census.target(call.callee) else {
+                if crate::trace::Channel::AotLanes.on() && call.construct {
+                    eprintln!("aot-lanes: unresolved construct fn {id} pc {} callee {:?}", call.pc, call.callee.origin);
+                }
+                continue
+            };
             let guessed = census.guessed(call.callee);
             if call.construct {
                 if !guessed { facts.construct_targets.insert((id, call.pc), target); }
@@ -233,15 +269,32 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
     // take it from a flow over the settled types.
+    let mut layout_pairs: Vec<(u32, u32)> = Vec::new();
     if settled {
         for (id, flow) in analyze_typed(&resolved, Some(&found)).iter().enumerate() {
             let id = id as u32;
             for (&pc, &class) in &flow.field_owners {
-                if let value::Class::One { class, .. } = class { facts.field_owners.insert((id, pc), class); }
+                if let value::Class::One { class, .. } = class {
+                    facts.field_owners.insert((id, pc), class);
+                    if let Some(&atom) = flow.field_atoms.get(&pc) { layout_pairs.push((class, atom)); }
+                }
             }
             if let value::Class::One { class, .. } = found.this_class(id) { facts.this_classes.insert(id, class); }
             for call in flow.calls.iter().filter(|call| call.target == flow::Target::Register && !call.construct) {
                 if facts.call_targets.contains_key(&(id, call.pc)) { continue; }
+                // A receiver proven to hold one class set, with every class's own method of the
+                // name a constant closure, is an exact closed-set dispatch.
+                if let Some(classes) = call.receiver.class.set()
+                    && let Some((atom, instance)) = method_site(call.callee.origin)
+                {
+                    let bodies: Vec<u32> = (0..u64::BITS).filter(|bit| classes & (1 << bit) != 0)
+                        .filter_map(|bit| census.member_on(bit, instance, atom)).collect();
+                    if bodies.len() == classes.count_ones() as usize && (2..=census::MAX_CANDIDATES).contains(&bodies.len()) {
+                        facts.call_candidates.insert((id, call.pc), bodies.into_boxed_slice());
+                        facts.guessed_calls.remove(&(id, call.pc));
+                        continue;
+                    }
+                }
                 let Some(target) = census.target(call.callee) else { continue };
                 facts.call_targets.insert((id, call.pc), target);
                 if census.guessed(call.callee) { facts.guessed_calls.insert((id, call.pc)); }
@@ -251,6 +304,22 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     }
     // A field no write of reaches (`Type::NEVER` at the fixpoint) is one the analysis sees no value of: any value.
     if settled { facts.field_types = found.fields.into_iter().map(|(atom, ty)| (atom, if ty == crate::typed_ir::Type::NEVER { crate::typed_ir::Type::ANY } else { ty })).collect(); }
+    if settled {
+        for &class in &facts.constructed_functions().into_iter().collect::<Vec<_>>() {
+            let mut fields: Vec<(u32, crate::typed_ir::Type)> = layout_pairs.iter().filter(|(owner, _)| *owner == class)
+                .map(|(_, atom)| (*atom, facts.field_type(*atom))).collect();
+            for &atom in facts.prototype_fields.get(&class).map_or(&[][..], |fields| fields) {
+                if !fields.iter().any(|(name, _)| *name == atom) { fields.push((atom, facts.field_type(atom))); }
+            }
+            fields.sort_by_key(|(atom, _)| *atom);
+            fields.dedup_by_key(|(atom, _)| *atom);
+            facts.layouts.insert(class, fields);
+        }
+        facts.element_types = found.bindings.iter().filter_map(|(key, ty)| match key {
+            super::aot_facts::value::Key::Element(atom) => Some((*atom, if *ty == crate::typed_ir::Type::NEVER { crate::typed_ir::Type::ANY } else { *ty })),
+            _ => None,
+        }).collect();
+    }
     if crate::trace::Channel::AotLanes.on() {
         let named = |atom: &u32| program.atoms.get(*atom as usize).map_or("?", |name| name.as_ref());
         eprintln!("aot-lanes: field types {:?}", facts.field_types.iter().map(|(atom, ty)| (named(atom), *ty)).collect::<Vec<_>>());
@@ -258,6 +327,16 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
         eprintln!("aot-lanes: any fields {any} of {total}");
         eprintln!("aot-lanes: closed world {world:?}: {} call targets ({} guessed), {} closed sets, {} constructions, {} field owners, {} this classes", facts.call_targets.len(), facts.guessed_calls.len(), facts.call_candidates.len(), facts.construct_targets.len(), facts.field_owners.len(), facts.this_classes.len());
         eprintln!("aot-lanes: numbers {} functions, prototype fields {} functions, field types {}", facts.numbers.len(), facts.prototype_fields.len(), facts.field_types.len());
+        let total_fields: usize = flows.iter().map(|flow| flow.field_owners.len()).sum();
+        let total_calls: usize = flows.iter().map(|flow| flow.calls.iter().filter(|call| call.target == flow::Target::Register).count()).sum();
+        let proven_calls = facts.call_targets.len() + facts.call_candidates.len() + facts.construct_targets.len();
+        eprintln!("aot-lanes: S2 fields {}/{} proven, {} unproven; calls/constructions {}/{} proven, {} unproven",
+            facts.field_owners.len(), total_fields, total_fields - facts.field_owners.len(),
+            proven_calls, total_calls, total_calls.saturating_sub(proven_calls));
+        for (&class, fields) in &facts.layouts {
+            eprintln!("aot-lanes: layout class {class}: {:?}", fields.iter().map(|(atom, ty)| (named(atom), *ty)).collect::<Vec<_>>());
+        }
+        eprintln!("aot-lanes: element types {:?}", facts.element_types.iter().map(|(class, ty)| (*class, *ty)).collect::<Vec<_>>());
     }
     facts
 }

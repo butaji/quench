@@ -174,8 +174,8 @@ fn value_of(
         }
         Some(Operation::LoadCapture { depth, slot, .. }) => ctx
             .scope
-            .owner(ctx.id, depth)
-            .map_or(Fact::UNKNOWN, |owner| resolved(ctx, Key::Slot { owner, slot })),
+            .capture_key(ctx.id, depth, slot)
+            .map_or(Fact::UNKNOWN, |key| resolved(ctx, key)),
         Some(Operation::Allocate { allocation: Allocation::Closure { function }, .. }) => Fact::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
         Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),
@@ -411,12 +411,10 @@ fn unfollowed_writes(ctx: &Ctx<'_>, instruction: WideInstruction, operation: Opt
         events.wild_owner = true;
     }
     match operation {
-        Some(
-            Operation::ElementWrite { .. }
-            | Operation::IndexWrite { .. }
-            | Operation::IndexSetHelper { .. }
-            | Operation::Delete { .. },
-        ) => events.wild_global = true,
+        // An element store writes the container, not a global name: its class/elements are the
+        // element lattice's (`member_stores`, the element keys). A delete of a name may reach a
+        // global, so it stays.
+        Some(Operation::Delete { .. }) => events.wild_global = true,
         Some(Operation::LoadThis { .. }) if ctx.is_root => events.wild_global = true,
         _ => {}
     }

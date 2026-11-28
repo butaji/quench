@@ -45,7 +45,7 @@ pub(crate) struct Types {
     /// Per global or slot binding, the join of the values its writes store. A write the analysis does
     /// not see (sloppy-mode global code, a builtin writing through the global object) may store anything:
     /// the binding types only feed the field types, a guess held under the fields' slot dependencies.
-    bindings: BTreeMap<Key, Type>,
+    pub(crate) bindings: BTreeMap<Key, Type>,
     /// The type of a field, binding or return no write of has been seen yet: none (`Type::NEVER`) in the
     /// solve's first pass (`bottom`), any value once the passes stop.
     unseen: Type,

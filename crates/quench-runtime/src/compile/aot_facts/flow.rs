@@ -49,6 +49,8 @@ pub(super) struct FunctionFlow {
     pub(super) prototype_writes: Vec<(PrototypeBase, u32)>,
     /// Per named field read or store, by PC, the class of the object it reads or stores (`effects::field_owner`).
     pub(super) field_owners: std::collections::BTreeMap<u32, super::value::Class>,
+    /// Per named field read or store, by PC, the atom it reads or stores.
+    pub(super) field_atoms: std::collections::BTreeMap<u32, u32>,
     /// How many parameters the function binds from its arguments one to one: `None` for a rest,
     /// generator or async function, whose parameters the calls do not type (`types::parameters`).
     pub(super) arity: Option<u16>,
@@ -171,6 +173,7 @@ struct Record {
     /// Per register, whether a read saw a value that is not a Number.
     unsafe_reads: Vec<bool>,
     field_owners: std::collections::BTreeMap<u32, super::value::Class>,
+    field_atoms: std::collections::BTreeMap<u32, u32>,
 }
 
 impl Record {
@@ -185,6 +188,7 @@ impl Record {
             defs: vec![None; registers],
             unsafe_reads: vec![false; registers],
             field_owners: std::collections::BTreeMap::new(),
+            field_atoms: std::collections::BTreeMap::new(),
         }
     }
 
@@ -198,6 +202,15 @@ impl Record {
         if let Some(owner) = super::effects::field_owner(ctx, instruction, state) {
             let joined = self.field_owners.entry(pc as u32).or_insert(super::value::Class::Never);
             *joined = joined.join(owner.class);
+            let atom = if instruction.op().class() == crate::bytecode::Class::GetField {
+                match instruction.field_lookup() {
+                    Some(crate::bytecode::FieldLookup::Atom { atom, .. }) => Some(atom),
+                    _ => None,
+                }
+            } else if instruction.op().field_store().is_some() {
+                Some(instruction.atom_index())
+            } else { None };
+            if let Some(atom) = atom { self.field_atoms.insert(pc as u32, atom); }
         }
         let traits = instruction.op().traits();
         let construct = traits.has(Traits::CONSTRUCTION);
@@ -257,6 +270,7 @@ impl Record {
             numbers,
             prototype_writes: self.prototype_writes,
             field_owners: self.field_owners,
+            field_atoms: self.field_atoms,
             arity,
         }
     }

@@ -59,7 +59,7 @@ impl RelocKind {
     /// id) rather than an address. AArch64's page-relative reference cannot carry a value, so a
     /// linking lowering loads one from the table the loader fills beside the code.
     pub(crate) const fn is_value(self) -> bool {
-        matches!(self, Self::Atom | Self::HeapValue | Self::Shape)
+        matches!(self, Self::Atom | Self::HeapValue | Self::Shape | Self::GuardShape | Self::HolderLink | Self::HolderValue | Self::GuardLayout | Self::Invalidation)
     }
 }
 

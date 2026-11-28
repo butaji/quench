@@ -126,6 +126,16 @@ impl Census {
         self.members.get(&atom).filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
     }
 
+    /// The one closure every store of class `class`'s instance (`instance`) or static property `atom` writes.
+    pub(super) fn member_on(&self, class: u32, instance: bool, atom: u32) -> Option<u32> {
+        self.members_on.get(&(class, instance, atom)).copied().flatten()
+    }
+
+    /// The names stored on class `class`'s instances (its closed field/prototype layout).
+    pub(super) fn layout_fields(&self, class: u32) -> Vec<u32> {
+        self.members_on.keys().filter(|(owner, instance, _)| *owner == class && *instance).map(|(_, _, atom)| *atom).collect()
+    }
+
     /// The function whose `prototype` a `prototype` read off `base` takes.
     pub(super) fn prototype_owner(&self, base: PrototypeBase) -> Option<u32> {
         match base {

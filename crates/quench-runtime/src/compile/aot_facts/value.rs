@@ -45,6 +45,9 @@ pub(super) enum Origin {
 pub(super) enum Class {
     Never,
     One { class: u32, proven: bool },
+    /// A closed set of classes, as a bit per function id (a program's function count is small):
+    /// the receiver of a dispatch whose every arm is known. `proven` as `One`.
+    Set { classes: u64, proven: bool },
     Many,
 }
 
@@ -54,6 +57,10 @@ impl Class {
         match (self, other) {
             (Self::Never, other) | (other, Self::Never) => other,
             (Self::One { class, proven }, Self::One { class: other, proven: also }) if class == other => Self::One { class, proven: proven && also },
+            (Self::One { class, proven }, Self::Set { classes, proven: also }) | (Self::Set { classes, proven: also }, Self::One { class, proven }) =>
+                Self::Set { classes: classes | (1 << class), proven: proven && also },
+            (Self::Set { classes, proven }, Self::Set { classes: other, proven: also }) =>
+                Self::Set { classes: classes | other, proven: proven && also },
             _ => Self::Many,
         }
     }
@@ -64,10 +71,16 @@ impl Class {
         if ty.is_subtype(Type::NULLISH) { Self::Never } else { Self::Many }
     }
 
+    /// The classes of a closed set, as a bit per function id; `None` for no set.
+    pub(super) const fn set(self) -> Option<u64> {
+        match self { Self::Set { classes, .. } => Some(classes), _ => None }
+    }
+
     /// The class as read back from where the solve stored it: a guess.
     pub(super) fn guessed(self) -> Self {
         match self {
             Self::One { class, .. } => Self::One { class, proven: false },
+            Self::Set { classes, .. } => Self::Set { classes, proven: false },
             other => other,
         }
     }

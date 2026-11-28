@@ -1,7 +1,8 @@
 //! What the functions of a program share: each function's parent, the Number constants, and the
 //! atoms that name the global object.
 
-use crate::bytecode::{Constant, ResidualProgram};
+use crate::bytecode::{Constant, ProgramKind, ResidualProgram};
+use super::value::Key;
 
 /// Names that reach the global object as a value (`globalThis`, and Node's `global`).
 const GLOBAL_OBJECT_NAMES: [&str; 2] = ["globalThis", "global"];
@@ -10,6 +11,11 @@ const GLOBAL_OBJECT_NAMES: [&str; 2] = ["globalThis", "global"];
 pub(super) struct Scope {
     /// Each function's parent, by function id.
     parents: Vec<Option<u32>>,
+    /// The root script activation's environment names, by capture slot: its function and `var`
+    /// declarations are the global object's bindings, so a capture of one reads that global.
+    root_environment: Vec<u32>,
+    /// Whether the root is a Script, whose root `var` and function declarations are globals.
+    script_root: bool,
     /// Each constant's value where it is a Number, by constant index.
     pub(super) constants: Vec<Option<f64>>,
     /// The atoms that name the global object.
@@ -34,6 +40,8 @@ impl Scope {
             parents: (0..program.function_count())
                 .map(|id| program.with_record(id, |function| function.parent))
                 .collect(),
+            root_environment: program.function(0).environment_atoms.iter().copied().collect(),
+            script_root: matches!(program.kind, ProgramKind::Script),
             constants: program
                 .constants
                 .iter()
@@ -76,5 +84,18 @@ impl Scope {
     /// The function owning the environment `depth` levels out from `function`, which a capture reads.
     pub(super) fn owner(&self, function: u32, depth: u16) -> Option<u32> {
         (0..=depth).try_fold(function, |owner, _| self.parents.get(owner as usize).copied().flatten())
+    }
+
+    /// The binding a capture of `slot` at `depth` reads: a root Script's environment slot names
+    /// the same global its `StoreName` writes, so a function declaration read through a closure is
+    /// the global binding (`Key::Global`), not a slot no write records.
+    pub(super) fn capture_key(&self, function: u32, depth: u16, slot: u16) -> Option<Key> {
+        let owner = self.owner(function, depth)?;
+        if self.script_root && owner == 0
+            && let Some(&atom) = self.root_environment.get(usize::from(slot))
+        {
+            return Some(Key::Global(atom));
+        }
+        Some(Key::Slot { owner, slot })
     }
 }

@@ -8,6 +8,10 @@ use quench_runtime::Engine;
 use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::typed_ir::Representation;
 
+fn atom_of(program: &ResidualProgram, text: &str) -> u32 {
+    program.atoms.iter().position(|atom| &atom[..] == text).expect("an atom with that name") as u32
+}
+
 fn program(source: &str) -> ResidualProgram {
     Engine::specialize(source, "aot-facts.js").unwrap()
 }
@@ -90,4 +94,42 @@ fn a_field_takes_the_type_of_the_argument_its_constructor_is_called_with() {
     let facts = analyze(&program);
     let v = program.atoms.iter().position(|atom| &atom[..] == "v").expect("the field name") as u32;
     assert_eq!(facts.field_type(v), quench_runtime::typed_ir::Type::INT32);
+}
+
+#[test]
+fn a_prototype_method_is_a_constant_field_and_call_target() {
+    let program = program("function F() {} F.prototype.m = function m() { return 1; }; var f = new F(); f.m();");
+    let facts = analyze(&program);
+    let (f, m) = (function_named(&program, "F") as u32, function_named(&program, "m") as u32);
+    assert!(facts.prototype_fields(f).contains(&atom_of(&program, "m")));
+    assert_eq!(facts.field_type(atom_of(&program, "m")), quench_runtime::typed_ir::Type::function_body(m));
+}
+
+#[test]
+fn a_closed_class_layout_keeps_int32_and_nullable_fields() {
+    let program = program("function T() { this.n = 0; this.next = null; } function mk(t) { var x = new T(); x.next = t; } mk(new T());");
+    let facts = analyze(&program);
+    let t = function_named(&program, "T") as u32;
+    let layout = facts.layout(t);
+    assert!(layout.iter().any(|(atom, ty)| *atom == atom_of(&program, "n") && *ty == quench_runtime::typed_ir::Type::INT32), "{layout:?}");
+    assert!(layout.iter().any(|(atom, ty)| *atom == atom_of(&program, "next") && ty.is_subtype(quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY.join(quench_runtime::typed_ir::Type::language(quench_runtime::ValueType::Null)))), "{layout:?}");
+}
+
+#[test]
+fn a_closed_receiver_set_resolves_each_own_method() {
+    let program = program("function A() {} A.prototype.run = function ra() { return 1; };
+        function B() {} B.prototype.run = function rb() { return 2; };
+        function go(t) { return t.run(); } go(new A()); go(new B());");
+    let facts = analyze(&program);
+    let go = function_named(&program, "go") as u32;
+    let (a, b) = (function_named(&program, "ra") as u32, function_named(&program, "rb") as u32);
+    let sets = facts.closed_call_sets(go);
+    assert!(sets.iter().any(|(_, bodies)| bodies.contains(&a) && bodies.contains(&b)), "{sets:?}");
+}
+
+#[test]
+fn a_filled_literal_array_has_an_int32_element_type() {
+    let program = program("function T() { this.a = [0, 0, 0, 0]; } function f() { var t = new T(); t.a[0] = 1; t.a[1] = 2; } f();");
+    let facts = analyze(&program);
+    assert_eq!(facts.element_type(atom_of(&program, "a")), quench_runtime::typed_ir::Type::INT32, "{:?}", facts.element_types);
 }
