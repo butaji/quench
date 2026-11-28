@@ -36,7 +36,7 @@ pub use gate::World;
 pub struct AotFacts {
     /// `(function, pc)` of a plain call → the function it always calls, or, for a method read
     /// (`guessed_calls`), the one closure every store of its name writes.
-    pub(crate) call_targets: BTreeMap<(u32, u32), u32>,
+    pub call_targets: BTreeMap<(u32, u32), u32>,
     /// The `call_targets` that are a method read's guess, not a proof: the receiver may hold another
     /// value of that name (a builtin's, a closure made again, a store through a computed key). Only a
     /// row that guards the callee it reaches takes one (`FunctionFacts::call_target`); one that drops
@@ -46,7 +46,7 @@ pub struct AotFacts {
     /// (`Census::candidates`), each a guess the call's records guard.
     pub(crate) call_candidates: BTreeMap<(u32, u32), Box<[u32]>>,
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
-    pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
+    pub construct_targets: BTreeMap<(u32, u32), u32>,
     /// Function id → register → the Number representation it always holds.
     pub(crate) numbers: BTreeMap<u32, Box<[Option<Representation>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
@@ -69,7 +69,7 @@ impl AotFacts {
         self.prototype_fields.get(&function).map_or(&[], |fields| fields.as_slice())
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.call_targets.is_empty() && self.call_candidates.is_empty() && self.construct_targets.is_empty() && self.numbers.is_empty()
     }
 

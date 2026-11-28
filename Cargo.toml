@@ -74,14 +74,15 @@ codegen-units = 256
 # The one shipping profile. Fat LTO beat thin LTO on the x86_64 scoreboard host
 # (JetStream 3, 2 interleaved rounds, 2026-11-07: thin -3.7% no-JIT, -1.0% JIT, RSS +1-2%),
 # and target-cpu=x86-64-v3 measured within noise (-0.4% no-JIT, +1.8% JIT), so the binary
-# stays baseline x86-64 (Linear TOD-1467). The symbol table stays: a trained link order
-# names symbols (crates/quench/build.rs), and tools/check-lane-tail-calls.sh reads
-# them. It is not loaded at run time.
+# stays baseline x86-64 (Linear TOD-1467). The shipped binary strips its symbol table: it is
+# not read at run time, and on Darwin the unstripped __LINKEDIT costs about 1 MiB of resident
+# pages in every process. A trained link order is a link-time input; the tail-call audit runs
+# on the separate kept-symbol artifact.
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-strip = "debuginfo"
+strip = "symbols"
 panic = "abort"
 
 # Fast optimized execution for iterative conformance work, without whole-
