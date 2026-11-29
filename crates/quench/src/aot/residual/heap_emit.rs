@@ -22,7 +22,7 @@ impl Emitter<'_, '_> {
         let mut next = self.b.block_params(entry).to_vec().into_iter();
         if self.kinds.this.is_pointer() {
             let this = next.next().ok_or("a constructor without its object")?;
-            let var = self.vars.get(&mut self.b, Key::This);
+            let var = self.vars.get(self.b, Key::This);
             self.b.def_var(var, this);
         }
         for (slot, kind) in self.kinds.params.clone().iter().enumerate() {
@@ -48,7 +48,7 @@ impl Emitter<'_, '_> {
     pub(super) fn store_field(&mut self, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
         let (base, target) = match instruction.op() {
             Op::SetThisField => {
-                let var = self.vars.get(&mut self.b, Key::This);
+                let var = self.vars.get(self.b, Key::This);
                 (self.b.use_var(var), self.kinds.this.clone())
             }
             _ => {

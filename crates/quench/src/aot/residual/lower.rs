@@ -146,8 +146,9 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
         let (declared, signature) = module.declaration(*index)?.clone();
         let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
         let mut function = ir::Function::with_name_signature(name, signature);
-        let builder = FunctionBuilder::new(&mut function, &mut context);
-        super::emit::Emitter::new(&module, &mut data, builder, *index, kinds)?.run()?;
+        let mut builder = FunctionBuilder::new(&mut function, &mut context);
+        super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
+        builder.finalize(module.frontend);
         let symbol = if *index == analysis.entry { "main".to_owned() } else { format!("quench_residual_function_{index}") };
         functions.push(NativeFunction::Definition { name: symbol, function });
     }

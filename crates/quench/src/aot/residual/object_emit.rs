@@ -27,7 +27,7 @@ impl Emitter<'_, '_> {
         let length_at = self.b.ins().stack_addr(pointer, slot, 0);
         let entry = self.module.entry_path.clone();
         let entry_length = self.b.ins().iconst(pointer, entry.len() as i64);
-        let entry = self.data.address(&mut self.b, entry, pointer);
+        let entry = self.data.address(self.b, entry, pointer);
         let bytes = self.edge_call(Edge::Argument, &[index, length_at, entry, entry_length])[0];
         let length = self.b.ins().load(pointer, ir::MemFlagsData::trusted(), length_at, 0);
         Ok(Held::Bytes(bytes, length))
@@ -57,7 +57,7 @@ impl Emitter<'_, '_> {
     /// The function's object `this`.
     pub(super) fn this(&mut self) -> Held {
         if !self.kinds.this.is_pointer() { return Held::Known; }
-        let var = self.vars.get(&mut self.b, Key::This);
+        let var = self.vars.get(self.b, Key::This);
         Held::Pointer(self.b.use_var(var))
     }
 
@@ -98,7 +98,7 @@ impl Emitter<'_, '_> {
         };
         self.b.ins().store(MemFlagsData::trusted(), value, address, 0);
         if let Some(key) = self.element_key((function, pc), instruction.imm() as usize, &element) {
-            let var = self.vars.get(&mut self.b, key);
+            let var = self.vars.get(self.b, key);
             self.b.def_var(var, value);
         }
         Ok(())
@@ -135,7 +135,7 @@ impl Emitter<'_, '_> {
         let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
         let (address, element) = self.element_at(array, (function, pc), index)?;
         if let Some(key) = self.element_key((function, pc), index, &element) {
-            let var = self.vars.get(&mut self.b, key);
+            let var = self.vars.get(self.b, key);
             let value = self.b.use_var(var);
             return Ok(match element.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) });
         }
@@ -160,6 +160,7 @@ impl Emitter<'_, '_> {
             Ok(kind) if kind.is_pointer() => match self.read(usize::from(receiver), &kind) { Held::Pointer(value) => Some(value), _ => None },
             _ => None,
         };
+        if self.unfolds(function) { return self.unfold(state, function, this, window); }
         self.call_function(state, function, this, window)
     }
 }

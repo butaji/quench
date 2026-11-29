@@ -27,7 +27,7 @@ pub(super) enum Held {
 pub(super) struct Emitter<'a, 'f> {
     pub(super) module: &'a Module<'a>,
     pub(super) data: &'a mut crate::aot::replay::Data,
-    pub(super) b: FunctionBuilder<'f>,
+    pub(super) b: &'a mut FunctionBuilder<'f>,
     pub(super) index: u32,
     pub(super) kinds: &'a FunctionKinds,
     code: Vec<WideInstruction>,
@@ -37,10 +37,13 @@ pub(super) struct Emitter<'a, 'f> {
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
+    /// Where a return goes where this function is inlined into its caller (`inline_emit`): the
+    /// caller's continuation, which takes the value; `None` for a function of its own.
+    pub(super) exit: Option<ir::Block>,
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
-    pub(super) fn new(module: &'a Module<'a>, data: &'a mut crate::aot::replay::Data, mut b: FunctionBuilder<'f>, index: u32,
+    pub(super) fn new(module: &'a Module<'a>, data: &'a mut crate::aot::replay::Data, b: &'a mut FunctionBuilder<'f>, index: u32,
         kinds: &'a FunctionKinds) -> Result<Self, String> {
         let function = module.program.function(index as usize);
         let code: Vec<WideInstruction> = function.instructions().collect();
@@ -50,6 +53,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             module, data, b, index, kinds, code, registers: usize::from(function.registers), blocks,
             vars: Variables::new(module.pointer), edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out { calls: Vec::new(), facts: module.analysis.facts.clone() }),
+            exit: None,
         })
     }
 
@@ -64,9 +68,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         if self.kinds.region {
             let mark = self.edge_call(Edge::ArenaMark, &[])[0];
-            let var = self.vars.get(&mut self.b, Key::Mark);
+            let var = self.vars.get(self.b, Key::Mark);
             self.b.def_var(var, mark);
         }
+        self.body()?;
+        self.b.seal_all_blocks();
+        Ok(())
+    }
+
+    /// From the current block into the function's first instruction, then every reached one.
+    pub(super) fn body(&mut self) -> Result<(), String> {
         let first = self.blocks.first().copied().flatten().ok_or("an empty function")?;
         self.b.ins().jump(first, &[]);
         for pc in 0..self.code.len() {
@@ -78,9 +89,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             self.instruction(pc)?;
         }
-        self.b.seal_all_blocks();
-        self.b.finalize(self.module.frontend);
         Ok(())
+    }
+
+    /// Ends the function with `values`: a return, or, inlined, a jump to the caller's continuation.
+    fn finish(&mut self, values: &[ir::Value]) {
+        match self.exit {
+            Some(exit) => { let arguments: Vec<ir::BlockArg> = values.iter().map(|value| ir::BlockArg::Value(*value)).collect(); self.b.ins().jump(exit, &arguments); }
+            None => { self.b.ins().return_(values); }
+        }
     }
 
     fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
@@ -145,7 +162,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// Returns `held` from the function: `main` returns the exit status 0.
     fn ret(&mut self, held: Held) -> Result<(), String> {
         if self.kinds.region {
-            let var = self.vars.get(&mut self.b, Key::Mark);
+            let var = self.vars.get(self.b, Key::Mark);
             let mark = self.b.use_var(var);
             self.edge_call(Edge::ArenaRelease, &[mark]);
         }
@@ -154,22 +171,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.b.ins().return_(&[status]);
             return Ok(());
         }
-        match (self.kinds.returns.rank(), held) {
-            (Some(rank), Held::Number(value, from)) => {
-                let value = self.widen(value, from, rank);
-                self.b.ins().return_(&[value]);
-            }
+        let value = match (self.kinds.returns.rank(), held) {
+            (Some(rank), Held::Number(value, from)) => Some(self.widen(value, from, rank)),
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
-            (None, Held::Boolean(value)) => {
-                self.b.ins().return_(&[value]);
-            }
-            (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => {
-                self.b.ins().return_(&[value]);
-            }
-            (None, _) => {
-                self.b.ins().return_(&[]);
-            }
-        }
+            (None, Held::Boolean(value)) => Some(value),
+            (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
+            (None, _) => None,
+        };
+        self.finish(&value.into_iter().collect::<Vec<_>>());
         Ok(())
     }
 
@@ -265,20 +274,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
         match kind {
             Val::Argument => {
-                let (bytes, length) = (self.vars.get(&mut self.b, Key::Bytes(slot)), self.vars.get(&mut self.b, Key::Length(slot)));
+                let (bytes, length) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
                 Held::Bytes(self.b.use_var(bytes), self.b.use_var(length))
             }
             kind if kind.is_pointer() => {
-                let var = self.vars.get(&mut self.b, Key::Pointer(slot));
+                let var = self.vars.get(self.b, Key::Pointer(slot));
                 Held::Pointer(self.b.use_var(var))
             }
             Val::Boolean => {
-                let var = self.vars.get(&mut self.b, Key::Boolean(slot));
+                let var = self.vars.get(self.b, Key::Boolean(slot));
                 Held::Boolean(self.b.use_var(var))
             }
             kind => match kind.rank() {
                 Some(rank) => {
-                    let var = self.vars.get(&mut self.b, Key::Numeric(slot, rank));
+                    let var = self.vars.get(self.b, Key::Numeric(slot, rank));
                     Held::Number(self.b.use_var(var), rank)
                 }
                 None => Held::Known,
@@ -289,22 +298,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn write(&mut self, slot: usize, kind: &Val, held: Held) {
         match (kind, held) {
             (Val::Argument, Held::Bytes(bytes, length)) => {
-                let (bytes_var, length_var) = (self.vars.get(&mut self.b, Key::Bytes(slot)), self.vars.get(&mut self.b, Key::Length(slot)));
+                let (bytes_var, length_var) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
                 self.b.def_var(bytes_var, bytes);
                 self.b.def_var(length_var, length);
             }
             (kind, Held::Number(value, from)) => {
                 let Some(rank) = kind.rank() else { return };
                 let value = self.widen(value, from, rank);
-                let var = self.vars.get(&mut self.b, Key::Numeric(slot, rank));
+                let var = self.vars.get(self.b, Key::Numeric(slot, rank));
                 self.b.def_var(var, value);
             }
             (kind, Held::Pointer(value)) if kind.is_pointer() => {
-                let var = self.vars.get(&mut self.b, Key::Pointer(slot));
+                let var = self.vars.get(self.b, Key::Pointer(slot));
                 self.b.def_var(var, value);
             }
             (Val::Boolean, Held::Boolean(value)) => {
-                let var = self.vars.get(&mut self.b, Key::Boolean(slot));
+                let var = self.vars.get(self.b, Key::Boolean(slot));
                 self.b.def_var(var, value);
             }
             _ => {}
@@ -420,11 +429,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn capture(&mut self, pc: u32, side: u8, held: Held) {
         match held {
             Held::Number(value, rank) => {
-                let var = self.vars.get(&mut self.b, Key::Piece(pc, side, rank));
+                let var = self.vars.get(self.b, Key::Piece(pc, side, rank));
                 self.b.def_var(var, value);
             }
             Held::Bytes(bytes, length) => {
-                let (bytes_var, length_var) = (self.vars.get(&mut self.b, Key::PieceBytes(pc, side)), self.vars.get(&mut self.b, Key::PieceLength(pc, side)));
+                let (bytes_var, length_var) = (self.vars.get(self.b, Key::PieceBytes(pc, side)), self.vars.get(self.b, Key::PieceLength(pc, side)));
                 self.b.def_var(bytes_var, bytes);
                 self.b.def_var(length_var, length);
             }
@@ -455,12 +464,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn text(&mut self, text: &str) {
         let pointer = self.module.pointer;
         let length = self.b.ins().iconst(pointer, text.len() as i64);
-        let bytes = self.data.address(&mut self.b, text.as_bytes().to_vec(), pointer);
+        let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
         self.edge_call(Edge::LineText, &[bytes, length]);
     }
 
     pub(super) fn piece(&mut self, key: Key) -> ir::Value {
-        let var = self.vars.get(&mut self.b, key);
+        let var = self.vars.get(self.b, key);
         self.b.use_var(var)
     }
 }
