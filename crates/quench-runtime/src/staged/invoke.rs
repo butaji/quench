@@ -93,6 +93,15 @@ pub struct Entered<W, M> {
 /// The call hooks of a frame. Each defaults to a frame with no direct entry, whose every call is
 /// the VM's own.
 pub trait CallFrame<S: Stage>: Frame<S> {
+    /// Type-level facts of the call forms the frame's sites and plans can name: a frame whose sites never
+    /// name a form has no instance of that form's arm at all, rather than an instance LLVM copies in whole
+    /// (its always-inliner runs before any folding) and only then folds away. A native callee
+    /// (`CalleeKind::Native`), a receiver read through a property path (`Receiver::This { path: Some(_) }`),
+    /// and a method callee (`Callee::Method`).
+    const NATIVE_CALLEES: bool = true;
+    const THIS_PATHS: bool = true;
+    const METHOD_CALLEES: bool = true;
+
     /// How the call of `site` reaches its callee, by what the frame fixed.
     #[inline(always)]
     fn call_entry(&self, _site: &Invocation) -> CallEntry {
@@ -316,7 +325,8 @@ pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S
     -> Step<S::Word, F::Control> {
     let direct = match frame.call_entry(&site) {
         CallEntry::Direct(plan) | CallEntry::Inline(plan) => match plan.kind {
-            CalleeKind::Native(native) => super::native_call::enter_native(stage, frame, miss, &site, (plan, native)),
+            CalleeKind::Native(native) if const { F::NATIVE_CALLEES } => super::native_call::enter_native(stage, frame, miss, &site, (plan, native)),
+            CalleeKind::Native(_) => None,
             CalleeKind::Script | CalleeKind::Class => match enter_direct(stage, frame, miss, &site, plan) {
                 Some(Direct::Activated(control)) => return Step::Control(control),
                 Some(Direct::Returned(word)) => Some(word),
@@ -337,6 +347,7 @@ fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, fr
         Receiver::Register(register) => Some(stage.load_u64(Region::Frame.mutable(), file, word_offset(register))),
         Receiver::Undefined => Some(stage.constant(Value::UNDEFINED.to_bits())),
         Receiver::This { path: None } => frame.field_this(stage, miss),
+        Receiver::This { path: Some(_) } if const { !F::THIS_PATHS } => None,
         Receiver::This { path: Some((atom, cache_site)) } =>
             get_field(stage, frame, FieldBase::THIS, FieldLookup::Atom { atom, base: FieldBase::THIS, cache_site }, miss),
         Receiver::Base => frame.call_base(stage),
@@ -352,6 +363,7 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(stage: &mut S, fram
     (site, plan, receiver): (&Invocation, &DirectPlan, Option<S::Word>)) -> Option<S::Word> {
     let held = match (site.callee, plan.identity) {
         (Callee::Register(register), Identity::Guarded(_)) => stage.load_u64(Region::Frame.mutable(), file, word_offset(register)),
+        (Callee::Method { .. }, Identity::Guarded(_)) if const { !F::METHOD_CALLEES } => return None,
         (Callee::Method { atom, site: index }, Identity::Guarded(_)) => frame.call_method(stage, receiver?, atom, index, miss)?,
         (_, identity) => return Some(frame.call_identity(stage).unwrap_or_else(|| stage.constant(identity.word()))),
     };
