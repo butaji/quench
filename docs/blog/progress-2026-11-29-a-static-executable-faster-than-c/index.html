@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress, 29 November 2026: a 9 KB static executable that starts faster than C, a 3 ms runtime start, and a merge rolled back · Quench blog</title>
+<meta name="description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Strict AOT now emits a static executable with no engine and no C library: console.log(1) is 9,160 bytes and starts in 0.17 ms, against 0.81 ms for the C version. The runtime itself starts from a mapped image in under 3 ms. A large integration merge was reverted after it made richards 50 times slower." />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#EF5102" />
+<link rel="canonical" href="https://quench.run/blog/progress-2026-11-29-a-static-executable-faster-than-c/" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111716'/%3E%3Ctext x='8' y='46' font-family='Arial,sans-serif' font-weight='700' font-size='44' fill='%23EDEDED'%3EQ%3C/text%3E%3Ccircle cx='50' cy='42' r='6' fill='%23EF5102'/%3E%3C/svg%3E" />
+<link rel="alternate" type="application/atom+xml" title="Quench blog" href="https://quench.run/blog/feed.xml" />
+<meta property="og:site_name" content="Quench" />
+<meta property="og:url" content="https://quench.run/blog/progress-2026-11-29-a-static-executable-faster-than-c/" />
+<meta property="og:title" content="Progress, 29 November 2026: a 9 KB static executable that starts faster than C, a 3 ms runtime start, and a merge rolled back · Quench blog" />
+<meta property="og:description" content="Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Strict AOT now emits a static executable with no engine and no C library: console.log(1) is 9,160 bytes and starts in 0.17 ms, against 0.81 ms for the C version. The runtime itself starts from a mapped image in under 3 ms. A large integration merge was reverted after it made richards 50 times slower." />
+<meta property="og:image" content="https://quench.run/og.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta property="og:type" content="article" />
+<meta property="article:published_time" content="2026-11-29" />
+<link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin="" />
+<link rel="stylesheet" href="/blog/blog.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BlogPosting", "headline": "Progress, 29 November 2026: a 9 KB static executable that starts faster than C, a 3 ms runtime start, and a merge rolled back", "description": "Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Strict AOT now emits a static executable with no engine and no C library: console.log(1) is 9,160 bytes and starts in 0.17 ms, against 0.81 ms for the C version. The runtime itself starts from a mapped image in under 3 ms. A large integration merge was reverted after it made richards 50 times slower.", "datePublished": "2026-11-29", "dateModified": "2026-11-29", "url": "https://quench.run/blog/progress-2026-11-29-a-static-executable-faster-than-c/", "image": "https://quench.run/og.png", "author": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "publisher": {"@type": "Organization", "name": "Quench", "url": "https://quench.run"}, "mainEntityOfPage": "https://quench.run/blog/progress-2026-11-29-a-static-executable-faster-than-c/", "keywords": "compile JavaScript to native executable, static binary JavaScript, AOT TypeScript, JavaScript startup time, faster than C startup, Quench progress, JavaScript runtime in Rust, snapshot startup image"}</script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar">
+<a class="brand" href="/" aria-label="Quench home">Quench<span>.</span></a>
+<nav class="badges" aria-label="Links">
+<a class="badge" href="/blog/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10.5L20 7.5V21H5V3zm2 2v14h11V8.5h-3.5V5H7zm2 6h7v1.6H9V11zm0 3.2h7v1.6H9v-1.6zM9 7.8h3.5v1.6H9V7.8z"/></svg>Blog</a>
+<a class="badge" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>GitHub</a>
+</nav>
+</header>
+<main>
+<article>
+<header class="frame hero">
+<div class="tile orange side"><div class="stripes"></div><div class="vt"><span>DAILY PROGRESS</span><span>29 NOV 2026</span></div></div>
+<div class="tile title">
+<p class="mono meta"><a href="/blog/">blog</a> / <time datetime="2026-11-29">29 November 2026</time> · 5 min read · progress</p>
+<h1>Progress, 29 November 2026: a 9 KB static executable that starts faster than C, a 3 ms runtime start, and a merge rolled back</h1>
+<p class="lead">Daily progress on Quench, the TypeScript, JavaScript and WebAssembly VM in Rust. Strict AOT now emits a static executable with no engine and no C library: console.log(1) is 9,160 bytes and starts in 0.17 ms, against 0.81 ms for the C version. The runtime itself starts from a mapped image in under 3 ms. A large integration merge was reverted after it made richards 50 times slower.</p>
+</div>
+<div class="tile metal" aria-hidden="true"></div>
+</header>
+<div class="frame"><div class="tile prose">
+<p>Fifth daily post, covering 27 November 20:49 UTC to 29 November 11:04 UTC. Numbers are measured and name their commit; targets are labelled as targets.</p>
+<h2 id="aot-a-static-executable-with-no-engine-and-no-c-library">AOT: a static executable with no engine and no C library</h2>
+<p>Strict AOT runs your program at build time until it reaches its first dynamic input, and ships only what is left. Until today, what was left still ran on top of a runtime. Now the image is one object that Cranelift emits: the questions the program asks at run time become branches, and its writes become straight-line calls on data computed at build time. It is linked with a small support object the compiler carries. On Linux x86-64 and AArch64 that support object is the whole run time (its own <code>_start</code>, raw system calls, the environment read from the start stack), so the result is a static executable with no loader and no C library.</p>
+<p>For <code>console.log(1)</code>, best of 60 runs on x86-64:</p>
+<div class="table-scroll"><table><thead><tr><th></th><th>Quench strict AOT</th><th>C, <code>cc -O2</code></th></tr></thead><tbody><tr><td>executable size</td><td class="n">9,160 B</td><td class="n">15,960 B</td></tr><tr><td>startup</td><td class="n">0.17 ms</td><td>0.81 to 0.85 ms</td></tr><tr><td>peak RSS</td><td class="n">648 KB</td><td class="n">1,384 KB</td></tr><tr><td>compile time</td><td class="n">26 ms</td><td>31 to 46 ms</td></tr></tbody></table></div>
+<figure class="fig"><div class="fig-scroll"><svg viewBox="0 0 720 72" width="720" height="72" role="img" aria-label="console.log(1): startup in milliseconds (lower is better)" xmlns="http://www.w3.org/2000/svg"><title>console.log(1): startup in milliseconds (lower is better)</title><text x="180" y="21" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">Quench strict AOT</text><rect x="190" y="6" width="90.1" height="20" rx="4" fill="#EF5102"/><text x="288.1" y="21" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.17 ms</text><text x="180" y="51" text-anchor="end" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" fill="#1C1C1E">C, cc -O2</text><rect x="190" y="36" width="440.0" height="20" rx="4" fill="#3C3C3C"/><text x="638.0" y="51" font-size="13" font-family="'JetBrains Mono',ui-monospace,monospace" font-weight="700" fill="#1C1C1E">0.83 ms</text></svg></div><figcaption>Best of 60 runs, x86-64 Linux. Commit 708bd3dc22.</figcaption></figure>
+<p>This is one small program, but it is the shape of the goal: AOT executables under 1 MB that start in 1 ms. Programs that read input at run time still link a much larger image, and shrinking those is the open part of that goal.</p>
+<p>To get there, every build-time question had to be answerable. <code>console.log</code> used to ask <code>process.env</code> whether to use color, which stopped the fold. Color is now a build-time question answered in the image by the same source the runtime's <code>tty</code> module uses. Build-time evaluation is also total: a deterministic work budget ends it and treats what is left as dynamic, so a build never hangs and never depends on the clock.</p>
+<h2 id="the-runtime-starts-from-a-mapped-image">The runtime starts from a mapped image</h2>
+<p>Running <code>quench app.js</code> used to boot the runtime from scratch on every start. The first eligible run now builds a dump of the bootstrapped runtime (with the module system and console already loaded) beside the executable, and later runs map it instead of booting. Dumping runs are deterministic: interpreted, no compile cache, and stale stack contents scrubbed before the dump is written.</p>
+<p>Around it, a series of measured cuts: one read of the executable path instead of seven, one scan of the entry graph instead of two, 86 memory mappings down to 52, a C entry point instead of Rust's start-up code (which read <code>/proc/self/maps</code>, 115 thousand of 1.67 million instructions), the start code linked first and mapped as one huge page, the worker thread started on the same CPU, OpenSSL's CPU probe deferred until crypto runs, and the C math library loaded at the first math call.</p>
+<div class="stats"><div class="stat hot"><div class="stat-num">2.94 ms</div><div class="stat-label">hello world, default mode</div><p class="stat-note">25th percentile of 400 runs (3.13 ms before the huge page)</p></div><div class="stat"><div class="stat-num">1.34 ms</div><div class="stat-label">quench --version</div><p class="stat-note">1.47 ms before</p></div><div class="stat"><div class="stat-num">1.54 M</div><div class="stat-label">instructions, no-JIT start</div><p class="stat-note">2.37 M before (experiment build)</p></div></div>
+<p>The target is a 1 ms-class start for the interpreter and the JITs. A 3 ms hello world is not there yet.</p>
+<h2 id="a-merge-rolled-back">A merge rolled back</h2>
+<p>On 28 November a large integration branch (about 1,360 commits of JIT, AOT, interpreter and memory work, built around a new class-cell object model) was merged into <code>v2-merged</code>. Two and a half hours later it was reverted. On richards, the build before the merge scored 2,053 with the JIT off (1.69x the better of Node and Bun, at 15.4 MB) and 2,189 by default. The merged tree scored 38 and 36 at 30 to 33 MB. The new object model had deleted the record family the fast field paths read, so a fix would have been a rebuild, while a revert was one commit. The work stays on its branch and comes back slice by slice, each slice gated on the same comparison table. The benchmark board and gate tools from that branch were kept.</p>
+<p>The rule behind it: a change that makes the engine slower does not stay in, however much work it contains.</p>
+<h2 id="also-landed">Also landed</h2>
+<ul><li><b>Proven int32 registers per program point.</b> A register reused for an int32 and for another value used to be tagged everywhere. The analysis now proves each read where only int32 definitions reach. The P1 integer-loop primitive dropped from 191.5 to 164.0 million instructions without the JIT.</li><li><b>Tiers decided from facts.</b> The lane-body audit that timed code on the CPU clock is deleted; tier decisions come from facts.</li><li><b>A primitives ladder for richards</b> (P0 to P6): JavaScript fixtures with <code>-O2</code> C twins and a per-tier table of instructions per operation, wall time and peak memory, so every tier is compared with C on the same work.</li><li><b>Deterministic instruction counts and a merge gate</b> in <code>tools/</code>, with the full goal table per primitive.</li></ul>
+<h2 id="measured">Measured</h2>
+<p>No new full V8 v7 sweep was published after the rollback. The latest is still yesterday's, at commit <code>c33c6c44e3</code>, which is the code the rollback restored: with the JIT off, 1.37x the best of Node and Bun at 0.43x the memory; with the JITs on, 0.08x the score at 0.36x the memory. The target in every mode is 1.5x the score at 0.5x the memory.</p>
+<h2 id="next">Next</h2>
+<p>Bring the integration branch back slice by slice without losing richards. Take the static-executable path beyond programs that read no input. Keep cutting the runtime start toward 1 ms.</p>
+<p>Quench is open source under the MIT license: <a href="https://github.com/butaji/quench">github.com/butaji/quench</a>.</p>
+</div></div>
+</article>
+<nav class="frame cols-2" aria-label="More posts"><a class="tile navt" href="/blog/progress-2026-11-28-aot-learns-the-class-of-every-object/"><span class="mono">← earlier · 28 November 2026</span><b>Progress, 28 November 2026: AOT learns the class of every object; tier policy stops reading the clock</b></a><a class="tile navt right" href="/blog/"><span class="mono">that is the latest →</span><b>All posts</b></a></nav>
+<section class="frame cols-3 cta-frame" aria-label="Get involved">
+<div class="tile orange"><h2>Try it</h2><p>Quench builds from source with Cargo and runs TypeScript, JavaScript and WebAssembly.</p><a class="btn" href="/#start">Build and run</a></div>
+<div class="tile"><h2>Work on it</h2><p>Interpreter, JIT, AOT, GC, Node APIs. Every claim on this blog has a measurement you can rerun.</p><a class="btn" href="/#contribute">Where to start</a></div>
+<div class="tile"><h2>Follow it</h2><p>New posts land here as the engine moves. Star the repository or subscribe to the feed.</p><a class="btn" href="https://github.com/butaji/quench" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>Star on GitHub</a> <a class="btn ghost" href="/blog/feed.xml"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4a16 16 0 0116 16h-3A13 13 0 004 7V4zm0 6a10 10 0 0110 10h-3a7 7 0 00-7-7v-3zm2.2 6.6a2.2 2.2 0 110 4.4 2.2 2.2 0 010-4.4z"/></svg>Feed</a></div>
+</section>
+</main>
+<footer class="foot">Quench · MIT licensed · <a href="/">home</a> · <a href="/blog/">blog</a> · <a href="/blog/feed.xml">feed</a> · <a href="https://github.com/butaji/quench">github.com/butaji/quench</a></footer>
+</div>
+</body>
+</html>
