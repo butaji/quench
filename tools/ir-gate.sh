@@ -51,4 +51,6 @@ while read -r name mode ir; do
   # A rise beyond 0.01% fails the gate.
   if [ "$ir" -gt $(( old + old / 10000 )) ]; then echo "RISE $name $mode $old -> $ir (+$(( ir - old )))"; fail=1; else echo "ok   $name $mode $old -> $ir"; fi
 done < "$OUT.ir"
+# Every merge also runs the residual fixtures (implicit null check, method redefinition).
+sh "$ROOT/tools/residual-fixtures.sh" "$Q" || fail=1
 exit $fail

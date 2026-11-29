@@ -34,11 +34,42 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
 }
 
-/// Ignores `SIGPIPE`, as Node does: a write to a closed pipe fails instead of ending the run.
+/// Sets the signal dispositions a program runs under: `SIGPIPE` ignored, as Node does (a write to
+/// a closed pipe fails instead of ending the run), and a fault on the first page raising the
+/// TypeError of a null object's field read (`null_fault`).
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_ignore_sigpipe() {
     system::ignore_sigpipe();
+    system::on_fault(null_fault as *const () as usize);
 }
+
+/// The bytes past address 0 that no mapping holds: a residual image reads a maybe-null object's
+/// field with no test (`aot::residual::heap::NULL_FAULT_BYTES`), so a null one faults here.
+const NULL_PAGE: usize = 4096;
+/// Where the faulting address lies in the kernel's `siginfo_t`: after three `i32`s and padding.
+const SIGINFO_ADDRESS: usize = 16;
+/// What a null object's field read reports, and the status of a run an uncaught error ends.
+const NULL_READ: &[u8] = b"TypeError: Cannot read properties of null\n";
+const UNCAUGHT_STATUS: i32 = 1;
+/// Standard error.
+const STDERR: i32 = 2;
+
+/// The implicit null check: a fault on the first page is a null object's field read, which ends
+/// the run as the uncaught TypeError; any other fault takes the default disposition again and
+/// recurs as it would have.
+extern "C" fn null_fault(_signal: i32, info: *const u8, _context: *const u8) {
+    // SAFETY: the kernel passes its `siginfo_t`, whose fault address lies at `SIGINFO_ADDRESS`.
+    let address = unsafe { info.add(SIGINFO_ADDRESS).cast::<usize>().read_unaligned() };
+    if address < NULL_PAGE {
+        // SAFETY: `NULL_READ` is readable for its length.
+        unsafe { quench_put(STDERR, NULL_READ.as_ptr(), NULL_READ.len()) };
+        system::exit(UNCAUGHT_STATUS);
+    }
+    system::on_fault(SIG_DFL);
+}
+
+/// The default disposition of a signal.
+const SIG_DFL: usize = 0;
 
 /// Writes all of `bytes` to `fd`: a closed or failing descriptor ends the write, as Node's
 /// stdio writes ignore such a failure.

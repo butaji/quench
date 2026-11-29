@@ -41,6 +41,49 @@ pub(super) fn edge(name: &str) -> Option<usize> {
 extern "C" fn quench_ignore_sigpipe() {
     // SAFETY: setting a signal's disposition to ignore.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+    null_check::install();
+}
+
+/// The implicit null check of a residual program run in this process (the support object's
+/// `null_fault`): a fault on the first page is a null object's field read, which ends the run as
+/// the uncaught TypeError; any other fault goes to the handler the engine had installed.
+mod null_check {
+    use std::sync::OnceLock;
+
+    /// The bytes past address 0 that no mapping holds (`heap::NULL_FAULT_BYTES`).
+    const NULL_PAGE: usize = super::super::heap::NULL_FAULT_BYTES;
+    const NULL_READ: &[u8] = b"TypeError: Cannot read properties of null\n";
+    const UNCAUGHT_STATUS: i32 = 1;
+
+    /// The disposition before ours, which every other fault is handed back to.
+    static PREVIOUS: OnceLock<libc::sigaction> = OnceLock::new();
+
+    pub(super) fn install() {
+        // SAFETY: an all-zero `sigaction` is a valid value to fill.
+        let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+        action.sa_sigaction = fault as *const () as usize;
+        action.sa_flags = libc::SA_SIGINFO;
+        // SAFETY: as above; the kernel writes the previous disposition there.
+        let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
+        // SAFETY: both point at valid `sigaction`s.
+        if unsafe { libc::sigaction(libc::SIGSEGV, &action, &mut previous) } == 0 {
+            let _ = PREVIOUS.set(previous);
+        }
+    }
+
+    extern "C" fn fault(_signal: i32, info: *mut libc::siginfo_t, _context: *mut libc::c_void) {
+        // SAFETY: the kernel passes the fault's `siginfo_t`.
+        let address = unsafe { (*info).si_addr() } as usize;
+        if address < NULL_PAGE {
+            // SAFETY: writing a static message to standard error, then ending the process.
+            unsafe { super::quench_put(libc::STDERR_FILENO, NULL_READ.as_ptr(), NULL_READ.len()); libc::_exit(UNCAUGHT_STATUS) }
+        }
+        // Any other fault: the previous disposition again, and the return re-runs the faulting access under it.
+        if let Some(previous) = PREVIOUS.get() {
+            // SAFETY: restoring a disposition the kernel handed back.
+            unsafe { libc::sigaction(libc::SIGSEGV, previous, std::ptr::null_mut()) };
+        }
+    }
 }
 
 /// Writes all of `bytes` to `fd`, as the support object's `quench_put` does.

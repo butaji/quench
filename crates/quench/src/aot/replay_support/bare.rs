@@ -145,6 +145,40 @@ struct SignalAction {
     mask: u64,
 }
 
+/// `SIGSEGV`, and the flag that hands a handler the fault's `siginfo_t`.
+const SIGSEGV: usize = 11;
+const SA_SIGINFO: usize = 4;
+
+/// The flag that names the handler's return path; x86-64 delivers no handler without one.
+#[cfg(target_arch = "x86_64")]
+const SA_RESTORER: usize = 0x0400_0000;
+
+// The return path of a handler: `rt_sigreturn` (15), which restores the interrupted context.
+#[cfg(target_arch = "x86_64")]
+core::arch::global_asm!(".globl quench_signal_return", "quench_signal_return:", "mov eax, 15", "syscall");
+#[cfg(target_arch = "x86_64")]
+unsafe extern "C" {
+    fn quench_signal_return();
+}
+
+/// The flags and return path a handler given its `siginfo_t` is installed with.
+#[cfg(target_arch = "x86_64")]
+fn info_handler() -> (usize, usize) {
+    (SA_SIGINFO | SA_RESTORER, quench_signal_return as *const () as usize)
+}
+#[cfg(target_arch = "aarch64")]
+fn info_handler() -> (usize, usize) {
+    (SA_SIGINFO, 0)
+}
+
+/// Runs `handler` on a fault (`SIG_DFL` for the default), given the fault's `siginfo_t`.
+pub(super) fn on_fault(handler: usize) {
+    let (flags, restorer) = info_handler();
+    let action = SignalAction { handler, flags, restorer, mask: 0 };
+    // SAFETY: the kernel reads `action` and writes no old action.
+    unsafe { syscall(call::RT_SIGACTION, SIGSEGV, (&raw const action) as usize, 0, SIGNAL_SET_BYTES) };
+}
+
 pub(super) fn ignore_sigpipe() {
     let action = SignalAction { handler: SIG_IGN, flags: 0, restorer: 0, mask: 0 };
     // SAFETY: the kernel reads `action` and writes no old action.
