@@ -483,7 +483,7 @@ pub(crate) fn derive_lane_view<'live>(
         }
     }
     let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| (routes.fuse)(&mut records, &decoded, constants, live().map(|masks| &**masks), loop_tier, function.handlers.is_empty()));
-    let proven_counters = int_kinds.as_ref().map(|kinds| int_steps::prove_loop_steps(&decoded, &mut records, kinds, &mut int_speculating)).unwrap_or_default();
+    let proven_counters = int_kinds.as_ref().map(|kinds| int_steps::prove_loop_steps(&decoded, constants, &mut records, kinds, &mut int_speculating)).unwrap_or_default();
     if let Some(kinds) = int_kinds.as_ref() { prove_compare_jumps(constants, &mut records, kinds, &mut int_speculating); }
     // A record reads the accumulator its predecessor produced only when control reaches it
     // from that predecessor running its own handler. A fusion replaces a record's handler, or
@@ -1061,11 +1061,11 @@ pub(super) const fn inc_dec_test_row<const CMP: u8>() -> Handler {
         { quench_runtime::staged::COMPARE_JUMP_ROW }, { quench_runtime::staged::NO_LINK }, CMP) as Handler
 }
 
-/// The (checked, proven) handler pairs of the back edge over a register-register comparison (`target_comparison`:
-/// odd codes; even ones name a constant).
-pub(super) fn proven_step_forms() -> [(Handler, Handler); 6] {
+/// The (checked, proven) handler pairs of the back edge over each fixed comparison (`target_comparison`: odd codes
+/// name two registers, even ones a register and a constant).
+pub(super) fn proven_step_forms() -> [(Handler, Handler); 12] {
     macro_rules! forms { ($($code:literal),*) => { [$((inc_dec_test_row::<$code>(), inc_dec_test_row::<{ $code | lane_frame::PROVEN_STEP }>())),*] }; }
-    forms!(1, 3, 5, 7, 9, 11)
+    forms!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 }
 
 /// The (checked, proven) pair whose checked form is `handler`.

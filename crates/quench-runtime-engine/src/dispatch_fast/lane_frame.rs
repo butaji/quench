@@ -2973,8 +2973,10 @@ macro_rules! target_run {
     // (`target_comparison`): the arm runs that test alone, with no switch on the record's operator.
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident, $cmp:expr) => { target_run!($cx, $r, $ip, $carried, $prefix, $copy, $test, $cmp, none) };
     // `$held`, where given, is the int32 the test's left register holds, which the run just wrote
-    // (`PROVEN_STEP`): the test reads it as its record's immediate, the left operand taken for a
-    // constant, with no load or tag test. Given only with a fixed register-register comparison.
+    // (`PROVEN_STEP`): with no load or tag test, a register-register test reads it as its record's
+    // immediate, the left operand taken for a constant; a register-constant one compares it with the
+    // int32 constant the word carries from `EQUALITY_IMMEDIATE_SHIFT` (the back edge's `mode` bits,
+    // `proven_step_word`). Given only with a fixed comparison.
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident, $cmp:expr, $held:tt) => { target_run!($cx, $r, $ip, $carried, $prefix, $copy, $test, $cmp, $held, dispatch) };
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident, $cmp:expr, $held:tt, $rare:ident) => {{
         // SAFETY: the view records the distance to a validated jump target.
@@ -2994,6 +2996,18 @@ macro_rules! target_run {
         let test_i = unsafe { &*at };
         // The test at comparison `$comparison` (`Some`, a constant of the arm), or `None`, the record's own comparison (`target_test`).
         macro_rules! test_run { ($comparison:expr, $constant:expr) => { target_test!($cx, $r, at, test_i, carried, $test, $comparison, $constant, target_run!(@held $held)) }; }
+        if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW && $cmp != 0 && target_comparison_of($cmp).1 } {
+            let held: Option<u64> = target_run!(@held $held);
+            if let Some(word) = held {
+                // The test jumps where its comparison fails (`Operation::decode_compare`).
+                if int32_comparison_holds(const { target_comparison_of($cmp).0 }, word as u32 as i32, (word >> EQUALITY_IMMEDIATE_SHIFT) as u32 as i32) {
+                    next!($cx, $r, following(at), carried)
+                }
+                // SAFETY: `at` is the test's record, a validated record of the view.
+                let backward_test = unsafe { (*at).jump() } <= 0;
+                resume!($cx, crate::dispatch_fast::take_jump($cx, $r, at, backward_test, carried, None))
+            }
+        }
         if const { $test == quench_runtime::staged::COMPARE_JUMP_ROW && $cmp != 0 } {
             let (operator, constant) = const { target_comparison_of($cmp) };
             test_run!(Some(Comparison::of_operator(operator)), Some(constant))
@@ -3016,6 +3030,33 @@ const TARGET_COMPARISONS: [u32; 6] = {
     [B::LessThan as u32, B::LessEqualThan as u32, B::GreaterThan as u32, B::GreaterEqualThan as u32,
         B::StrictEquality as u32, B::StrictInequality as u32]
 };
+
+/// Whether the fixed comparison `operator` (one of `TARGET_COMPARISONS`) holds of the int32s `left` and `right`.
+#[inline(always)]
+pub(crate) const fn int32_comparison_holds(operator: u32, left: i32, right: i32) -> bool {
+    use oxc_ast::ast::BinaryOperator as B;
+    match operator {
+        o if o == B::LessThan as u32 => left < right,
+        o if o == B::LessEqualThan as u32 => left <= right,
+        o if o == B::GreaterThan as u32 => left > right,
+        o if o == B::GreaterEqualThan as u32 => left >= right,
+        o if o == B::StrictEquality as u32 => left == right,
+        _ => left != right,
+    }
+}
+
+/// The `mode` bits a proven loop step's back edge over `test` adds (`PROVEN_STEP`): none for a
+/// register-register test; a register-constant test's int32 constant from `EQUALITY_IMMEDIATE_SHIFT`,
+/// which the step compares its counter with. `None` for a test of any other constant.
+pub(crate) fn proven_step_word(test: &crate::dispatch_fast::LaneInstruction, constants: &[Value]) -> Option<u64> {
+    let right = Operand(test.c);
+    match right.kind()? {
+        quench_runtime::bytecode::OperandKind::Register => Some(0),
+        quench_runtime::bytecode::OperandKind::Constant => constants.get(usize::from(right.payload()))?.as_int()
+            .map(|int| u64::from(int as u32) << EQUALITY_IMMEDIATE_SHIFT),
+        _ => None,
+    }
+}
 
 /// The operator and operand form (`true`: a register and a constant; `false`: two registers) of the
 /// fixed comparison code `code` (1 to 12, `target_comparison`).
