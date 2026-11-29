@@ -18,7 +18,7 @@ pub use crate::row_names::*;
 /// AArch64), the double pins xmm0..7 (d0..d7). These two counts are the only places codes the ABI gives; every
 /// other place code below follows from them.
 pub const INT_PINS: u8 = 4;
-pub const DOUBLE_PINS: u8 = 8;
+pub const DOUBLE_PINS: u8 = 4;
 
 numbered_codes! {
     PLACE_CODE_COUNT:
