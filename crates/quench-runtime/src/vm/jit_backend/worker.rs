@@ -5,35 +5,103 @@
 //! nothing on V8-v7 (richards, deltablue, crypto, raytrace, navier-stokes scores within run
 //! noise, x86_64, 2026-11-29), where in Nov 7's richards a lane body took 300 ms to compile.
 
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::Arc;
 use std::task::Poll;
 
 type Work = Box<dyn FnOnce() + Send>;
 
+/// A count one thread raises and another waits past. A wait is one futex call whether or not
+/// the count has already moved (the kernel returns at once where it has), so the waiting
+/// thread runs the same instructions however the two threads' timing falls: a channel's own
+/// wait spins first, a count of turns that varied with that timing and moved b-jit's richards
+/// Ir by 300 to 2,200 between identical runs (x86_64, 2026-11-29).
+#[derive(Default)]
+struct Signal(AtomicU32);
+
+impl Signal {
+    fn raise(&self) {
+        self.0.fetch_add(1, Ordering::Release);
+        futex::wake(&self.0);
+    }
+
+    /// Waits until the count is past `seen`.
+    fn wait_past(&self, seen: u32) {
+        loop {
+            futex::wait(&self.0, seen);
+            if self.0.load(Ordering::Acquire) != seen {
+                return;
+            }
+        }
+    }
+}
+
+/// Raises its signal when dropped: when work ends, or unwinds.
+struct RaiseOnDrop(Arc<Signal>);
+
+impl Drop for RaiseOnDrop {
+    fn drop(&mut self) {
+        self.0.raise();
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod futex {
+    use std::sync::atomic::AtomicU32;
+
+    /// Sleeps while `word` holds `expected`; returns at once where it does not.
+    pub(super) fn wait(word: &AtomicU32, expected: u32) {
+        // SAFETY: a private futex wait on a live word, with no timeout.
+        unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG, expected, std::ptr::null::<libc::timespec>()) };
+    }
+
+    /// Wakes the thread waiting on `word`.
+    pub(super) fn wake(word: &AtomicU32) {
+        // SAFETY: a private futex wake on a live word.
+        unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, 1) };
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod futex {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    pub(super) fn wait(word: &AtomicU32, expected: u32) {
+        while word.load(Ordering::Acquire) == expected {
+            std::thread::yield_now();
+        }
+    }
+
+    pub(super) fn wake(_: &AtomicU32) {}
+}
+
 /// Work handed to the code generator's thread, whose result arrives later.
 pub struct Pending<T> {
     result: Receiver<T>,
+    ended: Arc<Signal>,
 }
 
 impl<T> Pending<T> {
     /// The result at the program's first poll, which waits for the work; `Ready(None)` if the
-    /// thread is gone. The code installs at the same point of the program on every run, so what
+    /// work unwound. The code installs at the same point of the program on every run, so what
     /// a run does, and its peak, is a function of its input, not of the two threads' timing; and
     /// that point is the first, so a hot loop does not run on in slower code for a poll interval
     /// (P1 int_loop's cold default run spent 6 ms of 29 there, x86_64, 2026-11-29).
     pub fn poll(&self) -> Poll<Option<T>> {
-        self.result.recv().map_or(Poll::Ready(None), |result| Poll::Ready(Some(result)))
+        self.ended.wait_past(0);
+        Poll::Ready(self.result.try_recv().ok())
     }
 }
 
 /// Signals that work handed to the code generator's thread is done, so what it borrowed may go
 /// (`Done::wait`): the program keeps the data a job reads by pointer until then.
-pub(in crate::vm) struct Done(Receiver<()>);
+pub(in crate::vm) struct Done(Arc<Signal>);
 
 impl Done {
-    /// Waits for the work to finish; at once where it has (or never will: its thread is gone).
+    /// Waits for the work to finish; at once where it has.
     pub(in crate::vm) fn wait(&self) {
-        let _ = self.0.recv();
+        self.0.wait_past(0);
     }
 }
 
@@ -46,11 +114,11 @@ impl Drop for Done {
 /// Runs `work` on the code generator's thread as `run_in_background` does, with a `Done` whose
 /// drop waits for it: for work that reads data the program owns by pointer.
 pub(in crate::vm) fn run_in_background_guarded<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> (Pending<T>, Done) {
-    let (finished, done) = std::sync::mpsc::sync_channel(1);
+    let done = Arc::new(Signal::default());
+    let finished = RaiseOnDrop(Arc::clone(&done));
     let pending = run_in_background(move || {
-        let result = work();
-        let _ = finished.send(());
-        result
+        let _finished = finished;
+        work()
     });
     (pending, Done(done))
 }
@@ -115,53 +183,64 @@ const CODEGEN_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Runs `work` on the code generator's thread, started on the first call.
 pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Pending<T> {
-    static QUEUE: std::sync::OnceLock<Option<Sender<Work>>> = std::sync::OnceLock::new();
+    static QUEUE: std::sync::OnceLock<Option<(Sender<Work>, Arc<Signal>)>> = std::sync::OnceLock::new();
     let (deliver, result) = std::sync::mpsc::sync_channel(1);
+    let ended = Arc::new(Signal::default());
+    let raise = RaiseOnDrop(Arc::clone(&ended));
     let job: Work = Box::new(move || {
+        let _raise = raise;
         // The program may have dropped its pending work; nothing waits for the result then.
         let _ = deliver.send(work());
     });
+    let pending = Pending { result, ended };
     // Tests read what a compile published right after the entry that started it, and a
     // fixed-work measurement (`QUENCH_DEV=sync-compile`) sees the code a run installs.
     if cfg!(test) || crate::trace::Dev::SyncCompile.on() {
         job();
-        return Pending { result };
+        return pending;
     }
     let queue = QUEUE.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Work>();
+        let queued = Arc::new(Signal::default());
+        let served = Arc::clone(&queued);
         std::thread::Builder::new()
             .name("quench-codegen".into())
             .stack_size(CODEGEN_STACK_BYTES)
-            .spawn(move || serve(&jobs))
+            .spawn(move || serve(&jobs, &served))
             .ok()
-            .map(|_| queue)
+            .map(|_| (queue, queued))
     });
     // Without its thread, the work runs now: the caller polls a result that is ready.
     match queue {
-        Some(queue) => {
-            if let Err(std::sync::mpsc::SendError(job)) = queue.send(job) {
-                job();
-            }
-        }
+        Some((queue, queued)) => match queue.send(job) {
+            Ok(()) => queued.raise(),
+            Err(std::sync::mpsc::SendError(job)) => job(),
+        },
         None => job(),
     }
-    Pending { result }
+    pending
 }
 
 /// The code generator's loop. Its large scratch lives in its own arena (`quench_alloc::adopt_scratch_thread`),
 /// not glibc's, and goes back once per idle period, when the queue has drained: a release after each compile
 /// made ~2,300 `madvise` calls (and `malloc_trim` more) in V8-v7 earley-boyer, each a TLB shootdown that
 /// interrupted the program's thread (x86_64, 2026-11-12).
-fn serve(jobs: &Receiver<Work>) {
+/// One job per raise of `queued`, each sent before its raise, so a receive finds it whole and
+/// never spins (`Signal`).
+fn serve(jobs: &Receiver<Work>, queued: &Signal) {
     quench_alloc::adopt_scratch_thread();
+    let mut taken = 0u32;
     loop {
-        match jobs.recv() {
+        queued.wait_past(taken);
+        taken = taken.wrapping_add(1);
+        match jobs.try_recv() {
             Ok(job) => {
                 crate::compile::compile_phase_boundary(crate::compile::CompilePhase::NativeCodeBegin);
                 job();
                 release_compile_scratch();
             }
-            Err(_) => return,
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => return,
         }
     }
 }

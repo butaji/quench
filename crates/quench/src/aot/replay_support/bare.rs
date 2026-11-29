@@ -8,6 +8,7 @@ use core::arch::{asm, naked_asm};
 mod call {
     pub(super) const WRITE: usize = 1;
     pub(super) const READLINKAT: usize = 267;
+    pub(super) const BRK: usize = 12;
     pub(super) const IOCTL: usize = 16;
     pub(super) const RT_SIGACTION: usize = 13;
     pub(super) const EXIT_GROUP: usize = 231;
@@ -16,6 +17,7 @@ mod call {
 mod call {
     pub(super) const WRITE: usize = 64;
     pub(super) const READLINKAT: usize = 78;
+    pub(super) const BRK: usize = 214;
     pub(super) const IOCTL: usize = 29;
     pub(super) const RT_SIGACTION: usize = 134;
     pub(super) const EXIT_GROUP: usize = 94;
@@ -110,6 +112,23 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
     // SAFETY: the kernel reads the NUL-terminated link and writes at most `buffer.len()` bytes.
     let length = unsafe { syscall(call::READLINKAT, AT_FDCWD as usize, link.as_ptr() as usize, buffer.as_mut_ptr() as usize, buffer.len()) };
     usize::try_from(length).unwrap_or(0)
+}
+
+/// Whether `grow` extends one region: the program break moves, so memory past a mark stays
+/// next to it and a release may reuse it.
+pub(super) const CONTIGUOUS: bool = true;
+
+/// Ends the process with `status`.
+pub(super) fn exit(status: i32) -> ! {
+    // SAFETY: `exit_group` reads only the status and does not return.
+    unsafe { syscall(call::EXIT_GROUP, status as usize, 0, 0, 0) };
+    loop {}
+}
+
+/// Moves the program break to `end`, `0` asking where it is: the break then.
+pub(super) fn grow(end: usize) -> usize {
+    // SAFETY: `brk` reads only the address, and maps or unmaps only the heap past the program's data.
+    unsafe { syscall(call::BRK, end, 0, 0, 0) as usize }
 }
 
 /// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.

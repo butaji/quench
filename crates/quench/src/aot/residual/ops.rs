@@ -67,6 +67,9 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if *left == Val::Unset || *right == Val::Unset {
         return Ok(0);
     }
+    if left.is_pointer() || right.is_pointer() {
+        return super::heap::pointer_comparison(operator, left, right);
+    }
     let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b)).ok_or("a comparison of non-numbers")?;
     let known = [B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan, B::StrictEquality,
         B::StrictInequality, B::Equality, B::Inequality];
@@ -85,7 +88,6 @@ pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64>
 pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
-        Op::MakeClosure => Val::Closure(instruction.imm()),
         Op::Move => register(state, instruction.register_b())?,
         Op::LoadEnvLocal => env_local(cx, state, instruction)?,
         Op::Unary => unary(instruction.unary_operator(), register(state, instruction.register_b())?)?,
@@ -106,6 +108,7 @@ fn host_value(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> 
     match instruction.op() {
         Op::LoadName => load_name(cx, instruction),
         Op::GetField => field(cx, instruction, state),
+        Op::LoadCapture => super::heap::capture(cx, instruction),
         Op::GetIndex => element(cx, state, instruction),
         op => Err(format!("the instruction {op:?}")),
     }
@@ -126,6 +129,9 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         return Err("a field read by site".into());
     };
     let base = register(state, base.register_index().ok_or("a field of no register")?)?;
+    if base.is_pointer() {
+        return super::heap::load_field(cx, &base, atom);
+    }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
         (Val::Process, Some("argv")) => Val::Argv,
         (Val::Argv, Some("length")) => Val::Int32,
@@ -143,9 +149,30 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
 }
 
 /// The kind of an update: `++` or `--` of a numeric register keeps an int53 or a Number.
-fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
+/// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an
+/// int32 found below another int32 (`i < n`, `n > i`) is `Bounded` there.
+pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, taken: bool) -> Vec<Val> {
+    let mut state = state.to_vec();
+    if instruction.op() != Op::JumpBinaryFalse || taken {
+        return state;
+    }
+    let operator = instruction.binary_operator_field();
+    let (low, high) = match operator {
+        op if op == B::LessThan as u32 => (instruction.operand_b(), instruction.operand_c()),
+        op if op == B::GreaterThan as u32 => (instruction.operand_c(), instruction.operand_b()),
+        _ => return state,
+    };
+    let int32 = |side| operand(cx, &state, side).ok().and_then(|kind| kind.rank()) == Some(RANK_INT32);
+    if let (Some(register), true, true) = (low.register_index(), int32(low), int32(high)) {
+        state[usize::from(register)] = Val::Bounded;
+    }
+    state
+}
+
+pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     Ok(match register(state, instruction.register_b())? {
-        Val::Int32 | Val::Int53 if instruction.boolean_flag().is_some() => Val::Int53,
+        Val::Bounded if instruction.boolean_flag() == Some(false) => Val::Int32,
+        Val::Int32 | Val::Int53 | Val::Bounded if instruction.boolean_flag().is_some() => Val::Int53,
         Val::Number if instruction.boolean_flag().is_some() => Val::Number,
         Val::Unset => Val::Unset,
         other => return Err(format!("an update of {other:?}")),
@@ -188,13 +215,13 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int32 | Val::Int53 | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
+        Val::Int32 | Val::Bounded | Val::Int53 | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
 
 /// The value a call defines: `console.log`'s `undefined`, or what a known closure returns.
-pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, calls: &mut Vec<(u32, Vec<Val>)>) -> Result<Val, String> {
+pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, calls: &mut Vec<super::kinds::Call>) -> Result<Val, String> {
     if instruction.direct_eval() {
         return Err("a direct eval".into());
     }
@@ -208,7 +235,7 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
             Ok(Val::Undefined)
         }
         Val::Closure(function) => {
-            calls.push((function, arguments));
+            calls.push((function, arguments, Val::Undefined));
             Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
         }
         callee => Err(format!("a call of {callee:?}")),
@@ -218,7 +245,7 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Int53 | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
+        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Int53 | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
 }

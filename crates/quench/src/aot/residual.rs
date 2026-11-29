@@ -4,12 +4,22 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
+#[path = "residual/arith_emit.rs"]
+mod arith_emit;
 #[path = "residual/emit.rs"]
 mod emit;
+#[path = "residual/heap.rs"]
+mod heap;
+#[path = "residual/heap_emit.rs"]
+mod heap_emit;
+#[path = "residual/host.rs"]
+mod host;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/lower.rs"]
 mod lower;
+#[path = "residual/memory.rs"]
+mod memory;
 #[path = "residual/ops.rs"]
 mod ops;
 #[path = "residual/print.rs"]
@@ -42,12 +52,26 @@ fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
     if !BARE {
         return Err("no bare support object on this target".into());
     }
-    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
-    let name = entry.display().to_string();
-    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
-    let program = quench_runtime::Engine::specialize(&wrapped, &name)
-        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))?;
+    let program = specialized(entry)?;
     let analysis = kinds::analyze(&program)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     lower::object(&program, &analysis, &path.display().to_string(), &quench_runtime::vm::jit_backend::NativeTarget::default())
+}
+
+/// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
+fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
+    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    specialized_source(&source, &entry.display().to_string())
+}
+
+/// `source`, the text of the script `name`, specialized as a CommonJS module.
+fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
+    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
+    quench_runtime::Engine::specialize(&wrapped, name).map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+}
+
+/// Runs the script `entry` in this process as its residual program (`memory::run`): its exit
+/// status, or `None` where the engine runs it.
+pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
+    memory::run(entry, arguments)
 }
