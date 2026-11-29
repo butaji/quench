@@ -55,10 +55,11 @@ impl Body<'_> {
         let this = if self.id == 0 { builder.ins().iconst(types::I32, 0) } else { *params.first().ok_or("a standalone function has no this parameter")? };
         let registers = self.build_registers(builder);
         self.hoist_constants(builder, function);
-        for (register, value) in registers.iter().zip(params.iter().skip(1)) {
-            builder.def_var(*register, *value);
-        }
-        if self.id == 0 {
+        if self.id != 0 {
+            for (register, value) in registers.iter().zip(params.iter().skip(1)) {
+                builder.def_var(*register, *value);
+            }
+        } else {
             self.entry_globals(builder);
             self.startup(module, builder)?;
         }
@@ -204,6 +205,16 @@ impl Body<'_> {
                 self.define(builder, registers, ins.result_register(), handle);
             }
             Op::LoadCapture | Op::StoreCapture | Op::LoadEnvLocal | Op::StoreEnvLocal => self.environment(module, builder, ins, registers),
+            Op::LoadGlobalLexical => {
+                let atom = self.program.function(0).global_lexical_atoms()[ins.imm() as usize];
+                let value = self.load_global(module, builder, atom);
+                self.define(builder, registers, ins.result_register(), value);
+            }
+            Op::StoreGlobalLexical => {
+                let atom = self.program.function(0).global_lexical_atoms()[ins.imm() as usize];
+                let value = builder.use_var(registers[usize::from(ins.a())]);
+                self.store_global(module, builder, atom, value);
+            }
             Op::LoadLocalPlain => {
                 let value = builder.use_var(registers[usize::from(ins.local_slot() as u16 + self.plan.functions[self.id as usize].registers)]);
                 self.define(builder, registers, ins.result_register(), value);

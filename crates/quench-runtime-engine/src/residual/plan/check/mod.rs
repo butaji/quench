@@ -231,7 +231,7 @@ impl Checker<'_> {
     }
 
     fn check_instruction(&mut self, id: u32, pc: u32, ins: WideInstruction, closures: &[u32], reps: &mut [Rep], sites: &mut Sites, state: &mut State, _object_bytes: u32) -> Result<(), UnsupportedReason> {
-        if self.check_read(id, pc, ins, closures, reps)? {
+        if self.check_read(id, pc, ins, closures, reps, state)? {
             return Ok(());
         }
         if self.check_env(id, pc, ins, reps, state)? {
@@ -246,9 +246,11 @@ impl Checker<'_> {
         Err(UnsupportedReason::Op { function: id, pc, op: "an unsupported opcode" })
     }
 
-    fn check_read(&mut self, id: u32, pc: u32, ins: WideInstruction, closures: &[u32], reps: &mut [Rep]) -> Result<bool, UnsupportedReason> {
+    fn check_read(&mut self, id: u32, pc: u32, ins: WideInstruction, closures: &[u32], reps: &mut [Rep], state: &mut State) -> Result<bool, UnsupportedReason> {
         match ins.op() {
             Op::LoadConst => self.check_constant(id, pc, ins, reps)?,
+            Op::LoadGlobalLexical => self.check_lexical_load(id, pc, ins, reps)?,
+            Op::StoreGlobalLexical => self.check_lexical_store(id, pc, ins, reps, state)?,
             Op::LoadName | Op::LoadNameCall | Op::LoadNameTypeof => self.check_name(id, pc, ins, closures, reps)?,
             Op::Move => set(reps, ins.a(), rep(reps, ins.b())),
             Op::LoadThis => set(reps, ins.a(), Rep::Incoming),
@@ -298,6 +300,22 @@ impl Checker<'_> {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    fn check_lexical_load(&mut self, id: u32, pc: u32, ins: WideInstruction, reps: &mut [Rep]) -> Result<(), UnsupportedReason> {
+        let slot = ins.imm();
+        let atom = self.program.function(0).global_lexical_atoms().get(slot as usize).copied().ok_or(UnsupportedReason::Source { function: id, pc, what: "a lexical index the script does not name" })?;
+        self.globals.push(atom);
+        set(reps, ins.result_register(), Rep::Incoming);
+        Ok(())
+    }
+
+    fn check_lexical_store(&mut self, id: u32, pc: u32, ins: WideInstruction, reps: &mut [Rep], state: &mut State) -> Result<(), UnsupportedReason> {
+        let slot = ins.imm();
+        let atom = self.program.function(0).global_lexical_atoms().get(slot as usize).copied().ok_or(UnsupportedReason::Source { function: id, pc, what: "a lexical index the script does not name" })?;
+        self.globals.push(atom);
+        self.check_store(ins.a(), reps, state);
+        Ok(())
     }
 
     fn check_constant(&self, id: u32, pc: u32, ins: WideInstruction, reps: &mut [Rep]) -> Result<(), UnsupportedReason> {

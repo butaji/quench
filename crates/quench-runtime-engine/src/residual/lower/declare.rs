@@ -128,6 +128,8 @@ fn declare_write<M: Module>(module: &mut M, pointer: cranelift_codegen::ir::Type
 
 fn main_signature<M: Module>(module: &M) -> Signature {
     let mut sig = Signature::new(module.isa().default_call_conv());
+    sig.params.push(AbiParam::new(types::I32));
+    sig.params.push(AbiParam::new(module.target_config().pointer_type()));
     sig.returns.push(AbiParam::new(types::I32));
     sig
 }
