@@ -68,6 +68,15 @@ fn test_residual_inline_captured_global_branch() {
 }
 
 #[test]
+fn test_residual_is_held_or_suspended() {
+    let source = "var STATE_HELD = 4;\nvar STATE_SUSPENDED = 2;\nfunction TCB(state) { this.state = state; }\nTCB.prototype.isHeldOrSuspended = function () { return (this.state & STATE_HELD) != 0 || (this.state == STATE_SUSPENDED); };\nvar t1 = new TCB(4); var t2 = new TCB(2); var t3 = new TCB(1);\nvar r1 = t1.isHeldOrSuspended() ? 10 : 0; var r2 = t2.isHeldOrSuspended() ? 20 : 0; var r3 = t3.isHeldOrSuspended() ? 40 : 0;\nconsole.log(r1 + r2 + r3);\n";
+    let out = std::env::temp_dir().join("quench-residual-held");
+    let report = compile("held.js", source, &out).expect("held compiles");
+    let (stdout, status) = run(&out);
+    assert_eq!((stdout.as_str(), status), ("30\n", 0), "{report:?}");
+}
+
+#[test]
 fn richards_core_runs_standalone() {
     let richards = std::fs::read_to_string("../../quench-bench/js-engine-benchmark/v8-v7/richards.js").unwrap();
     let source = format!("function BenchmarkSuite(name, reference, benchmarks) {{ this.name = name; this.reference = reference; this.benchmarks = benchmarks; }}\nfunction Benchmark(name, run) {{ this.name = name; this.run = run; }}\n{richards}\nfor (var i = 0; i < 2000; i++) runRichards();\nconsole.log(\"ok\");\n");

@@ -6,7 +6,7 @@ use cranelift_module::Module;
 use quench_runtime::bytecode::{Op, WideInstruction};
 use quench_runtime::staged::Invocation;
 use super::Body;
-const MAX: usize = 10;
+const MAX: usize = 25;
 impl Body<'_> {
     pub(super) fn inline_cfg<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, target: u32, invocation: Invocation, registers: &[Variable], this: Value) -> Result<Option<Value>, String> {
         let Some((code, regs, params, locals)) = self.inlinable_cfg(target) else { return Ok(None) };
@@ -55,7 +55,10 @@ fn emit_cfg<M: Module>(module: &mut M, builder: &mut FunctionBuilder, body: &Bod
             body.flow(module, builder, pc, ins, variables, None, blocks, out)?; term = true;
         } else {
             body.value(module, builder, pc, ins, variables, receiver)?;
-            if let Some(next) = blocks.get(pc as usize + 1).copied().flatten() { builder.ins().jump(next, &[]); term = true; } else { term = false; }
+            if ins.returns_from_frame() {
+                let value = builder.use_var(variables[usize::from(ins.result_register())]);
+                builder.ins().jump(join, &[value.into()]); term = true;
+            } else if let Some(next) = blocks.get(pc as usize + 1).copied().flatten() { builder.ins().jump(next, &[]); term = true; } else { term = false; }
         }
     }
     Ok(term)
@@ -70,4 +73,8 @@ fn leaders(code: &[WideInstruction]) -> Vec<u32> {
     let mut v = vec![0u32];
     for (pc, ins) in code.iter().enumerate() { let pc = pc as u32; match ins.op() { Op::Jump => v.push(ins.jump_target()), Op::JumpFalse | Op::JumpTrue | Op::JumpBinaryFalse => { v.push(ins.jump_target()); v.push(pc + 1); } _ => {} } }
     v.sort_unstable(); v.dedup(); v
+}
+
+fn jump_target_of(ins: WideInstruction) -> u32 {
+    if matches!(ins.op(), Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::JumpBinaryFalse) { ins.jump_target() } else { 0 }
 }
