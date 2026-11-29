@@ -160,6 +160,7 @@ fn serve(jobs: &Receiver<Work>) {
     loop {
         match jobs.recv() {
             Ok(job) => {
+                crate::compile::compile_phase_boundary(crate::compile::CompilePhase::NativeCodeBegin);
                 job();
                 release_compile_scratch();
             }

@@ -133,6 +133,32 @@ pub fn hold_read_only_pages(work: u64) {
     let _ = work;
 }
 
+/// Ends a run's finite hold (`hold_read_only_pages`), and reports whether one was in force: a
+/// run that maps its runtime holds its start's pages, which its first native compile leaves
+/// behind (its lowering and code generator fault their own code in). A dumping run's hold, for
+/// its life, stays. Released then, the start's read-only data no longer peaks beside the code
+/// generator's (P1 int_loop, x86_64, experiment build, 2026-11-29, max RSS min of 20: default
+/// 10.2 -> 7.1 MB, u-jit 9.3 -> 7.0, b-jit 7.3 -> 7.1; P2 default 12.2 -> 10.3; wall q25 of 60
+/// +1.3 ms, minor faults 2,070 -> 3,830; releasing every read-only segment cost no less, and
+/// releasing after the first compile instead lowered the peak 0.8 MB for 4,900 more faults).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn end_adopted_hold() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let until = HELD_UNTIL.load(Relaxed);
+    until != u64::MAX && quench_runtime::clock::now_work() < until && HELD_UNTIL.compare_exchange(until, 0, Relaxed, Relaxed).is_ok()
+}
+
+/// Discards the pages of `kind`'s segments: clean file pages, which the next touch reads back.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn release_segments(kind: ReleasedSegment) {
+    for (start, end) in loaded_segments(kind) {
+        // SAFETY: each range is a private file mapping that is never written.
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+        }
+    }
+}
+
 /// Whether the read-only pages stay (`hold_read_only_pages`).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn held() -> bool {
@@ -588,6 +614,12 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         quench_runtime::CompilePhase::Encoding => {
             release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
         }
+        quench_runtime::CompilePhase::NativeCodeBegin => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            if end_adopted_hold() {
+                release_segments(ReleasedSegment::ExecutableData);
+            }
+        }
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             release_read_only_pages_at_boundary();
@@ -825,6 +857,9 @@ enum ReleasedSegment {
     /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
     /// instructions (x86_64, 2026-10-22).
     LibraryData,
+    /// The executable's read-only data segment, which a run that maps its runtime holds until
+    /// its first native compile (`end_adopted_hold`).
+    ExecutableData,
     /// Every non-writable segment of the executable and every library, and each one's RELRO
     /// range, read-only once the loader has relocated it: the read-only file mappings
     /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
@@ -866,6 +901,7 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
             let wanted = match kind {
                 ReleasedSegment::Clean => read_only && (executable || code),
                 ReleasedSegment::LibraryData => read_only && library && !code,
+                ReleasedSegment::ExecutableData => read_only && executable && !code,
                 ReleasedSegment::Registered => read_only || relro,
             };
             let start = info.dlpi_addr as usize + header.p_vaddr as usize;
@@ -1233,4 +1269,5 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         release_free_heap_pages();
     }
 }
+
 
