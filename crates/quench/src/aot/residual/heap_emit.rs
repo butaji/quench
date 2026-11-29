@@ -29,6 +29,7 @@ impl Emitter<'_, '_> {
             let held = match (kind.rank(), kind.is_pointer()) {
                 (Some(rank), _) => Held::Number(next.next().ok_or("a parameter without its value")?, rank),
                 (None, true) => Held::Pointer(next.next().ok_or("a parameter without its value")?),
+                (None, false) if *kind == Val::Boolean => Held::Boolean(next.next().ok_or("a parameter without its value")?),
                 _ => continue,
             };
             self.write(slot, kind, held);
@@ -52,10 +53,12 @@ impl Emitter<'_, '_> {
             }
             _ => {
                 let kind = kinds::register(state, instruction.register_b())?;
+                if matches!(kind, Val::Prototype(_)) { return Ok(()); }
                 let Held::Pointer(base) = self.read(usize::from(instruction.register_b()), &kind) else { return Err("a field store to no object".into()) };
                 (base, kind)
             }
         };
+        // A store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
         let class = target.class().ok_or("a field store to no object")?;
         let (address, field) = self.field_at(base, class, instruction.atom_index())?;
         let kind = kinds::register(state, instruction.register_a())?;
@@ -71,26 +74,21 @@ impl Emitter<'_, '_> {
     /// A field read: of an object (one load), or of a host object (`process.argv.length`).
     pub(super) fn get_field(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else { return Err("a field read by site".into()) };
-        let register = base.register_index().ok_or("a field of no register")?;
-        let kind = kinds::register(state, register)?;
+        // A method or a prototype the build knows whole: no code.
+        if matches!(self.after(pc)?[usize::from(instruction.result_register())], Val::Closure(_) | Val::Prototype(_)) { return Ok(Held::Known); }
+        let (kind, held) = match base.register_index() {
+            Some(register) => { let kind = kinds::register(state, register)?; let held = self.read(usize::from(register), &kind); (kind, held) }
+            None => (self.kinds.this.clone(), self.this()),
+        };
         let Some(class) = kind.class() else {
             return Ok(match self.after(pc)?[usize::from(instruction.result_register())] {
                 Val::Int32 => Held::Number(self.edge_call(Edge::ArgumentCount, &[])[0], kinds::RANK_INT32),
                 _ => Held::Known,
             });
         };
-        let Held::Pointer(base) = self.read(usize::from(register), &kind) else { return Err("a field of no object".into()) };
+        let Held::Pointer(base) = held else { return Err("a field of no object".into()) };
         let (address, field) = self.field_at(base, class, atom)?;
-        let ty = match field.rank() {
-            Some(rank) => super::lower::rank_type(rank),
-            None if field.is_pointer() => self.module.pointer,
-            None => return Err(format!("a read of a field of {field:?}")),
-        };
-        let value = self.b.ins().load(ty, MemFlagsData::trusted(), address, 0);
-        Ok(match field.rank() {
-            Some(rank) => Held::Number(value, rank),
-            None => Held::Pointer(value),
-        })
+        self.load_word(address, &field)
     }
 
     /// A construction of a known function: an object of its class from the arena, which the
@@ -110,7 +108,7 @@ impl Emitter<'_, '_> {
         let (index, signature) = self.module.declared.get(function as usize).cloned().flatten().ok_or("a call of an undeclared function")?;
         let mut arguments: Vec<ir::Value> = this.filter(|_| callee.this.is_pointer()).into_iter().collect();
         for (at, param) in callee.params.iter().enumerate() {
-            if param.rank().is_none() && !param.is_pointer() {
+            if param.rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
                 continue;
             }
             let held = match window.count > at as u16 {
@@ -119,7 +117,7 @@ impl Emitter<'_, '_> {
             };
             arguments.push(match (held, param.rank()) {
                 (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-                (Held::Pointer(value), None) => value,
+                (Held::Pointer(value) | Held::Boolean(value), None) => value,
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),
             });
         }
@@ -131,12 +129,9 @@ impl Emitter<'_, '_> {
         Ok(match (callee.returns.rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),
             (None, Some(value)) if callee.returns.is_pointer() => Held::Pointer(value),
+            (None, Some(value)) if callee.returns == Val::Boolean => Held::Boolean(value),
             _ => Held::Known,
         })
     }
 
-    /// A call of a known closure.
-    pub(super) fn call_closure(&mut self, state: &[Val], function: u32, window: RegisterWindow) -> Result<Held, String> {
-        self.call_function(state, function, None, window)
-    }
 }

@@ -93,6 +93,8 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
         Op::Unary => unary(instruction.unary_operator(), register(state, instruction.register_b())?)?,
         Op::IncDec => inc_dec(state, instruction)?,
         Op::Binary => binary(cx, pc, instruction, state)?,
+        Op::LoadThis => cx.this.clone(),
+        Op::MakeArray => Val::Array(cx.function, pc as u32),
         _ => host_value(cx, state, instruction)?,
     })
 }
@@ -128,11 +130,18 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else {
         return Err("a field read by site".into());
     };
-    let base = register(state, base.register_index().ok_or("a field of no register")?)?;
+    let base = match base.register_index() {
+        Some(register) => super::kinds::register(state, register)?,
+        None if base == quench_runtime::bytecode::FieldBase::THIS => cx.this.clone(),
+        None => return Err("a field of no register".into()),
+    };
     if base.is_pointer() {
         return super::heap::load_field(cx, &base, atom);
     }
     Ok(match (base, cx.program.atoms.get(atom as usize)) {
+        (Val::Closure(class), Some("prototype")) => Val::Prototype(class),
+        // A base no round has solved yet (an element before its definitions are joined).
+        (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
         (Val::Argv, Some("length")) => Val::Int32,
         (Val::Console, Some("log")) => Val::Log,
@@ -144,7 +153,25 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     match (operand(cx, state, instruction.operand_b())?, operand(cx, state, instruction.operand_c())?) {
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
+        (Val::Array(function, pc), Val::Int32) => {
+            let index = static_index(cx, instruction.operand_c()).ok_or("an element at an index the build does not know")?;
+            Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset))
+        }
+        (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         (base, _) => Err(format!("an element of {base:?}")),
+    }
+}
+
+/// The index a register operand holds where the build fixes it: the register's only writer in
+/// the function is a constant load of a whole number (its kind, an int32 where it is read, rules
+/// out the paths that skip the load), so an element read at it needs no bounds test.
+pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
+    let register = operand.register_index()?;
+    let mut writers = cx.program.function(cx.function as usize).instructions().filter(|instruction| instruction.written_registers().any(|written| written == register));
+    let (writer, None) = (writers.next()?, writers.next()) else { return None };
+    match (writer.op(), cx.program.constants.get(writer.constant_index())) {
+        (Op::LoadConst, Some(quench_runtime::bytecode::Constant::Number(number))) if *number >= 0.0 && *number == number.trunc() => Some(*number as usize),
+        _ => None,
     }
 }
 
@@ -198,6 +225,9 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
         return Ok(Val::Unset);
     }
     if let (Some(a), Some(b)) = (left.rank(), right.rank()) {
+        if comparison(operator, &left, &right).is_ok() {
+            return Ok(Val::Boolean);
+        }
         let arith = arith(operator, a, b, constant_number(cx, instruction.operand_c())).ok_or_else(|| format!("binary operator {operator}"))?;
         return Ok(arith_kind(arith));
     }
@@ -235,11 +265,23 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
             Ok(Val::Undefined)
         }
         Val::Closure(function) => {
-            calls.push((function, arguments, Val::Undefined));
+            // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.
+            let this = if reads_this(cx, function) { register(state, instruction.register_c())? } else { Val::Undefined };
+            calls.push((function, arguments, this));
             Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
         }
+        Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),
     }
+}
+
+/// Whether `function` reads its `this` (a `this` load, field read or field store).
+fn reads_this(cx: &Context<'_>, function: u32) -> bool {
+    cx.program.function(function as usize).instructions().any(|instruction| match instruction.op() {
+        Op::LoadThis | Op::SetThisField => true,
+        Op::GetField => matches!(instruction.field_lookup(), Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) if base == quench_runtime::bytecode::FieldBase::THIS),
+        _ => false,
+    })
 }
 
 /// Whether `console.log` writes `value` as a residual line keeps it.

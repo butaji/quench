@@ -11,6 +11,10 @@ use quench_runtime::ResidualProgram;
 /// The bytes of an object field: a word, whatever its kind.
 pub(super) const FIELD_BYTES: usize = 8;
 
+/// The bytes past address 0 that no mapping holds (the first page): a read of a null object's
+/// field there faults, so a maybe-null object's field read needs no test.
+pub(super) const NULL_FAULT_BYTES: usize = 4096;
+
 /// What the analysis knows of the heap, joined over a round's stores.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Facts {
@@ -21,11 +25,17 @@ pub(super) struct Facts {
     pub(super) env: Vec<Vec<Val>>,
     /// Each class's fields: their atoms, in the order of the first store, and their kinds.
     pub(super) classes: Vec<Vec<(u32, Val)>>,
+    /// Each class's methods, stored on its prototype: atom and closure, joined over every store
+    /// (two closures for one atom join to `Top`, which no call reads).
+    pub(super) methods: Vec<Vec<(u32, Val)>>,
+    /// Each array literal's elements by its site (function, pc), joined over every definition.
+    pub(super) arrays: Vec<((u32, u32), Vec<Val>)>,
 }
 
 impl Facts {
     pub(super) fn new(functions: usize) -> Self {
-        Self { parents: vec![None; functions], env: vec![Vec::new(); functions], classes: vec![Vec::new(); functions] }
+        Self { parents: vec![None; functions], env: vec![Vec::new(); functions], classes: vec![Vec::new(); functions],
+            methods: vec![Vec::new(); functions], arrays: Vec::new() }
     }
 
     /// Joins `value` into environment local `slot` of `function`.
@@ -44,6 +54,25 @@ impl Facts {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
         }
+    }
+
+    /// Joins `value` into method `atom` of `class`'s prototype.
+    fn store_method(&mut self, class: u32, atom: u32, value: &Val) {
+        let Some(methods) = self.methods.get_mut(class as usize) else { return };
+        match methods.iter_mut().find(|(method, _)| *method == atom) {
+            Some((_, kind)) => *kind = kind.join(value),
+            None => methods.push((atom, value.clone())),
+        }
+    }
+
+    /// The closure method `atom` of `class` is, where its prototype holds one.
+    pub(super) fn method(&self, class: u32, atom: u32) -> Option<&Val> {
+        self.methods.get(class as usize)?.iter().find(|(method, _)| *method == atom).map(|(_, kind)| kind)
+    }
+
+    /// The kind of element `index` of the array literal built at `site`.
+    pub(super) fn element(&self, site: (u32, u32), index: usize) -> Option<&Val> {
+        self.arrays.iter().find(|(at, _)| *at == site)?.1.get(index)
     }
 
     /// The index and kind of field `atom` of `class`.
@@ -99,6 +128,7 @@ pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInst
     let value = register(state, instruction.register_a())?;
     match store_target(cx, state, instruction)? {
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
+        Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => facts.store_method(class, instruction.atom_index(), &value),
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
     }
@@ -110,10 +140,32 @@ pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInst
 /// of a base the solved kinds leave null).
 pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val, String> {
     match base {
-        Val::Object(class) => Ok(cx.facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone())),
+        // A method the class's prototype holds, which no field of the object shadows: the closure, Static.
+        Val::Object(class) | Val::Ref(class) if cx.facts.method(*class, atom).is_some() => match cx.facts.field(*class, atom) {
+            None => Ok(cx.facts.method(*class, atom).cloned().unwrap_or(Val::Unset)),
+            Some(_) => Err("a field that shadows a method".into()),
+        },
+        // A null object faults on its first page (fields lie under `NULL_FAULT_BYTES`): the
+        // hardware checks it at the edge, so the read emits no test.
+        Val::Object(class) | Val::Ref(class) if cx.facts.size(*class) <= NULL_FAULT_BYTES =>
+            Ok(cx.facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone())),
         Val::Null | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
     }
+}
+
+/// Joins a `DefineArrayElement`'s value into its array literal's element.
+pub(super) fn define_element(state: &[Val], instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
+    let value = register(state, instruction.register_a())?;
+    let Val::Array(function, pc) = register(state, instruction.register_b())? else { return Err("an element of no array literal".into()) };
+    let index = instruction.imm() as usize;
+    let elements = match facts.arrays.iter_mut().find(|(site, _)| *site == (function, pc)) {
+        Some((_, elements)) => elements,
+        None => { facts.arrays.push(((function, pc), Vec::new())); &mut facts.arrays.last_mut().ok_or("no array")?.1 }
+    };
+    if elements.len() <= index { elements.resize(index + 1, Val::Unset); }
+    elements[index] = elements[index].join(&value);
+    Ok(())
 }
 
 /// The equalities a comparison of pointers keeps: an object's identity, or null.

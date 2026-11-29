@@ -12,6 +12,7 @@ mod emit;
 mod heap;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
+mod object_emit;
 #[path = "residual/host.rs"]
 mod host;
 #[path = "residual/kinds.rs"]
@@ -42,6 +43,7 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
             Ok(true)
         }
         Err(reason) => {
+            if quench_runtime::trace::Channel::AotLanes.on() { eprintln!("QUENCH_RESIDUAL declined: {reason}"); }
             report["residual"] = json!({"status": "engine", "reason": reason});
             Ok(false)
         }

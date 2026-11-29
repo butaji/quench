@@ -36,6 +36,14 @@ pub(super) enum Val {
     Object(u32),
     /// An object of the class, or `null`: a pointer that may be null.
     Ref(u32),
+    /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
+    /// methods, Static facts of the closed program (`heap::Facts::methods`).
+    Prototype(u32),
+    /// A boolean, a comparison's result: a byte, 0 or 1.
+    Boolean,
+    /// An array literal built at (function, pc): a pointer to its fixed count of words
+    /// (`heap::Facts::arrays`).
+    Array(u32, u32),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -73,7 +81,7 @@ impl Val {
 
     /// Whether the code holds it as a pointer: an object, or `null`.
     pub(super) fn is_pointer(&self) -> bool {
-        matches!(self, Self::Null | Self::Object(_) | Self::Ref(_))
+        matches!(self, Self::Null | Self::Object(_) | Self::Ref(_) | Self::Array(..))
     }
 
     /// The class of an object kind.
@@ -344,6 +352,16 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
         }
         Op::SetThisField | Op::SetField => {
             super::heap::store_field(cx, state, instruction, &mut out.facts)?;
+            return Ok(None);
+        }
+        Op::JumpFalse | Op::JumpTrue => {
+            return match register(state, instruction.register_a())? {
+                Val::Boolean | Val::Unset => Ok(None),
+                other => Err(format!("a branch on {other:?}")),
+            };
+        }
+        Op::DefineArrayElement => {
+            super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
         Op::Call => super::ops::call(cx, state, instruction, &mut out.calls)?,

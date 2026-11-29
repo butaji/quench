@@ -11,11 +11,6 @@ use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
 
-/// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
-const LENGTH_SLOT_BYTES: u32 = 8;
-/// The alignment of that slot as a power of two: 2^3 bytes, a 64-bit word.
-const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
-
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
 /// an argument's bytes and length (a null pointer for `undefined`).
 #[derive(Clone, Copy)]
@@ -25,6 +20,8 @@ pub(super) enum Held {
     Bytes(ir::Value, ir::Value),
     /// An object's address, or 0 for `null`.
     Pointer(ir::Value),
+    /// A boolean byte.
+    Boolean(ir::Value),
 }
 
 pub(super) struct Emitter<'a, 'f> {
@@ -116,6 +113,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 return self.ret(held);
             }
             Op::Jump => return self.jump(pc, instruction.jump_target() as usize),
+            Op::JumpFalse | Op::JumpTrue => return self.branch(pc, &state, instruction),
+            Op::DefineArrayElement => {
+                self.define_element(&state, instruction)?;
+                return self.jump(pc, pc + 1);
+            }
             Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction),
             Op::StoreEnvLocal => {
                 let kind = kinds::register(&state, instruction.register_a())?;
@@ -158,6 +160,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.b.ins().return_(&[value]);
             }
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
+            (None, Held::Boolean(value)) => {
+                self.b.ins().return_(&[value]);
+            }
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => {
                 self.b.ins().return_(&[value]);
             }
@@ -169,7 +174,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// Goes from the instruction at `from` to `to`, widening what `to`'s kinds widen.
-    fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
+    pub(super) fn jump(&mut self, from: usize, to: usize) -> Result<(), String> {
         let after = self.after(from)?;
         let target = self.kinds.states.get(to).cloned().flatten().ok_or("a jump to an unreached instruction")?;
         for (slot, (have, want)) in after.iter().zip(&target).enumerate() {
@@ -267,6 +272,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let var = self.vars.get(&mut self.b, Key::Pointer(slot));
                 Held::Pointer(self.b.use_var(var))
             }
+            Val::Boolean => {
+                let var = self.vars.get(&mut self.b, Key::Boolean(slot));
+                Held::Boolean(self.b.use_var(var))
+            }
             kind => match kind.rank() {
                 Some(rank) => {
                     let var = self.vars.get(&mut self.b, Key::Numeric(slot, rank));
@@ -292,6 +301,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             (kind, Held::Pointer(value)) if kind.is_pointer() => {
                 let var = self.vars.get(&mut self.b, Key::Pointer(slot));
+                self.b.def_var(var, value);
+            }
+            (Val::Boolean, Held::Boolean(value)) => {
+                let var = self.vars.get(&mut self.b, Key::Boolean(slot));
                 self.b.def_var(var, value);
             }
             _ => {}
@@ -321,7 +334,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::LoadConst => self.load_const(instruction),
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
             Op::GetField => self.get_field(pc, state, instruction)?,
-            Op::GetIndex => self.argument(state, instruction)?,
+            Op::GetIndex => self.index(state, instruction)?,
+            Op::LoadThis => self.this(),
+            Op::MakeArray => self.make_array(instruction),
             Op::Move => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,
@@ -370,21 +385,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(Held::Number(next, target))
     }
 
-    /// `process.argv[index]`: the edge row's bytes and length.
-    fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else { return Err("an argument index that is no number".into()) };
-        let index = self.widen(index, rank, RANK_NUMBER);
-        let pointer = self.module.pointer;
-        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, LENGTH_SLOT_BYTES, LENGTH_SLOT_ALIGN_SHIFT));
-        let length_at = self.b.ins().stack_addr(pointer, slot, 0);
-        let entry = self.module.entry_path.clone();
-        let entry_length = self.b.ins().iconst(pointer, entry.len() as i64);
-        let entry = self.data.address(&mut self.b, entry, pointer);
-        let bytes = self.edge_call(Edge::Argument, &[index, length_at, entry, entry_length])[0];
-        let length = self.b.ins().load(pointer, ir::MemFlagsData::trusted(), length_at, 0);
-        Ok(Held::Bytes(bytes, length))
-    }
-
     fn unary(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let kind = kinds::register(state, instruction.register_b())?;
         let held = self.read(usize::from(instruction.register_b()), &kind);
@@ -400,8 +400,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// A numeric binary operator's value, or the operands a string `+` captures (`Key::Piece`).
     fn binary(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (left, _) = self.operand(state, instruction.operand_b())?;
-        let (right, _) = self.operand(state, instruction.operand_c())?;
+        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
+        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
+        // A comparison of numbers is a boolean (`ops::binary`).
+        if let (Held::Number(..), Held::Number(..), Ok(_)) = (left, right, ops::comparison(instruction.binary_operator(), &left_kind, &right_kind)) {
+            return Ok(self.compare_value(instruction.binary_operator(), left, right));
+        }
         let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else {
             for (side, held) in [(0u8, left), (1u8, right)] {
                 self.capture(pc as u32, side, held);
@@ -424,7 +428,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.b.def_var(bytes_var, bytes);
                 self.b.def_var(length_var, length);
             }
-            Held::Known | Held::Pointer(_) => {}
+            Held::Known | Held::Pointer(_) | Held::Boolean(_) => {}
         }
     }
 
@@ -443,7 +447,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
-            Val::Closure(function) => self.call_closure(state, function, window),
+            Val::Closure(function) => self.call_method(state, function, instruction.register_c(), window),
             callee => Err(format!("a call of {callee:?}")),
         }
     }

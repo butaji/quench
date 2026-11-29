@@ -14,6 +14,8 @@ use std::collections::HashMap;
 /// The ABI types an edge row takes: `P` a pointer.
 #[derive(Clone, Copy)]
 pub(super) enum T {
+    /// A boolean byte.
+    I8,
     I32,
     I64,
     F64,
@@ -75,6 +77,7 @@ pub(super) struct Module<'a> {
 impl Module<'_> {
     pub(super) fn signature(&self, params: &[T], returns: &[T]) -> ir::Signature {
         let abi = |types: &[T]| types.iter().map(|t| AbiParam::new(match t {
+            T::I8 => types::I8,
             T::I32 => types::I32,
             T::I64 => types::I64,
             T::F64 => types::F64,
@@ -102,6 +105,7 @@ impl Module<'_> {
             match value {
                 Val::Argument | Val::Concat(_) | Val::Top => Err(format!("function {index} passes {value:?}")),
                 value if value.is_pointer() => Ok(Some(T::P)),
+                Val::Boolean => Ok(Some(T::I8)),
                 value => Ok(value.rank().map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
@@ -165,8 +169,10 @@ pub(super) enum Key {
     PieceLength(u32, u8),
     /// An object's address in a frame slot.
     Pointer(usize),
-    /// A constructor's object.
+    /// A constructor's or method's object.
     This,
+    /// A boolean in a frame slot.
+    Boolean(usize),
     /// The arena mark of a function that owns its objects.
     Mark,
 }
@@ -187,6 +193,7 @@ impl Variables {
         *self.map.entry(key).or_insert_with(|| {
             let ty = match key {
                 Key::Numeric(_, rank) | Key::Piece(_, _, rank) => rank_type(rank),
+                Key::Boolean(_) => types::I8,
                 Key::Bytes(_) | Key::Length(_) | Key::PieceBytes(..) | Key::PieceLength(..) | Key::Pointer(_) | Key::This | Key::Mark => pointer,
             };
             builder.declare_var(ty)

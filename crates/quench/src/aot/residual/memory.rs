@@ -42,6 +42,7 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
         Cached::Declined => return None,
         Cached::Absent => {
             let built = build(&source, &path);
+            if let (Err(reason), true) = (&built, quench_runtime::trace::Channel::AotLanes.on()) { eprintln!("QUENCH_RESIDUAL declined: {reason}"); }
             // An image linked away from `IMAGE_BASE` (the address was taken) runs only here.
             match (&slot, &built) {
                 (Some(slot), Ok(image)) if image.base as usize == IMAGE_BASE => slot.store(image.bytes()),
