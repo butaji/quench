@@ -46,6 +46,8 @@ fn main() {
     });
     println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
     configure_icu();
+    build_replay_support();
+    discover_strict_link();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../link_layout.rs");
     println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
@@ -132,8 +134,111 @@ fn configure_icu() {
     }
 }
 
+/// The source a strict image links beside its emitted code (`src/aot/replay_support.rs`).
+const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 
+/// Compiles the strict images' support for this build's target to `OUT_DIR/replay_support.o`,
+/// which `quench compile` carries (`aot::replay`): an object of `core` and C library calls
+/// alone, so an image links it with the C library and nothing else, in the time a link takes.
+fn build_replay_support() {
+    println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
+    println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let status = std::process::Command::new(rustc)
+        .args(["--edition", "2024", "--crate-type", "lib", "--emit", "obj", "--crate-name", "quench_replay"])
+        .args(["-C", "panic=abort", "-C", "opt-level=s", "-C", "codegen-units=1", "-C", "debuginfo=0", "-C", "relocation-model=pic"])
+        .arg("--target").arg(env::var("TARGET").expect("Cargo sets TARGET"))
+        .arg("-o").arg(out.join("replay_support.o"))
+        .arg(Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(REPLAY_SUPPORT))
+        .env_remove("CARGO_ENCODED_RUSTFLAGS").env_remove("RUSTFLAGS")
+        .status().expect("run rustc for the strict image support");
+    assert!(status.success(), "the strict image support failed to compile");
+}
 
+/// The `cc` options of a strict image link: stripped, without the sections no call reaches,
+/// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
+/// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
+/// (`src/aot/replay_support.rs`), the image is static and links no C library: no loader runs
+/// (start-up 0.85 -> 0.2 ms, peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc).
+/// `aot::strict` passes the same.
+fn strict_link_options() -> &'static [&'static str] {
+    let bare = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
+        && env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
+    if bare { &["-s", "-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"] } else { &["-s", "-Wl,--gc-sections", "-no-pie"] }
+}
 
+/// The placeholders of the strict image link `discover_strict_link` records.
+const LINK_OUTPUT: &str = "QUENCH_LINK_OUTPUT";
+const LINK_INPUT: &str = "QUENCH_LINK_INPUT.o";
 
+/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o -s
+/// -Wl,--gc-sections`), with the LTO plugin left out and `ld.gold` for `collect2` where it
+/// is on the path, in `OUT_DIR/strict_link.rs`: a strict image links in the time its linker
+/// takes, without the driver's two processes (16 -> 7 ms, x86_64, 2026-11-29). The C
+/// toolchain is a fact of this machine, checked here once; `aot::strict` falls back to `cc`
+/// where a recorded file is gone.
+fn discover_strict_link() {
+    println!("cargo:rerun-if-env-changed=CC");
+    let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    let cc = env::var_os("CC").unwrap_or_else(|| "cc".into());
+    let recorded = std::process::Command::new(cc)
+        .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT]).args(strict_link_options())
+        .output().ok()
+        .and_then(|output| {
+            let text = String::from_utf8_lossy(&output.stderr).into_owned();
+            text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command)
+        })
+        .and_then(|words| {
+            let (program, arguments) = words.split_first()?;
+            let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
+                on_path("ld.gold").or_else(|| on_path("ld"))?
+            } else {
+                PathBuf::from(program)
+            };
+            let mut kept = Vec::new();
+            let mut arguments = arguments.iter();
+            while let Some(argument) = arguments.next() {
+                if argument == "-plugin" {
+                    arguments.next();
+                } else if !argument.starts_with("-plugin-opt=") {
+                    kept.push(argument.clone());
+                }
+            }
+            Some((program.to_str()?.to_owned(), kept))
+        });
+    let link = match recorded {
+        Some((program, arguments)) => format!("Some(({program:?}, &{arguments:?}))"),
+        None => "None".to_owned(),
+    };
+    let source = format!("StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}", strict_link_options());
+    std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
+}
 
+/// The words of a command as `cc -###` prints it: separated by spaces, each maybe in double
+/// quotes with backslash escapes.
+fn split_command(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut chars = line.trim().chars().peekable();
+    while chars.peek().is_some() {
+        let mut word = String::new();
+        let mut quoted = false;
+        while let Some(char) = chars.next() {
+            match char {
+                '"' => quoted = !quoted,
+                '\\' if quoted => word.extend(chars.next()),
+                ' ' if !quoted => break,
+                other => word.push(other),
+            }
+        }
+        if !word.is_empty() {
+            words.push(word);
+        }
+    }
+    words
+}
+
+/// The program `name` on this machine's path.
+fn on_path(name: &str) -> Option<PathBuf> {
+    env::split_paths(&env::var_os("PATH")?).map(|directory| directory.join(name)).find(|path| path.is_file())
+}

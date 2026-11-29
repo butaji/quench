@@ -7,173 +7,12 @@ use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";
 
-/// The color depths `getColorDepth` reports: bits per color.
-const COLORS_2: f64 = 1.0;
-const COLORS_16: f64 = 4.0;
-const COLORS_256: f64 = 8.0;
-const COLORS_16M: f64 = 24.0;
+use super::color_depth::{color_depth, Environment};
 
 /// The colors `hasColors()` asks about by default.
 const DEFAULT_COLOR_COUNT: f64 = 16.0;
 /// The fewest colors `hasColors(count)` accepts.
 const MINIMUM_COLOR_COUNT: f64 = 2.0;
-
-/// `TERM` values with a known depth.
-const TERM_DEPTHS: &[(&str, f64)] = &[
-    ("eterm", COLORS_16),
-    ("cons25", COLORS_16),
-    ("console", COLORS_16),
-    ("cygwin", COLORS_16),
-    ("dtterm", COLORS_16),
-    ("gnome", COLORS_16),
-    ("hurd", COLORS_16),
-    ("jfbterm", COLORS_16),
-    ("konsole", COLORS_16),
-    ("kterm", COLORS_16),
-    ("mlterm", COLORS_16),
-    ("mosh", COLORS_16M),
-    ("putty", COLORS_16),
-    ("st", COLORS_16),
-    ("rxvt-unicode-24bit", COLORS_16M),
-    ("terminator", COLORS_16M),
-    ("xterm-kitty", COLORS_16M),
-];
-
-/// The CI services whose variable names a depth.
-const CI_DEPTHS: &[(&str, f64)] = &[
-    ("APPVEYOR", COLORS_256),
-    ("BUILDKITE", COLORS_256),
-    ("CIRCLECI", COLORS_16M),
-    ("DRONE", COLORS_256),
-    ("GITEA_ACTIONS", COLORS_16M),
-    ("GITHUB_ACTIONS", COLORS_16M),
-    ("GITLAB_CI", COLORS_256),
-    ("TRAVIS", COLORS_256),
-];
-
-/// How a `TERM` pattern matches a lowercased `TERM`.
-enum Pattern {
-    Contains(&'static str),
-    Prefix(&'static str),
-    /// `/^con[0-9]*x[0-9]/`.
-    ConsoleSize,
-}
-
-/// The `TERM` patterns of 16-color terminals (`TERM_ENVS_REG_EXP`).
-const SIXTEEN_COLOR_TERMS: &[Pattern] = &[
-    Pattern::Contains("ansi"),
-    Pattern::Contains("color"),
-    Pattern::Contains("linux"),
-    Pattern::Contains("direct"),
-    Pattern::ConsoleSize,
-    Pattern::Prefix("rxvt"),
-    Pattern::Prefix("screen"),
-    Pattern::Prefix("xterm"),
-    Pattern::Prefix("vt100"),
-    Pattern::Prefix("vt220"),
-];
-
-impl Pattern {
-    fn matches(&self, term: &str) -> bool {
-        match self {
-            Self::Contains(part) => term.contains(part),
-            Self::Prefix(prefix) => term.starts_with(prefix),
-            Self::ConsoleSize => term
-                .strip_prefix("con")
-                .map(|rest| rest.trim_start_matches(|ch: char| ch.is_ascii_digit()))
-                .and_then(|rest| rest.strip_prefix('x'))
-                .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_digit())),
-        }
-    }
-}
-
-/// The environment `getColorDepth` reads: each variable, or `None` when unset.
-trait Environment {
-    fn variable(&self, name: &str) -> Option<String>;
-    fn has(&self, name: &str) -> bool;
-}
-
-/// `getColorDepth(env)` (internal/tty.js) on a Unix platform.
-fn color_depth(env: &impl Environment) -> f64 {
-    if let Some(force) = env.variable("FORCE_COLOR") {
-        return match force.as_str() {
-            "" | "1" | "true" => COLORS_16,
-            "2" => COLORS_256,
-            "3" => COLORS_16M,
-            _ => COLORS_2,
-        };
-    }
-    if env.variable("NODE_DISABLE_COLORS").is_some()
-        || env.variable("NO_COLOR").is_some()
-        || env.variable("TERM").as_deref() == Some("dumb")
-    {
-        return COLORS_2;
-    }
-    if env.variable("TMUX").is_some_and(|value| !value.is_empty()) {
-        return COLORS_16M;
-    }
-    if env.has("TF_BUILD") && env.has("AGENT_NAME") {
-        return COLORS_16;
-    }
-    if env.has("CI") {
-        if let Some((_, depth)) = CI_DEPTHS.iter().find(|(name, _)| env.has(name)) {
-            return *depth;
-        }
-        return if env.variable("CI_NAME").as_deref() == Some("codeship") { COLORS_256 } else { COLORS_2 };
-    }
-    if let Some(version) = env.variable("TEAMCITY_VERSION") {
-        return if teamcity_supports_color(&version) { COLORS_16 } else { COLORS_2 };
-    }
-    match env.variable("TERM_PROGRAM").as_deref() {
-        Some("iTerm.app") => {
-            let version = env.variable("TERM_PROGRAM_VERSION").unwrap_or_default();
-            let old = version.is_empty() || (version.len() > 1 && matches!(&version[..2], "0." | "1." | "2."));
-            return if old { COLORS_256 } else { COLORS_16M };
-        }
-        Some("HyperTerm" | "MacTerm") => return COLORS_16M,
-        Some("Apple_Terminal") => return COLORS_256,
-        _ => {}
-    }
-    if matches!(env.variable("COLORTERM").as_deref(), Some("truecolor" | "24bit")) {
-        return COLORS_16M;
-    }
-    if let Some(term) = env.variable("TERM").filter(|term| !term.is_empty()) {
-        if term.contains("truecolor") {
-            return COLORS_16M;
-        }
-        if term.starts_with("xterm-256") {
-            return COLORS_256;
-        }
-        let lower = term.to_lowercase();
-        if let Some((_, depth)) = TERM_DEPTHS.iter().find(|(name, _)| *name == lower) {
-            return *depth;
-        }
-        if SIXTEEN_COLOR_TERMS.iter().any(|pattern| pattern.matches(&lower)) {
-            return COLORS_16;
-        }
-    }
-    if env.variable("COLORTERM").is_some_and(|value| !value.is_empty()) {
-        return COLORS_16;
-    }
-    COLORS_2
-}
-
-/// `/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/`.
-fn teamcity_supports_color(version: &str) -> bool {
-    let digits = version.chars().take_while(char::is_ascii_digit).count();
-    let after = &version[digits..];
-    if digits >= 2 && after.starts_with('.') {
-        return true;
-    }
-    if digits == 1 && version.starts_with('9') {
-        let minor = after.strip_prefix('.').unwrap_or("");
-        let zeros = minor.chars().take_while(|ch| *ch == '0').count();
-        let rest = &minor[zeros..];
-        let significant = rest.chars().take_while(char::is_ascii_digit).count();
-        return after.starts_with('.') && significant > 0 && !rest.starts_with('0') && rest[significant..].starts_with('.');
-    }
-    false
-}
 
 /// A JavaScript object read as an environment.
 struct ObjectEnvironment<'c, 'a> {
@@ -182,6 +21,8 @@ struct ObjectEnvironment<'c, 'a> {
 }
 
 impl Environment for ObjectEnvironment<'_, '_> {
+    type Text = String;
+
     fn variable(&self, name: &str) -> Option<String> {
         let mut context = self.context.borrow_mut();
         let value = context.get_named_property_rooted(self.object, name).ok()?;

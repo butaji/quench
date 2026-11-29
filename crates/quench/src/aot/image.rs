@@ -350,8 +350,11 @@ pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, r
                     run.env_remove(name);
                 }
                 for (question, answer) in &wait.answers {
-                    if let (super::prefix::Question::Environment(name, value), true) = (question, answer) {
-                        run.env(name, value);
+                    match (question, answer) {
+                        (super::prefix::Question::Environment(name, value), true) => { run.env(name, value); }
+                        // `FORCE_COLOR` decides `shouldColorize` alone.
+                        (super::prefix::Question::Colorize(_), colorize) => { run.env("FORCE_COLOR", if *colorize { "1" } else { "0" }); }
+                        _ => {}
                     }
                 }
                 run.env(super::image_dump::DUMP_VARIABLE, format!("{index}:{}", raw_path.display()))

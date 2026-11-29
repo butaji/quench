@@ -71,6 +71,14 @@ impl Stream {
         }
     }
 
+    /// The descriptor the stream writes to.
+    fn descriptor(self) -> i32 {
+        match self {
+            Stream::Stdout => 1,
+            Stream::Stderr => 2,
+        }
+    }
+
     fn cache_key(self) -> &'static str {
         match self {
             Stream::Stdout => STDOUT,
@@ -510,6 +518,9 @@ fn group_array_elements(entries: Vec<String>, numeric: bool, indentation: usize)
 /// Whether the SDK console could colorize `stream` (`shouldColorize`): `FORCE_COLOR` is set
 /// or the stream is a terminal.
 fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool, RootedError> {
+    if let Some(colorize) = crate::aot::prefix::colorize(context, stream.descriptor())? {
+        return Ok(colorize);
+    }
     let process = context
         .host_as::<crate::host::NodeHost>()
         .shared_state()
