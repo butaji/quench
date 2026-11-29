@@ -10,6 +10,7 @@ mod call;
 mod declare;
 mod flow;
 mod heap;
+mod inline;
 mod memory;
 
 use std::cell::RefCell;

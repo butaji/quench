@@ -28,6 +28,10 @@ impl Body<'_> {
                 self.define(builder, registers, ins.result_register(), result);
                 return Ok(());
             }
+            if let Some(result) = self.inline_cfg(module, builder, target, invocation, registers, this)? {
+                self.define(builder, registers, ins.result_register(), result);
+                return Ok(());
+            }
             let result = self.call_target(module, builder, target, invocation, registers, this);
             self.define(builder, registers, ins.result_register(), result);
             return Ok(());
@@ -142,7 +146,7 @@ impl Body<'_> {
         Ok(builder.block_params(join)[0])
     }
 
-    fn receiver(&self, builder: &mut FunctionBuilder, invocation: Invocation, registers: &[Variable], this: Value) -> Value {
+    pub(super) fn receiver(&self, builder: &mut FunctionBuilder, invocation: Invocation, registers: &[Variable], this: Value) -> Value {
         match invocation.receiver {
             Receiver::Register(register) => builder.use_var(registers[usize::from(register)]),
             Receiver::This { .. } => this,
