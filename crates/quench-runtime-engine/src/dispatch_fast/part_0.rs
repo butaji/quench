@@ -71,7 +71,10 @@ pub(super) fn entry_fill_known(function: &Function) -> u16 {
 /// Switches the record at `ip` to `handler` for the rest of its view's life: a one-way step of
 /// the record's state machine, taken when an execution of the record shows the handler it has
 /// does not fit the site. Every handler a record may switch between computes the same result.
-#[inline(always)]
+/// Out of line and cold: a record takes it once, and inlined into a row its tests and calls had
+/// given the row's hot path a stack frame.
+#[inline(never)]
+#[cold]
 pub(super) fn requicken(ip: Ip, handler: Handler) {
     // SAFETY: `ip` comes from `LaneView::records`, whose records live in `UnsafeCell`s; the
     // lane runs on the view's thread, and no reference to the handler field is live. A

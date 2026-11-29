@@ -347,15 +347,20 @@ fn bitwise<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, [l
 fn nullish<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, tested: Operand,
     (expected, strict): (ValueType, bool), equal_edge: Edge) -> Option<S::Cond> {
     let register = tested.register_index()?;
-    if let Some(equal) = frame.register_type(register).and_then(|ty| known_equal(ty, expected, strict)) {
-        let word = stage.constant(u64::from(equal));
-        return Some(stage.ne_imm(word, 0u64));
+    // A plain match, not `and_then`/`is_some_and`: those closures stay out of line in an interpreter
+    // row, a call and a frame per test though its frame keeps no types (`register_type` is `None`).
+    let known = frame.register_type(register);
+    if let Some(ty) = known {
+        if let Some(equal) = known_equal(ty, expected, strict) {
+            let word = stage.constant(u64::from(equal));
+            return Some(stage.ne_imm(word, 0u64));
+        }
     }
     let word = frame.tagged(stage, register);
     // A direct object or `null` is nullish exactly where it is `null`: no direct object is an
     // IsHTMLDDA cell (`loosely_nullish` tests the record families for that), and `undefined` is not
     // among its values, so `== null`, `=== null` and `== undefined` are one compare with `null`.
-    let nullable_object = frame.register_type(register).is_some_and(|ty| ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT));
+    let nullable_object = match known { Some(ty) => ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT), None => false };
     let equal = if strict || nullable_object {
         let compared = if nullable_object { ValueType::Null } else { expected };
         stage.eq_imm(word, nullish_value(compared).to_bits())
