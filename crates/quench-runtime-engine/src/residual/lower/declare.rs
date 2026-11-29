@@ -154,7 +154,7 @@ fn data<M: Module>(module: &mut M, name: &str, bytes: usize) -> Result<DataId, S
 
 fn define_function<M: Module>(module: &mut M, program: &ResidualProgram, plan: &Plan, declared: &Declared, id: u32) -> Result<(), String> {
     let function = program.function(id as usize);
-    let body = Body { id, plan, declared, program, global_vars: RefCell::new(Vec::new()), constants: RefCell::new(Vec::new()), const_regs: RefCell::new(vec![None; usize::from(function.registers)]) };
+    let body = Body { id, plan, declared, program, global_vars: RefCell::new(Vec::new()), constants: RefCell::new(Vec::new()), const_regs: RefCell::new(vec![None; usize::from(function.registers)]), arena_base: RefCell::new(None) };
     let sig = if id == 0 { main_signature(module) } else { function_signature(module, function.params) };
     let mut context = module.make_context();
     context.func.signature = sig;

@@ -148,13 +148,12 @@ impl Body<'_> {
 
     /// Writes the string handle's bytes and its trailing newline.
     pub(super) fn print_string<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, handle: Value) {
-        let arena = self.declared.arena.expect("a string has an arena");
-        let length_address = object_address(module, builder, arena, handle, LENGTH_WORD);
+        let length_address = self.object_address(builder, handle, LENGTH_WORD);
         let length = builder.ins().load(types::I32, ir::MemFlagsData::trusted(), length_address, 0);
         let length = builder.ins().iadd_imm_s(length, i64::from(BYTE));
         let pointer = module.target_config().pointer_type();
         let length = if pointer == types::I32 { length } else { builder.ins().uextend(pointer, length) };
-        let address = object_address(module, builder, arena, handle, FIRST_FIELD_WORD);
+        let address = self.object_address(builder, handle, FIRST_FIELD_WORD);
         let stdout = builder.ins().iconst(types::I32, i64::from(STDOUT));
         let write = module.declare_func_in_func(self.declared.write.expect("a print has write"), builder.func);
         builder.ins().call(write, &[stdout, address, length]);
@@ -196,7 +195,7 @@ impl Body<'_> {
             let length = builder.ins().iconst(types::I32, text.len() as i64);
             store_word(module, builder, arena, handle, LENGTH_WORD, length);
             for (offset, byte) in text.bytes().chain(*b"\n").enumerate() {
-                let address = object_address(module, builder, arena, handle, FIRST_FIELD_WORD + offset as u32);
+                let address = self.object_address(builder, handle, FIRST_FIELD_WORD + offset as u32);
                 let byte = builder.ins().iconst(types::I8, i64::from(byte));
                 builder.ins().store(ir::MemFlagsData::trusted(), byte, address, 0);
             }
@@ -210,7 +209,7 @@ impl Body<'_> {
         let cursor = super::memory::load_i32(module, builder, self.declared.cursor.expect("an allocation has a cursor"));
         let next = builder.ins().iadd(cursor, bytes);
         super::memory::store_i32(module, builder, self.declared.cursor.expect("an allocation has a cursor"), next);
-        let address = object_address(module, builder, self.declared.arena.expect("an allocation has an arena"), cursor, 0);
+        let address = self.object_address(builder, cursor, 0);
         let zero = builder.ins().iconst(types::I32, 0);
         let memset = module.declare_func_in_func(self.declared.memset, builder.func);
         builder.ins().call(memset, &[address, zero, bytes]);

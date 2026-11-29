@@ -61,7 +61,7 @@ impl Body<'_> {
             quench_runtime::staged::Callee::Register(register) => builder.use_var(registers[usize::from(register)]),
             _ => builder.ins().iconst(types::I32, 0),
         };
-        let address = object_address(module, builder, self.declared.arena.expect("a call has an arena"), callee, KIND_WORD);
+        let address = self.object_address(builder, callee, KIND_WORD);
         let kind = builder.ins().load(types::I32, ir::MemFlagsData::trusted(), address, 0);
         let join = builder.create_block();
         builder.append_block_param(join, types::I32);
@@ -129,7 +129,7 @@ impl Body<'_> {
         let kind = builder.ins().iconst(types::I32, -1);
         store_word(module, builder, self.declared.arena.expect("a construction has an arena"), handle, KIND_WORD, kind);
         for (slot, function) in &site.methods {
-            let address = object_address(module, builder, self.declared.arena.expect("a construction has an arena"), handle, WORD_BYTES * slot);
+            let address = self.object_address(builder, handle, WORD_BYTES * slot);
             let method = self.load_function(module, builder, *function);
             builder.ins().store(ir::MemFlagsData::trusted(), method, address, 0);
         }

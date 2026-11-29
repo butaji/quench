@@ -40,7 +40,7 @@ impl Body<'_> {
         }
     }
 
-    fn get_field<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable], this: Value) {
+    fn get_field<M: Module>(&self, _module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable], this: Value) {
         let lookup = ins.field_lookup().expect("a field read has a lookup");
         let (atoms, mut base) = match lookup {
             FieldLookup::Atom { atom, base, .. } => (vec![atom], self.field_base(base, builder, registers, this)),
@@ -52,25 +52,31 @@ impl Body<'_> {
         };
         for atom in atoms {
             let offset = self.plan.field_offset(atom).expect("the layout has the field");
-            let address = object_address(module, builder, self.declared.arena.expect("a field has an arena"), base, offset);
+            let address = self.object_address(builder, base, offset);
             base = builder.ins().load(types::I32, ir::MemFlagsData::trusted(), address, 0);
         }
         self.define(builder, registers, ins.result_register(), base);
     }
 
-    fn set_field<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable]) {
+    fn set_field<M: Module>(&self, _module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable]) {
         let offset = self.plan.field_offset(ins.atom_index()).expect("the layout has the field");
         let base = builder.use_var(registers[usize::from(ins.b())]);
         let value = builder.use_var(registers[usize::from(ins.a())]);
-        let address = object_address(module, builder, self.declared.arena.expect("a field has an arena"), base, offset);
+        let address = self.object_address(builder, base, offset);
         builder.ins().store(ir::MemFlagsData::trusted(), value, address, 0);
     }
 
-    fn set_this_field<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable], this: Value) {
+    fn set_this_field<M: Module>(&self, _module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable], this: Value) {
         let offset = self.plan.field_offset(ins.atom_index()).expect("the layout has the field");
         let value = builder.use_var(registers[usize::from(ins.a())]);
-        let address = object_address(module, builder, self.declared.arena.expect("a field has an arena"), this, offset);
+        let address = self.object_address(builder, this, offset);
         builder.ins().store(ir::MemFlagsData::trusted(), value, address, 0);
+    }
+
+    /// A handle's address in the arena, whose base the entry block loaded once.
+    pub(super) fn object_address(&self, builder: &mut FunctionBuilder, handle: Value, offset: u32) -> Value {
+        let base = self.arena_base.borrow().expect("an allocation has an arena");
+        address_from_base(builder, base, handle, offset)
     }
 
     fn field_base(&self, base: FieldBase, builder: &mut FunctionBuilder, registers: &[Variable], this: Value) -> Value {
@@ -98,10 +104,14 @@ pub(super) fn store_i32<M: Module>(module: &mut M, builder: &mut FunctionBuilder
     builder.ins().store(ir::MemFlagsData::trusted(), value, address, 0);
 }
 
-pub(super) fn object_address<M: Module>(module: &mut M, builder: &mut FunctionBuilder, arena: DataId, handle: Value, offset: u32) -> Value {
-    let base = data_addr(module, builder, arena);
-    let pointer = module.target_config().pointer_type();
+pub(super) fn address_from_base(builder: &mut FunctionBuilder, base: Value, handle: Value, offset: u32) -> Value {
+    let pointer = builder.func.dfg.value_type(base);
     let offset_handle = if pointer == types::I32 { handle } else { builder.ins().uextend(pointer, handle) };
     let address = builder.ins().iadd(base, offset_handle);
     if offset == 0 { address } else { builder.ins().iadd_imm_s(address, i64::from(offset)) }
+}
+
+pub(super) fn object_address<M: Module>(module: &mut M, builder: &mut FunctionBuilder, arena: DataId, handle: Value, offset: u32) -> Value {
+    let base = data_addr(module, builder, arena);
+    address_from_base(builder, base, handle, offset)
 }

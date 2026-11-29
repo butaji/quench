@@ -35,6 +35,8 @@ pub(super) struct Body<'a> {
     constants: RefCell<Vec<(i32, Value)>>,
     /// The registers holding a compile-time int32, for a constant print and identity folds.
     const_regs: RefCell<Vec<Option<i32>>>,
+    /// The arena's base address, loaded once in the entry block.
+    pub(super) arena_base: RefCell<Option<Value>>,
 }
 
 impl Body<'_> {
@@ -55,6 +57,10 @@ impl Body<'_> {
         let this = if self.id == 0 { builder.ins().iconst(types::I32, 0) } else { *params.first().ok_or("a standalone function has no this parameter")? };
         let registers = self.build_registers(builder);
         self.hoist_constants(builder, function);
+        if let Some(arena) = self.declared.arena {
+            let base = memory::data_addr(module, builder, arena);
+            *self.arena_base.borrow_mut() = Some(base);
+        }
         if self.id != 0 {
             for (register, value) in registers.iter().zip(params.iter().skip(1)) {
                 builder.def_var(*register, *value);
