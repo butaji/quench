@@ -300,7 +300,7 @@ fn compile(options: Options) -> Result<(), String> {
     report["static_import_resolutions"] = json!(manifest.assets().imports.len());
     report["sdk_source_views"] = json!(manifest.assets().views.len());
     let compiled = super::image::compile_sources(core, &graph, &entry, manifest)?;
-    if super::standalone::compile(&compiled.entry, &output, report_path.as_deref(), &mut report)? { return Ok(()); }
+    if super::standalone::compile(core, &compiled.entry, &output, report_path.as_deref(), &mut report)? { return Ok(()); }
     super::standalone::report_builtin_families(core, compiled.builtin_families().bits(), &mut report);
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());

@@ -212,24 +212,63 @@ fn build_replay_support() {
     assert!(status.success(), "the strict image support failed to compile");
 }
 
-/// The `cc` options of a strict image link: stripped, without the sections no call reaches,
-/// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
-/// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
-/// (`src/aot/replay_support.rs`), the image is static and links no C library: no loader runs
-/// (start-up 0.85 -> 0.2 ms, peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc).
-/// `aot::strict` passes the same.
-fn strict_link_options() -> &'static [&'static str] {
-    let bare = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux")
-        && env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch == "x86_64" || arch == "aarch64");
-    if bare { &["-s", "-Wl,--gc-sections", "-no-pie", "-static", "-nostdlib"] } else { &["-s", "-Wl,--gc-sections", "-no-pie"] }
+/// Whether `replay_support` is the whole run time on this target's link, so the image links no
+/// C library and starts at a fixed address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinkTarget {
+    /// Linux x86-64 and AArch64: the support starts the process and makes the kernel's calls.
+    Bare,
+    /// Linux elsewhere: the support calls the C library, which the image links.
+    Linux,
+    /// Darwin: `ld64`, whose options are its own (`-dead_strip`, not `--gc-sections`).
+    MacOs,
+    /// A target no image link has been qualified on: the fewest options every linker takes.
+    Other,
+}
+
+/// The link target `cargo` builds for.
+fn link_target() -> LinkTarget {
+    match (env::var("CARGO_CFG_TARGET_OS").as_deref(), env::var("CARGO_CFG_TARGET_ARCH").as_deref()) {
+        (Ok("linux"), Ok("x86_64" | "aarch64")) => LinkTarget::Bare,
+        (Ok("linux"), _) => LinkTarget::Linux,
+        (Ok("macos"), _) => LinkTarget::MacOs,
+        _ => LinkTarget::Other,
+    }
+}
+
+/// One `cc` link option and the link targets whose linker takes it. Each option is named once,
+/// in the target's own dialect: a flag the linker does not know fails the whole link.
+struct LinkOption {
+    option: &'static str,
+    targets: &'static [LinkTarget],
+}
+
+/// The `cc` options of a strict image link: stripped, without the sections no call reaches, and
+/// where the support is the whole run time static, which leaves the loader nothing to relocate
+/// (peak RSS 1384 -> 1256 KB for `console.log(1)`, x86_64, 2026-11-29; start-up 0.85 -> 0.2 ms,
+/// peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc). `aot::strict` passes the same.
+const LINK_OPTIONS: &[LinkOption] = &[
+    LinkOption { option: "-s", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
+    LinkOption { option: "-Wl,-x", targets: &[LinkTarget::MacOs] },
+    LinkOption { option: "-Wl,--gc-sections", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
+    LinkOption { option: "-Wl,-dead_strip", targets: &[LinkTarget::MacOs] },
+    LinkOption { option: "-no-pie", targets: &[LinkTarget::Bare, LinkTarget::Linux] },
+    LinkOption { option: "-static", targets: &[LinkTarget::Bare] },
+    LinkOption { option: "-nostdlib", targets: &[LinkTarget::Bare] },
+];
+
+/// The `cc` options of a strict image link on the target `cargo` builds for.
+fn strict_link_options() -> Vec<&'static str> {
+    let target = link_target();
+    LINK_OPTIONS.iter().filter(|option| option.targets.contains(&target)).map(|option| option.option).collect()
 }
 
 /// The placeholders of the strict image link `discover_strict_link` records.
 const LINK_OUTPUT: &str = "QUENCH_LINK_OUTPUT";
 const LINK_INPUT: &str = "QUENCH_LINK_INPUT.o";
 
-/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o -s
-/// -Wl,--gc-sections`), with the LTO plugin left out and `ld.gold` for `collect2` where it
+/// Records the linker command `cc` runs for a strict image (`cc -### -o OUT IN.o` and the
+/// target's `LINK_OPTIONS`), with the LTO plugin left out and `ld.gold` for `collect2` where it
 /// is on the path, in `OUT_DIR/strict_link.rs`: a strict image links in the time its linker
 /// takes, without the driver's two processes (16 -> 7 ms, x86_64, 2026-11-29). The C
 /// toolchain is a fact of this machine, checked here once; `aot::strict` falls back to `cc`
@@ -238,37 +277,45 @@ fn discover_strict_link() {
     println!("cargo:rerun-if-env-changed=CC");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let cc = env::var_os("CC").unwrap_or_else(|| "cc".into());
-    let recorded = std::process::Command::new(cc)
+    let text = std::process::Command::new(cc)
         .args(["-###", "-o", LINK_OUTPUT, LINK_INPUT]).args(strict_link_options())
         .output().ok()
-        .and_then(|output| {
-            let text = String::from_utf8_lossy(&output.stderr).into_owned();
-            text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command)
-        })
-        .and_then(|words| {
-            let (program, arguments) = words.split_first()?;
-            let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
-                on_path("ld.gold").or_else(|| on_path("ld"))?
-            } else {
-                PathBuf::from(program)
-            };
-            let mut kept = Vec::new();
-            let mut arguments = arguments.iter();
-            while let Some(argument) = arguments.next() {
-                if argument == "-plugin" {
-                    arguments.next();
-                } else if !argument.starts_with("-plugin-opt=") {
-                    kept.push(argument.clone());
-                }
-            }
-            Some((program.to_str()?.to_owned(), kept))
-        });
-    let link = match recorded {
+        .map(|output| String::from_utf8_lossy(&output.stderr).into_owned())
+        .and_then(|text| text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command))
+        .and_then(|words| recorded_link(&words));
+    let link = match text {
         Some((program, arguments)) => format!("Some(({program:?}, &{arguments:?}))"),
         None => "None".to_owned(),
     };
     let source = format!("StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}", strict_link_options());
     std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
+}
+
+/// The linker command `words`, the words of the last line `cc -###` printed for the link: its
+/// program and its arguments without the LTO plugin's. `None` where the line is not a command
+/// this machine runs: a driver that stopped before linking prints its error there, with the
+/// input's name (`clang: error: no such file or directory: 'QUENCH_LINK_INPUT.o'`).
+fn recorded_link(words: &[String]) -> Option<(String, Vec<String>)> {
+    let (program, arguments) = words.split_first()?;
+    let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
+        on_path("ld.gold").or_else(|| on_path("ld"))?
+    } else {
+        PathBuf::from(program)
+    };
+    let found = if program.is_absolute() { program.is_file() } else { on_path(program.to_str()?).is_some() };
+    if !found {
+        return None;
+    }
+    let mut kept = Vec::new();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "-plugin" {
+            arguments.next();
+        } else if !argument.starts_with("-plugin-opt=") {
+            kept.push(argument.clone());
+        }
+    }
+    Some((program.to_str()?.to_owned(), kept))
 }
 
 /// The words of a command as `cc -###` prints it: separated by spaces, each maybe in double

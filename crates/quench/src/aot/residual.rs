@@ -18,8 +18,14 @@ mod print;
 use serde_json::{json, Value};
 use std::path::Path;
 
-/// Whether this compiler's support object reads its arguments without a C library.
-const BARE: bool = cfg!(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")));
+/// Whether this target's support object (`aot::replay_support`) reads the process's arguments:
+/// the bare start on Linux x86-64 and AArch64, and the C library's `_NSGetArg*` on Darwin.
+/// Elsewhere the C library keeps them to `main` — which the image's entry is — so an image of a
+/// program that reads them would run with none: the compile keeps the engine image.
+const SUPPORT_READS_ARGUMENTS: bool = cfg!(any(
+    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
+    target_os = "macos",
+));
 
 /// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
 /// residual image at `output`: whether it did; `report` names why not.
@@ -39,8 +45,8 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
 }
 
 fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
-    if !BARE {
-        return Err("no bare support object on this target".into());
+    if !SUPPORT_READS_ARGUMENTS {
+        return Err("this target's support object reads no process arguments".into());
     }
     let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     let name = entry.display().to_string();
