@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use super::{scratch, ENABLED};
 
 /// The process's mmap threshold: smaller blocks are the arena's and are already reused.
-const LARGE_MIN_BYTES: usize = 1 << 20;
+pub(super) const LARGE_MIN_BYTES: usize = 1 << 20;
 /// Larger blocks are rare one-offs such as Wasm memories; keeping one resident would cost
 /// more than the faults it saves.
 const LARGE_MAX_BYTES: usize = 32 << 20;
@@ -136,6 +136,11 @@ pub(crate) unsafe fn alloc(layout: Layout) -> *mut u8 {
 /// # Safety
 /// As `GlobalAlloc::dealloc`, for a block of the system allocator.
 pub(crate) unsafe fn free(block: *mut u8, layout: Layout) {
+    if super::zero::owns(block) {
+        // SAFETY: a block of the zero pages' region, with the layout it was made for.
+        unsafe { super::zero::free(block, layout) };
+        return;
+    }
     if scratch::owns(block) {
         scratch::free(block, layout);
         return;

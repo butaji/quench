@@ -112,37 +112,105 @@ impl Drop for NativeView {
 /// Entries a page of `TypedViewTable` holds, a power of two so a slot is a page and an entry by shift and mask.
 const PAGE_ENTRIES: usize = 1 << PAGE_SHIFT;
 const PAGE_SHIFT: u32 = crate::staged::layout_offsets::TYPED_PAGE_SHIFT;
+/// A page of entries is one memory page, the unit the kernel faulting it in names.
+const _: () = assert!(PAGE_ENTRIES * std::mem::size_of::<usize>() == quench_alloc::PAGE_BYTES);
 
 /// The view records of a heap's typed arrays, by legacy slot, in zeroed pages of `PAGE_ENTRIES`
 /// words behind a directory of page addresses: zero where the slot is no typed array. Its
 /// cost is one word per slot up to the highest slot a typed array has taken, in whole pages.
-/// The directory is reserved whole at the first typed array (one word per page a `u32` slot can
-/// name, zeroed by the allocator's untouched pages), so it never moves: native code that read its
-/// base reads a live directory whatever ran since, and a stale page count only sends it out of line.
-/// Pages never move either, so a record's entry stays where its `home` names it.
-#[derive(Default)]
+/// The directory spans every page the slot table's `LEGACY_SLOT_CAPACITY` slots can name, and
+/// is mapped at the first typed array as kernel-zero pages it faults in one at a time, so a
+/// heap whose typed arrays stay in low slots commits few directory pages. It never moves:
+/// native code that read its base reads a live directory whatever ran since, and a stale page
+/// count only sends it out of line. Pages never move either, so a record's entry stays where
+/// its `home` names it.
 pub(super) struct TypedViewTable {
     pages: Vec<Box<[usize]>>,
-    directory: Box<[usize]>,
+    directory: Directory,
 }
 
-/// The pages a `u32` slot can name: the directory's fixed length.
-const DIRECTORY_PAGES: usize = 1 << (u32::BITS - PAGE_SHIFT);
+impl Default for TypedViewTable {
+    fn default() -> Self {
+        Self { pages: Vec::new(), directory: Directory::unmapped() }
+    }
+}
+
+/// The pages a heap's slots can name: the slot table reserves `LEGACY_SLOT_CAPACITY` slots
+/// (`heap::cell`), so no slot names a directory page past these.
+const DIRECTORY_PAGES: usize = super::LEGACY_SLOT_CAPACITY >> PAGE_SHIFT;
+const DIRECTORY_BYTES: usize = DIRECTORY_PAGES * std::mem::size_of::<usize>();
+const _: () = assert!(DIRECTORY_BYTES.is_multiple_of(quench_alloc::PAGE_BYTES));
+
+/// The directory's one mapping: `DIRECTORY_PAGES` words, zero from the kernel and faulted a
+/// page at a time as the slots that page covers first take an entry, so a range of slots no
+/// typed array uses is never resident. Its address never changes, as native code holds it.
+struct Directory {
+    base: *mut usize,
+}
+
+impl Directory {
+    const fn unmapped() -> Self {
+        Self { base: std::ptr::null_mut() }
+    }
+
+    /// Maps the directory once; `false` where the host refuses it, which leaves every typed
+    /// array on the VM's path rather than the native one.
+    fn map(&mut self) -> bool {
+        if !self.base.is_null() {
+            return true;
+        }
+        // SAFETY: a fresh anonymous mapping; a word past the slots a view took reads zero,
+        // which names no record.
+        let mapped = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                DIRECTORY_BYTES,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                -1,
+                0,
+            )
+        };
+        if mapped == libc::MAP_FAILED {
+            return false;
+        }
+        self.base = mapped.cast();
+        true
+    }
+
+    /// The directory's base; a dangling address while unmapped, which no reader may index.
+    fn base(&self) -> *const usize {
+        if self.base.is_null() { std::ptr::NonNull::<usize>::dangling().as_ptr() } else { self.base }
+    }
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        if !self.base.is_null() {
+            // SAFETY: the pair `map` made, and no reader holds it once the heap goes.
+            unsafe { libc::munmap(self.base.cast(), DIRECTORY_BYTES) };
+        }
+    }
+}
 
 impl TypedViewTable {
     /// The directory's base and its page count.
     #[inline]
     pub(super) fn directory(&self) -> (*const usize, usize) {
-        (self.directory.as_ptr(), self.pages.len())
+        (self.directory.base(), self.pages.len())
     }
 
     /// Names the record `view` of the typed array in legacy slot `slot`.
     pub(super) fn register(&mut self, slot: u32, view: &mut NativeView) {
         let page = slot as usize >> PAGE_SHIFT;
-        if self.directory.is_empty() { self.directory = vec![0_usize; DIRECTORY_PAGES].into_boxed_slice(); }
+        debug_assert!(page < DIRECTORY_PAGES, "a legacy slot lies within the slot table");
+        if !self.directory.map() {
+            return;
+        }
         while self.pages.len() <= page {
             let mut entries = vec![0_usize; PAGE_ENTRIES].into_boxed_slice();
-            self.directory[self.pages.len()] = entries.as_mut_ptr().addr();
+            // SAFETY: a page below `DIRECTORY_PAGES`, in the mapping's `DIRECTORY_PAGES` words.
+            unsafe { *self.directory.base.add(self.pages.len()) = entries.as_mut_ptr().addr() };
             self.pages.push(entries);
         }
         let entry = &mut self.pages[page][slot as usize & (PAGE_ENTRIES - 1)];

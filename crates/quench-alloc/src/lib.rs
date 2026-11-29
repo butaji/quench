@@ -12,8 +12,10 @@
 //! is not stranded in one class. Pages are small (one base page) to keep the per-class
 //! floor small: a heap touches at most one partly used page per class. Sizes above
 //! `MAX_SMALL_BYTES`, alignments above `GRANULE_BYTES`, and any request after reservation
-//! fails go to the system allocator. Every chunk comes from one reservation made once per
-//! process (at most `REGION_BYTES`, halved until the host grants it), so whether a block is
+//! fails go to the system allocator, except a large zeroed request, which comes from zero
+//! pages the kernel faults in as they are touched (`zero`). Every chunk comes from one
+//! reservation made once per process (at most `REGION_BYTES`, halved until the host grants
+//! it), so whether a block is
 //! this allocator's is one address-range compare
 //! (`owns`): a free goes to whichever allocator holds the block. That lets a process serve
 //! everything from the system allocator until it chooses this one (`QuenchAlloc::enable`),
@@ -34,6 +36,7 @@ pub use fixed_thread::{run_fixed as run_on_fixed_stack, STACK_BASE as FIXED_STAC
 pub use dump::{align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump, DUMP_BASE};
 mod large;
 mod scratch;
+mod zero;
 pub use fixed_space::{fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space};
 pub use scratch::{adopt as adopt_scratch_thread, leave as leave_scratch_thread, release as release_scratch, release_phase as release_scratch_phase};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -407,7 +410,7 @@ impl QuenchAlloc {
     /// `new_layout`: no small class takes it and no scratch region does.
     fn system_keeps(block: *mut u8, new_layout: Layout) -> bool {
         let moves_here = ENABLED.load(Ordering::Relaxed) && Self::small_class(new_layout).is_some();
-        !moves_here && !scratch::owns(block) && !scratch::applies(new_layout)
+        !moves_here && !scratch::owns(block) && !scratch::applies(new_layout) && !zero::owns(block)
     }
 
     /// `alloc` once the switch is on: a small request from its class, any other (or one no
@@ -755,11 +758,18 @@ unsafe impl GlobalAlloc for QuenchAlloc {
                 }
             }
         }
-        // The system allocator's zeroed allocation: a large one maps fresh zero pages
-        // instead of writing every byte resident.
         if dump::DUMPING.load(Ordering::Relaxed) {
             // The arena's pages are fresh and never reused, so already zero.
             return dump::alloc(layout);
+        }
+        // A large zeroed block is zero pages the kernel hands out as they are touched, never
+        // a fill of pages it recycled.
+        if ENABLED.load(Ordering::Relaxed) {
+            // SAFETY: forwarded unchanged.
+            let block = unsafe { zero::alloc(layout) };
+            if !block.is_null() {
+                return block;
+            }
         }
         // SAFETY: forwarded unchanged.
         unsafe { System.alloc_zeroed(layout) }
