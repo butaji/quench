@@ -1398,15 +1398,17 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn alloc_fresh_array(&mut self, prototype: Value, elements: ArrayElements) -> Value {
         let object = ArrayObject::fresh(prototype, elements);
+        // A fresh array stores no property, so it holds nothing the slot-type ledger
+        // (`admit_object_contents`) notes; a shaped array is admitted before its record.
+        debug_assert!(object.shape() == 0);
         self.alloc_slotless_array_of(object, prototype)
     }
 
-    /// `alloc_array` of an array with no named property (`ArrayObject::fresh`: the empty
-    /// shape, no property store), whose admission to the slot-type ledger
-    /// (`admit_object_contents`) has no slot to note or recode.
+    /// The record of an array `alloc_array` or `alloc_fresh_array` already admitted: the
+    /// property slots a shaped array (`alloc_array_with_properties`) holds live in the arena,
+    /// so the write notes none.
     #[inline(always)]
     fn alloc_slotless_array_of(&mut self, object: ArrayObject, prototype: Value) -> Value {
-        debug_assert!(object.shape() == 0);
         self.mark_prototype(prototype);
         self.charge_array_payload(array_payload_bytes(&object));
         #[cfg(feature = "profile-aggregate")]

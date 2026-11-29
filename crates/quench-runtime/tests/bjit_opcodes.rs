@@ -186,8 +186,20 @@ fn run(source: &str, mode: ExecutionMode) -> String {
     format!("{outcome:?}")
 }
 
+/// The families' differential, run where the runtime's stack law holds (the guest reserves
+/// `quench_stack`'s worker budget, larger than libtest's default test-thread stack).
 #[test]
 fn every_opcode_family_ends_in_b_jit_as_the_interpreter_does() {
+    let worker = std::thread::Builder::new()
+        .stack_size(quench_runtime::WORKER_STACK_SIZE)
+        .spawn(compare_families)
+        .expect("the opcode differential's worker");
+    if let Err(panic) = worker.join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+fn compare_families() {
     JitMode::BaseOnly.set_process_mode();
     let mut divergent = Vec::new();
     for (family, body) in FAMILIES {

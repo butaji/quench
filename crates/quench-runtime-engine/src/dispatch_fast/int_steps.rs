@@ -12,8 +12,14 @@ use quench_runtime::vm::engine_types::LaneView;
 fn int_counter(step: WideInstruction, kinds: &int_kinds::IntKinds) -> Option<(u16, bool)> {
     let in_place = means(step, Meaning::IncDec) && step.numeric_local_target().is_none() && step.boolean_flag() == Some(false)
         && step.result_flags() == 0 && step.result_register() == step.register_b();
-    let kind = kinds.of(step.register_b());
-    (in_place && kind != int_kinds::Kind::Tagged).then(|| (step.register_b(), kind == int_kinds::Kind::Speculative))
+    if !in_place {
+        return None;
+    }
+    // Read once: `b` is the counter only of an in-place step, and a step of any other opcode
+    // carries other fields there.
+    let counter = step.register_b();
+    let kind = kinds.of(counter);
+    (kind != int_kinds::Kind::Tagged).then(|| (counter, kind == int_kinds::Kind::Speculative))
 }
 
 /// Gives each `(IncDec, Jump)` back edge over an int32 counter that its target's test compares its `PROVEN_STEP` form; a
