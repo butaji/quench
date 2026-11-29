@@ -18,11 +18,6 @@ use std::path::Path;
 pub(crate) const EXTENSION: &str = "qsi";
 /// Set in the environment of the process that builds an image, to the file it writes.
 pub(crate) const BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_IMAGE";
-/// The builtins the image holds loaded besides the bootstrap: what every file entry loads
-/// before its own code runs (`commonjs::finish_initialize` runs it through `module`'s
-/// `runMain`). A mapped page costs only once touched, so what every start loads costs
-/// nothing to keep, unlike a decoded snapshot's (`startup_snapshot::PRELOADED_BUILTINS`).
-const BUILTINS: &[&str] = &["module"];
 /// The dump's one root: its index among the dumps the image holds.
 const ROOT: usize = 0;
 
@@ -68,7 +63,7 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
         // Interpreted: a compile on the code generator's thread would land at a point that
         // differs between the two dumping runs. The run that maps the image sets its own mode.
         let mode = Some(quench_runtime::ExecutionMode::Interpreted);
-        let bytes = crate::host::startup_snapshot::bootstrap_bytes(crate::host::startup_snapshot::SnapshotKind::Bootstrap, mode, BUILTINS)?;
+        let bytes = crate::host::startup_snapshot::bootstrap_bytes(crate::host::startup_snapshot::SnapshotKind::Image, mode)?;
         let executable = std::env::current_exe().map_err(|error| error.to_string())?;
         scrub_stack();
         let host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);

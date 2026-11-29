@@ -298,16 +298,28 @@ pub(crate) enum SnapshotKind {
     Bootstrap,
     /// The bootstrap with `PRELOADED_BUILTINS` loaded.
     Preloaded,
+    /// The bootstrap with what every file entry's start loads (`IMAGE_BUILTINS`,
+    /// `IMAGE_GLOBALS`): the startup image's (`startup_image`), whose pages cost only once
+    /// touched, so what every start makes costs nothing to keep there.
+    Image,
 }
 
+/// The builtins every file entry loads before its own code runs (`commonjs::finish_initialize`
+/// runs it through `module`'s `runMain`).
+const IMAGE_BUILTINS: &[&str] = &["module"];
+/// The lazy globals nearly every program reads (`commonjs::initialize`): `console`'s facade
+/// binds its writers and defines its lazy members, 0.7M instructions of a `console.log(1)`.
+const IMAGE_GLOBALS: &[&str] = &["console"];
+
 impl SnapshotKind {
-    const ALL: [Self; 2] = [Self::Bootstrap, Self::Preloaded];
+    const ALL: [Self; 3] = [Self::Bootstrap, Self::Preloaded, Self::Image];
 
     /// The kind's part of its snapshot's file name, from which its builder reads it back.
     fn name(self) -> &'static str {
         match self {
             Self::Bootstrap => "bootstrap",
             Self::Preloaded => "preloaded",
+            Self::Image => "image",
         }
     }
 
@@ -315,6 +327,15 @@ impl SnapshotKind {
         match self {
             Self::Bootstrap => &[],
             Self::Preloaded => PRELOADED_BUILTINS,
+            Self::Image => IMAGE_BUILTINS,
+        }
+    }
+
+    /// The lazy globals a snapshot of this kind holds made.
+    fn globals(self) -> &'static [&'static str] {
+        match self {
+            Self::Bootstrap | Self::Preloaded => &[],
+            Self::Image => IMAGE_GLOBALS,
         }
     }
 
@@ -337,12 +358,19 @@ pub(crate) fn refuse_process_state(
     Ok(())
 }
 
-/// Loads the builtins a snapshot of `kind` keeps, at the snapshot point.
+/// Loads the builtins and makes the lazy globals a snapshot of `kind` keeps, at the snapshot
+/// point.
 pub(crate) fn preload(
     context: &mut quench_runtime::NativeContext<'_>,
     kind: SnapshotKind,
 ) -> Result<(), quench_runtime::RootedError> {
-    preload_named(context, kind.builtins())
+    preload_named(context, kind.builtins())?;
+    let global = context.global_root()?;
+    for name in kind.globals() {
+        let key = context.string_rooted(name);
+        context.get_property_rooted(global, key)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn preload_named(
@@ -512,17 +540,16 @@ pub(crate) fn report(path: Option<&std::path::Path>, outcome: Result<(), &str>) 
 pub(crate) fn build(path: &std::path::Path) -> Result<(), String> {
     publish(path, |temporary| {
         let kind = SnapshotKind::of_path(path).ok_or_else(|| format!("{} names no snapshot kind", path.display()))?;
-        std::fs::write(temporary, bootstrap_bytes(kind, None, &[])?).map_err(|error| error.to_string())
+        std::fs::write(temporary, bootstrap_bytes(kind, None)?).map_err(|error| error.to_string())
     })
 }
 
-/// The snapshot of kind `kind`, with `builtins` loaded besides: the bootstrap run to the
-/// snapshot point with an empty entry, in `mode` where given.
-pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::ExecutionMode>, builtins: &[&str]) -> Result<Vec<u8>, String> {
+/// The snapshot of kind `kind`: the bootstrap run to the snapshot point with an empty entry,
+/// in `mode` where given.
+pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::ExecutionMode>) -> Result<Vec<u8>, String> {
     let executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
     host.building_snapshot = Some(kind);
-    host.snapshot_builtins = builtins.iter().map(|name| (*name).to_owned()).collect();
     let mut runtime = quench_runtime::Runtime::new(host);
     if let Some(mode) = mode {
         runtime.set_execution_mode(mode);
