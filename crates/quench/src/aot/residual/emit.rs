@@ -71,43 +71,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         for pc in 0..self.code.len() {
             let Some(block) = self.blocks[pc] else { continue };
             self.b.switch_to_block(block);
-            self.order_loop_values(pc)?;
             self.instruction(pc)?;
         }
         self.b.seal_all_blocks();
         self.b.finalize(self.module.frontend);
         Ok(())
-    }
-
-    /// At a loop's head, reads its values in the order the loop last defines them, so the
-    /// back edge passes them in that order and Cranelift computes each value its successors
-    /// read (a step of a counter) after the values that read the old one: the old and new
-    /// value then share a register, as in the loop C compiles.
-    fn order_loop_values(&mut self, head: usize) -> Result<(), String> {
-        let Some(end) = (head..self.code.len()).rev().find(|&at| is_jump(self.code[at]) && self.code[at].jump_target() as usize == head) else {
-            return Ok(());
-        };
-        let state = self.state(head)?;
-        let mut order: Vec<(usize, usize)> = (0..state.len()).map(|slot| (self.last_definition(head, end, slot), slot)).collect();
-        order.sort_unstable();
-        for (_, slot) in order {
-            self.read(slot, &state[slot]);
-        }
-        Ok(())
-    }
-
-    /// The last instruction in `head..=end` that defines frame slot `slot`, `head` if none does.
-    fn last_definition(&self, head: usize, end: usize, slot: usize) -> usize {
-        (head..=end).rev().find(|&at| self.defined_slot(self.code[at]) == Some(slot)).unwrap_or(head)
-    }
-
-    /// The frame slot `instruction` writes: its result register, or an environment local.
-    fn defined_slot(&self, instruction: WideInstruction) -> Option<usize> {
-        match instruction.op() {
-            Op::Jump | Op::JumpBinaryFalse | Op::Return => None,
-            Op::StoreEnvLocal => Some(self.registers + instruction.local_slot()),
-            _ => Some(usize::from(instruction.result_register())),
-        }
     }
 
     fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
@@ -131,8 +99,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let held = self.read(usize::from(instruction.register_a()), &kind);
                 return self.ret(held);
             }
-            Op::Jump => return self.back_jump(pc, instruction.jump_target() as usize),
-            Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction, pc + 1),
+            Op::Jump => return self.jump(pc, instruction.jump_target() as usize),
+            Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction),
             Op::StoreEnvLocal => {
                 let kind = kinds::register(&state, instruction.register_a())?;
                 let held = self.read(usize::from(instruction.register_a()), &kind);
@@ -190,20 +158,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(())
     }
 
-    /// A jump; one back to a loop's test repeats the test here, so the loop runs rotated, its
-    /// test at the bottom (`compare_jump`).
-    fn back_jump(&mut self, pc: usize, target: usize) -> Result<(), String> {
-        let test = self.code[target];
-        if target > pc || test.op() != Op::JumpBinaryFalse {
-            return self.jump(pc, target);
-        }
-        let state = self.after(pc)?;
-        self.compare_jump(pc, &state, test, target + 1)
-    }
-
-    /// A comparison jump from the instruction at `pc`: to `test`'s target where the
-    /// comparison fails, else to `on`.
-    fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, on: usize) -> Result<(), String> {
+    /// A comparison jump: to its target where the comparison fails, else on.
+    fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
@@ -211,10 +167,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else { return Err("a comparison of non-numbers".into()) };
         let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
         let holds = self.compare(rank, operator, a, c);
-        let (on_block, taken) = (self.b.create_block(), self.b.create_block());
-        self.b.ins().brif(holds, on_block, &[], taken, &[]);
-        self.b.switch_to_block(on_block);
-        self.jump(pc, on)?;
+        let (on, taken) = (self.b.create_block(), self.b.create_block());
+        self.b.ins().brif(holds, on, &[], taken, &[]);
+        self.b.switch_to_block(on);
+        self.jump(pc, pc + 1)?;
         self.b.switch_to_block(taken);
         self.jump(pc, instruction.jump_target() as usize)
     }
@@ -537,9 +493,4 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let var = self.vars.get(&mut self.b, key);
         self.b.use_var(var)
     }
-}
-
-/// Whether `instruction` jumps to a target.
-fn is_jump(instruction: WideInstruction) -> bool {
-    matches!(instruction.op(), Op::Jump | Op::JumpBinaryFalse)
 }
