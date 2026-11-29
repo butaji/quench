@@ -43,14 +43,49 @@ pub fn call_weight(invocation: &str) -> usize {
 /// of a shard's time (`-Z time-passes`), so the shards' codegen is what runs in parallel.
 pub const MAX_WORKERS: usize = 4;
 
-/// `items` in contiguous slices, each as long as its weights (`weight`) fit `SHARD_WEIGHT`, and
+/// The weight one codegen unit holds at most, in unit weights (`unit_weight`). A unit is the LLVM module its rows
+/// are optimized in together: LLVM's interprocedural passes read the whole module (IPSCCP gives a shared helper's
+/// arguments the ranges of every call site, and the inliner's bonus for a helper's last call counts its callers), so
+/// a row's machine code depends on the rows beside it in its module. Units are cut from the library's row order by
+/// these fixed weights alone, never by the shard weights below, so a row's code is a function of the library: moving
+/// shard weights moves whole units between rustc processes and leaves every row byte-identical (regrouping shards
+/// with the rows in one module per shard lengthened 45 Float64Array store rows, Nov 29). The values are the shard
+/// split of v2-merged 5817bc1524, whose rows every later build reproduces; changing them changes stencils, which
+/// `tools/stencil-size-gate.py` checks row by row.
+pub const UNIT_WEIGHT: usize = 1536;
+
+/// The unit weights of a row's kind (`UNIT_WEIGHT`): a number row 1, a plain index read or store 2, any other heap
+/// row 8, a typed element read or store 14, a direct call row 96 (a supernode weighs its rows together).
+pub const UNIT_NUMBER: usize = 1;
+pub const UNIT_INDEX: usize = 2;
+pub const UNIT_HEAP: usize = 8;
+pub const UNIT_ELEMENT: usize = 14;
+pub const UNIT_DIRECT_CALL: usize = 96;
+
+/// The unit weight of one call row invocation (`build/call_rows.rs`).
+pub fn call_unit_weight(invocation: &str) -> usize {
+    if invocation.starts_with("direct_row!") { UNIT_DIRECT_CALL } else { UNIT_NUMBER }
+}
+
+/// `items` in codegen units: contiguous slices whose unit weights (`weight`) fit `UNIT_WEIGHT` (`fit`).
+pub fn units<T>(items: &[T], weight: impl Fn(&T) -> usize) -> Vec<&[T]> {
+    fit(items, weight, UNIT_WEIGHT)
+}
+
+/// `units` in shards: contiguous runs of whole units whose compile weights (`weight`, summed over each unit's rows)
+/// fit `SHARD_WEIGHT`, at least one unit a shard.
+pub fn split<'a, T>(units: &[&'a [T]], weight: impl Fn(&T) -> usize) -> Vec<Vec<&'a [T]>> {
+    fit(units, |unit| unit.iter().map(&weight).sum(), SHARD_WEIGHT).into_iter().map(<[&[T]]>::to_vec).collect()
+}
+
+/// `items` in contiguous slices, each as long as its weights (`weight`) fit `budget`, and
 /// at least one item a slice; at least one slice, so the fixed rows always have a home.
-pub fn split<T>(items: &[T], weight: impl Fn(&T) -> usize) -> Vec<&[T]> {
+fn fit<T>(items: &[T], weight: impl Fn(&T) -> usize, budget: usize) -> Vec<&[T]> {
     let mut parts = Vec::new();
     let (mut start, mut held) = (0, 0);
     for (at, item) in items.iter().enumerate() {
         let cost = weight(item);
-        if at > start && held + cost > SHARD_WEIGHT {
+        if at > start && held + cost > budget {
             parts.push(&items[start..at]);
             (start, held) = (at, 0);
         }
@@ -78,24 +113,55 @@ pub fn merge<T: Ord>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<
     rows
 }
 
+/// The head of a shard's object pack (`pack`): rustc writes a shard as one object per codegen unit, one row each.
+pub const PACK_MAGIC: &[u8; 8] = b"QSTPACK1";
+
+/// The objects of one shard as one file: `PACK_MAGIC`, then each object's length (u64, little-endian) and bytes.
+pub fn pack(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut packed = PACK_MAGIC.to_vec();
+    for object in objects {
+        packed.extend((object.len() as u64).to_le_bytes());
+        packed.extend(object);
+    }
+    packed
+}
+
+/// The objects of a pack (`pack`) in order; a file that is not a pack is one object.
+pub fn unpack(data: &[u8]) -> Vec<&[u8]> {
+    let Some(mut rest) = data.strip_prefix(PACK_MAGIC.as_slice()) else { return vec![data] };
+    let mut objects = Vec::new();
+    while !rest.is_empty() {
+        let (len, tail) = rest.split_at(8);
+        let (object, tail) = tail.split_at(u64::from_le_bytes(len.try_into().unwrap()) as usize);
+        objects.push(object);
+        rest = tail;
+    }
+    objects
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn small_lists_make_one_shard() {
-        assert_eq!(split::<u8>(&[], |_| NUMBER_WEIGHT).len(), 1);
-        assert_eq!(split(&[0u8; SHARD_WEIGHT], |_| NUMBER_WEIGHT).len(), 1);
-        assert_eq!(split(&[0u8; SHARD_WEIGHT + 1], |_| NUMBER_WEIGHT).len(), 2);
+        assert_eq!(units::<u8>(&[], |_| UNIT_NUMBER).len(), 1);
+        assert_eq!(units(&[0u8; UNIT_WEIGHT], |_| UNIT_NUMBER).len(), 1);
+        assert_eq!(units(&[0u8; UNIT_WEIGHT + 1], |_| UNIT_NUMBER).len(), 2);
+        assert_eq!(split::<u8>(&units(&[], |_| UNIT_NUMBER), |_| NUMBER_WEIGHT).len(), 1);
     }
 
     #[test]
-    fn split_is_contiguous_within_weight_and_complete() {
+    fn units_and_shards_are_contiguous_within_weight_and_complete() {
         let items: Vec<usize> = (0..SHARD_WEIGHT * 3 + 5).collect();
         let weight = |item: &usize| if item % 7 == 0 { ELEMENT_WEIGHT } else { NUMBER_WEIGHT };
-        let parts = split(&items, weight);
-        assert_eq!(parts.concat(), items);
-        assert!(parts.iter().all(|part| part.iter().map(weight).sum::<usize>() <= SHARD_WEIGHT));
+        let unit_weight = |item: &usize| if item % 7 == 0 { UNIT_ELEMENT } else { UNIT_NUMBER };
+        let cut = units(&items, unit_weight);
+        assert_eq!(cut.concat(), items);
+        assert!(cut.iter().all(|unit| unit.iter().map(unit_weight).sum::<usize>() <= UNIT_WEIGHT));
+        let shards = split(&cut, weight);
+        assert_eq!(shards.concat(), cut, "a shard holds whole units, in order");
+        assert!(shards.iter().all(|shard| shard.len() == 1 || shard.iter().flat_map(|unit| unit.iter()).map(weight).sum::<usize>() <= SHARD_WEIGHT));
     }
 
     #[test]
@@ -111,6 +177,13 @@ mod tests {
         let row = |name: &str| (name.to_string(), String::new());
         let merged = merge([vec![row("b"), row("d")], vec![row("a"), row("c")]]);
         assert_eq!(merged.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn packs_round_trip() {
+        let objects = vec![b"one".to_vec(), Vec::new(), b"three".to_vec()];
+        assert_eq!(unpack(&pack(&objects)), objects.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        assert_eq!(unpack(b"\x7fELF"), [b"\x7fELF".as_slice()]);
     }
 
     #[test]
