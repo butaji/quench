@@ -292,6 +292,11 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
 }
 
 impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool> CallFrame<Concrete> for DirectFrame<'_, ARGC, MODE, CHECKED, PLACED> {
+    /// A direct row's site is a register callee and receiver (`site`) and its plan a script callee (`call_entry`).
+    const NATIVE_CALLEES: bool = false;
+    const THIS_PATHS: bool = false;
+    const METHOD_CALLEES: bool = false;
+
     /// The record's plan: a script callee whose identity and global are the record's words (`call_identity`,
     /// `call_global`; the plan's constants stand for them), checked unless a Stable fact holds the callee; an
     /// arrow's `this` bound to the deleted marker, as the lane's frame binds a lexical callee's.
