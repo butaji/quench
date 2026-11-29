@@ -244,7 +244,7 @@ fn main() {
     let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
     let inputs_file = out.join("inputs.key");
     INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
-    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, _))| shard_job(&out, shard, *family, *cpu)).collect::<Vec<_>>()).collect();
+    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, part))| shard_job(&out, shard, *family, *cpu, part.iter().map(|(_, weight, _)| weight).sum())).collect::<Vec<_>>()).collect();
     let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
     // `rows.rs` builds the Wasm entry and leave routines on every target but Apple AArch64, so each listed routine is a row there.
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
@@ -343,6 +343,8 @@ struct Shard {
     family: Family,
     args: Vec<String>,
     envs: [(&'static str, PathBuf); 2],
+    /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
+    weight: usize,
     /// `OUT_DIR/rows_<cpu>_<shard>`: the stem of its IR, its key and its rustc's peak memory.
     stem: PathBuf,
 }
@@ -455,7 +457,7 @@ fn base_args() -> Vec<String> {
     args
 }
 
-fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>) -> Shard {
+fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>, weight: usize) -> Shard {
     let name = cpu.unwrap_or("native");
     let mut args = base_args();
     if let Some(cpu) = cpu {
@@ -467,7 +469,7 @@ fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = [(INSTANCES_VAR, instance_file(out, shard)), (CALL_ROWS_VAR, call_rows_file(out, shard))];
-    Shard { cpu, family, args, envs, stem: out.join(format!("rows_{name}_{shard}")) }
+    Shard { cpu, family, args, envs, weight, stem: out.join(format!("rows_{name}_{shard}")) }
 }
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
@@ -521,10 +523,11 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = env::var("QUENCH_STENCIL_WORKERS").ok().and_then(|jobs| jobs.parse().ok())
         .unwrap_or_else(|| thread::available_parallelism().map_or(1, std::num::NonZero::get).min(memory_workers()));
-    // The shards likely to compile first (no object under the key of their last run), then the likely cached ones,
-    // whose rows the workers then read and check beside the last compiles rather than ahead of them.
+    // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
+    // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
+    // check beside the last compiles rather than ahead of them.
     let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| jobs[shard].was_built());
+    order.sort_by_key(|&shard| (jobs[shard].was_built(), std::cmp::Reverse(jobs[shard].weight)));
     let next = AtomicUsize::new(0);
     let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
         let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))

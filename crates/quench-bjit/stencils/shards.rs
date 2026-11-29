@@ -22,9 +22,11 @@ pub const ELEMENT_WEIGHT: usize = 14;
 /// backing's element read and write, and its 34-row shards each paid rustc's fixed 2.5 s).
 pub const INDEX_WEIGHT: usize = 2;
 
-/// A direct call row (`direct_row!`): it inlines the whole staged call path, 0.74 GB for four of them against 0.30 GB
-/// for none (Nov 27), ~110 MB a row, so 16 of them fill a shard. A reload row weighs a number row.
-pub const DIRECT_CALL_WEIGHT: usize = 96;
+/// A direct call row (`direct_row!`): its frame's facts leave only the script call path in its IR
+/// (`CallFrame::NATIVE_CALLEES` and the facts beside it), 5.7k instructions inlined where the whole staged call path
+/// was 1.28M; 16 of them took 3.3 s and 0.43 GB (Nov 29), so every call row fits one shard. A reload row weighs a
+/// number row.
+pub const DIRECT_CALL_WEIGHT: usize = 1;
 
 /// The weight of one call row invocation (`build/call_rows.rs`).
 pub fn call_weight(invocation: &str) -> usize {
