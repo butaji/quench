@@ -33,7 +33,7 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn check_call(&mut self, id: u32, pc: u32, ins: WideInstruction, invocation: Invocation, reps: &mut [Rep], sites: &mut Sites) -> Result<(), UnsupportedReason> {
+    fn check_call(&mut self, id: u32, pc: u32, ins: WideInstruction, _invocation: Invocation, reps: &mut [Rep], sites: &mut Sites) -> Result<(), UnsupportedReason> {
         if let Some((_, targets)) = self.facts.closed_call_sets(id).into_iter().find(|(site, _)| *site == pc) {
             sites.calls[pc as usize] = Some(CallSite { target: None, set: targets });
             set(reps, ins.a(), Rep::Unknown);
@@ -46,9 +46,6 @@ impl Checker<'_> {
             set(reps, ins.a(), Rep::Unknown);
             return Ok(());
         };
-        if invocation.arguments.count() > self.program.function(target as usize).params {
-            return Err(UnsupportedReason::Source { function: id, pc, what: "more call arguments than parameters" });
-        }
         sites.calls[pc as usize] = Some(CallSite { target: Some(target), set: Vec::new() });
         set(reps, ins.a(), Rep::Unknown);
         Ok(())
