@@ -559,6 +559,15 @@ pub(super) fn initialize(context: &mut Context<'_>) -> Result<(), RootedError> {
     context.define_lazy_data_properties_rooted(global, &["console"], false, initializer)?;
     // Capture once, after the last intrinsic definition and before any preload or entry.
     context.seal_startup_intrinsics();
+    // Node exposes these web and timer globals as enumerable own properties.
+    // The host bindings and several bootstrap polyfills use non-enumerable
+    // descriptors by default, so normalize their public descriptors before
+    // user preloads inspect globalThis. Node 26 also provides navigator by
+    // default; retain the standard getter shape even when the engine lacks it.
+    // Before the snapshot point: it reads nothing of the process.
+    context.scoped(install_global_descriptors)?;
+    #[cfg(feature = "profile-memory")]
+    context.profile_memory_checkpoint("node_global_descriptors");
     #[cfg(feature = "profile-memory")]
     context.profile_memory_checkpoint("node_console_global");
     crate::host::resident_pages::release_read_only_pages();
@@ -626,14 +635,6 @@ pub(super) fn finish_initialize(context: &mut Context<'_>) -> Result<(), RootedE
             .ok_or_else(|| RootedError::host("this binary has no interactive REPL: it compiles no source"))?;
         context.scoped(start)?;
     }
-    // Node exposes these web and timer globals as enumerable own properties.
-    // The host bindings and several bootstrap polyfills use non-enumerable
-    // descriptors by default, so normalize their public descriptors before
-    // user preloads inspect globalThis. Node 26 also provides navigator by
-    // default; retain the standard getter shape even when the engine lacks it.
-    context.scoped(install_global_descriptors)?;
-    #[cfg(feature = "profile-memory")]
-    context.profile_memory_checkpoint("node_global_descriptors");
     context.scoped(preload_modules)?;
     #[cfg(feature = "profile-memory")]
     context.profile_memory_checkpoint("node_preloads");
@@ -3703,10 +3704,7 @@ pub(crate) fn initialize_cluster_worker(context: &mut Context<'_>) -> Result<(),
     // The environment as `process.env` starts from: reading `process.env` itself would copy
     // every variable on each run that is no cluster worker. Tested before `process.argv`,
     // which a run that is no cluster worker then leaves unread.
-    if !crate::modules::process_shared_vm::environment(context)
-        .iter()
-        .any(|(name, value)| name == "NODE_UNIQUE_ID" && !value.is_empty())
-    {
+    if !crate::modules::process_shared_vm::environment_names(context, "NODE_UNIQUE_ID") {
         return Ok(());
     }
     let argv = get(context, process, "argv")?;

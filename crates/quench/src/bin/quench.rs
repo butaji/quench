@@ -1,3 +1,8 @@
+//! The `quench` CLI.
+// The C runtime calls `main` below, not the Rust runtime's start (`std::rt::lang_start`).
+#![no_main]
+#![feature(exitcode_exit_method)]
+
 /// glibc's per-thread cache keeps freed small chunks out of its bins, where they neither merge
 /// with free neighbours nor serve other sizes, so the heap grows past them; it is turned off
 /// (V8-v7 max RSS, static x86_64, 2026-10-18: RegExp 7344 -> 6868-7056 KiB, Crypto 3372 ->
@@ -87,7 +92,19 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
 
 quench::install_process_start!();
 
-fn main() -> std::process::ExitCode {
+/// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
+/// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
+/// 1.7M, 2026-11-29). The rest of that start the CLI does itself: the standard descriptors
+/// (`process_start::begin_main`), `SIGPIPE` (`reset_cli_dispositions`) and, here, the flush of
+/// the standard output at exit. The arguments come from `std::env::args` as before.
+#[unsafe(no_mangle)]
+extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
+    let status = run();
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    status.exit_process()
+}
+
+fn run() -> std::process::ExitCode {
     // A run that dumps the startup image allocates from the dump arena from its first allocation.
     quench::host::startup_image::begin();
     if let Err(error) = quench::host::process_start::begin_main() {

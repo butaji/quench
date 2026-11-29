@@ -69,6 +69,9 @@ fn main() {
     if os == "linux" && !static_runtime {
         let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(NODE_API_DYNAMIC_LIST);
         println!("cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}", list.display());
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            link_static_unwinder();
+        }
     }
     if os == "linux" && static_runtime {
         // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move
@@ -76,6 +79,22 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
     export_link_arguments(&link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF)));
+}
+
+/// The C compiler's static unwinder, which `-static-libgcc` links.
+const STATIC_UNWINDER: &str = "libgcc_eh.a";
+
+/// Links the unwinder from the C compiler's archive (`STATIC_UNWINDER`) ahead of the shared
+/// `libgcc_s` the standard library names, so the loader neither maps nor relocates it at every
+/// start (P0, x86_64, 2026-11-29: 0.1 ms and 100 KB resident of a 3.1 ms start). The linker
+/// takes each symbol from the first definition it meets, this archive, and drops the shared
+/// library as unneeded. Without the archive the link keeps `libgcc_s`.
+fn link_static_unwinder() {
+    let Ok(output) = std::process::Command::new("cc").arg(format!("-print-file-name={STATIC_UNWINDER}")).output() else { return };
+    let path = std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let Some(directory) = path.parent().filter(|_| path.is_absolute() && path.is_file()) else { return };
+    println!("cargo:rustc-link-search=native={}", directory.display());
+    println!("cargo:rustc-link-lib=static:+verbatim={STATIC_UNWINDER}");
 }
 
 /// The functions a compiled image's start executes (`tools/image-link-order.sh`): the bootstrap
