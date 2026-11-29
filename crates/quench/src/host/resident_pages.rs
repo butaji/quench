@@ -134,8 +134,12 @@ pub fn hold_read_only_pages(work: u64) {
 }
 
 /// Ends a run's finite hold (`hold_read_only_pages`), and reports whether one was in force: a
-/// run that maps its runtime holds its start's pages, which its first native compile leaves
-/// behind (its lowering and code generator fault their own code in). A dumping run's hold, for
+/// run that maps its runtime holds its start's pages, which its entry's compile from source and
+/// its first native compile leave behind (the parser, compiler, lowering and code generator
+/// fault their own code in). Held across a cold entry's compile, the compiler's code stayed
+/// resident for the run's life (P1 int_loop no-JIT, empty compile cache, x86_64, experiment
+/// build, 2026-11-29: max RSS 7.3 -> 4.2 MB, P0 5.6 -> 3.8, P2 7.8 -> 4.9; a warm cache's start
+/// decodes, keeps its hold and maps as before). A dumping run's hold, for
 /// its life, stays. Released then, the start's read-only data no longer peaks beside the code
 /// generator's (P1 int_loop, x86_64, experiment build, 2026-11-29, max RSS min of 20: default
 /// 10.2 -> 7.1 MB, u-jit 9.3 -> 7.0, b-jit 7.3 -> 7.1; P2 default 12.2 -> 10.3; wall q25 of 60
@@ -605,6 +609,9 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             }
         }
         quench_runtime::CompilePhase::CodeGeneration => {
+            // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            end_adopted_hold();
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             if EntryCompile::CodeGeneration.advance() {
                 return release_read_only_code_and_data();
