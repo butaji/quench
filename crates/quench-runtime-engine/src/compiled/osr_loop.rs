@@ -650,6 +650,12 @@ pub(crate) const CALLEE_CAPTURE: u16 = 1 << 15;
 /// `this` read its current slots; no function's slot reaches it.
 pub(crate) const THIS_CAPTURE: u16 = CALLEE_CAPTURE - 1;
 
+/// Whether `slot` names one of the activation's own depth-0 capture slots, which the dense
+/// capture image holds (`osr_lane::dense_captures`): the sentinels (`THIS_CAPTURE`, an inlined
+/// callee's) are past every function's slots and are bound by the entry alone.
+#[inline]
+pub(crate) fn is_dense_capture(slot: u16) -> bool { slot < THIS_CAPTURE }
+
 /// What `inline_region` needs of a call's callee.
 pub(crate) struct InlineCallee<'a> {
     pub(crate) callee: Value,

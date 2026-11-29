@@ -21,14 +21,17 @@ pub(crate) unsafe fn bind_loop(dispatch: &mut JsStepDispatch, region: &LoopRegio
 
 /// Fills `captures` with the loop entry's captures as the dense slot view the lane capture
 /// reads use, a stored slot holding `DELETED` so its reads take the lane's own lookup. It is
-/// refilled in place: an entry allocates nothing once the view has its length.
+/// refilled in place: an entry allocates nothing once the view has its length. The sentinels
+/// (`THIS_CAPTURE`, an inlined callee's) are past every function's own slot and bound by the
+/// entry alone, so the image holds only the slots a function's captures can name.
 fn dense_captures(region: &LoopRegion, entry: &LoopEntry, captures: &mut Vec<quench_runtime::Value>) {
     let len = region.captures.iter().chain(&region.stored_captures)
+        .filter(|slot| super::osr_loop::is_dense_capture(**slot))
         .map(|slot| usize::from(*slot) + 1).max().unwrap_or(0);
     captures.clear();
     captures.resize(len, quench_runtime::Value::DELETED);
     for (slot, value) in region.captures.iter().zip(entry.captures(region.captures.len())) {
-        captures[usize::from(*slot)] = value;
+        if let Some(image) = captures.get_mut(usize::from(*slot)) { *image = value; }
     }
 }
 
