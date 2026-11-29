@@ -157,6 +157,15 @@ impl Type {
         }
     }
 
+    /// The exact shape and the nullish kinds a nullable shape fact holds: what an edge proves by
+    /// branching on the object family once (`Lowering::conform_nullable_shape`).
+    pub const fn nullable_object_shape(self) -> Option<(u32, u16)> {
+        match self.0 {
+            TypeKind::DirectObjectShape { shape, nullish } if nullish != 0 => Some((shape, nullish)),
+            _ => None,
+        }
+    }
+
     pub fn object_shape(self) -> Option<u32> {
         match self.0 {
             TypeKind::DirectObjectShape { shape, nullish: 0 } => Some(shape),

@@ -1185,13 +1185,50 @@ impl<'a, 'f> Lowering<'a, 'f> {
             emit_js_guard(&mut self.builder, object, exit);
             self.refine_object_family(state, bits);
         }
-        if let Some(shape) = ty.object_shape() && !state.values[index].value.ty.is_subtype(ty) {
+        if state.values[index].value.ty.is_subtype(ty) { return; }
+        if let Some(shape) = ty.object_shape() {
             let exit = self.guard_exit(state, target as u32);
             let header = self.object_header(state, Some(register), false, exit);
             headers::prove_header_shape(&mut self.builder, state, Some(register), header, shape, exit);
             state.values[index] = RegisterFact { tagged: state.values[index].tagged,
                 ..RegisterFact::definition(Type::direct_object(shape), Representation::Tagged) };
+        } else if let Some(nullable) = ty.nullable_object_shape() {
+            self.conform_nullable_shape(state, target, register, nullable, ty);
         }
+    }
+
+    /// A nullable shape fact of the target (`DirectObjectShape` with a nullish alternative): one
+    /// of its nullish kinds, or an object of its `shape`. The edge branches on the object family
+    /// once: a nullish member passes, an object proves the shape, and any other value leaves.
+    /// Without the branch the fact would leave at every entry, since a record access needs the
+    /// family proved first (`Type::direct_object_part`).
+    fn conform_nullable_shape(&mut self, state: &mut State, target: usize, register: Register, (shape, nullish): (u32, u16), ty: Type) {
+        use quench_runtime::staged::value::{is_null, is_undefined};
+        let index = usize::from(register);
+        let exit = self.guard_exit(state, target as u32);
+        let bits = self.tagged(state, register);
+        let object = quench_runtime::staged::value::is_direct_object(&mut super::object_slots::emit(&mut self.builder), bits);
+        let (on_object, on_nullish, done) = (self.builder.create_block(), self.builder.create_block(), self.builder.create_block());
+        emit(&mut self.builder).branch_if(object, (on_object, &[]), (on_nullish, &[]));
+        self.builder.switch_to_block(on_object);
+        self.refine_object_family(state, bits);
+        let header = self.object_header(state, Some(register), false, exit);
+        headers::prove_header_shape(&mut self.builder, state, Some(register), header, shape, exit);
+        self.goto(done, &[]);
+        self.builder.switch_to_block(on_nullish);
+        let mut member: Option<ir::Value> = None;
+        for kind in [quench_runtime::ValueType::Null, quench_runtime::ValueType::Undefined] {
+            if quench_runtime::typed_ir::language_bit(kind) & nullish == 0 { continue; }
+            let test = if kind == quench_runtime::ValueType::Null { is_null(&mut super::object_slots::emit(&mut self.builder), bits) }
+                else { is_undefined(&mut super::object_slots::emit(&mut self.builder), bits) };
+            member = Some(match member { Some(any) => super::object_slots::emit(&mut self.builder).any(any, test), None => test });
+        }
+        let member = member.expect("a nullable shape names a nullish kind");
+        emit_js_guard(&mut self.builder, member, exit);
+        self.goto(done, &[]);
+        self.builder.switch_to_block(done);
+        state.values[index] = RegisterFact { tagged: state.values[index].tagged,
+            ..RegisterFact::definition(ty, Representation::Tagged) };
     }
 
     /// A language fact of the target the edge has not proved, when `ty` is exactly a set
@@ -2878,6 +2915,11 @@ impl Lowering<'_, '_> {
                 for register in writes(instruction) { aliases[usize::from(register)] = root; }
             }
             for (root, recovery) in receivers {
+                // The entry hoists a receiver requirement only where the entry state already
+                // proves it: a value the entry does not prove (a `null`-able `packet`) takes the
+                // call's own guard (`guard_inlined_receiver`), so a path that never reaches the
+                // call keeps its native body.
+                if !self.entry_proves_receiver(root, recovery) { continue; }
                 let receiver = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(root));
                 let matched = self.receiver_recovery(receiver, recovery);
                 let exit = *miss.get_or_insert_with(|| self.builder.create_block());
@@ -3053,8 +3095,7 @@ impl Lowering<'_, '_> {
             if self.blocks[pc].is_some() { reachable = self.facts.at(pc).is_some(); }
             if !reachable { continue; }
             let owner = self.field_owner(pc, *instruction);
-            if let Some(owner) = owner.filter(|owner| *owner == count
-                || (!receiver_only && *owner < usize::from(self.unit.caller_registers) && !self.written.contains(*owner))) {
+            if let Some(owner) = owner.filter(|owner| self.hoists_field_record(*owner, receiver_only)) {
                 owners.insert(owner);
             }
             if instruction.returns_from_frame() || instruction.op().control_flow_layout() == ControlFlowLayout::Terminal {
@@ -3797,6 +3838,36 @@ impl Lowering<'_, '_> {
             self.copy(state, destination, source);
         }
         true
+    }
+
+    /// The type the entry state holds `register` with (`Facts` at the entry PC), which an entry
+    /// guard may prove once for the whole run.
+    fn entry_type(&self, register: usize) -> Type {
+        self.facts.at(self.coverage.entry()).and_then(|types| types.get(register)).copied().unwrap_or(Type::ANY)
+    }
+
+    /// Whether the entry state proves what `recovery` requires of an inlined call's receiver: a
+    /// requirement the entry holds needs no guard per call, one it does not hold is the call's
+    /// own (`guard_inlined_receiver`), where a value that never reaches the call pays nothing.
+    fn entry_proves_receiver(&self, register: Register, recovery: ReceiverRecovery) -> bool {
+        let ty = self.entry_type(usize::from(register));
+        match recovery {
+            ReceiverRecovery::Object => ty.is_direct_object_family(),
+            ReceiverRecovery::ObjectOrNullish => ty.is_direct_object_family()
+                || ty.is_subtype(Type::language(quench_runtime::ValueType::Null))
+                || ty.is_subtype(Type::language(quench_runtime::ValueType::Undefined)),
+        }
+    }
+
+    /// Whether the entry may prove a field owner's record once, for the whole run: `this`, which
+    /// the receiver admission already proves, or a caller register no unit instruction writes
+    /// and the entry proves a direct object. A register the entry does not prove has each read
+    /// prove the record where it is, so a path that read never reaches keeps the body.
+    fn hoists_field_record(&self, owner: usize, receiver_only: bool) -> bool {
+        let count = usize::from(self.unit.registers);
+        if owner == count { return true; }
+        !receiver_only && owner < usize::from(self.unit.caller_registers) && !self.written.contains(owner)
+            && self.entry_type(owner).is_direct_object_family()
     }
 
     /// Nullish receivers need no boxing only when the body ignores `this`.
