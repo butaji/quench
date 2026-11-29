@@ -1,8 +1,9 @@
-//! The code generator's own thread: compiles run beside the program, which polls for
-//! their code and runs on in the lane meanwhile, as V8 and JSC compile their optimizing
-//! tiers. A synchronous compile stalled the program for all of it: Richards' 19K-instruction
-//! lane body took 300 ms the first time and each of its four recompiles 60-90 ms, which made
-//! its first `--jit` iteration six times slower than the interpreter's (x86_64, 2026-11-07).
+//! The code generator's own thread: compiles run there, in its own arena and on its own
+//! stack, from the point the program starts them to the program's next poll, which waits for
+//! the code (`Pending::poll`). The program runs on in the lane between the two. Waiting at the
+//! first poll keeps tier decisions a function of the input; with today's compile costs it lost
+//! nothing on V8-v7 (richards, deltablue, crypto, raytrace, navier-stokes scores within run
+//! noise, x86_64, 2026-11-29), where in Nov 7's richards a lane body took 300 ms to compile.
 
 use std::sync::mpsc::{Receiver, Sender};
 use std::task::Poll;
@@ -12,19 +13,15 @@ type Work = Box<dyn FnOnce() + Send>;
 /// Work handed to the code generator's thread, whose result arrives later.
 pub struct Pending<T> {
     result: Receiver<T>,
-    /// Whether a poll has passed: the next one joins the work.
-    polled: std::cell::Cell<bool>,
 }
 
 impl<T> Pending<T> {
-    /// The result at the program's second poll, which waits for the work; `Ready(None)` if the
-    /// thread is gone. The first poll is pending however far the work got, so the code installs at
-    /// the same point of the program on every run: what a run does, and so its peak, is a function
-    /// of its input, not of the two threads' timing.
+    /// The result at the program's first poll, which waits for the work; `Ready(None)` if the
+    /// thread is gone. The code installs at the same point of the program on every run, so what
+    /// a run does, and its peak, is a function of its input, not of the two threads' timing; and
+    /// that point is the first, so a hot loop does not run on in slower code for a poll interval
+    /// (P1 int_loop's cold default run spent 6 ms of 29 there, x86_64, 2026-11-29).
     pub fn poll(&self) -> Poll<Option<T>> {
-        if !self.polled.replace(true) {
-            return Poll::Pending;
-        }
         self.result.recv().map_or(Poll::Ready(None), |result| Poll::Ready(Some(result)))
     }
 }
@@ -128,7 +125,7 @@ pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
     // fixed-work measurement (`QUENCH_DEV=sync-compile`) sees the code a run installs.
     if cfg!(test) || crate::trace::Dev::SyncCompile.on() {
         job();
-        return Pending { result, polled: std::cell::Cell::new(true) };
+        return Pending { result };
     }
     let queue = QUEUE.get_or_init(|| {
         let (queue, jobs) = std::sync::mpsc::channel::<Work>();
@@ -148,7 +145,7 @@ pub fn run_in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 's
         }
         None => job(),
     }
-    Pending { result, polled: std::cell::Cell::new(false) }
+    Pending { result }
 }
 
 /// The code generator's loop. Its large scratch lives in its own arena (`quench_alloc::adopt_scratch_thread`),
@@ -160,6 +157,7 @@ fn serve(jobs: &Receiver<Work>) {
     loop {
         match jobs.recv() {
             Ok(job) => {
+                crate::compile::compile_phase_boundary(crate::compile::CompilePhase::NativeCodeBegin);
                 job();
                 release_compile_scratch();
             }

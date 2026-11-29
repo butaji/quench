@@ -135,6 +135,10 @@ sharded_handler! { view_handler, fused_rows_shards, fused_rows_handler, [A, B];
                 Step::Control(LaneControl::Edge(Edge::Target)) => {
                     if const { FAMILY == quench_runtime::staged::FUSED_TARGET } {
                         if proven {
+                            // A register-constant test's int32 constant rides above the counter (`proven_step_word`).
+                            let held = if const { target_comparison_of(CMP & !PROVEN_STEP).1 } {
+                                (held & u64::from(u32::MAX)) | (mode & !u64::from(u32::MAX))
+                            } else { held };
                             target_run!(cx, r, ip, carried, PREFIX, NO_COPY, TEST, CMP & !PROVEN_STEP, held)
                         } else {
                             target_run!(cx, r, ip, carried, PREFIX, NO_COPY, TEST, { CMP & !PROVEN_STEP })

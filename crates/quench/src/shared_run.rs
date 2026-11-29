@@ -499,6 +499,12 @@ fn execute_shared_on_worker(
     let mut program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_entry_compiled");
+    // A mapped runtime's entry compiled from source leaves the parser's and compiler's pages, as
+    // the module loader's entry does (`commonjs`); one the cache served keeps its hold, and this
+    // releases nothing (`resident_pages::end_adopted_hold`).
+    if adopted {
+        crate::host::resident_pages::release_after_entry_compile();
+    }
     let mut restored = false;
     if adopted {
         program = runtime.adopt_main(&program)?;

@@ -118,7 +118,10 @@ pub(crate) fn build(path: &Path) -> Result<(), String> {
         let dumps = crate::aot::image::finish_dumps(&executable, &[pair])?;
         std::fs::File::create(temporary).map_err(|error| error.to_string())?;
         image_dump::append(temporary, &dumps)
-    })
+    })?;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    crate::host::start_text::refill_cache();
+    Ok(())
 }
 
 /// The dead stack this many bytes below the caller's frame that `scrub_stack` clears.

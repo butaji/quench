@@ -470,7 +470,7 @@ pub(crate) fn derive_lane_view<'live>(
     // A loop kernel or vector region writes its registers from its own code, under no kind.
     let int_kinds = (!wasm && loop_kernels.is_empty() && vector_regions.is_empty())
         .then(|| int_kinds::analyze(&decoded, constants, live().map(|masks| &**masks), usize::from(function.registers),
-            resolves_names, plan.speculates))
+            resolves_names, plan.speculates, !function.handlers.is_empty()))
         .flatten();
     let mut int_speculating = Vec::new();
     if !wasm {
@@ -483,7 +483,7 @@ pub(crate) fn derive_lane_view<'live>(
         }
     }
     let fused = crate::jit_routes::jit().map_or_else(Vec::new, |routes| (routes.fuse)(&mut records, &decoded, constants, live().map(|masks| &**masks), loop_tier, function.handlers.is_empty()));
-    let proven_counters = int_kinds.as_ref().map(|kinds| int_steps::prove_loop_steps(&decoded, &mut records, kinds, &mut int_speculating)).unwrap_or_default();
+    let proven_counters = int_kinds.as_ref().map(|kinds| int_steps::prove_loop_steps(&decoded, constants, &mut records, kinds, &mut int_speculating)).unwrap_or_default();
     if let Some(kinds) = int_kinds.as_ref() { prove_compare_jumps(constants, &mut records, kinds, &mut int_speculating); }
     // A record reads the accumulator its predecessor produced only when control reaches it
     // from that predecessor running its own handler. A fusion replaces a record's handler, or
@@ -885,8 +885,8 @@ pub(super) fn specialize_plain_operators(decoded: &[WideInstruction], constants:
         if let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick) {
             records[pc].handler = handler as *const ();
             // The proven form, where the kinds prove each register operand an int32.
-            let proven = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(register)));
-            let speculative = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.of(register) == int_kinds::Kind::Speculative));
+            let proven = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(pc, register)));
+            let speculative = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.of(pc, register) == int_kinds::Kind::Speculative));
             let proven_form = match form {
                 OPERANDS_REGISTERS if acc == 0 && proven(left) && proven(right) => Some(OPERANDS_PROVEN),
                 OPERANDS_REGISTER_INT32 if acc == 0 && proven(left) => Some(OPERANDS_PROVEN_INT32),
@@ -1061,11 +1061,11 @@ pub(super) const fn inc_dec_test_row<const CMP: u8>() -> Handler {
         { quench_runtime::staged::COMPARE_JUMP_ROW }, { quench_runtime::staged::NO_LINK }, CMP) as Handler
 }
 
-/// The (checked, proven) handler pairs of the back edge over a register-register comparison (`target_comparison`:
-/// odd codes; even ones name a constant).
-pub(super) fn proven_step_forms() -> [(Handler, Handler); 6] {
+/// The (checked, proven) handler pairs of the back edge over each fixed comparison (`target_comparison`: odd codes
+/// name two registers, even ones a register and a constant).
+pub(super) fn proven_step_forms() -> [(Handler, Handler); 12] {
     macro_rules! forms { ($($code:literal),*) => { [$((inc_dec_test_row::<$code>(), inc_dec_test_row::<{ $code | lane_frame::PROVEN_STEP }>())),*] }; }
-    forms!(1, 3, 5, 7, 9, 11)
+    forms!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
 }
 
 /// The (checked, proven) pair whose checked form is `handler`.
@@ -1081,9 +1081,9 @@ pub(super) fn checked_step(handler: *const ()) -> Option<(Handler, Handler)> {
 pub(super) fn prove_compare_jumps(constants: &[Value], records: &mut [LaneInstruction], kinds: &int_kinds::IntKinds,
     speculating: &mut Vec<(u32, *const (), *const ())>) {
     use quench_runtime::bytecode::Operand;
-    let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(register));
-    let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(register) == int_kinds::Kind::Speculative);
     for (pc, record) in records.iter_mut().enumerate() {
+        let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(pc, register));
+        let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative);
         let (left, right) = (Operand(record.b), Operand(record.c));
         let Some((proven_handler, formed)) = lane_frame::proven_compare_jump(record, constants, proven) else {
             if let Some(guarded) = lane_frame::guarded_compare_jump(record) { record.handler = guarded as *const (); }

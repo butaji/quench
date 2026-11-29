@@ -240,8 +240,19 @@ fn install_identity(context: &mut NativeContext<'_>, process: RootId) -> Result<
         let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
         return context.define_lazy_data_properties_rooted(process, IDENTITY, true, initializer);
     }
+    // A startup image's dumping run leaves them all unread, in their eager order: each run that
+    // maps the image builds its own at the first read (`refresh_identity`), and a run that
+    // never reads them, P0's, never builds them (38K instructions of its start, 2026-11-29).
+    if crate::host::startup_image::dumping() {
+        let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
+        return context.define_lazy_data_properties_rooted(process, IMAGE_IDENTITY, true, initializer);
+    }
     install_identity_now(context, process)
 }
+
+/// Every member `install_identity_now` defines, in its order: the lazy group a startup image
+/// holds.
+const IMAGE_IDENTITY: &[&str] = &["argv", "execArgv", "arch", "platform", "execPath", "argv0", "pid", "ppid"];
 
 /// The members of `install_identity` that a build-time evaluation keeps lazy: the target's
 /// architecture and platform are the image's too, as are its Node options (`execArgv`: an
@@ -334,7 +345,10 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    install_identity(context, process)?;
+    // Still unread when the image holds them lazily (`install_identity`).
+    if !context.is_pending_lazy_data_property_rooted(process, IMAGE_IDENTITY[0])? {
+        install_identity(context, process)?;
+    }
     // The bootstrap's process streams describe the builder's descriptors.
     for (name, fd) in [("stdout", STDOUT_FD), ("stderr", STDERR_FD)] {
         let key = context.string_rooted(name);

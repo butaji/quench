@@ -133,6 +133,36 @@ pub fn hold_read_only_pages(work: u64) {
     let _ = work;
 }
 
+/// Ends a run's finite hold (`hold_read_only_pages`), and reports whether one was in force: a
+/// run that maps its runtime holds its start's pages, which its entry's compile from source and
+/// its first native compile leave behind (the parser, compiler, lowering and code generator
+/// fault their own code in). Held across a cold entry's compile, the compiler's code stayed
+/// resident for the run's life (P1 int_loop no-JIT, empty compile cache, x86_64, experiment
+/// build, 2026-11-29: max RSS 7.3 -> 4.2 MB, P0 5.6 -> 3.8, P2 7.8 -> 4.9; a warm cache's start
+/// decodes, keeps its hold and maps as before). A dumping run's hold, for
+/// its life, stays. Released then, the start's read-only data no longer peaks beside the code
+/// generator's (P1 int_loop, x86_64, experiment build, 2026-11-29, max RSS min of 20: default
+/// 10.2 -> 7.1 MB, u-jit 9.3 -> 7.0, b-jit 7.3 -> 7.1; P2 default 12.2 -> 10.3; wall q25 of 60
+/// +1.3 ms, minor faults 2,070 -> 3,830; releasing every read-only segment cost no less, and
+/// releasing after the first compile instead lowered the peak 0.8 MB for 4,900 more faults).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn end_adopted_hold() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let until = HELD_UNTIL.load(Relaxed);
+    until != u64::MAX && quench_runtime::clock::now_work() < until && HELD_UNTIL.compare_exchange(until, 0, Relaxed, Relaxed).is_ok()
+}
+
+/// Discards the pages of `kind`'s segments: clean file pages, which the next touch reads back.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn release_segments(kind: ReleasedSegment) {
+    for (start, end) in loaded_segments(kind) {
+        // SAFETY: each range is a private file mapping that is never written.
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+        }
+    }
+}
+
 /// Whether the read-only pages stay (`hold_read_only_pages`).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn held() -> bool {
@@ -144,49 +174,6 @@ fn held() -> bool {
 pub const ADOPTED_HOLD_WORK: u64 = LOAD_RELEASE_INTERVAL;
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub const ADOPTED_HOLD_WORK: u64 = 0;
-
-/// The first function of the code every run's start executes, which the link order places
-/// together, ahead of `quench_start_text_end` (`link/x86_64-linux.order`, `tools/link-order.sh`).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_start_text_begin() -> u32 {
-    std::hint::black_box(1)
-}
-
-/// The function the link order places right after the start's code.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_start_text_end() -> u32 {
-    std::hint::black_box(2)
-}
-
-/// `madvise`'s populate-for-reading advice (Linux 5.14): maps every page of a range at once.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const MADV_POPULATE_READ: libc::c_int = 22;
-/// The most start code `populate_start_text` maps: a link without the start's order places
-/// the two marks anywhere.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const START_TEXT_MOST_BYTES: usize = 8 << 20;
-
-/// Maps the start's code in one call. With `map_touched_pages_only` each code page the start
-/// touches faults alone, and the start touches the run of pages the link order packed it into
-/// (P0 hello, x86_64, experiment build, 2026-11-29: 424 of them, trained on warm starts that
-/// map the startup image, which neither parse nor compile); one populate maps them
-/// all for a fraction of what their faults cost, and nothing the start would not touch.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn populate_start_text() {
-    let (begin, end) = (quench_start_text_begin as *const () as usize, quench_start_text_end as *const () as usize);
-    if end <= begin || end - begin > START_TEXT_MOST_BYTES {
-        return;
-    }
-    let start = begin - begin % page_size();
-    // SAFETY: advice on this executable's own code mapping, which reading never changes.
-    unsafe {
-        libc::madvise(start as *mut libc::c_void, end - start, MADV_POPULATE_READ);
-    }
-}
 
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
@@ -622,6 +609,9 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             }
         }
         quench_runtime::CompilePhase::CodeGeneration => {
+            // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            end_adopted_hold();
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             if EntryCompile::CodeGeneration.advance() {
                 return release_read_only_code_and_data();
@@ -630,6 +620,12 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         }
         quench_runtime::CompilePhase::Encoding => {
             release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
+        }
+        quench_runtime::CompilePhase::NativeCodeBegin => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            if end_adopted_hold() {
+                release_segments(ReleasedSegment::ExecutableData);
+            }
         }
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -868,6 +864,9 @@ enum ReleasedSegment {
     /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
     /// instructions (x86_64, 2026-10-22).
     LibraryData,
+    /// The executable's read-only data segment, which a run that maps its runtime holds until
+    /// its first native compile (`end_adopted_hold`).
+    ExecutableData,
     /// Every non-writable segment of the executable and every library, and each one's RELRO
     /// range, read-only once the loader has relocated it: the read-only file mappings
     /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
@@ -909,6 +908,7 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
             let wanted = match kind {
                 ReleasedSegment::Clean => read_only && (executable || code),
                 ReleasedSegment::LibraryData => read_only && library && !code,
+                ReleasedSegment::ExecutableData => read_only && executable && !code,
                 ReleasedSegment::Registered => read_only || relro,
             };
             let start = info.dlpi_addr as usize + header.p_vaddr as usize;
@@ -1028,7 +1028,7 @@ fn executable_relro() -> Option<(usize, usize)> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn page_size() -> usize {
+pub(super) fn page_size() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }
@@ -1276,4 +1276,5 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         release_free_heap_pages();
     }
 }
+
 

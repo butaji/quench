@@ -12,8 +12,8 @@ pub(crate) const BOOTSTRAP_REQUIRE: &str = "\0quench:require";
 type Context<'a> = NativeContext<'a>;
 
 // Node's public CommonJS wrapper; this is guest compilation input, not an API shim.
-const WRAPPER_PREFIX: &str = "(function (exports, require, module, __filename, __dirname) { ";
-const WRAPPER_SUFFIX: &str = "\n});";
+pub(crate) const WRAPPER_PREFIX: &str = "(function (exports, require, module, __filename, __dirname) { ";
+pub(crate) const WRAPPER_SUFFIX: &str = "\n});";
 
 /// A specifier naming a package rather than a relative or absolute path.
 fn is_bare_specifier(specifier: &str) -> bool {

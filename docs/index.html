@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>Strict AOT runs your program at build time up to its first real input and ships only what is left. Hello world compiles to a <b>4,896-byte</b> executable that starts in <b>0.96 ms</b>. Larger programs still carry much of the runtime (63.2 MB for a static executable today); the target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>Strict AOT runs your program at build time up to its first real input and ships only what is left, as a static executable with no engine and no C library. <code>console.log(1)</code> compiles to <b>9,160 bytes</b> that start in <b>0.17 ms</b>, faster than the same program in C (0.81 ms, 29 November 2026). Programs that read input still carry much of the runtime; the target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1084,13 +1084,13 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-11-28-aot-learns-the-class-of-every-object/">Daily progress, 28 November 2026: AOT learns the class of every object</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-11-29-a-static-executable-faster-than-c/">Daily progress, 29 November 2026: a 9 KB static executable that starts faster than C</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
                     <li><a class="tlink" href="/blog/an-instruction-budget-for-every-operation/">3 × C + 6: an instruction budget for every operation</a></li>
                                         <li><a class="tlink" href="/benchmarks/">All benchmarks, dated, with weak spots</a></li>
-                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 25 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
+                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 26 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
         </section>
@@ -1116,7 +1116,7 @@
                     </details>
                     <details>
                         <summary>What does AOT compilation mean in Quench?</summary>
-                        <p>Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: hello world becomes a 4,896-byte executable that starts in 0.96 ms.</p>
+                        <p>Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that starts in 0.17 ms, against 0.81 ms for the same program in C.</p>
                     </details>
                     <details>
                         <summary>How does Quench compare to Node.js and Bun?</summary>
@@ -1200,7 +1200,7 @@
       "@type": "CreativeWork",
       "url": "https://github.com/butaji/quench#quick-start"
     },
-    "dateModified": "2026-11-28"
+    "dateModified": "2026-11-29"
   },
   {
     "@context": "https://schema.org",
@@ -1241,7 +1241,7 @@
         "name": "What does AOT compilation mean in Quench?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: hello world becomes a 4,896-byte executable that starts in 0.96 ms."
+          "text": "Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that starts in 0.17 ms, against 0.81 ms for the same program in C."
         }
       },
       {
