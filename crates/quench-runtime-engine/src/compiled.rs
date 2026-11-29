@@ -3688,7 +3688,12 @@ unsafe extern "C" fn index_set_in_lane(vm: u64, _residual: u64, object: Value, k
 unsafe extern "C" fn pop_observed_header_in_lane(vm: u64, _residual: u64) -> u64 {
     // SAFETY: as `field_get_in_lane`.
     let vm = unsafe { &mut *(vm as *mut Vm) };
+    // The run pops the native frame its own direct call pushed, back to the depth it was bound
+    // at: the bound its pushes check (an absolute cap, `stack_entry_in_lane`) still holds, so
+    // the pop keeps it rather than refusing every later direct call of the run to the helper row.
+    let bound = vm.lane_stack.plain_depth_limit.get();
     vm.lane_stack.pop_observed_header();
+    vm.lane_stack.plain_depth_limit.set(bound);
     0
 }
 
@@ -3965,9 +3970,7 @@ impl Vm {
         // SAFETY: a region's payload lives for its run, which the helper that calls this is made from.
         if let Some(payload) = unsafe { (payload as *mut JsStepDispatch).as_mut() } {
             payload.refresh_object_bases(self);
-            if !self.lane_stack.has_plain_frames() {
-                region_lend::bind_stacks(self, payload, direct_calls);
-            }
+            region_lend::bind_stacks(self, payload, direct_calls);
         }
     }
 

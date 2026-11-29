@@ -244,8 +244,12 @@ fn slot_holes(heap: Heap, dst_hole: u64, a_hole: u64) -> Option<[u64; HOLES]> {
 /// The plan of a heap row, given its (place, hole) of destination, first and second operand; a row
 /// that defines a second register (a name call's receiver) has its definition run after it.
 fn heap_plan(decoded: &Decoded, homes: &Homes, heap: Heap, pc: u32, [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3]) -> Result<Planned, String> {
-    let entry = if matches!(heap, Heap::GlobalStore | Heap::SiteStore | Heap::ThisStore) { decoded.gated(a) } else { heap_variant(heap, decoded.hole) };
-    let holes = heap_holes(decoded, homes, heap, entry, [dst_hole, a_hole, b_hole]);
+    let stores = matches!(heap, Heap::GlobalStore | Heap::SiteStore | Heap::ThisStore);
+    let entry = if stores { decoded.gated(a) } else { heap_variant(heap, decoded.hole) };
+    // A store row's `entry` is its gate (`Decoded::gated`), not the entry variant whose base hole is the site's entry
+    // offset: its base hole stays the object register's frame offset, which a gated `SiteStore` read as the site's
+    // entry offset before, so its receiver was a frame word that is no object and every gated store left.
+    let holes = heap_holes(decoded, homes, heap, entry && !stores, [dst_hole, a_hole, b_hole]);
     // The row's stencil reads pinned operands and delivers a pinned result itself.
     let row = HeapRow { heap, dst, a, b, entry };
     let mut planned = Planned { node: Some(Node::Heap(row.code())), ..Planned::single(base_rows::stencil(row)?, holes, heap.continues_at_taken().then_some(pc + 1), Some(pc)) };

@@ -53,17 +53,25 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
         // The naming is a recorded site (`names`); a binary with a Number constant operand has no
         // `Operation::Binary` (it takes registers only), so both ask the staged meaning.
         _ if means(instruction, Meaning::SetFunctionName) => names::of(known, instruction).map(names::Name::heap),
-        _ if means(instruction, Meaning::Binary) => staged_binary_arm(instruction),
+        _ if means(instruction, Meaning::Binary) => staged_binary_arm(instruction, known),
         _ => None,
     }
 }
 
-/// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over two register operands: a constant
-/// operand has no staged row.
-fn staged_binary_arm(instruction: WideInstruction) -> Option<Heap> {
+/// The immediate word of a staged binary's constant right operand (`x !== 0`, `s === 2`): the program's constant
+/// as it is, where it is an immediate (`facts::immediate`), which the row reads from its hole (`Place::Imm`, `Place::Const`).
+fn constant_right(instruction: WideInstruction, known: Known) -> Option<Value> {
+    let operand = instruction.operand_c();
+    let index = usize::from((operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant)).then_some(operand.payload())?);
+    known.program.constants.get(index).and_then(crate::compiled::facts::immediate)
+}
+
+/// The staged fast arm of a `Binary` no numeric row takes (`staged_binary`), over a register left operand and a register
+/// or immediate constant right one (`constant_right`): `(state & 4) !== 0` runs the row, not the value step's helper.
+fn staged_binary_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
     let code = staged_binary(instruction.binary_operator())?;
-    let registers = instruction.operand_b().register_index().is_some() && instruction.operand_c().register_index().is_some();
-    (instruction.result_flags() == 0 && registers).then_some(Heap::Staged(code))
+    let right = instruction.operand_c().register_index().is_some() || constant_right(instruction, known).is_some();
+    (instruction.result_flags() == 0 && instruction.operand_b().register_index().is_some() && right).then_some(Heap::Staged(code))
 }
 
 /// The staged fast arm of a `Unary` no unary row takes (`staged_unary`): a `void` that returns from the frame is the
@@ -93,9 +101,10 @@ fn fast_operands(instruction: WideInstruction, fast: Heap) -> (Option<Source>, O
 }
 
 /// The second register a staged binary's fast arm reads (its right operand), beside `fast_operands`' left.
-fn fast_right(instruction: WideInstruction, fast: Heap) -> Option<Source> {
+fn fast_right(instruction: WideInstruction, fast: Heap, known: Known) -> Option<Source> {
     match fast {
-        Heap::Staged(_) if means(instruction, Meaning::Binary) => instruction.operand_c().register_index().map(Source::Register),
+        Heap::Staged(_) if means(instruction, Meaning::Binary) => instruction.operand_c().register_index().map(Source::Register)
+            .or_else(|| constant_right(instruction, known).map(|value| Source::Constant(value.to_bits()))),
         _ => None,
     }
 }
@@ -184,7 +193,7 @@ pub(crate) fn decode_step(pc: u32, instruction: WideInstruction, known: Known, (
                 _ => (None, None),
             };
             let right = match step {
-                Step::Fast(fast) => fast_right(instruction, fast),
+                Step::Fast(fast) => fast_right(instruction, fast, known),
                 _ => None,
             };
             let add = adds::of(known, instruction).filter(|add| matches!(step, Step::Fast(fast) | Step::Guard(fast) if fast == add.heap()));

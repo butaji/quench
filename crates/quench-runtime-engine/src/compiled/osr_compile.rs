@@ -489,7 +489,12 @@ pub(crate) fn start_osr_region_compiled(
     let filled = stores.is_some().then_some(&filled as &dyn Fn(u16) -> bool);
     let reads = stores.is_some().then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
     let shapes = loop_shapes(region, observation);
-    let known =super::base_region::Known { program, stores, reads, adds: None, names: None, invalidation: Some(invalidation.address()), constants: &[], typeof_names: &[], instanceofs: None, presences: None, fields: filled, globals: globals.as_ref(), stitch: &tiers.stitch, classes: &[], shapes: &shapes };
+    // The constants a non-Number `LoadConst` row writes as it is (`base_region::decode::value_row`), as a body's rows do: the
+    // VM's own where the compile has them, else the immediates alone. With none, every `null` or `true` load in a loop
+    // was a helper step, which the stitch refuses in a loop (`interprets in the loop`), so the whole region was refused.
+    let constants: Vec<quench_runtime::value::Value> = online.as_ref().map(|online| online.constants.clone())
+        .unwrap_or_else(|| program.constants.iter().map(|constant| super::facts::immediate(constant).unwrap_or(quench_runtime::value::Value::DELETED)).collect());
+    let known =super::base_region::Known { program, stores, reads, adds: None, names: None, invalidation: Some(invalidation.address()), constants: &constants, typeof_names: &[], instanceofs: None, presences: None, fields: filled, globals: globals.as_ref(), stitch: &tiers.stitch, classes: &[], shapes: &shapes };
     let unit_calls = std::mem::take(&mut calls.direct);
     if let Some(decided) = fast_pending(region, views, known, widened, observation, helpers, (function_id, calls, invalidation.clone()), base) {
         return decided;
