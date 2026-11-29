@@ -140,23 +140,16 @@ impl Unfolding {
         (pc + 1..self.len).any(|later| self.reached.contains(later))
     }
 
-    /// How many instructions completing with `value` at `pc` takes: a move unless it is the result, a jump unless last.
-    fn completion(&self, pc: usize, value: Register) -> u32 {
-        u32::from(self.register(value) != self.site.result) + u32::from(self.reached_after(pc))
-    }
-
     /// The local index each callee pc starts at, after `leading` copies, and the end.
     fn starts(&self, code: &[WideInstruction], leading: u32) -> Vec<u32> {
         let mut at = leading;
         let mut starts = Vec::with_capacity(code.len() + 1);
         for (pc, instruction) in code.iter().enumerate() {
             starts.push(at);
-            at += match (self.reached.contains(pc), is_return(*instruction), returns_result(*instruction)) {
-                (false, ..) => 0,
-                (true, true, _) => self.completion(pc, instruction.register_a()),
-                (true, false, true) => 1 + self.completion(pc, instruction.result_register()),
-                (true, false, false) => 1,
-            };
+            if self.reached.contains(pc) {
+                let value = if instruction.op() == Op::Return { instruction.register_a() } else { instruction.a() & super::REGISTER_MASK };
+                at += length(*instruction, Completion::Elide { last: !self.reached_after(pc) }, self.register(value) == self.site.result);
+            }
         }
         starts.push(at);
         starts
@@ -187,46 +180,84 @@ impl Unfolding {
     }
 
     fn instruction(&self, pc: u32, instruction: WideInstruction, starts: &[u32], out: &mut Out) -> Result<(), Refused> {
+        let register = |register: Register| self.register(register);
         let target = |target: u32| starts.get(target as usize).copied();
-        let origin = Some(pc);
-        if is_return(instruction) {
-            return self.complete(pc, instruction.register_a(), starts, out).ok_or(Refused::Row(pc));
-        }
-        if instruction.op() == Op::Return {
-            return Err(Refused::Row(pc));
-        }
-        let returning = returns_result(instruction);
-        let plain = if returning { instruction.without_result_flags() } else { instruction };
-        let renamed = match plain.op() {
-            Op::LoadThis => WideInstruction::new(Op::Move, self.register(plain.result_register()), self.site.this, 0, 0),
-            op if this_store(op).is_some() => {
-                let op = this_store(op).ok_or(Refused::Row(pc))?;
-                WideInstruction::new(op, self.register(plain.register_a()), self.site.this, plain.c(), plain.imm())
-            }
-            _ => renamed(plain, &|register| self.register(register), self.site.this, &target).ok_or(Refused::Row(pc))?,
-        };
-        out.push(origin, renamed);
-        if returning {
-            self.complete(pc, instruction.result_register(), starts, out).ok_or(Refused::Row(pc))?;
+        let frame = Frame { register: &register, this: self.site.this, result: self.site.result, continuation: *starts.last().ok_or(Refused::Row(pc))?,
+            target: &target, completion: Completion::Elide { last: !self.reached_after(pc as usize) } };
+        for part in into(instruction, &frame).ok_or(Refused::Row(pc))? {
+            out.push(Some(pc), part);
         }
         Ok(())
     }
+}
 
-    /// The call completes with `value`: moved to the result, then past the rest unless `pc` is last.
-    fn complete(&self, pc: u32, value: Register, starts: &[u32], out: &mut Out) -> Option<()> {
-        let value = self.register(value);
-        if value != self.site.result {
-            out.push(Some(pc), WideInstruction::new(Op::Move, self.site.result, value, 0, 0));
-        }
-        if self.reached_after(pc as usize) {
-            out.push(Some(pc), WideInstruction::new(Op::Jump, 0, 0, 0, *starts.last()?));
-        }
-        Some(())
+/// How a call completes in its caller: the move of the value to the call's result and the jump past the rest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Completion {
+    /// Both always (a layout that fixes each completion's length).
+    Always,
+    /// The move unless the value is the result already, the jump unless the instruction is the callee's `last` reached.
+    Elide { last: bool },
+}
+
+/// Where a callee instruction goes in its caller: its registers (`register`), `this`, the call's `result`, the
+/// `continuation` past the call, its jump targets (`target`) and how it completes.
+pub struct Frame<'a> {
+    pub register: &'a dyn Fn(Register) -> Register,
+    pub this: Register,
+    pub result: Register,
+    pub continuation: u32,
+    pub target: &'a dyn Fn(u32) -> Option<u32>,
+    pub completion: Completion,
+}
+
+/// The caller instructions a callee `instruction` is in `frame`, the one rule every splicing tier applies: a
+/// `Return` completes the call, an instruction that returns its result computes it and completes, `LoadThis` is
+/// a move of `this`, a store through `this` one through its register, and anything else is renamed; `None`
+/// where the instruction names a field no rename covers.
+pub fn into(instruction: WideInstruction, frame: &Frame<'_>) -> Option<smallvec::SmallVec<[WideInstruction; 3]>> {
+    let mut out = smallvec::SmallVec::new();
+    if instruction.op() == Op::Return {
+        (instruction.result_flags() == 0).then_some(())?;
+        complete(frame, (frame.register)(instruction.register_a()), &mut out);
+        return Some(out);
+    }
+    let returning = returns_result(instruction);
+    let plain = if returning { instruction.without_result_flags() } else { instruction };
+    out.push(match plain.op() {
+        Op::LoadThis => WideInstruction::new(Op::Move, (frame.register)(plain.result_register()), frame.this, 0, 0),
+        op => match this_store(op) {
+            Some(store) => WideInstruction::new(store, (frame.register)(plain.register_a()), frame.this, plain.c(), plain.imm()),
+            None => renamed(plain, frame.register, frame.this, frame.target)?,
+        },
+    });
+    if returning {
+        complete(frame, (frame.register)(instruction.result_register()), &mut out);
+    }
+    Some(out)
+}
+
+/// How many caller instructions `into` makes of `instruction` where `value_is_result` says whether the value it
+/// returns is in the call's result register already.
+pub fn length(instruction: WideInstruction, completion: Completion, value_is_result: bool) -> u32 {
+    let completing = match completion {
+        Completion::Always => 2,
+        Completion::Elide { last } => u32::from(!value_is_result) + u32::from(!last),
+    };
+    match (instruction.op() == Op::Return, returns_result(instruction)) {
+        (true, _) => completing,
+        (false, true) => 1 + completing,
+        (false, false) => 1,
     }
 }
 
-fn is_return(instruction: WideInstruction) -> bool {
-    instruction.op() == Op::Return && instruction.result_flags() == 0
+fn complete(frame: &Frame<'_>, value: Register, out: &mut smallvec::SmallVec<[WideInstruction; 3]>) {
+    let (moves, jumps) = match frame.completion {
+        Completion::Always => (true, true),
+        Completion::Elide { last } => (value != frame.result, !last),
+    };
+    if moves { out.push(WideInstruction::new(Op::Move, frame.result, value, 0, 0)); }
+    if jumps { out.push(WideInstruction::new(Op::Jump, 0, 0, 0, frame.continuation)); }
 }
 
 /// The store through a register that a store through `this` is (`SetThisField` → `SetField`).
