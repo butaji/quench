@@ -18,7 +18,7 @@
 
 use super::census::Census;
 use super::flow::FunctionFlow;
-use super::value::{Class, Key, Origin};
+use super::value::{Class, Fact, Key, Origin};
 use super::AotFacts;
 use crate::typed_ir::Type;
 use crate::ValueType;
@@ -60,58 +60,117 @@ pub(crate) struct Types {
     receiver_classes: BTreeMap<u32, Class>,
     /// Per function, the join of the classes of each parameter's arguments, beside `params`.
     param_classes: BTreeMap<u32, Vec<Class>>,
+    /// Per class and field name (its instances' fields, or its static object's), the join of the
+    /// values its own stores write: a read off an instance takes it before the name's other classes.
+    member_on: BTreeMap<(u32, bool, u32), Type>,
+    /// Per field or array site, the fixed array its stores write (the length its allocation fixed).
+    arrays: BTreeMap<Key, super::value::FixedArray>,
+    /// Per function, the array each parameter takes (`ArrayJoin`).
+    param_arrays: BTreeMap<u32, Vec<super::value::ArrayJoin>>,
+}
+
+/// Whether a write of `key` has a class to join (a field, return, element, array or binding).
+fn tracked(key: Key) -> bool {
+    matches!(key, Key::Member(_) | Key::MemberOn { .. } | Key::Return(_) | Key::Global(_) | Key::Slot { .. }
+        | Key::Element(_) | Key::Array { .. } | Key::SlotElement { .. } | Key::GlobalElement(_))
 }
 
 impl Types {
     /// The types `flows` store and return, with each call typed by the callees `facts` prove or
     /// guess for it, the parameters of each function, and the bindings.
     pub(super) fn of(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> Self {
-        let mut types = Self { fields: BTreeMap::new(), returns: BTreeMap::new(), calls: BTreeMap::new(), params: BTreeMap::new(), receivers: BTreeMap::new(),
+        let mut types = Self::empty();
+        types.join_writes(flows);
+        types.join_calls(flows, facts, census);
+        (types.params, types.param_classes, types.param_arrays) = parameters(flows, facts, census);
+        seed_parameters(&mut types);
+        types.join_receivers(flows, facts, census);
+        types
+    }
+
+    /// The empty type maps: no fact yet, and any value for a key no write names.
+    fn empty() -> Self {
+        Self { fields: BTreeMap::new(), returns: BTreeMap::new(), calls: BTreeMap::new(), params: BTreeMap::new(), receivers: BTreeMap::new(),
             bindings: BTreeMap::new(), unseen: Type::ANY, classes: BTreeMap::new(), call_classes: BTreeMap::new(), unseen_class: Class::Many,
-            receiver_classes: BTreeMap::new(), param_classes: BTreeMap::new() };
-        static PASS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let pass = PASS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        for (fid, flow) in flows.iter().enumerate() {
+            receiver_classes: BTreeMap::new(), param_classes: BTreeMap::new(), member_on: BTreeMap::new(), arrays: BTreeMap::new(), param_arrays: BTreeMap::new() }
+    }
+
+    /// Joins the fact of every binding write into its field, return or binding key.
+    fn join_writes(&mut self, flows: &[FunctionFlow]) {
+        for flow in flows {
             for &(key, fact) in &flow.writes {
-                if matches!(key, Key::Member(_) | Key::MemberOn { .. } | Key::Return(_) | Key::Global(_) | Key::Slot { .. } | Key::Element(_)) {
-                    let class = types.classes.entry(key).or_insert(Class::Never);
-                    if std::env::var_os("QUENCH_CLASS_DEBUG").is_some() && *class != Class::Many && class.join(fact.class) == Class::Many { eprintln!("CLASSDBG pass {pass} f{fid} {key:?} {:?} <- {fact:?}", *class); }
-                    *class = class.join(fact.class);
+                if tracked(key) { let class = self.classes.entry(key).or_insert(Class::Never); *class = class.join(fact.class); }
+                if let Key::MemberOn { class, instance, atom } = key {
+                    let joined = self.member_on.entry((class, instance, atom)).or_insert(Type::NEVER);
+                    *joined = joined.join(fact.ty);
                 }
-                let joined = match key {
-                    Key::Member(atom) => types.fields.entry(atom).or_insert(Type::NEVER),
-                    Key::Return(function) => types.returns.entry(function).or_insert(Type::NEVER),
-                    Key::Global(_) | Key::Slot { .. } | Key::Element(_) => types.bindings.entry(key).or_insert(Type::NEVER),
-                    _ => continue,
-                };
+                if let Some(array) = fact.array { self.join_array(key, fact, array); }
+                let Some(joined) = self.value_slot(key) else { continue };
                 *joined = joined.join(fact.ty);
             }
         }
+    }
+
+    /// Joins the array a write stores, taking the element type and class of the site that made it.
+    fn join_array(&mut self, key: Key, fact: Fact, mut array: super::value::FixedArray) {
+        if let Some(Origin::Array { function, pc }) = fact.origin {
+            let site = Key::Array { function, pc };
+            array.element = array.element.join(self.bindings.get(&site).copied().unwrap_or(Type::NEVER));
+            array.class = array.class.join(self.classes.get(&site).copied().unwrap_or(Class::Never));
+        }
+        self.arrays.entry(key).and_modify(|current| *current = current.join(array)).or_insert(array);
+    }
+
+    /// The type map a write of `key` joins: a field's, a function's return, or a binding's.
+    fn value_slot(&mut self, key: Key) -> Option<&mut Type> {
+        match key {
+            Key::Member(atom) => Some(self.fields.entry(atom).or_insert(Type::NEVER)),
+            Key::Return(function) => Some(self.returns.entry(function).or_insert(Type::NEVER)),
+            Key::Global(_) | Key::Slot { .. } | Key::Element(_) | Key::Array { .. } | Key::SlotElement { .. } | Key::GlobalElement(_) =>
+                Some(self.bindings.entry(key).or_insert(Type::NEVER)),
+            _ => None,
+        }
+    }
+
+    /// Joins the return type and class of every non-construction call's callees.
+    fn join_calls(&mut self, flows: &[FunctionFlow], facts: &AotFacts, census: &Census) {
         for (id, flow) in flows.iter().enumerate() {
             let id = id as u32;
             for call in flow.calls.iter().filter(|call| !call.construct) {
+                if let Some(host) = call.host {
+                    self.calls.insert((id, call.pc), host.result());
+                    self.call_classes.insert((id, call.pc), Class::Never);
+                    continue;
+                }
                 let callees = targets(id, call, facts, census);
                 if callees.is_empty() { continue; }
                 // A callee no return of reaches never returns: it adds nothing to the join.
-                let ty = callees.iter().fold(Type::NEVER, |ty, callee| ty.join(types.returns.get(callee).copied().unwrap_or(Type::NEVER)));
-                types.calls.insert((id, call.pc), ty);
-                let class = callees.iter().fold(Class::Never, |class, callee| class.join(types.classes.get(&Key::Return(*callee)).copied().unwrap_or(Class::Never)));
-                types.call_classes.insert((id, call.pc), class);
+                let ty = callees.iter().fold(Type::NEVER, |ty, callee| ty.join(self.returns.get(callee).copied().unwrap_or(Type::NEVER)));
+                self.calls.insert((id, call.pc), ty);
+                let class = callees.iter().fold(Class::Never, |class, callee| class.join(self.classes.get(&Key::Return(*callee)).copied().unwrap_or(Class::Never)));
+                self.call_classes.insert((id, call.pc), class);
             }
         }
-        (types.params, types.param_classes) = parameters(flows, facts, census);
+    }
+
+    /// Joins the `this` each call passes into every target's receiver.
+    fn join_receivers(&mut self, flows: &[FunctionFlow], facts: &AotFacts, census: &Census) {
         for (id, flow) in flows.iter().enumerate() {
             for call in &flow.calls {
                 let receiver = receiver_type(call);
+                // A name-guessed call with an unknown receiver (`benchmark.run`, whose name many
+                // closures carry) says nothing of an arm's own `this`: its target set is every
+                // closure of the name, not the object's property. Its return type still joins.
+                let unknown_dispatch = call.receiver.class == Class::Many && method_guess(facts, id as u32, call);
                 for target in targets(id as u32, call, facts, census) {
-                    let joined = types.receivers.entry(target).or_insert(Type::NEVER);
+                    let class = self.receiver_classes.entry(target).or_insert(Class::Never);
+                    if unknown_dispatch { continue; }
+                    let joined = self.receivers.entry(target).or_insert(Type::NEVER);
                     *joined = joined.join(receiver);
-                    let class = types.receiver_classes.entry(target).or_insert(Class::Never);
-                    *class = class.join(call.receiver.class);
+                    *class = class.join(receiver_class(call, target, census));
                 }
             }
         }
-        types
     }
 
     /// The solve's first guess (`aot_facts::analyze_as`): every type these types name, none of it yet.
@@ -132,6 +191,7 @@ impl Types {
         self.unseen_class = Class::Never;
         self.receiver_classes.values_mut().for_each(|class| *class = Class::Never);
         self.param_classes.values_mut().flatten().for_each(|class| *class = Class::Never);
+        self.member_on.values_mut().for_each(|ty| *ty = Type::NEVER);
         self
     }
 
@@ -169,6 +229,57 @@ impl Types {
         self.call_classes.get(&(function, pc)).copied().unwrap_or(Class::Many).guessed()
     }
 
+    /// The type class `class`'s own stores of field `atom` write (its instances', or its static
+    /// object's), where it makes one: a read off that class takes it before the name's other classes.
+    pub(super) fn field_on(&self, class: u32, instance: bool, atom: u32) -> Option<Type> {
+        self.member_on.get(&(class, instance, atom)).copied().filter(|ty| *ty != Type::NEVER)
+    }
+
+    /// The per-class field types the solve found, for the facts' layouts.
+    pub(super) fn member_on_types(&self) -> &BTreeMap<(u32, bool, u32), Type> {
+        &self.member_on
+    }
+
+    /// The fixed array `key` holds: the length its stores fixed, the element type its element stores
+    /// write (the field's `Key::Element`, the site's own `Key::Array`) joined with any the array
+    /// allocation proved.
+    pub(super) fn array(&self, key: Key) -> Option<super::value::FixedArray> {
+        let array = match self.arrays.get(&key) {
+            Some(array) => *array,
+            // An array site's elements are stored under its key; the array value the site makes
+            // carries no `arrays` entry of its own.
+            None if matches!(key, Key::Array { .. }) => super::value::FixedArray::of(None),
+            None => return None,
+        };
+        // An element key with no store is no element (a hole), not any value: read the maps
+        // directly rather than through the unseen fallback.
+        let element_key = match key {
+            Key::Member(atom) | Key::MemberOn { atom, .. } => Key::Element(atom),
+            Key::Slot { owner, slot } => Key::SlotElement { owner, slot },
+            Key::Global(atom) => Key::GlobalElement(atom),
+            _ => key,
+        };
+        let element = self.bindings.get(&element_key).copied().unwrap_or(Type::NEVER).join(array.element);
+        let class = self.classes.get(&element_key).copied().unwrap_or(Class::Never);
+        Some(super::value::FixedArray { element: if element == Type::NEVER { Type::language(ValueType::Undefined) } else { element },
+            length: array.length, class: array.class.join(class) })
+    }
+
+    /// The fixed arrays every field or site holds (`AotFacts::arrays`).
+    pub(super) fn arrays(&self) -> &BTreeMap<Key, super::value::FixedArray> {
+        &self.arrays
+    }
+
+    /// The array the writes of `key` store, before its element stores join in.
+    pub(super) fn stored_array(&self, key: Key) -> Option<super::value::FixedArray> {
+        self.arrays.get(&key).copied()
+    }
+
+    /// The array parameter `index` of `function` takes at entry (`ArrayJoin`).
+    pub(super) fn param_array(&self, function: u32, index: u16) -> Option<super::value::FixedArray> {
+        self.param_arrays.get(&function).and_then(|arrays| arrays.get(usize::from(index))).and_then(|array| array.array())
+    }
+
     /// The type a read of field `atom` takes: the join of its stores, `unseen` where none is seen.
     pub(super) fn field(&self, atom: u32) -> Type {
         self.fields.get(&atom).copied().unwrap_or(self.unseen)
@@ -202,6 +313,47 @@ impl Types {
     }
 }
 
+/// Whether `call` is a method read whose name the closed world could not prove a target set for:
+/// the call falls back to every closure stored under the name, which is no object's dispatch.
+fn method_guess(facts: &AotFacts, function: u32, call: &super::flow::Call) -> bool {
+    use super::flow::Target;
+    call.target == Target::Register && facts.function_facts(function).call_targets(call.pc).is_empty()
+        && matches!(call.callee.origin, Some(Origin::Member(_)))
+}
+
+/// The class `this` takes in `target`: off a closed-set dispatch, the one class whose own method of
+/// the name `target` is, so a body reads its own fields and not every arm's; else the receiver's.
+fn receiver_class(call: &super::flow::Call, target: u32, census: &Census) -> Class {
+    let Class::Set { classes, proven } = call.receiver.class else { return call.receiver.class };
+    let Some((atom, instance)) = super::method_site(call.callee.origin) else { return call.receiver.class };
+    (0..u64::BITS).filter(|bit| classes & (1 << bit) != 0)
+        .find(|class| census.member_on(*class, instance, atom) == Some(target))
+        .map_or(call.receiver.class, |class| Class::One { class, proven })
+}
+
+/// The frame bindings of parameters: parameter `i` is local slot `i` (or the environment slot a
+/// closure reads it through), whose value the call's arguments fix (`parameters`). A frame layout
+/// fills the slot at entry with no instruction the flow sees, so the parameter's type, class and
+/// array seed the slot's binding.
+fn seed_parameters(types: &mut Types) {
+    let functions: Vec<(u32, usize)> = types.params.iter().map(|(function, params)| (*function, params.len())).collect();
+    for (id, count) in functions {
+        for index in 0..count {
+            let Some(ty) = types.params.get(&id).and_then(|params| params.get(index)).copied() else { continue };
+            let key = Key::Slot { owner: id, slot: u16::try_from(index).unwrap_or(u16::MAX) };
+            let joined = types.bindings.entry(key).or_insert(Type::NEVER);
+            *joined = joined.join(ty);
+            let class = types.classes.entry(key).or_insert(Class::Never);
+            *class = class.join(types.param_classes.get(&id).and_then(|classes| classes.get(index)).copied().unwrap_or(Class::Never));
+            if let Some(array) = types.param_arrays.get(&id).and_then(|arrays| arrays.get(index)).copied()
+                && let Some(array) = array.array()
+            {
+                types.arrays.entry(key).and_modify(|current| *current = current.join(array)).or_insert(array);
+            }
+        }
+    }
+}
+
 /// The `this` call `call` passes. A method call (`o.m()`, its callee read off its receiver) passes an object:
 /// the read of `m` off `null` or `undefined` throws before the call, and a method the closed world stores on a
 /// class's prototype is found on an object's chain. A primitive receiver reaches such a method only where a
@@ -221,22 +373,45 @@ fn receiver_type(call: &super::flow::Call) -> Type {
 /// method call's name (`Census::method_closures`). None where the closed world names none.
 fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &Census) -> Vec<u32> {
     use super::flow::Target;
-    let target_facts = facts.function_facts(function);
+    if call.host.is_some() { return Vec::new(); }
     match call.target {
-        Target::Register if call.construct => target_facts.construct_target(call.pc).into_iter().collect(),
-        Target::Register => {
-            let proven = target_facts.call_targets(call.pc);
-            if !proven.is_empty() { return proven; }
-            // A method read the census resolves no closure for (`o.m` off an instance, whose class
-            // stores its methods by plain field stores): the closures stored under its name.
-            match call.callee.origin {
-                Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) => census.method_closures(atom).map(|set| set.iter().copied().collect()).unwrap_or_default(),
-                _ => Vec::new(),
-            }
-        }
+        Target::Register if call.construct => facts.function_facts(function).construct_target(call.pc).into_iter().collect(),
+        Target::Register => register_targets(function, call, facts, census),
         Target::Known(callee) => vec![callee],
-        Target::Method(atom) => census.method_closures(atom).map(|set| set.iter().copied().collect()).unwrap_or_default(),
+        Target::Method(atom) => name_closures(census, atom),
     }
+}
+
+/// The functions a register callee reaches: the body it already holds, its receiver class's own
+/// method, its proven target set, or the closures stored under its name.
+fn register_targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &Census) -> Vec<u32> {
+    if let Some(function) = call.callee.ty.body_index() { return vec![function]; }
+    if let Some(bodies) = class_bodies(call, census) { return bodies; }
+    let proven = facts.function_facts(function).call_targets(call.pc);
+    if !proven.is_empty() { return proven; }
+    match call.callee.origin {
+        Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) => name_closures(census, atom),
+        _ => Vec::new(),
+    }
+}
+
+/// The bodies a method read off a proven receiver class reaches: each class's own method of the name.
+fn class_bodies(call: &super::flow::Call, census: &Census) -> Option<Vec<u32>> {
+    let (atom, instance) = super::method_site(call.callee.origin)?;
+    if let Some(classes) = call.receiver.class.set() {
+        let bodies: Vec<u32> = (0..u64::BITS).filter(|bit| classes & (1 << bit) != 0)
+            .filter_map(|class| census.member_on(class, instance, atom)).collect();
+        return (bodies.len() == classes.count_ones() as usize).then_some(bodies);
+    }
+    if let Class::One { class, .. } = call.receiver.class {
+        return census.member_on(class, instance, atom).map(|body| vec![body]);
+    }
+    None
+}
+
+/// The closures the program stores under method name `atom`, where the closed world names them.
+fn name_closures(census: &Census, atom: u32) -> Vec<u32> {
+    census.method_closures(atom).map(|set| set.iter().copied().collect()).unwrap_or_default()
 }
 
 /// The parameter types of every function whose parameters bind its arguments one to one
@@ -247,36 +422,49 @@ fn targets(function: u32, call: &super::flow::Call, facts: &AotFacts, census: &C
 /// builtin makes, a call through a computed callee) may pass anything: the types are a guess, as the
 /// field types they feed are, which a tier holds only under the fields' slot dependencies, so such a call
 /// that stores what it was passed widens the slot and retires the code.
-fn parameters(flows: &[FunctionFlow], facts: &AotFacts, census: &Census) -> (BTreeMap<u32, Vec<Type>>, BTreeMap<u32, Vec<Class>>) {
-    let undefined = Type::language(ValueType::Undefined);
+fn parameters(flows: &[FunctionFlow], facts: &AotFacts, census: &Census)
+    -> (BTreeMap<u32, Vec<Type>>, BTreeMap<u32, Vec<Class>>, BTreeMap<u32, Vec<super::value::ArrayJoin>>) {
     let mut params: BTreeMap<u32, Vec<Type>> = flows.iter().enumerate()
         .filter_map(|(id, flow)| Some((id as u32, vec![Type::NEVER; usize::from(flow.arity?)])))
         .collect();
     let mut classes: BTreeMap<u32, Vec<Class>> = params.iter().map(|(id, slots)| (*id, vec![Class::Never; slots.len()])).collect();
+    let mut arrays: BTreeMap<u32, Vec<super::value::ArrayJoin>> = params.iter()
+        .map(|(id, slots)| (*id, vec![super::value::ArrayJoin::bottom(); slots.len()])).collect();
     let mut reached = std::collections::BTreeSet::new();
     for (id, flow) in flows.iter().enumerate() {
         for call in &flow.calls {
             for target in targets(id as u32, call, facts, census) {
                 let Some(slots) = params.get_mut(&target) else { continue };
                 reached.insert(target);
-                for (index, slot) in slots.iter_mut().enumerate() {
-                    *slot = slot.join(call.arguments.get(index).map_or(undefined, |argument| argument.ty));
-                }
-                if let Some(slots) = classes.get_mut(&target) {
-                    for (index, slot) in slots.iter_mut().enumerate() {
-                        *slot = slot.join(call.arguments.get(index).map_or(Class::Never, |argument| argument.class));
-                    }
-                }
+                join_arguments(slots, classes.get_mut(&target), arrays.get_mut(&target), &call.arguments);
             }
         }
     }
-    // The parameters of a function no recorded call reaches are ones the closed world does not see bound: any
-    // value. One a call reaches keeps `NEVER` while no value reaches its arguments yet (the solve's bottom).
+    // A function no recorded call reaches takes any value throughout; one a call reaches keeps
+    // `NEVER` while no value reaches its arguments yet (the solve's bottom).
     for (function, slots) in &mut params {
         if !reached.contains(function) { slots.iter_mut().for_each(|slot| *slot = Type::ANY); }
     }
     for (function, slots) in &mut classes {
         if !reached.contains(function) { slots.iter_mut().for_each(|slot| *slot = Class::Many); }
     }
-    (params, classes)
+    (params, classes, arrays)
+}
+
+/// Joins one call's arguments into the callee's parameter types, classes and arrays.
+fn join_arguments(slots: &mut [Type], classes: Option<&mut Vec<Class>>, arrays: Option<&mut Vec<super::value::ArrayJoin>>, arguments: &[Fact]) {
+    let undefined = Type::language(ValueType::Undefined);
+    for (index, slot) in slots.iter_mut().enumerate() {
+        *slot = slot.join(arguments.get(index).map_or(undefined, |argument| argument.ty));
+    }
+    if let Some(slots) = classes {
+        for (index, slot) in slots.iter_mut().enumerate() {
+            *slot = slot.join(arguments.get(index).map_or(Class::Never, |argument| argument.class));
+        }
+    }
+    if let Some(slots) = arrays {
+        for (index, slot) in slots.iter_mut().enumerate() {
+            *slot = slot.join(arguments.get(index).map_or(None, |argument| argument.array));
+        }
+    }
 }

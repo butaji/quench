@@ -5,6 +5,9 @@ use super::flow::FunctionFlow;
 use super::value::{Fact, Key, Origin, PrototypeBase};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The fewest closures a method read's closed set may hold (`candidates`): one is a target, not a set.
+pub(crate) const MIN_CANDIDATES: usize = 2;
+
 /// The most closures a method read's closed set may hold (`candidates`): a test per arm.
 pub(crate) const MAX_CANDIDATES: usize = 8;
 
@@ -22,6 +25,8 @@ pub(super) struct Census {
     members: BTreeMap<u32, BTreeSet<u32>>,
     /// Per class and property (static or prototype), the one closure every store of it writes.
     members_on: BTreeMap<(u32, bool, u32), Option<u32>>,
+    /// The atoms of every named property the program stores, whatever value it writes.
+    member_writes: BTreeSet<u32>,
 }
 
 impl Census {
@@ -49,6 +54,8 @@ impl Census {
             }
         }
         Self {
+            member_writes: flows.iter().flat_map(|flow| &flow.writes).filter_map(|(key, _)| match key {
+                Key::Member(atom) => Some(*atom), _ => None }).collect(),
             member_wild: flows.iter().any(|flow| flow.member_wild),
             members,
             members_on,
@@ -73,6 +80,21 @@ impl Census {
         self.members.get(&atom).filter(|set| (1..=MAX_CANDIDATES).contains(&set.len()))
     }
 
+    /// Whether a write of the program reaches global `atom`.
+    pub(super) fn writes_global(&self, atom: u32) -> bool {
+        self.writes.contains_key(&Key::Global(atom))
+    }
+
+    /// Whether any store of the program writes the named property `atom`.
+    pub(super) fn writes_member(&self, atom: u32) -> bool {
+        self.member_writes.contains(&atom)
+    }
+
+    /// Every named property the program stores.
+    pub(super) fn written_members(&self) -> &BTreeSet<u32> {
+        &self.member_writes
+    }
+
     /// Whether `target(callee)` is a method read's guess rather than a proof.
     pub(super) fn guessed(&self, callee: Fact) -> bool {
         callee.ty.body_index().is_none() && matches!(callee.origin, Some(Origin::Member(_) | Origin::MemberOn { guess: true, .. }))
@@ -85,7 +107,7 @@ impl Census {
             Key::Global(_) => self.global_wild,
             Key::Slot { owner, .. } => self.wild_owner.get(owner as usize).copied().unwrap_or(true),
             Key::Member(_) => self.member_wild,
-            Key::MemberOn { .. } | Key::Return(_) | Key::Element(_) => return None,
+            Key::MemberOn { .. } | Key::Return(_) | Key::Element(_) | Key::Array { .. } | Key::SlotElement { .. } | Key::GlobalElement(_) => return None,
         };
         match self.writes.get(&key) {
             Some(&(1, fact)) if !wild => fact.ty.body_index(),
@@ -123,7 +145,7 @@ impl Census {
     pub(super) fn candidates(&self, callee: Fact) -> Option<&BTreeSet<u32>> {
         if callee.ty.body_index().is_some() { return None; }
         let Some(Origin::Member(atom)) = callee.origin else { return None };
-        self.members.get(&atom).filter(|set| (2..=MAX_CANDIDATES).contains(&set.len()))
+        self.members.get(&atom).filter(|set| (MIN_CANDIDATES..=MAX_CANDIDATES).contains(&set.len()))
     }
 
     /// The one closure every store of class `class`'s instance (`instance`) or static property `atom` writes.
