@@ -688,10 +688,12 @@ pub fn release_before_entry_compile() {
     ENTRY_COMPILE.store(EntryCompile::Analysis as u8, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The main entry is compiled: the parser's and compiler's pages leave.
+/// The main entry is compiled: the parser's and compiler's pages leave, and the allocator's
+/// spans the syntax tree and the passes freed go back to the system before the run's own peak.
 pub fn release_after_entry_compile() {
     release_read_only_code_and_data();
     release_main_text_at_phase_boundary();
+    release_free_heap_pages();
 }
 
 
