@@ -12,7 +12,15 @@ use quench_runtime::vm::operations::NumberRelation;
 impl Lowering<'_, '_> {
     /// The comparison-jump row of `instruction`, where it decodes to one.
     fn compare_row(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
-        let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)?;
+        // The record's own constants: a comparison against `null`, `undefined` or a Number names
+        // it by index, and without the table it decodes to no row at all, which left the whole
+        // instruction to the lane at the first record of any body that opens on one.
+        let constants: Vec<quench_runtime::staged::Constant> = self.program.constants.iter()
+            .map(|constant| quench_runtime::staged::Constant::untyped(
+                super::super::facts::immediate(constant).unwrap_or(Value::UNDEFINED)))
+            .collect();
+        let context = quench_runtime::staged::DecodeContext { constants: &constants, ..quench_runtime::staged::DecodeContext::of(self.program) };
+        let row = Operation::decode(instruction, context)?;
         matches!(row, Operation::CompareJump { .. }).then_some(row)
     }
 
