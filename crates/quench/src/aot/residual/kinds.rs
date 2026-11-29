@@ -139,6 +139,8 @@ pub(super) struct Out {
 /// the program's function 0 wraps (`entry`), which the image's `main` runs.
 pub(super) struct Analysis {
     pub(super) entry: u32,
+    /// Each function's instructions, with the calls of small leaf closures unfolded (`bodies`).
+    pub(super) bodies: super::bodies::Bodies,
     pub(super) functions: Vec<Option<FunctionKinds>>,
     pub(super) facts: super::heap::Facts,
 }
@@ -146,8 +148,19 @@ pub(super) struct Analysis {
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
 
-/// The kinds of `program`, or why it is not residual.
+/// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
+/// over them with every call of a small leaf closure the first solution names unfolded
+/// (`bodies::Bodies::unfolded`), where that solution holds.
 pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+    let first = analyze_bodies(program, super::bodies::Bodies::of(program))?;
+    match super::bodies::Bodies::unfolded(program, &first) {
+        Some(bodies) => Ok(analyze_bodies(program, bodies).unwrap_or(first)),
+        None => Ok(first),
+    }
+}
+
+/// The kinds of `program` with its functions' instructions `bodies`.
+fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies) -> Result<Analysis, String> {
     let entry = module_body(program)?;
     let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
@@ -158,7 +171,7 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
         let mut changed = false;
         for index in 0..functions.len() {
             let Some(current) = functions[index].clone() else { continue };
-            let solved = solve(program, index, &current, &functions, &facts, &mut out)?;
+            let solved = solve((program, &bodies), index, &current, &functions, &facts, &mut out)?;
             changed |= solved != current;
             functions[index] = Some(solved);
         }
@@ -168,8 +181,8 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
         changed |= out.facts != facts;
         facts = out.facts;
         if !changed {
-            super::heap::mark_regions(program, &mut functions);
-            return Ok(Analysis { entry, functions, facts });
+            super::heap::mark_regions(&bodies, &mut functions);
+            return Ok(Analysis { entry, bodies, functions, facts });
         }
     }
     Err("the kinds did not settle".into())
@@ -201,6 +214,7 @@ fn module_body(program: &ResidualProgram) -> Result<u32, String> {
 /// What `transfer` reads beside the instruction: the program and the functions solved so far.
 pub(super) struct Context<'a> {
     pub(super) program: &'a ResidualProgram,
+    pub(super) bodies: &'a super::bodies::Bodies,
     pub(super) functions: &'a [Option<FunctionKinds>],
     pub(super) registers: usize,
     /// The function the instruction is in, and its `this`.
@@ -250,16 +264,16 @@ fn bit(pc: usize) -> (usize, u64) {
 }
 
 /// Function `index`'s kinds for its parameters and `this` in `current`, solved forward from its entry.
-fn solve(program: &ResidualProgram, index: usize, current: &FunctionKinds, functions: &[Option<FunctionKinds>],
+fn solve((program, bodies): (&ResidualProgram, &super::bodies::Bodies), index: usize, current: &FunctionKinds, functions: &[Option<FunctionKinds>],
     facts: &super::heap::Facts, out: &mut Out) -> Result<FunctionKinds, String> {
     let params = &current.params;
     let function = program.function(index);
     if function.rest || function.is_async || function.is_generator || !function.handlers.is_empty() {
         return Err(format!("function {index} is not a plain function"));
     }
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    let registers = usize::from(function.registers);
-    let cx = Context { program, functions, registers, function: index as u32, this: &current.this, facts };
+    let code = bodies.code(index as u32);
+    let registers = bodies.registers(index as u32);
+    let cx = Context { program, bodies, functions, registers, function: index as u32, this: &current.this, facts };
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();

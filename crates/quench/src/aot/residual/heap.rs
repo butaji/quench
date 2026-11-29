@@ -6,7 +6,6 @@
 use super::kinds::{operand, register, Call, Context, FunctionKinds, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, WideInstruction};
-use quench_runtime::ResidualProgram;
 
 /// The bytes of an object field: a word, whatever its kind.
 pub(super) const FIELD_BYTES: usize = 8;
@@ -213,10 +212,10 @@ pub(super) fn narrowed(cx: &Context<'_>, state: &[Val], instruction: WideInstruc
 /// Marks each function that owns the objects it and its callees allocate: one that constructs,
 /// whose parameters, `this` and return carry no object, so nothing it allocates is reachable
 /// once it returns.
-pub(super) fn mark_regions(program: &ResidualProgram, functions: &mut [Option<FunctionKinds>]) {
+pub(super) fn mark_regions(bodies: &super::bodies::Bodies, functions: &mut [Option<FunctionKinds>]) {
     for (index, kinds) in functions.iter_mut().enumerate() {
         let Some(kinds) = kinds else { continue };
-        let constructs = program.function(index).instructions().any(|instruction| instruction.op() == Op::Construct);
+        let constructs = bodies.code(index as u32).iter().any(|instruction| instruction.op() == Op::Construct);
         let carries = kinds.params.iter().chain([&kinds.this, &kinds.returns]).any(Val::is_pointer);
         kinds.region = constructs && !carries;
     }

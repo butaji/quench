@@ -37,23 +37,19 @@ pub(super) struct Emitter<'a, 'f> {
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
-    /// Where a return goes where this function is inlined into its caller (`inline_emit`): the
-    /// caller's continuation, which takes the value; `None` for a function of its own.
-    pub(super) exit: Option<ir::Block>,
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
     pub(super) fn new(module: &'a Module<'a>, data: &'a mut crate::aot::replay::Data, b: &'a mut FunctionBuilder<'f>, index: u32,
         kinds: &'a FunctionKinds) -> Result<Self, String> {
-        let function = module.program.function(index as usize);
-        let code: Vec<WideInstruction> = function.instructions().collect();
+        let bodies = &module.analysis.bodies;
+        let code: Vec<WideInstruction> = bodies.code(index).to_vec();
         let leaders = leaders(&code);
         let blocks = kinds.states.iter().zip(&leaders).map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block())).collect();
         Ok(Self {
-            module, data, b, index, kinds, code, registers: usize::from(function.registers), blocks,
+            module, data, b, index, kinds, code, registers: bodies.registers(index), blocks,
             vars: Variables::new(module.pointer), edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out { calls: Vec::new(), facts: module.analysis.facts.clone() }),
-            exit: None,
         })
     }
 
@@ -71,13 +67,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let var = self.vars.get(self.b, Key::Mark);
             self.b.def_var(var, mark);
         }
-        self.body()?;
-        self.b.seal_all_blocks();
-        Ok(())
-    }
-
-    /// From the current block into the function's first instruction, then every reached one.
-    pub(super) fn body(&mut self) -> Result<(), String> {
         let first = self.blocks.first().copied().flatten().ok_or("an empty function")?;
         self.b.ins().jump(first, &[]);
         for pc in 0..self.code.len() {
@@ -89,15 +78,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             self.instruction(pc)?;
         }
+        self.b.seal_all_blocks();
         Ok(())
-    }
-
-    /// Ends the function with `values`: a return, or, inlined, a jump to the caller's continuation.
-    fn finish(&mut self, values: &[ir::Value]) {
-        match self.exit {
-            Some(exit) => { let arguments: Vec<ir::BlockArg> = values.iter().map(|value| ir::BlockArg::Value(*value)).collect(); self.b.ins().jump(exit, &arguments); }
-            None => { self.b.ins().return_(values); }
-        }
     }
 
     fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
@@ -107,7 +89,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// What `kinds` reads beside an instruction of this function.
     pub(super) fn context(&self) -> Context<'_> {
         let analysis = &self.module.analysis;
-        Context { program: self.module.program, functions: &analysis.functions, registers: self.registers, function: self.index,
+        Context { program: self.module.program, bodies: &analysis.bodies, functions: &analysis.functions, registers: self.registers, function: self.index,
             this: &self.kinds.this, facts: &analysis.facts }
     }
 
@@ -178,7 +160,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
             (None, _) => None,
         };
-        self.finish(&value.into_iter().collect::<Vec<_>>());
+        self.b.ins().return_(&value.into_iter().collect::<Vec<_>>());
         Ok(())
     }
 
@@ -205,6 +187,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// A comparison jump: to its target where the comparison fails, else on.
     fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+        if let Some(only) = self.decided(pc, instruction) {
+            return self.jump(pc, only);
+        }
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
@@ -223,6 +208,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.jump(pc, pc + 1)?;
         self.b.switch_to_block(taken);
         self.jump(pc, instruction.jump_target() as usize)
+    }
+
+    /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
+    /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
+    /// residual row computes what the static input determines).
+    pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
+        let (on, taken) = (pc + 1, instruction.jump_target() as usize);
+        match (reached(on), reached(taken)) {
+            (true, false) => Some(on),
+            (false, true) => Some(taken),
+            _ => None,
+        }
     }
 
     /// The condition of comparing `a` and `c`, both of rank `rank`: a float comparison for a

@@ -36,6 +36,9 @@ impl Emitter<'_, '_> {
 
     /// A `JumpFalse` or `JumpTrue` on a boolean: to its target where the test fails, else on.
     pub(super) fn branch(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+        if let Some(only) = self.decided(pc, instruction) {
+            return self.jump(pc, only);
+        }
         let kind = kinds::register(state, instruction.register_a())?;
         let Held::Boolean(value) = self.read(usize::from(instruction.register_a()), &kind) else { return Err("a branch on no boolean".into()) };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
@@ -114,7 +117,7 @@ impl Emitter<'_, '_> {
 
     /// Whether no path from the instruction at `pc` comes back to it.
     fn built_once(&self, pc: usize) -> bool {
-        let code: Vec<WideInstruction> = self.module.program.function(self.index as usize).instructions().collect();
+        let code = self.module.analysis.bodies.code(self.index);
         let (mut seen, mut work) = (vec![false; code.len()], vec![pc]);
         while let Some(at) = work.pop() {
             let mut next = Vec::new();
@@ -160,7 +163,6 @@ impl Emitter<'_, '_> {
             Ok(kind) if kind.is_pointer() => match self.read(usize::from(receiver), &kind) { Held::Pointer(value) => Some(value), _ => None },
             _ => None,
         };
-        if self.unfolds(function) { return self.unfold(state, function, this, window); }
         self.call_function(state, function, this, window)
     }
 }

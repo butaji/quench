@@ -167,7 +167,7 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
 /// out the paths that skip the load), so an element read at it needs no bounds test.
 pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> {
     let register = operand.register_index()?;
-    let mut writers = cx.program.function(cx.function as usize).instructions().filter(|instruction| instruction.written_registers().any(|written| written == register));
+    let mut writers = cx.bodies.code(cx.function).iter().copied().filter(|instruction| instruction.written_registers().any(|written| written == register));
     let (writer, None) = (writers.next()?, writers.next()) else { return None };
     match (writer.op(), cx.program.constants.get(writer.constant_index())) {
         (Op::LoadConst, Some(quench_runtime::bytecode::Constant::Number(number))) if *number >= 0.0 && *number == number.trunc() => Some(*number as usize),
@@ -277,7 +277,7 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
 
 /// Whether `function` reads its `this` (a `this` load, field read or field store).
 fn reads_this(cx: &Context<'_>, function: u32) -> bool {
-    cx.program.function(function as usize).instructions().any(|instruction| match instruction.op() {
+    cx.bodies.code(function).iter().any(|instruction| match instruction.op() {
         Op::LoadThis | Op::SetThisField => true,
         Op::GetField => matches!(instruction.field_lookup(), Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) if base == quench_runtime::bytecode::FieldBase::THIS),
         _ => false,
