@@ -213,8 +213,9 @@ fn compile(options: Options) -> Result<(), String> {
         SourceSupport::Static => Some(NativeImageSupport::Static),
         SourceSupport::Automatic => None,
     };
-    // A strict compile that reads a dynamic input falls back to full support: static support
-    // still retains the interpreter, which its link audit refuses (TOD-2196).
+    // A strict compile that reads a dynamic input falls back to full support: the resume image
+    // installs the lane rows (`quench::lane_rows`), which the static support leaves out with the
+    // JIT; the full archive also keeps the interpreter its link audit then refuses (TOD-2196).
     let variant = if options.strict { variant::Variant::Full } else { variant::select(explicit, &graph) };
     let core = variant == variant::Variant::Core;
     let support = variant.image_support();

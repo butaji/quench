@@ -113,6 +113,13 @@ impl OperationFamily {
     }
 }
 
+/// A builtin name's module family: `node:readline/promises` and `readline` are both `readline`
+/// (`fs/promises` is `fs`), which is how a demand names the operations it can reach.
+fn module_base(name: &str) -> &str {
+    let name = name.strip_prefix("node:").unwrap_or(name);
+    name.split('/').next().unwrap_or(name)
+}
+
 /// Whether the program may load code as it runs, which may name any module.
 pub(super) fn loads_code(graph: &DependencyGraph) -> bool {
     graph.requirements.iter().any(|requirement| {
@@ -121,10 +128,12 @@ pub(super) fn loads_code(graph: &DependencyGraph) -> bool {
         || !graph.dynamic_function_sites.is_empty()
 }
 
-/// Every builtin and host global the program can reach, by name.
+/// Every builtin and host global the program can reach, by module family (`module_base`).
 fn reachable_demands(graph: &DependencyGraph) -> Vec<String> {
-    let mut demands = graph.snapshot_builtins();
-    demands.extend(graph.host_globals.iter().cloned());
+    let mut demands: Vec<String> = graph.snapshot_builtins().iter().map(|name| module_base(name).to_owned()).collect();
+    demands.extend(graph.host_globals.iter().map(|name| module_base(name).to_owned()));
+    demands.sort_unstable();
+    demands.dedup();
     demands
 }
 
@@ -132,8 +141,10 @@ fn reachable_demands(graph: &DependencyGraph) -> Vec<String> {
 /// operations the saved runtimes' heaps hold, and gains each operation the linked code marks as
 /// one it makes (`shared_vm::MarkedOperation`), linking again until the marks name nothing new:
 /// a closure the linker computes over the code it keeps. Code names an operation only by its
-/// mark, never by a name it computes, so the closure is whole. Without saved runs, or for a
-/// program that loads code as it runs, the table keeps every operation its program can reach.
+/// mark, never by a name it computes, so the closure is whole. A family whose module the
+/// program's demands do not name stays unlinked even where the startup heap holds its callbacks
+/// (a lazy module getter the program never calls), and a mark from linked code proves one
+/// reachable again; a program that loads code as it runs names no closed set and links them all.
 pub(super) fn link_with_reached_operations(
     support: &NativeSupport,
     inputs: &quench_runtime::native_link::NativeImageInputs,
@@ -144,14 +155,23 @@ pub(super) fn link_with_reached_operations(
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let catalog = fs::read_to_string(inputs.catalog()).map_err(|error| error.to_string())?;
-    let mut kept = held.filter(|_| !loads_code(graph));
+    let loads = loads_code(graph);
+    let mut kept = held.filter(|_| !loads);
     report["held_host_operations"] = json!(kept.as_ref().map(BTreeSet::len));
+    let dynamic = loads || !graph.dynamic_reflective_sites.is_empty();
+    let demands = reachable_demands(graph);
+    // The families the program's own demands name; a mark from linked code proves one reachable
+    // later (`release_family`).
+    let mut excluded = unreached_modules(&demands, dynamic);
+    report["excluded_operation_modules"] = json!(excluded);
+    let paths = crate::host::OPERATION_CALLBACK_PATHS;
+    let capabilities = capability_table(dynamic, &demands);
     let mut links = 0;
     // The operations each link's marks added, by name.
     let mut rounds: Vec<Vec<&'static str>> = Vec::new();
     loop {
-        let (table, unlinked) = operation_table(graph, kept.as_ref());
-        fs::write(inputs.catalog(), format!("{catalog}{table}")).map_err(|error| error.to_string())?;
+        let (table, unlinked) = operation_table(paths, kept.as_ref(), &excluded);
+        fs::write(inputs.catalog(), format!("{catalog}{table}{capabilities}")).map_err(|error| error.to_string())?;
         let audit = support.link_audited(inputs, driver, staged)?;
         links += 1;
         let Some(operations) = &mut kept else {
@@ -161,6 +181,10 @@ pub(super) fn link_with_reached_operations(
         };
         let marks = quench_runtime::native_link::marked_words(staged, "QUENCH_OPERATION_MARK")?;
         let added: Vec<u32> = marks.into_iter().filter(|mark| !operations.contains(mark)).collect();
+        for &mark in &added {
+            // A mark in an excluded family proves that family reachable: relink with it.
+            release_family(&mut excluded, paths.get(mark as usize).copied());
+        }
         rounds.push(added.iter().map(|&operation| crate::host::shared_vm::commonjs::operation_name(operation)).collect::<Vec<_>>());
         report["operation_rounds"] = json!(rounds);
         operations.extend(added);
@@ -172,27 +196,37 @@ pub(super) fn link_with_reached_operations(
     }
 }
 
-/// The image's host operation table (the catalog's `OPERATIONS`), with the number of operations
-/// it leaves unlinked: exactly `kept`, or else every operation except those of a family whose
-/// module the program cannot reach. A program that loads anything at run time keeps them all.
-fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (String, usize) {
-    let dynamic = loads_code(graph) || !graph.dynamic_reflective_sites.is_empty();
-    let demands = reachable_demands(graph);
-    let excluded: Vec<&str> = if dynamic || kept.is_some() {
-        Vec::new()
-    } else {
-        IMPORTED_OPERATION_FAMILIES.iter()
-            .filter(|family| !family.reached(&demands))
-            .flat_map(|family| family.modules.iter().copied())
-            .collect()
+/// The operation modules of every family the program's demands do not reach: a program that
+/// loads code as it runs may name any module, so it excludes none.
+fn unreached_modules(demands: &[String], dynamic: bool) -> Vec<&'static str> {
+    if dynamic {
+        return Vec::new();
+    }
+    IMPORTED_OPERATION_FAMILIES.iter()
+        .filter(|family| !family.reached(demands))
+        .flat_map(|family| family.modules.iter().copied())
+        .collect()
+}
+
+/// Removes the family of `path` from `excluded` (`true` where it held one of its modules).
+fn release_family(excluded: &mut Vec<&'static str>, path: Option<&'static str>) -> bool {
+    let Some(path) = path else { return false };
+    let Some(family) = IMPORTED_OPERATION_FAMILIES.iter().find(|family| family.modules.iter().any(|module| path.contains(module))) else {
+        return false;
     };
-    let paths = crate::host::OPERATION_CALLBACK_PATHS;
+    let before = excluded.len();
+    excluded.retain(|module| !family.modules.contains(module));
+    excluded.len() != before
+}
+
+/// The image's host operation table (the catalog's `OPERATIONS`), with the number of operations
+/// it leaves unlinked: exactly `kept` (the heap's own), or else every operation, except those of
+/// a family in `excluded`; `excluded` holds every family the program cannot reach.
+fn operation_table(paths: &[&str], kept: Option<&BTreeSet<u32>>, excluded: &[&str]) -> (String, usize) {
     let mut unlinked = 0;
     let entries = paths.iter().enumerate().map(|(index, path)| {
-        let linked = match kept {
-            Some(kept) => kept.contains(&(index as u32)),
-            None => !excluded.iter().any(|module| path.contains(module)),
-        };
+        let linked = !excluded.iter().any(|module| path.contains(module))
+            && kept.is_none_or(|kept| kept.contains(&(index as u32)));
         if linked {
             format!("quench::host::OPERATION_CALLBACKS[{index}]")
         } else {
@@ -202,7 +236,7 @@ fn operation_table(graph: &DependencyGraph, kept: Option<&BTreeSet<u32>>) -> (St
     }).collect::<Vec<_>>().join(", ");
     let table = format!("static OPERATIONS: [quench_runtime::HostCallback; {n}] = [{entries}];\n\
         const _: () = assert!(quench::host::OPERATION_CALLBACKS.len() == {n}, \"native image host operation table mismatch\");\n", n = paths.len());
-    (format!("{table}{}", capability_table(dynamic, &demands)), unlinked)
+    (table, unlinked)
 }
 
 /// The host services table (`NodeHost::with_capabilities`): the polled I/O sources the image
@@ -233,4 +267,24 @@ fn poller_table(dynamic: bool, demands: &[String]) -> String {
         slot("napi", dynamic, "pollers"),
         slot("dns", reached(dynamic, demands, network), "pollers"),
     ].join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_builtin_reaches_its_family_by_its_base_name() {
+        assert_eq!(module_base("node:readline/promises"), "readline");
+        assert_eq!(module_base("fs/promises"), "fs");
+        assert_eq!(module_base("http"), "http");
+        let demands = ["console".to_owned(), "module".to_owned(), "readline".to_owned()];
+        let excluded = unreached_modules(&demands, false);
+        assert!(!excluded.contains(&"readline_shared_vm"), "the program names readline");
+        assert!(!excluded.contains(&"builders::readline"));
+        assert!(excluded.contains(&"http_shared_vm"));
+        assert!(excluded.contains(&"tls_shared_vm"));
+        assert!(excluded.contains(&"zlib_"));
+        assert!(unreached_modules(&demands, true).is_empty(), "a program that loads code names any module");
+    }
 }
