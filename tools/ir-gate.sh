@@ -1,6 +1,7 @@
 #!/bin/sh
 # Merge gate: run before every push to v2-merged. Refuses when any tier's Ir/op on richards or a primitive
 # rises above the recorded baseline, or when two runs of the same binary disagree (counts must be exact).
+# Also enforces the tier order (no-jit > b-jit > u-jit, default <= best) as a shrink-only count of violations.
 # Usage: tools/ir-gate.sh QUENCH_BINARY [--record]   (baseline: tools/ir-gate.baseline, one "fixture mode ir" per line)
 # --record rewrites the baseline from this binary (only after a gate pass, or for a first baseline).
 set -e
@@ -21,6 +22,15 @@ for f in $FIXTURES; do
 done
 if [ "$MODE" = --record ] || [ ! -f "$BASE" ]; then cp "$OUT" "$BASE"; echo "baseline recorded: $BASE"; cat "$BASE"; exit 0; fi
 fail=0
+# Tier order (user rule): interpreter > b-jit > u-jit in Ir, and default <= the best of them, per fixture. Each broken
+# link is an ORDER line; their count may only shrink against the baseline's (a ratchet until every link holds).
+order() { awk '{v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
+  best=(b<u?b:u); if (nj<best) best=nj;
+  if (b>nj) {print "ORDER " x ": b-jit " b " > no-jit " nj; n++} if (u>b) {print "ORDER " x ": u-jit " u " > b-jit " b; n++}
+  if (d>best) {print "ORDER " x ": default " d " > best " best; n++} } print "order-violations " n}' "$1"; }
+order "$OUT" | tee "$OUT.order"
+now=$(awk '/^order-violations/ {print $2}' "$OUT.order"); was=$(order "$BASE" | awk '/^order-violations/ {print $2}')
+if [ "$now" -gt "$was" ]; then echo "ORDER RATCHET: $now tier-order violations > baseline $was"; fail=1; else echo "order ratchet ok: $now <= $was"; fi
 while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")
   [ -n "$old" ] || { echo "new  $name $mode $ir"; continue; }
