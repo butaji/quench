@@ -120,6 +120,39 @@ const CODE_MAPPING: &str = "r-xp";
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
 
+/// The engine work (`quench_runtime::clock::now_work`) before which this process releases no
+/// read-only pages (`hold_read_only_pages`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Keeps every read-only page this process maps until the run has done `work` more engine
+/// work (`u64::MAX`: for its life). A process that dumps its runtime (`startup_image::dump`)
+/// holds them for its life: finding the segments to release runs the loader's callback
+/// (`loaded_segments`), whose frame leaves the loader's addresses in stack slots that a later
+/// value copied whole (padding included) carries into the dump. A run that maps its runtime
+/// (`startup_image::adopt`) holds them for one release pace (`LOAD_RELEASE_INTERVAL`): the
+/// start-up releases drop the bootstrap's code, which such a run never touches, so they would
+/// only refault the pages its own start touched (P0 hello, x86_64, best of 60, 2026-11-29:
+/// 5.3 -> 4.1 ms, minor faults 2,300 -> 1,256, max RSS 3.4 -> 4.8 MB).
+pub fn hold_read_only_pages(work: u64) {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    HELD_UNTIL.store(quench_runtime::clock::now_work().saturating_add(work), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = work;
+}
+
+/// Whether the read-only pages stay (`hold_read_only_pages`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn held() -> bool {
+    quench_runtime::clock::now_work() < HELD_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `hold_read_only_pages`'s span for a run that maps its runtime.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const ADOPTED_HOLD_WORK: u64 = LOAD_RELEASE_INTERVAL;
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub const ADOPTED_HOLD_WORK: u64 = 0;
+
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -157,6 +190,9 @@ pub fn release_read_only_pages_at_boundary() {
 /// its pace the refaults stay bounded however large the heap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn release_read_only_pages_weighed(weighed: bool) {
+    if held() {
+        return;
+    }
     LAST_RELEASE_WORK.store(quench_runtime::clock::now_work(), std::sync::atomic::Ordering::Relaxed);
     RELEASED_ONCE.store(true, std::sync::atomic::Ordering::Relaxed);
     NEW_HIGH.collections_since_release.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -507,6 +543,9 @@ pub fn unmap_tracked_mapping(start: usize, length: usize) {
 /// it can drop or swap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_code_and_data() {
+    if held() {
+        return;
+    }
     release_read_only_pages();
     for (start, end) in loaded_segments(ReleasedSegment::LibraryData) {
         // SAFETY: paging out never changes a mapping's contents.

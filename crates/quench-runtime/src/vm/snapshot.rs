@@ -593,7 +593,7 @@ impl Vm {
     /// An entry decoded from its cached form (`Runtime::compile_entry`) reads that form again,
     /// with this VM's atoms; any other is encoded compactly for the same. Encoding the entry
     /// was about 1.5% of an npm scenario's instructions (chalk, 2026-10-22).
-    fn rebased_entry(&mut self, entry: &ResidualProgram) -> SnapshotResult<ResidualProgram> {
+    pub(crate) fn rebased_entry(&mut self, entry: &ResidualProgram) -> SnapshotResult<ResidualProgram> {
         // A table in the program's own ids marks the form `decode_trusted` reads.
         let cached = entry
             .encoded_records

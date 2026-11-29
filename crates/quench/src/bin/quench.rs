@@ -88,6 +88,8 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
 quench::install_process_start!();
 
 fn main() -> std::process::ExitCode {
+    // A run that dumps the startup image allocates from the dump arena from its first allocation.
+    quench::host::startup_image::begin();
     if let Err(error) = quench::host::process_start::begin_main() {
         eprintln!("{error}");
         return std::process::ExitCode::FAILURE;

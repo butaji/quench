@@ -364,6 +364,16 @@ impl<H: Host> Runtime<H> {
         Ok(restored)
     }
 
+    /// Makes `entry` the main program of this runtime, one a `restore_snapshot` restored and
+    /// that a later process mapped back at rest instead of decoding it again (the CLI's startup
+    /// image). Returns the entry as the runtime runs it, as `restore_snapshot` does.
+    pub fn adopt_main(&mut self, entry: &ResidualProgram) -> Result<ResidualProgram, String> {
+        entry.validate_unless_proven()?;
+        let main = self.vm.rebased_entry(entry).map_err(|error| error.0)?;
+        self.vm.install_restored_main(std::rc::Rc::new(main.clone()));
+        Ok(main)
+    }
+
     /// Continues a runtime `restore_snapshot` restored from a run saved at rest
     /// (`snapshot_at_rest`): the host binds its process inputs again, and nothing runs until
     /// its sources deliver.

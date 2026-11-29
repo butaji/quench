@@ -464,9 +464,6 @@ fn execute_shared_on_worker(
     let host = new_host(worker)?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_host_ready");
-    // Start-up runs no compilation boundary before the bootstrap's first module: the host's
-    // and the realm's set-up code leave here (`resident_pages::release_at_module_load`).
-    crate::host::resident_pages::release_read_only_pages();
     let snapshot_entry = match &entry_file {
         Some(path) => Some(crate::host::startup_snapshot::SnapshotEntry::File(path)),
         None if eval_builtin_globals => Some(crate::host::startup_snapshot::SnapshotEntry::Inline(&source)),
@@ -478,7 +475,21 @@ fn execute_shared_on_worker(
         Some(rest) => Some(std::rc::Rc::new(rest) as quench_runtime::KeptBytes),
         None => snapshot_path.as_deref().and_then(crate::host::startup_snapshot::load_or_schedule),
     };
-    let mut runtime = EntryRuntime::new(Runtime::new(host), teardown);
+    // A file entry no snapshot serves maps the runtime its startup image holds, if any.
+    let image = crate::host::startup_snapshot::image_path(&host, snapshot_entry, in_worker)
+        .filter(|_| snapshot.is_none() && !resuming)
+        .and_then(|path| crate::host::startup_image::adopt(&path, teardown));
+    let adopted = image.is_some();
+    // Start-up runs no compilation boundary before the bootstrap's first module: the host's
+    // and the realm's set-up code leave here (`resident_pages::release_at_module_load`).
+    crate::host::resident_pages::release_read_only_pages();
+    let mut runtime = match image {
+        Some(mut runtime) => {
+            runtime.host_mut().adopt_process(host);
+            runtime
+        }
+        None => Box::new(EntryRuntime::new(Runtime::new(host), teardown)),
+    };
     runtime.set_execution_mode(mode);
     runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
     #[cfg(feature = "profile-memory")]
@@ -488,6 +499,10 @@ fn execute_shared_on_worker(
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_entry_compiled");
     let mut restored = false;
+    if adopted {
+        program = runtime.adopt_main(&program)?;
+        restored = true;
+    }
     if let Some(snapshot) = snapshot {
         match runtime.restore_snapshot(snapshot, &program, |host, reader| host.read_snapshot(reader)) {
             Ok(entry) => {
@@ -499,7 +514,7 @@ fn execute_shared_on_worker(
             Err(error) => {
                 crate::host::startup_snapshot::report(snapshot_path.as_deref(), Err(&error));
                 // The restore may have left the runtime half replaced: boot a fresh one.
-                *runtime = Runtime::new(new_host(None)?);
+                **runtime = Runtime::new(new_host(None)?);
                 runtime.set_execution_mode(mode);
                 runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
                 program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
@@ -635,6 +650,12 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     // its bootstrap cannot read the environment, so the variable stays out of the snapshot.
     if let Some(path) = std::env::var_os(crate::host::startup_snapshot::BUILD_ENV) {
         return crate::host::startup_snapshot::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
+    }
+    if let Some(path) = std::env::var_os(crate::host::startup_image::BUILD_ENV) {
+        return crate::host::startup_image::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
+    }
+    if crate::host::startup_image::dumping() {
+        return crate::host::startup_image::dump();
     }
     crate::host::resident_pages::map_touched_pages_only();
     let args = arguments.into_iter().collect::<Vec<_>>();
