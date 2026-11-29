@@ -16,6 +16,7 @@ pub mod js_compiled;
 pub mod aot_image;
 pub mod native_program;
 pub mod native_object;
+pub mod residual;
 #[cfg(feature = "jit")]
 pub mod regexp_native;
 pub(crate) mod jit_routes;

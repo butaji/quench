@@ -293,9 +293,8 @@ fn compile(options: Options) -> Result<(), String> {
     report["static_import_resolutions"] = json!(manifest.assets().imports.len());
     report["sdk_source_views"] = json!(manifest.assets().views.len());
     let compiled = super::image::compile_sources(core, &graph, &entry, manifest)?;
-    if core {
-        report["builtin_families"] = json!(compiled.builtin_families().bits());
-    }
+    if super::standalone::compile(&compiled.entry, &output, report_path.as_deref(), &mut report)? { return Ok(()); }
+    super::standalone::report_builtin_families(core, compiled.builtin_families().bits(), &mut report);
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
     let images = work.0.join("images");
@@ -397,7 +396,7 @@ fn absolute_output(path: &Path) -> Result<PathBuf, String> {
         .join(path.file_name().ok_or("output has no filename")?))
 }
 
-fn write_report(path: Option<&Path>, report: &Value) -> Result<(), String> {
+pub(super) fn write_report(path: Option<&Path>, report: &Value) -> Result<(), String> {
     if let Some(path) = path {
         fs::write(
             path,

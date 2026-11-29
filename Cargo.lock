@@ -2133,6 +2133,7 @@ dependencies = [
  "quench-js-check",
  "quench-layers",
  "quench-runtime",
+ "quench-runtime-engine",
  "quench-stack",
  "quench-wasm",
  "regex",
