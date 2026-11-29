@@ -6,11 +6,16 @@ set -e
 Q=$1; JS=${2:-/tmp/claude-0/s1/rn.js}; shift 2 2>/dev/null || shift $#
 MODES=${*:-no-jit default b-jit u-jit}
 W=$(mktemp -d)
-export XDG_CACHE_HOME=$W/xdg QUENCH_STARTUP_SNAPSHOT=off
+# Each run gets its own empty cache: a shared one lets a run reuse what a concurrent run wrote, which moved
+# Ir/run by up to 0.8M depending on the race (exact counts are the gate).
+# Codegen runs on its own thread in a normal run, so when code is installed depends on scheduling (~0.1% drift
+# in default). The measurement compiles synchronously (QUENCH_DEV=sync-compile) with ASLR off (setarch -R:
+# address-keyed hashing), which pins a run to within ~100 Ir.
+export QUENCH_STARTUP_SNAPSHOT=off QUENCH_DEV=sync-compile
 for m in $MODES; do
   flag="--$m"; [ "$m" = default ] && flag=""
   for n in 2 6; do
-    valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file=$W/$m$n.out "$Q" $flag "$JS" $n > $W/$m$n.stdout 2> $W/$m$n.err &
+    XDG_CACHE_HOME=$W/xdg-$m-$n setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file=$W/$m$n.out "$Q" $flag "$JS" $n > $W/$m$n.stdout 2> $W/$m$n.err &
   done
 done
 wait
