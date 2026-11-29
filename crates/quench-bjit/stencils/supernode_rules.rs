@@ -204,8 +204,21 @@ pub struct Supernode {
     pub evidence: &'static str,
 }
 
-const PINS: [u8; INT_PINS as usize] = [PIN, PIN + 1, PIN + 2, LAST_INT_PIN];
-const PINS_OR_IMM: [u8; INT_PINS as usize + 1] = [PIN, PIN + 1, PIN + 2, LAST_INT_PIN, IMM];
+/// The int32 pins in order, from the one constant `INT_PINS` counts them by.
+const fn int_pins<const N: usize>(with_imm: bool) -> [u8; N] {
+    let mut list = [IMM; N];
+    let mut i = 0;
+    while i < INT_PINS as usize {
+        list[i] = PIN + i as u8;
+        i += 1;
+    }
+    if with_imm {
+        list[INT_PINS as usize] = IMM;
+    }
+    list
+}
+const PINS: [u8; INT_PINS as usize] = int_pins::<{ INT_PINS as usize }>(false);
+const PINS_OR_IMM: [u8; INT_PINS as usize + 1] = int_pins::<{ INT_PINS as usize + 1 }>(true);
 const IGNORED: [u8; 1] = [MEM];
 /// The `entry` bit of a row whose array is not (`0`) or is (`1`) the entry record's.
 const fn entry_bit(entry: bool) -> u8 {
