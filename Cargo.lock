@@ -2115,6 +2115,7 @@ dependencies = [
  "hex",
  "idna",
  "libc",
+ "libm",
  "libz-rs-sys",
  "memchr",
  "object 0.39.1",

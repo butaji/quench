@@ -173,3 +173,63 @@ mod crypto_capabilities {
         }
     }
 }
+
+/// The C math library's functions the binary calls (`Math`, SQLite's functions, big-number and
+/// compression crates), defined here so the link needs no `libm.so.6`: loading it cost 0.047 ms
+/// of every start (an empty C program with and without it, 2026-11-29), and a run that computes
+/// none of them, P0's among them, never loads it. The first call of any opens the library and
+/// each function finds its body there once, so every value is the C library's as before.
+#[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
+mod math_library {
+    use std::ffi::{CStr, c_void};
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    /// The math library, opened at the first call of one of its functions.
+    static LIBRARY: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+    /// The body of `name` in the math library, stored in `slot` for later calls; the `libm`
+    /// crate's `fallback` where the library cannot be opened.
+    #[cold]
+    fn resolve(slot: &AtomicPtr<c_void>, name: &CStr, fallback: *mut c_void) -> *mut c_void {
+        let mut library = LIBRARY.load(Ordering::Acquire);
+        if library.is_null() {
+            // SAFETY: opens a system library by its soname; a second opening returns the same handle.
+            library = unsafe { libc::dlopen(c"libm.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            LIBRARY.store(library, Ordering::Release);
+        }
+        // SAFETY: looks a function up in the handle's own scope, which this executable is not in.
+        let found = if library.is_null() { std::ptr::null_mut() } else { unsafe { libc::dlsym(library, name.as_ptr()) } };
+        let body = if found.is_null() { fallback } else { found };
+        slot.store(body, Ordering::Release);
+        body
+    }
+
+    macro_rules! math_symbols {
+        ($($name:ident($($argument:ident: $type:ty),+) -> $result:ty;)+) => {$(
+            #[unsafe(no_mangle)]
+            extern "C" fn $name($($argument: $type),+) -> $result {
+                type Body = extern "C" fn($($type),+) -> $result;
+                extern "C" fn fallback($($argument: $type),+) -> $result {
+                    libm::$name($($argument),+)
+                }
+                static SLOT: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+                let mut body = SLOT.load(Ordering::Acquire);
+                if body.is_null() {
+                    let name = CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes());
+                    body = resolve(&SLOT, name.unwrap_or_default(), fallback as Body as *mut c_void);
+                }
+                // SAFETY: `body` is the math library's function of this name and signature, or `fallback`.
+                let body: Body = unsafe { std::mem::transmute::<*mut c_void, Body>(body) };
+                body($($argument),+)
+            }
+        )+};
+    }
+    math_symbols! {
+        acos(x: f64) -> f64; acosh(x: f64) -> f64; asin(x: f64) -> f64; asinh(x: f64) -> f64;
+        atan(x: f64) -> f64; atan2(y: f64, x: f64) -> f64; cos(x: f64) -> f64; cosh(x: f64) -> f64;
+        exp(x: f64) -> f64; exp2(x: f64) -> f64; expm1(x: f64) -> f64; log(x: f64) -> f64;
+        log10(x: f64) -> f64; log1p(x: f64) -> f64; log2(x: f64) -> f64; log2f(x: f32) -> f32;
+        pow(x: f64, y: f64) -> f64; sin(x: f64) -> f64; sinh(x: f64) -> f64; tan(x: f64) -> f64;
+        tanh(x: f64) -> f64;
+    }
+}
