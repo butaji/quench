@@ -431,6 +431,9 @@ fn number_plan(decoded: &Decoded, layout: &Layout, pc: u32, (general, variant, h
     let attention = quench_runtime::execution_interrupt::attention_address();
     // A case slot's maximum rides in hole 3 (`Decoded::hole`); no other numeric row names a fourth hole.
     let bound = if decoded.kind == Kind::IntCase { decoded.hole } else { 0 };
+    // A commutative row whose operands the stencil serves in the other order carries their holes swapped.
+    let swapped = numeric::library::commutes(row.kind as u8) && numeric::library::canonical(row.code()).2 != row.code().2;
+    let (a_hole, b_hole) = if swapped { (b_hole, a_hole) } else { (a_hole, b_hole) };
     let holes = padded_holes(if polls { [interrupt, counter[0], counter[1], attention] } else { [dst_hole, a_hole, b_hole, bound] });
     let planned = Planned { node: Some(Node::Number(numeric::library::canonical(row.code()))), ..Planned::single(stencil, holes, decoded.target, exits.then_some(pc)) };
     if decoded.generic && variant == Variant::Concat && decoded.kind == Kind::Add {
