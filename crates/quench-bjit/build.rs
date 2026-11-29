@@ -274,8 +274,16 @@ fn main() {
 fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, usize, Family)> {
     // The base tier's rows are built for both hosted targets (an AOT image stencils them).
     let base: Vec<(String, usize)> = if matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-        let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), shards::NUMBER_WEIGHT));
+        let number_weight = |kind: u8| match kind {
+            _ if library::is_bitwise(kind) => shards::BITWISE_WEIGHT,
+            _ if library::is_compare(kind) || kind == library::BIT_TEST => shards::COMPARE_WEIGHT,
+            _ => shards::NUMBER_WEIGHT,
+        };
+        let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), number_weight(c.0)));
         let heap_weight = |kind: u8| match kind {
+            library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
+            library::IC_SET_ROW | library::IC_SET_INT_ROW => shards::IC_SET_WEIGHT,
+            library::SITE_STORE_ROW | library::THIS_STORE_ROW => shards::SITE_STORE_WEIGHT,
             library::INDEX_ROW | library::STORE_ROW => shards::INDEX_WEIGHT,
             library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
             | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::ELEMENT_WEIGHT,
@@ -284,7 +292,7 @@ fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, usize, Fam
         let heaps = library::heap_library().into_iter().map(|c| (format!("heap_row!({}, {}, {}, {}, {}, {});\n", library::heap_name(c), c.0, c.1, c.2, c.3, c.4), heap_weight(c.0)));
         // A supernode inlines each of its rows, so it weighs what they weigh together.
         let node_weight = |node: &supernode_rules::Node| match node {
-            supernode_rules::Node::Number(_) => shards::NUMBER_WEIGHT,
+            supernode_rules::Node::Number(code) => number_weight(code.0),
             supernode_rules::Node::Heap(code) => heap_weight(code.0),
         };
         let supers = supernodes::instances(listed).into_iter().map(|nodes| (format!("supernode_row!({}, {});\n", supernode_rules::name(&nodes), supernode_rules::macro_args(&nodes)), nodes.iter().map(node_weight).sum()));

@@ -2,25 +2,30 @@
 //! independent rustc invocations and the merge of their stencil tables. Pure data operations, so
 //! the unit tests (compiled into `quench-bjit`'s test build) can check them without rustc.
 
-/// The compile weight one shard holds at most, in row units. rustc holds every monomorphized
-/// row of its crate in memory at once, and a row's cost is its kind's (`NUMBER_WEIGHT` and after): a shard of
-/// 4096 number rows peaked near 4.6 GB, 219 typed element rows near 4.3 GB, 256 property, site and IC rows
-/// near 3.1 GB, and 626 such rows (weighed at 2 each) with 88 element rows near 9.6 GB, as did 360
-/// supernodes of an index row (weighed at 2). At this budget a shard stays near 2 to 2.5 GB beside the fixed
-/// cost of the shared row definitions, so `MAX_WORKERS` of them fit together.
-pub const SHARD_WEIGHT: usize = 1536;
+/// The compile weight one shard holds at most, in row units. A unit is about 12k instructions of the row's IR once
+/// LLVM's always-inliner has copied its staged step in (before any pass folds it), which is what a shard's LLVM time
+/// follows across every kind: about 0.85 s per million such instructions, so a unit is about 10 ms (Nov 29, clean
+/// build: 1024 bitwise rows at 38k each took 25 s, 2048 arithmetic rows at 15k 18 to 31 s, 1263 rows mostly compares
+/// at 46k 52 s). Beside that every shard pays rustc's fixed cost twice (its front end for the key's IR, then for the
+/// compile: 3 to 7 s each), which was most of the build's 34 typed element shards of 109 rows. A shard of 2500 units
+/// holds about 30M instructions and peaks near 2.5 GB, so `MAX_WORKERS` of them fit together.
+pub const SHARD_WEIGHT: usize = 2500;
 
-/// The weights of a row's kind, in units of a number row's cost: a heap row inlines its staged
-/// step (7 to 11 units measured for the property, site, IC and environment rows; the build weighs a
-/// supernode as its rows together), and an element row (an index read or store, plain or typed) the whole
-/// element family's.
+/// The weights of a row's kind, in units (`SHARD_WEIGHT`), from its inlined IR (`build.rs` `instances` names the
+/// kinds): an arithmetic, copy, control or Math Number row is about 14k to 18k (one unit), a bitwise row 38k
+/// (three), a compare or bit test 46k (four); most heap rows 1k to 11k (one), a plain index read or store 21k to 23k
+/// (two); a typed element read or store 43k to 60k (five); a site or this store 92k (eight); an IC set 183k (fifteen);
+/// and a row that runs a property read through the IC op interpreter (a field, held, IC get or IC holder get) 661k
+/// (55), since every op's handler is inlined before the row's ops fold them away.
 pub const NUMBER_WEIGHT: usize = 1;
-pub const HEAP_WEIGHT: usize = 8;
-pub const ELEMENT_WEIGHT: usize = 14;
-/// A plain index read or store row (`INDEX_ROW`, `STORE_ROW`): 476 store rows took 14 s and peaked at 613 MB in
-/// one shard (Nov 24), about 1.3 number rows each, so it weighs 2 units (it weighed 44 when it inlined every
-/// backing's element read and write, and its 34-row shards each paid rustc's fixed 2.5 s).
+pub const BITWISE_WEIGHT: usize = 3;
+pub const COMPARE_WEIGHT: usize = 4;
+pub const HEAP_WEIGHT: usize = 1;
 pub const INDEX_WEIGHT: usize = 2;
+pub const ELEMENT_WEIGHT: usize = 5;
+pub const SITE_STORE_WEIGHT: usize = 8;
+pub const IC_SET_WEIGHT: usize = 15;
+pub const FIELD_READ_WEIGHT: usize = 55;
 
 /// A direct call row (`direct_row!`): its frame's facts leave only the script call path in its IR
 /// (`CallFrame::NATIVE_CALLEES` and the facts beside it), 5.7k instructions inlined where the whole staged call path
