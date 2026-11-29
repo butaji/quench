@@ -49,7 +49,7 @@ fn declare<M: Module>(module: &mut M, program: &ResidualProgram, plan: &Plan) ->
     let (arena, cursor) = declare_arena(module, plan)?;
     let funcs = data(module, "qfuncs", plan.functions.len() * WORD_BYTES as usize)?;
     let strings = data(module, "qstrings", program.constants.len() * WORD_BYTES as usize)?;
-    let env = data(module, "qenv", plan.env_slots as usize * WORD_BYTES as usize)?;
+    let env = data(module, "qenv", (plan.env_slots as usize + 1) * WORD_BYTES as usize)?;
     Ok(Declared { functions: declare_functions(module, plan)?, write, puts, globals: declare_globals(module, plan)?, arena, cursor, funcs, strings, env, memset: declare_signature(module, "memset", &[pointer, types::I32, types::I32], Some(pointer))?, abort: declare_signature(module, "abort", &[], None)? })
 }
 

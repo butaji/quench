@@ -95,7 +95,7 @@ impl Body<'_> {
                 Some(atom) => self.load_global(module, builder, atom),
                 None => {
                     let address = data_addr(module, builder, self.declared.env);
-                    let address = builder.ins().iadd_imm_s(address, i64::from(WORD_BYTES * u32::from(slot)));
+                    let address = builder.ins().iadd_imm_s(address, i64::from(WORD_BYTES * (u32::from(slot) + 1)));
                     builder.ins().load(types::I32, ir::MemFlagsData::trusted(), address, 0)
                 }
             };
@@ -106,7 +106,7 @@ impl Body<'_> {
                 Some(atom) => self.store_global(module, builder, atom, value),
                 None => {
                     let address = data_addr(module, builder, self.declared.env);
-                    let address = builder.ins().iadd_imm_s(address, i64::from(WORD_BYTES * u32::from(slot)));
+                    let address = builder.ins().iadd_imm_s(address, i64::from(WORD_BYTES * (u32::from(slot) + 1)));
                     builder.ins().store(ir::MemFlagsData::trusted(), value, address, 0);
                 }
             }

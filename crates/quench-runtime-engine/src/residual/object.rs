@@ -38,5 +38,8 @@ pub(super) fn link(object: &[u8], out_path: &Path) -> Result<u64, UnsupportedRea
     if !output.status.success() {
         return Err(UnsupportedReason::Lowering(String::from_utf8_lossy(&output.stderr).into_owned()));
     }
+    if cfg!(target_os = "macos") {
+        let _ = Command::new("strip").arg("-x").arg(out_path).status();
+    }
     std::fs::metadata(out_path).map(|metadata| metadata.len()).map_err(|error| UnsupportedReason::Lowering(error.to_string()))
 }
