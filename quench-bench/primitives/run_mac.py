@@ -11,7 +11,7 @@ mark crosses execve. Engines interleave inside a round (median of `--rounds`); s
 p50 of `--startup-runs` N=0 runs beside the launcher's fork/exec floor; build time is the
 median of `--build-rounds` interleaved builds of each side.
 
-usage: run_mac.py [--quench BIN] [--out FILE] [--rounds N] [--startup-runs N] [FIXTURE...]
+usage: run_mac.py [--quench BIN] [--out FILE] [--rounds N] [--startup-runs N] [--profile NAME] [FIXTURE...]
 """
 
 import argparse
@@ -27,7 +27,7 @@ import time
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(DIR))
-FIXTURES = ("p0_hello", "p1_int_loop", "p2_struct_fields", "p3_mono_call", "p4_poly_dispatch", "p5_fixed_array", "p6_harness_io")
+FIXTURES = ("p0_hello", "p1_int_loop", "p2_struct_fields", "p3_mono_call", "p4_poly_dispatch", "p5_fixed_array", "p6_harness_io", "p7_readline")
 N = 6  # outer iterations of the wall/RSS axis (p0 ignores N), as `run.sh`
 TIMEOUT = 600  # a hung run must fail its cell, not stall the gate
 QUENCH_MODES = (("no-jit", "--no-jit"), ("b-jit", "--b-jit"), ("u-jit", "--u-jit"), ("default", None))
@@ -42,7 +42,10 @@ BARS = (
 )
 BUILD_COMMANDS = {
     "cc": (lambda ctx, f: ["cc", "-O2", "-o", ctx["paths"][f]["cbin"], os.path.join(DIR, f + ".c"), "-lm"], lambda ctx: {}),
-    "quench": (lambda ctx, f: [ctx["quench"], "compile", os.path.join(DIR, f + ".js"), "-o", ctx["paths"][f]["aot"]],
+    # The image is built in the profile the engine binary under test was built in (`--profile`),
+    # so the aot cells measure one build, not the default profile's support.
+    "quench": (lambda ctx, f: [ctx["quench"], "compile", os.path.join(DIR, f + ".js"), "-o", ctx["paths"][f]["aot"],
+                               "--profile", ctx["profile"]],
                lambda ctx: {"XDG_CACHE_HOME": os.path.join(ctx["work"], "cache", "compile")}),
 }
 LAUNCHER_C = r"""
@@ -108,15 +111,23 @@ def tail(path):
         return " / ".join(text.read().splitlines()[-2:])[:200]
 
 
-def run_measured(ctx, argv, extra_env, label):
+def fixture_stdin(fixture):
+    """A fixture's scripted stdin, where it has one (`p7_readline.stdin`); else none."""
+    path = os.path.join(DIR, fixture + ".stdin")
+    return path if os.path.exists(path) else None
+
+
+def run_measured(ctx, argv, extra_env, label, stdin_fixture=None):
     """One child run: {wall, rss, status, digest, error}; status -1 where no run happened."""
     result, stdout = os.path.join(ctx["work"], label + ".result"), os.path.join(ctx["work"], label + ".stdout")
     stderr = os.path.join(ctx["work"], label + ".stderr")
     started = time.perf_counter()
-    with open(stdout, "wb") as out, open(stderr, "wb") as err:
+    stdin_path = fixture_stdin(stdin_fixture) if stdin_fixture else None
+    with open(stdout, "wb") as out, open(stderr, "wb") as err, \
+            (open(stdin_path, "rb") if stdin_path else open(os.devnull, "rb")) as feed:
         try:
-            completed = subprocess.run([ctx["launcher"], result] + argv, stdout=out, stderr=err,
-                                       env=child_env(ctx, extra_env), timeout=TIMEOUT)
+            completed = subprocess.run([ctx["launcher"], result] + argv, stdin=feed, stdout=out,
+                                       stderr=err, env=child_env(ctx, extra_env), timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             return {"wall": TIMEOUT, "rss": 0, "status": -1, "digest": "", "error": "timed out after %ds" % TIMEOUT}
     with open(stdout, "rb") as out:
@@ -192,7 +203,7 @@ def warm(ctx, fixtures, engines):
         for e in engines:
             argv, env = invocation(e, f, N, ctx)
             for _ in range(2 if e in dict(QUENCH_MODES) else 1):
-                run_measured(ctx, argv, env, f + "." + e + ".warm")
+                run_measured(ctx, argv, env, f + "." + e + ".warm", f)
         if ctx["ops"][f] == 0:
             wait_for_startup_image(ctx)
 
@@ -204,7 +215,7 @@ def measure(ctx, fixtures, engines, rounds):
         for f in fixtures:
             for e in engines:
                 argv, env = invocation(e, f, N, ctx)
-                ctx["runs"][f][e].append(run_measured(ctx, argv, env, f + "." + e))
+                ctx["runs"][f][e].append(run_measured(ctx, argv, env, f + "." + e, f))
 
 
 def median_of(records, key):
@@ -226,7 +237,7 @@ def startup(ctx, fixtures, runs):
                 if e == "aot" and not ctx["paths"][f]["aot_size"]:
                     continue
                 argv, env = invocation(e, f, 0, ctx)
-                ctx["startup"][f][e].append(run_measured(ctx, argv, env, f + "." + e + ".start")["wall"])
+                ctx["startup"][f][e].append(run_measured(ctx, argv, env, f + "." + e + ".start", f)["wall"])
 
 
 def run_state(ctx, f, e):
@@ -465,6 +476,7 @@ def main(argv):
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--startup-runs", type=int, default=15)
     parser.add_argument("--build-rounds", type=int, default=3)
+    parser.add_argument("--profile", default="experiment", help="the cargo profile the images link")
     parser.add_argument("fixtures", nargs="*", default=list(FIXTURES))
     options = parser.parse_args(argv)
     if not os.access(options.quench, os.X_OK):
@@ -474,6 +486,7 @@ def main(argv):
            "fixtures": fixtures, "machine": machine_name(), "js": {f: os.path.join(DIR, f + ".js") for f in fixtures},
            "ops": {f: ops_per_iter(f) for f in fixtures}, "paths": {}, "rounds": options.rounds,
            "startup_runs": options.startup_runs, "build_rounds": options.build_rounds,
+           "profile": options.profile,
            "node": shutil.which("node"), "bun": shutil.which("bun")}
     ctx["load"] = [tuple(round(x, 2) for x in os.getloadavg())]
     ctx["launcher"] = build_launcher(ctx["work"])

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Per-primitive cost across engines: Quench modes and C under callgrind (Ir), and every engine
 # (Quench modes, C, Node, Bun) under a wall-clock/peak-RSS run.
-# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all seven)
+# Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all eight)
 # Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
@@ -15,7 +15,7 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 QUENCH_BINARY [fixture...]" >&2; exit 2; }
 Q=$(readlink -f "$1"); shift
 [ -x "$Q" ] || { echo "not executable: $Q" >&2; exit 2; }
-ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io"
+ALL="p0_hello p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch p5_fixed_array p6_harness_io p7_readline"
 FIX=${*:-$ALL}
 ENG="C no-jit b-jit u-jit default aot"
 command -v node >/dev/null && ENG="$ENG node-jitless node"
@@ -58,6 +58,8 @@ ops_of() { grep -o 'OPS_PER_ITER=[0-9]*' "$DIR/$1.js" | head -1 | cut -d= -f2; }
 
 job() { # fixture engine N kind(cg|time)
   local f=$1 e=$2 n=$3 k=$4 out="$W/$1.$2.$3.$4" cmd envs=()
+  # A fixture with scripted input (`p7_readline.stdin`) reads it; every other fixture reads nothing.
+  local feed=/dev/null; [ -f "$DIR/$f.stdin" ] && feed="$DIR/$f.stdin"
   case $e in
     C) cmd=("$W/$f.cbin" "$n") ;;
     aot) if [ "$k" = cg ]; then cmd=("$W/$f.aotsym" "$n"); else cmd=("$W/$f.aot" "$n"); fi ;;
@@ -76,9 +78,9 @@ job() { # fixture engine N kind(cg|time)
     # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
     local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
     env "${envs[@]}" "${dev[@]}" setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
-      "${cmd[@]}" > "$out.stdout" 2> "$out.err"
+      "${cmd[@]}" < "$feed" > "$out.stdout" 2> "$out.err"
   else
-    env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
+    env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" < "$feed" > "$out.stdout" 2> "$out.err"
   fi
 }
 export -f job ops_of
@@ -89,7 +91,8 @@ warm_start() { # fixture
   local e flag
   for e in no-jit b-jit u-jit default; do
     flag=(); [ "$e" = default ] || flag=("--$e")
-    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$Q" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
+    local feed=/dev/null; [ -f "$DIR/$1.stdin" ] && feed="$DIR/$1.stdin"
+    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$Q" "${flag[@]}" "$DIR/$1.js" 6 < "$feed" > /dev/null 2>&1; done
   done
   for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
 }
