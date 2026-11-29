@@ -9353,6 +9353,10 @@ pub(crate) fn body_may_amortize_in_lane(tiers: &Tiers, body: &quench_runtime::by
 pub(crate) fn body_may_amortize(tiers: &Tiers, body: &quench_runtime::bytecode::Function, tier: crate::compiled::admission::Tier) -> bool {
     body.loops() || body.code.len() >= tiers.amortizing_instructions(tier)
         || body.code.iter().any(|packed| quench_runtime::staged::Operation::<u64, ()>::is_plain_call(body.widened(*packed)))
+        // A body short enough for any caller to inline it (`LaneBody::max_inlined_instructions`)
+        // pays its entry once per caller body, not once per call: the caller's unit splices it
+        // (`lane_unit::unit`). The floor prices a body entered at each call, so it does not apply.
+        || (tier == tier_policy::body_tier_in_lane() && body.code.len() <= tiers.lane_body.max_inlined_instructions)
 }
 
 /// Whether native entries of `body` can pay: a loop-free body shorter than an entry's
