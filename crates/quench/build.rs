@@ -73,6 +73,16 @@ fn main() {
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
+    // Darwin takes the same idea as a symbol order (`link/<arch>-apple-darwin.order`): a run
+    // touches whole pages, so the functions it executes must not share pages with cold code.
+    if os == "macos" {
+        let order = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default())
+            .join(format!("link/{}-apple-darwin.order", env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default()));
+        println!("cargo:rerun-if-changed={}", order.display());
+        if order.exists() {
+            println!("cargo:rustc-link-arg-bins=-Wl,-order_file,{}", order.display());
+        }
+    }
     export_link_arguments(&link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF)));
 }
 
