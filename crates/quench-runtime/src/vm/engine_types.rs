@@ -912,6 +912,10 @@ pub struct LaneArrayStep {
 }
 
 pub struct LaneMethod {
+    /// The function this body was compiled for (`LaneMethodFacts::function`): the id its entry
+    /// cell and its tier state are keyed by, which a run's report names instead of the lane's
+    /// activation (`fallback_sites::body_ended`).
+    pub function: u32,
     /// The slot observations and holder shapes its code relies on (`LaneDependencies`).
     pub dependencies: LaneDependencies,
     /// The Stable facts its code folded, each a dependency its publication takes.

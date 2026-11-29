@@ -63,7 +63,7 @@ fn loop_refused(cx: *mut LaneContext, site: &LoopSite) {
 #[inline(always)]
 pub(crate) fn body_ended(cx: *mut LaneContext, method: &crate::compiled::LaneMethod, function: u32, exit: crate::compiled::LaneExit) {
     if !matches!(exit, crate::compiled::LaneExit::Returned { .. }) && quench_runtime::trace::Channel::BodyLeave.on() {
-        eprintln!("QUENCH_BODY_LEAVE function={function} exit={exit:?} lane={}", crate::dispatch_fast::running_function_in_lane(cx));
+        eprintln!("QUENCH_BODY_LEAVE body={} view={function} exit={exit:?} lane={}", method.function, crate::dispatch_fast::running_function_in_lane(cx));
     }
     if quench_runtime::fallback::on() { body_left(cx, method, exit); }
 }
