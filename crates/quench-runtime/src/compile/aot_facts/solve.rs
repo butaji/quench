@@ -87,7 +87,7 @@ fn collect(facts: &mut AotFacts, flows: &[FunctionFlow], census: &Census) {
 
 /// One register call's target, closed set or construction, or its known host operation.
 fn collect_call(facts: &mut AotFacts, id: u32, call: &flow::Call, census: &Census) {
-    if call.host.is_some() { facts.host_calls.insert((id, call.pc)); return; }
+    if let Some(host) = call.host { facts.host_calls.insert((id, call.pc), host); return; }
     if !call.construct && let Some(set) = census.candidates(call.callee) {
         facts.call_candidates.insert((id, call.pc), set.iter().copied().collect());
     }

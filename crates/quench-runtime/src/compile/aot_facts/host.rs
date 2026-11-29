@@ -26,7 +26,7 @@ pub(super) enum Host {
 
 /// What a known host operation yields, and whether it writes an array.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum HostOp {
+pub enum HostOp {
     /// A Number (`Math.log`, `Date.now`, `charCodeAt`).
     Number,
     /// A String (`toFixed`, `concat`).
@@ -45,7 +45,7 @@ pub(super) enum HostOp {
 
 impl HostOp {
     /// The type a register holding this operation's result takes.
-    pub(super) const fn result(self) -> Type {
+    pub const fn result(self) -> Type {
         match self {
             Self::Number | Self::Length | Self::Push => Type::NUMBER,
             Self::String => Type::language(crate::ValueType::String),
@@ -55,7 +55,7 @@ impl HostOp {
     }
 
     /// Whether the call stores its first argument into its receiver's array (`Push`).
-    pub(super) const fn pushes(self) -> bool {
+    pub const fn pushes(self) -> bool {
         matches!(self, Self::Push)
     }
 }

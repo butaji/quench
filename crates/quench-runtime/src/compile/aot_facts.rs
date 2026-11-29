@@ -26,11 +26,12 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::bytecode::ResidualProgram;
 use crate::typed_ir::Representation;
 pub use gate::World;
+pub use host::HostOp;
 pub use value::{Class, FixedArray};
 
 /// The facts of one program.
@@ -77,7 +78,7 @@ pub struct AotFacts {
     pub(crate) field_classes: BTreeMap<(u32, u32), value::Class>,
     /// The call sites a known host operation answers (`host::Hosts`): proven, though no program
     /// function is their target.
-    pub(crate) host_calls: BTreeSet<(u32, u32)>,
+    pub(crate) host_calls: BTreeMap<(u32, u32), HostOp>,
     /// Per constructed class and instance field, the fixed array its own stores write.
     pub(crate) arrays_on: BTreeMap<(u32, u32), value::FixedArray>,
     /// The field read/store sites the analysis saw, proven by `field_owners` or not.
@@ -188,7 +189,12 @@ impl AotFacts {
 
     /// Whether the call at `pc` of `function` is a known host operation.
     pub fn host_call(&self, function: u32, pc: u32) -> bool {
-        self.host_calls.contains(&(function, pc))
+        self.host_calls.contains_key(&(function, pc))
+    }
+
+    /// The known host operation the call at `pc` of `function` is, where one answers it.
+    pub fn host_operation(&self, function: u32, pc: u32) -> Option<HostOp> {
+        self.host_calls.get(&(function, pc)).copied()
     }
 
     /// How many calls a known host operation answers.
