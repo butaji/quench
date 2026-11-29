@@ -185,19 +185,20 @@ impl std::fmt::Write for Fnv {
 /// compile request passes.
 pub(crate) fn pays_compile(tiers: &Tiers, program: &ResidualProgram, function: u32, (entries, recursive): (u32, bool), ir: usize, caller: &crate::dispatch_fast::LaneView, unplanned: bool, diagnostics: bool) -> super::tier_model::Pick {
     let length = program.function_get(function as usize).map_or(0, |body| body.code.len()) as u64;
-    super::tier_model::decide(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive }, unplanned, diagnostics)
+    let inlinable = usize::try_from(length).is_ok_and(|length| length <= tiers.lane_body.max_inlined_instructions);
+    super::tier_model::decide(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive, inlinable }, unplanned, diagnostics)
 }
 
 /// Whether `caller`'s body, compiled quick from a plan of `ir` instructions, moves to an
 /// optimizing compile now that it has run `entries` times (`tier_model::optimizes`).
 pub(crate) fn optimizes_quick_body(tiers: &Tiers, caller: &crate::dispatch_fast::LaneView, length: u64, entries: u32, ir: usize) -> bool {
-    super::tier_model::optimizes(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive: false })
+    super::tier_model::optimizes(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive: false, inlinable: false })
 }
 
 /// Whether `caller`'s b-jit body, which the default mode started it on, moves to u-jit now that it has
 /// completed `entries` runs, its function `length` bytecodes long and of `ir` estimated IR (`tier_model::promotes`).
 pub(crate) fn promotes_base_body(tiers: &Tiers, caller: &crate::dispatch_fast::LaneView, length: u64, entries: u32, ir: usize) -> bool {
-    super::tier_model::promotes(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive: false })
+    super::tier_model::promotes(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive: false, inlinable: false })
 }
 
 /// The calls a plan keeps are its caller's facts and the demand for their callees' bodies: a

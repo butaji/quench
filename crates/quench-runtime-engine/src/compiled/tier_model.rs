@@ -25,6 +25,10 @@ pub(crate) struct Observed {
     /// It calls itself back (`lane_facts::recursion_cycle`): a u-jit body's entries inside a call tree are its own
     /// direct calls, so no entry of it pays `body_entry_ns`.
     pub(crate) recursive: bool,
+    /// Its length fits a caller's inline budget (`LaneBody::max_inlined_instructions`): the calls
+    /// it is entered through are its callers' spliced copies, so like a recursive body it pays no
+    /// `body_entry_ns` per call. The compile pays back from the callers' work.
+    pub(crate) inlinable: bool,
 }
 
 /// The part per thousand of a compile's time that waits on the running program: the prior's
@@ -63,7 +67,9 @@ pub(crate) fn net_gain_ns(future: u64, saved: u64, outlay: u64) -> i128 {
 }
 
 /// The crossing an entry of `observed`'s u-jit body pays: none for a recursive one (`Observed::recursive`).
-fn ultra_entry_ns(priors: &Priors, observed: &Observed) -> u64 { if observed.recursive { 0 } else { priors.body_entry_ns } }
+fn ultra_entry_ns(priors: &Priors, observed: &Observed) -> u64 {
+    if observed.recursive || observed.inlinable { 0 } else { priors.body_entry_ns }
+}
 
 /// What one entry of `observed` takes from the interpreter in code taking `share` per mille of
 /// its time per bytecode, and the region crossings it makes: the work it leaves to native code
@@ -231,7 +237,7 @@ mod tests {
     use quench_runtime::vm::tier_policy::TEST_PRIORS as PRIORS;
 
 
-    fn observed(length: u64, loop_work: u64, entries: u32, region_runs: u64, ir: usize) -> Observed { Observed { length, loop_work, entries, region_runs, ir, recursive: false } }
+    fn observed(length: u64, loop_work: u64, entries: u32, region_runs: u64, ir: usize) -> Observed { Observed { length, loop_work, entries, region_runs, ir, recursive: false, inlinable: false } }
     fn net(observed: &Observed) -> i64 { net_ns(&PRIORS, PRIORS.body_share, PRIORS.compile_ns_per_ir, PER_MILLE, observed) }
 
     #[test]
