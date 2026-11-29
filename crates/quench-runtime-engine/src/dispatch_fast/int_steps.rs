@@ -9,10 +9,10 @@ use quench_runtime::staged::meaning::{means, Meaning};
 use quench_runtime::vm::engine_types::LaneView;
 
 /// The counter of `step` where it is a flagless `i++` in place, and its kind where that is an int32 one.
-fn int_counter(step: WideInstruction, kinds: &int_kinds::IntKinds) -> Option<(u16, bool)> {
+fn int_counter(pc: usize, step: WideInstruction, kinds: &int_kinds::IntKinds) -> Option<(u16, bool)> {
     let in_place = means(step, Meaning::IncDec) && step.numeric_local_target().is_none() && step.boolean_flag() == Some(false)
         && step.result_flags() == 0 && step.result_register() == step.register_b();
-    let kind = kinds.of(step.register_b());
+    let kind = kinds.of(pc, step.register_b());
     (in_place && kind != int_kinds::Kind::Tagged).then(|| (step.register_b(), kind == int_kinds::Kind::Speculative))
 }
 
@@ -24,7 +24,7 @@ pub(crate) fn prove_loop_steps(decoded: &[WideInstruction], records: &mut [LaneI
     let record = std::mem::size_of::<LaneInstruction>() as isize;
     let mut held = Vec::new();
     for head in 0..decoded.len().saturating_sub(1) {
-        let Some((counter, speculative)) = int_counter(decoded[head], kinds) else { continue };
+        let Some((counter, speculative)) = int_counter(head, decoded[head], kinds) else { continue };
         if quench_runtime::staged::jumps(decoded[head + 1].op()) && decoded[head + 1].jump_target() <= head as u32 + 1 {
             if speculative { speculating.extend(proven_step_forms().into_iter().map(|(checked, proven)| (head as u32, proven as *const (), checked as *const ()))); }
             held.push((head as u32, counter, speculative));

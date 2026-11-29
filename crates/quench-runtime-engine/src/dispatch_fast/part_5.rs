@@ -470,7 +470,7 @@ pub(crate) fn derive_lane_view<'live>(
     // A loop kernel or vector region writes its registers from its own code, under no kind.
     let int_kinds = (!wasm && loop_kernels.is_empty() && vector_regions.is_empty())
         .then(|| int_kinds::analyze(&decoded, constants, live().map(|masks| &**masks), usize::from(function.registers),
-            resolves_names, plan.speculates))
+            resolves_names, plan.speculates, !function.handlers.is_empty()))
         .flatten();
     let mut int_speculating = Vec::new();
     if !wasm {
@@ -885,8 +885,8 @@ pub(super) fn specialize_plain_operators(decoded: &[WideInstruction], constants:
         if let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick) {
             records[pc].handler = handler as *const ();
             // The proven form, where the kinds prove each register operand an int32.
-            let proven = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(register)));
-            let speculative = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.of(register) == int_kinds::Kind::Speculative));
+            let proven = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.proven(pc, register)));
+            let speculative = |operand: quench_runtime::bytecode::Operand| operand.register_index().is_some_and(|register| kinds.is_some_and(|kinds| kinds.of(pc, register) == int_kinds::Kind::Speculative));
             let proven_form = match form {
                 OPERANDS_REGISTERS if acc == 0 && proven(left) && proven(right) => Some(OPERANDS_PROVEN),
                 OPERANDS_REGISTER_INT32 if acc == 0 && proven(left) => Some(OPERANDS_PROVEN_INT32),
@@ -1081,9 +1081,9 @@ pub(super) fn checked_step(handler: *const ()) -> Option<(Handler, Handler)> {
 pub(super) fn prove_compare_jumps(constants: &[Value], records: &mut [LaneInstruction], kinds: &int_kinds::IntKinds,
     speculating: &mut Vec<(u32, *const (), *const ())>) {
     use quench_runtime::bytecode::Operand;
-    let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(register));
-    let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(register) == int_kinds::Kind::Speculative);
     for (pc, record) in records.iter_mut().enumerate() {
+        let proven = |operand: Operand| operand.register_index().is_some_and(|register| kinds.proven(pc, register));
+        let speculative = |operand: Operand| operand.register_index().is_some_and(|register| kinds.of(pc, register) == int_kinds::Kind::Speculative);
         let (left, right) = (Operand(record.b), Operand(record.c));
         let Some((proven_handler, formed)) = lane_frame::proven_compare_jump(record, constants, proven) else {
             if let Some(guarded) = lane_frame::guarded_compare_jump(record) { record.handler = guarded as *const (); }
