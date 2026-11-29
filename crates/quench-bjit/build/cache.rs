@@ -3,7 +3,7 @@
 //! flags file's flags), and the closure of IR its rows reach (`ir_key`). An object is reused wherever its key is the
 //! same, on any rerun, branch or box; the rows' checks still run on every read.
 
-use std::{path::Path, process::Command};
+use std::{fs, path::{Path, PathBuf}, process::Command};
 
 /// FNV-1a over 128 bits: a stable hash (the standard library's is not promised across releases), wide enough that
 /// two different inputs never share a key in practice.
@@ -41,6 +41,23 @@ pub fn object_key(rustc: &Path, args: &[String], closure: &str) -> String {
         hash.field(arg.as_bytes());
     }
     hash.field(closure.as_bytes());
+    format!("{:032x}", hash.0)
+}
+
+/// The digest of the inputs every shard key is made of at once: the toolchain, the target, the arguments of each
+/// variant's shard command, and the contents of every file in `files` (`inputs_key` in `build.rs`).
+pub fn inputs_key(rustc: &Path, args: &[String], files: &[PathBuf]) -> String {
+    let mut hash = Fnv::new();
+    hash.field(rustc.as_os_str().as_encoded_bytes());
+    hash.field(&toolchain(rustc));
+    hash.field(std::env::var("TARGET").unwrap_or_default().as_bytes());
+    for arg in args {
+        hash.field(arg.as_bytes());
+    }
+    for file in files {
+        hash.field(file.as_os_str().as_encoded_bytes());
+        hash.field(&fs::read(file).unwrap_or_default());
+    }
     format!("{:032x}", hash.0)
 }
 
