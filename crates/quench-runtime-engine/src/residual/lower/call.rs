@@ -52,7 +52,7 @@ impl Body<'_> {
         let Some((code, registers_count, params, locals)) = self.inlinable(target) else { return Ok(None) };
         let variables: Vec<Variable> = (0..usize::from(registers_count + locals)).map(|_| builder.declare_var(types::I32)).collect();
         let receiver = self.receiver(builder, invocation, registers, this);
-        self.bind_arguments(builder, variables[0], &variables, params, invocation, registers, receiver);
+        self.bind_arguments(builder, &variables, params, invocation, registers);
         let body = super::Body {
             id: target, plan: self.plan, declared: self.declared, program: self.program,
             global_vars: std::cell::RefCell::new(Vec::new()), constants: std::cell::RefCell::new(Vec::new()),
@@ -84,12 +84,10 @@ impl Body<'_> {
         allowed.then_some((code, function.registers, function.params, function.locals))
     }
 
-    fn bind_arguments(&self, builder: &mut FunctionBuilder, receiver_slot: Variable, variables: &[Variable], params: u16, invocation: Invocation, registers: &[Variable], receiver: Value) {
-        if let Some(slot) = variables.first() { builder.def_var(*slot, receiver); }
-        let _ = receiver_slot;
+    fn bind_arguments(&self, builder: &mut FunctionBuilder, variables: &[Variable], params: u16, invocation: Invocation, registers: &[Variable]) {
         for index in 0..params {
             let argument = self.argument(builder, invocation, index, registers);
-            if let Some(slot) = variables.get(usize::from(index) + 1).copied() { builder.def_var(slot, argument); }
+            if let Some(slot) = variables.get(usize::from(index)).copied() { builder.def_var(slot, argument); }
         }
     }
 
