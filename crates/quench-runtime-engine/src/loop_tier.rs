@@ -317,7 +317,7 @@ pub(crate) fn loop_compile_in_lane(
     machine.host.before_native_compilation();
     // SAFETY: the program's views outlive the lane run.
     let own = unsafe { &*(*cx).views }.get(function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let (native_field_loads, store_loads) = (native_field_loads(machine, own.filter(|_| !base), region), native_store_loads(machine, region));
+    let (native_field_loads, store_loads) = (native_field_loads(machine, own.filter(|_| !base), region), native_store_loads(machine, region, r));
     let types = entry_types(region, r);
     // A loop array's base, or a field read's, is no entry register of the region: its string is sampled here too.
     let field_bases = region.field_reads().keys().filter_map(|offset| match region.instructions()[*offset as usize].field_lookup() {
@@ -462,16 +462,37 @@ fn native_field_loads(machine: &Vm, own: Option<&super::LaneView>, region: &crat
 
 /// The descriptors of the stores of `region`, by cache site: native
 /// code stores in place through the arms they give (`site_store_plan`), as a read does.
-fn native_store_loads(machine: &Vm, region: &crate::compiled::LoopRegion)
+fn native_store_loads(machine: &Vm, region: &crate::compiled::LoopRegion, r: Registers)
     -> Vec<(u16, Vec<crate::compiled::NativeFieldLoad>)> {
     let available = machine.heap_reads().object_record_base().is_some() && region.inlining.is_none();
     // A receiver the region keeps stores through the same arms: a store with no read of its
     // field carries no projected slot (`Lowering::loop_stores`), and with no arm it would leave.
-    let mut sites: Vec<u16> = region.dynamic_store_sites().chain(region.field_store_sites.iter().map(|store| store.cache_site)).collect();
+    // A store through a receiver the region never writes takes the live receiver's own slot as its edge fact
+    // (`store_loads_or_entry`): with neither, its row runs the generic site path every iteration.
+    let invariant = region.instructions().iter().filter_map(|instruction| instruction.field_store_register().map(|_| instruction.cache_site_index()));
+    let mut sites: Vec<u16> = region.dynamic_store_sites().chain(region.field_store_sites.iter().map(|store| store.cache_site)).chain(invariant).collect();
     sites.sort_unstable();
     sites.dedup();
     sites.into_iter().filter(|_| available)
-        .map(|site| (site, machine.native_field_load_descriptors(site))).collect()
+        .map(|site| (site, store_loads_or_entry(machine, region, site, r))).collect()
+}
+
+/// A store site's loads: what its cache entry holds, or, where it holds none, the edge fact of the live receiver
+/// the loop enters with (`Vm::native_field_load_of`). The latter needs a receiver register the loop never writes,
+/// so the one object the entry saw is the one every iteration stores to; the entry guards its shape
+/// (`osr_compile::loop_shapes`), and the store's row is planned from that shape, not from an observation.
+fn store_loads_or_entry(machine: &Vm, region: &crate::compiled::LoopRegion, site: u16, r: Registers) -> Vec<crate::compiled::NativeFieldLoad> {
+    let cached = machine.native_field_load_descriptors(site);
+    if !cached.is_empty() {
+        return cached;
+    }
+    let code = region.instructions();
+    let Some(store) = code.iter().find(|instruction| instruction.field_store_register().is_some() && instruction.cache_site_index() == site) else { return cached };
+    let Some(receiver) = store.field_store_register() else { return cached };
+    if code.iter().any(|instruction| instruction.written_registers().any(|written| written == receiver)) {
+        return cached;
+    }
+    machine.native_field_load_of(r.get(receiver), store.atom_index()).into_iter().collect()
 }
 
 /// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:

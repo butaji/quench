@@ -105,6 +105,13 @@ pub(crate) fn site_read_row(object: Register, site: u16, dst: Register) -> Decod
     Decoded { hole: entry_offset(site), ..Decoded::heap(Heap::Site, Some(dst), Some(Source::Register(object)), None) }
 }
 
+/// The row of a named field store of the value in register `value` to the object in register `object` through cache site
+/// `site`, with no facts about the site: what `field_store_row` decodes for an unknown site (`Heap::SiteStore`, no `ic`). The
+/// entry's own data slot answers where the object has the shape the site names; any other store leaves to the interpreter.
+pub(crate) fn site_store_row(object: Register, site: u16, atom: u32, value: Register) -> Decoded {
+    Decoded { base: Some(object), hole: entry_offset(site), atom: Some(atom), ..Decoded::heap(Heap::SiteStore, None, Some(Source::Register(value)), None) }
+}
+
 /// The row of a named field store to a register's object, or to `this`, through the site's cache
 /// entry (`entry::site_store`), where the store may run in place (`Known::stores_in_place`).
 pub(crate) fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {

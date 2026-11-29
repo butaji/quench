@@ -6,7 +6,7 @@ use quench_runtime::staged::property::StoreArm;
 use quench_runtime::staged::{BinaryClass, Constant, DecodeContext, Operation};
 pub(crate) mod fields;
 use fields::{field_row, field_store_row};
-pub(crate) use fields::{site_read_row, stores_field};
+pub(crate) use fields::{site_read_row, site_store_row, stores_field};
 pub(crate) mod number_rows;
 pub(crate) use number_rows::{numeric_row, staged_binary, staged_unary};
 
