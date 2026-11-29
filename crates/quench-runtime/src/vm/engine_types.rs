@@ -273,6 +273,10 @@ pub struct LaneNativeCall {
 /// write this one, take the general path, so the memory view tracks the
 /// register exactly.
 pub struct LaneView {
+    /// The function this view was derived for (`derive_lane_view`), which a body's runs report
+    /// (`fallback_sites::body_ended`): the lane's running function is the activation's, not the
+    /// body's, so a diagnostic that reads it names the wrong function.
+    pub function: u32,
     /// A record's handler may change while the lane runs (`requicken`); its other fields do not.
     pub records: Records,
     /// Per instruction, whether the general loop enters the lane there: the

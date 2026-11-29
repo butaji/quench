@@ -1130,7 +1130,7 @@ pub(super) fn note_warming_leave_in_lane(cx: *mut LaneContext, own: &LaneView) {
 /// Counts a run of `own`'s body that ended at `exit` on its typed edge (`ExitTable::cross`), and in the diagnostics leave table.
 #[inline(always)]
 pub(super) fn record_end_in_lane(cx: *mut LaneContext, own: &LaneView, method: &crate::compiled::LaneMethod, exit: crate::compiled::LaneExit) {
-    crate::compiled::fallback_sites::body_ended(cx, method, exit);
+    crate::compiled::fallback_sites::body_ended(cx, method, own.function, exit);
     method.exits.cross(exit);
     if unsafe { vm(cx) }.programs.js_jit_diagnostics_enabled() {
         own.tier().body_stats.ended(exit, &method.exits, &method.inlined, crate::compiled::take_lane_exit_line());

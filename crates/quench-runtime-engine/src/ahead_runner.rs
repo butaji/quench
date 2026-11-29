@@ -55,6 +55,7 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
     if let Some(first) = entries.first_mut() { *first = 1; }
     let base = records.base();
     LaneView {
+        function: 0,
         records,
         entries: entries.into_boxed_slice(),
         tiers,

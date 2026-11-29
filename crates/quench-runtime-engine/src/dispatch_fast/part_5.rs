@@ -581,6 +581,7 @@ pub(crate) fn derive_lane_view<'live>(
     loop_at_backedge.sort_unstable();
     loop_at_backedge.dedup_by_key(|&mut (backedge, _)| backedge);
     LaneView {
+        function: function_id,
         records,
         entries,
         tiers,
