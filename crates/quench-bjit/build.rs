@@ -241,6 +241,9 @@ fn main() {
     }
     watch(&all_watched);
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
+    let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
+    let inputs_file = out.join("inputs.key");
+    INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
     let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, _))| shard_job(&out, shard, *family, *cpu)).collect::<Vec<_>>()).collect();
     let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
     // `rows.rs` builds the Wasm entry and leave routines on every target but Apple AArch64, so each listed routine is a row there.
@@ -261,6 +264,7 @@ fn main() {
     }
     fs::write(&table, tables).unwrap();
     prune_objects(&out, &built_keys());
+    fs::write(&inputs_file, &inputs).unwrap();
 }
 
 /// One macro invocation per generated row, the unit `shards::split` distributes, with its
@@ -348,6 +352,11 @@ impl Shard {
     /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
     /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
     fn key(&self, shard: usize) -> String {
+        if inputs_unchanged() && let Ok(key) = fs::read_to_string(self.stem.with_extension("key")) {
+            let key = key.trim().to_string();
+            BUILT_KEYS.lock().unwrap().insert(key.clone());
+            return key;
+        }
         let ll = self.stem.with_extension("ll");
         let mut args = Vec::new();
         let mut at = 0;
@@ -381,6 +390,30 @@ impl Shard {
         let out = self.stem.parent().expect("OUT_DIR");
         fs::read_to_string(self.stem.with_extension("key")).is_ok_and(|key| object(out, key.trim()).is_file())
     }
+}
+
+/// Whether every input of every shard is what the last finished build used (`inputs_key`): then each shard's key
+/// file is its key and no shard's IR needs emitting.
+fn inputs_unchanged() -> bool {
+    INPUTS_UNCHANGED.load(Ordering::Relaxed)
+}
+
+static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Digest of every input the shard keys are made of at once: the watched sources, the generated instance and
+/// call-rows files of every shard, the flags, and the toolchain. Equal digests mean equal shard keys.
+fn inputs_key(out: &Path, watched: &std::collections::BTreeSet<PathBuf>, shards: usize, variants: &[(&str, Option<&str>)]) -> String {
+    let mut files: Vec<PathBuf> = watched.iter().cloned().collect();
+    files.extend(EXTRA_WATCHED.iter().map(|extra| manifest_dir().join(extra)));
+    files.extend((0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]));
+    let args: Vec<String> = variants.iter().flat_map(|(_, cpu)| {
+        let mut args = base_args();
+        if let Some(cpu) = cpu {
+            args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
+        }
+        args
+    }).collect();
+    cache::inputs_key(&rustc(), &args, &files)
 }
 
 /// The object of key `key` in this build's store.
