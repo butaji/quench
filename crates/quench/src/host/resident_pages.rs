@@ -145,49 +145,6 @@ pub const ADOPTED_HOLD_WORK: u64 = LOAD_RELEASE_INTERVAL;
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub const ADOPTED_HOLD_WORK: u64 = 0;
 
-/// The first function of the code every run's start executes, which the link order places
-/// together, ahead of `quench_start_text_end` (`link/x86_64-linux.order`, `tools/link-order.sh`).
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_start_text_begin() -> u32 {
-    std::hint::black_box(1)
-}
-
-/// The function the link order places right after the start's code.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_start_text_end() -> u32 {
-    std::hint::black_box(2)
-}
-
-/// `madvise`'s populate-for-reading advice (Linux 5.14): maps every page of a range at once.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const MADV_POPULATE_READ: libc::c_int = 22;
-/// The most start code `populate_start_text` maps: a link without the start's order places
-/// the two marks anywhere.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const START_TEXT_MOST_BYTES: usize = 8 << 20;
-
-/// Maps the start's code in one call. With `map_touched_pages_only` each code page the start
-/// touches faults alone, and the start touches the run of pages the link order packed it into
-/// (P0 hello, x86_64, experiment build, 2026-11-29: 424 of them, trained on warm starts that
-/// map the startup image, which neither parse nor compile); one populate maps them
-/// all for a fraction of what their faults cost, and nothing the start would not touch.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn populate_start_text() {
-    let (begin, end) = (quench_start_text_begin as *const () as usize, quench_start_text_end as *const () as usize);
-    if end <= begin || end - begin > START_TEXT_MOST_BYTES {
-        return;
-    }
-    let start = begin - begin % page_size();
-    // SAFETY: advice on this executable's own code mapping, which reading never changes.
-    unsafe {
-        libc::madvise(start as *mut libc::c_void, end - start, MADV_POPULATE_READ);
-    }
-}
-
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1028,7 +985,7 @@ fn executable_relro() -> Option<(usize, usize)> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn page_size() -> usize {
+pub(super) fn page_size() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }

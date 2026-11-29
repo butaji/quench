@@ -81,7 +81,23 @@ fn main() {
         // basic blocks: the qualification build's block layout (`bolt-profile`).
         println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
     }
-    export_link_arguments(&link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF)));
+    let arguments = link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF));
+    if arguments.iter().any(|argument| argument.starts_with(ORDER_OPTION)) {
+        align_code_to_huge_pages();
+    }
+    export_link_arguments(&arguments);
+}
+
+/// The x86_64 huge page, 2 MiB (`host::start_text::HUGE_PAGE_BYTES`).
+const HUGE_PAGE_OPTION: &str = "-Wl,-z,max-page-size=0x200000";
+
+/// Starts each of the CLI's segments on a huge page boundary, in the file as in memory, so the
+/// trained order's start block, first in the code segment, lies in one huge page
+/// (`host::start_text`). The file grows by the padding, which no run reads (P0, 2026-11-29:
+/// 104 -> 108 MB); compiled images keep the default layout.
+fn align_code_to_huge_pages() {
+    println!("cargo:rustc-link-arg-bin=quench={HUGE_PAGE_OPTION}");
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,-z,separate-loadable-segments");
 }
 
 /// The C compiler's static unwinder, which `-static-libgcc` links.
