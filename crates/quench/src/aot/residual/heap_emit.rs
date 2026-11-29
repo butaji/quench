@@ -93,11 +93,10 @@ impl Emitter<'_, '_> {
 
     /// A construction of a known function: an object of its class from the arena, which the
     /// function then fills as its `this`.
-    pub(super) fn construct(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+    pub(super) fn construct(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Val::Closure(class) = kinds::register(state, instruction.register_b())? else { return Err("a construction of no known function".into()) };
         let ConstructArguments::Registers(window) = instruction.construct_arguments() else { return Err("a construction with spread arguments".into()) };
-        let size = self.b.ins().iconst(self.module.pointer, self.module.analysis.facts.size(class) as i64);
-        let object = self.edge_call(Edge::ArenaAllocate, &[size])[0];
+        let object = self.allocate(pc, self.module.analysis.facts.size(class));
         self.call_function(state, class, Some(object), window)?;
         Ok(Held::Pointer(object))
     }

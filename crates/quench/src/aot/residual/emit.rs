@@ -130,7 +130,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 return self.jump(pc, pc + 1);
             }
             Op::Call => self.call(&state, instruction)?,
-            Op::Construct => self.construct(&state, instruction)?,
+            Op::Construct => self.construct(pc, &state, instruction)?,
             _ => self.value(pc, &state, instruction)?,
         };
         if returning {
@@ -336,7 +336,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::GetField => self.get_field(pc, state, instruction)?,
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
-            Op::MakeArray => self.make_array(instruction),
+            Op::MakeArray => self.make_array(pc, instruction),
             Op::Move => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,

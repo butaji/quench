@@ -14,6 +14,8 @@ use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData};
 const LENGTH_SLOT_BYTES: u32 = 8;
 /// The alignment of that slot as a power of two: 2^3 bytes, a 64-bit word.
 const LENGTH_SLOT_ALIGN_SHIFT: u8 = 3;
+/// The alignment of an object in a frame slot as a power of two: a word, its fields' unit.
+const WORD_ALIGN_SHIFT: u8 = 3;
 
 impl Emitter<'_, '_> {
     /// `process.argv[index]`: the edge row's bytes and length.
@@ -59,10 +61,22 @@ impl Emitter<'_, '_> {
         Held::Pointer(self.b.use_var(var))
     }
 
-    /// An array literal's words, from the arena.
-    pub(super) fn make_array(&mut self, instruction: WideInstruction) -> Held {
-        let size = self.b.ins().iconst(self.module.pointer, (instruction.imm() as usize).max(1) as i64 * FIELD_BYTES as i64);
-        Held::Pointer(self.edge_call(Edge::ArenaAllocate, &[size])[0])
+    /// An array literal's words.
+    pub(super) fn make_array(&mut self, pc: usize, instruction: WideInstruction) -> Held {
+        Held::Pointer(self.allocate(pc, (instruction.imm() as usize).max(1) * FIELD_BYTES))
+    }
+
+    /// `bytes` for the object the instruction at `pc` builds. A function that owns its objects
+    /// (`heap::mark_regions`: none outlives its return) and builds this one at most once per
+    /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
+    /// one `lea` at each use rather than a register held across calls; others take the arena.
+    pub(super) fn allocate(&mut self, pc: usize, bytes: usize) -> ir::Value {
+        if self.kinds.region && self.built_once(pc) {
+            let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, bytes as u32, WORD_ALIGN_SHIFT));
+            return self.b.ins().stack_addr(self.module.pointer, slot, 0);
+        }
+        let size = self.b.ins().iconst(self.module.pointer, bytes as i64);
+        self.edge_call(Edge::ArenaAllocate, &[size])[0]
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.
@@ -83,7 +97,34 @@ impl Emitter<'_, '_> {
             _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
         };
         self.b.ins().store(MemFlagsData::trusted(), value, address, 0);
+        if let Some(key) = self.element_key((function, pc), instruction.imm() as usize, &element) {
+            let var = self.vars.get(&mut self.b, key);
+            self.b.def_var(var, value);
+        }
         Ok(())
+    }
+
+    /// The variable an element of the array literal at `site` stays in, where this function builds
+    /// the literal at most once per entry: residual arrays are never written after their
+    /// definitions, so a read of the element is the value defined (Static binding), no load.
+    fn element_key(&self, site: (u32, u32), index: usize, element: &Val) -> Option<Key> {
+        let rank = element.rank().or_else(|| element.is_pointer().then_some(super::lower::POINTER_ELEMENT))?;
+        (site.0 == self.index && self.built_once(site.1 as usize)).then_some(Key::Element(site.1, index, rank))
+    }
+
+    /// Whether no path from the instruction at `pc` comes back to it.
+    fn built_once(&self, pc: usize) -> bool {
+        let code: Vec<WideInstruction> = self.module.program.function(self.index as usize).instructions().collect();
+        let (mut seen, mut work) = (vec![false; code.len()], vec![pc]);
+        while let Some(at) = work.pop() {
+            let mut next = Vec::new();
+            quench_runtime::bytecode::for_each_instruction_successor(at, code[at], |to| next.push(to));
+            for to in next.into_iter().filter(|to| *to < code.len()) {
+                if to == pc { return false; }
+                if !std::mem::replace(&mut seen[to], true) { work.push(to); }
+            }
+        }
+        true
     }
 
     /// `GetIndex`: an argument of `process.argv`, or an array literal's element at its fixed index.
@@ -93,6 +134,11 @@ impl Emitter<'_, '_> {
         let register = usize::from(instruction.operand_b().register_index().ok_or("an array in no register")?);
         let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
         let (address, element) = self.element_at(array, (function, pc), index)?;
+        if let Some(key) = self.element_key((function, pc), index, &element) {
+            let var = self.vars.get(&mut self.b, key);
+            let value = self.b.use_var(var);
+            return Ok(match element.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) });
+        }
         self.load_word(address, &element)
     }
 

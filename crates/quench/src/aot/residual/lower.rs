@@ -173,9 +173,15 @@ pub(super) enum Key {
     This,
     /// A boolean in a frame slot.
     Boolean(usize),
+    /// Element `index` of the array literal at `pc`, built once per entry of this function: the
+    /// value its definition stored, held in a variable of the element's kind (rank, or 0xff for a pointer).
+    Element(u32, usize, u8),
     /// The arena mark of a function that owns its objects.
     Mark,
 }
+
+/// The rank byte of a pointer element (`Key::Element`).
+pub(super) const POINTER_ELEMENT: u8 = u8::MAX;
 
 /// The variables of one function, declared on first use with their type.
 pub(super) struct Variables {
@@ -194,6 +200,8 @@ impl Variables {
             let ty = match key {
                 Key::Numeric(_, rank) | Key::Piece(_, _, rank) => rank_type(rank),
                 Key::Boolean(_) => types::I8,
+                Key::Element(_, _, rank) if rank != POINTER_ELEMENT => rank_type(rank),
+                Key::Element(..) => pointer,
                 Key::Bytes(_) | Key::Length(_) | Key::PieceBytes(..) | Key::PieceLength(..) | Key::Pointer(_) | Key::This | Key::Mark => pointer,
             };
             builder.declare_var(ty)
