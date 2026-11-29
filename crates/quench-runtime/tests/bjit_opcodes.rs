@@ -199,12 +199,19 @@ fn every_opcode_family_ends_in_b_jit_as_the_interpreter_does() {
     }
 }
 
+/// Says which family is under way on the real stderr: libtest's capture buffers `eprintln!` and
+/// loses it when the run dies, so a crash that leaves no report still names the family it ran.
+fn progress(family: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "family {family}");
+}
+
 fn compare_families() {
     JitMode::BaseOnly.set_process_mode();
     let mut divergent = Vec::new();
     for (family, body) in FAMILIES {
         let source = program(body);
-        eprintln!("family {family}");
+        progress(family);
         let interpreted = run(&source, ExecutionMode::Interpreted);
         assert!(interpreted.contains('|'), "{family} did not run to its digest: {interpreted}");
         let compiled = run(&source, ExecutionMode::Compiled);

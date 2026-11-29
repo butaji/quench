@@ -958,7 +958,22 @@ fn page_size() -> usize {
 /// octane-code-load +21.6% score without it, max RSS within 1 MB, inspector code-load 2 MB lower).
 pub fn note_collection() {
     static FIRST: std::sync::Once = std::sync::Once::new();
-    FIRST.call_once(|| phase_peak("run to collection"));
+    FIRST.call_once(|| {
+        // The freed syntax tree, the compilation's passes and the run's first retired objects
+        // are free spans in the allocator at this boundary, so the zones give them back once
+        // (Darwin's pressure relief, Linux's trim). Per-collection trimming was measured at 8%
+        // CPU for no peak gain, which is why this is the first collection alone.
+        release_free_heap_pages();
+        phase_peak("run to collection");
+    });
+}
+
+// Darwin's malloc zones give their free spans back when asked (`malloc_zone_pressure_relief`),
+// the same request `malloc_trim` makes on Linux: every zone advises the kernel about the pages
+// it holds free. libc does not declare it.
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
 }
 
 /// Returns the allocator's free pages to the system: a compilation frees its syntax tree
@@ -971,7 +986,16 @@ pub fn release_free_heap_pages() {
     }
 }
 
-#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+/// `release_free_heap_pages` on Darwin: every zone (`null`) gives back what it holds free.
+#[cfg(target_os = "macos")]
+pub fn release_free_heap_pages() {
+    // SAFETY: the entry point only advises the kernel about free spans of the zones it walks.
+    unsafe {
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+}
+
+#[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
 pub fn release_free_heap_pages() {}
 
 /// The address ranges of the process's file mappings (not the kernel's bracketed ones) whose
