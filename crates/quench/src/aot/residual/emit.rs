@@ -4,8 +4,8 @@
 //! a Number).
 use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_INT53, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
-use super::ops::{self, float_condition, int_condition, is_op, Arith};
-use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
+use super::ops::{self, float_condition, int_condition};
+use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
@@ -23,19 +23,23 @@ pub(super) enum Held {
     Known,
     Number(ir::Value, u8),
     Bytes(ir::Value, ir::Value),
+    /// An object's address, or 0 for `null`.
+    Pointer(ir::Value),
 }
 
 pub(super) struct Emitter<'a, 'f> {
     pub(super) module: &'a Module<'a>,
     pub(super) data: &'a mut crate::aot::replay::Data,
     pub(super) b: FunctionBuilder<'f>,
-    index: u32,
-    kinds: &'a FunctionKinds,
+    pub(super) index: u32,
+    pub(super) kinds: &'a FunctionKinds,
     code: Vec<WideInstruction>,
-    registers: usize,
+    pub(super) registers: usize,
     blocks: Vec<Option<ir::Block>>,
-    vars: Variables,
+    pub(super) vars: Variables,
     edges: Vec<Option<ir::FuncRef>>,
+    /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
+    scratch: std::cell::RefCell<kinds::Out>,
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
@@ -43,10 +47,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         kinds: &'a FunctionKinds) -> Result<Self, String> {
         let function = module.program.function(index as usize);
         let code: Vec<WideInstruction> = function.instructions().collect();
-        let blocks = kinds.states.iter().map(|state| state.as_ref().map(|_| b.create_block())).collect();
+        let leaders = leaders(&code);
+        let blocks = kinds.states.iter().zip(&leaders).map(|(state, leader)| (state.is_some() && *leader).then(|| b.create_block())).collect();
         Ok(Self {
             module, data, b, index, kinds, code, registers: usize::from(function.registers), blocks,
             vars: Variables::new(module.pointer), edges: vec![None; EDGES.len()],
+            scratch: std::cell::RefCell::new(kinds::Out { calls: Vec::new(), facts: module.analysis.facts.clone() }),
         })
     }
 
@@ -55,22 +61,24 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
-        let params = self.b.block_params(entry).to_vec();
-        let mut next = params.into_iter();
-        for (slot, kind) in self.kinds.params.clone().iter().enumerate() {
-            if let Some(rank) = kind.rank() {
-                let value = next.next().ok_or("a parameter without its value")?;
-                self.write(slot, kind, Held::Number(value, rank));
-            }
-        }
+        self.parameters(entry)?;
         if self.index == self.module.analysis.entry {
             self.edge_call(Edge::IgnoreSigpipe, &[]);
+        }
+        if self.kinds.region {
+            let mark = self.edge_call(Edge::ArenaMark, &[])[0];
+            let var = self.vars.get(&mut self.b, Key::Mark);
+            self.b.def_var(var, mark);
         }
         let first = self.blocks.first().copied().flatten().ok_or("an empty function")?;
         self.b.ins().jump(first, &[]);
         for pc in 0..self.code.len() {
-            let Some(block) = self.blocks[pc] else { continue };
-            self.b.switch_to_block(block);
+            if self.kinds.states[pc].is_none() {
+                continue;
+            }
+            if let Some(block) = self.blocks[pc] {
+                self.b.switch_to_block(block);
+            }
             self.instruction(pc)?;
         }
         self.b.seal_all_blocks();
@@ -82,11 +90,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
         self.kinds.states[pc].clone().ok_or_else(|| "an unreached instruction".into())
     }
 
+    /// What `kinds` reads beside an instruction of this function.
+    pub(super) fn context(&self) -> Context<'_> {
+        let analysis = &self.module.analysis;
+        Context { program: self.module.program, functions: &analysis.functions, registers: self.registers, function: self.index,
+            this: &self.kinds.this, facts: &analysis.facts }
+    }
+
     /// The kinds after the instruction at `pc` (`kinds::transfer`).
-    fn after(&self, pc: usize) -> Result<Vec<Val>, String> {
+    pub(super) fn after(&self, pc: usize) -> Result<Vec<Val>, String> {
         let mut state = self.state(pc)?;
-        let cx = Context { program: self.module.program, functions: &self.module.analysis.functions, registers: self.registers };
-        kinds::transfer(&cx, pc, self.code[pc], &mut state, &mut Vec::new())?;
+        let mut scratch = self.scratch.borrow_mut();
+        scratch.calls.clear();
+        kinds::transfer(&self.context(), pc, self.code[pc], &mut state, &mut scratch)?;
         Ok(state)
     }
 
@@ -107,7 +123,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(self.registers + instruction.local_slot(), &kind, held);
                 return self.jump(pc, pc + 1);
             }
+            Op::SetThisField | Op::SetField => {
+                self.store_field(&state, instruction)?;
+                return self.jump(pc, pc + 1);
+            }
             Op::Call => self.call(&state, instruction)?,
+            Op::Construct => self.construct(&state, instruction)?,
             _ => self.value(pc, &state, instruction)?,
         };
         if returning {
@@ -121,6 +142,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// Returns `held` from the function: `main` returns the exit status 0.
     fn ret(&mut self, held: Held) -> Result<(), String> {
+        if self.kinds.region {
+            let var = self.vars.get(&mut self.b, Key::Mark);
+            let mark = self.b.use_var(var);
+            self.edge_call(Edge::ArenaRelease, &[mark]);
+        }
         if self.index == self.module.analysis.entry {
             let status = self.b.ins().iconst(types::I32, 0);
             self.b.ins().return_(&[status]);
@@ -132,6 +158,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.b.ins().return_(&[value]);
             }
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
+            (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => {
+                self.b.ins().return_(&[value]);
+            }
             (None, _) => {
                 self.b.ins().return_(&[]);
             }
@@ -153,8 +182,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(slot, want, Held::Number(value, want_rank));
             }
         }
-        let block = self.blocks[to].ok_or("a jump to an unreached instruction")?;
-        self.b.ins().jump(block, &[]);
+        // An instruction that only its predecessor reaches goes on in the same block.
+        if let Some(block) = self.blocks[to] {
+            self.b.ins().jump(block, &[]);
+        }
         Ok(())
     }
 
@@ -164,9 +195,14 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
         let rank = ops::comparison(operator, &left_kind, &right_kind)?;
-        let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else { return Err("a comparison of non-numbers".into()) };
-        let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
-        let holds = self.compare(rank, operator, a, c);
+        let holds = match (left, right) {
+            (Held::Number(a, ra), Held::Number(c, rc)) => {
+                let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
+                self.compare(rank, operator, a, c)
+            }
+            (Held::Pointer(a), Held::Pointer(c)) => self.b.ins().icmp(int_condition(operator), a, c),
+            _ => return Err("a comparison of values of different kinds".into()),
+        };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
         self.b.ins().brif(holds, on, &[], taken, &[]);
         self.b.switch_to_block(on);
@@ -227,6 +263,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let (bytes, length) = (self.vars.get(&mut self.b, Key::Bytes(slot)), self.vars.get(&mut self.b, Key::Length(slot)));
                 Held::Bytes(self.b.use_var(bytes), self.b.use_var(length))
             }
+            kind if kind.is_pointer() => {
+                let var = self.vars.get(&mut self.b, Key::Pointer(slot));
+                Held::Pointer(self.b.use_var(var))
+            }
             kind => match kind.rank() {
                 Some(rank) => {
                     let var = self.vars.get(&mut self.b, Key::Numeric(slot, rank));
@@ -250,13 +290,17 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 let var = self.vars.get(&mut self.b, Key::Numeric(slot, rank));
                 self.b.def_var(var, value);
             }
+            (kind, Held::Pointer(value)) if kind.is_pointer() => {
+                let var = self.vars.get(&mut self.b, Key::Pointer(slot));
+                self.b.def_var(var, value);
+            }
             _ => {}
         }
     }
 
     /// An operand's code and kind: a register's variable, or a constant.
     pub(super) fn operand(&mut self, state: &[Val], operand: Operand) -> Result<(Held, Val), String> {
-        let cx = Context { program: self.module.program, functions: &self.module.analysis.functions, registers: self.registers };
+        let cx = self.context();
         let kind = kinds::operand(&cx, state, operand)?;
         if operand.kind() == Some(OperandKind::Register) {
             let register = usize::from(operand.register_index().ok_or("a register operand without its register")?);
@@ -266,6 +310,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok((match (&kind, number) {
             (Val::Int32, Some(number)) => Held::Number(self.b.ins().iconst(types::I32, i64::from(number as i32)), RANK_INT32),
             (Val::Number, Some(number)) => Held::Number(self.b.ins().f64const(number), RANK_NUMBER),
+            (Val::Null, _) => self.null(),
             _ => Held::Known,
         }, kind))
     }
@@ -275,10 +320,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(match instruction.op() {
             Op::LoadConst => self.load_const(instruction),
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
-            Op::GetField => match self.after(pc)?[usize::from(instruction.result_register())] {
-                Val::Int32 => Held::Number(self.edge_call(Edge::ArgumentCount, &[])[0], RANK_INT32),
-                _ => Held::Known,
-            },
+            Op::GetField => self.get_field(pc, state, instruction)?,
             Op::GetIndex => self.argument(state, instruction)?,
             Op::Move => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
@@ -294,6 +336,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         match (kinds::constant(program, instruction.constant_index()), program.constants.get(instruction.constant_index())) {
             (Val::Int32, Some(quench_runtime::bytecode::Constant::Number(n))) => Held::Number(self.b.ins().iconst(types::I32, i64::from(*n as i32)), RANK_INT32),
             (Val::Number, Some(quench_runtime::bytecode::Constant::Number(n))) => Held::Number(self.b.ins().f64const(*n), RANK_NUMBER),
+            (Val::Null, _) => self.null(),
             _ => Held::Known,
         }
     }
@@ -311,13 +354,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(self.read(usize::from(instruction.register_b()), &kind))
     }
 
-    /// The value of `++` or `--`: a step of one in the register's own rank, widened to an int53
-    /// or a Number.
+    /// The value of `++` or `--`: a step of one in the rank of its kind (`ops::inc_dec`).
     fn inc_dec(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let kind = kinds::register(state, instruction.register_b())?;
         let Held::Number(value, rank) = self.read(usize::from(instruction.register_b()), &kind) else { return Err("an update of a non-number".into()) };
         let step = if instruction.boolean_flag() == Some(true) { -1 } else { 1 };
-        let target = if rank == RANK_NUMBER { RANK_NUMBER } else { RANK_INT53 };
+        let target = ops::inc_dec(state, instruction)?.rank().ok_or("an update of a non-number")?;
         let value = self.widen(value, rank, target);
         let next = if target == RANK_NUMBER {
             let one = self.b.ins().f64const(step as f64);
@@ -366,7 +408,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             return Ok(Held::Known);
         };
-        let cx = Context { program: self.module.program, functions: &self.module.analysis.functions, registers: self.registers };
+        let cx = self.context();
         let arith = ops::arith(instruction.binary_operator(), ra, rc, ops::constant_number(&cx, instruction.operand_c())).ok_or("a binary operator")?;
         Ok(self.arith(arith, (a, ra), (c, rc)))
     }
@@ -382,61 +424,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.b.def_var(bytes_var, bytes);
                 self.b.def_var(length_var, length);
             }
-            Held::Known => {}
+            Held::Known | Held::Pointer(_) => {}
         }
-    }
-
-    /// The code of a numeric binary operator, by the arithmetic `ops::arith` chose for it.
-    fn arith(&mut self, arith: Arith, left: (ir::Value, u8), right: (ir::Value, u8)) -> Held {
-        match arith {
-            Arith::Bitwise(operator) => self.bitwise(operator, left, right),
-            Arith::UnsignedShiftNarrow | Arith::UnsignedShift => self.unsigned_shift(arith, left, right),
-            Arith::Integer(operator) => self.integer(operator, left, right),
-            Arith::Float(operator) => self.float(operator, left, right),
-        }
-    }
-
-    /// A bitwise operator on int32s.
-    fn bitwise(&mut self, operator: u32, (a, ra): (ir::Value, u8), (c, rc): (ir::Value, u8)) -> Held {
-        let (a, c) = (self.int32(a, ra), self.int32(c, rc));
-        let ins = self.b.ins();
-        Held::Number(match () {
-            _ if is_op(operator, B::ShiftLeft) => ins.ishl(a, c),
-            _ if is_op(operator, B::ShiftRight) => ins.sshr(a, c),
-            _ if is_op(operator, B::BitwiseOR) => ins.bor(a, c),
-            _ if is_op(operator, B::BitwiseXOR) => ins.bxor(a, c),
-            _ => ins.band(a, c),
-        }, RANK_INT32)
-    }
-
-    /// `>>>`: a narrow count keeps an int32, any other count leaves an unsigned 32-bit Number.
-    fn unsigned_shift(&mut self, arith: Arith, (a, ra): (ir::Value, u8), (c, rc): (ir::Value, u8)) -> Held {
-        let (a, c) = (self.int32(a, ra), self.int32(c, rc));
-        let shifted = self.b.ins().ushr(a, c);
-        if matches!(arith, Arith::UnsignedShiftNarrow) {
-            return Held::Number(shifted, RANK_INT32);
-        }
-        let wide = self.b.ins().uextend(types::I64, shifted);
-        Held::Number(self.b.ins().fcvt_from_sint(types::F64, wide), RANK_NUMBER)
-    }
-
-    /// A sum or difference of int32s, as an int53.
-    fn integer(&mut self, operator: u32, (a, ra): (ir::Value, u8), (c, rc): (ir::Value, u8)) -> Held {
-        let (a, c) = (self.widen(a, ra, RANK_INT53), self.widen(c, rc, RANK_INT53));
-        let sum = if is_op(operator, B::Addition) { self.b.ins().iadd(a, c) } else { self.b.ins().isub(a, c) };
-        Held::Number(sum, RANK_INT53)
-    }
-
-    /// A binary64 arithmetic operator.
-    fn float(&mut self, operator: u32, (a, ra): (ir::Value, u8), (c, rc): (ir::Value, u8)) -> Held {
-        let (a, c) = (self.widen(a, ra, RANK_NUMBER), self.widen(c, rc, RANK_NUMBER));
-        let ins = self.b.ins();
-        Held::Number(match () {
-            _ if is_op(operator, B::Addition) => ins.fadd(a, c),
-            _ if is_op(operator, B::Subtraction) => ins.fsub(a, c),
-            _ if is_op(operator, B::Multiplication) => ins.fmul(a, c),
-            _ => ins.fdiv(a, c),
-        }, RANK_NUMBER)
     }
 
     fn call(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
@@ -459,29 +448,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
-    fn call_closure(&mut self, state: &[Val], function: u32, window: quench_runtime::bytecode::RegisterWindow) -> Result<Held, String> {
-        let callee_kinds = self.module.analysis.functions.get(function as usize).and_then(Option::as_ref).ok_or("a call of an unreached function")?;
-        let (index, signature) = self.module.declared.get(function as usize).cloned().flatten().ok_or("a call of an undeclared function")?;
-        let mut arguments = Vec::new();
-        for (at, param) in callee_kinds.params.iter().enumerate() {
-            let Some(rank) = param.rank() else { continue };
-            let held = match window.count > at as u16 {
-                true => { let kind = kinds::register(state, window.base + at as u16)?; self.read(usize::from(window.base) + at, &kind) }
-                false => Held::Known,
-            };
-            let Held::Number(value, from) = held else { return Err("a numeric parameter passed a non-number".into()) };
-            arguments.push(self.widen(value, from, rank));
-        }
-        let name = self.b.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index));
-        let signature = self.b.import_signature(signature);
-        let callee = self.b.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: true, patchable: false });
-        let call = self.b.ins().call(callee, &arguments);
-        Ok(match (callee_kinds.returns.rank(), self.b.inst_results(call).first().copied()) {
-            (Some(rank), Some(value)) => Held::Number(value, rank),
-            _ => Held::Known,
-        })
-    }
-
     pub(super) fn text(&mut self, text: &str) {
         let pointer = self.module.pointer;
         let length = self.b.ins().iconst(pointer, text.len() as i64);
@@ -493,4 +459,23 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let var = self.vars.get(&mut self.b, key);
         self.b.use_var(var)
     }
+}
+
+/// Which instructions start a block: the first, and each a jump reaches other than by falling
+/// through from an instruction that only falls through.
+fn leaders(code: &[WideInstruction]) -> Vec<bool> {
+    let mut leaders = vec![false; code.len()];
+    if let Some(first) = leaders.first_mut() {
+        *first = true;
+    }
+    for (pc, instruction) in code.iter().enumerate() {
+        let mut targets = Vec::new();
+        quench_runtime::bytecode::for_each_instruction_successor(pc, *instruction, |next| targets.push(next));
+        if targets != [pc + 1] {
+            for next in targets.into_iter().filter(|next| *next < code.len()) {
+                leaders[next] = true;
+            }
+        }
+    }
+    leaders
 }

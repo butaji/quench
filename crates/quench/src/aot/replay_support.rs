@@ -23,6 +23,8 @@ mod system;
 
 #[path = "replay_support/edges.rs"]
 mod edges;
+#[path = "replay_support/arena.rs"]
+mod arena;
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;

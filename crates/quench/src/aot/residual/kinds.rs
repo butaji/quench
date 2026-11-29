@@ -15,6 +15,8 @@ pub(super) enum Val {
     Undefined,
     /// A Number that is an int32.
     Int32,
+    /// An int32 a branch proved below another int32 (`i < n`), so a step up stays an int32.
+    Bounded,
     /// A Number that is an integer of at most 53 bits: a sum of two int32s, or a counter
     /// stepped by one from an int32, which would need 2^53 steps to leave the range.
     Int53,
@@ -29,6 +31,11 @@ pub(super) enum Val {
     Argument,
     /// A string built of texts and values captured where it was built.
     Concat(Rc<[Piece]>),
+    Null,
+    /// An object its class's constructor (a function index) built: a pointer to its fields.
+    Object(u32),
+    /// An object of the class, or `null`: a pointer that may be null.
+    Ref(u32),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -46,12 +53,14 @@ pub(super) const RANK_INT32: u8 = 0;
 pub(super) const RANK_INT53: u8 = 1;
 /// The rank of a Number kind: the widest numeric kind, a binary64.
 pub(super) const RANK_NUMBER: u8 = 2;
+/// The rank a comparison of addresses compares at: past every numeric kind.
+pub(super) const RANK_POINTER: u8 = 3;
 
 impl Val {
     /// The numeric kinds, in widening order.
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
-            Self::Int32 => Some(RANK_INT32),
+            Self::Int32 | Self::Bounded => Some(RANK_INT32),
             Self::Int53 => Some(RANK_INT53),
             Self::Number => Some(RANK_NUMBER),
             _ => None,
@@ -62,10 +71,25 @@ impl Val {
         [Self::Int32, Self::Int53, Self::Number][usize::from(rank)].clone()
     }
 
+    /// Whether the code holds it as a pointer: an object, or `null`.
+    pub(super) fn is_pointer(&self) -> bool {
+        matches!(self, Self::Null | Self::Object(_) | Self::Ref(_))
+    }
+
+    /// The class of an object kind.
+    pub(super) fn class(&self) -> Option<u32> {
+        match self {
+            Self::Object(class) | Self::Ref(class) => Some(*class),
+            _ => None,
+        }
+    }
+
     pub(super) fn join(&self, other: &Self) -> Self {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            (Self::Null, object) | (object, Self::Null) if object.class().is_some() => Self::Ref(object.class().unwrap_or_default()),
+            (left, right) if left.class().is_some() && left.class() == right.class() => Self::Ref(left.class().unwrap_or_default()),
             (left, right) => match (left.rank(), right.rank()) {
                 (Some(a), Some(b)) => Self::of_rank(a.max(b)),
                 _ => Self::Top,
@@ -79,8 +103,28 @@ impl Val {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct FunctionKinds {
     pub(super) params: Vec<Val>,
+    /// Its `this`: the object a construction of it builds, else `undefined`.
+    pub(super) this: Val,
     pub(super) returns: Val,
     pub(super) states: Vec<Option<Vec<Val>>>,
+    /// Whether the objects it allocates die when it returns (`heap::owns_region`).
+    pub(super) region: bool,
+}
+
+impl FunctionKinds {
+    fn called(params: Vec<Val>, this: Val) -> Self {
+        Self { params, this, returns: Val::Unset, states: Vec::new(), region: false }
+    }
+}
+
+/// A call the analysis saw: the callee, its arguments and its `this`.
+pub(super) type Call = (u32, Vec<Val>, Val);
+
+/// What a round of the analysis gathers beside each function's kinds: its calls, and the facts
+/// it joins into the heap's (`heap::Facts`).
+pub(super) struct Out {
+    pub(super) calls: Vec<Call>,
+    pub(super) facts: super::heap::Facts,
 }
 
 /// The kinds of the functions a residual program reaches from its entry, the module body
@@ -88,6 +132,7 @@ pub(super) struct FunctionKinds {
 pub(super) struct Analysis {
     pub(super) entry: u32,
     pub(super) functions: Vec<Option<FunctionKinds>>,
+    pub(super) facts: super::heap::Facts,
 }
 
 /// The most passes over the program's functions before the analysis gives up.
@@ -98,30 +143,41 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
     let entry = module_body(program)?;
     let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
-    *functions.get_mut(entry as usize).ok_or("no module body")? = Some(FunctionKinds { params, returns: Val::Unset, states: Vec::new() });
+    *functions.get_mut(entry as usize).ok_or("no module body")? = Some(FunctionKinds::called(params, Val::Undefined));
+    let mut facts = super::heap::Facts::new(program.function_count());
     for _ in 0..MOST_ROUNDS {
+        let mut out = Out { calls: Vec::new(), facts: facts.clone() };
         let mut changed = false;
-        let mut calls: Vec<(u32, Vec<Val>)> = Vec::new();
         for index in 0..functions.len() {
             let Some(current) = functions[index].clone() else { continue };
-            let solved = solve(program, index, &current.params, &functions, &mut calls)?;
+            let solved = solve(program, index, &current, &functions, &facts, &mut out)?;
             changed |= solved != current;
             functions[index] = Some(solved);
         }
-        for (callee, arguments) in calls {
-            let slot = functions.get_mut(callee as usize).ok_or("a call to no function")?;
-            let known = slot.get_or_insert_with(|| FunctionKinds { params: Vec::new(), returns: Val::Unset, states: Vec::new() });
-            let params: Vec<Val> = (0..arguments.len().max(known.params.len()))
-                .map(|at| known.params.get(at).unwrap_or(&Val::Unset).join(arguments.get(at).unwrap_or(&Val::Undefined)))
-                .collect();
-            changed |= params != known.params;
-            known.params = params;
+        for call in out.calls {
+            changed |= enter(&mut functions, call)?;
         }
+        changed |= out.facts != facts;
+        facts = out.facts;
         if !changed {
-            return Ok(Analysis { entry, functions });
+            super::heap::mark_regions(program, &mut functions);
+            return Ok(Analysis { entry, functions, facts });
         }
     }
     Err("the kinds did not settle".into())
+}
+
+/// Joins `call`'s arguments and `this` into its callee's: whether they changed.
+fn enter(functions: &mut [Option<FunctionKinds>], (callee, arguments, this): Call) -> Result<bool, String> {
+    let slot = functions.get_mut(callee as usize).ok_or("a call to no function")?;
+    let known = slot.get_or_insert_with(|| FunctionKinds::called(Vec::new(), Val::Unset));
+    let params: Vec<Val> = (0..arguments.len().max(known.params.len()))
+        .map(|at| known.params.get(at).unwrap_or(&Val::Unset).join(arguments.get(at).unwrap_or(&Val::Undefined)))
+        .collect();
+    let this = known.this.join(&this);
+    let changed = params != known.params || this != known.this;
+    (known.params, known.this) = (params, this);
+    Ok(changed)
 }
 
 /// The function a CommonJS wrapper's program makes and returns as its module body
@@ -139,6 +195,11 @@ pub(super) struct Context<'a> {
     pub(super) program: &'a ResidualProgram,
     pub(super) functions: &'a [Option<FunctionKinds>],
     pub(super) registers: usize,
+    /// The function the instruction is in, and its `this`.
+    pub(super) function: u32,
+    pub(super) this: &'a Val,
+    /// The heap's facts as the last round left them.
+    pub(super) facts: &'a super::heap::Facts,
 }
 
 /// The instructions waiting to be transferred: a stack, and a bitset with one bit per pc that
@@ -180,16 +241,17 @@ fn bit(pc: usize) -> (usize, u64) {
     (pc / BITS, 1 << (pc % BITS))
 }
 
-/// Function `index`'s kinds for `params`, solved forward from its entry.
-fn solve(program: &ResidualProgram, index: usize, params: &[Val], functions: &[Option<FunctionKinds>],
-    calls: &mut Vec<(u32, Vec<Val>)>) -> Result<FunctionKinds, String> {
+/// Function `index`'s kinds for its parameters and `this` in `current`, solved forward from its entry.
+fn solve(program: &ResidualProgram, index: usize, current: &FunctionKinds, functions: &[Option<FunctionKinds>],
+    facts: &super::heap::Facts, out: &mut Out) -> Result<FunctionKinds, String> {
+    let params = &current.params;
     let function = program.function(index);
     if function.rest || function.is_async || function.is_generator || !function.handlers.is_empty() {
         return Err(format!("function {index} is not a plain function"));
     }
     let code: Vec<WideInstruction> = function.instructions().collect();
     let registers = usize::from(function.registers);
-    let cx = Context { program, functions, registers };
+    let cx = Context { program, functions, registers, function: index as u32, this: &current.this, facts };
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
@@ -200,21 +262,23 @@ fn solve(program: &ResidualProgram, index: usize, params: &[Val], functions: &[O
     states[0] = Some(entry);
     while let Some(pc) = work.pop() {
         let mut state = states[pc].clone().ok_or("an unreached instruction was queued")?;
-        match transfer(&cx, pc, code[pc], &mut state, calls)? {
+        match transfer(&cx, pc, code[pc], &mut state, out)? {
             Some(value) => returns = returns.join(&value),
-            None => propagate(&mut work, &mut states, pc, code[pc], &state)?,
+            None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
         }
     }
-    Ok(FunctionKinds { params: params.to_vec(), returns, states })
+    Ok(FunctionKinds { params: params.to_vec(), this: current.this.clone(), returns, states, region: false })
 }
 
 /// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
 /// every successor whose kinds changed.
-fn propagate(work: &mut Worklist, states: &mut [Option<Vec<Val>>], pc: usize, instruction: WideInstruction,
+fn propagate(cx: &Context<'_>, work: &mut Worklist, states: &mut [Option<Vec<Val>>], (pc, instruction): (usize, WideInstruction),
     state: &[Val]) -> Result<(), String> {
     let mut targets = Vec::new();
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| targets.push(next));
     for next in targets {
+        let Some(state) = &super::heap::narrowed(cx, state, instruction, next != pc + 1) else { continue };
+        let state = &super::ops::bounded(cx, state, instruction, next != pc + 1);
         let merged = match states.get(next).ok_or("a jump past the function")? {
             Some(old) => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
             None => state.to_vec(),
@@ -246,6 +310,7 @@ pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
         Some(Constant::Number(_)) => Val::Number,
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
+        Some(Constant::Null) => Val::Null,
         _ => Val::Top,
     }
 }
@@ -258,7 +323,7 @@ pub(super) fn is_int32(number: f64) -> bool {
 /// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
 /// where control goes on.
 pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &mut [Val],
-    calls: &mut Vec<(u32, Vec<Val>)>) -> Result<Option<Val>, String> {
+    out: &mut Out) -> Result<Option<Val>, String> {
     let (instruction, returning) = instruction.split_return();
     if !returning && instruction.result_flags() != 0 {
         return Err(format!("{:?} with result flags", instruction.op()));
@@ -273,10 +338,20 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
         }
         Op::StoreEnvLocal => {
             let value = register(state, instruction.register_a())?;
+            out.facts.store_env(cx.function, instruction.local_slot(), &value);
             *state.get_mut(cx.registers + instruction.local_slot()).ok_or("an environment local past the frame")? = value;
             return Ok(None);
         }
-        Op::Call => super::ops::call(cx, state, instruction, calls)?,
+        Op::SetThisField | Op::SetField => {
+            super::heap::store_field(cx, state, instruction, &mut out.facts)?;
+            return Ok(None);
+        }
+        Op::Call => super::ops::call(cx, state, instruction, &mut out.calls)?,
+        Op::Construct => super::heap::construct(cx, state, instruction, &mut out.calls)?,
+        Op::MakeClosure => {
+            out.facts.parents[instruction.imm() as usize] = Some(cx.function);
+            Val::Closure(instruction.imm())
+        }
         _ => super::ops::value(cx, pc, instruction, state)?,
     };
     if returning {

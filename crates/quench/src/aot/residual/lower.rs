@@ -20,7 +20,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 9] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 12] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -30,6 +30,9 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 9] = [
     ("quench_line_integer", &[T::I64], &[]),
     ("quench_line_space", &[], &[]),
     ("quench_line_end", &[], &[]),
+    ("quench_arena_allocate", &[T::P], &[T::P]),
+    ("quench_arena_mark", &[], &[T::P]),
+    ("quench_arena_release", &[T::P], &[]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -44,6 +47,9 @@ pub(super) enum Edge {
     LineInteger,
     LineSpace,
     LineEnd,
+    ArenaAllocate,
+    ArenaMark,
+    ArenaRelease,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -84,21 +90,25 @@ impl Module<'_> {
         self.declared.get(index as usize).and_then(Option::as_ref).ok_or_else(|| "a function without its declaration".into())
     }
 
-    /// A reached function's signature: one parameter per numeric parameter kind, and its
-    /// numeric return; the entry is `main`, returning its exit status.
+    /// A reached function's signature: its object `this` first, then one parameter per numeric
+    /// or object parameter kind, and its numeric or object return; the entry is `main`,
+    /// returning its exit status.
     fn function_signature(&self, index: u32, kinds: &FunctionKinds) -> Result<ir::Signature, String> {
         if index == self.analysis.entry {
             return Ok(self.signature(&[], &[T::I32]));
         }
-        let numeric = |value: &Val| -> Result<Option<T>, String> {
+        let abi = |value: &Val| -> Result<Option<T>, String> {
             match value {
                 Val::Argument | Val::Concat(_) | Val::Top => Err(format!("function {index} passes {value:?}")),
+                value if value.is_pointer() => Ok(Some(T::P)),
                 value => Ok(value.rank().map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
-        let params = kinds.params.iter().map(numeric).collect::<Result<Vec<_>, _>>()?;
-        let returns = numeric(&kinds.returns)?;
-        Ok(self.signature(&params.into_iter().flatten().collect::<Vec<_>>(), &returns.into_iter().collect::<Vec<_>>()))
+        let this = kinds.this.is_pointer().then_some(T::P);
+        let params = kinds.params.iter().map(abi).collect::<Result<Vec<_>, _>>()?;
+        let returns = abi(&kinds.returns)?;
+        let params: Vec<T> = this.into_iter().chain(params.into_iter().flatten()).collect();
+        Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
     }
 }
 
@@ -145,6 +155,12 @@ pub(super) enum Key {
     Piece(u32, u8, u8),
     PieceBytes(u32, u8),
     PieceLength(u32, u8),
+    /// An object's address in a frame slot.
+    Pointer(usize),
+    /// A constructor's object.
+    This,
+    /// The arena mark of a function that owns its objects.
+    Mark,
 }
 
 /// The variables of one function, declared on first use with their type.
@@ -163,7 +179,7 @@ impl Variables {
         *self.map.entry(key).or_insert_with(|| {
             let ty = match key {
                 Key::Numeric(_, rank) | Key::Piece(_, _, rank) => rank_type(rank),
-                Key::Bytes(_) | Key::Length(_) | Key::PieceBytes(..) | Key::PieceLength(..) => pointer,
+                Key::Bytes(_) | Key::Length(_) | Key::PieceBytes(..) | Key::PieceLength(..) | Key::Pointer(_) | Key::This | Key::Mark => pointer,
             };
             builder.declare_var(ty)
         })

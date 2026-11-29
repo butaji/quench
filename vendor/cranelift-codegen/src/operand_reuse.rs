@@ -96,10 +96,39 @@ fn dies_at(func: &Function, users: &Users, block: Block, value: Value, inst: Ins
         ValueDef::Result(def, _) if is_narrowing(func, def) => Some(func.dfg.resolve_aliases(func.dfg.inst_args(def)[0])),
         _ => None,
     };
-    users[value].iter().all(|&user| func.layout.inst_block(user) == Some(block)
-        && func.layout.pp_cmp(user, inst) != Ordering::Greater)
+    users[value].iter().all(|&user| func.layout.inst_block(user) != Some(block)
+        || func.layout.pp_cmp(user, inst) != Ordering::Greater)
+        && !lives_past(func, users, block, value)
         && narrowed.is_none_or(|source| last_other_use(func, users, block, source, inst)
             .is_some_and(|last| func.layout.pp_cmp(last, inst) != Ordering::Greater))
+}
+
+/// Whether `value` is live out of `block`: a block reachable from it reads the value before
+/// any path redefines it (reaches the value's defining block again).
+fn lives_past(func: &Function, users: &Users, block: Block, value: Value) -> bool {
+    let home = match func.dfg.value_def(value) {
+        ValueDef::Result(inst, _) => func.layout.inst_block(inst),
+        ValueDef::Param(param_block, _) => Some(param_block),
+        _ => None,
+    };
+    let mut seen: SecondaryMap<Block, bool> = SecondaryMap::new();
+    let mut stack: Vec<Block> = successors(func, block).collect();
+    while let Some(next) = stack.pop() {
+        if core::mem::replace(&mut seen[next], true) || Some(next) == home {
+            continue;
+        }
+        if users[value].iter().any(|user| func.layout.inst_block(*user) == Some(next)) {
+            return true;
+        }
+        stack.extend(successors(func, next));
+    }
+    false
+}
+
+/// The blocks `block`'s terminator may go to.
+fn successors(func: &Function, block: Block) -> impl Iterator<Item = Block> + '_ {
+    let destinations = func.layout.last_inst(block).map_or(&[][..], |last| func.dfg.insts[last].branch_destination(&func.dfg.jump_tables, &func.dfg.exception_tables));
+    destinations.iter().map(|call| call.block(&func.dfg.value_lists))
 }
 
 /// Where `value` is defined in `block`: its instruction, `None` for a value from before it.
