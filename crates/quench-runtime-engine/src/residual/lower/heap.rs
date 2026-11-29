@@ -124,6 +124,11 @@ impl Body<'_> {
 
     pub(super) fn unary<M: Module>(&self, _module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable]) -> Result<(), String> {
         let value = builder.use_var(registers[usize::from(ins.b())]);
+        if let Some((index, negated)) = quench_runtime::bytecode::typeof_test(ins.imm()) {
+            let result = self.typeof_test(builder, value, index, negated);
+            self.define(builder, registers, ins.result_register(), result);
+            return Ok(());
+        }
         let result = match ins.imm() {
             BITWISE_NOT => builder.ins().bxor_imm_s(value, -1),
             UNARY_NEGATION => builder.ins().ineg(value),
@@ -139,6 +144,26 @@ impl Body<'_> {
         };
         self.define(builder, registers, ins.result_register(), result);
         Ok(())
+    }
+
+    /// `typeof value` tested against `TYPEOF_NAMES[index]`, negated where the operator says so.
+    fn typeof_test(&self, builder: &mut FunctionBuilder, value: Value, index: usize, negated: bool) -> Value {
+        use quench_runtime::bytecode::TYPEOF_NAMES;
+        let name = TYPEOF_NAMES.get(index).copied().unwrap_or("undefined");
+        let null = builder.ins().iconst(types::I32, i64::from(super::super::plan::NULL));
+        let is_null = builder.ins().icmp(IntCC::Equal, value, null);
+        let null_name = TYPEOF_NAMES.iter().position(|candidate| *candidate == "undefined").unwrap_or(0) == index;
+        let matches = if name == "undefined" {
+            is_null
+        } else {
+            let zero = builder.ins().iconst(types::I32, 0);
+            let non_null = builder.ins().icmp(IntCC::NotEqual, value, null);
+            let non_zero = builder.ins().icmp(IntCC::NotEqual, value, zero);
+            let _ = (null_name, non_zero);
+            non_null
+        };
+        let result = if negated { builder.ins().bxor_imm_s(matches, 1) } else { matches };
+        builder.ins().uextend(types::I32, result)
     }
 
     pub(super) fn abort<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder) {

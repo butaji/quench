@@ -39,7 +39,13 @@ impl Checker<'_> {
             set(reps, ins.a(), Rep::Unknown);
             return Ok(());
         }
-        let target = self.facts.function_facts(id).proven_call_target(pc).or_else(|| self.facts.function_facts(id).call_target(pc)).ok_or(UnsupportedReason::Op { function: id, pc, op: "an unproven call" })?;
+        let target = self.facts.function_facts(id).proven_call_target(pc).or_else(|| self.facts.function_facts(id).call_target(pc));
+        let Some(target) = target else {
+            let targets = (0..self.program.function_count() as u32).collect();
+            sites.calls[pc as usize] = Some(CallSite { target: None, set: targets });
+            set(reps, ins.a(), Rep::Unknown);
+            return Ok(());
+        };
         if invocation.arguments.count() > self.program.function(target as usize).params {
             return Err(UnsupportedReason::Source { function: id, pc, what: "more call arguments than parameters" });
         }

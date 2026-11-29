@@ -331,12 +331,12 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn check_name(&mut self, id: u32, pc: u32, ins: WideInstruction, closures: &[u32], reps: &mut [Rep]) -> Result<(), UnsupportedReason> {
-        if ins.op() == Op::LoadNameTypeof {
-            return Err(UnsupportedReason::Op { function: id, pc, op: "LoadNameTypeof" });
-        }
+    fn check_name(&mut self, _id: u32, _pc: u32, ins: WideInstruction, closures: &[u32], reps: &mut [Rep]) -> Result<(), UnsupportedReason> {
         let atom = ins.atom_index();
-        if contains(closures, atom) {
+        if ins.op() == Op::LoadNameTypeof {
+            self.globals.push(atom);
+            set(reps, ins.a(), Rep::Unknown);
+        } else if contains(closures, atom) {
             set(reps, ins.a(), Rep::Function);
         } else {
             self.globals.push(atom);

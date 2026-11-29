@@ -38,7 +38,7 @@ impl Body<'_> {
             Op::LoadConst => {
                 self.load_const(module, builder, ins, registers)?;
             }
-            Op::LoadName | Op::LoadNameCall => {
+            Op::LoadName | Op::LoadNameCall | Op::LoadNameTypeof => {
                 let value = self.load_global(module, builder, ins.atom_index());
                 self.define(builder, registers, ins.result_register(), value);
             }
