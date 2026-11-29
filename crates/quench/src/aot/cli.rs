@@ -285,6 +285,13 @@ fn compile(options: Options) -> Result<(), String> {
             return Ok(());
         }
         super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
+        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, &output, &work.0, &mut report)? => {
+            report["status"] = json!("compiled");
+            report["support_variant"] = json!("residual");
+            report["execution_mode"] = json!("residual");
+            write_report(report_path.as_deref(), &report)?;
+            return Ok(());
+        }
         super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
     }
     super::image::capture_bootstrap(core, &graph, &mut manifest)?;

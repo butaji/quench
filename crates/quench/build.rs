@@ -187,6 +187,7 @@ const REPLAY_SUPPORT: &str = "src/aot/replay_support.rs";
 /// alone, so an image links it with the C library and nothing else, in the time a link takes.
 fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
+    println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());

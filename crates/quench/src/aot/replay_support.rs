@@ -21,6 +21,12 @@ mod system;
 #[path = "replay_support/libc.rs"]
 mod system;
 
+#[path = "replay_support/edges.rs"]
+mod edges;
+
+#[path = "replay_support/number_text.rs"]
+mod number_text;
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}

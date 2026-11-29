@@ -180,6 +180,12 @@ fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> 
         .map(|variant| super::replay::Run { answers: &variant.answers, effects: &variant.effects, exit: variant.exit })
         .collect();
     let object = super::replay::object(&runs, &quench_runtime::vm::jit_backend::NativeTarget::default())?;
+    link_object(&object, output, work)
+}
+
+/// Links `object`, whose entry is `main`, with the support object this compiler carries at
+/// `output`, stripped of symbols and of sections no call reaches.
+pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
     let (entry, support) = (work.join("strict_image.o"), work.join("replay_support.o"));
     fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
     fs::write(&support, super::replay::SUPPORT).map_err(|error| format!("{}: {error}", support.display()))?;

@@ -1,0 +1,53 @@
+//! A residual image: a program whose build-time run read a dynamic input (`strict`), compiled
+//! as its typed residual instead of on the engine. Each register's kind is solved over the
+//! program (`kinds`), the program lowers to one object of Cranelift functions (`lower`, `emit`)
+//! that calls the support object's edge rows where a value crosses the edge, and it links
+//! with that support object alone (`strict::link_object`). A program outside the forms the
+//! analysis keeps falls back to the engine image, and the report names why.
+#[path = "residual/emit.rs"]
+mod emit;
+#[path = "residual/kinds.rs"]
+mod kinds;
+#[path = "residual/lower.rs"]
+mod lower;
+#[path = "residual/ops.rs"]
+mod ops;
+#[path = "residual/print.rs"]
+mod print;
+
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Whether this compiler's support object reads its arguments without a C library.
+const BARE: bool = cfg!(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")));
+
+/// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
+/// residual image at `output`: whether it did; `report` names why not.
+pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Value) -> Result<bool, String> {
+    match program_object(entry) {
+        Ok(object) => {
+            super::strict::link_object(&object, output, work)?;
+            report["residual"] = json!({"status": "image"});
+            report["engine_linked"] = json!(false);
+            Ok(true)
+        }
+        Err(reason) => {
+            report["residual"] = json!({"status": "engine", "reason": reason});
+            Ok(false)
+        }
+    }
+}
+
+fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
+    if !BARE {
+        return Err("no bare support object on this target".into());
+    }
+    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    let name = entry.display().to_string();
+    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
+    let program = quench_runtime::Engine::specialize(&wrapped, &name)
+        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))?;
+    let analysis = kinds::analyze(&program)?;
+    let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
+    lower::object(&program, &analysis, &path.display().to_string(), &quench_runtime::vm::jit_backend::NativeTarget::default())
+}

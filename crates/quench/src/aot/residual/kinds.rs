@@ -1,0 +1,296 @@
+//! What every register holds at every instruction of a residual program (`aot::residual`): a
+//! numeric kind, a value the build knows whole (a closure, a text, a host object), or a
+//! dynamic edge value (an argument's bytes). Solved forward per function, then across
+//! functions until call sites and returns agree. An instruction outside the forms below
+//! makes the program not residual, and the compile keeps its engine image.
+use quench_runtime::bytecode::{Constant, Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::ResidualProgram;
+use std::rc::Rc;
+
+/// A register's value at one instruction, ordered by `join`.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Val {
+    /// No path has defined it yet.
+    Unset,
+    Undefined,
+    /// A Number that is an int32.
+    Int32,
+    /// A Number that is an integer of at most 53 bits: a sum of two int32s, or a counter
+    /// stepped by one from an int32, which would need 2^53 steps to leave the range.
+    Int53,
+    Number,
+    Text(Rc<str>),
+    Closure(u32),
+    Process,
+    Console,
+    Log,
+    Argv,
+    /// An element of `process.argv`: its bytes, or `undefined` past its end.
+    Argument,
+    /// A string built of texts and values captured where it was built.
+    Concat(Rc<[Piece]>),
+    /// Paths disagree on what it is: reading it ends the residual program.
+    Top,
+}
+
+/// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Piece {
+    Text(Rc<str>),
+    Value { pc: u32, side: u8, kind: Val },
+}
+
+/// The rank of an int32 kind: the narrowest numeric kind.
+pub(super) const RANK_INT32: u8 = 0;
+/// The rank of an int53 kind, between an int32 and a Number.
+pub(super) const RANK_INT53: u8 = 1;
+/// The rank of a Number kind: the widest numeric kind, a binary64.
+pub(super) const RANK_NUMBER: u8 = 2;
+
+impl Val {
+    /// The numeric kinds, in widening order.
+    pub(super) fn rank(&self) -> Option<u8> {
+        match self {
+            Self::Int32 => Some(RANK_INT32),
+            Self::Int53 => Some(RANK_INT53),
+            Self::Number => Some(RANK_NUMBER),
+            _ => None,
+        }
+    }
+
+    pub(super) fn of_rank(rank: u8) -> Self {
+        [Self::Int32, Self::Int53, Self::Number][usize::from(rank)].clone()
+    }
+
+    pub(super) fn join(&self, other: &Self) -> Self {
+        match (self, other) {
+            (Self::Unset, value) | (value, Self::Unset) => value.clone(),
+            (left, right) if left == right => left.clone(),
+            (left, right) => match (left.rank(), right.rank()) {
+                (Some(a), Some(b)) => Self::of_rank(a.max(b)),
+                _ => Self::Top,
+            },
+        }
+    }
+}
+
+/// The kinds of one function: its parameters', what it returns, and every register's (then
+/// every environment local's) before each instruction, `None` where control never reaches.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FunctionKinds {
+    pub(super) params: Vec<Val>,
+    pub(super) returns: Val,
+    pub(super) states: Vec<Option<Vec<Val>>>,
+}
+
+/// The kinds of the functions a residual program reaches from its entry, the module body
+/// the program's function 0 wraps (`entry`), which the image's `main` runs.
+pub(super) struct Analysis {
+    pub(super) entry: u32,
+    pub(super) functions: Vec<Option<FunctionKinds>>,
+}
+
+/// The most passes over the program's functions before the analysis gives up.
+const MOST_ROUNDS: usize = 64;
+
+/// The kinds of `program`, or why it is not residual.
+pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+    let entry = module_body(program)?;
+    let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
+    let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
+    *functions.get_mut(entry as usize).ok_or("no module body")? = Some(FunctionKinds { params, returns: Val::Unset, states: Vec::new() });
+    for _ in 0..MOST_ROUNDS {
+        let mut changed = false;
+        let mut calls: Vec<(u32, Vec<Val>)> = Vec::new();
+        for index in 0..functions.len() {
+            let Some(current) = functions[index].clone() else { continue };
+            let solved = solve(program, index, &current.params, &functions, &mut calls)?;
+            changed |= solved != current;
+            functions[index] = Some(solved);
+        }
+        for (callee, arguments) in calls {
+            let slot = functions.get_mut(callee as usize).ok_or("a call to no function")?;
+            let known = slot.get_or_insert_with(|| FunctionKinds { params: Vec::new(), returns: Val::Unset, states: Vec::new() });
+            let params: Vec<Val> = (0..arguments.len().max(known.params.len()))
+                .map(|at| known.params.get(at).unwrap_or(&Val::Unset).join(arguments.get(at).unwrap_or(&Val::Undefined)))
+                .collect();
+            changed |= params != known.params;
+            known.params = params;
+        }
+        if !changed {
+            return Ok(Analysis { entry, functions });
+        }
+    }
+    Err("the kinds did not settle".into())
+}
+
+/// The function a CommonJS wrapper's program makes and returns as its module body
+/// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
+fn module_body(program: &ResidualProgram) -> Result<u32, String> {
+    let code: Vec<WideInstruction> = program.function(0).instructions().collect();
+    match code.as_slice() {
+        [make, rest @ ..] if make.op() == Op::MakeClosure && rest.iter().all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) => Ok(make.imm()),
+        _ => Err("a program that is not one module body".into()),
+    }
+}
+
+/// What `transfer` reads beside the instruction: the program and the functions solved so far.
+pub(super) struct Context<'a> {
+    pub(super) program: &'a ResidualProgram,
+    pub(super) functions: &'a [Option<FunctionKinds>],
+    pub(super) registers: usize,
+}
+
+/// The instructions waiting to be transferred: a stack, and a bitset with one bit per pc that
+/// is set while the pc is on the stack.
+struct Worklist {
+    pending: Vec<usize>,
+    queued: Vec<u64>,
+}
+
+impl Worklist {
+    /// A worklist for `len` instructions that starts with the entry, instruction 0.
+    fn starting(len: usize) -> Self {
+        Self { pending: vec![0], queued: vec![0; len.div_ceil(BITS)] }
+    }
+
+    /// Queues `pc` unless it already waits.
+    fn push(&mut self, pc: usize) {
+        let (word, mask) = bit(pc);
+        if self.queued[word] & mask == 0 {
+            self.queued[word] |= mask;
+            self.pending.push(pc);
+        }
+    }
+
+    /// The instruction to transfer next, now no longer queued.
+    fn pop(&mut self) -> Option<usize> {
+        let pc = self.pending.pop()?;
+        let (word, mask) = bit(pc);
+        self.queued[word] &= !mask;
+        Some(pc)
+    }
+}
+
+/// The bits of a queued-pc word.
+const BITS: usize = u64::BITS as usize;
+
+/// The word and mask of `pc`'s bit in a worklist's bitset.
+fn bit(pc: usize) -> (usize, u64) {
+    (pc / BITS, 1 << (pc % BITS))
+}
+
+/// Function `index`'s kinds for `params`, solved forward from its entry.
+fn solve(program: &ResidualProgram, index: usize, params: &[Val], functions: &[Option<FunctionKinds>],
+    calls: &mut Vec<(u32, Vec<Val>)>) -> Result<FunctionKinds, String> {
+    let function = program.function(index);
+    if function.rest || function.is_async || function.is_generator || !function.handlers.is_empty() {
+        return Err(format!("function {index} is not a plain function"));
+    }
+    let code: Vec<WideInstruction> = function.instructions().collect();
+    let registers = usize::from(function.registers);
+    let cx = Context { program, functions, registers };
+    let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
+    for (slot, param) in entry.iter_mut().zip(params) {
+        *slot = param.clone();
+    }
+    let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
+    let mut returns = Val::Unset;
+    let mut work = Worklist::starting(code.len());
+    states[0] = Some(entry);
+    while let Some(pc) = work.pop() {
+        let mut state = states[pc].clone().ok_or("an unreached instruction was queued")?;
+        match transfer(&cx, pc, code[pc], &mut state, calls)? {
+            Some(value) => returns = returns.join(&value),
+            None => propagate(&mut work, &mut states, pc, code[pc], &state)?,
+        }
+    }
+    Ok(FunctionKinds { params: params.to_vec(), returns, states })
+}
+
+/// Joins `state`, the kinds after the instruction at `pc`, into each successor's kinds, queueing
+/// every successor whose kinds changed.
+fn propagate(work: &mut Worklist, states: &mut [Option<Vec<Val>>], pc: usize, instruction: WideInstruction,
+    state: &[Val]) -> Result<(), String> {
+    let mut targets = Vec::new();
+    quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |next| targets.push(next));
+    for next in targets {
+        let merged = match states.get(next).ok_or("a jump past the function")? {
+            Some(old) => old.iter().zip(state).map(|(a, b)| a.join(b)).collect(),
+            None => state.to_vec(),
+        };
+        if states[next].as_ref() != Some(&merged) {
+            states[next] = Some(merged);
+            work.push(next);
+        }
+    }
+    Ok(())
+}
+
+/// The value of `operand` in `state`.
+pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Result<Val, String> {
+    match operand.kind() {
+        Some(OperandKind::Register) => {
+            let register = usize::from(operand.register_index().ok_or("a register operand without its register")?);
+            state.get(register).cloned().ok_or_else(|| "a register past the frame".into())
+        }
+        Some(OperandKind::Constant) => Ok(constant(cx.program, usize::from(operand.payload()))),
+        _ => Err("an operand that is neither a register nor a constant".into()),
+    }
+}
+
+/// The value of the program's constant `index`.
+pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
+    match program.constants.get(index) {
+        Some(Constant::Number(number)) if is_int32(*number) => Val::Int32,
+        Some(Constant::Number(_)) => Val::Number,
+        Some(Constant::String(text)) => Val::Text(text.clone()),
+        Some(Constant::Undefined) => Val::Undefined,
+        _ => Val::Top,
+    }
+}
+
+/// Whether `number` is an int32 (and not -0).
+pub(super) fn is_int32(number: f64) -> bool {
+    number == f64::from(number as i32) && !(number == 0.0 && number.is_sign_negative())
+}
+
+/// Applies `instruction` at `pc` to `state`: the value it returns from the function, or `None`
+/// where control goes on.
+pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &mut [Val],
+    calls: &mut Vec<(u32, Vec<Val>)>) -> Result<Option<Val>, String> {
+    let (instruction, returning) = instruction.split_return();
+    if !returning && instruction.result_flags() != 0 {
+        return Err(format!("{:?} with result flags", instruction.op()));
+    }
+    let value = match instruction.op() {
+        Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
+        Op::Jump => return Ok(None),
+        Op::JumpBinaryFalse => {
+            super::ops::comparison(instruction.binary_operator_field(), &operand(cx, state, instruction.operand_b())?,
+                &operand(cx, state, instruction.operand_c())?)?;
+            return Ok(None);
+        }
+        Op::StoreEnvLocal => {
+            let value = register(state, instruction.register_a())?;
+            *state.get_mut(cx.registers + instruction.local_slot()).ok_or("an environment local past the frame")? = value;
+            return Ok(None);
+        }
+        Op::Call => super::ops::call(cx, state, instruction, calls)?,
+        _ => super::ops::value(cx, pc, instruction, state)?,
+    };
+    if returning {
+        return Ok(Some(value));
+    }
+    *state.get_mut(usize::from(instruction.result_register())).ok_or("a result past the frame")? = value;
+    Ok(None)
+}
+
+/// The value of `register` in `state`, which must be defined.
+pub(super) fn register(state: &[Val], register: u16) -> Result<Val, String> {
+    match state.get(usize::from(register)) {
+        Some(Val::Top) => Err(format!("register {register} holds values of different kinds")),
+        Some(value) => Ok(value.clone()),
+        None => Err("a register past the frame".into()),
+    }
+}

@@ -7,6 +7,7 @@ use core::arch::{asm, naked_asm};
 #[cfg(target_arch = "x86_64")]
 mod call {
     pub(super) const WRITE: usize = 1;
+    pub(super) const READLINKAT: usize = 267;
     pub(super) const IOCTL: usize = 16;
     pub(super) const RT_SIGACTION: usize = 13;
     pub(super) const EXIT_GROUP: usize = 231;
@@ -14,6 +15,7 @@ mod call {
 #[cfg(target_arch = "aarch64")]
 mod call {
     pub(super) const WRITE: usize = 64;
+    pub(super) const READLINKAT: usize = 78;
     pub(super) const IOCTL: usize = 29;
     pub(super) const RT_SIGACTION: usize = 134;
     pub(super) const EXIT_GROUP: usize = 94;
@@ -46,6 +48,9 @@ unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, four
 
 /// The process's environment, as its start's stack held it (`start`).
 static mut ENVIRONMENT: *const *const u8 = core::ptr::null();
+/// The process's arguments and their count, as its start's stack held them (`start`).
+static mut ARGUMENTS: *const *const u8 = core::ptr::null();
+static mut ARGUMENT_COUNT: usize = 0;
 
 /// The process starts here, its stack holding the argument count, the arguments, a null, the
 /// environment and a null; `start` runs the image's entry and exits with its status.
@@ -75,11 +80,36 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
     // SAFETY: the start stack's layout (`_start`).
     unsafe {
         let arguments = *stack;
+        ARGUMENT_COUNT = arguments;
+        ARGUMENTS = stack.add(1).cast();
         ENVIRONMENT = stack.add(arguments + 2).cast();
         let status = main();
         syscall(call::EXIT_GROUP, status as usize, 0, 0, 0);
     }
     loop {}
+}
+
+/// The process's argument count.
+pub(super) fn argument_count() -> usize {
+    // SAFETY: `start` set it before the entry ran.
+    unsafe { ARGUMENT_COUNT }
+}
+
+/// The process's argument `index`, below `argument_count`.
+pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
+    // SAFETY: `start` set the list of `ARGUMENT_COUNT` NUL-terminated arguments.
+    (index < argument_count()).then(|| unsafe { super::c_bytes(*ARGUMENTS.add(index)) })
+}
+
+/// `AT_FDCWD`, the directory a relative path of `readlinkat` starts from.
+const AT_FDCWD: isize = -100;
+
+/// Writes the executable's path into `buffer`: its length, 0 where the kernel names none.
+pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
+    let link = b"/proc/self/exe\0";
+    // SAFETY: the kernel reads the NUL-terminated link and writes at most `buffer.len()` bytes.
+    let length = unsafe { syscall(call::READLINKAT, AT_FDCWD as usize, link.as_ptr() as usize, buffer.as_mut_ptr() as usize, buffer.len()) };
+    usize::try_from(length).unwrap_or(0)
 }
 
 /// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.

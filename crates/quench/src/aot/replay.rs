@@ -139,14 +139,14 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
 
 /// The bytes the entry names, each once.
 #[derive(Default)]
-struct Data {
-    records: Vec<NativeData>,
+pub(super) struct Data {
+    pub(super) records: Vec<NativeData>,
     index: HashMap<Vec<u8>, u32>,
 }
 
 impl Data {
     /// The address of `bytes` in the entry `builder` emits.
-    fn address(&mut self, builder: &mut FunctionBuilder<'_>, bytes: Vec<u8>, pointer: ir::Type) -> ir::Value {
+    pub(super) fn address(&mut self, builder: &mut FunctionBuilder<'_>, bytes: Vec<u8>, pointer: ir::Type) -> ir::Value {
         let records = &mut self.records;
         let index = *self.index.entry(bytes).or_insert_with_key(|bytes| {
             records.push(NativeData {

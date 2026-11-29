@@ -42,3 +42,17 @@ pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
     // SAFETY: the environment's values end with their NUL and outlive the run.
     (!value.is_null()).then(|| unsafe { super::c_bytes(value) })
 }
+
+/// The process's argument count: the C library's start keeps the arguments, which a strict
+/// image that reads them does not link against (`aot::residual`).
+pub(super) fn argument_count() -> usize {
+    0
+}
+
+pub(super) fn argument(_: usize) -> Option<&'static [u8]> {
+    None
+}
+
+pub(super) fn executable_path(_: &mut [u8]) -> usize {
+    0
+}
