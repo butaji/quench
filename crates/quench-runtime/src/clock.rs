@@ -134,7 +134,8 @@ static WORK: AtomicU64 = AtomicU64::new(0);
 /// (weight allocated) and the collection's own work (weight it traced), and between
 /// collections by native calls (`note_step`), lane runs (`note_lane_run`) and lane loop
 /// iterations (`note_backedges`, once per fuel batch of backward jumps), so code that
-/// allocates little still moves it; identical on every run of the same program.
+/// allocates little still moves it; identical on every run of the same program. A host that
+/// sets a pace boundary (`set_run_pace_boundary`) sees it once per `PACE_WORK`.
 /// One relaxed load.
 pub fn now_work() -> u64 {
     WORK.load(Ordering::Relaxed)
@@ -190,13 +191,18 @@ pub fn note_lane_run() {
 }
 
 /// Adds `units` of work to the work clock (`now_work`); heaps call it once per collection.
-/// A charge that passes the bound (`bound_work`) runs its callback, once.
+/// A charge that passes the bound (`bound_work`) runs its callback, once, and one that reaches
+/// the pace (`set_run_pace_boundary`) calls it: two policies on the one clock, the first a
+/// build-time run's budget and the second a host's repeated boundary.
 pub fn charge_work(units: u64) {
     let now = WORK.fetch_add(units, Ordering::Relaxed).saturating_add(units);
     if now > WORK_BOUND.load(Ordering::Relaxed) && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX {
         if let Some(reached) = WORK_BOUND_REACHED.get() {
             reached();
         }
+    }
+    if now >= NEXT_PACE.load(Ordering::Relaxed) {
+        pace_boundary(now);
     }
 }
 
@@ -210,6 +216,38 @@ static WORK_BOUND_REACHED: OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::On
 pub fn bound_work(units: u64, reached: impl Fn() + Send + Sync + 'static) {
     if WORK_BOUND_REACHED.set(Box::new(reached)).is_ok() {
         WORK_BOUND.store(now_work().saturating_add(units), Ordering::Relaxed);
+    }
+}
+
+/// The engine work between a run's pace boundaries (`set_run_pace_boundary`), in typical-host
+/// nanoseconds: 20 ms.
+pub const PACE_WORK: u64 = 20_000_000;
+
+/// What a run does at each pace boundary (`set_run_pace_boundary`), set once by the embedding.
+static PACE_BOUNDARY: OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// The work clock reading of the next pace boundary, or `u64::MAX` until an embedding sets one:
+/// the pace is work, not wall time, so a run reaches the same boundaries on every host, and a
+/// run whose host sets none never takes the boundary call. It is its own policy, not a
+/// `bound_work` that re-arms: a build-time evaluation's bound and a host's pace can be armed in
+/// the same process (`quench compile` evaluates its program's start), and each has one home.
+static NEXT_PACE: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Sets the action a run takes at each pace boundary; the first call wins.
+pub fn set_run_pace_boundary(action: fn()) {
+    if PACE_BOUNDARY.set(action).is_ok() {
+        NEXT_PACE.store(PACE_WORK, Ordering::Relaxed);
+    }
+}
+
+/// Passes the pace boundary at `now` and calls the action: out of line, so the batched charge
+/// paths pay one load and one compare until the clock reaches it.
+#[cold]
+#[inline(never)]
+fn pace_boundary(now: u64) {
+    NEXT_PACE.store(now - now % PACE_WORK + PACE_WORK, Ordering::Relaxed);
+    if let Some(action) = PACE_BOUNDARY.get() {
+        action();
     }
 }
 

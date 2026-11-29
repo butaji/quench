@@ -39,6 +39,8 @@ extern "C" fn report_exit_peak() {
 pub fn begin_main() -> Result<(), String> {
     #[cfg(unix)]
     open_standard_streams();
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    quench_runtime::clock::set_run_pace_boundary(super::resident_pages::at_run_pace);
     // SAFETY: registers a handler that only reads and writes this process's proc files.
     unsafe { libc::atexit(report_exit_peak) };
     #[cfg(target_os = "linux")]

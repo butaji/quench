@@ -1193,6 +1193,27 @@ pub fn unmap_tracked_mapping(start: usize, length: usize) {
     }
 }
 
+/// The host's action at a run's work-paced boundaries (`quench_runtime::clock::set_run_pace_boundary`):
+/// the main image's read-only pages leave, so the resident code is what the run touched since
+/// the last boundary, its working set, not every page it ever touched; the pages it needs again
+/// refault from the image. The pace is engine work, so a run releases at the same points on every
+/// host. Darwin's libraries need no release: their text is the shared cache's, mapped once for
+/// every process (a census of this task's own page table finds no library text resident beyond
+/// the main image's `__TEXT`, and advising their segments frees none of it).
+///
+/// Measured on the experiment build (aarch64 Darwin, no-JIT V8-v7 richards, 10 interleaved
+/// pairs of the same build with the boundary installed and not, 2026-11-29): peak RSS median
+/// 17.15 -> 15.81 MiB (17.02-18.73 -> 15.78-17.91), the peak moving from the run's end to its
+/// first quarter second, where the warmup faults its code in between the first boundaries (20 ms
+/// of work is about 110 ms of a richards run); a 30M-iteration fixed-work run's CPU time
+/// unchanged (0.84 s both) and the benchmark's user time 2.01 s both, score within the host's
+/// noise (medians 2600 vs 2624). The default and `--u-jit` runs fall with it (median 22.9 ->
+/// 21.2 and 22.8 -> 21.2 MiB).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub fn at_run_pace() {
+    darwin::release_main_text();
+}
+
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages() {}
 
