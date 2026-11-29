@@ -6,7 +6,7 @@ use cranelift_module::Module;
 use quench_runtime::bytecode::{Op, WideInstruction};
 use quench_runtime::staged::Invocation;
 use super::Body;
-const MAX: usize = 30;
+const MAX: usize = 10;
 impl Body<'_> {
     pub(super) fn inline_cfg<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, target: u32, invocation: Invocation, registers: &[Variable], this: Value) -> Result<Option<Value>, String> {
         let Some((code, regs, params, locals)) = self.inlinable_cfg(target) else { return Ok(None) };
@@ -36,7 +36,7 @@ impl Body<'_> {
         let code: Vec<WideInstruction> = function.instructions().collect();
         if code.len() > MAX { return None; }
         let forward = code.iter().enumerate().all(|(pc, ins)| !matches!(ins.op(), Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::JumpBinaryFalse) || ins.jump_target() > pc as u32);
-        let ok = code.iter().all(|ins| matches!(ins.op(), Op::LoadConst | Op::Move | Op::LoadThis | Op::GetField | Op::SetField | Op::SetThisField | Op::Binary | Op::NumericAdd | Op::IncDec | Op::Unary | Op::ToNumeric | Op::LoadLocalPlain | Op::StoreLocalPlain | Op::GetIndex | Op::SetIndex | Op::Nop | Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::JumpBinaryFalse | Op::Return));
+        let ok = code.iter().all(|ins| matches!(ins.op(), Op::LoadConst | Op::Move | Op::LoadThis | Op::GetField | Op::SetField | Op::SetThisField | Op::Binary | Op::NumericAdd | Op::IncDec | Op::Unary | Op::ToNumeric | Op::LoadCapture | Op::LoadLocalPlain | Op::StoreLocalPlain | Op::GetIndex | Op::SetIndex | Op::Nop | Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::JumpBinaryFalse | Op::Return));
         (forward && ok).then_some((code, function.registers, function.params, function.locals))
     }
 }

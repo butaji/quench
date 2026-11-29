@@ -59,6 +59,15 @@ fn test_residual_inline_object_branch() {
 }
 
 #[test]
+fn test_residual_inline_captured_global_branch() {
+    let source = "var STATE_SUSPENDED = 2;\nfunction Task(state) { this.state = state; }\nTask.prototype.isSuspended = function () { if (this.state === STATE_SUSPENDED) { return 10; } return 20; };\nvar t1 = new Task(2); var t2 = new Task(1); console.log(t1.isSuspended() + t2.isSuspended());\n";
+    let out = std::env::temp_dir().join("quench-residual-captured-branch");
+    let report = compile("captured-branch.js", source, &out).expect("captured branch compiles");
+    let (stdout, status) = run(&out);
+    assert_eq!((stdout.as_str(), status), ("30\n", 0), "{report:?}");
+}
+
+#[test]
 fn richards_core_runs_standalone() {
     let richards = std::fs::read_to_string("../../quench-bench/js-engine-benchmark/v8-v7/richards.js").unwrap();
     let source = format!("function BenchmarkSuite(name, reference, benchmarks) {{ this.name = name; this.reference = reference; this.benchmarks = benchmarks; }}\nfunction Benchmark(name, run) {{ this.name = name; this.run = run; }}\n{richards}\nfor (var i = 0; i < 2000; i++) runRichards();\nconsole.log(\"ok\");\n");
