@@ -1454,9 +1454,11 @@ pub(crate) fn region(
         native_call,
     );
     // The BaseJIT tier proves each operand where its row reads it and needs no roles: its plan
-    // lowers every instruction, so a loop the role analysis rejects is still its span.
+    // lowers every instruction, so a loop the role analysis rejects is still its span wherever
+    // b-jit runs: the default mode runs such a loop as b-jit runs it, never in the interpreter.
     match admitted {
-        Err(_) if crate::compiled::admission::stencil_only() => LoopRegion::span(decoded[start..=end].to_vec(), constants, live, header).ok_or(RegionAnalysisFailure { reason: RegionRejection::RegionTooLarge, pc: backedge }),
+        Err(_) if crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base]) =>
+            LoopRegion::span(decoded[start..=end].to_vec(), constants, live, header).ok_or(RegionAnalysisFailure { reason: RegionRejection::RegionTooLarge, pc: backedge }),
         admitted => admitted,
     }
 }

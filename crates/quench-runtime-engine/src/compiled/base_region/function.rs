@@ -289,7 +289,7 @@ fn assemble(region: &LoopRegion, spec: &BodySpec, mut sites: Sites, helpers: Lan
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
     let stores = decoded.iter().any(|row| row.admitted && !row.recheck);
     if ending == Ending::Region && let Some(generic) = decoded.iter().enumerate().find(|(k, row)| reached.contains(*k) && interprets(row)) {
-        return Err(format!("interprets in the loop: row {} {:?}", generic.0, generic.1.step));
+        return Err(format!("interprets in the loop: row {} {:?} origin {:?}", generic.0, generic.1.step, stitched.origins.get(generic.0)));
     }
     let invalidation = spec.known.invalidation.filter(|_| decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls));
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by

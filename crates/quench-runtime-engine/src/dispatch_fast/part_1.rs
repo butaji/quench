@@ -1545,7 +1545,7 @@ pub(crate) fn jit_lane_body(cx: *mut LaneContext, own: &LaneView, function: u32,
     // The tier model picked b-jit for good (`tier_model::Pick::Base`): u-jit stays ahead of
     // b-jit, so a function it would not beat takes the stencil body, stitched at once. A body
     // promoted from b-jit whose u-jit compile is refused goes back to b-jit, never down to the lane.
-    let back_to_base = matches!(outcome, crate::compiled::LaneBodyOutcome::Unpaid | crate::compiled::LaneBodyOutcome::Short | crate::compiled::LaneBodyOutcome::Declined) && own.tier().history.get().promoted && crate::compiled::admission::stencil_below();
+    let back_to_base = matches!(outcome, crate::compiled::LaneBodyOutcome::Unpaid | crate::compiled::LaneBodyOutcome::Short | crate::compiled::LaneBodyOutcome::Declined) && crate::compiled::admission::stencil_below();
     if let Some(generic) = &started && (matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base) {
         let unit = match vm.base_unit_or_outcome(code, function, parameters, own) { Ok(unit) => unit, Err(outcome) => return outcome };
         return vm.base_body_work(unit, code, function, generic, parameters, own, &direct);

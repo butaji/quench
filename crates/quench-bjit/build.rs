@@ -23,10 +23,10 @@ mod checks;
 #[allow(dead_code)]
 #[path = "src/class.rs"]
 mod class;
-#[path = "build/edits.rs"]
-mod edits;
 #[path = "build/elf.rs"]
 mod elf;
+#[path = "build/ir_key.rs"]
+mod ir_key;
 #[path = "build/layout.rs"]
 mod layout;
 #[allow(dead_code, unused_macros)]
@@ -48,10 +48,6 @@ mod row_names;
 use library::TYPED_KINDS;
 #[path = "build/macho.rs"]
 mod macho;
-#[path = "build/reach.rs"]
-mod reach;
-#[path = "build/snapshot.rs"]
-mod snapshot;
 #[path = "build/sources.rs"]
 mod sources;
 #[path = "stencils/shards.rs"]
@@ -235,43 +231,20 @@ fn main() {
     // `VARIANTS` are x86-64 cpu levels; another target has the one baseline table, built without a
     // `-C target-cpu` (which for an AArch64 target is not a cpu at all).
     let variants: &[(&str, Option<&str>)] = if arch == Arch::X86_64 { if builds_v3(&out) { &VARIANTS } else { &VARIANTS[..1] } } else { &[("BASELINE", None)] };
-    // Each family's sources as rustc reads them, from the first instance file of the family, are the rerun
-    // triggers. `EXTRA_WATCHED` reruns the script but is not in a key: the supernode list and
-    // the opcode table reach a shard only through its instance file, and the flags file through its arguments.
+    // Each family's sources as rustc reads them (from the first instance file of the family) are the rerun triggers,
+    // as are `EXTRA_WATCHED`. No source is in a key: a shard's key is the IR its rows reach (`ir_key`).
     let first = |family: Family| parts.iter().position(|(of, _)| *of == family);
-    // Beside each family's key, the key it had under the sources of the last finished build (`snapshot`) and the
-    // functions an edit since then changed (`edits`): a shard object built from those sources whose rows reach none
-    // of them is still the object these sources make (`compile`).
-    let snapshot = snapshot::Snapshot::load(&out);
-    let mut keys = Vec::new();
     let mut all_watched = std::collections::BTreeSet::new();
     for family in Family::ALL {
         let Some(shard) = first(family) else { continue };
-        let watched = stencil_sources(&out, family, shard).unwrap_or_else(|| sources::watched(manifest));
-        let now = cache::sources_key(&rustc(), manifest, &watched, &[]);
-        let since = snapshot.covers(&watched).then(|| {
-            let was = cache::sources_key_of(&rustc(), manifest, &watched, &[], |file| snapshot.get(file).expect("a covered file").to_vec());
-            (was, snapshot.changed_functions(&watched).map(std::sync::Arc::new))
-        });
-        keys.push((family, now, since));
-        all_watched.extend(watched);
+        all_watched.extend(stencil_sources(&out, family, shard).unwrap_or_else(|| sources::watched(manifest)));
     }
-    // Every family's sources are rerun triggers: a family's own modules (the regexp stage, the
-    // Wasm rows) sit behind its `stencil_family` cfg, so the fixed shard does not read them.
     watch(&all_watched);
-    let key_of = |family: Family| keys.iter().find(|(of, ..)| *of == family).map(|(_, key, since)| (*key, since.clone())).expect("a family key");
-    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, _))| shard_job(&out, shard, *family, *cpu, key_of(*family))).collect::<Vec<_>>()).collect();
-    for family in Family::ALL {
-        if jobs.iter().any(|job| job.family == family && !job.cached() && !job.unchanged_by_edit()) {
-            type_check(&out, family, first(family).expect("a shard of the family"));
-        }
-
-    }
-    // Only a fresh target dir (no shard object yet) uses the shared cache, fetching what it can and publishing what it
-    // compiles. On the project's network mount a lookup or a write could hold the build for seconds (a write once for
-    // 30 s), which an incremental build, whose shards are on its own disk, gains nothing from.
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
-    FRESH.store(jobs.iter().all(|job| !job.object.is_file()), Ordering::Relaxed);
+    let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
+    let inputs_file = out.join("inputs.key");
+    INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
+    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, _))| shard_job(&out, shard, *family, *cpu)).collect::<Vec<_>>()).collect();
     let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
     // `rows.rs` builds the Wasm entry and leave routines on every target but Apple AArch64, so each listed routine is a row there.
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
@@ -290,7 +263,8 @@ fn main() {
         };
     }
     fs::write(&table, tables).unwrap();
-    snapshot::Snapshot::save(&out, &all_watched);
+    prune_objects(&out, &built_keys());
+    fs::write(&inputs_file, &inputs).unwrap();
 }
 
 /// One macro invocation per generated row, the unit `shards::split` distributes, with its
@@ -361,80 +335,108 @@ fn rustc() -> PathBuf {
     env::var_os("RUSTC").map_or_else(|| "rustc".into(), PathBuf::from)
 }
 
-/// One shard compile for one cpu: its rustc command, its object, and the key of everything the object is made from
-/// (`cache`), kept beside the object so a rerun whose inputs are unchanged skips rustc.
+/// One shard compile for one cpu: the arguments of its optimized compile (`args`, beyond its output and source), its
+/// instance files, and where its object's key and IR go. Its object is `OUT_DIR/objects/<key>.o` (`object`), the key
+/// read from its rows' unoptimized IR (`ir_key`) on every run.
 struct Shard {
     cpu: Option<&'static str>,
     family: Family,
-    args: Vec<std::ffi::OsString>,
+    args: Vec<String>,
     envs: [(&'static str, PathBuf); 2],
-    object: PathBuf,
-    key_file: PathBuf,
-    key: String,
-    /// The key this shard had under the last finished build's sources, and the functions edited since then (`None`:
-    /// a structural edit), where that build's sources are known.
-    since: Option<(String, Option<std::sync::Arc<std::collections::BTreeSet<String>>>)>,
+    /// `OUT_DIR/rows_<cpu>_<shard>`: the stem of its IR, its key and its rustc's peak memory.
+    stem: PathBuf,
 }
 
 impl Shard {
-    /// Whether the object on disk was built from exactly these inputs.
-    fn cached(&self) -> bool {
-        self.object.is_file() && fs::read_to_string(&self.key_file).is_ok_and(|key| key == self.key)
-    }
-
-    /// The identifiers its rows reach (`reach`), one a line, kept beside the object.
-    fn reach_file(&self) -> PathBuf {
-        self.object.with_extension("reach")
-    }
-
-    /// Whether the object on disk is still the one these inputs make although its key is not: it was built from
-    /// the last finished build's sources with these arguments and instances, every edit since then is inside
-    /// function bodies (`edits`), and no row of the shard reaches an edited function (`reach`). A row is made of the
-    /// bodies it reaches and nothing else (it has no call), so its code is the same.
-    fn unchanged_by_edit(&self) -> bool {
-        let Some((was, Some(edited))) = &self.since else { return false };
-        if !self.object.is_file() || !fs::read_to_string(&self.key_file).is_ok_and(|key| key == *was) {
-            return false;
+    /// Emits the shard's unoptimized LLVM IR (its own arguments less the optimization, no LLVM pass, so every function
+    /// a row runs is a definition of its own) and returns the key of the object those rows make (`ir_key`, `cache`).
+    /// This is the shard's type check too: a source error fails here, in seconds, before any optimized compile.
+    fn key(&self, shard: usize) -> String {
+        if inputs_unchanged() && let Ok(key) = fs::read_to_string(self.stem.with_extension("key")) {
+            let key = key.trim().to_string();
+            BUILT_KEYS.lock().unwrap().insert(key.clone());
+            return key;
         }
-        let Ok(reach) = fs::read_to_string(self.reach_file()) else { return false };
-        let reach: std::collections::HashSet<&str> = reach.lines().collect();
-        // A `module::function` name needs a reach that lists such pairs; an older reach is asked for the bare name.
-        let pairs = reach.contains(reach::PAIRS);
-        edited.iter().all(|name| {
-            let name = if pairs { name.as_str() } else { name.rsplit("::").next().unwrap_or(name) };
-            !reach.contains(name)
-        })
-    }
-
-    /// Writes the identifiers the shard's rows reach: its unoptimized LLVM IR (the shard's own arguments, no
-    /// optimization and no LLVM pass, so every function a row runs is a definition of its own), walked from the rows.
-    fn write_reach(&self) {
-        let ll = self.object.with_extension("ll");
+        let ll = self.stem.with_extension("ll");
         let mut args = Vec::new();
         let mut at = 0;
         while at < self.args.len() {
-            let arg = self.args[at].to_string_lossy();
-            let value = self.args.get(at + 1).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
-            if (arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes="))) || arg == "-o" {
+            let arg = &self.args[at];
+            let value = self.args.get(at + 1).map(String::as_str).unwrap_or_default();
+            if arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes=")) {
                 at += 2;
-            } else if arg.starts_with("--emit") {
-                at += 1;
             } else {
-                args.push(self.args[at].clone());
+                if !arg.starts_with("--emit") {
+                    args.push(arg.as_str());
+                }
                 at += 1;
             }
         }
         let status = {
             let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-            Command::new(rustc()).args(&args).args(["--emit=llvm-ir", "-C", "opt-level=0", "-C", "no-prepopulate-passes", "-o"]).arg(&ll)
-                .envs(self.envs.iter().map(|(name, path)| (*name, path))).stderr(std::process::Stdio::null()).status().expect("run rustc")
+            shard_command().args(args).args(["--emit=llvm-ir", "-C", "opt-level=0", "-C", "no-prepopulate-passes", "-o"]).arg(&ll).arg(SOURCE)
+                .envs(self.envs.iter().map(|(name, path)| (*name, path))).status().expect("run rustc")
         };
-        let _ = fs::remove_file(self.reach_file());
-        if status.success() && let Ok(text) = fs::read_to_string(&ll) {
-            let ids = reach::reached(&text, bytes::is_row_name);
-            fs::write(self.reach_file(), ids.into_iter().map(|id| id + "\n").collect::<String>()).unwrap();
-        }
+        assert!(status.success(), "rustc failed on {SOURCE} (shard {shard}, {:?} rows): {status}", self.family);
+        let text = fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
         let _ = fs::remove_file(&ll);
+        let key = cache::object_key(&rustc(), &self.args, &ir_key::closure(&text, bytes::is_row_name));
+        BUILT_KEYS.lock().unwrap().insert(key.clone());
+        key
+    }
+
+    /// Whether the store holds the object of the key this shard had on its last run: likely cached now too.
+    fn was_built(&self) -> bool {
+        let out = self.stem.parent().expect("OUT_DIR");
+        fs::read_to_string(self.stem.with_extension("key")).is_ok_and(|key| object(out, key.trim()).is_file())
+    }
+}
+
+/// Whether every input of every shard is what the last finished build used (`inputs_key`): then each shard's key
+/// file is its key and no shard's IR needs emitting.
+fn inputs_unchanged() -> bool {
+    INPUTS_UNCHANGED.load(Ordering::Relaxed)
+}
+
+static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Digest of every input the shard keys are made of at once: the watched sources, the generated instance and
+/// call-rows files of every shard, the flags, and the toolchain. Equal digests mean equal shard keys.
+fn inputs_key(out: &Path, watched: &std::collections::BTreeSet<PathBuf>, shards: usize, variants: &[(&str, Option<&str>)]) -> String {
+    let mut files: Vec<PathBuf> = watched.iter().cloned().collect();
+    files.extend(EXTRA_WATCHED.iter().map(|extra| manifest_dir().join(extra)));
+    files.extend((0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]));
+    let args: Vec<String> = variants.iter().flat_map(|(_, cpu)| {
+        let mut args = base_args();
+        if let Some(cpu) = cpu {
+            args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
+        }
+        args
+    }).collect();
+    cache::inputs_key(&rustc(), &args, &files)
+}
+
+/// The object of key `key` in this build's store.
+fn object(out: &Path, key: &str) -> PathBuf {
+    out.join("objects").join(format!("{key}.o"))
+}
+
+/// The keys of every shard object this run used (`Shard::key`): the objects `prune_objects` keeps.
+static BUILT_KEYS: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+fn built_keys() -> std::collections::BTreeSet<String> {
+    BUILT_KEYS.lock().unwrap().clone()
+}
+
+/// Deletes every object of the store that no shard of this build is, so it holds one build's objects. Another
+/// branch's objects come back from the shared cache.
+fn prune_objects(out: &Path, keep: &std::collections::BTreeSet<String>) {
+    let Ok(entries) = fs::read_dir(out.join("objects")) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.file_stem().and_then(|stem| stem.to_str()).is_none_or(|stem| !keep.contains(stem)) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -453,27 +455,19 @@ fn base_args() -> Vec<String> {
     args
 }
 
-type Since = Option<(u128, Option<std::sync::Arc<std::collections::BTreeSet<String>>>)>;
-
-fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>, (sources, since): (u128, Since)) -> Shard {
+fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>) -> Shard {
     let name = cpu.unwrap_or("native");
-    let object = out.join(format!("rows_{name}_{shard}.o"));
     let mut args = base_args();
     if let Some(cpu) = cpu {
         args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
     }
     debug_assert_eq!(shard == FIXED_ROWS_SHARD, family == Family::Fixed);
     args.extend(family.args());
-    let instances = instance_file(out, shard);
-    let key = cache::shard_key(sources, &args, &[&instances, &call_rows_file(out, shard)]);
-    let since = since.map(|(was, edited)| (cache::shard_key(was, &args, &[&instances, &call_rows_file(out, shard)]), edited));
     // Not `-C incremental`: rustc's incremental mode partitions and inlines differently (with one codegen unit
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
-    let mut args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
-    args.extend(["-o".into(), object.clone().into(), SOURCE.into()]);
-    let envs = [(INSTANCES_VAR, instances), (CALL_ROWS_VAR, call_rows_file(out, shard))];
-    Shard { cpu, family, args, envs, key_file: object.with_extension("key"), object, key, since }
+    let envs = [(INSTANCES_VAR, instance_file(out, shard)), (CALL_ROWS_VAR, call_rows_file(out, shard))];
+    Shard { cpu, family, args, envs, stem: out.join(format!("rows_{name}_{shard}")) }
 }
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
@@ -519,17 +513,6 @@ fn stencil_sources(out: &Path, family: Family, shard: usize) -> Option<std::coll
     Some(files)
 }
 
-/// Type-checks the stencil source under `family`'s cfgs once (`--emit=metadata`, the instances of its shard
-/// `shard`) before any shard's codegen, so a source error, or a module a family leaves out that its rows need,
-/// fails the build in about a minute rather than after the first shard objects.
-fn type_check(out: &Path, family: Family, shard: usize) {
-    let mut command = Command::new(rustc());
-    command.args(base_args().into_iter().filter(|arg| !arg.starts_with("--emit"))).args(family.args());
-    command.args(["--emit=metadata", "-o"]).arg(out.join(format!("rows_check_{}.rmeta", family.name())));
-    let status = command.env(INSTANCES_VAR, instance_file(out, shard)).env(CALL_ROWS_VAR, call_rows_file(out, shard)).arg(SOURCE).status().expect("run rustc");
-    assert!(status.success(), "rustc failed to type-check {SOURCE} for the {family:?} rows");
-}
-
 /// Compiles every shard of `jobs` for `cpu` whose object is not cached (at most `shards::workers` rustc processes at
 /// once), reads each object's rows, and merges them into the sorted library with its counts.
 fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRow>), cpu: Option<&str>) -> (Rows, Counts) {
@@ -538,10 +521,10 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = env::var("QUENCH_STENCIL_WORKERS").ok().and_then(|jobs| jobs.parse().ok())
         .unwrap_or_else(|| thread::available_parallelism().map_or(1, std::num::NonZero::get).min(memory_workers()));
-    // The shards that compile first, then the cached ones, whose rows the workers then read and check beside the
-    // last compiles rather than ahead of them.
+    // The shards likely to compile first (no object under the key of their last run), then the likely cached ones,
+    // whose rows the workers then read and check beside the last compiles rather than ahead of them.
     let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| jobs[shard].cached() || jobs[shard].unchanged_by_edit());
+    order.sort_by_key(|&shard| jobs[shard].was_built());
     let next = AtomicUsize::new(0);
     let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
         let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
@@ -550,9 +533,8 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
                     let mut done = Vec::new();
                     loop {
                         let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else { return done };
-                        let job = jobs[shard];
-                        compile(job, shard);
-                        done.push(stencil_rows(arch, read(&fs::read(&job.object).unwrap())));
+                        let object = compile(jobs[shard], shard);
+                        done.push(stencil_rows(arch, read(&fs::read(&object).unwrap())));
                     }
                 })
             })
@@ -567,46 +549,37 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
     (shards::merge(built.into_iter().map(|(rows, _)| rows)), counts)
 }
 
-/// Builds one shard's object unless its key says the object on disk is already this one, or the shared cache
-/// (`shared_cache`) holds an object built from the same key. The key is written only after rustc succeeds; the rows'
-/// checks run on every read, cached or not.
+/// Returns the shard's object (`object`, under its key): the one in this build's store, else the shared cache's
+/// (`shared_cache`), else a fresh optimized compile, published to the shared cache. An object is moved under its key
+/// only once rustc succeeds; the rows' checks run on every read, cached or not.
 ///
 /// Every compile holds `MEMORY` for reading. A rustc the kernel killed (out of memory beside the other shards) is
 /// run once more holding it for writing, alone, once the shards in flight are done.
-fn compile(job: &Shard, shard: usize) {
-    // A shard cached here asks nothing of the shared cache: a lookup per shard on its network mount was ~40 s.
-    if job.cached() {
-        if !job.reach_file().is_file() {
-            job.write_reach();
-        }
-        return;
+fn compile(job: &Shard, shard: usize) -> PathBuf {
+    let key = job.key(shard);
+    let _ = fs::write(job.stem.with_extension("key"), &key);
+    let out = job.stem.parent().expect("OUT_DIR");
+    let object = object(out, &key);
+    if object.is_file() {
+        return object;
     }
-    if job.unchanged_by_edit() {
-        fs::write(&job.key_file, &job.key).unwrap();
-        return;
-    }
-    let _ = fs::remove_file(&job.key_file);
-    let shared = shared_cache().map(|dir| dir.join(format!("{}.o", job.key.trim())));
+    fs::create_dir_all(object.parent().unwrap()).unwrap();
+    let building = object.with_extension("part");
+    let shared = shared_cache().map(|dir| dir.join(format!("{key}.o")));
     if let Some(shared) = shared.as_ref().filter(|path| path.is_file())
-        && fs::copy(shared, &job.object).is_ok()
+        && fs::copy(shared, &building).is_ok()
+        && fs::rename(&building, &object).is_ok()
     {
-        if fs::copy(shared.with_extension("reach"), job.reach_file()).is_err() {
-            job.write_reach();
-        }
-        fs::write(&job.key_file, &job.key).unwrap();
-        return;
+        return object;
     }
-    // The same rustc lists the shard's mono items (`-Z print-mono-items`, on stdout), which name every function a
-    // row can reach: the reach file comes from this compile rather than a second, unoptimized one (`write_reach`).
-    // The flag is outside `job.args`, so it is in no key.
     // The shard's own peak from its last compile (`peak_file`), else `SHARD_MEMORY`: shard 0 peaks well past the
     // estimate, and a compile started on the estimate beside the engine's rustc (~9 GB) was killed three times.
-    let peak_file = job.object.with_extension("peak");
+    let peak_file = job.stem.with_extension("peak");
     let need = fs::read_to_string(&peak_file).ok().and_then(|peak| peak.trim().parse::<u64>().ok()).map_or(SHARD_MEMORY, |peak| peak + peak / 8);
     let peak = AtomicU64::new(0);
     let run = || {
-        let child = shard_command().args(&job.args).args(["-Z", "print-mono-items=yes"])
-            .envs(job.envs.iter().map(|(name, path)| (*name, path))).stdout(std::process::Stdio::piped())
+        let child = shard_command().args(&job.args).arg("-o").arg(&building).arg(SOURCE)
+            .envs(job.envs.iter().map(|(name, path)| (*name, path))).stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::inherit()).spawn().expect("run rustc");
         let pid = child.id();
         yield_to_oom_killer(pid);
@@ -647,24 +620,20 @@ fn compile(job: &Shard, shard: usize) {
     }
     assert!(output.status.success(), "rustc failed on {SOURCE} (shard {shard}): {}", output.status);
     let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
-    let ids = reach::mono_items(&String::from_utf8_lossy(&output.stdout));
-    fs::write(job.reach_file(), ids.into_iter().map(|id| id + "\n").collect::<String>()).unwrap();
+    fs::rename(&building, &object).unwrap();
     if let Some(shared) = &shared {
-        publish(&job.object, shared);
-        if job.reach_file().is_file() {
-            publish(&job.reach_file(), &shared.with_extension("reach"));
-        }
+        publish(&object, out, shared);
     }
-    fs::write(&job.key_file, &job.key).unwrap();
+    object
 }
 
 /// Copies a built object into the shared cache: beside its final name, then renamed, so a reader in another build
 /// never sees half an object. A failure leaves the cache without it. The copy to the cache runs after this script, from
 /// a local copy named by the cache entry (which a later build cannot overwrite with other contents): a write to the
 /// cache's network mount can block for tens of seconds, which held the shard's worker and the build's tail.
-fn publish(object: &Path, shared: &Path) {
+fn publish(object: &Path, out: &Path, shared: &Path) {
     let Some(name) = shared.file_name() else { return };
-    let staged = object.with_file_name("publish").join(name);
+    let staged = out.join("publish").join(name);
     if fs::create_dir_all(staged.parent().unwrap()).is_err() || fs::copy(object, &staged).is_err() {
         return;
     }
@@ -774,21 +743,15 @@ fn killed(status: &std::process::ExitStatus) -> bool {
 /// machines on a shared mount), each under its shard key; empty turns the shared cache off.
 const SHARED_CACHE_VAR: &str = "QUENCH_STENCIL_CACHE";
 /// The shared cache where `SHARED_CACHE_VAR` is unset: the project's shared mount, where it exists.
-const SHARED_CACHE_DEFAULT: &str = "/mnt/project-files/research/stencil-cache";
+const SHARED_CACHE_DEFAULT: &str = "/mnt/project-files/research/stencil-cache/ir";
 
 /// The shared object cache, if any. An object there was built from exactly the inputs its key names (the key covers
-/// the toolchain, the target, every argument and the content of every source), so any build with the same key may
-/// take it in place of running rustc.
+/// the toolchain, the target, every argument and the IR its rows reach, `cache`), so any build with the same key may
+/// take it in place of running rustc. It is asked only for a shard this build's own store lacks.
 fn shared_cache() -> Option<&'static Path> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    if !FRESH.load(Ordering::Relaxed) {
-        return None;
-    }
     DIR.get_or_init(shared_cache_dir).as_deref()
 }
-
-/// Whether this build's target dir has no shard object yet (`main`): only then is there a shared cache.
-static FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn shared_cache_dir() -> Option<PathBuf> {
     let dir = match env::var_os(SHARED_CACHE_VAR) {

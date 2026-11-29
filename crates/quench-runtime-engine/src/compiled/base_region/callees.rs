@@ -249,6 +249,9 @@ impl Callees {
     /// `context`, which it spends from; none where the callee stays a call.
     pub(crate) fn inlined_call(&self, targets: &[Vec<DirectFacts>], region: &LoopRegion, context: &mut Context, shape: &CallShape) -> Option<InlineSite> {
         // A method call's callee is the scratch register its site read writes first (`calls::method_call_inlined`).
+        // A site that reached more than one callee calls each by its direct row (`call_plan::plan_call`): an inlined
+        // callee stands behind its identity guard, which any other callee would fail, leaving the body at the call.
+        if targets.get(shape.call_pc as usize).is_some_and(|reached| reached.len() > 1) { return None; }
         let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| body.numbers.get(&index).copied().or_else(|| region.number_constant(index));

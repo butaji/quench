@@ -1265,17 +1265,12 @@ pub(crate) unsafe fn region_payload_in_lane(context: usize, payload: usize) -> u
 /// `context` is the running lane's, which the region entered (`region_payload_in_lane`), and `call_pc` a call record of its function.
 pub(crate) unsafe extern "C" fn region_call_in_lane(_vm: u64, _residual: u64, context: u64, call_pc: u64) -> u64 {
     // SAFETY: the caller's contract.
-    let (status, in_place) = unsafe { body_calls::body_call_status(context, call_pc) };
-    let cx = context as usize as *mut LaneContext;
-    let payload = unsafe { (*cx).region_payload };
-    if in_place {
-        // An in-place native pushed nothing: the stacks stand, only the heap bases may have moved.
-        // SAFETY: a region's payload lives for its run.
-        if let Some(payload) = unsafe { (payload as *mut quench_runtime::vm::engine_types::JsStepDispatch).as_mut() } { payload.refresh_object_bases(unsafe { super::vm(cx) }); }
-    } else {
-        // SAFETY: as above.
-        unsafe { refresh_region_bases_of(context) };
-    }
+    let (status, _) = unsafe { body_calls::body_call_status(context, call_pc) };
+    // The heap bases may have moved, and a call that went through the lane zeroed the bound the
+    // run's direct calls check (`LaneStack::frames_changed`), in place or not: both are bound again
+    // (`refresh_region_bases`), else every later call of the run takes this helper.
+    // SAFETY: the caller's contract.
+    unsafe { refresh_region_bases_of(context) };
     status
 }
 
@@ -1409,12 +1404,6 @@ pub(super) fn enter_cell_body_in_lane(
     // SAFETY: the program store keeps a derived view alive with its program.
     let own = unsafe { &*target.view };
     let method = own.cell_method()?;
-    // Most entries of a published body come through its cell: one of the audit's interpreted
-    // epoch activates the call as the lane's own would (`lane_body_audit`).
-    // SAFETY: the running context; its records are the caller's.
-    if own.audit_entry(false, || unsafe { (*cx).base } == own.records() || activation_reentered(vm, own.records(), 1)) {
-        return None;
-    }
     let window = fill_window_in_lane(vm, target, passed, argc);
     if !body_admits_in_lane(cx, method, CALLEE_ACTIVATION_PENDING) {
         // SAFETY: the window starts at the stack's top, which the fill moved.
