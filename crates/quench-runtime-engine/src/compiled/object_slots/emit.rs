@@ -52,13 +52,14 @@ impl Emit<'_, '_> {
         self.raw_compare_imm(Relation::Equal, counts, 0)
     }
 
-    /// `imm` as an operand: Cranelift folds a constant operand back into the instruction's immediate.
+    /// `imm` as an operand: a shape or an image word is the loader's word beside the code.
     fn word(&mut self, imm: EmitImm) -> ir::Value {
-        match imm {
-            EmitImm::Const(bits) => self.constant(bits),
+        let named = match imm {
+            EmitImm::Const(bits) => return self.constant(bits),
             EmitImm::Shape(key) => crate::symbol_words::symbol_address(self.builder, crate::compiled::lane_region::relocs::RelocKind::GuardShape as u32, key),
             EmitImm::Image(word, key) => crate::symbol_words::symbol_address(self.builder, crate::compiled::lane_region::relocs::RelocKind::of_image_word(word) as u32, key),
-        }
+        };
+        crate::compiled::lane_region::relocs::word_at(self.builder, named)
     }
     fn compare(&mut self, relation: Relation, a: ir::Value, b: ir::Value) -> ir::Value { self.raw_compare(relation, a, b) }
     /// `a` against an immediate at `a`'s own width (`icmp_imm`): a record's 32-bit shape word

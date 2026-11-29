@@ -9,10 +9,11 @@
 //! guess costs a compare, never a leave. A store of the name takes the same shapes, with the one
 //! class of value every store of the name in the program writes (`AotFacts::field_type`): an int32,
 //! a direct object or `null`, or any tagged word. The loader admits the slot to that class, so the
-//! store is one arm whose slot holds what it writes, and a miss takes the VM's store as before. A
-//! read of a field of one class reads it as that class (`GuardAccess::ReadInt32`,
-//! `GuardAccess::ReadReference`) under the slot's dependency, the fact proven where the slot is
-//! written: its miss leaves (`NativeFieldLoad::probes_misses`), so the value it defines keeps it.
+//! store is one arm whose slot holds what it writes, and a miss takes the VM's store as before.
+//! A read of a field of one class hands the value on as that class (`GuardAccess::ReadInt32`,
+//! `GuardAccess::ReadReference`), which it proves once where it reads it (`Lowering::prove_held_slot`'s
+//! tag test): a slot's words are one class only where the VM keeps slot representations, which an
+//! image cannot prove at link time, so the read never leans on them.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;

@@ -365,10 +365,10 @@ pub(crate) enum GuardAccess {
     /// (`Vm::holder_data_field`). The recipe names no shape of its own: it carries the holder and
     /// the name.
     Holder,
-    /// A read of a slot every store of which writes an int32 (`AotFacts::field_type`): the slot is
-    /// admitted to int32s, as its stores' guards admit it, and the read takes its words as int32s
-    /// under the slot's dependency (`ahead_images::guard_dependencies`), so a store of anything else
-    /// retires the code: the type is proven where the slot is written, never at the read.
+    /// A read of a slot every store of which writes an int32 (`AotFacts::field_type`): the read
+    /// hands the value on as an int32, which it proves once where it reads it (`prove_held_slot`'s
+    /// tag test), never by the slot's recorded type: a slot's words are one class only where the VM
+    /// keeps slot representations, which an image cannot prove at link time.
     ReadInt32,
     /// A read of a slot every store of which writes a direct object or `null`, as `ReadInt32`.
     ReadReference,
@@ -391,8 +391,7 @@ impl GuardAccess {
         }
     }
 
-    /// The type a typed read takes its slot's words as, which the slot's type must be within: `None`
-    /// for any other access.
+    /// The type a typed read takes its slot's words as, which the read proves where it reads them.
     pub(crate) fn read(self) -> Option<quench_runtime::typed_ir::Type> {
         use quench_runtime::typed_ir::Type;
         match self {
@@ -411,11 +410,6 @@ impl GuardAccess {
         else if ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT) { (Self::ReadReference, Self::StoreReference) }
         else { (Self::Read, Self::StoreTagged) }
     }
-}
-
-/// The type the guard `key` admits its slot's words as for a typed read (`GuardAccess::read`).
-pub(crate) fn guard_read_type(key: u32) -> Option<quench_runtime::typed_ir::Type> {
-    GuardAccess::ALL.get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?.read()
 }
 
 /// The shape recipe guard key `key` guards a slot of (`guard_key`).
@@ -454,11 +448,12 @@ pub(crate) fn guarded_shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<(
     // as a JIT body's writer's domain does: a field the construction made `null` holds objects
     // once the run stores one, which the image's store does in place from its first run. A
     // widening retires the slot's readers; one that would make the words raw refuses below.
-    // A typed read admits the class its field's stores write, as their guards do: the slot then holds
-    // that class from its first store, and a read resolves only where it holds nothing wider.
+    // A typed read joins the class it reads there too, and proves it at the read (`prove_held_slot`
+    // tests the value's tag, or an untagged slot's own observation holds it): the slot's recorded
+    // type settles which of the two, never whether the read resolves.
     if let Some(stored) = access.stored().or(access.read()) { vm.admit_slot_writes_as(shape, usize::from(slot), stored, false); }
     let ty = vm.tagged_slot_type(shape, slot)?;
-    (access.stored().is_none_or(|stored| stored.is_subtype(ty)) && access.read().is_none_or(|read| ty.is_subtype(read))).then_some((shape, slot, ty))
+    access.stored().is_none_or(|stored| stored.is_subtype(ty)).then_some((shape, slot, ty))
 }
 
 /// The layout id no record has (`Symbol::GuardLayout`): past the layout table's capacity.
@@ -476,7 +471,9 @@ pub(crate) fn guarded_layout(image: &AotImage, vm: &mut Vm, key: u32) -> Option<
     let recipe = image.shapes.get((key >> GUARD_SLOT_BITS) as usize)?;
     if recipe.fields.len() <= quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count { return None; }
     let prototype = heap_value(image, vm, recipe.prototype?)?;
-    Some(quench_runtime::tier_surface::ProtoLink::of(prototype).arena_layout(shape))
+    let layout = quench_runtime::tier_surface::ProtoLink::of(prototype).arena_layout(shape);
+    if quench_runtime::trace::Channel::AotLanes.on() { eprintln!("aot-lanes: layout {key:#x} of shape {shape} -> {layout}"); }
+    Some(layout)
 }
 
 /// The holder guard of recipe `recipe` at `slot` (`GuardAccess::Holder`): the shape the object its

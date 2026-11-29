@@ -115,9 +115,12 @@ pub(crate) fn address(helpers: LaneHelpers, builder: &mut FunctionBuilder<'_>, k
     let symbol = crate::symbol_words::symbol_address(builder, kind as u32, key);
     // A value's symbol is a word the loader resolves to the value itself — a heap value's bits, an
     // atom's id, a shape's id (`aot_image::live::resolve`); every other symbol is the address used.
-    if kind.is_value() {
-        let mut stage = emit(builder);
-        return stage.raw_load(Lane::I64, super::super::invariant(), symbol, 0);
-    }
+    if kind.is_value() { return word_at(builder, symbol); }
     symbol
+}
+
+/// The word the loader wrote at `address`: a value symbol's own value, which the code reads there
+/// (`address`, and `object_slots::emit`'s shape and image words).
+pub(crate) fn word_at(builder: &mut FunctionBuilder<'_>, address: ir::Value) -> ir::Value {
+    emit(builder).raw_load(Lane::I64, super::super::invariant(), address, 0)
 }

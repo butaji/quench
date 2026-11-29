@@ -314,9 +314,9 @@ impl NativeFieldLoad {
         self.guessed() && self.holder.is_none() && self.storage.is_none() && !self.raw_double
             && self.storage_len > quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.inline_property_count
     }
-
-    /// Whether this is an ahead image's guess that reads its slot as one class, the class every store
-    /// of the field writes (`aot_image::symbols::GuardAccess::read`), under the slot's dependency.
+    /// Whether this is an ahead image's guess that reads or writes its slot as one class, the class
+    /// every store of the field writes (`aot_image::symbols::GuardAccess`): a read proves it at the
+    /// read, a store writes in place under the slot's dependency.
     pub(crate) fn closed_typed(self) -> bool {
         self.guessed() && self.holder.is_none() && self.ty != quench_runtime::typed_ir::Type::ANY
     }
@@ -333,8 +333,8 @@ impl NativeFieldLoad {
     /// may answer, and a polymorphic site's other receivers may be cached. A monomorphic
     /// site's inherited constant proves its value exactly; its miss leaves. An ahead image's
     /// shape (`ic::SYMBOLIC_SHAPE`) is the closed world's guess, never an observation: its miss
-    /// asks the caches, so a wrong guess costs a compare, never a leave, unless the guess reads its
-    /// slot as one class (`closed_typed`), whose miss leaves so the value keeps the class.
+    /// asks the caches, so a wrong guess costs a compare, never a leave, unless the guess is of one
+    /// class (`closed_typed`), whose miss leaves so the value or the store keeps the class.
     pub(crate) fn probes_misses(loads: &[Self]) -> bool {
         if loads.iter().any(|load| load.guessed() && !load.closed_typed() && !load.image_layout()) { return true; }
         match loads {
