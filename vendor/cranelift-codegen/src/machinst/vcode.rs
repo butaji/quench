@@ -1840,18 +1840,18 @@ impl<I: VCodeInst> VRegAllocator<I> {
 #[derive(Default)]
 pub struct VCodeConstants {
     constants: PrimaryMap<VCodeConstant, VCodeConstantData>,
-    pool_uses: HashMap<Constant, VCodeConstant>,
-    well_known_uses: HashMap<*const [u8], VCodeConstant>,
-    u64s: HashMap<[u8; 8], VCodeConstant>,
+    pool_uses: crate::FxHashMap<Constant, VCodeConstant>,
+    well_known_uses: crate::FxHashMap<*const [u8], VCodeConstant>,
+    u64s: crate::FxHashMap<[u8; 8], VCodeConstant>,
 }
 impl VCodeConstants {
     /// Initialize the structure with the expected number of constants.
     pub fn with_capacity(expected_num_constants: usize) -> Self {
         Self {
             constants: PrimaryMap::with_capacity(expected_num_constants),
-            pool_uses: HashMap::with_capacity(expected_num_constants),
-            well_known_uses: HashMap::new(),
-            u64s: HashMap::new(),
+            pool_uses: crate::FxHashMap::with_capacity_and_hasher(expected_num_constants, Default::default()),
+            well_known_uses: crate::FxHashMap::default(),
+            u64s: crate::FxHashMap::default(),
         }
     }
 

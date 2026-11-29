@@ -9,7 +9,7 @@ use quench_runtime::cranelift_codegen::isa::TargetIsa;
 use quench_runtime::cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// The ABI types an edge row takes: `P` a pointer.
 #[derive(Clone, Copy)]
@@ -157,7 +157,7 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
 /// rank or edge value it holds there.
-#[derive(Clone, Copy, Hash, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Key {
     Numeric(usize, u8),
     /// An argument's bytes and their length.
@@ -186,13 +186,13 @@ pub(super) const POINTER_ELEMENT: u8 = u8::MAX;
 
 /// The variables of one function, declared on first use with their type.
 pub(super) struct Variables {
-    map: HashMap<Key, Variable>,
+    map: BTreeMap<Key, Variable>,
     pointer: ir::Type,
 }
 
 impl Variables {
     pub(super) fn new(pointer: ir::Type) -> Self {
-        Self { map: HashMap::new(), pointer }
+        Self { map: BTreeMap::new(), pointer }
     }
 
     pub(super) fn get(&mut self, builder: &mut FunctionBuilder<'_>, key: Key) -> Variable {

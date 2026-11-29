@@ -4,7 +4,7 @@
 //! components no earlier module shared. Canonicalizing every module path read each component's
 //! link again (the typescript-eslint npm scenario: 8,723 `readlink` calls for 817 modules).
 //! Only module loading resolves through it; `fs.realpathSync` reads the filesystem.
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -14,7 +14,7 @@ const MAX_FOLLOWED_LINKS: u32 = 40;
 
 thread_local! {
     /// Each resolved path component, keyed by its path, mapped to its real path.
-    static KNOWN_REAL: std::cell::RefCell<HashMap<PathBuf, PathBuf>> = Default::default();
+    static KNOWN_REAL: std::cell::RefCell<BTreeMap<PathBuf, PathBuf>> = Default::default();
 }
 
 /// `path`'s real path through the known-real paths. A path they cannot resolve, a relative one
@@ -29,7 +29,7 @@ pub(crate) fn real_path(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn resolve(path: &Path, known: &mut HashMap<PathBuf, PathBuf>, followed: &mut u32) -> Option<PathBuf> {
+fn resolve(path: &Path, known: &mut BTreeMap<PathBuf, PathBuf>, followed: &mut u32) -> Option<PathBuf> {
     if let Some(real) = known.get(path) {
         return Some(real.clone());
     }
