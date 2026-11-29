@@ -5,13 +5,7 @@ use cranelift_frontend::FunctionBuilder;
 
 /// The identities an operator with a constant operand folds to: `x | 0`, `x ^ 0`, `x + 0`,
 /// `x & -1`, `x * 1`, `x << 0` are `x`; `x * 0` is 0.
-pub(super) fn simplify(
-    operator: u32,
-    left: Value,
-    left_constant: Option<i32>,
-    right: Value,
-    right_constant: Option<i32>,
-) -> Option<Value> {
+pub(super) fn simplify(operator: u32, left: Value, left_constant: Option<i32>, right: Value, right_constant: Option<i32>) -> Option<Value> {
     use quench_runtime::vm::operations::binary_operator as op;
     if let Some(value) = simplify_right(operator, left, right_constant) {
         return Some(value);
@@ -53,12 +47,7 @@ fn simplify_left(operator: u32, right: Value, left: Option<i32>) -> Option<Value
 /// All ones: the bitwise-and identity (`x & -1 = x`).
 const ALL_ONES: i32 = -1;
 
-pub(super) fn binary_value(
-    builder: &mut FunctionBuilder,
-    operator: u32,
-    left: Value,
-    right: Value,
-) -> Value {
+pub(super) fn binary_value(builder: &mut FunctionBuilder, operator: u32, left: Value, right: Value) -> Value {
     if let Some(cc) = comparison_cc(operator) {
         let condition = builder.ins().icmp(cc, left, right);
         return builder.ins().uextend(types::I32, condition);
@@ -74,9 +63,7 @@ fn arithmetic(builder: &mut FunctionBuilder, operator: u32, left: Value, right: 
         op::Subtraction => builder.ins().isub(left, right),
         op::Multiplication => builder.ins().imul(left, right),
         op::Remainder => builder.ins().srem(left, right),
-        op::ShiftLeft | op::ShiftRight | op::ShiftRightZeroFill => {
-            shift(builder, operator, left, right)
-        }
+        op::ShiftLeft | op::ShiftRight | op::ShiftRightZeroFill => shift(builder, operator, left, right),
         op::BitwiseOR | op::BitwiseXOR | op::BitwiseAnd => bitwise(builder, operator, left, right),
         _ => builder.ins().iconst(types::I32, 0),
     }

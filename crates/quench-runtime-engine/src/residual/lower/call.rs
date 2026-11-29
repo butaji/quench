@@ -1,162 +1,163 @@
-//! Direct calls, constructions and returns. A proven call is one `call` of a local function; a
-//! construction bumps the arena, writes the class tag and calls the constructor with the handle.
+//! Direct calls, closed-set dispatch, constructions and returns. A construction bumps the arena,
+//! writes the kind word, copies method handles and calls the constructor with the handle.
 
-use cranelift_codegen::ir::{self, InstBuilder, Value, types};
+use cranelift_codegen::ir::{self, InstBuilder, Value, condcodes::IntCC, types};
 use cranelift_frontend::{FunctionBuilder, Variable};
 use cranelift_module::Module;
 use quench_runtime::bytecode::{Op, WideInstruction};
 use quench_runtime::staged::{Arguments, DecodeContext, Invocation, Receiver};
 
+use super::super::plan::{ConstructSite, KIND_WORD, WORD_BYTES};
 use super::Body;
-use super::memory::{load_i32, object_address, store_i32};
+use super::memory::{object_address, store_i32};
 
 impl Body<'_> {
-    /// A call or construction.
-    pub(super) fn invocation<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        registers: &[Variable],
-        this: Value,
-    ) -> Result<(), String> {
-        if ins.op() == Op::Call {
-            self.call(module, builder, pc, ins, registers, this)
-        } else {
-            self.construct(module, builder, pc, ins, registers)
+    /// A call, name call or construction.
+    pub(super) fn invocation<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, registers: &[Variable], this: Value) -> Result<(), String> {
+        if ins.op() == Op::Construct {
+            return self.construct(module, builder, pc, ins, registers);
         }
+        let invocation = Invocation::of(ins, DecodeContext::of(self.program)).ok_or_else(|| format!("function {} pc {pc}: an undecodable call", self.id))?;
+        let function = &self.plan.functions[self.id as usize];
+        if let Some(host) = function.host(pc) {
+            return self.host(module, builder, host, invocation, registers);
+        }
+        let site = function.call(pc).ok_or_else(|| format!("function {} pc {pc}: no call site", self.id))?;
+        if let Some(target) = site.target {
+            let result = self.call_target(module, builder, target, invocation, registers, this);
+            self.define(builder, registers, ins.result_register(), result);
+            return Ok(());
+        }
+        let result = self.closed_call(module, builder, site.set.clone(), invocation, registers, this)?;
+        self.define(builder, registers, ins.result_register(), result);
+        Ok(())
     }
 
-    fn call<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        registers: &[Variable],
-        this: Value,
-    ) -> Result<(), String> {
-        let invocation = Invocation::of(ins, DecodeContext::of(self.program))
-            .ok_or_else(|| format!("function {} pc {pc}: an undecodable call", self.id))?;
-        if self.plan.functions[self.id as usize].host(pc).is_some() {
-            return self.print(module, builder, invocation, registers);
+    fn host<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, host: super::super::plan::HostSite, invocation: Invocation, registers: &[Variable]) -> Result<(), String> {
+        let value = self.argument(builder, invocation, 0, registers);
+        if host.string {
+            self.print_string(module, builder, value);
+        } else {
+            self.print_i32(module, builder, value);
         }
-        let target = self.plan.functions[self.id as usize]
-            .call(pc)
-            .ok_or_else(|| format!("function {} pc {pc}: no call target", self.id))?;
+        Ok(())
+    }
+
+    fn call_target<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, target: u32, invocation: Invocation, registers: &[Variable], this: Value) -> Value {
         let params = self.program.function(target as usize).params;
         let mut arguments = vec![self.receiver(builder, invocation, registers, this)];
         for index in 0..params {
             arguments.push(self.argument(builder, invocation, index, registers));
         }
-        let fref =
-            module.declare_func_in_func(self.declared.functions[target as usize], builder.func);
+        let fref = module.declare_func_in_func(self.declared.functions[target as usize], builder.func);
         let call = builder.ins().call(fref, &arguments);
-        let result = *builder
-            .inst_results(call)
-            .first()
-            .ok_or("a call returned no value")?;
-        self.define(builder, registers, ins.a(), result);
-        Ok(())
+        let result = builder.inst_results(call).first().copied();
+        result.unwrap_or_else(|| builder.ins().iconst(types::I32, 0))
     }
 
-    fn receiver(
-        &self,
-        builder: &mut FunctionBuilder,
-        invocation: Invocation,
-        registers: &[Variable],
-        this: Value,
-    ) -> Value {
+    /// Dispatches on the callee function object's kind word; every arm calls its target directly.
+    fn closed_call<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, targets: Vec<u32>, invocation: Invocation, registers: &[Variable], this: Value) -> Result<Value, String> {
+        let callee = match invocation.callee {
+            quench_runtime::staged::Callee::Register(register) => builder.use_var(registers[usize::from(register)]),
+            _ => builder.ins().iconst(types::I32, 0),
+        };
+        let address = object_address(module, builder, self.declared.arena.expect("a call has an arena"), callee, KIND_WORD);
+        let kind = builder.ins().load(types::I32, ir::MemFlagsData::trusted(), address, 0);
+        let join = builder.create_block();
+        builder.append_block_param(join, types::I32);
+        let mut next = builder.create_block();
+        builder.ins().jump(next, &[]);
+        for (index, target) in targets.iter().enumerate() {
+            builder.switch_to_block(next);
+            builder.seal_block(next);
+            let expected = builder.ins().iconst(types::I32, i64::from(*target));
+            let condition = builder.ins().icmp(IntCC::Equal, kind, expected);
+            let arm = builder.create_block();
+            let following = if index + 1 == targets.len() { None } else { Some(builder.create_block()) };
+            let miss = following.unwrap_or_else(|| builder.create_block());
+            builder.ins().brif(condition, arm, &[], miss, &[]);
+            builder.switch_to_block(arm);
+            builder.seal_block(arm);
+            let result = self.call_target(module, builder, *target, invocation, registers, this);
+            builder.ins().jump(join, &[result.into()]);
+            if let Some(following) = following {
+                next = following;
+            } else {
+                builder.switch_to_block(miss);
+                builder.seal_block(miss);
+                let zero = builder.ins().iconst(types::I32, 0);
+                builder.ins().jump(join, &[zero.into()]);
+            }
+        }
+        builder.switch_to_block(join);
+        builder.seal_block(join);
+        Ok(builder.block_params(join)[0])
+    }
+
+    fn receiver(&self, builder: &mut FunctionBuilder, invocation: Invocation, registers: &[Variable], this: Value) -> Value {
         match invocation.receiver {
             Receiver::Register(register) => builder.use_var(registers[usize::from(register)]),
             Receiver::This { .. } => this,
-            _ => builder.ins().iconst(types::I32, 0),
+            _ => self.undefined(builder),
         }
     }
 
-    pub(crate) fn argument(
-        &self,
-        builder: &mut FunctionBuilder,
-        invocation: Invocation,
-        index: u16,
-        registers: &[Variable],
-    ) -> Value {
+    fn undefined(&self, builder: &mut FunctionBuilder) -> Value {
+        builder.ins().iconst(types::I32, i64::from(super::super::plan::NULL))
+    }
+
+    pub(crate) fn argument(&self, builder: &mut FunctionBuilder, invocation: Invocation, index: u16, registers: &[Variable]) -> Value {
         let Arguments::Window { first, count } = invocation.arguments else {
-            return builder.ins().iconst(types::I32, 0);
+            return self.undefined(builder);
         };
-        if index < count {
-            builder.use_var(registers[usize::from(first + index)])
-        } else {
-            builder.ins().iconst(types::I32, 0)
-        }
+        if index < count { builder.use_var(registers[usize::from(first + index)]) } else { self.undefined(builder) }
     }
 
-    fn construct<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        registers: &[Variable],
-    ) -> Result<(), String> {
-        let site = self.plan.functions[self.id as usize]
-            .construct(pc)
-            .ok_or_else(|| format!("function {} pc {pc}: no construction", self.id))?;
-        let handle = self.alloc(module, builder, site.size);
-        let tag = builder.ins().iconst(types::I32, i64::from(site.class));
-        let address = object_address(
-            module,
-            builder,
-            self.declared.arena.expect("a construction has an arena"),
-            handle,
-            0,
-        );
-        builder
-            .ins()
-            .store(ir::MemFlagsData::trusted(), tag, address, 0);
-        let invocation = Invocation::of(ins, DecodeContext::of(self.program))
-            .ok_or_else(|| format!("function {} pc {pc}: an undecodable construction", self.id))?;
-        let params = self.program.function(site.class as usize).params;
+    fn construct<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, registers: &[Variable]) -> Result<(), String> {
+        let site = self.plan.functions[self.id as usize].construct(pc).ok_or_else(|| format!("function {} pc {pc}: no construction", self.id))?.clone();
+        let handle = match site.class {
+            Some(class) => self.construct_class(module, builder, pc, ins, &site, class, registers)?,
+            None => self.construct_host(module, builder, pc, ins, &site, registers)?,
+        };
+        self.define(builder, registers, ins.result_register(), handle);
+        Ok(())
+    }
+
+    fn construct_class<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, site: &ConstructSite, class: u32, registers: &[Variable]) -> Result<Value, String> {
+        let bytes = builder.ins().iconst(types::I32, i64::from(self.plan.object_bytes));
+        let handle = self.new_object(module, builder, bytes);
+        let kind = builder.ins().iconst(types::I32, -1);
+        store_word(module, builder, self.declared.arena.expect("a construction has an arena"), handle, KIND_WORD, kind);
+        for (slot, function) in &site.methods {
+            let address = object_address(module, builder, self.declared.arena.expect("a construction has an arena"), handle, WORD_BYTES * slot);
+            let method = self.load_function(module, builder, *function);
+            builder.ins().store(ir::MemFlagsData::trusted(), method, address, 0);
+        }
+        let invocation = Invocation::of(ins, DecodeContext::of(self.program)).ok_or_else(|| format!("function {} pc {pc}: an undecodable construction", self.id))?;
+        let params = self.program.function(class as usize).params;
         let mut arguments = vec![handle];
         for index in 0..params {
             arguments.push(self.argument(builder, invocation, index, registers));
         }
-        let fref =
-            module.declare_func_in_func(self.declared.functions[site.class as usize], builder.func);
+        let fref = module.declare_func_in_func(self.declared.functions[class as usize], builder.func);
         builder.ins().call(fref, &arguments);
-        self.define(builder, registers, ins.a(), handle);
-        Ok(())
+        Ok(handle)
     }
 
-    fn alloc<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, size: u32) -> Value {
-        let cursor = load_i32(
-            module,
-            builder,
-            self.declared
-                .cursor
-                .expect("a construction has an arena cursor"),
-        );
-        let size = builder.ins().iconst(types::I32, i64::from(size));
-        let next = builder.ins().iadd(cursor, size);
-        store_i32(
-            module,
-            builder,
-            self.declared
-                .cursor
-                .expect("a construction has an arena cursor"),
-            next,
-        );
-        next
+    fn construct_host<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, site: &ConstructSite, registers: &[Variable]) -> Result<Value, String> {
+        if site.host == Some(quench_runtime::compile::aot_facts::HostOp::Array) {
+            let invocation = Invocation::of(ins, DecodeContext::of(self.program)).ok_or_else(|| format!("function {} pc {pc}: an undecodable array construction", self.id))?;
+            let length = self.argument(builder, invocation, 0, registers);
+            return Ok(self.new_array(module, builder, length));
+        }
+        let bytes = builder.ins().iconst(types::I32, i64::from(self.plan.object_bytes));
+        let handle = self.new_object(module, builder, bytes);
+        let kind = builder.ins().iconst(types::I32, -1);
+        store_word(module, builder, self.declared.arena.expect("a construction has an arena"), handle, KIND_WORD, kind);
+        Ok(handle)
     }
 
-    pub(super) fn return_value<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        value: Value,
-        saved: Option<Value>,
-    ) {
+    pub(super) fn return_value<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, value: Value, saved: Option<Value>) {
         if let Some(saved) = saved
             && let Some(cursor) = self.declared.cursor
         {
@@ -165,13 +166,13 @@ impl Body<'_> {
         builder.ins().return_(&[value]);
     }
 
-    pub(super) fn return_zero<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        saved: Option<Value>,
-    ) {
-        let zero = builder.ins().iconst(types::I32, 0);
-        self.return_value(module, builder, zero, saved);
+    pub(super) fn return_zero<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, saved: Option<Value>) {
+        let value = if self.id == 0 { builder.ins().iconst(types::I32, 0) } else { self.undefined(builder) };
+        self.return_value(module, builder, value, saved);
     }
+}
+
+fn store_word<M: Module>(module: &mut M, builder: &mut FunctionBuilder, arena: cranelift_module::DataId, handle: Value, offset: u32, value: Value) {
+    let address = object_address(module, builder, arena, handle, offset);
+    builder.ins().store(ir::MemFlagsData::trusted(), value, address, 0);
 }

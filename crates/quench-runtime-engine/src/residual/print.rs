@@ -20,13 +20,7 @@ const ALIGN_SHIFT: u8 = 4;
 const STEP: i64 = -1;
 
 impl Body<'_> {
-    pub(super) fn print<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        invocation: Invocation,
-        registers: &[Variable],
-    ) -> Result<(), String> {
+    pub(super) fn print<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, invocation: Invocation, registers: &[Variable]) -> Result<(), String> {
         let constant = match invocation.arguments {
             Arguments::Window { first, .. } => self.const_of(first),
             Arguments::List(_) => None,
@@ -46,11 +40,7 @@ impl Body<'_> {
     /// Writes a compile-time `value` through `puts`: no digit loop, no formatting.
     fn print_constant<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, value: i32) {
         let pointer = module.target_config().pointer_type();
-        let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            BUFFER as u32,
-            ALIGN_SHIFT,
-        ));
+        let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, BUFFER as u32, ALIGN_SHIFT));
         let buffer = builder.ins().stack_addr(pointer, slot, 0);
         let end = builder.ins().iadd_imm_s(buffer, i64::from(BUFFER));
         let text = format!("{value}\0").into_bytes();
@@ -58,9 +48,7 @@ impl Body<'_> {
         for byte in text.iter().rev() {
             cursor = builder.ins().iadd_imm_s(cursor, STEP);
             let byte = builder.ins().iconst(types::I8, i64::from(*byte));
-            builder
-                .ins()
-                .store(ir::MemFlagsData::trusted(), byte, cursor, 0);
+            builder.ins().store(ir::MemFlagsData::trusted(), byte, cursor, 0);
         }
         let puts = self.declared.puts.expect("a constant print has puts");
         let fref = module.declare_func_in_func(puts, builder.func);
@@ -68,22 +56,13 @@ impl Body<'_> {
     }
 
     /// Writes `value` in decimal and a newline with one `write`.
-    fn print_i32<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        value: cranelift_codegen::ir::Value,
-    ) {
+    pub(super) fn print_i32<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, value: cranelift_codegen::ir::Value) {
         let (cursor, end, negative, magnitude) = print_setup(module, builder, value);
         let zero_value = builder.ins().iconst(types::I32, 0);
         let zero_block = builder.create_block();
         let digits = builder.create_block();
         let done = builder.create_block();
-        let is_zero = builder.ins().icmp(
-            cranelift_codegen::ir::condcodes::IntCC::Equal,
-            magnitude,
-            zero_value,
-        );
+        let is_zero = builder.ins().icmp(cranelift_codegen::ir::condcodes::IntCC::Equal, magnitude, zero_value);
         builder.ins().brif(is_zero, zero_block, &[], digits, &[]);
         builder.switch_to_block(zero_block);
         builder.seal_block(zero_block);
@@ -107,13 +86,7 @@ impl Body<'_> {
         builder.seal_block(cont);
     }
 
-    fn digits(
-        &self,
-        builder: &mut FunctionBuilder,
-        cursor: Variable,
-        value: cranelift_codegen::ir::Value,
-        done: ir::Block,
-    ) {
+    fn digits(&self, builder: &mut FunctionBuilder, cursor: Variable, value: cranelift_codegen::ir::Value, done: ir::Block) {
         let value_var = builder.declare_var(types::I32);
         builder.def_var(value_var, value);
         let header = builder.create_block();
@@ -122,11 +95,7 @@ impl Body<'_> {
         builder.switch_to_block(header);
         let current_value = builder.use_var(value_var);
         let zero = builder.ins().iconst(types::I32, 0);
-        let more = builder.ins().icmp(
-            cranelift_codegen::ir::condcodes::IntCC::NotEqual,
-            current_value,
-            zero,
-        );
+        let more = builder.ins().icmp(cranelift_codegen::ir::condcodes::IntCC::NotEqual, current_value, zero);
         builder.ins().brif(more, body, &[], done, &[]);
         builder.switch_to_block(body);
         builder.seal_block(body);
@@ -138,20 +107,13 @@ impl Body<'_> {
         let character = builder.ins().ireduce(types::I8, character);
         let current = builder.use_var(cursor);
         let at = builder.ins().iadd_imm_s(current, STEP);
-        builder
-            .ins()
-            .store(ir::MemFlagsData::trusted(), character, at, 0);
+        builder.ins().store(ir::MemFlagsData::trusted(), character, at, 0);
         builder.def_var(cursor, at);
         builder.ins().jump(header, &[]);
         builder.seal_block(header);
     }
 
-    fn sign(
-        &self,
-        builder: &mut FunctionBuilder,
-        cursor: Variable,
-        negative: cranelift_codegen::ir::Value,
-    ) {
+    fn sign(&self, builder: &mut FunctionBuilder, cursor: Variable, negative: cranelift_codegen::ir::Value) {
         let sign = builder.create_block();
         let cont = builder.create_block();
         builder.ins().brif(negative, sign, &[], cont, &[]);
@@ -165,37 +127,18 @@ impl Body<'_> {
 }
 
 /// The stack buffer, cursor, newline and sign/magnitude of an int print.
-fn print_setup<M: Module>(
-    module: &mut M,
-    builder: &mut FunctionBuilder,
-    value: cranelift_codegen::ir::Value,
-) -> (
-    Variable,
-    cranelift_codegen::ir::Value,
-    cranelift_codegen::ir::Value,
-    cranelift_codegen::ir::Value,
-) {
+fn print_setup<M: Module>(module: &mut M, builder: &mut FunctionBuilder, value: cranelift_codegen::ir::Value) -> (Variable, cranelift_codegen::ir::Value, cranelift_codegen::ir::Value, cranelift_codegen::ir::Value) {
     let pointer = module.target_config().pointer_type();
-    let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(
-        ir::StackSlotKind::ExplicitSlot,
-        BUFFER as u32,
-        ALIGN_SHIFT,
-    ));
+    let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, BUFFER as u32, ALIGN_SHIFT));
     let buffer = builder.ins().stack_addr(pointer, slot, 0);
     let end = builder.ins().iadd_imm_s(buffer, i64::from(BUFFER));
     let cursor = builder.declare_var(pointer);
     let current = builder.ins().iadd_imm_s(end, STEP);
     let newline = builder.ins().iconst(types::I8, i64::from(NEWLINE));
-    builder
-        .ins()
-        .store(ir::MemFlagsData::trusted(), newline, current, 0);
+    builder.ins().store(ir::MemFlagsData::trusted(), newline, current, 0);
     builder.def_var(cursor, current);
     let zero_value = builder.ins().iconst(types::I32, 0);
-    let negative = builder.ins().icmp(
-        cranelift_codegen::ir::condcodes::IntCC::SignedLessThan,
-        value,
-        zero_value,
-    );
+    let negative = builder.ins().icmp(cranelift_codegen::ir::condcodes::IntCC::SignedLessThan, value, zero_value);
     let magnitude = builder.ins().isub(zero_value, value);
     let magnitude = builder.ins().select(negative, magnitude, value);
     (cursor, end, negative, magnitude)
@@ -205,9 +148,7 @@ fn push_byte(builder: &mut FunctionBuilder, cursor: Variable, character: i32) {
     let current = builder.use_var(cursor);
     let at = builder.ins().iadd_imm_s(current, STEP);
     let value = builder.ins().iconst(types::I8, i64::from(character));
-    builder
-        .ins()
-        .store(ir::MemFlagsData::trusted(), value, at, 0);
+    builder.ins().store(ir::MemFlagsData::trusted(), value, at, 0);
     builder.def_var(cursor, at);
 }
 
@@ -221,17 +162,10 @@ pub(super) fn constant_print(program: &ResidualProgram, plan: &Plan) -> bool {
                 constants[usize::from(register)] = None;
             }
             match instruction.op() {
-                Op::LoadConst => {
-                    constants[usize::from(instruction.a())] =
-                        constant(program, instruction.constant_index() as u32)
-                }
-                Op::Move => {
-                    constants[usize::from(instruction.a())] =
-                        constants[usize::from(instruction.b())]
-                }
+                Op::LoadConst => constants[usize::from(instruction.a())] = constant(program, instruction.constant_index() as u32),
+                Op::Move => constants[usize::from(instruction.a())] = constants[usize::from(instruction.b())],
                 Op::Call if plan.functions[id as usize].host(pc as u32).is_some() => {
-                    if let Some(invocation) =
-                        Invocation::of(instruction, DecodeContext::of(program))
+                    if let Some(invocation) = Invocation::of(instruction, DecodeContext::of(program))
                         && let Arguments::Window { first, .. } = invocation.arguments
                         && constants[usize::from(first)].is_some()
                     {

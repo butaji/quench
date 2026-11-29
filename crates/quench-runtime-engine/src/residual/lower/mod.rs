@@ -9,6 +9,7 @@
 mod call;
 mod declare;
 mod flow;
+mod heap;
 mod memory;
 
 use std::cell::RefCell;
@@ -45,24 +46,13 @@ impl Body<'_> {
     }
 
     /// The entry block: this, registers, hoisted constants and the arena cursor.
-    fn prologue<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        function: &quench_runtime::bytecode::Function,
-    ) -> Result<(Value, Vec<Variable>, Option<Value>), String> {
+    fn prologue<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, function: &quench_runtime::bytecode::Function) -> Result<(Value, Vec<Variable>, Option<Value>), String> {
         let entry = builder.create_block();
         builder.append_block_params_for_function_params(entry);
         builder.switch_to_block(entry);
         builder.seal_block(entry);
         let params = builder.block_params(entry).to_vec();
-        let this = if self.id == 0 {
-            builder.ins().iconst(types::I32, 0)
-        } else {
-            *params
-                .first()
-                .ok_or("a standalone function has no this parameter")?
-        };
+        let this = if self.id == 0 { builder.ins().iconst(types::I32, 0) } else { *params.first().ok_or("a standalone function has no this parameter")? };
         let registers = self.build_registers(builder);
         self.hoist_constants(builder, function);
         for (register, value) in registers.iter().zip(params.iter().skip(1)) {
@@ -70,16 +60,11 @@ impl Body<'_> {
         }
         if self.id == 0 {
             self.entry_globals(builder);
+            self.startup(module, builder)?;
         }
         let saved = self.plan.functions[self.id as usize].reset.then(|| {
-            let addr = memory::data_addr(
-                module,
-                builder,
-                self.declared.cursor.expect("a reset function has a cursor"),
-            );
-            builder
-                .ins()
-                .load(types::I32, ir::MemFlagsData::trusted(), addr, 0)
+            let addr = memory::data_addr(module, builder, self.declared.cursor.expect("a reset function has a cursor"));
+            builder.ins().load(types::I32, ir::MemFlagsData::trusted(), addr, 0)
         });
         Ok((this, registers, saved))
     }
@@ -99,32 +84,18 @@ impl Body<'_> {
     }
 
     /// Translates the bytecode's leader regions.
-    fn translate<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        function: &quench_runtime::bytecode::Function,
-        this: Value,
-        registers: &[Variable],
-        saved: Option<Value>,
-    ) -> Result<(), String> {
+    fn translate<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, function: &quench_runtime::bytecode::Function, this: Value, registers: &[Variable], saved: Option<Value>) -> Result<(), String> {
         let (blocks, exit) = self.leader_blocks(builder, function)?;
         let first = blocks[0].ok_or("a function has no entry block")?;
         builder.ins().jump(first, &[]);
-        self.regions(
-            module, builder, function, this, registers, saved, &blocks, exit,
-        )?;
+        self.regions(module, builder, function, this, registers, saved, &blocks, exit)?;
         builder.switch_to_block(exit);
         self.return_zero(module, builder, saved);
         Ok(())
     }
 
     /// Creates one Cranelift block per leader region and the shared exit block.
-    fn leader_blocks(
-        &self,
-        builder: &mut FunctionBuilder,
-        function: &quench_runtime::bytecode::Function,
-    ) -> Result<(Vec<Option<ir::Block>>, ir::Block), String> {
+    fn leader_blocks(&self, builder: &mut FunctionBuilder, function: &quench_runtime::bytecode::Function) -> Result<(Vec<Option<ir::Block>>, ir::Block), String> {
         let mut blocks = vec![None; function.code.len().max(1)];
         for pc in flow::leaders(function) {
             if let Some(slot) = blocks.get_mut(pc as usize) {
@@ -135,17 +106,7 @@ impl Body<'_> {
     }
 
     /// Emits each instruction into its leader region and links consecutive regions.
-    fn regions<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        function: &quench_runtime::bytecode::Function,
-        this: Value,
-        registers: &[Variable],
-        saved: Option<Value>,
-        blocks: &[Option<ir::Block>],
-        exit: ir::Block,
-    ) -> Result<(), String> {
+    fn regions<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, function: &quench_runtime::bytecode::Function, this: Value, registers: &[Variable], saved: Option<Value>, blocks: &[Option<ir::Block>], exit: ir::Block) -> Result<(), String> {
         let mut terminated = false;
         let mut has_current = false;
         for (pc, instruction) in function.instructions().enumerate() {
@@ -156,55 +117,22 @@ impl Body<'_> {
             } else if terminated {
                 continue;
             }
-            terminated = self.step(
-                module,
-                builder,
-                pc,
-                instruction,
-                function,
-                registers,
-                this,
-                saved,
-                blocks,
-                exit,
-            )?;
+            terminated = self.step(module, builder, pc, instruction, function, registers, this, saved, blocks, exit)?;
         }
         Ok(())
     }
 
     /// Emits one instruction and, unless it terminated, the edge to the next region.
     #[allow(clippy::too_many_arguments)]
-    fn step<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        function: &quench_runtime::bytecode::Function,
-        registers: &[Variable],
-        this: Value,
-        saved: Option<Value>,
-        blocks: &[Option<ir::Block>],
-        exit: ir::Block,
-    ) -> Result<bool, String> {
-        if self.instruction(
-            module, builder, pc, ins, registers, this, saved, blocks, exit,
-        )? {
+    fn step<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, function: &quench_runtime::bytecode::Function, registers: &[Variable], this: Value, saved: Option<Value>, blocks: &[Option<ir::Block>], exit: ir::Block) -> Result<bool, String> {
+        if self.instruction(module, builder, pc, ins, registers, this, saved, blocks, exit)? {
             return Ok(true);
         }
         Ok(self.link_next(module, builder, pc, function, blocks, saved))
     }
 
     /// Jumps to the next region, or returns zero at the function's end.
-    fn link_next<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        function: &quench_runtime::bytecode::Function,
-        blocks: &[Option<ir::Block>],
-        saved: Option<Value>,
-    ) -> bool {
+    fn link_next<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, function: &quench_runtime::bytecode::Function, blocks: &[Option<ir::Block>], saved: Option<Value>) -> bool {
         if let Some(next) = blocks.get(pc as usize + 1).copied().flatten() {
             builder.ins().jump(next, &[]);
             return true;
@@ -217,13 +145,7 @@ impl Body<'_> {
     }
 
     /// Ends the previous region and starts `block`: the one branch into a leader region.
-    fn enter_block(
-        &self,
-        builder: &mut FunctionBuilder,
-        block: ir::Block,
-        has_current: bool,
-        terminated: bool,
-    ) {
+    fn enter_block(&self, builder: &mut FunctionBuilder, block: ir::Block, has_current: bool, terminated: bool) {
         if has_current && !terminated {
             builder.ins().jump(block, &[]);
         }
@@ -232,11 +154,10 @@ impl Body<'_> {
 
     /// Declares every JS register as an i32 variable, initialised to 0.
     fn build_registers(&self, builder: &mut FunctionBuilder) -> Vec<Variable> {
-        let count = usize::from(self.plan.functions[self.id as usize].registers);
+        let function = &self.plan.functions[self.id as usize];
+        let count = usize::from(function.registers + function.locals);
         let zero = builder.ins().iconst(types::I32, 0);
-        let variables: Vec<Variable> = (0..count)
-            .map(|_| builder.declare_var(types::I32))
-            .collect();
+        let variables: Vec<Variable> = (0..count).map(|_| builder.declare_var(types::I32)).collect();
         for variable in &variables {
             builder.def_var(*variable, zero);
         }
@@ -244,73 +165,89 @@ impl Body<'_> {
     }
 
     /// Emits one instruction; `true` where it terminates its block.
-    fn instruction<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        registers: &[Variable],
-        this: Value,
-        saved: Option<Value>,
-        blocks: &[Option<ir::Block>],
-        exit: ir::Block,
-    ) -> Result<bool, String> {
+    fn instruction<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, registers: &[Variable], this: Value, saved: Option<Value>, blocks: &[Option<ir::Block>], exit: ir::Block) -> Result<bool, String> {
         let written: Vec<u16> = ins.written_registers().collect();
         for register in &written {
             self.set_const(*register, None);
         }
-        if matches!(
-            ins.op(),
-            Op::JumpBinaryFalse | Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::Return
-        ) {
+        if matches!(ins.op(), Op::JumpBinaryFalse | Op::Jump | Op::JumpFalse | Op::JumpTrue | Op::Return) {
             return self.flow(module, builder, pc, ins, registers, saved, blocks, exit);
         }
         self.value(module, builder, pc, ins, registers, this)?;
+        if ins.returns_from_frame() {
+            let value = builder.use_var(registers[usize::from(ins.result_register())]);
+            self.return_value(module, builder, value, saved);
+            return Ok(true);
+        }
         Ok(false)
     }
 
     /// Emits a non-terminating instruction.
-    fn value<M: Module>(
-        &self,
-        module: &mut M,
-        builder: &mut FunctionBuilder,
-        pc: u32,
-        ins: WideInstruction,
-        registers: &[Variable],
-        this: Value,
-    ) -> Result<(), String> {
-        match ins.op() {
-            Op::LoadConst
-            | Op::LoadName
-            | Op::StoreName
-            | Op::LoadNameCall
-            | Op::MakeClosure
-            | Op::LoadCapture
-            | Op::Move
-            | Op::LoadThis => self.simple(module, builder, ins, registers, this),
-            Op::GetField | Op::SetField | Op::SetThisField => {
-                self.memory(module, builder, pc, ins, registers, this)
-            }
-            Op::Binary => {
-                self.binary(builder, ins, registers);
-                Ok(())
-            }
-            Op::Call | Op::Construct => self.invocation(module, builder, pc, ins, registers, this),
-            other => Err(format!(
-                "function {} pc {pc}: {other:?} is outside the plan",
-                self.id
-            )),
+    fn value<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, registers: &[Variable], this: Value) -> Result<(), String> {
+        if self.value_read(module, builder, ins, registers, this)? {
+            return Ok(());
         }
+        if self.value_memory(module, builder, pc, ins, registers, this)? {
+            return Ok(());
+        }
+        if self.value_compute(module, builder, ins, registers)? {
+            return Ok(());
+        }
+        Err(format!("function {} pc {pc}: {:?} is outside the plan", self.id, ins.op()))
     }
 
-    pub(super) fn define(
-        &self,
-        builder: &mut FunctionBuilder,
-        registers: &[Variable],
-        register: u16,
-        value: Value,
-    ) {
+    fn value_read<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable], this: Value) -> Result<bool, String> {
+        match ins.op() {
+            Op::LoadConst | Op::LoadName | Op::LoadNameCall | Op::StoreName | Op::Move | Op::LoadThis => self.simple(module, builder, ins, registers, this)?,
+            Op::MakeClosure => {
+                let handle = self.load_function(module, builder, ins.imm());
+                self.define(builder, registers, ins.result_register(), handle);
+            }
+            Op::LoadCapture | Op::StoreCapture | Op::LoadEnvLocal | Op::StoreEnvLocal => self.environment(module, builder, ins, registers),
+            Op::LoadLocalPlain => {
+                let value = builder.use_var(registers[usize::from(ins.local_slot() as u16 + self.plan.functions[self.id as usize].registers)]);
+                self.define(builder, registers, ins.result_register(), value);
+            }
+            Op::StoreLocalPlain => {
+                let value = builder.use_var(registers[usize::from(ins.a())]);
+                let slot = ins.local_slot() as u16 + self.plan.functions[self.id as usize].registers;
+                builder.def_var(registers[usize::from(slot)], value);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn value_memory<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, pc: u32, ins: WideInstruction, registers: &[Variable], this: Value) -> Result<bool, String> {
+        match ins.op() {
+            Op::GetField | Op::SetField | Op::SetThisField => self.memory(module, builder, ins, registers, this),
+            Op::Call | Op::Construct => self.invocation(module, builder, pc, ins, registers, this)?,
+            Op::MakeArray => self.make_array(module, builder, ins, registers)?,
+            Op::MakeObject | Op::MakeObject2 | Op::MakeObjectLiteral => self.make_object(module, builder, ins, registers)?,
+            Op::DefineField => self.define_field(module, builder, ins, registers)?,
+            Op::DefineArrayElement | Op::SetIndex => self.store_index(module, builder, ins, registers)?,
+            Op::GetIndex => self.load_index(module, builder, ins, registers)?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn value_compute<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, ins: WideInstruction, registers: &[Variable]) -> Result<bool, String> {
+        match ins.op() {
+            Op::Binary | Op::NumericAdd => self.binary(builder, ins, registers),
+            Op::IncDec => self.increment(builder, ins, registers)?,
+            Op::Unary => self.unary(module, builder, ins, registers)?,
+            Op::ToNumeric => {
+                let value = builder.use_var(registers[usize::from(ins.b())]);
+                self.define(builder, registers, ins.result_register(), value);
+            }
+            Op::StringConcat | Op::Throw => self.abort(module, builder),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub(super) fn define(&self, builder: &mut FunctionBuilder, registers: &[Variable], register: u16, value: Value) {
         builder.def_var(registers[usize::from(register)], value);
     }
 
@@ -321,20 +258,12 @@ impl Body<'_> {
     }
 
     pub(super) fn const_of(&self, register: u16) -> Option<i32> {
-        self.const_regs
-            .borrow()
-            .get(usize::from(register))
-            .copied()
-            .flatten()
+        self.const_regs.borrow().get(usize::from(register)).copied().flatten()
     }
 
     /// Defines every int32 constant the function uses once in its entry block, so a loop never
     /// rematerialises a `mov`/`movk` pair.
-    fn hoist_constants(
-        &self,
-        builder: &mut FunctionBuilder,
-        function: &quench_runtime::bytecode::Function,
-    ) {
+    fn hoist_constants(&self, builder: &mut FunctionBuilder, function: &quench_runtime::bytecode::Function) {
         let mut values = Vec::new();
         for instruction in function.instructions() {
             if instruction.op() == Op::LoadConst
@@ -370,7 +299,6 @@ impl Body<'_> {
     }
 
     pub(super) fn constant(&self, index: u32) -> Result<i32, String> {
-        constant(self.program, index)
-            .ok_or_else(|| format!("function {}: a non-int32 constant", self.id))
+        constant(self.program, index).ok_or_else(|| format!("function {}: a non-int32 constant", self.id))
     }
 }

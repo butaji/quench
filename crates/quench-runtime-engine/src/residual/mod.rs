@@ -24,21 +24,9 @@ pub struct StandaloneReport {
 
 /// Compiles `program` to a standalone native binary at `out_path`, or says why the closed-world
 /// subset does not hold. The caller falls back to the runtime-linked image on `Err`.
-pub fn try_compile_standalone(
-    program: &ResidualProgram,
-    facts: &AotFacts,
-    out_path: &std::path::Path,
-) -> Result<StandaloneReport, UnsupportedReason> {
+pub fn try_compile_standalone(program: &ResidualProgram, facts: &AotFacts, out_path: &std::path::Path) -> Result<StandaloneReport, UnsupportedReason> {
     let plan = plan::plan(program, facts)?;
     let object = object::object_bytes(program, &plan)?;
     let binary_bytes = object::link(&object, out_path)?;
-    Ok(StandaloneReport {
-        binary_bytes,
-        functions: plan.functions.len(),
-        scoped_functions: plan
-            .functions
-            .iter()
-            .filter(|function| function.reset)
-            .count(),
-    })
+    Ok(StandaloneReport { binary_bytes, functions: plan.functions.len(), scoped_functions: plan.functions.iter().filter(|function| function.reset).count() })
 }
