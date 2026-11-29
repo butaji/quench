@@ -1,8 +1,8 @@
 # The flags every stencil object is built with beyond the target, read by `build.rs` in this order: one
 # flag, or a flag and its value, per line; `#` starts a comment.
 #
-# Optimized, no panic or overflow machinery, no frame pointer or unwind tables (a row has no frame), one
-# codegen unit per shard so LLVM sees every row of it at once, and absolute relocations for the holes.
+# Optimized, no panic or overflow machinery, no frame pointer or unwind tables (a row has no frame), and
+# absolute relocations for the holes.
 --edition 2024
 --crate-type=lib
 --crate-name=quench_stencil_rows
@@ -10,7 +10,13 @@
 -C opt-level=3
 -C panic=abort
 -C relocation-model=static
--C codegen-units=1
+# One LLVM module per codegen unit (`shards::units`; build.rs writes each unit as a module of its own), however
+# many units a shard holds, so a row's code depends on its unit alone: LLVM's interprocedural passes read the
+# whole module. Every function a unit's rows run is copied into its module (`cross-crate-inline-threshold`
+# makes each one inlinable everywhere), as one module per shard had it, and no ThinLTO joins the modules again.
+-C codegen-units=65536
+-C lto=off
+-Z cross-crate-inline-threshold=always
 -C debuginfo=0
 -C debug-assertions=off
 -C overflow-checks=off

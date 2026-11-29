@@ -297,7 +297,7 @@ fn instance_answer<S: Stage>(stage: &mut S, records: S::Word, value: S::Word, ta
         let id = super::value::direct_object_id(stage, value);
         let record = object_record_at(stage, records, id);
         let (decided, holds) = stage.walk_prototypes(records, record, target, INSTANCEOF_WALK_LINKS);
-        let [fails, holding, undecided] = [WALK_FAILS, WALK_HOLDS, WALK_UNDECIDED].map(|answer| stage.constant(answer));
+        let (fails, holding, undecided) = (stage.constant(WALK_FAILS), stage.constant(WALK_HOLDS), stage.constant(WALK_UNDECIDED));
         let answer = stage.select(holds, holding, fails);
         stage.select(decided, answer, undecided)
     }, #[inline(always)] |stage| {
@@ -306,7 +306,7 @@ fn instance_answer<S: Stage>(stage: &mut S, records: S::Word, value: S::Word, ta
         let immediate = stage.not(heap);
         let string = super::value::is_direct_string(stage, value);
         let primitive = stage.any(immediate, string);
-        let [fails, undecided] = [WALK_FAILS, WALK_UNDECIDED].map(|answer| stage.constant(answer));
+        let (fails, undecided) = (stage.constant(WALK_FAILS), stage.constant(WALK_UNDECIDED));
         stage.select(primitive, fails, undecided)
     })
 }
