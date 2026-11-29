@@ -89,6 +89,7 @@ mod context;
 mod countdown;
 mod loop_constants;
 mod loop_rotate;
+mod operand_reuse;
 mod poll_unswitch;
 mod ctxhash;
 mod egraph;
