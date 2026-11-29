@@ -64,7 +64,7 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
         // differs between the two dumping runs. The run that maps the image sets its own mode.
         let mode = Some(quench_runtime::ExecutionMode::Interpreted);
         let bytes = crate::host::startup_snapshot::bootstrap_bytes(crate::host::startup_snapshot::SnapshotKind::Image, mode)?;
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
         scrub_stack();
         let host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
         let mut runtime = quench_runtime::Runtime::new(host);
@@ -81,7 +81,7 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
 /// finished against its own symbol table (`aot::image::finish_dumps`).
 pub(crate) fn build(path: &Path) -> Result<(), String> {
     crate::host::startup_snapshot::publish(path, |temporary| {
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
         let raw = |name: &str| -> Result<Vec<u8>, String> {
             let raw_path = temporary.with_extension(name);
             let mut run = std::process::Command::new(&executable);

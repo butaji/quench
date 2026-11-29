@@ -480,7 +480,7 @@ mod tests {
             let generation = fips_generation();
             let (_, module) = module_path!().split_once("::").unwrap();
             let name = format!("{module}::live_provider_and_generation");
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
+            let output = std::process::Command::new(crate::shared_run::current_executable().unwrap())
                 .args(["--exact", &name, "--nocapture", "--test-threads=1"])
                 .env(CHILD, "1")
                 .output()

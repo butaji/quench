@@ -224,7 +224,7 @@ impl TraceState {
         if !self.events.is_empty() {
             return;
         }
-        let executable = std::env::current_exe().ok();
+        let executable = crate::shared_run::current_executable().ok();
         let process_name = executable
             .as_ref()
             .and_then(|p| p.file_name())

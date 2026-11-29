@@ -31,7 +31,7 @@ fn payload_length(trailer: &[u8]) -> Option<u64> {
 /// The image file appended to the running executable, if `compile` made it; only its end is read.
 fn embedded() -> Option<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut exe = std::fs::File::open(std::env::current_exe().ok()?).ok()?;
+    let mut exe = std::fs::File::open(crate::shared_run::current_executable().ok()?).ok()?;
     let mut trailer = [0; TRAILER_BYTES];
     exe.seek(SeekFrom::End(-(TRAILER_BYTES as i64))).ok()?;
     exe.read_exact(&mut trailer).ok()?;
@@ -44,7 +44,7 @@ fn embedded() -> Option<Vec<u8>> {
 
 /// This executable without anything `compile` appended to it.
 fn bare_runtime() -> Result<Vec<u8>, String> {
-    let mut exe = std::fs::read(std::env::current_exe().map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    let mut exe = std::fs::read(crate::shared_run::current_executable().map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
     let payload = exe.len().checked_sub(TRAILER_BYTES).and_then(|at| payload_length(&exe[at..]));
     if let Some(length) = payload { exe.truncate(exe.len() - TRAILER_BYTES - length as usize); }
     Ok(exe)

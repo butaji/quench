@@ -279,7 +279,7 @@ fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Res
     set_text(context, process, "arch", process_state::architecture())?;
     set_text(context, process, "platform", &process_state::platform())?;
     let executable =
-        std::env::current_exe().map_err(|error| RootedError::host(error.to_string()))?;
+        crate::shared_run::current_executable().map_err(|error| RootedError::host(error.to_string()))?;
     let host_argv0 = std::env::args_os().next().map(std::path::PathBuf::from);
     // In the parallel harness the runner itself embeds Quench, so its argv0
     // matches current_exe even though the harness selects a separate Node CLI

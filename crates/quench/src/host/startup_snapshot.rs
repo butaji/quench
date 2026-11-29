@@ -397,40 +397,35 @@ pub(crate) enum SnapshotEntry<'a> {
     Inline(&'a str),
 }
 
-/// Where a process with these inputs finds its snapshot, when it may use one: the main
-/// thread of a file or inline entry run without options beyond the inline source's own
+/// Where a process with these inputs finds its startup snapshot and its startup image, from
+/// one scan of its entry graph (`eligible_stem`), when it may use one: the main thread of a
+/// file or inline entry run without options beyond the inline source's own
 /// (`shared_run::names_only_inline_source`), which only the part after the snapshot point
 /// reads (`commonjs::finish_initialize` installs the eval globals, `refresh_identity` the
 /// argv), under an environment that changes nothing the bootstrap reads. An inline entry had
 /// booted in full: 27 ms for `-e 'console.log(42)'` against 5.5 ms for the same file, which
 /// every child process the execa and tinyexec npm scenarios spawn paid.
-pub(crate) fn snapshot_path(
+///
+/// A snapshot serves an entry it restores (`restores`). An image (`startup_image`) serves a
+/// file entry that loads no module, which boots in full rather than restoring a snapshot,
+/// under a policy that keeps pages resident; it holds the bootstrap alone.
+pub(crate) fn startup_paths(
     host: &crate::host::NodeHost,
     entry: Option<SnapshotEntry<'_>>,
     worker: bool,
-) -> Option<std::path::PathBuf> {
-    let entry = entry?;
-    let (loading, stem) = eligible_stem(host, &entry, worker)?;
-    if !restores(&entry, loading, crate::shared_run::process_memory_policy()) {
-        return None;
+) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+    let Some((entry, (loading, stem))) = entry.and_then(|entry| Some((entry, eligible_stem(host, &entry, worker)?))) else {
+        return (None, None);
+    };
+    let policy = crate::shared_run::process_memory_policy();
+    if restores(&entry, loading, policy) {
+        return (Some(stem.with_extension(format!("{}.{SNAPSHOT_EXTENSION}", loading.snapshot_kind().name()))), None);
     }
-    Some(stem.with_extension(format!("{}.{SNAPSHOT_EXTENSION}", loading.snapshot_kind().name())))
-}
-
-/// Where a process with these inputs finds its startup image (`startup_image`), when it may
-/// map one: a file entry that loads no module, under a policy that keeps pages resident, which
-/// boots in full rather than restoring a snapshot (`restores`); the image holds the bootstrap alone.
-pub(crate) fn image_path(
-    host: &crate::host::NodeHost,
-    entry: Option<SnapshotEntry<'_>>,
-    worker: bool,
-) -> Option<std::path::PathBuf> {
-    let entry = entry?;
-    let (loading, stem) = eligible_stem(host, &entry, worker)?;
     let file = matches!(entry, SnapshotEntry::File(_));
-    let keeps_pages = !crate::shared_run::process_memory_policy().is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
-    (file && keeps_pages && loading != entry_graph::EntryLoading::Modules && !restores(&entry, loading, crate::shared_run::process_memory_policy()))
-        .then(|| image_stem(host, stem).with_extension(crate::host::startup_image::EXTENSION))
+    let keeps_pages = !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
+    let image = (file && keeps_pages && loading != entry_graph::EntryLoading::Modules)
+        .then(|| image_stem(host, stem).with_extension(crate::host::startup_image::EXTENSION));
+    (None, image)
 }
 
 /// How `entry` loads modules, and its snapshots' path without kind or extension, where its
@@ -472,7 +467,7 @@ fn image_stem(host: &crate::host::NodeHost, snapshot_stem: std::path::PathBuf) -
     #[cfg(not(unix))]
     let beside: Option<std::path::PathBuf> = None;
     #[cfg(unix)]
-    let beside = std::env::current_exe().ok().and_then(|executable| {
+    let beside = crate::shared_run::current_executable().ok().and_then(|executable| {
         let directory = executable.parent()?.to_owned();
         let name = std::ffi::CString::new(directory.as_os_str().as_encoded_bytes()).ok()?;
         // SAFETY: `access` reads the NUL-terminated path only.
@@ -504,7 +499,7 @@ pub(crate) fn schedule(path: &std::path::Path, variable: &str) -> Option<()> {
     }
     std::fs::create_dir_all(path.parent()?).ok()?;
     std::fs::OpenOptions::new().write(true).create_new(true).open(&lock).ok()?;
-    let started = std::env::current_exe().ok().and_then(|executable| {
+    let started = crate::shared_run::current_executable().ok().and_then(|executable| {
         let mut builder = std::process::Command::new(executable);
         builder
             .env(variable, path)
@@ -547,7 +542,7 @@ pub(crate) fn build(path: &std::path::Path) -> Result<(), String> {
 /// The snapshot of kind `kind`: the bootstrap run to the snapshot point with an empty entry,
 /// in `mode` where given.
 pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::ExecutionMode>) -> Result<Vec<u8>, String> {
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
     let mut host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
     host.building_snapshot = Some(kind);
     let mut runtime = quench_runtime::Runtime::new(host);

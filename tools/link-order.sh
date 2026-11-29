@@ -3,7 +3,8 @@
 # experiment build links with: every function the layout corpus executes under --no-jit and
 # in default mode (so the compiler's code is packed too),
 # ordered by how many corpus programs execute it, then by exactly which, then first
-# appearance (symbol-order --sets). Each program is profiled twice, with an empty compile
+# appearance (symbol-order --sets), after the block a warm start that maps its startup image
+# executes (between quench_start_text_begin and quench_start_text_end). Each program is profiled twice, with an empty compile
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
@@ -65,7 +66,36 @@ export -f profile_one
 { (cd "$corpus" && ls -- *.js *.cjs); echo wasm-kernels; } | xargs -P "$(nproc)" -I{} bash -c 'profile_one {}'
 
 target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"/*.out
+
+# The start's block, first and between two marks (`resident_pages::populate_start_text` maps it
+# in one call): every function a warm start of a file entry executes once it maps its startup
+# image (`host::startup_image`), under --no-jit and in default mode. The image is built beside
+# the executable by the first eligible run.
+start="$work/start"
+rm -rf "$start"
+mkdir -p "$start/bin" "$start/home" "$start/profiles"
+cp "$binary" "$start/bin/quench"
+printf 'console.log(1)\n' >"$start/hello.js"
+start_run() { env -i PATH="$PATH" HOME="$start/home" "$@" "$start/hello.js" >/dev/null; }
+start_run "$start/bin/quench"
+for _ in $(seq 1 60); do
+    ls "$start/bin/.quench-startup"/*/*.qsi >/dev/null 2>&1 && break
+    sleep 1
+done
+for mode in no-jit default; do
+    flags=(--no-jit)
+    [ "$mode" = default ] && flags=()
+    start_run "$start/bin/quench" "${flags[@]}"
+    start_run valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+        --cachegrind-out-file="$start/profiles/$mode.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
+done
+target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
 # Crate hashes move with dependencies and features: the order names functions without them
 # (tools/ordered-ld/ld.lld resolves them in each link).
-sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' "$work/hashed.order" | awk '!seen[$0]++' >crates/quench/link/x86_64-linux.order
+{
+    echo quench_start_text_begin
+    grep -v '^quench_start_text_' "$work/start.order"
+    echo quench_start_text_end
+    cat "$work/hashed.order"
+} | sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' | awk '!seen[$0]++' >crates/quench/link/x86_64-linux.order
 tools/check-link-order.sh "$binary" crates/quench/link/x86_64-linux.order 0

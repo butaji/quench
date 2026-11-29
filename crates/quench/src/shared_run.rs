@@ -470,13 +470,14 @@ fn execute_shared_on_worker(
         None => None,
     };
     let resuming = rest.is_some();
-    let snapshot_path = crate::host::startup_snapshot::snapshot_path(&host, snapshot_entry, in_worker).filter(|_| !resuming);
+    let (snapshot_path, image_path) = crate::host::startup_snapshot::startup_paths(&host, snapshot_entry, in_worker);
+    let snapshot_path = snapshot_path.filter(|_| !resuming);
     let snapshot = match rest {
         Some(rest) => Some(std::rc::Rc::new(rest) as quench_runtime::KeptBytes),
         None => snapshot_path.as_deref().and_then(crate::host::startup_snapshot::load_or_schedule),
     };
     // A file entry no snapshot serves maps the runtime its startup image holds, if any.
-    let image = crate::host::startup_snapshot::image_path(&host, snapshot_entry, in_worker)
+    let image = image_path
         .filter(|_| snapshot.is_none() && !resuming)
         .and_then(|path| crate::host::startup_image::adopt(&path, teardown));
     let adopted = image.is_some();
@@ -617,6 +618,17 @@ pub(crate) fn finish_shared_execution(
     }
 }
 
+/// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
+/// kernel seven times (2026-11-29). Kept in this module, whose statics a dump never carries
+/// (`aot::image::UNDUMPED`): a mapped start reads its own.
+pub fn current_executable() -> std::io::Result<PathBuf> {
+    static EXECUTABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    EXECUTABLE
+        .get_or_init(|| std::env::current_exe().ok())
+        .clone()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the executable's path is unknown"))
+}
+
 /// Resolve the Node executable used by embeddings and guest child launches.
 /// A colocated CLI handles Node arguments; otherwise the embedding owns that entry.
 pub fn executable_path() -> std::io::Result<PathBuf> {
@@ -627,7 +639,7 @@ pub fn executable_path() -> std::io::Result<PathBuf> {
     if let Some(executable) = std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE") {
         return Ok(PathBuf::from(executable));
     }
-    let executable = std::env::current_exe()?;
+    let executable = current_executable()?;
     Ok(executable
         .parent()
         .map(|parent| {
@@ -668,7 +680,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     ) {
         Ok(warnings) => warnings,
         Err(message) => {
-            let executable = std::env::current_exe()
+            let executable = current_executable()
                 .map_err(|error| error.to_string())?
                 .to_string_lossy()
                 .into_owned();
@@ -688,7 +700,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
             // In the parallel harness this may be run-parallel itself; the
             // process.execPath compatibility projection can intentionally
             // point at its colocated quench sibling instead.
-            let executable = std::env::current_exe()
+            let executable = current_executable()
                 .map_err(|error| error.to_string())?
                 .to_string_lossy()
                 .into_owned();
@@ -1455,7 +1467,7 @@ fn cli_option_value<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
 }
 
 fn cli_executable_name() -> String {
-    std::env::current_exe()
+    current_executable()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "quench".to_owned())
 }
@@ -1582,7 +1594,7 @@ fn print_cli_help() {
 }
 
 fn cli_usage_error(message: &str) -> ExitCode {
-    let executable = std::env::current_exe()
+    let executable = current_executable()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "quench".to_owned());
     eprintln!("{executable}: {message}");

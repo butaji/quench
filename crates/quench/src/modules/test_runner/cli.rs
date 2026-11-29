@@ -143,7 +143,7 @@ pub(crate) fn resolve_files(files: &[String]) -> Vec<String> {
 }
 
 fn executable() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("quench"))
+    crate::shared_run::current_executable().unwrap_or_else(|_| PathBuf::from("quench"))
 }
 
 /// Run one test file and deliver its events in order; a process that failed without a

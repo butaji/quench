@@ -180,7 +180,8 @@ const START_TEXT_MOST_BYTES: usize = 8 << 20;
 
 /// Maps the start's code in one call. With `map_touched_pages_only` each code page the start
 /// touches faults alone, and the start touches the run of pages the link order packed it into
-/// (P0 hello, x86_64, experiment build, 2026-11-29: 523 of them); one populate maps them
+/// (P0 hello, x86_64, experiment build, 2026-11-29: 424 of them, trained on warm starts that
+/// map the startup image, which neither parse nor compile); one populate maps them
 /// all for a fraction of what their faults cost, and nothing the start would not touch.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn populate_start_text() {

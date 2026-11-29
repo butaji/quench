@@ -137,7 +137,7 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
 /// a run read.
 fn explore_variants(entry: &Path, work: &Path, answers: Answers, variants: &mut Vec<Variant>) -> Result<Option<String>, String> {
     let journal = work.join(format!("evaluation-{}.json", variants.len()));
-    let mut worker = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+    let mut worker = Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
     worker.args(["compile", EVALUATION_WORKER_OPTION]).arg(entry).arg(&journal)
         .args(answers.iter().map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))));
     crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);

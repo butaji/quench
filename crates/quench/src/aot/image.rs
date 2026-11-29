@@ -162,7 +162,7 @@ fn prepare_saved_waits(runs: &[super::strict::Answers], work: &Path, native_entr
     let mut saved = Vec::new();
     for (index, answers) in runs.iter().enumerate() {
         let rest = work.join(format!("rest-{index}.bin"));
-        let prepared = std::env::current_exe().map_err(|error| error.to_string()).and_then(|compiler| {
+        let prepared = crate::shared_run::current_executable().map_err(|error| error.to_string()).and_then(|compiler| {
             let mut worker = Command::new(compiler);
             worker.args(["compile", WAIT_WORKER_OPTION]).arg(native_entry).arg(&rest)
                 .args(answers.iter().map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))));
@@ -398,7 +398,7 @@ pub(crate) fn finish_dumps(image: &Path, raws: &[(Vec<u8>, Vec<u8>)]) -> Result<
 fn bootstrap_inputs(graph: &DependencyGraph, work: &Path, native_entry: &Path, inputs: NativeImageInputs, report: &mut Value)
     -> Result<(NativeImageInputs, Option<super::prefix::HeldOperations>), String> {
     let bootstrap = work.join("bootstrap.bin");
-    let mut worker = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+    let mut worker = Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
     worker.args(["compile", BOOTSTRAP_WORKER_OPTION])
         .arg(native_entry)
         .arg(&bootstrap)

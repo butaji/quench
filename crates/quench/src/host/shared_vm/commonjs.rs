@@ -156,7 +156,7 @@ fn inline_directory(context: &mut Context<'_>) -> Result<PathBuf, RootedError> {
     if let Ok(path) = cwd.query_path() {
         return Ok(path);
     }
-    std::env::current_exe()
+    crate::shared_run::current_executable()
         .map(|path| {
             path.parent()
                 .unwrap_or_else(|| Path::new("/"))
