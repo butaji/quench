@@ -20,21 +20,35 @@ for f in $FIXTURES; do
     [ -z "$d" ] || { echo "VARIANCE $name: runs differ: $d"; echo "$a"; echo "$b"; exit 3; } }
   echo "$a" >> "$OUT"
 done
+# Jones census (user rule 2026-11-29): no residual row may compute what the static input determines. Each compiled
+# u-jit region and body reports its Static-only rows and static-trip loops (QUENCH_TRACE=jones, static_loops::static_rows);
+# the total over the fixtures and the V8 v7 benches is shrink-only, recorded as the baseline's "jones total N" line.
+V8=$ROOT/quench-bench/js-engine-benchmark/v8-v7; JW=$(mktemp -d)
+jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+    { cat "$V8/base.js" "$V8/$b.js"; echo 'BenchmarkSuite.RunSuites({ NotifyResult: function() {}, NotifyError: function(n, e) { throw e; }, NotifyScore: function() {} });'; } > "$JW/$b.js"
+    echo "$JW/$b.js"; done; } | while read -r js; do for m in --u-jit ""; do
+    QUENCH_TRACE=jones XDG_CACHE_HOME="$JW/xdg" "$Q" $m "$js" 2 2>&1 | awk -v js="$(basename "$js") ${m:-default}" '/^QUENCH_JONES/ && !seen[$0]++ {
+      split($0, a, "static_rows="); split(a[2], b, " "); split($0, c, "static_trips="); split(c[2], d, " "); n = b[1] + d[1]; if (n) print "JONES " js ": " $0; t += n }
+      END {print "jones " t+0}'; done; done | awk '/^JONES/ {print; next} {t += $2} END {print "jones total " t+0}'; }
+jones | tee "$OUT.jones"; echo "jones total $(awk '/^jones total/ {print $3}' "$OUT.jones")" >> "$OUT"
 if [ "$MODE" = --record ] || [ ! -f "$BASE" ]; then cp "$OUT" "$BASE"; echo "baseline recorded: $BASE"; cat "$BASE"; exit 0; fi
-fail=0
+jnow=$(awk '/^jones total/ {print $3}' "$OUT"); jwas=$(awk '/^jones total/ {print $3}' "$BASE")
+if [ -n "$jwas" ] && [ "$jnow" -gt "$jwas" ]; then echo "JONES RATCHET: $jnow Static-only residual rows > baseline $jwas"; fail_jones=1; else echo "jones ratchet ok: $jnow <= ${jwas:-unrecorded}"; fi
+fail=${fail_jones:-0}
 # Tier order (user rule): interpreter > b-jit > u-jit in Ir, and default <= the best of them, per fixture. Each broken
 # link is an ORDER line; their count may only shrink against the baseline's (a ratchet until every link holds).
-order() { awk '{v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
+order() { awk '$1!="jones" {v[$1" "$2]=$3; f[$1]=1} END {n=0; for (x in f) { nj=v[x" no-jit"]; b=v[x" b-jit"]; u=v[x" u-jit"]; d=v[x" default"];
   best=(b<u?b:u); if (nj<best) best=nj;
   if (b>nj) {print "ORDER " x ": b-jit " b " > no-jit " nj; n++} if (u>b) {print "ORDER " x ": u-jit " u " > b-jit " b; n++}
   if (d>best) {print "ORDER " x ": default " d " > best " best; n++} } print "order-violations " n}' "$1"; }
 order "$OUT" | tee "$OUT.order"
 now=$(awk '/^order-violations/ {print $2}' "$OUT.order"); was=$(order "$BASE" | awk '/^order-violations/ {print $2}')
 if [ "$now" -gt "$was" ]; then echo "ORDER RATCHET: $now tier-order violations > baseline $was"; fail=1; else echo "order ratchet ok: $now <= $was"; fi
+grep -v '^jones total' "$OUT" > "$OUT.ir"
 while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")
   [ -n "$old" ] || { echo "new  $name $mode $ir"; continue; }
   # A rise beyond 0.01% fails the gate.
   if [ "$ir" -gt $(( old + old / 10000 )) ]; then echo "RISE $name $mode $old -> $ir (+$(( ir - old )))"; fail=1; else echo "ok   $name $mode $old -> $ir"; fi
-done < "$OUT"
+done < "$OUT.ir"
 exit $fail

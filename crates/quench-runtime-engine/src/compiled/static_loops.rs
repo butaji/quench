@@ -48,6 +48,9 @@ struct ConstantFlow<'a> {
     frames: Vec<Option<(usize, Option<(usize, bool)>)>>,
     /// The input of the block `transfer` last ran, which a marker's alternative edge carries.
     input: Row,
+    /// Once the flow is solved, the residual computations `transfer` meets whose every input is
+    /// Static (`static_input_row`): the Jones census (`static_rows`), off while solving.
+    census: Option<Vec<(usize, Option<bool>)>>,
 }
 
 impl quench_runtime::dataflow::Dataflow for ConstantFlow<'_> {
@@ -94,6 +97,9 @@ impl quench_runtime::dataflow::Dataflow for ConstantFlow<'_> {
             from = head + 1;
         }
         for pc in from..end {
+            if let Some(census) = self.census.as_mut() && static_input_row(self.program, &values, self.instructions[pc]) {
+                census.push((pc, decided_test(self.program, &values, self.instructions[pc])));
+            }
             scalar(self.program, &mut values, self.instructions[pc]);
         }
         values
@@ -181,13 +187,15 @@ fn test(program: &ResidualProgram, values: &[Option<Value>], instruction: WideIn
 /// Solve a conservative CFG with this latch redirected to its exit. Both arms
 /// of every conditional remain reachable. The final first/post tests validate
 /// the redirection against every incoming state, including enclosing backedges.
-fn constants(program: &ResidualProgram, unit: &Unit, instructions: &[WideInstruction], entry: usize,
-    latch: usize, exit: usize) -> Constants {
+fn constants<'a>(program: &'a ResidualProgram, unit: &'a Unit, instructions: &'a [WideInstruction], entry: usize,
+    latch: usize, exit: usize) -> (Constants, ConstantFlow<'a>) {
     let length = instructions.len();
     let mut leaders = super::lane_region::leaders(instructions);
     leaders.insert(entry);
-    leaders.insert(instructions[latch].jump_target() as usize);
-    leaders.insert(latch);
+    if let Some(redirected) = instructions.get(latch) {
+        leaders.insert(redirected.jump_target() as usize);
+        leaders.insert(latch);
+    }
     for frame in &unit.frames {
         if let Some(next) = frame.alternative { leaders.insert(next); }
     }
@@ -235,11 +243,118 @@ fn constants(program: &ResidualProgram, unit: &Unit, instructions: &[WideInstruc
     }
     let mut flow = ConstantFlow {
         program, unit, instructions, registers: usize::from(unit.registers), entry: block_of(entry),
-        heads: Vec::new(), ends, successors, successor_starts, frames, input: Row::new(),
+        heads: Vec::new(), ends, successors, successor_starts, frames, input: Row::new(), census: None,
     };
     flow.heads = heads;
     let rows = quench_runtime::dataflow::solve(&mut flow);
-    Constants { heads: flow.heads, rows }
+    (Constants { heads: flow.heads.clone(), rows }, flow)
+}
+
+/// No latch: the whole unit's own control flow (`static_rows`).
+const NO_LATCH: usize = usize::MAX;
+
+/// Whether `instruction` computes only from Static inputs under `values`: a foldable Number
+/// operation or step whose operands are all known, or a branch whose test is known. Constant
+/// loads and moves only place a Static value in its home, so they are not computations.
+fn static_input_row(program: &ResidualProgram, values: &[Option<Value>], instruction: WideInstruction) -> bool {
+    match Operation::<u64, ()>::of(instruction) {
+        Some(Operation::CompareJump { .. }) => test(program, values, instruction).is_some(),
+        Some(Operation::JumpIf { .. }) => values.get(usize::from(instruction.register_a())).copied().flatten().is_some(),
+        Some(Operation::Number(quench_runtime::staged::NumberOperation::IncDec { .. })) =>
+            scalar_body(program, instruction) && values.get(usize::from(instruction.register_b())).copied().flatten().is_some(),
+        _ => super::meaning_compiled::is_numeric_binary(instruction) && scalar_body(program, instruction)
+            && operand(program, values, instruction.operand_b()).is_some() && operand(program, values, instruction.operand_c()).is_some(),
+    }
+}
+
+/// The loops of `instructions` in the shape `specialize` rotates: a backward `Jump` at the latch to
+/// a header `CompareJump` that leaves past the latch. Each as (header, latch, exit).
+fn rotated_loops(instructions: &[WideInstruction]) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+    instructions.iter().copied().enumerate().filter_map(move |(latch, instruction)| {
+        if !matches!(Operation::<u64, ()>::of(instruction), Some(Operation::Jump)) || instruction.result_flags() != 0 { return None; }
+        let header = instruction.jump_target() as usize;
+        let condition = *instructions.get(header).filter(|_| header < latch)?;
+        if !matches!(Operation::<u64, ()>::of(condition), Some(Operation::CompareJump { .. })) { return None; }
+        let exit = condition.jump_target() as usize;
+        (exit > latch).then_some((header, latch, exit))
+    })
+}
+
+/// Whether the loop at (header, latch) runs a trip count the static input fixes: its test compares
+/// a counter and a bound that enter it known, the body steps the counter by a constant
+/// (`IncDec` on itself) once, and writes neither otherwise. Its test then computes, at every
+/// iteration, what the plan already knew.
+fn static_trip(program: &ResidualProgram, unit: &Unit, entry: usize, (header, latch, exit): (usize, usize, usize)) -> bool {
+    let instructions = &unit.instructions;
+    let condition = instructions[header];
+    let (known, _) = constants(program, unit, instructions, entry, latch, exit);
+    let Some(row) = known.at(header) else { return false };
+    let counter = condition.operand_b().register_index();
+    let bound = condition.operand_c().register_index();
+    if test(program, row, condition).is_none() { return false; }
+    let mut step = None;
+    for instruction in instructions[header + 1..latch].iter().copied() {
+        for written in super::lane_region::writes(instruction) {
+            let stepping = Some(written) == counter && instruction.register_b() == written && step.is_none()
+                && matches!(Operation::<u64, ()>::of(instruction), Some(Operation::Number(quench_runtime::staged::NumberOperation::IncDec { .. })));
+            if stepping { step = instruction.boolean_flag().map(|decrement| if decrement { -1.0 } else { 1.0 }); }
+            else if Some(written) == counter || Some(written) == bound { return false; }
+        }
+    }
+    step.is_some_and(|step| within_unroll(program, row, condition, counter, step))
+}
+
+/// The most trips a specializer runs out whole (Termination: past it the loop stays residual,
+/// its test a dynamic row): a loop the static input fixes at this many or fewer has no test left.
+const UNROLL_TRIPS: usize = 8;
+
+/// Whether the loop testing `condition` under `row`, its `counter` stepped by `step`, stops
+/// within `UNROLL_TRIPS` trips.
+fn within_unroll(program: &ResidualProgram, row: &[Option<Value>], condition: WideInstruction, counter: Option<u16>, step: f64) -> bool {
+    let (Some(counter), mut values) = (counter, row.to_vec()) else { return false };
+    for _ in 0..=UNROLL_TRIPS {
+        match test(program, &values, condition) {
+            Some(false) => return true,
+            Some(true) => {}
+            None => return false,
+        }
+        let next = values.get(usize::from(counter)).copied().flatten().and_then(Value::as_number).map(|value| Value::number(value + step));
+        values[usize::from(counter)] = next;
+    }
+    false
+}
+
+/// The Jones census of a residual `unit` entered at `entry` (user rule, 2026-11-29: no residual
+/// operation may compute something determined by the static input): the computations whose every
+/// input the constant flow proves Static, which a Jones-optimal specializer would have folded.
+pub(crate) fn static_rows(program: &ResidualProgram, unit: &Unit, entry: usize) -> (Vec<usize>, Vec<usize>) {
+    let trips = rotated_loops(&unit.instructions).filter(|&shape| static_trip(program, unit, entry, shape)).map(|(header, ..)| header).collect();
+    (static_computations(program, unit, entry), trips)
+}
+
+/// `static_rows`' straight computations: rows the constant flow proves Static-only.
+fn static_computations(program: &ResidualProgram, unit: &Unit, entry: usize) -> Vec<usize> {
+    census(program, unit, &unit.instructions, entry).into_iter().map(|(pc, _)| pc).collect()
+}
+
+/// The rows of `instructions` whose inputs are all Static, ascending, each with its decided outcome
+/// where it is a `CompareJump` (whether its test holds).
+fn census(program: &ResidualProgram, unit: &Unit, instructions: &[WideInstruction], entry: usize) -> Vec<(usize, Option<bool>)> {
+    let (known, mut flow) = constants(program, unit, instructions, entry, NO_LATCH, NO_LATCH);
+    flow.census = Some(Vec::new());
+    for (block, row) in known.rows.iter().enumerate() {
+        if let Some(row) = row { quench_runtime::dataflow::Dataflow::transfer(&mut flow, block, row); }
+    }
+    let mut rows = flow.census.take().unwrap_or_default();
+    rows.sort_unstable_by_key(|(pc, _)| *pc);
+    rows.dedup_by_key(|(pc, _)| *pc);
+    rows
+}
+
+/// A `CompareJump`'s outcome under `values`, where the flow knows it.
+fn decided_test(program: &ResidualProgram, values: &[Option<Value>], instruction: WideInstruction) -> Option<bool> {
+    matches!(Operation::<u64, ()>::of(instruction), Some(Operation::CompareJump { .. }) if instruction.result_flags() == 0)
+        .then(|| test(program, values, instruction)).flatten()
 }
 
 pub(crate) fn specialize(program: &ResidualProgram, unit: &Unit, entry: usize) -> Option<Vec<WideInstruction>> {
@@ -258,14 +373,29 @@ pub(crate) fn specialize(program: &ResidualProgram, unit: &Unit, entry: usize) -
             !(header..=latch).contains(&pc)
                 && instruction.op().control_flow_layout().jumps()
                 && (header + 1..=latch).contains(&(instruction.jump_target() as usize))) { continue; }
-        let known = constants(program, unit, instructions, entry, latch, exit);
+        let (known, _) = constants(program, unit, instructions, entry, latch, exit);
         if known.at(header).and_then(|values| test(program, values, condition)) != Some(true)
             || known.at(latch).and_then(|values| test(program, values, condition)) != Some(false) { continue; }
         let residual = residual.get_or_insert_with(|| unit.instructions.clone());
         residual[header] = super::meaning_compiled::nop_record();
         residual[latch] = super::meaning_compiled::jump_record(exit as u32);
     }
-    residual
+    fold_static_tests(program, unit, entry, residual)
+}
+
+/// Rule (1), fact elimination, on branches: a test whose operands the constant flow proves
+/// Static at every path to it is decided by the plan, so the residual takes its arm directly
+/// (a rotated loop's pre-test of constant bounds, `for (i = 0; i < 6511; i++)`).
+fn fold_static_tests(program: &ResidualProgram, unit: &Unit, entry: usize, residual: Option<Vec<WideInstruction>>) -> Option<Vec<WideInstruction>> {
+    let instructions = residual.as_deref().unwrap_or(&unit.instructions);
+    let decided: Vec<(usize, Option<u32>)> = census(program, unit, instructions, entry).into_iter()
+        .filter_map(|(pc, outcome)| Some((pc, (!outcome?).then(|| instructions[pc].jump_target())))).collect();
+    if decided.is_empty() { return residual; }
+    let mut residual = residual.unwrap_or_else(|| unit.instructions.clone());
+    for (pc, target) in decided {
+        residual[pc] = target.map_or_else(super::meaning_compiled::nop_record, super::meaning_compiled::jump_record);
+    }
+    Some(residual)
 }
 
 #[cfg(test)]

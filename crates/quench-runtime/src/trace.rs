@@ -115,6 +115,9 @@ setting! {
         LoopKernel = "loop-kernel",
         /// Every run of a lane body that ends anywhere but its completion: function and exit.
         BodyLeave = "body-leave",
+        /// The Jones census of each compiled region and body: residual computations whose every
+        /// input is Static (`static_loops::static_rows`), which `tools/ir-gate.sh` holds shrink-only.
+        Jones = "jones",
         /// Each AOT image compile: how many functions got a lane body, and why each other did not.
         AotLanes = "aot-lanes",
     }
