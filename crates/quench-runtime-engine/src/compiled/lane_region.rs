@@ -1124,6 +1124,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
             self.canonicalize(state, target);
             return;
         };
+        if target == self.coverage.entry() && quench_runtime::trace::Channel::BodyLeave.on() {
+            eprintln!("QUENCH_ENTRY_FACTS function={} target={} facts={:?}", self.function_id, target, types);
+        }
         for (index, ty) in types.iter().copied().enumerate() {
             let register = index as Register;
             if !self.is_live(target, register) { continue; }
@@ -1160,6 +1163,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
         // A fact this edge does not prove and cannot guard leaves at the target, exactly:
         // the edge loses native code, never the body (AGENTS.md, check once).
         if self.proves(state, register, ty, target) { return true; }
+        if self.proving_entry && quench_runtime::trace::Channel::BodyLeave.on() {
+            eprintln!("QUENCH_ENTRY_FAIL function={} target={} register={} fact={:?}", self.function_id, target, register, ty);
+        }
         let exit = self.guard_exit(state, target as u32);
         self.goto(exit, &[]);
         let unreached = self.builder.create_block();
