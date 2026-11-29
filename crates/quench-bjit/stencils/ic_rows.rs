@@ -44,7 +44,7 @@ use crate::stage::StencilStage;
 use crate::staged::ic::{self, IcOp};
 use crate::staged::ic_flat::own_field_flat;
 use crate::staged::object::{Form, direct_object_record, object_record_at};
-use crate::staged::slot_store::{own_flat_known, proved_flat_store, store_admitted};
+use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
 use crate::staged::value::direct_object_id;
 use crate::typed_ir::Representation;
 use crate::staged::{Stage, Step, op_kind, step_property_of};
@@ -167,10 +167,13 @@ fn known_store<const INT: bool, const A: u8, const ADMITTED: bool, const FLAT: b
     let open = stage.immediate_store_open();
     stage.guard(open, ())?;
     let record = known_record::<SET_RECEIVER>(s, &mut stage, payload);
-    if !FLAT {
-        own_flat_known(&mut stage, record, 0, ())?;
+    let rep = if INT { Representation::Int32 } else { Representation::Tagged };
+    if FLAT {
+        proved_flat_store(&mut stage, record, 0, (word, rep));
+    } else {
+        // The exact shape, flat or packed in the record (a small constructor's objects).
+        proved_known_store(&mut stage, record, 0, 0, (word, rep), ())?;
     }
-    proved_flat_store(&mut stage, record, 0, (word, if INT { Representation::Int32 } else { Representation::Tagged }));
     Some(word)
 }
 
