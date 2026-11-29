@@ -560,13 +560,16 @@ pub(crate) fn derive_lane_view<'live>(
     let records = Records::new(records, decoded.iter().fold(false, |seen, instruction| seen || has_operand_feedback(instruction.op())));
     seed_declared_feedback(function, &records);
     // Whether a record may read a field through `this`: the trusted rows' sites (`note_lane_this`).
+    // Only a field-lookup instruction carries the lookup `field_lookup` decodes (`local_field_base`
+    // makes the same check); everywhere else `b` and `c` are other operands.
     let this_rows = decoded.iter().any(|instruction| {
         matches!(instruction.op(), quench_runtime::bytecode::Op::SetThisField | quench_runtime::bytecode::Op::SetThisFieldStrict | quench_runtime::bytecode::Op::CallThisMethod)
-            || match instruction.field_lookup() {
-                Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base == quench_runtime::bytecode::FieldBase::THIS,
-                Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites.get(index).is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
-                None => false,
-            }
+            || instruction.op().immediate_role() == ImmediateRole::FieldLookup
+                && match instruction.field_lookup() {
+                    Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base == quench_runtime::bytecode::FieldBase::THIS,
+                    Some(quench_runtime::bytecode::FieldLookup::Site(index)) => sites.get(index).is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS),
+                    None => false,
+                }
             || [instruction.a(), instruction.b(), instruction.c()].into_iter().any(|word| {
                 let operand = Operand(word);
                 operand.kind() == Some(quench_runtime::bytecode::OperandKind::Field) && sites.get(usize::from(operand.payload())).is_none_or(|site| site.base == quench_runtime::bytecode::FieldBase::THIS)
