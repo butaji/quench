@@ -73,6 +73,13 @@ pub(crate) fn dump() -> Result<std::process::ExitCode, String> {
         runtime.set_execution_mode(quench_runtime::ExecutionMode::Interpreted);
         let program = crate::host::startup_snapshot::empty_entry(&mut runtime)?;
         runtime.restore_snapshot(std::rc::Rc::new(bytes) as quench_runtime::KeptBytes, &program, |host, reader| host.read_snapshot(reader))?;
+        // Every run that maps the image sets the process object's identity first
+        // (`process_shared_vm::refresh_identity`): indexed here, its shape's transition chain
+        // is not walked and indexed again at each start (P0 hello, 2026-11-29: about 0.03 ms).
+        let process = runtime.host_mut().shared_state().borrow().process_module;
+        if let Some(process) = process {
+            runtime.index_shape(process);
+        }
         scrub_stack();
         let root = Box::into_raw(Box::new(EntryRuntime::new(runtime, Teardown::ProcessExit)));
         image_dump::write(ROOT, root.cast())

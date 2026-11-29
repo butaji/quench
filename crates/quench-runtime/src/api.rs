@@ -170,6 +170,16 @@ impl<H: Host> Runtime<H> {
         crate::host::host_as::<H>(&mut *self.vm.host)
     }
 
+    /// Derives the lookup index of `object`'s shape now, which the first lookups on a wide
+    /// object would otherwise walk its transition chain for and then derive
+    /// (`Vm::note_long_shape_walk`): for a runtime saved at rest, which every process that maps it
+    /// back then finds indexed. Nothing for a value that is not an object.
+    pub fn index_shape(&mut self, object: crate::RootId) {
+        if let Some(value) = self.vm.root_value(object) {
+            self.vm.index_shape_of(value);
+        }
+    }
+
     pub fn into_host(self) -> H {
         let any: Box<dyn std::any::Any> = self.vm.host;
         match any.downcast::<H>() {
