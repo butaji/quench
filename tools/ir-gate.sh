@@ -15,9 +15,9 @@ measure() { # name js -> lines "name mode ir"
 for f in $FIXTURES; do
   name=${f%%:*}; js=${f#*:}
   a=$(measure "$name" "$js"); b=$(measure "$name" "$js")
-  [ "$a" = "$b" ] || { d=$(printf '%s\n%s\n' "$a" "$b" | awk '{k=$1" "$2; if (k in v) {x=$3-v[k]; if (x<0) x=-x; if (x>m) m=x} else v[k]=$3} END{print m+0}'); 
-    # tolerance: 0.01% of the count (allocator/page noise); anything above is non-determinism
-    echo "$a" | awk -v d="$d" '{if (d > $3/10000) bad=1} END{exit bad}' || { echo "VARIANCE $name: runs differ by $d Ir"; echo "$a"; echo "$b"; exit 3; } }
+  # tolerance: 0.01% of each mode's own count (allocator/page noise); anything above is non-determinism
+  [ "$a" = "$b" ] || { d=$(printf '%s\n%s\n' "$a" "$b" | awk '{k=$1" "$2; if (k in v) {x=$3-v[k]; if (x<0) x=-x; if (x > v[k]/10000) print k" "x} else v[k]=$3}');
+    [ -z "$d" ] || { echo "VARIANCE $name: runs differ: $d"; echo "$a"; echo "$b"; exit 3; } }
   echo "$a" >> "$OUT"
 done
 if [ "$MODE" = --record ] || [ ! -f "$BASE" ]; then cp "$OUT" "$BASE"; echo "baseline recorded: $BASE"; cat "$BASE"; exit 0; fi

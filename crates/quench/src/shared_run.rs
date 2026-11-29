@@ -1031,6 +1031,14 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     let executable = executable_path().map_err(|error| error.to_string())?;
     let mut argv = vec![executable.to_string_lossy().into_owned()];
     argv.extend(guest_arguments);
+    // Default mode runs a script the residual analysis keeps as its compiled program, in this
+    // process and before any engine starts (`aot::run_residual`).
+    #[cfg(feature = "native-execution")]
+    if let (None, false, SharedInput::File { path, exec_argv, goal: EntryGoal::Node }) = (jit_mode, interactive, &input) {
+        if let (true, Some(status)) = (exec_argv.is_empty(), crate::aot::run_residual(path, argv.get(2..).unwrap_or_default())) {
+            return Ok(ExitCode::from(status as u8));
+        }
+    }
     execute_shared_with_teardown(
         input,
         argv,

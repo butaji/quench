@@ -3,8 +3,9 @@
 //! whose registers are variables of their kind, and calls of the support object's edge rows
 //! (`replay_support/edges.rs`) where a value crosses the edge. Function 0 is the image's `main`.
 use super::kinds::{Analysis, FunctionKinds, Val};
-use quench_layers::engine::{emit_native_module_for, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
+use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
 use quench_runtime::cranelift_codegen::ir::{self, types, AbiParam};
+use quench_runtime::cranelift_codegen::isa::TargetIsa;
 use quench_runtime::cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
@@ -115,6 +116,13 @@ impl Module<'_> {
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
 pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, target: &NativeTarget) -> Result<Vec<u8>, String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
+    let (functions, records) = functions(program, analysis, entry_path, &*isa)?;
+    emit_native_module_for("quench_residual_image", functions, records, target)
+}
+
+/// The functions of `program` for `isa`, the support object's edge rows first as imports
+/// (`EDGES`), then each reached function, the entry as `main`; and the data they address.
+pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, isa: &dyn TargetIsa) -> Result<(Vec<NativeFunction>, Vec<NativeData>), String> {
     let mut module = Module {
         program, analysis, declared: vec![None; analysis.functions.len()], call_conv: isa.default_call_conv(),
         pointer: isa.pointer_type(), entry_path: entry_path.as_bytes().to_vec(), frontend: isa.frontend_config(),
@@ -139,7 +147,7 @@ pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path:
         let symbol = if *index == analysis.entry { "main".to_owned() } else { format!("quench_residual_function_{index}") };
         functions.push(NativeFunction::Definition { name: symbol, function });
     }
-    emit_native_module_for("quench_residual_image", functions, data.records, target)
+    Ok((functions, data.records))
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
