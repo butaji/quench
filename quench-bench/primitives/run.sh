@@ -93,15 +93,17 @@ warm_start() { # fixture
   done
   for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
 }
-# Runs of a startup fixture each engine makes: its wall and peak RSS are the best of them.
-START_RUNS=10
+# Runs of a startup fixture each engine makes: its wall and peak RSS are the best of them. They run one at a
+# time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy
+# stretch hits every engine alike.
+START_RUNS=20
 JOBLIST=$W/jobs
-: > "$JOBLIST"
+STARTLIST=$W/start-jobs
+: > "$JOBLIST"; : > "$STARTLIST"
 for f in $FIX; do
   [ "$(ops_of $f)" = 0 ] && warm_start "$f"
   for e in $ENG; do
     if [ "$(ops_of $f)" = 0 ]; then echo "$f $e 2 cg" >> "$JOBLIST"
-      for r in $(seq 1 $START_RUNS); do echo "$f $e 6 time$r" >> "$JOBLIST"; done
     else for n in 2 6; do echo "$f $e $n cg" >> "$JOBLIST"; done
       echo "$f $e 6 time" >> "$JOBLIST"; fi
   done
@@ -109,6 +111,11 @@ for f in $FIX; do
   for r in 1 2 3 4 5; do echo "$f C 0 time$r" >> "$JOBLIST"; echo "$f aot 0 time$r" >> "$JOBLIST"; done
 done
 xargs -a "$JOBLIST" -P "${JOBS:-2}" -n 4 bash -c 'job "$@"' _
+for f in $FIX; do
+  [ "$(ops_of $f)" = 0 ] || continue
+  for r in $(seq 1 $START_RUNS); do for e in $ENG; do echo "$f $e 6 time$r" >> "$STARTLIST"; done; done
+done
+xargs -a "$STARTLIST" -P 1 -n 4 bash -c 'job "$@"' _
 # A startup fixture's row: the best wall of its runs, with that run's output and the lowest peak RSS.
 for f in $FIX; do
   [ "$(ops_of $f)" = 0 ] || continue

@@ -99,6 +99,8 @@ quench::install_process_start!();
 /// the standard output at exit. The arguments come from `std::env::args` as before.
 #[unsafe(no_mangle)]
 extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    crypto_capabilities::MAIN.store(true, std::sync::atomic::Ordering::Release);
     let status = run();
     let _ = std::io::Write::flush(&mut std::io::stdout());
     status.exit_process()
@@ -144,4 +146,30 @@ fn run() -> std::process::ExitCode {
         }
     }
     status
+}
+
+/// OpenSSL's x86-64 archive probes the processor's capabilities from `.init`, before `main`, with
+/// eight `cpuid` instructions, and a virtual machine traps each one to its hypervisor (10 us apiece
+/// on the measuring VM: 0.08 ms of a 2.5 ms start, P0, 2026-11-29) whether the run uses crypto or
+/// not. The link sends every call of the probe here (`build.rs`, `defer_crypto_capabilities`): the
+/// one from `.init` returns at once, and the one OpenSSL's own initialization makes before any
+/// crypto runs (`ossl_init_base`) probes. Until then the capability vector stays zero, which
+/// OpenSSL reads as a processor without extensions.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod crypto_capabilities {
+    /// Whether `main` has begun: calls before it come from `.init`.
+    pub(super) static MAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" {
+        /// OpenSSL's probe, under the name the link's `--wrap` gives it.
+        fn __real_OPENSSL_cpuid_setup();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __wrap_OPENSSL_cpuid_setup() {
+        if MAIN.load(std::sync::atomic::Ordering::Acquire) {
+            // SAFETY: OpenSSL's own probe, idempotent and without arguments.
+            unsafe { __real_OPENSSL_cpuid_setup() }
+        }
+    }
 }

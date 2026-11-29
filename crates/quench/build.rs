@@ -73,6 +73,9 @@ fn main() {
             link_static_unwinder();
         }
     }
+    if os == "linux" && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        defer_crypto_capabilities();
+    }
     if os == "linux" && static_runtime {
         // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move
         // basic blocks: the qualification build's block layout (`bolt-profile`).
@@ -95,6 +98,13 @@ fn link_static_unwinder() {
     let Some(directory) = path.parent().filter(|_| path.is_absolute() && path.is_file()) else { return };
     println!("cargo:rustc-link-search=native={}", directory.display());
     println!("cargo:rustc-link-lib=static:+verbatim={STATIC_UNWINDER}");
+}
+
+/// The CLI's own capability probe of the static OpenSSL (`src/bin/quench.rs`, `crypto_capabilities`)
+/// stands in for the one its archive runs from `.init`, before `main`: every link reference to the
+/// probe goes to the CLI's wrapper, which runs it once crypto first initializes.
+fn defer_crypto_capabilities() {
+    println!("cargo:rustc-link-arg-bin=quench=-Wl,--wrap=OPENSSL_cpuid_setup");
 }
 
 /// The functions a compiled image's start executes (`tools/image-link-order.sh`): the bootstrap

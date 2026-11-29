@@ -95,14 +95,6 @@ pub fn phase_peak(phase: &str) {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn phase_peak(_phase: &str) {}
 
-/// The process's own mapping table.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const MAPS_PATH: &str = "/proc/self/maps";
-
-/// The permissions of a private, read-only, executable mapping in `MAPS_PATH`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const CODE_MAPPING: &str = "r-xp";
-
 /// A release and the refaults of the code a run touches again after it cost about 1.2 ms
 /// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Releases after
 /// library loads (`release_read_only_pages_after_load`) and at compilations' phase boundaries
@@ -213,6 +205,14 @@ pub fn release_read_only_pages_after_load() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_pages() {
     release_read_only_pages_weighed(true);
+}
+
+/// The release at the process's start, before anything but the loader's pages is resident: the
+/// file pages are the whole resident set, so it is not weighed (`file_pages_weigh` read the
+/// resident counts twice for a known answer).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn release_read_only_pages_at_start() {
+    release_read_only_pages_weighed(false);
 }
 
 /// Releases the read-only pages at a run's one-off boundary (around output after a
@@ -868,6 +868,11 @@ enum ReleasedSegment {
     /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
     /// instructions (x86_64, 2026-10-22).
     LibraryData,
+    /// Every non-writable segment of the executable and every library, and each one's RELRO
+    /// range, read-only once the loader has relocated it: the read-only file mappings
+    /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
+    /// start the kernel's formatting of it and its parse (0.05 ms of a 2.5 ms start, P0, 2026-11-29).
+    Registered,
 }
 
 /// The page-aligned address ranges of the segments `kind` names, from the loader's own table,
@@ -897,24 +902,21 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
         // SAFETY: `dlpi_phdr` points at `dlpi_phnum` program headers.
         let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
         let page = page_size();
-        segments.extend(
-            headers
-                .iter()
-                .filter(|header| {
-                    let code = header.p_flags & libc::PF_X != 0;
-                    header.p_type == libc::PT_LOAD
-                        && header.p_flags & libc::PF_W == 0
-                        && match kind {
-                            ReleasedSegment::Clean => executable || code,
-                            ReleasedSegment::LibraryData => library && !code,
-                        }
-                })
-                .map(|header| {
-                    let start = info.dlpi_addr as usize + header.p_vaddr as usize;
-                    let end = start + header.p_memsz as usize;
-                    (start - start % page, end.next_multiple_of(page))
-                }),
-        );
+        segments.extend(headers.iter().filter_map(|header| {
+            let code = header.p_flags & libc::PF_X != 0;
+            let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
+            let relro = header.p_type == libc::PT_GNU_RELRO;
+            let wanted = match kind {
+                ReleasedSegment::Clean => read_only && (executable || code),
+                ReleasedSegment::LibraryData => read_only && library && !code,
+                ReleasedSegment::Registered => read_only || relro,
+            };
+            let start = info.dlpi_addr as usize + header.p_vaddr as usize;
+            let end = start + header.p_memsz as usize;
+            // The loader protects a RELRO range's whole pages only (`_dl_protect_relro`).
+            let end = if relro { end - end % page } else { end.next_multiple_of(page) };
+            (wanted && end > start - start % page).then_some((start - start % page, end))
+        }));
         0
     }
     let mut found = (kind, Vec::new());
@@ -1056,46 +1058,6 @@ pub fn release_free_heap_pages() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn release_free_heap_pages() {}
 
-/// The address ranges of the process's file mappings (not the kernel's bracketed ones) whose
-/// permissions are one of `permissions`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-/// The table is read as bytes, its fields split at spaces: a process with many compile-cache
-/// entries mapped has a line for each (over 1,200 for the jsdom npm scenario), and decoding it
-/// as text cost about 3,700 instructions a line.
-fn file_mappings(permissions: &[&str]) -> Vec<(usize, usize)> {
-    std::fs::read(MAPS_PATH).map_or_else(|_| Vec::new(), |maps| parse_file_mappings(&maps, permissions))
-}
-
-/// `file_mappings` over the table's bytes `maps`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn parse_file_mappings(maps: &[u8], permissions: &[&str]) -> Vec<(usize, usize)> {
-    let hex = |digits: &[u8]| {
-        digits.iter().try_fold(0usize, |value, &digit| {
-            Some(value.checked_mul(16)? + char::from(digit).to_digit(16)? as usize)
-        })
-    };
-    maps.split(|&byte| byte == b'\n')
-        .filter_map(|line| {
-            let mut fields = line.split(|&byte| byte == b' ').filter(|field| !field.is_empty());
-            let (range, mode) = (fields.next()?, fields.next()?);
-            if !permissions.iter().any(|permission| permission.as_bytes() == mode) {
-                return None;
-            }
-            // Offset, device and inode precede the path; a bracketed name ([vdso]) is the
-            // kernel's and an anonymous mapping has none.
-            if fields.nth(3)?.first() != Some(&b'/') {
-                return None;
-            }
-            let dash = range.iter().position(|&byte| byte == b'-')?;
-            Some((hex(&range[..dash])?, hex(&range[dash + 1..])?))
-        })
-        .collect()
-}
-
-/// The permissions of a private, read-only data mapping in `MAPS_PATH`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const DATA_MAPPING: &str = "r--p";
-
 /// Faults on the read-only file mappings map only the touched page. A read fault on a file
 /// mapping otherwise maps its cached neighbours too (fault-around, 64 KB, or whole large
 /// folios), so code and constants a run never touches stay resident beside what it does. The
@@ -1142,7 +1104,7 @@ pub fn map_touched_pages_only() {
         }
         TOUCHED_PAGES_ONLY.store(fd, std::sync::atomic::Ordering::Relaxed);
     }
-    for (start, end) in file_mappings(&[CODE_MAPPING, DATA_MAPPING]) {
+    for (start, end) in loaded_segments(ReleasedSegment::Registered) {
         register_touched_pages_only(start, end - start);
     }
 }
@@ -1226,22 +1188,6 @@ pub fn release_read_only_pages_after_load() {}
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests {
-    /// File mappings with the asked permissions, by their ranges; anonymous and kernel
-    /// mappings and other permissions are left out.
-    #[test]
-    fn parses_file_mappings() {
-        let maps = b"55d0c8a00000-55d0c8a3f000 r--p 00000000 08:01 1234                       /usr/bin/quench node\n\
-7f00aa000000-7f00aa021000 rw-p 00000000 00:00 0 \n\
-7f00ab000000-7f00ab200000 r-xp 00028000 08:01 99 /lib/libc.so.6\n\
-7ffd1c3f2000-7ffd1c3f4000 r--p 00000000 00:00 0                          [vvar]\n\
-7f00ac000000-7f00ac001000 r--p 00001000 08:01 77 /lib/libc.so.6\n";
-        assert_eq!(
-            super::parse_file_mappings(maps, &["r--p"]),
-            [(0x55d0c8a00000, 0x55d0c8a3f000), (0x7f00ac000000, 0x7f00ac001000)]
-        );
-        assert_eq!(super::parse_file_mappings(maps, &["r-xp"]), [(0x7f00ab000000, 0x7f00ab200000)]);
-    }
-
     /// A private file mapping's written page is a private copy, left out of the runs; a page
     /// read and a page never touched both still hold the file's contents.
     #[test]

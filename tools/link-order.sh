@@ -8,7 +8,9 @@
 # cache (the parser, analysis, code generation and Wasm validation run) and warm (the cache
 # decodes), so a run that compiles as it goes and one that decodes both find their code packed.
 #
-# usage: tools/link-order.sh [BINARY]   (default: target/experiment/quench)
+# usage: tools/link-order.sh [--start-only] [BINARY]   (default: target/experiment/quench)
+#   --start-only retrains only the start's block and keeps the order's corpus part as it is
+#   (a minute, not the corpus's half hour): for code changes on the start path.
 #
 # Corpus: the interpreter curriculum, the numbered micros, Node library modules compiled
 # without running, tools/layout-corpus/rt-*.js and npm-*.js (packages from its package-lock.json,
@@ -18,15 +20,24 @@
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+start_only=0
+[ "${1:-}" = --start-only ] && { start_only=1; shift; }
 binary="$(realpath "${1:-target/experiment/quench}")"
 work="${CARGO_TARGET_DIR:-$root_dir/target}/link-order"
+order=crates/quench/link/x86_64-linux.order
 corpus="$work/corpus"
 profiles="$work/profiles"
 packages="$work/packages"
-rm -rf "$corpus" "$profiles" "$work/homes"
-mkdir -p "$corpus" "$profiles" "$packages"
+mkdir -p "$work"
 
 cargo build --profile experiment -p quench-symbols --bin symbol-order >/dev/null
+
+if [ "$start_only" = 1 ]; then
+    # The corpus part as trained: the order after the start's block.
+    sed '1,/^quench_start_text_end$/d' "$order" >"$work/hashed.order"
+else
+rm -rf "$corpus" "$profiles" "$work/homes"
+mkdir -p "$corpus" "$profiles" "$packages"
 
 printf '{"type": "commonjs"}\n' >"$corpus/package.json"
 printf 'console.log(1)\n' >"$corpus/000-print.cjs"
@@ -66,6 +77,7 @@ export -f profile_one
 { (cd "$corpus" && ls -- *.js *.cjs); echo wasm-kernels; } | xargs -P "$(nproc)" -I{} bash -c 'profile_one {}'
 
 target/experiment/symbol-order "$binary" "$work/hashed.order" --sets "$profiles"/*.out
+fi
 
 # The start's block, first and between two marks (`resident_pages::populate_start_text` maps it
 # in one call): every function a warm start of a file entry executes once it maps its startup
@@ -75,19 +87,22 @@ start="$work/start"
 rm -rf "$start"
 mkdir -p "$start/bin" "$start/home" "$start/profiles"
 cp "$binary" "$start/bin/quench"
-printf 'console.log(1)\n' >"$start/hello.js"
-start_run() { env -i PATH="$PATH" HOME="$start/home" "$@" "$start/hello.js" >/dev/null; }
-start_run "$start/bin/quench"
+# Both module systems: a CommonJS entry and an ES module entry start through different loaders.
+for entry in hello.cjs hello.mjs; do printf 'console.log(1)\n' >"$start/$entry"; done
+start_run() { local entry=$1; shift; env -i PATH="$PATH" HOME="$start/home" "$@" "$start/$entry" >/dev/null; }
+start_run hello.cjs "$start/bin/quench"
 for _ in $(seq 1 60); do
     ls "$start/bin/.quench-startup"/*/*.qsi >/dev/null 2>&1 && break
     sleep 1
 done
-for mode in no-jit default; do
-    flags=(--no-jit)
-    [ "$mode" = default ] && flags=()
-    start_run "$start/bin/quench" "${flags[@]}"
-    start_run valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
-        --cachegrind-out-file="$start/profiles/$mode.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
+for entry in hello.cjs hello.mjs; do
+    for mode in no-jit default; do
+        flags=(--no-jit)
+        [ "$mode" = default ] && flags=()
+        start_run "$entry" "$start/bin/quench" "${flags[@]}"
+        start_run "$entry" valgrind --tool=cachegrind --cache-sim=no --demangle=no --smc-check=all \
+            --cachegrind-out-file="$start/profiles/$mode-$entry.out" "$start/bin/quench" "${flags[@]}" 2>/dev/null
+    done
 done
 target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$start/profiles"/*.out
 # Crate hashes move with dependencies and features: the order names functions without them
@@ -97,5 +112,6 @@ target/experiment/symbol-order "$start/bin/quench" "$work/start.order" --sets "$
     grep -v '^quench_start_text_' "$work/start.order"
     echo quench_start_text_end
     cat "$work/hashed.order"
-} | sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' | awk '!seen[$0]++' >crates/quench/link/x86_64-linux.order
-tools/check-link-order.sh "$binary" crates/quench/link/x86_64-linux.order 0
+} | sed -E 's/Cs[0-9A-Za-z]+_/Cs_/g; s/\.llvm\.[0-9]+$//' | awk '!seen[$0]++' >"$work/order"
+mv "$work/order" "$order"
+tools/check-link-order.sh "$binary" "$order" 0
