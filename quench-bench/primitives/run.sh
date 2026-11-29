@@ -5,7 +5,7 @@
 # Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
-# Table 2: wall seconds and peak RSS at N=6, one run per engine (a startup fixture: best of START_RUNS, in ms,
+# Table 2: wall seconds and peak RSS at N=6, best of WALL_RUNS sequential runs per engine (a startup fixture: best of START_RUNS, in ms,
 #   Quench warm as shipped). Node/Bun are skipped when absent.
 #   Bun: BUN_JSC_useJIT=0 for the no-JIT column. Node: --jitless for the no-JIT column.
 # Checksum: every engine's last stdout line at N=6 must equal the C twin's (CHK-MISMATCH otherwise).
@@ -93,10 +93,12 @@ warm_start() { # fixture
   done
   for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
 }
-# Runs of a startup fixture each engine makes: its wall and peak RSS are the best of them. They run one at a
+# Timed runs each engine makes of a fixture: its wall and peak RSS are the best of them. They run one at a
 # time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy
-# stretch hits every engine alike.
+# stretch hits every engine alike. A startup fixture's wall is a few milliseconds, so it takes more runs.
 START_RUNS=20
+WALL_RUNS=5
+runs_of() { [ "$(ops_of "$1")" = 0 ] && echo $START_RUNS || echo $WALL_RUNS; }
 JOBLIST=$W/jobs
 STARTLIST=$W/start-jobs
 : > "$JOBLIST"; : > "$STARTLIST"
@@ -104,21 +106,18 @@ for f in $FIX; do
   [ "$(ops_of $f)" = 0 ] && warm_start "$f"
   for e in $ENG; do
     if [ "$(ops_of $f)" = 0 ]; then echo "$f $e 2 cg" >> "$JOBLIST"
-    else for n in 2 6; do echo "$f $e $n cg" >> "$JOBLIST"; done
-      echo "$f $e 6 time" >> "$JOBLIST"; fi
+    else for n in 2 6; do echo "$f $e $n cg" >> "$JOBLIST"; done; fi
   done
   # Startup: the fixture at N=0 (no work), C and AOT, best of 5 runs each.
   for r in 1 2 3 4 5; do echo "$f C 0 time$r" >> "$JOBLIST"; echo "$f aot 0 time$r" >> "$JOBLIST"; done
 done
 xargs -a "$JOBLIST" -P "${JOBS:-2}" -n 4 bash -c 'job "$@"' _
 for f in $FIX; do
-  [ "$(ops_of $f)" = 0 ] || continue
-  for r in $(seq 1 $START_RUNS); do for e in $ENG; do echo "$f $e 6 time$r" >> "$STARTLIST"; done; done
+  for r in $(seq 1 "$(runs_of "$f")"); do for e in $ENG; do echo "$f $e 6 time$r" >> "$STARTLIST"; done; done
 done
 xargs -a "$STARTLIST" -P 1 -n 4 bash -c 'job "$@"' _
-# A startup fixture's row: the best wall of its runs, with that run's output and the lowest peak RSS.
+# A fixture's row: the best wall of its runs, with that run's output and the lowest peak RSS.
 for f in $FIX; do
-  [ "$(ops_of $f)" = 0 ] || continue
   for e in $ENG; do
     cat "$W/$f.$e.6".time[0-9]*.rss 2>/dev/null | sort -n | awk 'NR == 1 { w = $1 } NR == 1 || $2 < r { r = $2 } END { if (NR) printf "%.6f %d\n", w, r }' > "$W/$f.$e.6.time.rss"
     [ -s "$W/$f.$e.6.time.rss" ] || rm -f "$W/$f.$e.6.time.rss"
