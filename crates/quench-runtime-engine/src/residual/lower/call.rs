@@ -24,6 +24,10 @@ impl Body<'_> {
         }
         let site = function.call(pc).ok_or_else(|| format!("function {} pc {pc}: no call site", self.id))?;
         if let Some(target) = site.target {
+            if let Some(result) = self.inline_leaf(module, builder, target, invocation, registers, this)? {
+                self.define(builder, registers, ins.result_register(), result);
+                return Ok(());
+            }
             let result = self.call_target(module, builder, target, invocation, registers, this);
             self.define(builder, registers, ins.result_register(), result);
             return Ok(());
@@ -41,6 +45,52 @@ impl Body<'_> {
             self.print_i32(module, builder, value);
         }
         Ok(())
+    }
+
+    /// Inlines a tiny leaf body into the caller; `None` falls back to a real call.
+    fn inline_leaf<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, target: u32, invocation: Invocation, registers: &[Variable], this: Value) -> Result<Option<Value>, String> {
+        let Some((code, registers_count, params, locals)) = self.inlinable(target) else { return Ok(None) };
+        let variables: Vec<Variable> = (0..usize::from(registers_count + locals)).map(|_| builder.declare_var(types::I32)).collect();
+        let receiver = self.receiver(builder, invocation, registers, this);
+        self.bind_arguments(builder, variables[0], &variables, params, invocation, registers, receiver);
+        let body = super::Body {
+            id: target, plan: self.plan, declared: self.declared, program: self.program,
+            global_vars: std::cell::RefCell::new(Vec::new()), constants: std::cell::RefCell::new(Vec::new()),
+            const_regs: std::cell::RefCell::new(vec![None; usize::from(registers_count)]),
+            arena_base: std::cell::RefCell::new(*self.arena_base.borrow()),
+        };
+        let join = builder.create_block();
+        builder.append_block_param(join, types::I32);
+        for (pc, instruction) in code.iter().copied().enumerate() {
+            if instruction.op() == Op::Return {
+                let value = builder.use_var(variables[usize::from(instruction.a())]);
+                builder.ins().jump(join, &[value.into()]);
+            } else {
+                body.value(module, builder, pc as u32, instruction, &variables, receiver)?;
+            }
+        }
+        builder.switch_to_block(join);
+        builder.seal_block(join);
+        Ok(Some(builder.block_params(join)[0]))
+    }
+
+    /// The callee's code and register shape, where it is a small straight-line leaf.
+    fn inlinable(&self, target: u32) -> Option<(Vec<WideInstruction>, u16, u16, u16)> {
+        const MAX_INLINE_INS: usize = 10;
+        let function = self.program.function(target as usize);
+        let code: Vec<WideInstruction> = function.instructions().collect();
+        if code.len() > MAX_INLINE_INS || code.last().map(|ins| ins.op()) != Some(Op::Return) { return None; }
+        let allowed = code.iter().all(|ins| matches!(ins.op(), Op::LoadConst | Op::LoadName | Op::StoreName | Op::Move | Op::LoadThis | Op::GetField | Op::SetField | Op::SetThisField | Op::Binary | Op::NumericAdd | Op::IncDec | Op::Unary | Op::ToNumeric | Op::LoadCapture | Op::StoreCapture | Op::LoadEnvLocal | Op::StoreEnvLocal | Op::LoadLocalPlain | Op::StoreLocalPlain | Op::GetIndex | Op::SetIndex | Op::Nop | Op::Return));
+        allowed.then_some((code, function.registers, function.params, function.locals))
+    }
+
+    fn bind_arguments(&self, builder: &mut FunctionBuilder, receiver_slot: Variable, variables: &[Variable], params: u16, invocation: Invocation, registers: &[Variable], receiver: Value) {
+        if let Some(slot) = variables.first() { builder.def_var(*slot, receiver); }
+        let _ = receiver_slot;
+        for index in 0..params {
+            let argument = self.argument(builder, invocation, index, registers);
+            if let Some(slot) = variables.get(usize::from(index) + 1).copied() { builder.def_var(slot, argument); }
+        }
     }
 
     fn call_target<M: Module>(&self, module: &mut M, builder: &mut FunctionBuilder, target: u32, invocation: Invocation, registers: &[Variable], this: Value) -> Value {
