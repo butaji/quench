@@ -527,11 +527,18 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    let key = context.string_rooted("env");
-    let env = context.get_property_rooted(process, key)?;
-    let key = context.string_rooted(FORCE_COLOR);
-    let force = context.get_property_rooted(env, key)?;
-    if context.value_type_rooted(force) != Some(quench_runtime::ValueType::Undefined) {
+    // `process.env` unread still holds this process's environment, which the variable is read
+    // from directly: building the object read every variable (1.35M instructions at start-up).
+    let forced = if crate::aot::prefix::environment_unread(context)? {
+        std::env::var_os(FORCE_COLOR).is_some()
+    } else {
+        let key = context.string_rooted("env");
+        let env = context.get_property_rooted(process, key)?;
+        let key = context.string_rooted(FORCE_COLOR);
+        let force = context.get_property_rooted(env, key)?;
+        context.value_type_rooted(force) != Some(quench_runtime::ValueType::Undefined)
+    };
+    if forced {
         return Ok(true);
     }
     let key = context.string_rooted(stream.property());
