@@ -601,7 +601,7 @@ pub(crate) fn append(path: &std::path::Path, dumps: &[Dump]) -> Result<(), Strin
 }
 
 /// Whether this start may map a dump: it runs under the configuration the dump was made in.
-fn adoptable() -> bool {
+pub(crate) fn adoptable() -> bool {
     ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", DUMP_VARIABLE].iter().all(|name| std::env::var_os(name).is_none())
 }
 

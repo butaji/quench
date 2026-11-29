@@ -35,7 +35,9 @@ pub(crate) fn dumping() -> bool {
 /// The runtime at `path`'s image, mapped; when there is none, schedules its builder. Only on
 /// the runtime's fixed worker (`image_dump::adopt_from`), for a run that exits after its entry.
 pub(crate) fn adopt(path: &Path, teardown: Teardown) -> Option<Box<EntryRuntime>> {
-    if !matches!(teardown, Teardown::ProcessExit) {
+    // A run that could not map the image schedules no builder either: under a development or
+    // trace switch it would only race the runs that measure it (`tools/tier-ir.sh`).
+    if !matches!(teardown, Teardown::ProcessExit) || !image_dump::adoptable() {
         return None;
     }
     if !path.exists() {
