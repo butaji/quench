@@ -90,7 +90,11 @@ mod tests {
             match row {
                 CallRow::Helper | CallRow::HelperPacked => {
                     assert!([NEXT, TAKEN, EXIT, EXIT + 1].iter().all(|s| successors.contains(s)), "{successors:?}");
-                    assert!(values.contains(&0) && values.contains(&1), "{values:?}");
+                    assert!(values.contains(&0), "{values:?}");
+                    // Mach-O arm64 branches into text rather than loading an address word
+                    // (`call_rows.rs`), so V1 is a branch there and not a value hole.
+                    #[cfg(not(all(target_arch = "aarch64", target_vendor = "apple")))]
+                    assert!(values.contains(&1), "{values:?}");
                     if row == CallRow::HelperPacked {
                         assert!(values.contains(&2) && values.contains(&3), "{values:?}");
                     }
@@ -105,7 +109,9 @@ mod tests {
                 }
                 CallRow::Reload(_) => {
                     assert!(successors.iter().all(|s| *s == NEXT), "{successors:?}");
-                    assert!(stencil.imm32.iter().any(|field| field.index == 0), "the slot offset is hole 0");
+                    // The slot offset is hole 0: an ABS32 immediate (x86-64) or an AArch64
+                    // literal word (`class::ABS64`), both value relocations.
+                    assert_eq!(values, [0], "the spill's frame slot is hole 0");
                 }
             }
         }

@@ -459,7 +459,9 @@ mod layout;
 
 #[cfg(test)]
 mod rustc_tests {
-    use super::{numeric::library, rustc};
+    use super::rustc;
+    #[cfg(target_arch = "x86_64")]
+    use super::numeric::library;
 
     /// The routines around a region's rows (`stencils/entry.rs`).
     const ROUTINES: [&str; 4] = ["entry_thunk", "entry_resume", "leave_word", "leave_pop"];
@@ -494,9 +496,9 @@ mod rustc_tests {
     /// patches: the range `copy_patch` writes through.
     #[test]
     fn patch_ranges_lie_inside_the_code() {
-        let mut names: Vec<String> = ROUTINES.map(String::from).into();
+        let names: Vec<String> = ROUTINES.map(String::from).into();
         #[cfg(target_arch = "x86_64")]
-        names.extend(library::library().into_iter().map(library::name).chain(library::heap_library().into_iter().map(library::heap_name)));
+        let names: Vec<String> = names.into_iter().chain(library::library().into_iter().map(library::name)).chain(library::heap_library().into_iter().map(library::heap_name)).collect();
         for name in names {
             let stencil = rustc::stencil(&name).unwrap_or_else(|| panic!("{name}"));
             for field in &stencil.imm32 {
