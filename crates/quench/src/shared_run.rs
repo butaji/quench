@@ -464,21 +464,33 @@ fn execute_shared_on_worker(
     let host = new_host(worker)?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_host_ready");
-    // Start-up runs no compilation boundary before the bootstrap's first module: the host's
-    // and the realm's set-up code leave here (`resident_pages::release_at_module_load`).
-    crate::host::resident_pages::release_read_only_pages();
     let snapshot_entry = match &entry_file {
         Some(path) => Some(crate::host::startup_snapshot::SnapshotEntry::File(path)),
         None if eval_builtin_globals => Some(crate::host::startup_snapshot::SnapshotEntry::Inline(&source)),
         None => None,
     };
     let resuming = rest.is_some();
-    let snapshot_path = crate::host::startup_snapshot::snapshot_path(&host, snapshot_entry, in_worker).filter(|_| !resuming);
+    let (snapshot_path, image_path) = crate::host::startup_snapshot::startup_paths(&host, snapshot_entry, in_worker);
+    let snapshot_path = snapshot_path.filter(|_| !resuming);
     let snapshot = match rest {
         Some(rest) => Some(std::rc::Rc::new(rest) as quench_runtime::KeptBytes),
         None => snapshot_path.as_deref().and_then(crate::host::startup_snapshot::load_or_schedule),
     };
-    let mut runtime = EntryRuntime::new(Runtime::new(host), teardown);
+    // A file entry no snapshot serves maps the runtime its startup image holds, if any.
+    let image = image_path
+        .filter(|_| snapshot.is_none() && !resuming)
+        .and_then(|path| crate::host::startup_image::adopt(&path, teardown));
+    let adopted = image.is_some();
+    // Start-up runs no compilation boundary before the bootstrap's first module: the host's
+    // and the realm's set-up code leave here (`resident_pages::release_at_module_load`).
+    crate::host::resident_pages::release_read_only_pages();
+    let mut runtime = match image {
+        Some(mut runtime) => {
+            runtime.host_mut().adopt_process(host);
+            runtime
+        }
+        None => Box::new(EntryRuntime::new(Runtime::new(host), teardown)),
+    };
     runtime.set_execution_mode(mode);
     runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
     #[cfg(feature = "profile-memory")]
@@ -487,7 +499,17 @@ fn execute_shared_on_worker(
     let mut program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_entry_compiled");
+    // A mapped runtime's entry compiled from source leaves the parser's and compiler's pages, as
+    // the module loader's entry does (`commonjs`); one the cache served keeps its hold, and this
+    // releases nothing (`resident_pages::end_adopted_hold`).
+    if adopted {
+        crate::host::resident_pages::release_after_entry_compile();
+    }
     let mut restored = false;
+    if adopted {
+        program = runtime.adopt_main(&program)?;
+        restored = true;
+    }
     if let Some(snapshot) = snapshot {
         match runtime.restore_snapshot(snapshot, &program, |host, reader| host.read_snapshot(reader)) {
             Ok(entry) => {
@@ -499,7 +521,7 @@ fn execute_shared_on_worker(
             Err(error) => {
                 crate::host::startup_snapshot::report(snapshot_path.as_deref(), Err(&error));
                 // The restore may have left the runtime half replaced: boot a fresh one.
-                *runtime = Runtime::new(new_host(None)?);
+                **runtime = Runtime::new(new_host(None)?);
                 runtime.set_execution_mode(mode);
                 runtime.set_memory_policy(memory_policy); crate::qimg::install(&mut runtime);
                 program = runtime.compile_entry(request).map_err(|error| format!("{error:?}"))?;
@@ -602,6 +624,17 @@ pub(crate) fn finish_shared_execution(
     }
 }
 
+/// This process's executable (`std::env::current_exe`), read once: a P0 start had asked the
+/// kernel seven times (2026-11-29). Kept in this module, whose statics a dump never carries
+/// (`aot::image::UNDUMPED`): a mapped start reads its own.
+pub fn current_executable() -> std::io::Result<PathBuf> {
+    static EXECUTABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    EXECUTABLE
+        .get_or_init(|| std::env::current_exe().ok())
+        .clone()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the executable's path is unknown"))
+}
+
 /// Resolve the Node executable used by embeddings and guest child launches.
 /// A colocated CLI handles Node arguments; otherwise the embedding owns that entry.
 pub fn executable_path() -> std::io::Result<PathBuf> {
@@ -612,7 +645,7 @@ pub fn executable_path() -> std::io::Result<PathBuf> {
     if let Some(executable) = std::env::var_os("QUENCH_NODE_TEST_EXECUTABLE") {
         return Ok(PathBuf::from(executable));
     }
-    let executable = std::env::current_exe()?;
+    let executable = current_executable()?;
     Ok(executable
         .parent()
         .map(|parent| {
@@ -636,6 +669,12 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     if let Some(path) = std::env::var_os(crate::host::startup_snapshot::BUILD_ENV) {
         return crate::host::startup_snapshot::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
     }
+    if let Some(path) = std::env::var_os(crate::host::startup_image::BUILD_ENV) {
+        return crate::host::startup_image::build(std::path::Path::new(&path)).map(|()| ExitCode::SUCCESS);
+    }
+    if crate::host::startup_image::dumping() {
+        return crate::host::startup_image::dump();
+    }
     crate::host::resident_pages::map_touched_pages_only();
     let args = arguments.into_iter().collect::<Vec<_>>();
     let node_options = std::env::var("NODE_OPTIONS").ok();
@@ -647,7 +686,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     ) {
         Ok(warnings) => warnings,
         Err(message) => {
-            let executable = std::env::current_exe()
+            let executable = current_executable()
                 .map_err(|error| error.to_string())?
                 .to_string_lossy()
                 .into_owned();
@@ -667,7 +706,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
             // In the parallel harness this may be run-parallel itself; the
             // process.execPath compatibility projection can intentionally
             // point at its colocated quench sibling instead.
-            let executable = std::env::current_exe()
+            let executable = current_executable()
                 .map_err(|error| error.to_string())?
                 .to_string_lossy()
                 .into_owned();
@@ -1434,7 +1473,7 @@ fn cli_option_value<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
 }
 
 fn cli_executable_name() -> String {
-    std::env::current_exe()
+    current_executable()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "quench".to_owned())
 }
@@ -1561,7 +1600,7 @@ fn print_cli_help() {
 }
 
 fn cli_usage_error(message: &str) -> ExitCode {
-    let executable = std::env::current_exe()
+    let executable = current_executable()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "quench".to_owned());
     eprintln!("{executable}: {message}");

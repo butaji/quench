@@ -106,7 +106,10 @@ pub(super) fn encode_compact_program(program: &super::ResidualProgram) -> (Vec<u
 /// An entry program's cached form (`ResidualProgram::encode_trusted`): the lossless encoding
 /// under the program's own atom ids, which seed the VM's, followed by its checksum.
 pub(super) fn encode_trusted_program(program: &super::ResidualProgram) -> Vec<u8> {
-    crate::vm::freeze_call_sites(program);
+    // Call sites stay as they are: frozen here, they cost every run that writes its program a
+    // second parse (with tokens, a parser of its own that no other path runs: P1 int_loop, cold
+    // cache, 2026-11-29: about 68K Ir and 0.6 MB of peak RSS). A dynamic build that decodes the
+    // program parses them on a diagnostic's first read (`call_printer::frozen_call_sites`).
     sealed(encode_program(program, AtomEncoding::Program, SourceEncoding::Included).0)
 }
 

@@ -10,13 +10,15 @@ pub use assets::{EmbeddedModuleFile, EmbeddedModuleResolution, EmbeddedSourceVie
 pub(crate) use assets::ModuleAssetState;
 mod graph;
 mod host_operations;
-mod image;
+pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod variant;
 mod compiler;
 mod builtin_families;
 pub(crate) mod prefix;
 mod strict;
+mod replay;
+mod residual;
 mod standalone;
 pub(crate) mod image_dump;
 pub use compiler::{ImageHost, SourceManifest, CompiledSource, CompiledSources, DeferredSourceSyntaxError};

@@ -55,7 +55,7 @@ const STATIC_OPERATIONS: &[&str] = &[
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the entry's own code runs (`arm`): the host's start-up before it is the realm's.
 static ARMED: AtomicBool = AtomicBool::new(false);
-static STATE: Mutex<State> = Mutex::new(State { effects: Vec::new(), refusal: None, answers: Vec::new(), choice: None, rest: None, held: (Vec::new(), Vec::new(), Vec::new()) });
+static STATE: Mutex<State> = Mutex::new(State { effects: Vec::new(), refusal: None, answers: Vec::new(), choice: None, unasked: None, rest: None, held: (Vec::new(), Vec::new(), Vec::new()) });
 
 struct State {
     effects: Vec<(i32, Vec<u8>)>,
@@ -64,6 +64,9 @@ struct State {
     answers: Vec<(Question, bool)>,
     /// A question the run asked with no answer assumed.
     choice: Option<Question>,
+    /// With `Some`, the run answers a question it assumes no answer to with no, and notes it
+    /// here in the order asked (`begin_spine`); with `None`, it ends there (`choice`).
+    unasked: Option<Vec<Question>>,
     /// The runtime as the run left it at its first wait for input (`reach_wait`).
     rest: Option<Vec<u8>>,
     /// The host operations the saved runtime holds (`reach_wait`).
@@ -78,6 +81,24 @@ pub(crate) enum Question {
     Terminal(i32),
     /// Whether the environment variable is set to the value.
     Environment(String, String),
+    /// Whether the console colorizes what it writes to the descriptor (`shouldColorize`),
+    /// as the environment and whether the descriptor is a terminal decide.
+    Colorize(i32),
+}
+
+/// This process's environment, as `getColorDepth` reads it.
+struct ProcessEnvironment;
+
+impl crate::modules::color_depth::Environment for ProcessEnvironment {
+    type Text = Vec<u8>;
+
+    fn variable(&self, name: &str) -> Option<Vec<u8>> {
+        std::env::var_os(name).map(|value| std::os::unix::ffi::OsStringExt::into_vec(value))
+    }
+
+    fn has(&self, name: &str) -> bool {
+        std::env::var_os(name).is_some()
+    }
 }
 
 impl Question {
@@ -87,6 +108,8 @@ impl Question {
             // SAFETY: `isatty` reads only the descriptor number.
             Self::Terminal(fd) => unsafe { libc::isatty(*fd) == 1 },
             Self::Environment(name, value) => std::env::var_os(name).is_some_and(|set| set == value.as_str()),
+            // SAFETY: as above.
+            Self::Colorize(fd) => crate::modules::color_depth::should_colorize(&ProcessEnvironment, unsafe { libc::isatty(*fd) == 1 }),
         }
     }
 
@@ -95,6 +118,7 @@ impl Question {
         match self {
             Self::Terminal(fd) => format!("tty:{fd}"),
             Self::Environment(name, value) => format!("env:{name}={value}"),
+            Self::Colorize(fd) => format!("color:{fd}"),
         }
     }
 
@@ -102,6 +126,7 @@ impl Question {
         let malformed = || format!("malformed build-time question {key}");
         match key.split_once(':').ok_or_else(malformed)? {
             ("tty", fd) => Ok(Self::Terminal(fd.parse().map_err(|_| malformed())?)),
+            ("color", fd) => Ok(Self::Colorize(fd.parse().map_err(|_| malformed())?)),
             ("env", binding) => {
                 let (name, value) = binding.split_once('=').ok_or_else(malformed)?;
                 Ok(Self::Environment(name.to_owned(), value.to_owned()))
@@ -134,15 +159,35 @@ pub(crate) fn begin(answers: Vec<(Question, bool)>) {
     ACTIVE.store(true, Ordering::Relaxed);
 }
 
-/// The answer to `question` the run assumes; with none, notes the question and asks the
-/// caller to end the run (`stop`) with `None`.
+/// Makes this process's entry run a build-time evaluation that assumes each of `answers`, and
+/// no to every other question it asks, which `unasked` lists: one run makes the variant of
+/// all those noes, where a run that ended at each new question took one run per question more.
+pub(crate) fn begin_spine(answers: Vec<(Question, bool)>) {
+    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unasked = Some(Vec::new());
+    begin(answers);
+}
+
+/// The questions a `begin_spine` run answered no to without an assumed answer, in the order asked.
+pub(crate) fn unasked() -> Vec<Question> {
+    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).unasked.take().unwrap_or_default()
+}
+
+/// The answer to `question` the run assumes; with none, no under `begin_spine`, or else notes
+/// the question and asks the caller to end the run (`stop`) with `None`.
 pub(crate) fn answer(question: Question) -> Option<bool> {
     let mut state = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let assumed = state.answers.iter().find(|(assumed, _)| *assumed == question).map(|(_, value)| *value);
-    if assumed.is_none() {
-        state.choice.get_or_insert(question);
+    if assumed.is_some() {
+        return assumed;
     }
-    assumed
+    if let Some(unasked) = state.unasked.as_mut() {
+        if !unasked.contains(&question) {
+            unasked.push(question);
+        }
+        return Some(false);
+    }
+    state.choice.get_or_insert(question);
+    None
 }
 
 /// Whether `process.env` still holds this process's environment unread: a question about
@@ -150,6 +195,16 @@ pub(crate) fn answer(question: Question) -> Option<bool> {
 pub(crate) fn environment_unread(context: &mut NativeContext<'_>) -> Result<bool, RootedError> {
     let process = crate::modules::process_shared_vm::process_root(context)?;
     context.is_pending_lazy_data_property_rooted(process, "env")
+}
+
+/// Whether the console colorizes what it writes to descriptor `fd`, asked as a question
+/// (`Question::Colorize`) while a build-time run holds `process.env` unread; `None` otherwise,
+/// when the caller reads the environment itself.
+pub(crate) fn colorize(context: &mut NativeContext<'_>, fd: i32) -> Result<Option<bool>, RootedError> {
+    if !armed() || !environment_unread(context)? {
+        return Ok(None);
+    }
+    answer(Question::Colorize(fd)).map(Some).ok_or_else(|| stop(context))
 }
 
 /// Ends the run, before whatever it was about to do: a guest `try` cannot catch it.
@@ -193,7 +248,24 @@ pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     }
     quench_runtime::clock::watch_inputs();
     ARMED.store(true, Ordering::Relaxed);
+    bound(context.execution_interrupt_handle());
     Ok(())
+}
+
+/// The engine work (`quench_runtime::clock::now_work`, typical-host nanoseconds) a build-time
+/// run may do: a run past it reads as dynamic, as one that read an input. Build-time
+/// evaluation is a specialization pass, and every such pass is total (core law): a program
+/// that never ends, or computes long before any input, leaves its run to the image instead of
+/// the compile. The run is interpreted (`aot::strict::evaluate`), which charges its work at
+/// the same points on every run and host, so the same program always gives the same image.
+const WORK_BUDGET: u64 = 100_000_000;
+
+/// Ends the run once its work passes `WORK_BUDGET`.
+fn bound(interrupt: quench_runtime::ExecutionInterrupt) {
+    quench_runtime::clock::bound_work(WORK_BUDGET, move || {
+        refuse(format!("more build-time work than its budget ({WORK_BUDGET} work units)"));
+        interrupt.request_termination();
+    });
 }
 
 /// The host modules whose every operation reads and writes only the realm and the host's own

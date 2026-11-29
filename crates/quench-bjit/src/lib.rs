@@ -49,8 +49,8 @@ pub use patch::{HOLES, Imm32, padded_holes, PatchError, patch_successor, patch_v
 pub use stub::{EXIT_STUB_LEN, exit_stub};
 
 /// Pinned int registers a stencil takes, and the double registers (xmm0 to xmm7) after them.
-pub const PINNED: usize = 4;
-pub const PINNED_F: usize = 8;
+pub const PINNED: usize = numeric::library::INT_PINS as usize;
+pub const PINNED_F: usize = numeric::library::DOUBLE_PINS as usize;
 
 /// `jmp rel32`: the opcode byte, then the displacement a relocation patches. The one home of the
 /// length: the stitcher's jump drop, the exit stub and a resume stub's jump all derive from it.

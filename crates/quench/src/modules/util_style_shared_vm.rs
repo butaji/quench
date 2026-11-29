@@ -316,6 +316,13 @@ pub(crate) fn should_colorize(
     context: &mut NativeContext<'_>,
     stream: RootId,
 ) -> Result<bool, RootedError> {
+    // A build-time run asks it as a question of a standard stream's descriptor.
+    let fd = get(context, stream, "fd")?;
+    if let Some(fd) = context.rooted_value(fd).and_then(|fd| fd.as_number()).filter(|fd| *fd == 1.0 || *fd == 2.0) {
+        if let Some(colorize) = crate::aot::prefix::colorize(context, fd as i32)? {
+            return Ok(colorize);
+        }
+    }
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
     let env = get(context, process, "env")?;

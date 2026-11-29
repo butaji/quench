@@ -179,7 +179,14 @@ pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptByt
 /// The running executable's path, size and modification time with the runtime ABI: a rebuild
 /// changes it, so no build reads another's programs. None when the executable cannot be read.
 fn build_identity() -> Option<u64> {
-    let executable = std::env::current_exe().ok()?;
+    // Once per process: every cache and startup lookup keys by it. A dump that carries it
+    // carries this binary's own (`startup_snapshot::startup_paths` keys the image by it).
+    static IDENTITY: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *IDENTITY.get_or_init(read_build_identity)
+}
+
+fn read_build_identity() -> Option<u64> {
+    let executable = crate::shared_run::current_executable().ok()?;
     let metadata = std::fs::metadata(&executable).ok()?;
     let modified = metadata.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();

@@ -19,7 +19,7 @@ fn run() -> Result<u8, String> {
         .entry
         .ok_or("native image has no application entry")?;
     let mut argv = vec![
-        std::env::current_exe()
+        quench::shared_run::current_executable()
             .map_err(|error| error.to_string())?
             .to_string_lossy()
             .into_owned(),

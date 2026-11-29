@@ -162,7 +162,7 @@ fn prepare_saved_waits(runs: &[super::strict::Answers], work: &Path, native_entr
     let mut saved = Vec::new();
     for (index, answers) in runs.iter().enumerate() {
         let rest = work.join(format!("rest-{index}.bin"));
-        let prepared = std::env::current_exe().map_err(|error| error.to_string()).and_then(|compiler| {
+        let prepared = crate::shared_run::current_executable().map_err(|error| error.to_string()).and_then(|compiler| {
             let mut worker = Command::new(compiler);
             worker.args(["compile", WAIT_WORKER_OPTION]).arg(native_entry).arg(&rest)
                 .args(answers.iter().map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))));
@@ -289,59 +289,8 @@ fn dumped_symbol(symbol: &str) -> bool {
 /// Dumps each saved run of the linked image at `image`, which still has its symbol table
 /// (`image_dump`); none where any cannot be dumped, which `report` names.
 pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, report: &mut Value) -> Vec<super::image_dump::Dump> {
-    use object::{Object, ObjectSection, ObjectSymbol};
     let dumped = (|| -> Result<(Vec<super::image_dump::Dump>, Value), String> {
-        let bytes = fs::read(image).map_err(|error| error.to_string())?;
-        let file = object::File::parse(&*bytes).map_err(|error| error.to_string())?;
-        // The thread-local segment: its initial image and its block's size below the thread pointer.
-        let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(&*bytes).map_err(|error| error.to_string())?;
-        use object::read::elf::ProgramHeader;
-        let endian = elf.endian();
-        let header = elf.elf_program_headers().iter().find(|header| header.p_type(endian) == object::elf::PT_TLS).ok_or("the image has no thread-local segment")?;
-        let (tls_offset, tls_file, tls_memory, tls_align) = (header.p_offset(endian), header.p_filesz(endian), header.p_memsz(endian), header.p_align(endian).max(1));
-        let block = tls_memory.next_multiple_of(tls_align);
-        let mut keep_statics = Vec::new();
-        let mut keep_tls = Vec::new();
-        for symbol in file.symbols() {
-            if symbol.size() == 0 || !symbol.name().is_ok_and(dumped_symbol) {
-                continue;
-            }
-            match symbol.kind() {
-                object::SymbolKind::Tls => keep_tls.push((block - symbol.address(), block - symbol.address() - symbol.size())),
-                object::SymbolKind::Data => {
-                    let writable = symbol.section_index().and_then(|index| file.section_by_index(index).ok()).is_some_and(|section| {
-                        matches!(section.flags(), object::SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_WRITE) != 0)
-                    });
-                    if writable {
-                        keep_statics.push((symbol.address(), symbol.address() + symbol.size()));
-                    }
-                }
-                _ => {}
-            }
-        }
-        let initial = |address: u64, length: usize| -> Vec<u8> {
-            let mut out = vec![0u8; length];
-            for section in file.sections() {
-                let (start, size) = (section.address(), section.size());
-                if address >= start && address + length as u64 <= start + size {
-                    if let Ok(data) = section.data() {
-                        if let Some(slice) = data.get((address - start) as usize..(address - start) as usize + length) {
-                            out.copy_from_slice(slice);
-                        }
-                    }
-                }
-            }
-            out
-        };
-        let tls_initial = |below: u64, length: usize| -> Vec<u8> {
-            let offset = block - below;
-            (0..length as u64).map(|index| {
-                let at = offset + index;
-                if at < tls_file { bytes[(tls_offset + at) as usize] } else { 0 }
-            }).collect()
-        };
-        let mut dumps = Vec::new();
-        let mut summary = Vec::new();
+        let mut raws = Vec::new();
         for (index, wait) in saved.iter().enumerate() {
             let dump_run = |raw_path: &Path| -> Result<Vec<u8>, String> {
                 let mut run = Command::new(image);
@@ -350,8 +299,11 @@ pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, r
                     run.env_remove(name);
                 }
                 for (question, answer) in &wait.answers {
-                    if let (super::prefix::Question::Environment(name, value), true) = (question, answer) {
-                        run.env(name, value);
+                    match (question, answer) {
+                        (super::prefix::Question::Environment(name, value), true) => { run.env(name, value); }
+                        // `FORCE_COLOR` decides `shouldColorize` alone.
+                        (super::prefix::Question::Colorize(_), colorize) => { run.env("FORCE_COLOR", if *colorize { "1" } else { "0" }); }
+                        _ => {}
                     }
                 }
                 run.env(super::image_dump::DUMP_VARIABLE, format!("{index}:{}", raw_path.display()))
@@ -363,10 +315,12 @@ pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, r
             // (`image_dump::finish`).
             let raw = dump_run(&work.join(format!("dump-{index}.raw")))?;
             let again = dump_run(&work.join(format!("dump-{index}.again")))?;
-            let dump = super::image_dump::finish(&raw, &again, &keep_statics, &keep_tls, &initial, &tls_initial)?;
-            summary.push(json!({"raw_bytes": raw.len(), "page_bytes": dump.runs.iter().map(|run| run.1.len()).sum::<usize>()}));
-            dumps.push(dump);
+            raws.push((raw, again));
         }
+        let dumps = finish_dumps(image, &raws)?;
+        let summary = raws.iter().zip(&dumps)
+            .map(|((raw, _), dump)| json!({"raw_bytes": raw.len(), "page_bytes": dump.runs.iter().map(|run| run.1.len()).sum::<usize>()}))
+            .collect::<Vec<_>>();
         Ok((dumps, json!(summary)))
     })();
     match dumped {
@@ -381,13 +335,70 @@ pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, r
     }
 }
 
+/// Each pair of dumping runs' raw dumps (`image_dump::write`) of the executable at `image`,
+/// which still has its symbol table, finished (`image_dump::finish`): of its statics and
+/// thread-locals only the runtime's own (`UNDUMPED`) that the run changed are kept.
+pub(crate) fn finish_dumps(image: &Path, raws: &[(Vec<u8>, Vec<u8>)]) -> Result<Vec<super::image_dump::Dump>, String> {
+    use object::{Object, ObjectSection, ObjectSymbol};
+    let bytes = fs::read(image).map_err(|error| error.to_string())?;
+    let file = object::File::parse(&*bytes).map_err(|error| error.to_string())?;
+    // The thread-local segment: its initial image and its block's size below the thread pointer.
+    let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(&*bytes).map_err(|error| error.to_string())?;
+    use object::read::elf::ProgramHeader;
+    let endian = elf.endian();
+    let header = elf.elf_program_headers().iter().find(|header| header.p_type(endian) == object::elf::PT_TLS).ok_or("the image has no thread-local segment")?;
+    let (tls_offset, tls_file, tls_memory, tls_align) = (header.p_offset(endian), header.p_filesz(endian), header.p_memsz(endian), header.p_align(endian).max(1));
+    let block = tls_memory.next_multiple_of(tls_align);
+    let mut keep_statics = Vec::new();
+    let mut keep_tls = Vec::new();
+    for symbol in file.symbols() {
+        if symbol.size() == 0 || !symbol.name().is_ok_and(dumped_symbol) {
+            continue;
+        }
+        match symbol.kind() {
+            object::SymbolKind::Tls => keep_tls.push((block - symbol.address(), block - symbol.address() - symbol.size())),
+            object::SymbolKind::Data => {
+                let writable = symbol.section_index().and_then(|index| file.section_by_index(index).ok()).is_some_and(|section| {
+                    matches!(section.flags(), object::SectionFlags::Elf { sh_flags } if sh_flags & u64::from(object::elf::SHF_WRITE) != 0)
+                });
+                if writable {
+                    keep_statics.push((symbol.address(), symbol.address() + symbol.size()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let initial = |address: u64, length: usize| -> Vec<u8> {
+        let mut out = vec![0u8; length];
+        for section in file.sections() {
+            let (start, size) = (section.address(), section.size());
+            if address >= start && address + length as u64 <= start + size {
+                if let Ok(data) = section.data() {
+                    if let Some(slice) = data.get((address - start) as usize..(address - start) as usize + length) {
+                        out.copy_from_slice(slice);
+                    }
+                }
+            }
+        }
+        out
+    };
+    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
+        let offset = block - below;
+        (0..length as u64).map(|index| {
+            let at = offset + index;
+            if at < tls_file { bytes[(tls_offset + at) as usize] } else { 0 }
+        }).collect()
+    };
+    raws.iter().map(|(raw, again)| super::image_dump::finish(raw, again, &keep_statics, &keep_tls, &initial, &tls_initial)).collect()
+}
+
 /// The image's inputs with its startup snapshot (`--bootstrap-worker`), or without one when the
 /// snapshot cannot be prepared; the catalog gains the start's constants either way.
 /// Also the host operations the snapshot's heap holds (`build_bootstrap`).
 fn bootstrap_inputs(graph: &DependencyGraph, work: &Path, native_entry: &Path, inputs: NativeImageInputs, report: &mut Value)
     -> Result<(NativeImageInputs, Option<super::prefix::HeldOperations>), String> {
     let bootstrap = work.join("bootstrap.bin");
-    let mut worker = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+    let mut worker = Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
     worker.args(["compile", BOOTSTRAP_WORKER_OPTION])
         .arg(native_entry)
         .arg(&bootstrap)

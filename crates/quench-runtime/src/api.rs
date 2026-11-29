@@ -170,6 +170,16 @@ impl<H: Host> Runtime<H> {
         crate::host::host_as::<H>(&mut *self.vm.host)
     }
 
+    /// Derives the lookup index of `object`'s shape now, which the first lookups on a wide
+    /// object would otherwise walk its transition chain for and then derive
+    /// (`Vm::note_long_shape_walk`): for a runtime saved at rest, which every process that maps it
+    /// back then finds indexed. Nothing for a value that is not an object.
+    pub fn index_shape(&mut self, object: crate::RootId) {
+        if let Some(value) = self.vm.root_value(object) {
+            self.vm.index_shape_of(value);
+        }
+    }
+
     pub fn into_host(self) -> H {
         let any: Box<dyn std::any::Any> = self.vm.host;
         match any.downcast::<H>() {
@@ -362,6 +372,16 @@ impl<H: Host> Runtime<H> {
         // this runtime was put in is the process's, so it is adopted again here.
         self.set_execution_mode(mode);
         Ok(restored)
+    }
+
+    /// Makes `entry` the main program of this runtime, one a `restore_snapshot` restored and
+    /// that a later process mapped back at rest instead of decoding it again (the CLI's startup
+    /// image). Returns the entry as the runtime runs it, as `restore_snapshot` does.
+    pub fn adopt_main(&mut self, entry: &ResidualProgram) -> Result<ResidualProgram, String> {
+        entry.validate_unless_proven()?;
+        let main = self.vm.rebased_entry(entry).map_err(|error| error.0)?;
+        self.vm.install_restored_main(std::rc::Rc::new(main.clone()));
+        Ok(main)
     }
 
     /// Continues a runtime `restore_snapshot` restored from a run saved at rest

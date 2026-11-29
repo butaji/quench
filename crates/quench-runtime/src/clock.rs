@@ -190,8 +190,27 @@ pub fn note_lane_run() {
 }
 
 /// Adds `units` of work to the work clock (`now_work`); heaps call it once per collection.
+/// A charge that passes the bound (`bound_work`) runs its callback, once.
 pub fn charge_work(units: u64) {
-    WORK.fetch_add(units, Ordering::Relaxed);
+    let now = WORK.fetch_add(units, Ordering::Relaxed).saturating_add(units);
+    if now > WORK_BOUND.load(Ordering::Relaxed) && WORK_BOUND.swap(u64::MAX, Ordering::Relaxed) != u64::MAX {
+        if let Some(reached) = WORK_BOUND_REACHED.get() {
+            reached();
+        }
+    }
+}
+
+/// The work clock reading past which `charge_work` runs `WORK_BOUND_REACHED`; none by default.
+static WORK_BOUND: AtomicU64 = AtomicU64::new(u64::MAX);
+static WORK_BOUND_REACHED: OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Runs `reached` once the work clock passes `units` more than it reads now: a bound in the
+/// run's own work, charged at the same points on every run and host, so the run it ends is
+/// the same everywhere (a build-time evaluation's, `quench::aot::prefix`).
+pub fn bound_work(units: u64, reached: impl Fn() + Send + Sync + 'static) {
+    if WORK_BOUND_REACHED.set(Box::new(reached)).is_ok() {
+        WORK_BOUND.store(now_work().saturating_add(units), Ordering::Relaxed);
+    }
 }
 
 /// Under the virtual clock, moves virtual time forward to `due` (a waiting event loop's next

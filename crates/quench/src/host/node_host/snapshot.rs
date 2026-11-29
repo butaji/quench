@@ -545,7 +545,7 @@ if (before === Module.globalPaths || JSON.stringify(before) !== JSON.stringify(M
         let directory = std::env::temp_dir().join(format!("quench-module-path-snapshot-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();
         for (building, home) in [(true, Some("/snapshot-builder-home")), (false, Some("/snapshot-receiver-home")), (false, Some("relative-home")), (false, Some("")), (false, None)] {
-            let mut command = Command::new(std::env::current_exe().unwrap());
+            let mut command = Command::new(crate::shared_run::current_executable().unwrap());
             command.env_clear().env(WORKER, &directory).env("RUST_MIN_STACK", "35651584")
                 .args(["--exact", "host::node_host::snapshot::tests::restored_module_paths_use_the_receiving_process", "--nocapture"]);
             if building { command.env("QUENCH_TEST_BUILD_SNAPSHOT", "1"); }

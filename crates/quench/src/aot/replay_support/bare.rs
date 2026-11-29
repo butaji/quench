@@ -1,0 +1,209 @@
+//! The strict image support's system calls made directly, on Linux: the image starts at
+//! `_start`, with no loader and no C library.
+
+use core::arch::{asm, naked_asm};
+
+/// The kernel's call numbers and the registers it takes them in.
+#[cfg(target_arch = "x86_64")]
+mod call {
+    pub(super) const WRITE: usize = 1;
+    pub(super) const READLINKAT: usize = 267;
+    pub(super) const IOCTL: usize = 16;
+    pub(super) const RT_SIGACTION: usize = 13;
+    pub(super) const EXIT_GROUP: usize = 231;
+}
+#[cfg(target_arch = "aarch64")]
+mod call {
+    pub(super) const WRITE: usize = 64;
+    pub(super) const READLINKAT: usize = 78;
+    pub(super) const IOCTL: usize = 29;
+    pub(super) const RT_SIGACTION: usize = 134;
+    pub(super) const EXIT_GROUP: usize = 94;
+}
+
+/// The kernel's call `number` with three arguments.
+///
+/// # Safety
+/// The arguments must be what the call reads and writes.
+#[cfg(target_arch = "x86_64")]
+unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, fourth: usize) -> isize {
+    let result: isize;
+    // SAFETY: the caller's contract; `syscall` clobbers rcx and r11.
+    unsafe {
+        asm!("syscall", inlateout("rax") number as isize => result, in("rdi") first, in("rsi") second, in("rdx") third,
+            in("r10") fourth, lateout("rcx") _, lateout("r11") _, options(nostack));
+    }
+    result
+}
+#[cfg(target_arch = "aarch64")]
+unsafe fn syscall(number: usize, first: usize, second: usize, third: usize, fourth: usize) -> isize {
+    let result: isize;
+    // SAFETY: the caller's contract.
+    unsafe {
+        asm!("svc 0", in("x8") number, inlateout("x0") first as isize => result, in("x1") second, in("x2") third,
+            in("x3") fourth, options(nostack));
+    }
+    result
+}
+
+/// The process's environment, as its start's stack held it (`start`).
+static mut ENVIRONMENT: *const *const u8 = core::ptr::null();
+/// The process's arguments and their count, as its start's stack held them (`start`).
+static mut ARGUMENTS: *const *const u8 = core::ptr::null();
+static mut ARGUMENT_COUNT: usize = 0;
+
+/// The process starts here, its stack holding the argument count, the arguments, a null, the
+/// environment and a null; `start` runs the image's entry and exits with its status.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(no_mangle)]
+#[unsafe(naked)]
+pub unsafe extern "C" fn _start() -> ! {
+    naked_asm!("xor ebp, ebp", "mov rdi, rsp", "and rsp, -16", "call {start}", start = sym start)
+}
+#[cfg(target_arch = "aarch64")]
+#[unsafe(no_mangle)]
+#[unsafe(naked)]
+pub unsafe extern "C" fn _start() -> ! {
+    naked_asm!("mov x29, xzr", "mov x30, xzr", "mov x0, sp", "bl {start}", start = sym start)
+}
+
+unsafe extern "C" {
+    /// The image's entry, which `aot::replay` emits.
+    fn main() -> i32;
+}
+
+/// Runs the image's entry on the start's `stack` and exits with its status.
+///
+/// # Safety
+/// `stack` must be the process's start stack.
+unsafe extern "C" fn start(stack: *const usize) -> ! {
+    // SAFETY: the start stack's layout (`_start`).
+    unsafe {
+        let arguments = *stack;
+        ARGUMENT_COUNT = arguments;
+        ARGUMENTS = stack.add(1).cast();
+        ENVIRONMENT = stack.add(arguments + 2).cast();
+        let status = main();
+        syscall(call::EXIT_GROUP, status as usize, 0, 0, 0);
+    }
+    loop {}
+}
+
+/// The process's argument count.
+pub(super) fn argument_count() -> usize {
+    // SAFETY: `start` set it before the entry ran.
+    unsafe { ARGUMENT_COUNT }
+}
+
+/// The process's argument `index`, below `argument_count`.
+pub(super) fn argument(index: usize) -> Option<&'static [u8]> {
+    // SAFETY: `start` set the list of `ARGUMENT_COUNT` NUL-terminated arguments.
+    (index < argument_count()).then(|| unsafe { super::c_bytes(*ARGUMENTS.add(index)) })
+}
+
+/// `AT_FDCWD`, the directory a relative path of `readlinkat` starts from.
+const AT_FDCWD: isize = -100;
+
+/// Writes the executable's path into `buffer`: its length, 0 where the kernel names none.
+pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
+    let link = b"/proc/self/exe\0";
+    // SAFETY: the kernel reads the NUL-terminated link and writes at most `buffer.len()` bytes.
+    let length = unsafe { syscall(call::READLINKAT, AT_FDCWD as usize, link.as_ptr() as usize, buffer.as_mut_ptr() as usize, buffer.len()) };
+    usize::try_from(length).unwrap_or(0)
+}
+
+/// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.
+const SIGPIPE: usize = 13;
+const SIG_IGN: usize = 1;
+const SIGNAL_SET_BYTES: usize = 8;
+
+/// The kernel's `struct sigaction`.
+#[repr(C)]
+struct SignalAction {
+    handler: usize,
+    flags: usize,
+    restorer: usize,
+    mask: u64,
+}
+
+pub(super) fn ignore_sigpipe() {
+    let action = SignalAction { handler: SIG_IGN, flags: 0, restorer: 0, mask: 0 };
+    // SAFETY: the kernel reads `action` and writes no old action.
+    unsafe { syscall(call::RT_SIGACTION, SIGPIPE, (&raw const action) as usize, 0, SIGNAL_SET_BYTES) };
+}
+
+/// # Safety
+/// `bytes` must address `length` readable bytes.
+pub(super) unsafe fn write(fd: i32, bytes: *const u8, length: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { syscall(call::WRITE, fd as usize, bytes as usize, length, 0) }
+}
+
+/// `TCGETS`, which a terminal answers with its settings, and the size of those settings.
+const TCGETS: usize = 0x5401;
+const TERMIOS_BYTES: usize = 60;
+
+/// Whether `fd` is a terminal, as `isatty` asks it.
+pub(super) fn is_terminal(fd: i32) -> bool {
+    let mut settings = [0u8; TERMIOS_BYTES];
+    // SAFETY: the kernel writes at most the settings' bytes.
+    unsafe { syscall(call::IOCTL, fd as usize, TCGETS, settings.as_mut_ptr() as usize, 0) == 0 }
+}
+
+/// The bytes of the variable `name`: the first `name=value` entry of the environment.
+pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
+    // SAFETY: `start` set the environment, a null-terminated list of NUL-terminated entries.
+    let mut entry = unsafe { ENVIRONMENT };
+    loop {
+        // SAFETY: as above.
+        let text = unsafe { *entry };
+        if text.is_null() {
+            return None;
+        }
+        // SAFETY: as above.
+        let bytes = unsafe { super::c_bytes(text) };
+        if let Some(value) = bytes.strip_prefix(name).and_then(|rest| rest.strip_prefix(b"=")) {
+            return Some(value);
+        }
+        // SAFETY: the list ends with its null, which ends the loop first.
+        entry = unsafe { entry.add(1) };
+    }
+}
+
+/// The memory routines the compiler may call, which the C library provides elsewhere; the
+/// crate builds without builtins, so these loops stay loops.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, length: usize) -> *mut u8 {
+    for at in 0..length {
+        // SAFETY: the caller's contract.
+        unsafe { *to.add(at) = *from.add(at) };
+    }
+    to
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memset(to: *mut u8, byte: i32, length: usize) -> *mut u8 {
+    for at in 0..length {
+        // SAFETY: the caller's contract.
+        unsafe { *to.add(at) = byte as u8 };
+    }
+    to
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memcmp(left: *const u8, right: *const u8, length: usize) -> i32 {
+    for at in 0..length {
+        // SAFETY: the caller's contract.
+        let (a, b) = unsafe { (*left.add(at), *right.add(at)) };
+        if a != b {
+            return i32::from(a) - i32::from(b);
+        }
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn bcmp(left: *const u8, right: *const u8, length: usize) -> i32 {
+    // SAFETY: the caller's contract.
+    unsafe { memcmp(left, right, length) }
+}

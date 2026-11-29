@@ -1,3 +1,8 @@
+//! The `quench` CLI.
+// The C runtime calls `main` below, not the Rust runtime's start (`std::rt::lang_start`).
+#![no_main]
+#![feature(exitcode_exit_method)]
+
 /// glibc's per-thread cache keeps freed small chunks out of its bins, where they neither merge
 /// with free neighbours nor serve other sizes, so the heap grows past them; it is turned off
 /// (V8-v7 max RSS, static x86_64, 2026-10-18: RegExp 7344 -> 6868-7056 KiB, Crypto 3372 ->
@@ -87,7 +92,23 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
 
 quench::install_process_start!();
 
-fn main() -> std::process::ExitCode {
+/// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
+/// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
+/// 1.7M, 2026-11-29). The rest of that start the CLI does itself: the standard descriptors
+/// (`process_start::begin_main`), `SIGPIPE` (`reset_cli_dispositions`) and, here, the flush of
+/// the standard output at exit. The arguments come from `std::env::args` as before.
+#[unsafe(no_mangle)]
+extern "C" fn main(_: libc::c_int, _: *const *const libc::c_char) -> libc::c_int {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    crypto_capabilities::MAIN.store(true, std::sync::atomic::Ordering::Release);
+    let status = run();
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    status.exit_process()
+}
+
+fn run() -> std::process::ExitCode {
+    // A run that dumps the startup image allocates from the dump arena from its first allocation.
+    quench::host::startup_image::begin();
     if let Err(error) = quench::host::process_start::begin_main() {
         eprintln!("{error}");
         return std::process::ExitCode::FAILURE;
@@ -125,4 +146,90 @@ fn main() -> std::process::ExitCode {
         }
     }
     status
+}
+
+/// OpenSSL's x86-64 archive probes the processor's capabilities from `.init`, before `main`, with
+/// eight `cpuid` instructions, and a virtual machine traps each one to its hypervisor (10 us apiece
+/// on the measuring VM: 0.08 ms of a 2.5 ms start, P0, 2026-11-29) whether the run uses crypto or
+/// not. The link sends every call of the probe here (`build.rs`, `defer_crypto_capabilities`): the
+/// one from `.init` returns at once, and the one OpenSSL's own initialization makes before any
+/// crypto runs (`ossl_init_base`) probes. Until then the capability vector stays zero, which
+/// OpenSSL reads as a processor without extensions.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod crypto_capabilities {
+    /// Whether `main` has begun: calls before it come from `.init`.
+    pub(super) static MAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" {
+        /// OpenSSL's probe, under the name the link's `--wrap` gives it.
+        fn __real_OPENSSL_cpuid_setup();
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __wrap_OPENSSL_cpuid_setup() {
+        if MAIN.load(std::sync::atomic::Ordering::Acquire) {
+            // SAFETY: OpenSSL's own probe, idempotent and without arguments.
+            unsafe { __real_OPENSSL_cpuid_setup() }
+        }
+    }
+}
+
+/// The C math library's functions the binary calls (`Math`, SQLite's functions, big-number and
+/// compression crates), defined here so the link needs no `libm.so.6`: loading it cost 0.047 ms
+/// of every start (an empty C program with and without it, 2026-11-29), and a run that computes
+/// none of them, P0's among them, never loads it. The first call of any opens the library and
+/// each function finds its body there once, so every value is the C library's as before.
+#[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
+mod math_library {
+    use std::ffi::{CStr, c_void};
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    /// The math library, opened at the first call of one of its functions.
+    static LIBRARY: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+    /// The body of `name` in the math library, stored in `slot` for later calls; the `libm`
+    /// crate's `fallback` where the library cannot be opened.
+    #[cold]
+    fn resolve(slot: &AtomicPtr<c_void>, name: &CStr, fallback: *mut c_void) -> *mut c_void {
+        let mut library = LIBRARY.load(Ordering::Acquire);
+        if library.is_null() {
+            // SAFETY: opens a system library by its soname; a second opening returns the same handle.
+            library = unsafe { libc::dlopen(c"libm.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            LIBRARY.store(library, Ordering::Release);
+        }
+        // SAFETY: looks a function up in the handle's own scope, which this executable is not in.
+        let found = if library.is_null() { std::ptr::null_mut() } else { unsafe { libc::dlsym(library, name.as_ptr()) } };
+        let body = if found.is_null() { fallback } else { found };
+        slot.store(body, Ordering::Release);
+        body
+    }
+
+    macro_rules! math_symbols {
+        ($($name:ident($($argument:ident: $type:ty),+) -> $result:ty;)+) => {$(
+            #[unsafe(no_mangle)]
+            extern "C" fn $name($($argument: $type),+) -> $result {
+                type Body = extern "C" fn($($type),+) -> $result;
+                extern "C" fn fallback($($argument: $type),+) -> $result {
+                    libm::$name($($argument),+)
+                }
+                static SLOT: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+                let mut body = SLOT.load(Ordering::Acquire);
+                if body.is_null() {
+                    let name = CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes());
+                    body = resolve(&SLOT, name.unwrap_or_default(), fallback as Body as *mut c_void);
+                }
+                // SAFETY: `body` is the math library's function of this name and signature, or `fallback`.
+                let body: Body = unsafe { std::mem::transmute::<*mut c_void, Body>(body) };
+                body($($argument),+)
+            }
+        )+};
+    }
+    math_symbols! {
+        acos(x: f64) -> f64; acosh(x: f64) -> f64; asin(x: f64) -> f64; asinh(x: f64) -> f64;
+        atan(x: f64) -> f64; atan2(y: f64, x: f64) -> f64; cos(x: f64) -> f64; cosh(x: f64) -> f64;
+        exp(x: f64) -> f64; exp2(x: f64) -> f64; expm1(x: f64) -> f64; log(x: f64) -> f64;
+        log10(x: f64) -> f64; log1p(x: f64) -> f64; log2(x: f64) -> f64; log2f(x: f32) -> f32;
+        pow(x: f64, y: f64) -> f64; sin(x: f64) -> f64; sinh(x: f64) -> f64; tan(x: f64) -> f64;
+        tanh(x: f64) -> f64;
+    }
 }

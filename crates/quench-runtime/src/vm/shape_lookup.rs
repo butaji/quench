@@ -119,6 +119,14 @@ impl Vm {
     pub(super) fn shape_lookup_index(&self, shape: u32) -> &ShapeLookupIndex {
         self.shapes[shape as usize].lookup_index.get_or_init(|| Box::new(derive_shape_lookup_index(&self.shapes, shape)))
     }
+    /// `value`'s shape's lookup index, derived now (`Runtime::index_shape`), where the shape
+    /// is not a dictionary's.
+    pub(crate) fn index_shape_of(&self, value: Value) {
+        let Some(shape) = self.object_data(value).map(|object| object.shape()) else { return };
+        if !self.shape_is_dictionary(shape) {
+            self.shape_lookup_index(shape);
+        }
+    }
 }
 
 impl ShapeLookupIndex {

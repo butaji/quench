@@ -158,6 +158,7 @@ pub(crate) mod text_encoder_shared_vm;
 pub(crate) mod timers_interval_shared_vm;
 pub(crate) mod timers_shared_vm;
 pub(crate) mod tls_shared_vm;
+pub(crate) mod color_depth;
 pub(crate) mod tty_shared_vm;
 pub(crate) mod tty_state;
 pub(crate) mod url_binding_shared_vm;

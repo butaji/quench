@@ -23,7 +23,8 @@ const MMAP_THRESHOLD_VARIABLE: &str = "MALLOC_MMAP_THRESHOLD_";
 pub extern "C" fn fault_only_touched_pages() {
     super::resident_pages::phase_peak("load");
     super::resident_pages::map_touched_pages_only();
-    super::resident_pages::release_read_only_pages();
+    super::resident_pages::release_read_only_pages_at_start();
+    super::start_text::populate();
     quench_runtime::set_compile_phase_boundary(super::resident_pages::at_compile_phase);
     quench_runtime::set_record_read(super::resident_pages::release_read_record);
 }
@@ -36,6 +37,8 @@ extern "C" fn report_exit_peak() {
 /// The start of `main`: the exit report, the CLI's signal dispositions and the allocator's
 /// mapping threshold.
 pub fn begin_main() -> Result<(), String> {
+    #[cfg(unix)]
+    open_standard_streams();
     // SAFETY: registers a handler that only reads and writes this process's proc files.
     unsafe { libc::atexit(report_exit_peak) };
     #[cfg(target_os = "linux")]
@@ -47,6 +50,27 @@ pub fn begin_main() -> Result<(), String> {
         unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD_BYTES) };
     }
     Ok(())
+}
+
+/// The standard descriptors.
+#[cfg(unix)]
+const STANDARD_STREAMS: libc::c_int = 3;
+
+/// Opens `/dev/null` on each standard descriptor the process started without, as the Rust
+/// runtime's start would (an entry that bypasses it calls this): a file opened later must not
+/// take descriptor 1 and receive what the program prints.
+#[cfg(unix)]
+fn open_standard_streams() {
+    let mut streams: [libc::pollfd; STANDARD_STREAMS as usize] =
+        std::array::from_fn(|fd| libc::pollfd { fd: fd as libc::c_int, events: 0, revents: 0 });
+    // SAFETY: polls the three descriptors with no timeout; `streams` outlives the call.
+    if unsafe { libc::poll(streams.as_mut_ptr(), streams.len() as libc::nfds_t, 0) } < 0 {
+        return;
+    }
+    for _ in streams.iter().filter(|stream| stream.revents & libc::POLLNVAL != 0) {
+        // SAFETY: opens a path; the lowest free descriptor is the closed standard one.
+        unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDWR) };
+    }
 }
 
 /// Installs [`fault_only_touched_pages`] in the expanding executable's `.init_array`. A library

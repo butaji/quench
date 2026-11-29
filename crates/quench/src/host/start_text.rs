@@ -1,0 +1,109 @@
+//! The code every run's start executes, which the link order packs into one block between two
+//! marks (`link/x86_64-linux.order`, `tools/link-order.sh`), and how a run maps it.
+//!
+//! The CLI's link places the block at the start of a code segment aligned to `HUGE_PAGE_BYTES`
+//! (`build.rs`, `align_code_to_huge_pages`), so the whole block lies in one huge page. When the
+//! page cache holds that range as one huge folio, the start maps it with one fault and one
+//! page-table entry instead of 424 small pages (P0 hello, x86_64, experiment build, 2026-11-29,
+//! wall q25 of 400 runs: default 3.13 -> 2.94 ms, no-JIT 3.07 -> 2.94 ms, `--version` 1.47 ->
+//! 1.34 ms; peak RSS +0.1-0.3 MB on P0-P2, P6 and richards, the huge page's untouched rest). A cache that holds it in small folios, as
+//! the linker's own write leaves it, maps it as before; the startup image's builder refills it
+//! (`refill_cache`).
+
+/// The first function of the code every run's start executes, which the link order places
+/// together, ahead of `quench_start_text_end`.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_start_text_begin() -> u32 {
+    std::hint::black_box(1)
+}
+
+/// The function the link order places right after the start's code.
+#[unsafe(no_mangle)]
+#[inline(never)]
+pub extern "C" fn quench_start_text_end() -> u32 {
+    std::hint::black_box(2)
+}
+
+/// `madvise`'s populate-for-reading advice (Linux 5.14): maps every page of a range at once.
+const MADV_POPULATE_READ: libc::c_int = 22;
+/// The most start code `populate` maps: a link without the start's order places the two marks
+/// anywhere.
+const START_TEXT_MOST_BYTES: usize = 8 << 20;
+/// The span one second-level page-table entry maps on x86_64.
+pub const HUGE_PAGE_BYTES: usize = 2 << 20;
+
+unsafe extern "C" {
+    /// The end of the executable's code, which the linker defines.
+    static etext: u8;
+}
+
+/// The block's bounds, when the link placed the two marks in order and close together.
+fn block() -> Option<(usize, usize)> {
+    let (begin, end) = (quench_start_text_begin as *const () as usize, quench_start_text_end as *const () as usize);
+    (begin < end && end - begin <= START_TEXT_MOST_BYTES).then_some((begin, end))
+}
+
+/// The huge pages that hold the block, when the link aligned it to one (an image's link and a
+/// link without the CLI's alignment do not).
+fn huge_span((begin, end): (usize, usize)) -> Option<(usize, usize)> {
+    (begin % HUGE_PAGE_BYTES == 0).then(|| (begin, end.next_multiple_of(HUGE_PAGE_BYTES)))
+}
+
+/// Maps the start's code in one call. With `map_touched_pages_only` each code page the start
+/// touches faults alone, and the start touches the run of pages the link order packed it into;
+/// one populate maps them all for a fraction of what their faults cost. An aligned block may
+/// map as huge pages; the code after it may not, so the cache's larger folios there still map
+/// only the pages a run touches.
+pub fn populate() {
+    let Some((begin, end)) = block() else { return };
+    if let Some((huge_begin, huge_end)) = huge_span((begin, end)) {
+        let code_end = (&raw const etext as usize).next_multiple_of(super::resident_pages::page_size());
+        // SAFETY: advice on this executable's own code mapping, which changes how it maps, never
+        // what it reads.
+        unsafe {
+            libc::madvise(huge_begin as *mut libc::c_void, huge_end - huge_begin, libc::MADV_HUGEPAGE);
+            if code_end > huge_end {
+                libc::madvise(huge_end as *mut libc::c_void, code_end - huge_end, libc::MADV_NOHUGEPAGE);
+            }
+        }
+    }
+    let start = begin - begin % super::resident_pages::page_size();
+    // SAFETY: as above.
+    unsafe {
+        libc::madvise(start as *mut libc::c_void, end - start, MADV_POPULATE_READ);
+    }
+}
+
+/// Reclaims the block's cached small folios and maps it again, so that the cache reads it back
+/// as huge folios, which every later start maps whole. Only the startup image's builder runs it,
+/// once per image, from outside the block (`#[cold]` code the link order does not place in it):
+/// a folio another process maps stays as it is, and its start maps it as before.
+#[cold]
+#[inline(never)]
+pub fn refill_cache() {
+    let Some(span) = block() else { return };
+    let Some((huge_begin, huge_end)) = huge_span(span) else { return };
+    let (Ok(executable), Some(offset)) = (std::fs::File::open("/proc/self/exe"), file_offset(huge_begin)) else { return };
+    let length = huge_end - huge_begin;
+    // SAFETY: advice on this executable's own code mapping and file; the next touch of a
+    // reclaimed page reads the same bytes back.
+    unsafe {
+        // Unmaps the block from this process; the cache drops each folio no other process maps.
+        libc::madvise(huge_begin as *mut libc::c_void, length, libc::MADV_PAGEOUT);
+        libc::posix_fadvise(std::os::fd::AsRawFd::as_raw_fd(&executable), offset, length as libc::off_t, libc::POSIX_FADV_DONTNEED);
+        libc::madvise(huge_begin as *mut libc::c_void, length, MADV_POPULATE_READ);
+    }
+}
+
+/// The executable file's offset that `address` maps, from the process's own mapping table.
+fn file_offset(address: usize) -> Option<libc::off_t> {
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    maps.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        let (start, end) = fields.next()?.split_once('-')?;
+        let (start, end) = (usize::from_str_radix(start, 16).ok()?, usize::from_str_radix(end, 16).ok()?);
+        let offset = usize::from_str_radix(fields.nth(1)?, 16).ok()?;
+        (start..end).contains(&address).then(|| (offset + address - start) as libc::off_t)
+    })
+}

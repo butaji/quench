@@ -93,29 +93,7 @@ impl Dump {
             header.extend_from_slice(name.as_bytes());
             header.resize(header.len().next_multiple_of(8), 0);
         }
-        // Each page goes where `pool` already holds the same bytes (another saved run's dump
-        // in this image, or this one's), else after this dump's header: runs are cut where
-        // neither address nor file place continues. Places are file offsets, from `at`, this
-        // dump's own.
-        enum Place {
-            Pooled(u64),
-            New(usize),
-        }
-        let mut pages: Vec<(u64, bool, Place)> = Vec::new();
-        let mut fresh: Vec<&[u8]> = Vec::new();
-        let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::new();
-        for (address, bytes, mapped) in &self.runs {
-            for (index, page) in bytes.chunks(PAGE).enumerate() {
-                let place = match pool.get(page) {
-                    Some(&place) => Place::Pooled(place),
-                    None => Place::New(*seen.entry(page).or_insert_with(|| {
-                        fresh.push(page);
-                        fresh.len() - 1
-                    })),
-                };
-                pages.push((address + (index * PAGE) as u64, *mapped, place));
-            }
-        }
+        let (pages, fresh) = self.place_pages(pool);
         let place_of = |place: &Place, data: u64| match *place {
             Place::Pooled(place) => place,
             Place::New(index) => data + (index * PAGE) as u64,
@@ -168,6 +146,64 @@ impl Dump {
             dump.runs.push((address, bytes.get(place..place + length).ok_or("truncated image dump")?.to_vec(), mapped));
         }
         Ok(dump)
+    }
+}
+
+/// Where a page of a dump lies in the file: a page an earlier dump in the image holds
+/// (`Dump::encode`'s pool), at its file offset, or this dump's new page of that index.
+enum Place {
+    Pooled(u64),
+    New(usize),
+}
+
+/// The widest hole between two mapped runs `Dump::place_pages` fills with zero pages so that
+/// one mapping covers both: the kernel's fault-around window, so the filler adds at most one
+/// window's read of the file where it saves a mapping (2-3 us each on the measured host).
+const MAPPED_HOLE_BYTES: u64 = 64 << 10;
+
+/// The bytes of a page that reads zero.
+const ZERO_PAGE: [u8; PAGE] = [0; PAGE];
+
+impl Dump {
+    /// Each page's address, whether it maps from the file and its place, with the new pages
+    /// in file order. A copied page goes where `pool` holds the same bytes (another saved run's
+    /// dump in this image, or this one's); a mapped page goes there only where that continues
+    /// its run in the file, and a hole of at most `MAPPED_HOLE_BYTES` between mapped runs is
+    /// filled with zero pages: each run the file does not continue costs the start a mapping.
+    fn place_pages<'a>(&'a self, pool: &std::collections::HashMap<Vec<u8>, u64>) -> (Vec<(u64, bool, Place)>, Vec<&'a [u8]>) {
+        let mut pages: Vec<(u64, bool, Place)> = Vec::new();
+        let mut fresh: Vec<&[u8]> = Vec::new();
+        let mut seen: std::collections::HashMap<&[u8], usize> = std::collections::HashMap::new();
+        for (address, bytes, mapped) in &self.runs {
+            let hole = match pages.last() {
+                Some(&(last, true, _)) if *mapped && *address > last + PAGE as u64 => *address - last - PAGE as u64,
+                _ => u64::MAX,
+            };
+            let filler = if hole <= MAPPED_HOLE_BYTES { hole as usize / PAGE } else { 0 };
+            let pages_of = std::iter::repeat_n(&ZERO_PAGE[..], filler).chain(bytes.chunks(PAGE));
+            for (index, page) in pages_of.enumerate() {
+                let at = address + (index * PAGE) as u64 - (filler * PAGE) as u64;
+                let continued = |place: u64| match pages.last() {
+                    Some(&(last, true, Place::Pooled(previous))) => last + PAGE as u64 == at && previous + PAGE as u64 == place,
+                    Some(&(last, _, _)) => last + PAGE as u64 != at,
+                    None => true,
+                };
+                let pooled = pool.get(page).copied().filter(|&place| !*mapped || continued(place));
+                let place = match pooled {
+                    Some(place) => Place::Pooled(place),
+                    None if *mapped => {
+                        fresh.push(page);
+                        Place::New(fresh.len() - 1)
+                    }
+                    None => Place::New(*seen.entry(page).or_insert_with(|| {
+                        fresh.push(page);
+                        fresh.len() - 1
+                    })),
+                };
+                pages.push((at, *mapped, place));
+            }
+        }
+        (pages, fresh)
     }
 }
 
@@ -574,17 +610,23 @@ pub(crate) fn append(path: &std::path::Path, dumps: &[Dump]) -> Result<(), Strin
 }
 
 /// Whether this start may map a dump: it runs under the configuration the dump was made in.
-fn adoptable() -> bool {
+pub(crate) fn adoptable() -> bool {
     ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS", DUMP_VARIABLE].iter().all(|name| std::env::var_os(name).is_none())
 }
 
 /// The runtime and entry of saved run `wait`, mapped from the dump this image carries; none
 /// where it carries none, or any of its addresses is taken, which leaves the process as it was.
 pub(crate) fn adopt(wait: usize) -> Option<*mut u8> {
-    if !adoptable() {
+    adopt_from(std::path::Path::new("/proc/self/exe"), wait)
+}
+
+/// `adopt` from the dumps `path` ends with (`append`), which this binary made.
+pub(crate) fn adopt_from(path: &std::path::Path, wait: usize) -> Option<*mut u8> {
+    // The dump's thread-local words, and every word naming them, are the fixed worker's.
+    if !adoptable() || !(quench_alloc::FIXED_STACK_BASE as u64..ARENA_BASE).contains(&thread_pointer()) {
         return None;
     }
-    let image = File::open("/proc/self/exe").ok()?;
+    let image = File::open(path).ok()?;
     let length = image.metadata().ok()?.len();
     let mut tail = [0u8; 16];
     image.read_exact_at(&mut tail, length.checked_sub(16)?).ok()?;

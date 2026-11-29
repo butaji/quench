@@ -297,7 +297,7 @@ pub(crate) fn restart_process() -> String {
     use std::io::Write;
     let _ = std::io::stdout().flush();
     let _ = std::io::stderr().flush();
-    let executable = match std::env::current_exe() {
+    let executable = match crate::shared_run::current_executable() {
         Ok(executable) => executable,
         Err(error) => return error.to_string(),
     };

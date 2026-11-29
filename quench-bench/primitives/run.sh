@@ -5,11 +5,11 @@
 # Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
-# Table 2: wall seconds and peak RSS at N=6, one run per engine. Node/Bun are skipped when absent.
+# Table 2: wall seconds and peak RSS at N=6, best of WALL_RUNS sequential runs per engine (a startup fixture: best of START_RUNS, in ms,
+#   Quench warm as shipped). Node/Bun are skipped when absent.
 #   Bun: BUN_JSC_useJIT=0 for the no-JIT column. Node: --jitless for the no-JIT column.
 # Checksum: every engine's last stdout line at N=6 must equal the C twin's (CHK-MISMATCH otherwise).
-# Env: JOBS=2 (max parallel runs; the machine is shared with a build). /usr/bin/time is absent here,
-# so wall/RSS come from a small python3 wrapper (ru_maxrss of the child, KB).
+# Env: JOBS=2 (max parallel runs; the machine is shared with a build). wall/RSS come from a C launcher (ru_maxrss of the child, KB).
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 QUENCH_BINARY [fixture...]" >&2; exit 2; }
@@ -23,21 +23,41 @@ command -v bun >/dev/null && ENG="$ENG bun-nojit bun"
 W=$(mktemp -d)
 export XDG_CACHE_HOME=$(mktemp -d) QUENCH_STARTUP_SNAPSHOT=off
 export W Q DIR
-export TIMER='import subprocess,sys,resource,time; o=sys.argv[1]; t=time.time(); subprocess.run(sys.argv[2:]); w=time.time()-t; open(o,"w").write("%.3f %d\n" % (w, resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss))'
+# Wall and peak RSS come from a tiny C launcher (fork, exec, wait4): a child forked from Python would carry
+# Python's ~13 MB high-water mark across execve as the floor of every engine's peak (see tools/bench-board.py).
+cat > "$W/rss-run.c" <<'C'
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <sys/resource.h>
+int main(int argc, char **argv) {
+    struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
+    pid_t pid = fork();
+    if (pid == 0) { execvp(argv[2], argv + 2); _exit(127); }
+    int status; struct rusage usage; wait4(pid, &status, 0, &usage);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    FILE *f = fopen(argv[1], "w");
+    fprintf(f, "%.6f %ld\n", (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) / 1e9, usage.ru_maxrss); fclose(f);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+C
+cc -O2 -o "$W/rss-run" "$W/rss-run.c" || exit 2
+unset BUN_OPTIONS NODE_OPTIONS QUENCH_TRACE
 for f in $FIX; do
   [ -f "$DIR/$f.js" ] && [ -f "$DIR/$f.c" ] || { echo "no fixture $f" >&2; exit 2; }
   # Build time is an AOT bar: `quench compile` vs `cc -O2` on the twin (wall, warm toolchains on both sides: the
   # symbol-keeping image, profiled for the Jones residue check, is built first and warms the runtime library).
   QUENCH_KEEP_SYMBOLS=1 XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aotsym" > "$W/$f.aot.log" 2>&1 || echo "aot (symbols) compile failed: $f (see $W/$f.aot.log)" >&2
-  python3 -c "$TIMER" "$W/$f.cbuild" cc -O2 -fno-tree-vectorize -fno-unroll-loops -o "$W/$f.cbin" "$DIR/$f.c" -lm || exit 2
-  python3 -c "$TIMER" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" >> "$W/$f.aot.log" 2>&1
+  "$W/rss-run" "$W/$f.cbuild" cc -O2 -fno-tree-vectorize -fno-unroll-loops -o "$W/$f.cbin" "$DIR/$f.c" -lm || exit 2
+  "$W/rss-run" "$W/$f.aotbuild" env XDG_CACHE_HOME="$(mktemp -d)" "$Q" compile "$DIR/$f.js" -o "$W/$f.aot" >> "$W/$f.aot.log" 2>&1
   [ -x "$W/$f.aot" ] || echo "aot compile failed: $f (see $W/$f.aot.log)" >&2
 done
 
 ops_of() { grep -o 'OPS_PER_ITER=[0-9]*' "$DIR/$1.js" | head -1 | cut -d= -f2; }
 
 job() { # fixture engine N kind(cg|time)
-  local f=$1 e=$2 n=$3 k=$4 out="$W/$1.$2.$3.$4" cmd
+  local f=$1 e=$2 n=$3 k=$4 out="$W/$1.$2.$3.$4" cmd envs=()
   case $e in
     C) cmd=("$W/$f.cbin" "$n") ;;
     aot) if [ "$k" = cg ]; then cmd=("$W/$f.aotsym" "$n"); else cmd=("$W/$f.aot" "$n"); fi ;;
@@ -46,30 +66,64 @@ job() { # fixture engine N kind(cg|time)
     bun-nojit) cmd=(env BUN_JSC_useJIT=0 bun "$DIR/$f.js" "$n") ;;
     bun) cmd=(bun "$DIR/$f.js" "$n") ;;
     # Each Quench run gets its own empty cache, so no run reuses what a concurrent one wrote (exact Ir is the gate).
-    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=(env XDG_CACHE_HOME="$(mktemp -d)" "$Q" "${flag[@]}" "$DIR/$f.js" "$n") ;;
+    # A startup fixture (OPS_PER_ITER=0) measures the start as shipped instead: the mode's own cache and the
+    # startup image beside the binary, both warmed before the jobs (`warm_start`).
+    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$Q" "${flag[@]}" "$DIR/$f.js" "$n")
+       if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e"); else envs=(XDG_CACHE_HOME="$(mktemp -d)"); fi ;;
   esac
   if [ "$k" = cg ]; then
-    # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped.
-    QUENCH_DEV=sync-compile setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
+    # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
+    # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
+    local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
+    env "${envs[@]}" "${dev[@]}" setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
       "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   else
-    python3 -c "$TIMER" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
+    env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   fi
 }
-export -f job
+export -f job ops_of
 
+# A startup fixture's Quench runs start as shipped: each mode's compile cache warm and the startup image built
+# beside the binary by the first eligible run (host/startup_image.rs), which this waits for (bounded).
+warm_start() { # fixture
+  local e flag
+  for e in no-jit b-jit u-jit default; do
+    flag=(); [ "$e" = default ] || flag=("--$e")
+    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$Q" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
+  done
+  for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
+}
+# Timed runs each engine makes of a fixture: its wall and peak RSS are the best of them. They run one at a
+# time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy
+# stretch hits every engine alike. A startup fixture's wall is a few milliseconds, so it takes more runs.
+START_RUNS=20
+WALL_RUNS=5
+runs_of() { [ "$(ops_of "$1")" = 0 ] && echo $START_RUNS || echo $WALL_RUNS; }
 JOBLIST=$W/jobs
-: > "$JOBLIST"
+STARTLIST=$W/start-jobs
+: > "$JOBLIST"; : > "$STARTLIST"
 for f in $FIX; do
+  [ "$(ops_of $f)" = 0 ] && warm_start "$f"
   for e in $ENG; do
     if [ "$(ops_of $f)" = 0 ]; then echo "$f $e 2 cg" >> "$JOBLIST"
     else for n in 2 6; do echo "$f $e $n cg" >> "$JOBLIST"; done; fi
-    echo "$f $e 6 time" >> "$JOBLIST"
   done
   # Startup: the fixture at N=0 (no work), C and AOT, best of 5 runs each.
   for r in 1 2 3 4 5; do echo "$f C 0 time$r" >> "$JOBLIST"; echo "$f aot 0 time$r" >> "$JOBLIST"; done
 done
 xargs -a "$JOBLIST" -P "${JOBS:-2}" -n 4 bash -c 'job "$@"' _
+for f in $FIX; do
+  for r in $(seq 1 "$(runs_of "$f")"); do for e in $ENG; do echo "$f $e 6 time$r" >> "$STARTLIST"; done; done
+done
+xargs -a "$STARTLIST" -P 1 -n 4 bash -c 'job "$@"' _
+# A fixture's row: the best wall of its runs, with that run's output and the lowest peak RSS.
+for f in $FIX; do
+  for e in $ENG; do
+    cat "$W/$f.$e.6".time[0-9]*.rss 2>/dev/null | sort -n | awk 'NR == 1 { w = $1 } NR == 1 || $2 < r { r = $2 } END { if (NR) printf "%.6f %d\n", w, r }' > "$W/$f.$e.6.time.rss"
+    [ -s "$W/$f.$e.6.time.rss" ] || rm -f "$W/$f.$e.6.time.rss"
+    cp "$W/$f.$e.6.time1.stdout" "$W/$f.$e.6.time.stdout" 2>/dev/null
+  done
+done
 
 ir() { # fixture engine -> Ir per op, or startup Ir for OPS_PER_ITER=0
   local f=$1 e=$2 ops a b
@@ -83,7 +137,9 @@ ir() { # fixture engine -> Ir per op, or startup Ir for OPS_PER_ITER=0
 wr() { # fixture engine -> "wall/RSS" at N=6
   local r
   r=$(cat "$W/$1.$2.6.time.rss" 2>/dev/null) || { echo n/a; return; }
-  awk -v r="$r" 'BEGIN { split(r, x, " "); printf "%.2fs/%dM", x[1], x[2] / 1024 }'
+  # A startup fixture's wall is a few milliseconds: shown in them.
+  if [ "$(ops_of "$1")" = 0 ]; then awk -v r="$r" 'BEGIN { split(r, x, " "); printf "%.2fms/%.1fM", x[1] * 1000, x[2] / 1024 }'
+  else awk -v r="$r" 'BEGIN { split(r, x, " "); printf "%.2fs/%dM", x[1], x[2] / 1024 }'; fi
 }
 fail=0
 echo "== Table 1: Ir per op (Quench modes and C; p0 shows startup Ir at N=2)"
@@ -92,6 +148,11 @@ for f in $FIX; do
   declare -A v=()
   for e in C no-jit b-jit u-jit default aot; do v[$e]=$(ir "$f" "$e"); done
   notes=""
+  # Tier order (user rule): no-jit > b-jit > u-jit, default <= the best of them, in Ir per op.
+  if [ "$(ops_of "$f")" != 0 ] && [ "${v[b-jit]}" != ERR ] && [ "${v[u-jit]}" != ERR ] && [ "${v[default]}" != ERR ]; then
+    awk -v b="${v[b-jit]}" -v u="${v[u-jit]}" 'BEGIN { exit !(u > b) }' && { notes="$notes ORDER(u-jit>b-jit)"; fail=1; }
+    awk -v d="${v[default]}" -v b="${v[b-jit]}" -v u="${v[u-jit]}" -v n="${v[no-jit]}" 'BEGIN { m = b < u ? b : u; if (n < m) m = n; exit !(d > m) }' && { notes="$notes ORDER(default>best)"; fail=1; }
+  fi
   for m in b-jit u-jit default; do
     [ "$(ops_of "$f")" = 0 ] && break   # startup cell: differences are noise, not a verdict
     if [ "${v[$m]}" != ERR ] && [ "${v[no-jit]}" != ERR ] &&
@@ -144,10 +205,12 @@ startup() { # fixture engine -> best wall (ms) of the N=0 runs
 # instruction ran in interpreter, dispatch or JIT runtime code (the residue: functions of the engine's dynamic tiers).
 RESIDUE='dispatch_fast|interpret|lane_|bjit|base_region|osr_|stencil|run_nested|enter_published|bytecode|callgrind_dummy_never'
 jones() { # fixture -> "J% residue Ir"
-  local f=$1 ops aotir cir res
-  ops=$(ops_of "$f"); aotir=$(ir "$f" aot); cir=$(ir "$f" C)
-  res=$(callgrind_annotate --threshold=100 --inclusive=no "$W/$f.aot.6.cg.cg" 2>/dev/null | grep -E '^ *[0-9,]+ ' | grep -E "$RESIDUE" | awk '{gsub(",","",$1); s+=$1} END {print s+0}')
-  if [ "$ops" = 0 ] || [ "$aotir" = ERR ] || [ "$cir" = ERR ]; then echo "J n/a residue ${res}"; return; fi
+  # A startup fixture compares whole-run Ir at N=2 (`ir` gives that for it), from its one profiled run.
+  local f=$1 n=6 aotir cir res
+  [ "$(ops_of "$f")" = 0 ] && n=2
+  aotir=$(ir "$f" aot); cir=$(ir "$f" C)
+  res=$(callgrind_annotate --threshold=100 --inclusive=no "$W/$f.aot.$n.cg.cg" 2>/dev/null | grep -E '^ *[0-9,]+ ' | grep -E "$RESIDUE" | awk '{gsub(",","",$1); s+=$1} END {print s+0}')
+  if [ "$aotir" = ERR ] || [ "$cir" = ERR ]; then echo "J n/a residue ${res}"; return; fi
   awk -v a="$aotir" -v c="$cir" -v r="$res" 'BEGIN { j = (a > 0 ? c / a * 100 : 0); if (j > 100) j = 100;
     printf "J %.0f%% residue %d %s", j, r, (j >= 100 && r == 0) ? "PASS" : "FAIL" }'
 }

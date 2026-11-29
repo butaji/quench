@@ -240,8 +240,19 @@ fn install_identity(context: &mut NativeContext<'_>, process: RootId) -> Result<
         let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
         return context.define_lazy_data_properties_rooted(process, IDENTITY, true, initializer);
     }
+    // A startup image's dumping run leaves them all unread, in their eager order: each run that
+    // maps the image builds its own at the first read (`refresh_identity`), and a run that
+    // never reads them, P0's, never builds them (38K instructions of its start, 2026-11-29).
+    if crate::host::startup_image::dumping() {
+        let initializer = context.host_function(crate::host::shared_vm::operation!("processIdentityInitialize"))?;
+        return context.define_lazy_data_properties_rooted(process, IMAGE_IDENTITY, true, initializer);
+    }
     install_identity_now(context, process)
 }
+
+/// Every member `install_identity_now` defines, in its order: the lazy group a startup image
+/// holds.
+const IMAGE_IDENTITY: &[&str] = &["argv", "execArgv", "arch", "platform", "execPath", "argv0", "pid", "ppid"];
 
 /// The members of `install_identity` that a build-time evaluation keeps lazy: the target's
 /// architecture and platform are the image's too, as are its Node options (`execArgv`: an
@@ -279,7 +290,7 @@ fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Res
     set_text(context, process, "arch", process_state::architecture())?;
     set_text(context, process, "platform", &process_state::platform())?;
     let executable =
-        std::env::current_exe().map_err(|error| RootedError::host(error.to_string()))?;
+        crate::shared_run::current_executable().map_err(|error| RootedError::host(error.to_string()))?;
     let host_argv0 = std::env::args_os().next().map(std::path::PathBuf::from);
     // In the parallel harness the runner itself embeds Quench, so its argv0
     // matches current_exe even though the harness selects a separate Node CLI
@@ -334,7 +345,10 @@ pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), Ro
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
-    install_identity(context, process)?;
+    // Still unread when the image holds them lazily (`install_identity`).
+    if !context.is_pending_lazy_data_property_rooted(process, IMAGE_IDENTITY[0])? {
+        install_identity(context, process)?;
+    }
     // The bootstrap's process streams describe the builder's descriptors.
     for (name, fd) in [("stdout", STDOUT_FD), ("stderr", STDERR_FD)] {
         let key = context.string_rooted(name);
@@ -4328,7 +4342,7 @@ pub(crate) fn initialize_warning_policy(
     ))?;
     context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
     // The bootstrap reads the environment before any script can change `process.env`.
-    let disabled = environment(context).into_iter().any(|(name, value)| name == "NODE_NO_WARNINGS" && value == "1");
+    let disabled = environment_is(context, "NODE_NO_WARNINGS", |value| value == "1");
     if options.enabled("--warnings") && !disabled {
         // Node's own listener, registered as `process.on` would (`_events.warning`, one
         // more event type) but made on the first read of that entry: by an emitted
@@ -4395,18 +4409,24 @@ pub(crate) fn initialize_warning_policy(
 /// Whether the environment `process.env` starts from (`environment`) holds `name` with a
 /// non-empty value, without copying it.
 pub(crate) fn environment_names(context: &mut NativeContext<'_>, name: &str) -> bool {
-    let shared_state = context.host_as::<crate::host::NodeHost>().shared_state();
-    let state = shared_state.borrow();
-    match state.messaging.context.as_ref() {
-        Some(worker) => worker.env.iter().any(|(key, value)| key == name && !value.is_empty()),
-        None => std::env::var_os(name).is_some_and(|value| !value.is_empty()),
-    }
+    environment_is(context, name, |value| !value.is_empty())
 }
 
 /// The environment `process.env` starts from: a worker's own, else the OS environment.
 pub(crate) fn environment(context: &mut NativeContext<'_>) -> Vec<(String, String)> {
     let worker_env = context.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.context.as_ref().map(|worker| worker.env.clone());
     worker_env.unwrap_or_else(|| std::env::vars().collect())
+}
+
+/// Whether the environment `environment` reads sets `name` to `value`: one lookup, where
+/// `environment` copies every variable.
+pub(crate) fn environment_is(context: &mut NativeContext<'_>, name: &str, value: impl Fn(&str) -> bool) -> bool {
+    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = shared.borrow();
+    match state.messaging.context.as_ref() {
+        Some(worker) => worker.env.iter().any(|(each, set)| each == name && value(set)),
+        None => std::env::var_os(name).is_some_and(|set| value(&set.to_string_lossy())),
+    }
 }
 
 /// `process.env`: the environment as Node's bootstrap reads it, less an IPC channel's own

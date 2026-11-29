@@ -271,21 +271,28 @@ fn compile(options: Options) -> Result<(), String> {
         ));
     }
     let work = BuildDirectory::new(output.parent().ok_or("output has no parent")?)?;
-    // A strict compile links no support when the program folds at build time; one that reads
-    // a dynamic input links its support variant, and the report names the input.
+    // Every compile first evaluates the program at build time: one that reads no dynamic input
+    // folds to a strict image, which links no support. One that reads a dynamic input links its
+    // support variant, and the report names the input; under `--strict-aot`, one that waits
+    // for input resumes from the wait in an image with support.
     let mut waits = Vec::new();
-    if options.strict {
-        match super::strict::compile(&entry, &output, &work.0, &mut report)? {
-            super::strict::Outcome::Image => {
-                report["status"] = json!("compiled");
-                report["support_variant"] = json!("strict");
-                report["execution_mode"] = json!("replay");
-                write_report(report_path.as_deref(), &report)?;
-                return Ok(());
-            }
-            super::strict::Outcome::Waits(runs) => waits = runs,
-            super::strict::Outcome::Dynamic => {}
+    match super::strict::compile(&entry, &output, &work.0, &mut report)? {
+        super::strict::Outcome::Image => {
+            report["status"] = json!("compiled");
+            report["support_variant"] = json!("strict");
+            report["execution_mode"] = json!("replay");
+            write_report(report_path.as_deref(), &report)?;
+            return Ok(());
         }
+        super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
+        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, &output, &work.0, &mut report)? => {
+            report["status"] = json!("compiled");
+            report["support_variant"] = json!("residual");
+            report["execution_mode"] = json!("residual");
+            write_report(report_path.as_deref(), &report)?;
+            return Ok(());
+        }
+        super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
     }
     super::image::capture_bootstrap(core, &graph, &mut manifest)?;
     report["source_units"] = json!(manifest.units().len());

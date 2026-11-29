@@ -95,14 +95,6 @@ pub fn phase_peak(phase: &str) {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn phase_peak(_phase: &str) {}
 
-/// The process's own mapping table.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const MAPS_PATH: &str = "/proc/self/maps";
-
-/// The permissions of a private, read-only, executable mapping in `MAPS_PATH`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const CODE_MAPPING: &str = "r-xp";
-
 /// A release and the refaults of the code a run touches again after it cost about 1.2 ms
 /// (about 730 pages at 1.7 µs, the lodash npm scenario, x86_64 VM, 2026-10-19). Releases after
 /// library loads (`release_read_only_pages_after_load`) and at compilations' phase boundaries
@@ -119,6 +111,69 @@ const CODE_MAPPING: &str = "r-xp";
 /// releases at the same points on every run and host.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const LOAD_RELEASE_INTERVAL: u64 = 100_000_000;
+
+/// The engine work (`quench_runtime::clock::now_work`) before which this process releases no
+/// read-only pages (`hold_read_only_pages`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+static HELD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Keeps every read-only page this process maps until the run has done `work` more engine
+/// work (`u64::MAX`: for its life). A process that dumps its runtime (`startup_image::dump`)
+/// holds them for its life: finding the segments to release runs the loader's callback
+/// (`loaded_segments`), whose frame leaves the loader's addresses in stack slots that a later
+/// value copied whole (padding included) carries into the dump. A run that maps its runtime
+/// (`startup_image::adopt`) holds them for one release pace (`LOAD_RELEASE_INTERVAL`): the
+/// start-up releases drop the bootstrap's code, which such a run never touches, so they would
+/// only refault the pages its own start touched (P0 hello, x86_64, best of 60, 2026-11-29:
+/// 5.3 -> 4.1 ms, minor faults 2,300 -> 1,256, max RSS 3.4 -> 4.8 MB).
+pub fn hold_read_only_pages(work: u64) {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    HELD_UNTIL.store(quench_runtime::clock::now_work().saturating_add(work), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = work;
+}
+
+/// Ends a run's finite hold (`hold_read_only_pages`), and reports whether one was in force: a
+/// run that maps its runtime holds its start's pages, which its entry's compile from source and
+/// its first native compile leave behind (the parser, compiler, lowering and code generator
+/// fault their own code in). Held across a cold entry's compile, the compiler's code stayed
+/// resident for the run's life (P1 int_loop no-JIT, empty compile cache, x86_64, experiment
+/// build, 2026-11-29: max RSS 7.3 -> 4.2 MB, P0 5.6 -> 3.8, P2 7.8 -> 4.9; a warm cache's start
+/// decodes, keeps its hold and maps as before). A dumping run's hold, for
+/// its life, stays. Released then, the start's read-only data no longer peaks beside the code
+/// generator's (P1 int_loop, x86_64, experiment build, 2026-11-29, max RSS min of 20: default
+/// 10.2 -> 7.1 MB, u-jit 9.3 -> 7.0, b-jit 7.3 -> 7.1; P2 default 12.2 -> 10.3; wall q25 of 60
+/// +1.3 ms, minor faults 2,070 -> 3,830; releasing every read-only segment cost no less, and
+/// releasing after the first compile instead lowered the peak 0.8 MB for 4,900 more faults).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn end_adopted_hold() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    let until = HELD_UNTIL.load(Relaxed);
+    until != u64::MAX && quench_runtime::clock::now_work() < until && HELD_UNTIL.compare_exchange(until, 0, Relaxed, Relaxed).is_ok()
+}
+
+/// Discards the pages of `kind`'s segments: clean file pages, which the next touch reads back.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn release_segments(kind: ReleasedSegment) {
+    for (start, end) in loaded_segments(kind) {
+        // SAFETY: each range is a private file mapping that is never written.
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
+        }
+    }
+}
+
+/// Whether the read-only pages stay (`hold_read_only_pages`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn held() -> bool {
+    quench_runtime::clock::now_work() < HELD_UNTIL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// `hold_read_only_pages`'s span for a run that maps its runtime.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const ADOPTED_HOLD_WORK: u64 = LOAD_RELEASE_INTERVAL;
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub const ADOPTED_HOLD_WORK: u64 = 0;
 
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
@@ -139,6 +194,14 @@ pub fn release_read_only_pages() {
     release_read_only_pages_weighed(true);
 }
 
+/// The release at the process's start, before anything but the loader's pages is resident: the
+/// file pages are the whole resident set, so it is not weighed (`file_pages_weigh` read the
+/// resident counts twice for a known answer).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn release_read_only_pages_at_start() {
+    release_read_only_pages_weighed(false);
+}
+
 /// Releases the read-only pages at a run's one-off boundary (around output after a
 /// collection, before teardown) whatever share of the resident set they are
 /// (`file_pages_weigh`): such a boundary comes at most once per collection, so its refaults
@@ -157,6 +220,9 @@ pub fn release_read_only_pages_at_boundary() {
 /// its pace the refaults stay bounded however large the heap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn release_read_only_pages_weighed(weighed: bool) {
+    if held() {
+        return;
+    }
     LAST_RELEASE_WORK.store(quench_runtime::clock::now_work(), std::sync::atomic::Ordering::Relaxed);
     RELEASED_ONCE.store(true, std::sync::atomic::Ordering::Relaxed);
     NEW_HIGH.collections_since_release.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -507,6 +573,9 @@ pub fn unmap_tracked_mapping(start: usize, length: usize) {
 /// it can drop or swap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_code_and_data() {
+    if held() {
+        return;
+    }
     release_read_only_pages();
     for (start, end) in loaded_segments(ReleasedSegment::LibraryData) {
         // SAFETY: paging out never changes a mapping's contents.
@@ -540,6 +609,9 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             }
         }
         quench_runtime::CompilePhase::CodeGeneration => {
+            // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            end_adopted_hold();
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             if EntryCompile::CodeGeneration.advance() {
                 return release_read_only_code_and_data();
@@ -548,6 +620,12 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         }
         quench_runtime::CompilePhase::Encoding => {
             release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
+        }
+        quench_runtime::CompilePhase::NativeCodeBegin => {
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            if end_adopted_hold() {
+                release_segments(ReleasedSegment::ExecutableData);
+            }
         }
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -788,6 +866,14 @@ enum ReleasedSegment {
     /// whole mapping table, a line per compile-cache entry: 4.9% of the undici npm scenario's
     /// instructions (x86_64, 2026-10-22).
     LibraryData,
+    /// The executable's read-only data segment, which a run that maps its runtime holds until
+    /// its first native compile (`end_adopted_hold`).
+    ExecutableData,
+    /// Every non-writable segment of the executable and every library, and each one's RELRO
+    /// range, read-only once the loader has relocated it: the read-only file mappings
+    /// `map_touched_pages_only` registers. Read from the mapping table, they had cost every
+    /// start the kernel's formatting of it and its parse (0.05 ms of a 2.5 ms start, P0, 2026-11-29).
+    Registered,
 }
 
 /// The page-aligned address ranges of the segments `kind` names, from the loader's own table,
@@ -817,24 +903,22 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
         // SAFETY: `dlpi_phdr` points at `dlpi_phnum` program headers.
         let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
         let page = page_size();
-        segments.extend(
-            headers
-                .iter()
-                .filter(|header| {
-                    let code = header.p_flags & libc::PF_X != 0;
-                    header.p_type == libc::PT_LOAD
-                        && header.p_flags & libc::PF_W == 0
-                        && match kind {
-                            ReleasedSegment::Clean => executable || code,
-                            ReleasedSegment::LibraryData => library && !code,
-                        }
-                })
-                .map(|header| {
-                    let start = info.dlpi_addr as usize + header.p_vaddr as usize;
-                    let end = start + header.p_memsz as usize;
-                    (start - start % page, end.next_multiple_of(page))
-                }),
-        );
+        segments.extend(headers.iter().filter_map(|header| {
+            let code = header.p_flags & libc::PF_X != 0;
+            let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
+            let relro = header.p_type == libc::PT_GNU_RELRO;
+            let wanted = match kind {
+                ReleasedSegment::Clean => read_only && (executable || code),
+                ReleasedSegment::LibraryData => read_only && library && !code,
+                ReleasedSegment::ExecutableData => read_only && executable && !code,
+                ReleasedSegment::Registered => read_only || relro,
+            };
+            let start = info.dlpi_addr as usize + header.p_vaddr as usize;
+            let end = start + header.p_memsz as usize;
+            // The loader protects a RELRO range's whole pages only (`_dl_protect_relro`).
+            let end = if relro { end - end % page } else { end.next_multiple_of(page) };
+            (wanted && end > start - start % page).then_some((start - start % page, end))
+        }));
         0
     }
     let mut found = (kind, Vec::new());
@@ -946,7 +1030,7 @@ fn executable_relro() -> Option<(usize, usize)> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn page_size() -> usize {
+pub(super) fn page_size() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
     unsafe { libc::sysconf(libc::_SC_PAGESIZE) as usize }
 }
@@ -1000,46 +1084,6 @@ pub fn release_free_heap_pages() {
 #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), target_os = "macos")))]
 pub fn release_free_heap_pages() {}
 
-/// The address ranges of the process's file mappings (not the kernel's bracketed ones) whose
-/// permissions are one of `permissions`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-/// The table is read as bytes, its fields split at spaces: a process with many compile-cache
-/// entries mapped has a line for each (over 1,200 for the jsdom npm scenario), and decoding it
-/// as text cost about 3,700 instructions a line.
-fn file_mappings(permissions: &[&str]) -> Vec<(usize, usize)> {
-    std::fs::read(MAPS_PATH).map_or_else(|_| Vec::new(), |maps| parse_file_mappings(&maps, permissions))
-}
-
-/// `file_mappings` over the table's bytes `maps`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn parse_file_mappings(maps: &[u8], permissions: &[&str]) -> Vec<(usize, usize)> {
-    let hex = |digits: &[u8]| {
-        digits.iter().try_fold(0usize, |value, &digit| {
-            Some(value.checked_mul(16)? + char::from(digit).to_digit(16)? as usize)
-        })
-    };
-    maps.split(|&byte| byte == b'\n')
-        .filter_map(|line| {
-            let mut fields = line.split(|&byte| byte == b' ').filter(|field| !field.is_empty());
-            let (range, mode) = (fields.next()?, fields.next()?);
-            if !permissions.iter().any(|permission| permission.as_bytes() == mode) {
-                return None;
-            }
-            // Offset, device and inode precede the path; a bracketed name ([vdso]) is the
-            // kernel's and an anonymous mapping has none.
-            if fields.nth(3)?.first() != Some(&b'/') {
-                return None;
-            }
-            let dash = range.iter().position(|&byte| byte == b'-')?;
-            Some((hex(&range[..dash])?, hex(&range[dash + 1..])?))
-        })
-        .collect()
-}
-
-/// The permissions of a private, read-only data mapping in `MAPS_PATH`.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const DATA_MAPPING: &str = "r--p";
-
 /// Faults on the read-only file mappings map only the touched page. A read fault on a file
 /// mapping otherwise maps its cached neighbours too (fault-around, 64 KB, or whole large
 /// folios), so code and constants a run never touches stay resident beside what it does. The
@@ -1086,7 +1130,7 @@ pub fn map_touched_pages_only() {
         }
         TOUCHED_PAGES_ONLY.store(fd, std::sync::atomic::Ordering::Relaxed);
     }
-    for (start, end) in file_mappings(&[CODE_MAPPING, DATA_MAPPING]) {
+    for (start, end) in loaded_segments(ReleasedSegment::Registered) {
         register_touched_pages_only(start, end - start);
     }
 }
@@ -1167,22 +1211,6 @@ pub fn release_read_only_pages_after_load() {}
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod tests {
-    /// File mappings with the asked permissions, by their ranges; anonymous and kernel
-    /// mappings and other permissions are left out.
-    #[test]
-    fn parses_file_mappings() {
-        let maps = b"55d0c8a00000-55d0c8a3f000 r--p 00000000 08:01 1234                       /usr/bin/quench node\n\
-7f00aa000000-7f00aa021000 rw-p 00000000 00:00 0 \n\
-7f00ab000000-7f00ab200000 r-xp 00028000 08:01 99 /lib/libc.so.6\n\
-7ffd1c3f2000-7ffd1c3f4000 r--p 00000000 00:00 0                          [vvar]\n\
-7f00ac000000-7f00ac001000 r--p 00001000 08:01 77 /lib/libc.so.6\n";
-        assert_eq!(
-            super::parse_file_mappings(maps, &["r--p"]),
-            [(0x55d0c8a00000, 0x55d0c8a3f000), (0x7f00ac000000, 0x7f00ac001000)]
-        );
-        assert_eq!(super::parse_file_mappings(maps, &["r-xp"]), [(0x7f00ab000000, 0x7f00ab200000)]);
-    }
-
     /// A private file mapping's written page is a private copy, left out of the runs; a page
     /// read and a page never touched both still hold the file's contents.
     #[test]
@@ -1271,4 +1299,5 @@ pub fn at_native_compilation(boundary: NativeCompilation) {
         release_free_heap_pages();
     }
 }
+
 

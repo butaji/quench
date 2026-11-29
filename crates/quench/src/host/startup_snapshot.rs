@@ -269,6 +269,8 @@ fn restores(
 pub(crate) const BUILD_ENV: &str = "QUENCH_BUILD_STARTUP_SNAPSHOT";
 /// The snapshots' directory beside the compile cache's (`CompileCache::directory`).
 const SNAPSHOT_SUBDIRECTORY: &str = "snapshot";
+/// The startup images' directory beside the executable (`image_stem`).
+const IMAGE_SUBDIRECTORY: &str = ".quench-startup";
 const SNAPSHOT_EXTENSION: &str = "qss";
 const LOCK_EXTENSION: &str = "lock";
 /// Builds whose snapshots are kept: a few builds in use side by side (an installed one and a
@@ -296,16 +298,28 @@ pub(crate) enum SnapshotKind {
     Bootstrap,
     /// The bootstrap with `PRELOADED_BUILTINS` loaded.
     Preloaded,
+    /// The bootstrap with what every file entry's start loads (`IMAGE_BUILTINS`,
+    /// `IMAGE_GLOBALS`): the startup image's (`startup_image`), whose pages cost only once
+    /// touched, so what every start makes costs nothing to keep there.
+    Image,
 }
 
+/// The builtins every file entry loads before its own code runs (`commonjs::finish_initialize`
+/// runs it through `module`'s `runMain`).
+const IMAGE_BUILTINS: &[&str] = &["module"];
+/// The lazy globals nearly every program reads (`commonjs::initialize`): `console`'s facade
+/// binds its writers and defines its lazy members, 0.7M instructions of a `console.log(1)`.
+const IMAGE_GLOBALS: &[&str] = &["console"];
+
 impl SnapshotKind {
-    const ALL: [Self; 2] = [Self::Bootstrap, Self::Preloaded];
+    const ALL: [Self; 3] = [Self::Bootstrap, Self::Preloaded, Self::Image];
 
     /// The kind's part of its snapshot's file name, from which its builder reads it back.
     fn name(self) -> &'static str {
         match self {
             Self::Bootstrap => "bootstrap",
             Self::Preloaded => "preloaded",
+            Self::Image => "image",
         }
     }
 
@@ -313,6 +327,15 @@ impl SnapshotKind {
         match self {
             Self::Bootstrap => &[],
             Self::Preloaded => PRELOADED_BUILTINS,
+            Self::Image => IMAGE_BUILTINS,
+        }
+    }
+
+    /// The lazy globals a snapshot of this kind holds made.
+    fn globals(self) -> &'static [&'static str] {
+        match self {
+            Self::Bootstrap | Self::Preloaded => &[],
+            Self::Image => IMAGE_GLOBALS,
         }
     }
 
@@ -335,12 +358,19 @@ pub(crate) fn refuse_process_state(
     Ok(())
 }
 
-/// Loads the builtins a snapshot of `kind` keeps, at the snapshot point.
+/// Loads the builtins and makes the lazy globals a snapshot of `kind` keeps, at the snapshot
+/// point.
 pub(crate) fn preload(
     context: &mut quench_runtime::NativeContext<'_>,
     kind: SnapshotKind,
 ) -> Result<(), quench_runtime::RootedError> {
-    preload_named(context, kind.builtins())
+    preload_named(context, kind.builtins())?;
+    let global = context.global_root()?;
+    for name in kind.globals() {
+        let key = context.string_rooted(name);
+        context.get_property_rooted(global, key)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn preload_named(
@@ -361,24 +391,50 @@ pub(crate) fn preload_named(
 }
 
 /// The entry a process restores a snapshot for: a file, or the inline source of `-e`/`-p`.
+#[derive(Clone, Copy)]
 pub(crate) enum SnapshotEntry<'a> {
     File(&'a std::path::Path),
     Inline(&'a str),
 }
 
-/// Where a process with these inputs finds its snapshot, when it may use one: the main
-/// thread of a file or inline entry run without options beyond the inline source's own
+/// Where a process with these inputs finds its startup snapshot and its startup image, from
+/// one scan of its entry graph (`eligible_stem`), when it may use one: the main thread of a
+/// file or inline entry run without options beyond the inline source's own
 /// (`shared_run::names_only_inline_source`), which only the part after the snapshot point
 /// reads (`commonjs::finish_initialize` installs the eval globals, `refresh_identity` the
 /// argv), under an environment that changes nothing the bootstrap reads. An inline entry had
 /// booted in full: 27 ms for `-e 'console.log(42)'` against 5.5 ms for the same file, which
 /// every child process the execa and tinyexec npm scenarios spawn paid.
-pub(crate) fn snapshot_path(
+///
+/// A snapshot serves an entry it restores (`restores`). An image (`startup_image`) serves a
+/// file entry that loads no module, which boots in full rather than restoring a snapshot,
+/// under a policy that keeps pages resident; it holds the bootstrap alone.
+pub(crate) fn startup_paths(
     host: &crate::host::NodeHost,
     entry: Option<SnapshotEntry<'_>>,
     worker: bool,
-) -> Option<std::path::PathBuf> {
-    let entry = entry?;
+) -> (Option<std::path::PathBuf>, Option<std::path::PathBuf>) {
+    let Some((entry, (loading, stem))) = entry.and_then(|entry| Some((entry, eligible_stem(host, &entry, worker)?))) else {
+        return (None, None);
+    };
+    let policy = crate::shared_run::process_memory_policy();
+    if restores(&entry, loading, policy) {
+        return (Some(stem.with_extension(format!("{}.{SNAPSHOT_EXTENSION}", loading.snapshot_kind().name()))), None);
+    }
+    let file = matches!(entry, SnapshotEntry::File(_));
+    let keeps_pages = !policy.is_some_and(quench_runtime::MemoryPolicy::returns_pages_at_collections);
+    let image = (file && keeps_pages && loading != entry_graph::EntryLoading::Modules)
+        .then(|| image_stem(host, stem).with_extension(crate::host::startup_image::EXTENSION));
+    (None, image)
+}
+
+/// How `entry` loads modules, and its snapshots' path without kind or extension, where its
+/// process may restore one: see `snapshot_path`.
+fn eligible_stem(
+    host: &crate::host::NodeHost,
+    entry: &SnapshotEntry<'_>,
+    worker: bool,
+) -> Option<(entry_graph::EntryLoading, std::path::PathBuf)> {
     // A build-time evaluation boots fresh, so that the process identity it installs stays lazy.
     if worker || crate::aot::prefix::active() || !crate::shared_run::names_only_inline_source(&host.shared_state.borrow().exec_argv) {
         return None;
@@ -390,26 +446,34 @@ pub(crate) fn snapshot_path(
         SnapshotEntry::File(path) => entry_graph::entry_loading(path),
         SnapshotEntry::Inline(source) => entry_graph::inline_entry_loading(source),
     };
-    if !restores(&entry, loading, crate::shared_run::process_memory_policy()) {
-        return None;
-    }
     // Each build's snapshots share a directory, which a builder of another build removes.
-    let directory = host
-        .compile_cache
-        .directory()?
-        .parent()?
-        .join(SNAPSHOT_SUBDIRECTORY)
-        .join(format!("{:016x}", host.compile_cache.build()));
+    let directory = host.compile_cache.directory()?.parent()?.join(SNAPSHOT_SUBDIRECTORY);
+    Some((loading, keyed(&directory, host)))
+}
+
+/// `directory`'s file for this build and this environment, without kind or extension.
+fn keyed(directory: &std::path::Path, host: &crate::host::NodeHost) -> std::path::PathBuf {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     for name in KEYED_VARIABLES {
         std::hash::Hash::hash(&std::env::var_os(name), &mut hasher);
     }
-    let kind = loading.snapshot_kind();
-    Some(directory.join(format!(
-        "{:016x}.{}.{SNAPSHOT_EXTENSION}",
-        std::hash::Hasher::finish(&hasher),
-        kind.name()
-    )))
+    directory.join(format!("{:016x}", host.compile_cache.build())).join(format!("{:016x}", std::hash::Hasher::finish(&hasher)))
+}
+
+/// Where the startup images live: beside the executable where it may write there, as the part
+/// of its build every run of it maps (Node and Bun carry their snapshots in the executable),
+/// else beside the snapshots.
+fn image_stem(host: &crate::host::NodeHost, snapshot_stem: std::path::PathBuf) -> std::path::PathBuf {
+    #[cfg(not(unix))]
+    let beside: Option<std::path::PathBuf> = None;
+    #[cfg(unix)]
+    let beside = crate::shared_run::current_executable().ok().and_then(|executable| {
+        let directory = executable.parent()?.to_owned();
+        let name = std::ffi::CString::new(directory.as_os_str().as_encoded_bytes()).ok()?;
+        // SAFETY: `access` reads the NUL-terminated path only.
+        (unsafe { libc::access(name.as_ptr(), libc::W_OK) } == 0).then(|| directory.join(IMAGE_SUBDIRECTORY))
+    });
+    beside.map_or(snapshot_stem, |directory| keyed(&directory, host))
 }
 
 /// The snapshot at `path`, mapped; when there is none, starts a process that builds it for
@@ -418,6 +482,13 @@ pub(crate) fn load_or_schedule(path: &std::path::Path) -> Option<quench_runtime:
     if let Some(bytes) = crate::host::compile_cache::map_file(path) {
         return Some(bytes);
     }
+    schedule(path, BUILD_ENV);
+    None
+}
+
+/// Starts a process that builds `path` for the next run (this executable with `variable` set
+/// to `path`), unless one is building it already.
+pub(crate) fn schedule(path: &std::path::Path, variable: &str) -> Option<()> {
     let lock = path.with_extension(LOCK_EXTENSION);
     let stale = std::fs::metadata(&lock)
         .and_then(|metadata| metadata.modified())
@@ -428,10 +499,10 @@ pub(crate) fn load_or_schedule(path: &std::path::Path) -> Option<quench_runtime:
     }
     std::fs::create_dir_all(path.parent()?).ok()?;
     std::fs::OpenOptions::new().write(true).create_new(true).open(&lock).ok()?;
-    let started = std::env::current_exe().ok().and_then(|executable| {
+    let started = crate::shared_run::current_executable().ok().and_then(|executable| {
         let mut builder = std::process::Command::new(executable);
         builder
-            .env(BUILD_ENV, path)
+            .env(variable, path)
             .current_dir("/")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -445,7 +516,7 @@ pub(crate) fn load_or_schedule(path: &std::path::Path) -> Option<quench_runtime:
     if started.is_none() {
         let _ = std::fs::remove_file(&lock);
     }
-    None
+    started.map(drop)
 }
 
 /// Reports whether a snapshot was restored, and why not (`QUENCH_TRACE=startup-snapshot`).
@@ -462,25 +533,42 @@ pub(crate) fn report(path: Option<&std::path::Path>, outcome: Result<(), &str>) 
 /// Builds the snapshot a process with this one's inputs restores, into `path`: runs the
 /// bootstrap to the snapshot point with an empty entry and writes the VM and host state.
 pub(crate) fn build(path: &std::path::Path) -> Result<(), String> {
-    let result = (|| {
-        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    publish(path, |temporary| {
         let kind = SnapshotKind::of_path(path).ok_or_else(|| format!("{} names no snapshot kind", path.display()))?;
-        let mut host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
-        host.building_snapshot = Some(kind);
-        let mut runtime = quench_runtime::Runtime::new(host);
-        let program = runtime
-            .compile_entry(quench_runtime::ExecutionRequest {
-                source: "",
-                name: "[startup snapshot]",
-                kind: quench_runtime::SourceKind::Script,
-            })
-            .map_err(|error| format!("{error:?}"))?;
-        let bytes = runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))?;
+        std::fs::write(temporary, bootstrap_bytes(kind, None)?).map_err(|error| error.to_string())
+    })
+}
+
+/// The snapshot of kind `kind`: the bootstrap run to the snapshot point with an empty entry,
+/// in `mode` where given.
+pub(crate) fn bootstrap_bytes(kind: SnapshotKind, mode: Option<quench_runtime::ExecutionMode>) -> Result<Vec<u8>, String> {
+    let executable = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+    let mut host = crate::host::NodeHost::new(vec![executable.to_string_lossy().into_owned()]);
+    host.building_snapshot = Some(kind);
+    let mut runtime = quench_runtime::Runtime::new(host);
+    if let Some(mode) = mode {
+        runtime.set_execution_mode(mode);
+    }
+    let program = empty_entry(&mut runtime)?;
+    runtime.build_snapshot(&program, |host, writer| host.write_snapshot(writer, false))
+}
+
+/// The empty entry a snapshot is built and restored with.
+pub(crate) fn empty_entry(runtime: &mut quench_runtime::Runtime<crate::host::NodeHost>) -> Result<quench_runtime::ResidualProgram, String> {
+    runtime
+        .compile_entry(quench_runtime::ExecutionRequest { source: "", name: "[startup snapshot]", kind: quench_runtime::SourceKind::Script })
+        .map_err(|error| format!("{error:?}"))
+}
+
+/// Builds `path` as a scheduled builder (`schedule`): `write` fills an unfinished file that
+/// then replaces `path` whole, so no process maps a partial one.
+pub(crate) fn publish(path: &std::path::Path, write: impl FnOnce(&std::path::Path) -> Result<(), String>) -> Result<(), String> {
+    let result = (|| {
         let temporary = unfinished_write(path, std::process::id());
-        let written = std::fs::write(&temporary, &bytes).and_then(|()| std::fs::rename(&temporary, path));
+        let written = write(&temporary).and_then(|()| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
         if let Err(error) = written {
             let _ = std::fs::remove_file(&temporary);
-            return Err(error.to_string());
+            return Err(error);
         }
         if let Some(builds) = path.parent().and_then(std::path::Path::parent) {
             crate::host::compile_cache::remove_other_builds(builds);

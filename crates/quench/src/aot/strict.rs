@@ -33,18 +33,19 @@ pub(super) fn resume(entry: &Path, rest: &Path, arguments: Vec<String>) -> Resul
 /// The worker: evaluates `entry` at build time under `assumptions` (`QUESTION=0|1`, a
 /// question by its key and its answer) and writes what it left to `journal`.
 pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> Result<(), String> {
-    super::prefix::begin(parse_assumptions(assumptions)?);
+    super::prefix::begin_spine(parse_assumptions(assumptions)?);
     let input = crate::shared_run::SharedInput::File {
         path: entry.to_owned(),
         exec_argv: Vec::new(),
         goal: crate::shared_run::EntryGoal::Node,
     };
     let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
-    let completion = crate::shared_run::execute_shared(input, argv);
+    // Interpreted, so the run's work bound falls at the same point everywhere (`prefix::bound`).
+    let completion = crate::shared_run::execute_shared_with_execution_mode(input, argv, quench_runtime::ExecutionMode::Interpreted);
     let dynamic = |input: String| json!({"status": "dynamic", "input": input});
     let report = match (completion, super::prefix::finish()) {
         (_, Residual::Dynamic(input)) => dynamic(input),
-        (_, Residual::Question(question)) => json!({"status": "question", "key": question.key()}),
+        (_, Residual::Question(question)) => return Err(format!("build-time evaluation ended at question {} it answers no to", question.key())),
         (_, Residual::Waiting(effects, rest, _)) => {
             let path = journal.with_extension("rest");
             fs::write(&path, &rest).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -60,6 +61,8 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
             json!({"status": "effects", "exit": status, "effects": effects})
         }
     };
+    let mut report = report;
+    report["unasked"] = json!(super::prefix::unasked().iter().map(super::prefix::Question::key).collect::<Vec<_>>());
     fs::write(journal, report.to_string()).map_err(|error| format!("{}: {error}", journal.display()))
 }
 
@@ -120,12 +123,7 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
         report["strict"] = json!({"status": "dynamic_input", "input": WAITED_INPUT});
         return Ok(Outcome::Dynamic);
     }
-    let source = work.join("strict_image.rs");
-    fs::write(&source, replay_source(&variants)).map_err(|error| error.to_string())?;
-    let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-    rustc.args(["--edition", "2024", "--crate-type", "bin", "-C", "panic=abort", "-C", "opt-level=s", "-C", "strip=symbols", "-C", "link-arg=-lc"])
-        .arg("-o").arg(output).arg(&source);
-    quench_runtime::native_link::checked_output(&mut rustc, "strict image link")?;
+    link(&variants, output, work)?;
     report["strict"] = json!({"status": "image", "evaluation": variants.iter().map(|variant| json!({
         "answers": variant.answers.iter().map(|(question, answer)| (question.key(), *answer)).collect::<Vec<_>>(), "writes": variant.effects.len(),
         "bytes": variant.effects.iter().map(|(_, bytes)| bytes.len()).sum::<usize>(), "exit": variant.exit,
@@ -139,83 +137,91 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
 /// a run read.
 fn explore_variants(entry: &Path, work: &Path, answers: Answers, variants: &mut Vec<Variant>) -> Result<Option<String>, String> {
     let journal = work.join(format!("evaluation-{}.json", variants.len()));
-    let mut worker = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+    let mut worker = Command::new(crate::shared_run::current_executable().map_err(|error| error.to_string())?);
     worker.args(["compile", EVALUATION_WORKER_OPTION]).arg(entry).arg(&journal)
         .args(answers.iter().map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))));
     crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
     quench_runtime::native_link::checked_output(&mut worker, "build-time evaluation")?;
     let left: Value = serde_json::from_slice(&fs::read(&journal).map_err(|error| error.to_string())?)
         .map_err(|error| format!("build-time evaluation journal: {error}"))?;
+    // The run answered no to each question it assumed no answer to: its variant assumes those
+    // noes, and each yes, after the noes asked before it, is a run of its own.
+    let unasked = left["unasked"].as_array().into_iter().flatten()
+        .map(|key| super::prefix::Question::of_key(key.as_str().unwrap_or_default()))
+        .collect::<Result<Vec<_>, _>>()?;
+    if answers.len() + unasked.len() > MOST_QUESTIONS {
+        return Ok(Some(format!("more than {MOST_QUESTIONS} yes-or-no inputs ({})", unasked.last().map(super::prefix::Question::key).unwrap_or_default())));
+    }
+    let assumed: Answers = answers.iter().cloned().chain(unasked.iter().map(|question| (question.clone(), false))).collect();
     match left["status"].as_str() {
         Some("effects") => {
             let effects = serde_json::from_value(left["effects"].clone()).map_err(|error| error.to_string())?;
-            variants.push(Variant { answers, waits: false, effects, exit: left["exit"].as_i64().unwrap_or(0) as i32 });
-            Ok(None)
+            variants.push(Variant { answers: assumed.clone(), waits: false, effects, exit: left["exit"].as_i64().unwrap_or(0) as i32 });
         }
-        Some("question") if answers.len() < MOST_QUESTIONS => {
-            let question = super::prefix::Question::of_key(left["key"].as_str().ok_or("build-time evaluation journal: question without its key")?)?;
-            for answer in [false, true] {
-                let mut assumed = answers.clone();
-                assumed.push((question.clone(), answer));
-                if let Some(input) = explore_variants(entry, work, assumed, variants)? {
-                    return Ok(Some(input));
-                }
+        Some("waiting") => variants.push(Variant { answers: assumed.clone(), waits: true, effects: Vec::new(), exit: 0 }),
+        Some("dynamic") => return Ok(Some(left["input"].as_str().unwrap_or("an unnamed input").to_owned())),
+        _ => return Err(format!("build-time evaluation journal: unknown status {}", left["status"])),
+    }
+    for (asked, question) in unasked.iter().enumerate() {
+        let mut yes = assumed[..answers.len() + asked].to_vec();
+        yes.push((question.clone(), true));
+        if let Some(input) = explore_variants(entry, work, yes, variants)? {
+            return Ok(Some(input));
+        }
+    }
+    Ok(None)
+}
+
+/// Links the image of the program's `variants` at `output`: the entry `replay` emits, the
+/// support object this compiler carries and, where it needs one, the C library, stripped of symbols and of
+/// sections no call reaches.
+fn link(variants: &[Variant], output: &Path, work: &Path) -> Result<(), String> {
+    let runs: Vec<super::replay::Run<'_>> = variants.iter()
+        .map(|variant| super::replay::Run { answers: &variant.answers, effects: &variant.effects, exit: variant.exit })
+        .collect();
+    let object = super::replay::object(&runs, &quench_runtime::vm::jit_backend::NativeTarget::default())?;
+    link_object(&object, output, work)
+}
+
+/// Links `object`, whose entry is `main`, with the support object this compiler carries at
+/// `output`, stripped of symbols and of sections no call reaches.
+pub(super) fn link_object(object: &[u8], output: &Path, work: &Path) -> Result<(), String> {
+    let (entry, support) = (work.join("strict_image.o"), work.join("replay_support.o"));
+    fs::write(&entry, object).map_err(|error| format!("{}: {error}", entry.display()))?;
+    fs::write(&support, super::replay::SUPPORT).map_err(|error| format!("{}: {error}", support.display()))?;
+    // The linker `cc` runs, as this compiler's build recorded it, while its files are there.
+    if let Some((linker, arguments)) = STRICT_LINK.linker.filter(|(linker, arguments)| {
+        std::iter::once(linker).chain(arguments.iter()).all(|word| !word.starts_with('/') || Path::new(word).exists())
+    }) {
+        let mut link = Command::new(linker);
+        for argument in arguments {
+            if *argument == STRICT_LINK.output {
+                link.arg(output);
+            } else if *argument == STRICT_LINK.input {
+                link.arg(&entry).arg(&support);
+            } else {
+                link.arg(argument);
             }
-            Ok(None)
         }
-        Some("question") => Ok(Some(format!("more than {MOST_QUESTIONS} yes-or-no inputs ({})", left["key"].as_str().unwrap_or("")))),
-        Some("waiting") => {
-            variants.push(Variant { answers, waits: true, effects: Vec::new(), exit: 0 });
-            Ok(None)
+        if quench_runtime::native_link::checked_output(&mut link, "strict image link").is_ok() {
+            return Ok(());
         }
-        Some("dynamic") => Ok(Some(left["input"].as_str().unwrap_or("an unnamed input").to_owned())),
-        _ => Err(format!("build-time evaluation journal: unknown status {}", left["status"])),
     }
+    let mut cc = Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()));
+    cc.arg("-o").arg(output).arg(&entry).arg(&support).args(STRICT_LINK.options);
+    quench_runtime::native_link::checked_output(&mut cc, "strict image link")?;
+    Ok(())
 }
 
-/// The image of the program's `variants`: as it starts it asks the questions the variants
-/// assume answers to (`asked`), and the variant whose answers hold makes its writes in
-/// order to their descriptors, as the program's stream writes made them (a closed or failing
-/// descriptor is ignored, as Node's stdio writes ignore it, with SIGPIPE ignored as Node
-/// ignores it), then exits with its status.
-fn replay_source(variants: &[Variant]) -> String {
-    let mut source = String::from(
-        "#![no_std]\n#![no_main]\n\
-         unsafe extern \"C\" { fn write(fd: i32, buf: *const u8, n: usize) -> isize; fn signal(signal: i32, handler: usize) -> usize; fn isatty(fd: i32) -> i32; fn getenv(name: *const u8) -> *const u8; }\n\
-         #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }\n\
-         fn put(fd: i32, bytes: &[u8]) { let mut at = 0; while at < bytes.len() { let n = unsafe { write(fd, bytes.as_ptr().add(at), bytes.len() - at) }; if n <= 0 { return; } at += n as usize; } }\n\
-         fn terminal(fd: i32) -> bool { unsafe { isatty(fd) == 1 } }\n\
-         fn environment(name: &[u8], value: &[u8]) -> bool { let at = unsafe { getenv(name.as_ptr()) }; if at.is_null() { return false; } let mut index = 0; loop { let byte = unsafe { *at.add(index) }; if index == value.len() { return byte == 0; } if byte != value[index] { return false; } index += 1; } }\n",
-    );
-    for (number, variant) in variants.iter().enumerate() {
-        for (index, (_, bytes)) in variant.effects.iter().enumerate() {
-            source.push_str(&format!("static V{number}E{index}: [u8; {}] = {:?};\n", bytes.len(), bytes));
-        }
-    }
-    source.push_str("#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 {\n    unsafe { signal(13, 1) };\n");
-    for (number, variant) in variants.iter().enumerate() {
-        let guard = variant.answers.iter()
-            .map(|(question, answer)| format!("{}{}", if *answer { "" } else { "!" }, asked(question)))
-            .collect::<Vec<_>>();
-        let guard = if guard.is_empty() { "true".to_owned() } else { guard.join(" && ") };
-        source.push_str(&format!("    if {guard} {{\n"));
-        for (index, (fd, _)) in variant.effects.iter().enumerate() {
-            source.push_str(&format!("        put({fd}, &V{number}E{index});\n"));
-        }
-        source.push_str(&format!("        return {};\n    }}\n", variant.exit));
-    }
-    source.push_str("    70\n}\n");
-    source
+/// How a strict image links, as this compiler's build found it (`build.rs`, `discover_strict_link`).
+struct StrictLink {
+    /// The `cc` options.
+    options: &'static [&'static str],
+    /// The placeholders of the output and of the inputs in `linker`'s arguments.
+    output: &'static str,
+    input: &'static str,
+    /// The linker `cc` runs and its arguments, where the build found them.
+    linker: Option<(&'static str, &'static [&'static str])>,
 }
 
-/// The image's expression that asks `question` as it starts.
-fn asked(question: &super::prefix::Question) -> String {
-    match question {
-        super::prefix::Question::Terminal(fd) => format!("terminal({fd})"),
-        super::prefix::Question::Environment(name, value) => {
-            let mut name = name.as_bytes().to_vec();
-            name.push(0);
-            format!("environment(&{name:?}, &{:?})", value.as_bytes())
-        }
-    }
-}
+const STRICT_LINK: StrictLink = include!(concat!(env!("OUT_DIR"), "/strict_link.rs"));

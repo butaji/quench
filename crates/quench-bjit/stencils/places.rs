@@ -308,16 +308,12 @@ macro_rules! at_place {
             8 => { const $P: u8 = 8; $body }
             9 => { const $P: u8 = 9; $body }
             10 => { const $P: u8 = 10; $body }
-            11 => { const $P: u8 = 11; $body }
-            12 => { const $P: u8 = 12; $body }
-            13 => { const $P: u8 = 13; $body }
-            14 => { const $P: u8 = 14; $body }
-            _ => { const $P: u8 = 15; $body }
+            _ => { const $P: u8 = 11; $body }
         }
     };
 }
 pub(crate) use at_place;
-const _: () = assert!(PLACE_CODE_COUNT as usize == 16, "at_place! names every place code");
+const _: () = assert!(PLACE_CODE_COUNT as usize == PINF as usize + DOUBLE_PINS as usize, "at_place! names every place code");
 const _: () = assert!(MEM == 0 && MEMINT == 1 && CONST == 2 && IMM == 3 && PIN == 4, "on_place! names the place codes by value");
 
 /// A place: its code and its hole (0, `HOLE_A` or `HOLE_B`), values the row's constants fold.
@@ -338,8 +334,7 @@ macro_rules! on_place {
             (2, 0) => $f::<2, 0>($($arg),*), (2, HOLE_A) => $f::<2, HOLE_A>($($arg),*), (2, _) => $f::<2, HOLE_B>($($arg),*),
             (3, 0) => $f::<3, 0>($($arg),*), (3, HOLE_A) => $f::<3, HOLE_A>($($arg),*), (3, _) => $f::<3, HOLE_B>($($arg),*),
             (4, _) => $f::<4, 0>($($arg),*), (5, _) => $f::<5, 0>($($arg),*), (6, _) => $f::<6, 0>($($arg),*), (7, _) => $f::<7, 0>($($arg),*),
-            (8, _) => $f::<8, 0>($($arg),*), (9, _) => $f::<9, 0>($($arg),*), (10, _) => $f::<10, 0>($($arg),*), (11, _) => $f::<11, 0>($($arg),*),
-            (12, _) => $f::<12, 0>($($arg),*), (13, _) => $f::<13, 0>($($arg),*), (14, _) => $f::<14, 0>($($arg),*), _ => $f::<15, 0>($($arg),*),
+            (8, _) => $f::<8, 0>($($arg),*), (9, _) => $f::<9, 0>($($arg),*), (10, _) => $f::<10, 0>($($arg),*), _ => $f::<11, 0>($($arg),*),
         }
     }};
 }
