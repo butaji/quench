@@ -248,7 +248,33 @@ pub(crate) fn arm(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     }
     quench_runtime::clock::watch_inputs();
     ARMED.store(true, Ordering::Relaxed);
+    bound(context.execution_interrupt_handle());
     Ok(())
+}
+
+/// The engine work (`quench_runtime::clock::now_work`, typical-host nanoseconds) a build-time
+/// run may do, and the wall time that backs it where the work clock is not charged: a run
+/// past either reads as dynamic, as one that read an input. Build-time evaluation is a
+/// specialization pass, and every such pass is total (core law): a program that never ends,
+/// or computes long before any input, leaves its run to the image instead of the compile.
+const WORK_BUDGET: u64 = 100_000_000;
+const WALL_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
+/// How often the bound looks at the run.
+const BOUND_PERIOD: std::time::Duration = std::time::Duration::from_millis(1);
+
+/// Ends the run once it passes its budget (`WORK_BUDGET`, `WALL_BUDGET`), from a thread of
+/// its own that the worker's exit ends.
+fn bound(interrupt: quench_runtime::ExecutionInterrupt) {
+    let started = std::time::Instant::now();
+    let base = quench_runtime::clock::now_work();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(BOUND_PERIOD);
+        if quench_runtime::clock::now_work().saturating_sub(base) > WORK_BUDGET || started.elapsed() > WALL_BUDGET {
+            refuse(format!("more build-time work than its budget ({} ms of engine work, {} ms of wall time)", WORK_BUDGET / 1_000_000, WALL_BUDGET.as_millis()));
+            interrupt.request_termination();
+            return;
+        }
+    });
 }
 
 /// The host modules whose every operation reads and writes only the realm and the host's own
