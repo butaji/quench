@@ -40,7 +40,8 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
         goal: crate::shared_run::EntryGoal::Node,
     };
     let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
-    let completion = crate::shared_run::execute_shared(input, argv);
+    // Interpreted, so the run's work bound falls at the same point everywhere (`prefix::bound`).
+    let completion = crate::shared_run::execute_shared_with_execution_mode(input, argv, quench_runtime::ExecutionMode::Interpreted);
     let dynamic = |input: String| json!({"status": "dynamic", "input": input});
     let report = match (completion, super::prefix::finish()) {
         (_, Residual::Dynamic(input)) => dynamic(input),
