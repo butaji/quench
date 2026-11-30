@@ -5,6 +5,9 @@ use super::Concrete;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
 #[cfg(not(stencil_build))]
 use crate::float_layout::{BINARY16, BINARY64, power_of_two};
+
+/// The mask that clears a float's sign bit (`abs`).
+const ABS_SIGN_CLEAR_MASK: u64 = !(1 << 63);
 // The fdlibm and libm bodies of `atan`, `atan2` and `cbrt`; the stencil build has no libm.
 #[cfg(not(stencil_build))]
 #[path = "fdlibm.rs"]
@@ -72,6 +75,7 @@ mod machine {
 }
 #[cfg(stencil_build)]
 mod machine {
+    use super::ABS_SIGN_CLEAR_MASK;
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 { core::f64::math::floor(value) }
     #[inline(always)]
@@ -83,7 +87,7 @@ mod machine {
     /// The magnitude: the sign bit cleared through a mask in a register, which LLVM would otherwise load
     /// from a constant pool a stencil cannot reach.
     #[inline(always)]
-    pub(super) fn abs(value: f64) -> f64 { f64::from_bits(value.to_bits() & constant_bits(!(1 << 63))) }
+    pub(super) fn abs(value: f64) -> f64 { f64::from_bits(value.to_bits() & constant_bits(ABS_SIGN_CLEAR_MASK)) }
     /// `value` materialized as an immediate (`movabs`): a stencil holds no constant pool.
     #[inline(always)]
     pub(super) fn constant(value: f64) -> f64 { f64::from_bits(constant_bits(value.to_bits())) }
@@ -441,25 +445,4 @@ pub(crate) fn half_to_f64(bits: u16) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn extremes_order_signed_zeros_and_propagate_nan() {
-        assert!(float_extreme(true, f64::NAN, 1.0).is_nan());
-        assert!(float_extreme(false, 1.0, f64::NAN).is_nan());
-        assert!(float_extreme(false, 0.0, -0.0).is_sign_negative());
-        assert!(float_extreme(true, 0.0, -0.0).is_sign_positive());
-        assert!(float_extreme(true, -0.0, -0.0).is_sign_negative());
-        assert_eq!(float_extreme(true, 1.0, 2.0), 2.0);
-        assert_eq!(float_extreme(false, 1.0, 2.0), 1.0);
-    }
-
-    #[test]
-    fn round_takes_halves_up_and_keeps_negative_zero() {
-        assert_eq!(float_unary(FloatUnary::Round, 2.5), 3.0);
-        assert_eq!(float_unary(FloatUnary::Round, -2.5), -2.0);
-        assert!(float_unary(FloatUnary::Round, -0.2).is_sign_negative());
-        assert!(float_unary(FloatUnary::Round, f64::NAN).is_nan());
-    }
-}
+mod tests;

@@ -15,6 +15,13 @@ use super::Concrete;
 use crate::Value;
 use crate::heap::ArrayElements;
 
+/// Bytes in a narrow element word, the stride of a narrow backing's walk.
+const NARROW_ELEMENT_BYTES: u32 = 4;
+/// Bytes in a wide element word, the stride of a wide or double backing's walk.
+const WIDE_ELEMENT_BYTES: u32 = 8;
+/// The shift that brings a word's sign bit down to bit 0.
+const SIGN_BIT_SHIFT: u64 = 63;
+
 /// How a search compares an element with the searched value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Match {
@@ -153,7 +160,7 @@ pub fn scan_dense<S: NumericStage>(stage: &mut S, base: S::Word, from: S::Word, 
         stage.add(base, offset)
     };
     let [past] = stage.loop_words([start], |stage, [cursor]| {
-        let word = if step == 4 {
+        let word = if step == NARROW_ELEMENT_BYTES {
             stage.load_u32(Region::Elements.mutable(), cursor, 0)
         } else {
             stage.load_u64(Region::Elements.mutable(), cursor, 0)
@@ -196,37 +203,43 @@ fn scan_forward(elements: &ArrayElements, range: Range<usize>, needle: &Needle) 
                 Some(key) => &key[..],
                 None => &[],
             };
-            (narrow.as_ptr() as u64, 4, words, Value::DELETED.to_narrow().filter(|_| holed).map(u64::from))
+            (narrow.as_ptr() as u64, NARROW_ELEMENT_BYTES, words, Value::DELETED.to_narrow().filter(|_| holed).map(u64::from))
         }
         None => {
             let base = match elements.wide_values() {
                 Some(values) => values.as_ptr() as u64,
                 None => elements.double_values().map_or(0, |doubles| doubles.as_ptr() as u64),
             };
-            (base, 8, needle.words(), holed.then(|| Value::DELETED.to_bits()))
+            (base, WIDE_ELEMENT_BYTES, needle.words(), holed.then(|| Value::DELETED.to_bits()))
         }
     };
-    // The needle's shape is fixed for the walk: each shape (its word count, a hole word or none, the width)
-    // runs its own instance, so the walk tests only the words it compares, as the u-jit's emitted scan does.
     let (from, to) = (range.start as u64, range.end as u64);
+    let found = scan_needle(&mut stage, (base, step, hole), (from, to), words);
+    (found != range.end as u64).then(|| found as usize - range.start)
+}
+
+/// The walk of `scan_forward`, for one backing: `base`, its element `step` and the `hole` word, over the
+/// `from..to` range of its words, for `words` (the needle). Each needle shape (its word count, a hole word
+/// or none, the width) runs its own instance, so the walk tests only the words it compares, as the u-jit's
+/// emitted scan does.
+fn scan_needle(stage: &mut Concrete, (base, step, hole): (u64, u32, Option<u64>), (from, to): (u64, u64), words: &[u64]) -> u64 {
     macro_rules! walk {
         ($words:expr) => {
             match (hole, step) {
-                (Some(hole), 4) => scan_dense(&mut stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, 4),
-                (Some(hole), _) => scan_dense(&mut stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, 8),
-                (None, 4) => scan_dense(&mut stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, 4),
-                (None, _) => scan_dense(&mut stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, 8),
+                (Some(hole), NARROW_ELEMENT_BYTES) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, NARROW_ELEMENT_BYTES),
+                (Some(hole), _) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: Some(hole) }, WIDE_ELEMENT_BYTES),
+                (None, NARROW_ELEMENT_BYTES) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, NARROW_ELEMENT_BYTES),
+                (None, _) => scan_dense(stage, base, from, to, DenseNeedle { words: $words, number: None, hole: None }, WIDE_ELEMENT_BYTES),
             }
         };
     }
-    let found = match *words {
+    match *words {
         [] => walk!(&[]),
         [a] => walk!(&[a]),
         [a, b] => walk!(&[a, b]),
         [a, b, c] => walk!(&[a, b, c]),
         _ => walk!(words),
-    };
-    (found != range.end as u64).then(|| found as usize - range.start)
+    }
 }
 
 /// The offset of the first (last when `reverse`) value that is a hole or satisfies `matches`.
@@ -318,7 +331,7 @@ pub fn last_index_start_row<S: super::Stage>(stage: &mut S, present: bool, from:
     if !present {
         return last;
     }
-    let sign = stage.shr_imm(from, 63u64);
+    let sign = stage.shr_imm(from, SIGN_BIT_SHIFT);
     let negative = stage.ne_imm(sign, 0u64);
     let counted = stage.add(length, from);
     let inside = stage.ult(from, length);

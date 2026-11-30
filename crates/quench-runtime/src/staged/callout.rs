@@ -230,6 +230,14 @@ impl CallOut {
                 list: Some(Arguments::Window { first: value, count: 1 }),
             },
             Self::ArgumentGet { index, .. } => [Some(index), None],
+            _ => return self.operands_rest(),
+        };
+        Operands::of_fixed(fixed)
+    }
+
+    /// `operands` of the rows past its first group: the environment, accessor, protocol and call rows.
+    fn operands_rest(self) -> Operands {
+        let fixed = match self {
             Self::StoreEnvLocal { source: operand, .. } | Self::GlobalWrite { source: operand, .. }
                 | Self::GlobalLexicalStore { source: operand, .. } => [Some(operand), None],
             Self::LoadEnvLocal { .. } | Self::ArgumentsLength { .. } | Self::GlobalTypeof { .. } | Self::LoadName { .. }
@@ -240,6 +248,7 @@ impl CallOut {
                 return Operands { fixed: [Some(Operand::register(callee)), Some(Operand::register(receiver))], list: Some(arguments) },
             Self::SuperCall { callee, arguments, .. } =>
                 return Operands { fixed: [Some(Operand::register(callee)), None], list: Some(arguments) },
+            _ => unreachable!("`operands` takes the first group"),
         };
         Operands::of_fixed(fixed)
     }

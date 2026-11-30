@@ -29,6 +29,9 @@ const A64_ADD_REGISTER: u32 = 0x9100_0000;
 const A64_NOP: u32 = 0xD503_201F;
 const A64_REGISTER_MASK: u32 = 0x1F;
 const A64_WORD: usize = 4;
+const A64_INSTRUCTION_BITS: u32 = 32;
+const A64_PAIR_BYTES: usize = 2 * A64_WORD;
+const A64_RN_SHIFT: u32 = 5;
 /// The load, its branch, and any alignment padding before the word.
 const A64_HOLE_SEARCH_BYTES: usize = 16;
 
@@ -58,7 +61,7 @@ pub(crate) fn rewrite(code: &mut RelocatableCode) -> Result<(), String> {
 /// The `bits`-wide field of `word` as a signed offset.
 #[cfg(target_arch = "aarch64")]
 fn signed(word: u32, bits: u32) -> i64 {
-    i64::from((word << (32 - bits)) as i32) >> (32 - bits)
+    i64::from((word << (A64_INSTRUCTION_BITS - bits)) as i32) >> (A64_INSTRUCTION_BITS - bits)
 }
 
 /// `at`'s instruction of `code`.
@@ -82,7 +85,7 @@ fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String>
     }).ok_or("a symbolic word has no literal load")?;
     let branch_at = load_at + A64_WORD;
     let branch = instruction(code, branch_at)?;
-    let continuation = literal + 2 * A64_WORD;
+    let continuation = literal + A64_PAIR_BYTES;
     let target = branch_at as i64 + signed(branch & ((1 << A64_BRANCH_IMM26_BITS) - 1), A64_BRANCH_IMM26_BITS) * A64_WORD as i64;
     if branch & A64_BRANCH_MASK != A64_BRANCH || target != continuation as i64 {
         return Err("a symbolic word's load is not followed by the branch over it".to_string());
@@ -94,8 +97,8 @@ fn page_reference(code: &mut [u8], literal: usize) -> Result<[usize; 2], String>
     let register = load & A64_REGISTER_MASK;
     let field = code.get_mut(load_at..continuation).ok_or("a symbolic word lies outside its code")?;
     field[..A64_WORD].copy_from_slice(&(A64_ADRP | register).to_le_bytes());
-    field[A64_WORD..2 * A64_WORD].copy_from_slice(&(A64_ADD_REGISTER | (register << 5) | register).to_le_bytes());
-    for at in (2 * A64_WORD..field.len()).step_by(A64_WORD) {
+    field[A64_WORD..A64_PAIR_BYTES].copy_from_slice(&(A64_ADD_REGISTER | (register << A64_RN_SHIFT) | register).to_le_bytes());
+    for at in (A64_PAIR_BYTES..field.len()).step_by(A64_WORD) {
         field[at..at + A64_WORD].copy_from_slice(&A64_NOP.to_le_bytes());
     }
     Ok([load_at, branch_at])

@@ -3,6 +3,23 @@
 use super::{Stage, Table};
 use super::region::Access;
 
+/// Bytes in a wide (16-bit) unit.
+const CONCRETE_WIDE_UNIT_BYTES: usize = 2;
+/// Bytes in a 16-bit word.
+const CONCRETE_U16_BYTES: usize = 2;
+/// Bytes in a 32-bit word.
+const CONCRETE_U32_BYTES: usize = 4;
+/// Bytes in a 64-bit word: the widest word a short copy or fill reads.
+const CONCRETE_U64_BYTES: usize = 8;
+/// The largest span a short copy takes as two overlapping words; longer ones are a memcpy.
+const SHORT_COPY_MAX: usize = 16;
+/// The largest fill a short fill takes as two overlapping words; longer ones are a memset.
+const SHORT_FILL_MAX: u64 = 16;
+/// The low byte of a word.
+const LOW_BYTE_MASK: u64 = 0xff;
+/// A byte repeated across a 64-bit word.
+const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
+
 /// The interpreter's stage: machine words, read from live memory. It knows every condition,
 /// so a guard never fails and each `choose` runs one arm.
 #[derive(Clone, Copy)]
@@ -227,27 +244,36 @@ impl Stage for Concrete {
     /// memcpy of the units.
     #[inline(always)]
     fn copy_span(&mut self, wide: bool, target: u64, source: u64, length: u64) {
-        let bytes = length as usize * if wide { 2 } else { 1 };
+        let bytes = length as usize * if wide { CONCRETE_WIDE_UNIT_BYTES } else { 1 };
         // SAFETY: a Concrete span names live, disjoint units the caller holds for the call.
         unsafe {
             let (from, to) = (source as *const u8, target as *mut u8);
             // A short run is cheaper copied in line than through a memcpy call: two overlapping
             // reads of the widest word that fits, from each end.
-            if bytes >= 8 && bytes <= 16 {
-                let (head, tail) = (from.cast::<u64>().read_unaligned(), from.add(bytes - 8).cast::<u64>().read_unaligned());
+            if bytes >= CONCRETE_U64_BYTES && bytes <= SHORT_COPY_MAX {
+                let (head, tail) = (
+                    from.cast::<u64>().read_unaligned(),
+                    from.add(bytes - CONCRETE_U64_BYTES).cast::<u64>().read_unaligned(),
+                );
                 to.cast::<u64>().write_unaligned(head);
-                to.add(bytes - 8).cast::<u64>().write_unaligned(tail);
-            } else if bytes >= 4 && bytes < 8 {
-                let (head, tail) = (from.cast::<u32>().read_unaligned(), from.add(bytes - 4).cast::<u32>().read_unaligned());
+                to.add(bytes - CONCRETE_U64_BYTES).cast::<u64>().write_unaligned(tail);
+            } else if bytes >= CONCRETE_U32_BYTES && bytes < CONCRETE_U64_BYTES {
+                let (head, tail) = (
+                    from.cast::<u32>().read_unaligned(),
+                    from.add(bytes - CONCRETE_U32_BYTES).cast::<u32>().read_unaligned(),
+                );
                 to.cast::<u32>().write_unaligned(head);
-                to.add(bytes - 4).cast::<u32>().write_unaligned(tail);
-            } else if bytes >= 2 && bytes < 4 {
-                let (head, tail) = (from.cast::<u16>().read_unaligned(), from.add(bytes - 2).cast::<u16>().read_unaligned());
+                to.add(bytes - CONCRETE_U32_BYTES).cast::<u32>().write_unaligned(tail);
+            } else if bytes >= CONCRETE_U16_BYTES && bytes < CONCRETE_U32_BYTES {
+                let (head, tail) = (
+                    from.cast::<u16>().read_unaligned(),
+                    from.add(bytes - CONCRETE_U16_BYTES).cast::<u16>().read_unaligned(),
+                );
                 to.cast::<u16>().write_unaligned(head);
-                to.add(bytes - 2).cast::<u16>().write_unaligned(tail);
+                to.add(bytes - CONCRETE_U16_BYTES).cast::<u16>().write_unaligned(tail);
             } else if bytes == 1 {
                 to.write(from.read());
-            } else if bytes > 16 {
+            } else if bytes > SHORT_COPY_MAX {
                 std::ptr::copy_nonoverlapping(source as *const u8, target as *mut u8, bytes);
             }
         }
@@ -259,11 +285,11 @@ impl Stage for Concrete {
         unsafe {
             if wide {
                 std::slice::from_raw_parts_mut(target as *mut u16, length as usize).fill(unit as u16);
-            } else if (8..=16).contains(&length) {
+            } else if (CONCRETE_U64_BYTES as u64..=SHORT_FILL_MAX).contains(&length) {
                 // A short fill is two overlapping words of the byte, from each end, not a memset call.
-                let (to, word) = (target as *mut u8, (unit & 0xff) * 0x0101_0101_0101_0101);
+                let (to, word) = (target as *mut u8, (unit & LOW_BYTE_MASK) * BYTE_REPEAT);
                 to.cast::<u64>().write_unaligned(word);
-                to.add(length as usize - 8).cast::<u64>().write_unaligned(word);
+                to.add(length as usize - CONCRETE_U64_BYTES).cast::<u64>().write_unaligned(word);
             } else {
                 std::slice::from_raw_parts_mut(target as *mut u8, length as usize).fill(unit as u8);
             }

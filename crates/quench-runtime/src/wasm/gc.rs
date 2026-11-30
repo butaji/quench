@@ -602,22 +602,28 @@ impl Lowering<'_> {
                 ));
             }
         if self.path == Reachability::Live {
-            let value = if access == GcFieldAccess::Write {
-                Some(self.pop()?)
-            } else {
-                None
-            };
-            let reference = self.pop()?;
-            let (a, b) = match value {
-                Some(value) => (reference, value),
-                None => (self.push()?, reference),
-            };
-            // Subtype prefixes keep packed types, so the storage holds for every live object.
-            // A read carries the field's static offset in `c` (a write's `c` is unused, so 0).
-            let offset = if access == GcFieldAccess::Write { 0 } else { self.static_field_offset(index, field) };
-            let field = GcField::new(field, declaration.element_type).ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
-            self.emit(GcStep::field_step(Aggregate::Struct, access).op(), a, b, offset, field.tag())?;
+            self.emit_struct_field(access, index, field, declaration.element_type)?;
         }
+        Ok(())
+    }
+
+    /// Emits a live struct field access of `element_type` (`struct_field`'s rows).
+    fn emit_struct_field(&mut self, access: GcFieldAccess, index: u32, field: u32, element_type: StorageType) -> Result<(), Diagnostic> {
+        let value = if access == GcFieldAccess::Write {
+            Some(self.pop()?)
+        } else {
+            None
+        };
+        let reference = self.pop()?;
+        let (a, b) = match value {
+            Some(value) => (reference, value),
+            None => (self.push()?, reference),
+        };
+        // Subtype prefixes keep packed types, so the storage holds for every live object.
+        // A read carries the field's static offset in `c` (a write's `c` is unused, so 0).
+        let offset = if access == GcFieldAccess::Write { 0 } else { self.static_field_offset(index, field) };
+        let field = GcField::new(field, element_type).ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
+        self.emit(GcStep::field_step(Aggregate::Struct, access).op(), a, b, offset, field.tag())?;
         Ok(())
     }
 }

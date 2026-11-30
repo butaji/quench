@@ -47,34 +47,39 @@ fn indexed_composition<const DEPENDENT: bool, const STEPS: usize>(b: &mut Benche
     assert!(STEPS <= ELEMENTS);
     assert_eq!(call(&mut vm), Value::integer(expected));
     if STEPS != 0 {
-        // Verify the measured loop actually derives the production handler. The zero
-        // control never enters its loop and need not derive a lane view.
-        // Inspect after the untimed call; the timing loop performs no census work.
-        let function = (0..program.function_count()).find(|&index| {
-            program.function_get(index).unwrap().name.is_some_and(|name| &program.atoms[name as usize] == "indexed")
-        }).unwrap();
-        let views = vm.programs.views_in_lane(ProgramId::MAIN).unwrap();
-        let view = super::super::program_store::derived_lane_view(&views[function]).unwrap();
-        // merge: no fused update/read/add row exists on either branch; the census counts the generic keyed read row (`element_read_row`).
-        let proved = super::super::dispatch_fast::element_read_row() as Handler as *const ();
-        let sites = view.records.iter().filter(|record| {
-            let ip = record.get();
-            // SAFETY: the untimed call ended; live records and their held headers belong
-            // to this view, and no VM execution mutates them during this inspection.
-            let handler = unsafe {
-                if (*ip).handler == loop_header_miss as Handler as *const () {
-                    (*header_site_in_lane(ip)).header_handler.get()
-                } else { (*ip).handler }
-            };
-            handler == proved
-        }).count();
-        // merge: `sites` counts generic keyed read rows, not a fused site, so only presence is asserted.
-        assert!(sites >= 1, "composition must exercise a keyed read site");
+        assert_measured_loop_derives_handler(&program, &mut vm);
     }
     b.iter(|| { black_box(call(black_box(&mut vm))); });
     assert_eq!(call(&mut vm), Value::integer(expected));
     assert!(vm.frames.is_empty());
     assert!(vm.active_call_roots.is_empty());
+}
+
+/// Checks that a non-zero-step composition's measured loop derives the production read handler.
+fn assert_measured_loop_derives_handler(program: &crate::ResidualProgram, vm: &mut Vm) {
+    // Verify the measured loop actually derives the production handler. The zero
+    // control never enters its loop and need not derive a lane view.
+    // Inspect after the untimed call; the timing loop performs no census work.
+    let function = (0..program.function_count()).find(|&index| {
+        program.function_get(index).unwrap().name.is_some_and(|name| &program.atoms[name as usize] == "indexed")
+    }).unwrap();
+    let views = vm.programs.views_in_lane(ProgramId::MAIN).unwrap();
+    let view = super::super::program_store::derived_lane_view(&views[function]).unwrap();
+    // merge: no fused update/read/add row exists on either branch; the census counts the generic keyed read row (`element_read_row`).
+    let proved = super::super::dispatch_fast::element_read_row() as Handler as *const ();
+    let sites = view.records.iter().filter(|record| {
+        let ip = record.get();
+        // SAFETY: the untimed call ended; live records and their held headers belong
+        // to this view, and no VM execution mutates them during this inspection.
+        let handler = unsafe {
+            if (*ip).handler == loop_header_miss as Handler as *const () {
+                (*header_site_in_lane(ip)).header_handler.get()
+            } else { (*ip).handler }
+        };
+        handler == proved
+    }).count();
+    // merge: `sites` counts generic keyed read rows, not a fused site, so only presence is asserted.
+    assert!(sites >= 1, "composition must exercise a keyed read site");
 }
 
 macro_rules! compositions {

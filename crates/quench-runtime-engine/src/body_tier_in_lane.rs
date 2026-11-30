@@ -114,22 +114,7 @@ impl LaneView {
         // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
         let LaneBody::Specialized { leaves_at, completed, recompiles, stuck, method, .. } = body else { return false };
-        if completed_region || exit.completes() {
-            completed.set(true);
-            let completions = self.entry.note_completions(1);
-            if completions % NATIVE_CREDIT_RUNS == 0 { credit_native_callees(method); }
-            // A body compiled quick weighs the optimizing compile at each doubling of its runs, and the b-jit
-            // body the default mode started on weighs the u-jit compile the same way (`promote_base_body`).
-            if completions.is_power_of_two() && self.promote_base_body(u32::try_from(completions).unwrap_or(u32::MAX)) { return true; }
-            let quick_ir = self.tier().history.get().quick_ir;
-            if quick_ir != 0 && completions.is_power_of_two()
-                && crate::compiled::lane_facts::optimizes_quick_body(self.tiers, self, self.records.len() as u64, u32::try_from(completions).unwrap_or(u32::MAX), quick_ir as usize)
-            {
-                self.optimize_body();
-                return true;
-            }
-            return false;
-        }
+        if completed_region || exit.completes() { return self.note_completed_run(completed, method); }
         let exits = self.entry.note_leave();
         name_leave(leaves_at, exit, method, left_new);
         // An ahead image's body is the ladder's first body: it reoptimizes on its leaves as a JIT body does.
@@ -144,28 +129,54 @@ impl LaneView {
             // run, gains nothing from its entry: its function runs in the lane again.
             let costly = runs >= u64::from(self.tiers.lane_body.retire_after_runs) && leaves * PERCENT > runs * u64::from(self.tiers.lane_body.retire_share);
             if !completed.get() || costly {
-                // Where the stencil tier runs too, the tier below takes it over (`LaneBodyHistory::base_fallback`):
-                // its next entry stitches the b-jit body, whose rows take any shape the u-jit body guarded.
-                let history = self.tier().history.get();
-                // The stencil body reads the places this one left at generically (`base_body::left_read_sites`).
-                let left = stuck.union(leaves_at.get());
-                if !history.base_fallback && crate::compiled::admission::stencil_below() {
-                    self.tier().history.set(LaneBodyHistory { base_fallback: true, ..history });
-                    let next = LaneBody::Unspecialized { entries: u32::from(self.tiers.lane_body.warmup()).saturating_sub(1), recompiles: *recompiles, stuck: left };
-                    self.retire_body(body, next);
-                    return true;
-                }
-                // The stencil body that took over keeps running where it completes: retiring it would leave its
-                // function no body at all (`LaneBody::Declined`), whose every call from a compiled caller leaves it.
-                if history.base_fallback && completed.get() { return false; }
-                self.retire_body(body, LaneBody::Declined);
-                self.release_from_tier();
-                return true;
+                let (completed, leaves_at, recompiles, stuck) = (completed.get(), leaves_at.get(), *recompiles, *stuck);
+                return self.retire_stuck_body(body, completed, leaves_at, recompiles, stuck);
             }
             return false;
         };
         let next = LaneBody::Unspecialized { entries: 0, recompiles: *recompiles + 1, stuck };
         self.retire_body(body, next);
+        true
+    }
+
+    /// A run that completed: counts it, credits the native callees on each credit period, and
+    /// promotes or optimizes the body at a doubling of its completions. Whether the body was retired.
+    fn note_completed_run(&self, completed: &std::cell::Cell<bool>, method: &quench_runtime::vm::engine_types::PublishedLaneMethod) -> bool {
+        completed.set(true);
+        let completions = self.entry.note_completions(1);
+        if completions % NATIVE_CREDIT_RUNS == 0 { credit_native_callees(method); }
+        // A body compiled quick weighs the optimizing compile at each doubling of its runs, and the b-jit
+        // body the default mode started on weighs the u-jit compile the same way (`promote_base_body`).
+        if completions.is_power_of_two() && self.promote_base_body(u32::try_from(completions).unwrap_or(u32::MAX)) { return true; }
+        let quick_ir = self.tier().history.get().quick_ir;
+        if quick_ir != 0 && completions.is_power_of_two()
+            && crate::compiled::lane_facts::optimizes_quick_body(self.tiers, self, self.records.len() as u64, u32::try_from(completions).unwrap_or(u32::MAX), quick_ir as usize)
+        {
+            self.optimize_body();
+            return true;
+        }
+        false
+    }
+
+    /// A body that keeps leaving where no other body would, and has never completed, or leaves
+    /// too often to keep: it falls back to the tier below, or retires. Whether the body was retired.
+    fn retire_stuck_body(&self, body: &mut LaneBody, completed: bool, leaves_at: LaneLeaves, recompiles: u8, stuck: LaneLeaves) -> bool {
+        // Where the stencil tier runs too, the tier below takes it over (`LaneBodyHistory::base_fallback`):
+        // its next entry stitches the b-jit body, whose rows take any shape the u-jit body guarded.
+        let history = self.tier().history.get();
+        // The stencil body reads the places this one left at generically (`base_body::left_read_sites`).
+        let left = stuck.union(leaves_at);
+        if !history.base_fallback && crate::compiled::admission::stencil_below() {
+            self.tier().history.set(LaneBodyHistory { base_fallback: true, ..history });
+            let next = LaneBody::Unspecialized { entries: u32::from(self.tiers.lane_body.warmup()).saturating_sub(1), recompiles, stuck: left };
+            self.retire_body(body, next);
+            return true;
+        }
+        // The stencil body that took over keeps running where it completes: retiring it would leave its
+        // function no body at all (`LaneBody::Declined`), whose every call from a compiled caller leaves it.
+        if history.base_fallback && completed { return false; }
+        self.retire_body(body, LaneBody::Declined);
+        self.release_from_tier();
         true
     }
 

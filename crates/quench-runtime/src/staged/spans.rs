@@ -7,8 +7,16 @@
 //! fastest scan.
 
 use super::Stage;
-use super::code_units::code_unit;
+use super::code_units::{code_unit, WIDE_UNIT_BYTES};
 use super::region::Region;
+
+/// The ASCII letters of the case map: 26 of them.
+const ASCII_LETTERS: u64 = 26;
+
+/// The bit that separates an ASCII letter's upper and lower case: 32.
+const ASCII_CASE_BIT: u64 = 32;
+
+/// Bytes in a wide (16-bit) code unit.
 
 /// How a span's units are stored: one byte a unit, all ASCII (`Ascii`) or any Latin-1 (`Latin1`), or
 /// two bytes a unit (`Wide`). A static value, so each form's code is its own in a specializer's output.
@@ -155,7 +163,7 @@ pub(crate) fn concrete_span(units: crate::vm::wtf16::Units<'_>) -> UnitSpan<u64>
 /// a time; `Concrete` runs memcpy, memset and the slice loops instead.
 #[inline(always)]
 fn unit_at<S: Stage>(stage: &mut S, wide: bool, units: S::Word, index: S::Word) -> S::Word {
-    let offset = stage.mul_imm(index, if wide { 2u64 } else { 1 });
+    let offset = stage.mul_imm(index, if wide { WIDE_UNIT_BYTES } else { 1 });
     stage.add(units, offset)
 }
 
@@ -206,9 +214,9 @@ pub fn fill_by_rows<S: Stage>(stage: &mut S, wide: bool, target: S::Word, unit: 
 pub fn case_byte<S: Stage>(stage: &mut S, byte: S::Word, upper: bool) -> S::Word {
     let first = if upper { b'a' } else { b'A' };
     let from_first = stage.add_imm(byte, u64::from(first).wrapping_neg());
-    let letters = stage.constant(26);
+    let letters = stage.constant(ASCII_LETTERS);
     let letter = stage.ult(from_first, letters);
-    let moved = stage.add_imm(byte, if upper { 32u64.wrapping_neg() } else { 32 });
+    let moved = stage.add_imm(byte, if upper { ASCII_CASE_BIT.wrapping_neg() } else { ASCII_CASE_BIT });
     stage.select(letter, moved, byte)
 }
 

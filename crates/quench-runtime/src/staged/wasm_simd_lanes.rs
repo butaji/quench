@@ -16,6 +16,30 @@ use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as F
 
 /// The Q15 rounding bias: half of the fraction's unit, 2^14.
 const Q15_ROUNDING: i64 = 1 << 14;
+/// The Q15 fraction's bit count: a product's shift back to the i16 scale.
+const Q15_SHIFT: u32 = 15;
+/// Bits in a byte, the width of the byte lanes a shuffle or swizzle selects.
+const BYTE_BITS: u32 = 8;
+/// Bits in a 16-bit lane.
+const I16_BITS: u32 = 16;
+/// Bits in a 32-bit lane.
+const I32_BITS: u32 = 32;
+/// Bits in a 32-bit float lane.
+const F32_BITS: u32 = 32;
+/// Bits in a 64-bit float lane.
+const F64_BITS: u32 = 64;
+/// Bits in a v128 vector.
+const V128_BITS: u32 = 128;
+/// Bytes in a v128 vector: the bytes a swizzle or shuffle selects.
+const V128_BYTES: u32 = 16;
+/// The lanes of an i16x8 vector.
+const I16_LANES: u32 = 8;
+/// The lanes of an i32x4 vector.
+const I32_LANES: u32 = 4;
+/// A wide lane is two narrow lanes: the ratio of a widening, narrowing or pairwise operator.
+const LANE_RATIO: u32 = 2;
+/// A shuffle's byte indices are taken modulo the two vectors' 32 bytes.
+const SHUFFLE_INDEX_MASK: u8 = 31;
 
 /// `width`-bit lane mask, as a v128 value.
 #[inline(always)]
@@ -32,7 +56,7 @@ const fn mask64(width: u32) -> u64 {
 /// The lanes of a `width`-bit lane in a v128 (a power of two; no division).
 #[inline(always)]
 const fn lanes_of(width: u32) -> u32 {
-    128 >> width.trailing_zeros()
+    V128_BITS >> width.trailing_zeros()
 }
 
 /// Lane `index` of `bits`, `width` bits wide, zero-extended.
@@ -164,7 +188,7 @@ fn bitmask(bits: u128, width: u32) -> u128 {
 /// Each byte's population count.
 #[inline(always)]
 fn population_count(bits: u128) -> u128 {
-    each(bits, 8, #[inline(always)] |x| u64::from(x.count_ones()))
+    each(bits, BYTE_BITS, #[inline(always)] |x| u64::from(x.count_ones()))
 }
 
 /// Each lane shifted left by `count` modulo the lane width.
@@ -216,16 +240,16 @@ fn average(left: u128, right: u128, width: u32) -> u128 {
 /// Q15 fixed-point multiply with rounding and saturation, per i16 lane.
 #[inline(always)]
 fn q15(left: u128, right: u128) -> u128 {
-    zip(left, right, 16, #[inline(always)] |x, y| {
-        let product = signed(x, 16) * signed(y, 16);
-        saturate((product + Q15_ROUNDING) >> 15, 16, true)
+    zip(left, right, I16_BITS, #[inline(always)] |x, y| {
+        let product = signed(x, I16_BITS) * signed(y, I16_BITS);
+        saturate((product + Q15_ROUNDING) >> Q15_SHIFT, I16_BITS, true)
     })
 }
 
 /// `left`'s then `right`'s lanes, each signed source lane saturated to `width` bits.
 #[inline(always)]
 fn narrow(left: u128, right: u128, width: u32, sign: bool) -> u128 {
-    let source = width * 2;
+    let source = width * LANE_RATIO;
     let count = lanes_of(source);
     let mut result = 0;
     let mut index = 0;
@@ -241,7 +265,7 @@ fn narrow(left: u128, right: u128, width: u32, sign: bool) -> u128 {
 /// The lanes of `bits`' low (or high) half, each widened to `width` bits.
 #[inline(always)]
 fn extend(bits: u128, width: u32, sign: bool, high: bool) -> u128 {
-    let source = width / 2;
+    let source = width / LANE_RATIO;
     let first = if high { lanes_of(width) } else { 0 };
     let mut result = 0;
     let mut index = 0;
@@ -256,7 +280,7 @@ fn extend(bits: u128, width: u32, sign: bool, high: bool) -> u128 {
 /// Each wide lane is the product of one half's narrow lanes of `left` and `right`.
 #[inline(always)]
 fn extend_multiply(left: u128, right: u128, width: u32, sign: bool, high: bool) -> u128 {
-    let source = width / 2;
+    let source = width / LANE_RATIO;
     let first = if high { lanes_of(width) } else { 0 };
     let mut result = 0;
     let mut index = 0;
@@ -273,11 +297,11 @@ fn extend_multiply(left: u128, right: u128, width: u32, sign: bool, high: bool) 
 /// Each lane is the sum of an adjacent narrow pair of `bits`, widened.
 #[inline(always)]
 fn pairwise_add(bits: u128, width: u32, sign: bool) -> u128 {
-    let source = width / 2;
+    let source = width / LANE_RATIO;
     let mut result = 0;
     let mut index = 0;
     while index < lanes_of(width) {
-        let low = (2 * index) as u8;
+        let low = (LANE_RATIO * index) as u8;
         let a = lane_as(lane(bits, source, low), source, sign);
         let b = lane_as(lane(bits, source, low + 1), source, sign);
         result = replace(result, width, index as u8, a.wrapping_add(b) as u64);
@@ -289,13 +313,18 @@ fn pairwise_add(bits: u128, width: u32, sign: bool) -> u128 {
 /// Each i32 lane is the wrapping sum of two i16 products (`i32x4.dot_i16x8_s`).
 #[inline(always)]
 fn dot(left: u128, right: u128) -> u128 {
-    let product = |at: u8| crate::staged::int_math::int_multiply(signed(lane(left, 16, at), 16) as i32, signed(lane(right, 16, at), 16) as i32);
+    let product = |at: u8| {
+        crate::staged::int_math::int_multiply(
+            signed(lane(left, I16_BITS, at), I16_BITS) as i32,
+            signed(lane(right, I16_BITS, at), I16_BITS) as i32,
+        )
+    };
     let mut result = 0;
     let mut index = 0;
-    while index < 4 {
-        let low = (2 * index) as u8;
+    while index < I32_LANES {
+        let low = (LANE_RATIO * index) as u8;
         let sum = product(low).wrapping_add(product(low + 1));
-        result = replace(result, 32, index as u8, sum as u32 as u64);
+        result = replace(result, I32_BITS, index as u8, sum as u32 as u64);
         index += 1;
     }
     result
@@ -306,15 +335,15 @@ fn dot(left: u128, right: u128) -> u128 {
 fn relaxed_dot(left: u128, right: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
-    while index < 8 {
+    while index < I16_LANES {
         let mut sum: i64 = 0;
         let mut part = 0;
-        while part < 2 {
-            let at = (2 * index + part) as u8;
-            sum += signed(lane(left, 8, at), 8) * signed(lane(right, 8, at), 8);
+        while part < LANE_RATIO {
+            let at = (LANE_RATIO * index + part) as u8;
+            sum += signed(lane(left, BYTE_BITS, at), BYTE_BITS) * signed(lane(right, BYTE_BITS, at), BYTE_BITS);
             part += 1;
         }
-        result = replace(result, 16, index as u8, saturate(sum, 16, true));
+        result = replace(result, I16_BITS, index as u8, saturate(sum, I16_BITS, true));
         index += 1;
     }
     result
@@ -325,10 +354,10 @@ fn relaxed_dot(left: u128, right: u128) -> u128 {
 pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
-    while index < 16 {
-        let at = (indices >> (8 * index)) as u8;
-        let byte = if at < 16 { (bits >> (8 * u32::from(at))) as u8 } else { 0 };
-        result |= u128::from(byte) << (8 * index);
+    while index < V128_BYTES {
+        let at = (indices >> (BYTE_BITS * index)) as u8;
+        let byte = if u32::from(at) < V128_BYTES { (bits >> (BYTE_BITS * u32::from(at))) as u8 } else { 0 };
+        result |= u128::from(byte) << (BYTE_BITS * index);
         index += 1;
     }
     result
@@ -339,11 +368,11 @@ pub(crate) fn swizzle(bits: u128, indices: u128) -> u128 {
 pub(crate) fn shuffle(left: u128, right: u128, indices: u128) -> u128 {
     let mut result = 0;
     let mut index = 0;
-    while index < 16 {
-        let at = ((indices >> (8 * index)) as u8) & 31;
-        let source = if at < 16 { left } else { right };
-        let byte = (source >> (8 * u32::from(at & 15))) as u8;
-        result |= u128::from(byte) << (8 * index);
+    while index < V128_BYTES {
+        let at = ((indices >> (BYTE_BITS * index)) as u8) & SHUFFLE_INDEX_MASK;
+        let source = if u32::from(at) < V128_BYTES { left } else { right };
+        let byte = (source >> (BYTE_BITS * u32::from(at & (V128_BYTES as u8 - 1)))) as u8;
+        result |= u128::from(byte) << (BYTE_BITS * index);
         index += 1;
     }
     result
@@ -353,8 +382,8 @@ pub(crate) fn shuffle(left: u128, right: u128, indices: u128) -> u128 {
 #[inline(always)]
 const fn float_width(float: Float) -> u32 {
     match float {
-        Float::F32 => 32,
-        Float::F64 => 64,
+        Float::F32 => F32_BITS,
+        Float::F64 => F64_BITS,
     }
 }
 

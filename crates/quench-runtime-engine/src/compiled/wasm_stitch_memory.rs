@@ -12,6 +12,7 @@ use crate::ext_traits::*;
 use super::{Planned, codes, row, slot};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Memory;
+use crate::compiled::wasm_stitch::EXTRA_HOLE;
 
 /// The rows of a bulk step on the frame's memory, or `None` for a step these rows do not run:
 /// `memory.grow`, a load or a store.
@@ -25,7 +26,7 @@ pub(crate) fn bulk(instruction: WideInstruction, step: Memory) -> Option<Vec<Pla
         Memory::Fill => {
             let (destination, _) = instruction.register_pair();
             let mut planned = row((codes::MEMORY_FILL, 0, codes::W64, codes::REGISTER), [0, slot(destination), slot(b)], None);
-            planned.holes[3] = slot(c);
+            planned.holes[EXTRA_HOLE] = slot(c);
             planned
         }
         // `memory.copy`: the memories in `a` and `b` (both the frame's), the length in `c`, the
@@ -33,7 +34,7 @@ pub(crate) fn bulk(instruction: WideInstruction, step: Memory) -> Option<Vec<Pla
         Memory::Copy => {
             let (destination, source) = instruction.register_pair();
             let mut planned = row((codes::MEMORY_COPY, 0, codes::W64, codes::REGISTER), [0, slot(destination), slot(source)], None);
-            planned.holes[3] = slot(c);
+            planned.holes[EXTRA_HOLE] = slot(c);
             planned
         }
         Memory::Load(_) | Memory::Store(_) | Memory::Grow => return None,

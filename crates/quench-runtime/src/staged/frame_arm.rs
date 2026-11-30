@@ -60,6 +60,13 @@ pub(crate) const fn frame_arm(op: Op) -> FrameArm {
         Op::JumpFalse | Op::JumpTrue => FrameArm::JumpIf,
         Op::JumpBinaryFalse => FrameArm::CompareJump,
         Op::SetField | Op::SetFieldStrict | Op::SetThisField | Op::SetThisFieldStrict => FrameArm::FieldStore,
+        _ => frame_arm_past_fields(op),
+    }
+}
+
+/// `frame_arm` past its local, jump and field rows: the arithmetic, index, control and call rows.
+const fn frame_arm_past_fields(op: Op) -> FrameArm {
+    match op {
         Op::Binary => FrameArm::Binary,
         Op::NumericAdd | Op::NumericMultiply => FrameArm::NumericArith,
         Op::GetField => FrameArm::GetField,

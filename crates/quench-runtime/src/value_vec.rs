@@ -87,18 +87,36 @@ const SHAPE_LIMIT_BITS: u32 = 1 << 26;
 const SHAPE_LIMIT: u32 = CONSTANT_FORM - 1;
 const _: () = assert!(CONSTANT_FORM & (STORAGE_FORM | DICTIONARY_STORAGE | EXOTIC_ACCESS) == 0 && SHAPE_MASK == SHAPE_LIMIT);
 const _: () = assert!(STORAGE_FORM & (DICTIONARY_STORAGE | EXOTIC_ACCESS) == 0 && INLINE_FORM & EXTRAS_FORM == 0);
+/// Narrow values packed into each word of a narrow run.
+const NARROW_VALUES_PER_WORD: usize = 2;
+/// Buckets of one octave of size classes: four per doubling.
+const CLASS_BUCKETS_PER_OCTAVE: usize = 4;
+/// The first bucket of the octave series; buckets 0 and 1 are the minimum class and its three-quarter step.
+const FIRST_OCTAVE_BUCKET: usize = 2;
+/// The octave the bucket series starts at, as a power of two.
+const FIRST_OCTAVE: usize = 3;
+/// The bit a narrow word's high half is shifted to.
+const HALF_WORD_BITS: u32 = 32;
+/// The inline words a narrow run's words are gathered into.
+const NARROW_WORDS_INLINE: usize = 16;
+/// The released share of a range's values past which its pages are given back: half of them.
+const RETURN_PAGES_RELEASED_FACTOR: usize = 2;
 /// The words a narrow run of `len` values fills.
 #[inline(always)] const fn narrow_words(len: usize) -> usize {
-    len.div_ceil(2)
+    len.div_ceil(NARROW_VALUES_PER_WORD)
 }
 /// The narrow value at `slot` of the narrow run whose first word is `words`.
 ///
 /// # Safety
 /// `words` addresses a narrow run holding `slot`.
 #[inline(always)] unsafe fn narrow_slot(words: *const Value, slot: usize) -> u32 {
-    let half = if cfg!(target_endian = "little") { slot % 2 } else { 1 - slot % 2 };
+    let half = if cfg!(target_endian = "little") {
+        slot % NARROW_VALUES_PER_WORD
+    } else {
+        NARROW_VALUES_PER_WORD - 1 - slot % NARROW_VALUES_PER_WORD
+    };
     // SAFETY: the caller's run holds the word; a `Value` is a `u64`, two `u32` halves.
-    unsafe { words.add(slot / 2).cast::<u32>().add(half).read() }
+    unsafe { words.add(slot / NARROW_VALUES_PER_WORD).cast::<u32>().add(half).read() }
 }
 const EMPTY_START: u32 = START_MASK;
 const INLINE_PROPERTY_START: u32 = EMPTY_START - 1;
@@ -146,6 +164,10 @@ impl FreeRuns {
         self.len as usize
     }
 }
+/// The factor a capacity class doubles by, and the divisor of its three-quarter step.
+const CLASS_DOUBLING: usize = 2;
+/// The divisor that makes a class's quarter step from the next power of two.
+const CLASS_QUARTER_DIVISOR: usize = 8;
 /// The capacity of a range holding `len` values: `MIN_CAPACITY`, the step of 6, then from 8
 /// the quarter steps of each doubling (8, 10, 12, 14, 16, 20, 24, 28, 32, ...), the smallest
 /// that holds them. Quarter steps leave a range at most a fifth unused where three-quarter
@@ -155,10 +177,11 @@ impl FreeRuns {
     if len <= MIN_CAPACITY {
         return MIN_CAPACITY;
     }
-    if len <= 2 * MIN_CAPACITY {
-        return if len <= MIN_CAPACITY + MIN_CAPACITY / 2 { MIN_CAPACITY + MIN_CAPACITY / 2 } else { 2 * MIN_CAPACITY };
+    if len <= CLASS_DOUBLING * MIN_CAPACITY {
+        let three_quarters = MIN_CAPACITY + MIN_CAPACITY / CLASS_DOUBLING;
+        return if len <= three_quarters { three_quarters } else { CLASS_DOUBLING * MIN_CAPACITY };
     }
-    let quarter = len.next_power_of_two() / 8;
+    let quarter = len.next_power_of_two() / CLASS_QUARTER_DIVISOR;
     len.div_ceil(quarter) * quarter
 }
 /// Whether the arena range of `len` values has room for one more without moving: its capacity is a
@@ -254,11 +277,14 @@ struct Reservation {
     cycle: u32,
 }
 
+/// The multiplier of Fibonacci hashing: the 32-bit golden ratio, odd.
+const FIBONACCI_HASH_MULTIPLIER: u32 = 0x9E37_79B9;
+
 impl Reservation {
     #[inline(always)]
     fn index(start: usize) -> usize {
         // Fibonacci hashing: reserved runs lie a few classes apart.
-        ((start as u32).wrapping_mul(0x9E37_79B9) >> (32 - RESERVATIONS.trailing_zeros())) as usize
+        ((start as u32).wrapping_mul(FIBONACCI_HASH_MULTIPLIER) >> (u32::BITS - RESERVATIONS.trailing_zeros())) as usize
     }
 }
 

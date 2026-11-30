@@ -2,6 +2,15 @@
 use crate::Value;
 use wasmparser::{StorageType, ValType};
 
+/// Bits in a byte, for a packed field's width.
+const GC_BITS_PER_BYTE: usize = 8;
+
+/// Bytes a 32-bit narrow field takes in a payload.
+const GC_NARROW_BYTES: usize = 4;
+
+/// Bytes in a word, the field a payload stores a value in.
+const GC_WORD_BYTES: usize = 8;
+
 /// A field operand: the struct field index (0 for an array element), the field's storage and its
 /// value class, all resolved by lowering, so an access neither looks up its declaration nor
 /// re-checks what validation proved. Layout, low bits first: the storage, the value class, the
@@ -87,16 +96,16 @@ impl GcField {
     #[inline(always)]
     pub fn size(self) -> usize {
         match self.packed_bits() {
-            Some(bits) => bits as usize / 8,
-            None if self.value() == GcFieldValue::Narrow => 4,
-            None => 8,
+            Some(bits) => bits as usize / GC_BITS_PER_BYTE,
+            None if self.value() == GcFieldValue::Narrow => GC_NARROW_BYTES,
+            None => GC_WORD_BYTES,
         }
     }
 
     /// The bits `bytes` hold for the field, zero-extended; `bytes` is the field's `size()` long.
     #[inline(always)]
     pub(crate) fn load(self, bytes: &[u8]) -> u64 {
-        let mut word = [0u8; 8];
+        let mut word = [0u8; GC_WORD_BYTES];
         word[..bytes.len()].copy_from_slice(bytes);
         u64::from_le_bytes(word)
     }

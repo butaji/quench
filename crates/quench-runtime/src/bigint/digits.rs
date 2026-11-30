@@ -17,6 +17,15 @@ pub(crate) const DIGIT_BITS: u32 = Digit::BITS;
 /// eight-digit (512-bit) operands' product fits.
 pub(crate) const STACK_DIGITS: usize = 16;
 
+/// One digit, as a length in the fixed-size division dispatch.
+const ONE_DIGIT: usize = 1;
+/// Two digits, as a length in the fixed-size division dispatch.
+const PAIR_DIGITS: usize = 2;
+/// A 256-bit field element's digit count.
+const FIELD_DIGITS: usize = 4;
+/// Digits of a field element times another: the wider operand of `(a * b) % p`.
+const FIELD_PRODUCT_DIGITS: usize = 8;
+
 /// `f` over `len` zeroed digits of scratch.
 #[inline(always)]
 pub(crate) fn with_scratch<R>(len: usize, f: impl FnOnce(&mut [Digit]) -> R) -> R {
@@ -244,7 +253,7 @@ impl DoubleDivisor {
 /// (`div_rem_digits::<0, 0>`), one copy instead of a copy per shape.
 pub(crate) fn div_rem(a: &[Digit], b: &[Digit], quotient: &mut [Digit], remainder: &mut [Digit]) -> (usize, usize) {
     macro_rules! fixed {
-        ($(($m:literal, $n:literal)),*) => {
+        ($(($m:ident, $n:ident)),*) => {
             match (a.len(), b.len()) {
                 $(($m, $n) => div_rem_digits::<$m, $n>(a, b, quotient, remainder),)*
                 _ => div_rem_digits::<0, 0>(a, b, quotient, remainder),
@@ -255,9 +264,11 @@ pub(crate) fn div_rem(a: &[Digit], b: &[Digit], quotient: &mut [Digit], remainde
     // Ed25519's `(a * b) % p` divides, const-sized so the loops unroll and no length tests stay.
     // Their bodies stay out of line, so `div_rem` keeps the size the other arms gave it.
     match (a.len(), b.len()) {
-        (4, 4) => field_div_rem::<4, 4>(a, b, quotient, remainder),
-        (8, 4) => field_div_rem::<8, 4>(a, b, quotient, remainder),
-        _ => fixed!((1, 1), (2, 1), (2, 2)),
+        (FIELD_DIGITS, FIELD_DIGITS) => field_div_rem::<FIELD_DIGITS, FIELD_DIGITS>(a, b, quotient, remainder),
+        (FIELD_PRODUCT_DIGITS, FIELD_DIGITS) => {
+            field_div_rem::<FIELD_PRODUCT_DIGITS, FIELD_DIGITS>(a, b, quotient, remainder)
+        }
+        _ => fixed!((ONE_DIGIT, ONE_DIGIT), (PAIR_DIGITS, ONE_DIGIT), (PAIR_DIGITS, PAIR_DIGITS)),
     }
 }
 

@@ -21,6 +21,8 @@ use cranelift_codegen::ir::{
 };
 use cranelift_frontend::FunctionBuilder;
 use std::convert::Infallible;
+/// The width of a 64-bit integer, which a constant's bits are compared and shifted against.
+const WIDE_INTEGER_BITS: u32 = 64;
 
 /// The integer condition of `relation`, built from the order it tests and its signedness
 /// (`Relation::order`); `None` for a float relation.
@@ -179,8 +181,8 @@ pub(crate) fn known_integer(builder: &FunctionBuilder<'_>, value: ir::Value) -> 
     let ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm } = dfg.insts[dfg.value_def(value).inst()?] else { return None };
     let bits = dfg.value_type(value).bits();
     let raw = imm.bits() as u64;
-    let unsigned = if bits >= 64 { raw } else { raw & ((1u64 << bits) - 1) };
-    let signed = if bits >= 64 { raw as i64 } else { ((unsigned << (64 - bits)) as i64) >> (64 - bits) };
+    let unsigned = if bits >= WIDE_INTEGER_BITS { raw } else { raw & ((1u64 << bits) - 1) };
+    let signed = if bits >= WIDE_INTEGER_BITS { raw as i64 } else { ((unsigned << (WIDE_INTEGER_BITS - bits)) as i64) >> (WIDE_INTEGER_BITS - bits) };
     Some((unsigned, signed))
 }
 
@@ -215,8 +217,8 @@ fn compare(builder: &mut FunctionBuilder<'_>, relation: Relation, a: ir::Value, 
 fn compare_imm(builder: &mut FunctionBuilder<'_>, relation: Relation, a: ir::Value, bits: i64) -> ir::Value {
     if let Some(known) = known_integer(builder, a) {
         let width = builder.func.dfg.value_type(a).bits();
-        let unsigned = if width >= 64 { bits as u64 } else { (bits as u64) & ((1u64 << width) - 1) };
-        let signed = if width >= 64 { bits } else { ((unsigned << (64 - width)) as i64) >> (64 - width) };
+        let unsigned = if width >= WIDE_INTEGER_BITS { bits as u64 } else { (bits as u64) & ((1u64 << width) - 1) };
+        let signed = if width >= WIDE_INTEGER_BITS { bits } else { ((unsigned << (WIDE_INTEGER_BITS - width)) as i64) >> (WIDE_INTEGER_BITS - width) };
         if let Some(holds) = decided(relation, known, (unsigned, signed)) { return builder.ins().iconst(types::I8, i64::from(holds)); }
     }
     let condition = integer_condition(relation).expect("an integer relation");

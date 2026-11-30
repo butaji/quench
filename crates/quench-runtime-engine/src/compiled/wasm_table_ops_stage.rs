@@ -16,6 +16,11 @@ use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_table_ops::TableOp;
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use cranelift_codegen::ir::{self, MemFlagsData};
+use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
+/// The mask of a table request's operand, once shifted down.
+const REQUEST_OPERAND_MASK: u64 = 0xffff;
+/// The mask of a table request's tag, its low byte.
+const TABLE_TAG_MASK: u64 = 0xff;
 
 /// The bytes of one word of the callout's result.
 const WORD: u32 = size_of::<u64>() as u32;
@@ -47,9 +52,9 @@ pub(crate) unsafe extern "C" fn table_op_callout(
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
     let environment = context.env;
     let memory = context.memory;
-    let first = (request >> 8) & 0xffff;
-    let second = (request >> 24) & 0xffff;
-    let result: Result<u64, super::JsError> = match TableOp::from_tag(request & 0xff) {
+    let first = (request >> REQUEST_IMM_SHIFT) & REQUEST_OPERAND_MASK;
+    let second = (request >> REQUEST_SECOND_SHIFT) & REQUEST_OPERAND_MASK;
+    let result: Result<u64, super::JsError> = match TableOp::from_tag(request & TABLE_TAG_MASK) {
         None => Err(super::JsError::validation("invalid Wasm table operation".into())),
         Some(TableOp::SegmentDrop) => {
             vm.wasm_segment_drop(environment, first as usize);
@@ -324,7 +329,7 @@ impl Emitter<'_, '_> {
             Some(Slot::Binding(slot)) => u64::from(slot),
             _ => 0,
         };
-        let request = op.tag() | (first << 8) | (second << 24);
+        let request = op.tag() | (first << REQUEST_IMM_SHIFT) | (second << REQUEST_SECOND_SHIFT);
         let [w0, w1, w2] = op.words(instruction);
         let a = self.table_word(w0);
         let b = self.table_word(w1);

@@ -7,6 +7,9 @@ use core::mem::{offset_of, size_of};
 /// Bytes in a word: frame offsets are byte counts, context and window indices are word counts.
 const WORD_BYTES: usize = size_of::<usize>();
 
+/// Bytes in a stored `Value` word, which a frame's context slot offsets count in (eight on every target).
+pub const VALUE_WORD_BYTES: usize = 8;
+
 /// The four words every frame starts with, in address order.
 #[repr(C)]
 #[allow(dead_code)]

@@ -4,6 +4,9 @@ use super::{Frame, Stage, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
+
+/// The mask of an int32 shift count's bits: 31.
+const SHIFT_COUNT_MASK: u64 = 31;
 use crate::vm::operations::{
     int32_bitwise_bits, CheckedInt32Stage, NumberArithmetic, NumberArithmeticStage, NumberBitwise, NumberF64Stage,
     NumberRelation, NumberUnary, PartialOrderStage,
@@ -600,7 +603,7 @@ fn bitwise_value<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut
     let Some(left) = bitwise_word(stage, frame, left, miss).map(super::Int32::word) else { return Step::Unresolved };
     let Some(right) = bitwise_word(stage, frame, right, miss).map(super::Int32::word) else { return Step::Unresolved };
     if operation == NumberBitwise::ShiftRightUnsigned {
-        let count = stage.and_imm(right, 31u64);
+        let count = stage.and_imm(right, SHIFT_COUNT_MASK);
         let zero_count = stage.eq_imm(count, 0u64);
         let negative = stage.i32_is_negative(left);
         let widens = stage.both(zero_count, negative);

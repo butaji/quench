@@ -100,18 +100,28 @@ pub(crate) fn wrap_bits(value: &JsBigInt, width: usize, signed: bool) -> Result<
         return Ok(value.clone());
     }
     if width <= u64::BITS as usize {
-        // Modulo 2^width the value is its two's-complement low word: the magnitude's low digit,
-        // negated for a negative value (the higher digits are multiples of 2^64). Masked to the
-        // width, and for asIntN sign-extended from its top bit: one digit, no division.
-        let low = digits.first().copied().unwrap_or(0);
-        let word = if is_negative(value) { low.wrapping_neg() } else { low };
-        let unused = u64::BITS as usize - width;
-        return Ok(if signed {
-            from_i64(((word << unused) as i64) >> unused)
-        } else {
-            JsBigInt::from_digits(false, &[(word << unused) >> unused])
-        });
+        return Ok(wrap_word(value, width, signed));
     }
+    wrap_modulus(value, width, signed)
+}
+
+/// `wrap_bits` at a width within one digit. Modulo 2^width the value is its two's-complement low word:
+/// the magnitude's low digit, negated for a negative value (the higher digits are multiples of 2^64).
+/// Masked to the width, and for asIntN sign-extended from its top bit: one digit, no division.
+fn wrap_word(value: &JsBigInt, width: usize, signed: bool) -> JsBigInt {
+    let low = value.digits().first().copied().unwrap_or(0);
+    let word = if is_negative(value) { low.wrapping_neg() } else { low };
+    let unused = u64::BITS as usize - width;
+    if signed {
+        from_i64(((word << unused) as i64) >> unused)
+    } else {
+        JsBigInt::from_digits(false, &[(word << unused) >> unused])
+    }
+}
+
+/// `wrap_bits` at a width past one digit: the value's remainder modulo 2^width, taken into the
+/// asIntN range for `signed`. Fails when the modulus passes the BigInt size limit.
+fn wrap_modulus(value: &JsBigInt, width: usize, signed: bool) -> Result<JsBigInt, Error> {
     let modulus = JsBigInt::from(1_u8).shift(&JsBigInt::from_digits(false, &[width as u64]), true)?;
     let remainder = value.div_rem(&modulus, false)?;
     let mut reduced = if is_negative(&remainder) {

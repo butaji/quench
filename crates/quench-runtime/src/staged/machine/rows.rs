@@ -76,6 +76,13 @@ impl Relation {
             Self::SignedLessEqual | Self::UnsignedLessEqual => (Order::LessEqual, false),
             Self::SignedGreater | Self::UnsignedGreater => (Order::Greater, false),
             Self::SignedGreaterEqual | Self::UnsignedGreaterEqual => (Order::GreaterEqual, false),
+            _ => self.float_order(),
+        }
+    }
+
+    /// The order a float relation tests, and that it reads its operands as floats.
+    const fn float_order(self) -> (Order, bool) {
+        match self {
             Self::FloatEqual => (Order::Equal, true),
             Self::FloatNotEqual => (Order::NotEqual, true),
             Self::FloatLess => (Order::Less, true),
@@ -84,6 +91,7 @@ impl Relation {
             Self::FloatGreaterEqual => (Order::GreaterEqual, true),
             Self::FloatUnordered => (Order::Unordered, true),
             Self::FloatUnorderedEqual => (Order::UnorderedEqual, true),
+            _ => unreachable!(),
         }
     }
 

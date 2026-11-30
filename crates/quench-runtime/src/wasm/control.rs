@@ -854,9 +854,7 @@ impl Lowering<'_> {
                 let comparison = if when {
                     comparison
                 } else {
-                    comparison
-                        .negated_comparison()
-                        .expect("fusable comparison has a negation")
+                    comparison.negated_comparison().expect("fusable comparison has a negation")
                 };
                 self.emit_emission(wasm_emit::compare_and_jump(comparison, left, right))?;
             }
@@ -864,9 +862,7 @@ impl Lowering<'_> {
                 let comparison = if when {
                     comparison
                 } else {
-                    comparison
-                        .negated_comparison()
-                        .expect("fusable comparison has a negation")
+                    comparison.negated_comparison().expect("fusable comparison has a negation")
                 };
                 self.emit_emission(wasm_emit::compare_immediate_and_jump(
                     comparison,

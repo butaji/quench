@@ -219,6 +219,12 @@ fn leaf_reads(instruction: WideInstruction, body: &Function, code: &ResidualProg
     if Operation::<(), ()>::decode_constant_load(instruction).is_some() {
         return Some(PLAIN_LEAF);
     }
+    opcode_leaf(instruction, body, code, private)
+}
+
+/// The leaf form of a record the decode leaves to its opcode (`leaf_reads`).
+fn opcode_leaf(instruction: WideInstruction, body: &Function, code: &ResidualProgram,
+    private: &impl Fn(quench_runtime::bytecode::Atom) -> bool) -> Option<LeafForm> {
     // Records the decode leaves to the opcode: the other threads' opcodes (a number operation
     // with a binary form, a unary, a name, a call) and a record the decode rejects.
     Some(match instruction.op() {

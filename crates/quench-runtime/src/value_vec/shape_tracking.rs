@@ -51,11 +51,18 @@ impl ValueArena {
         }
         self.owner_types[index] = SlotType::None;
         self.owner_epoch += 1;
+        let chain = self.append_owner_chain(shape, length, parent);
+        self.shape_chains[index] = u32::try_from(chain).expect("slot owner chains fit u32");
+    }
+
+    /// The start in `chain_owners` of `shape`'s owner chain of `length` slots, appended past the
+    /// existing chains unless its parent's chain covers all but its last slot (then shared).
+    fn append_owner_chain(&mut self, shape: u32, length: usize, parent: Option<(u32, usize)>) -> usize {
         // A parent's chain covers its length once registered; one that does not (a parent the
         // heap never registered at that length) lends no owners, and the child owns its slots.
         let covered = parent.filter(|(parent, parent_length)| self.shape_chains.get(*parent as usize)
             .is_some_and(|base| *base as usize + parent_length <= self.chain_owners.len()));
-        let chain = match covered {
+        match covered {
             Some((parent, parent_length)) if length == parent_length => self.shape_chains[parent as usize] as usize,
             Some((parent, parent_length)) if length == parent_length + 1 => {
                 let base = self.shape_chains[parent as usize] as usize;
@@ -74,8 +81,7 @@ impl ValueArena {
                 self.chain_owners.extend(std::iter::repeat_n(shape, length));
                 start
             }
-        };
-        self.shape_chains[index] = u32::try_from(chain).expect("slot owner chains fit u32");
+        }
     }
 
     /// Observes a write of `value` to `slot` of an object of `shape`, where the
