@@ -135,32 +135,47 @@ impl Lowering<'_, '_> {
             // A rope: the VM's flat copy of it, a new record the register holds from here on. The
             // helper allocates and so may move the bases the lowering holds (`allocated`); a
             // record it cannot make flat leaves at the header.
-            self.builder.switch_to_block(rope);
-            self.builder.seal_block(rope);
-            let flattened = self.helper_call(LaneHelper::FlattenString, &[self.payload, bits]);
-            let made = self.raw_compare_imm(Relation::NotEqual, flattened, Value::DELETED.to_bits() as i64);
-            emit_js_guard(&mut self.builder, made, exit);
-            self.allocated(state);
-            self.define(state, string.register, flattened, RegisterFact::definition(Type::language(quench_runtime::ValueType::String), Representation::Tagged));
-            let records = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
-            let flat = self.flat_record_words(records, flattened, exit);
-            self.goto(ready, &flat);
+            self.flatten_rope(state, (string.register, bits), (ready, rope), exit);
             self.builder.switch_to_block(ready);
             self.builder.seal_block(ready);
-            let [record, short, wide] = parts;
-            let length = {
-                let mut stage = super::super::object_slots::emit(&mut self.builder);
-                let short = stage.ne_imm(short, 0u32);
-                strings::record_length(&mut stage, record, short)
-            };
-            let fits = self.raw_compare_imm(Relation::UnsignedLessEqual, length, i64::from(i32::MAX));
-            emit_js_guard(&mut self.builder, fits, exit);
-            let variables = self.string_variables(string.register);
-            self.builder.def_var(variables.record, record);
-            self.builder.def_var(variables.short, short);
-            self.builder.def_var(variables.wide, wide);
-            self.builder.def_var(variables.length, length);
+            self.hoist_string_variables(string.register, parts, exit);
         }
+    }
+
+    /// Flattens the rope `register` holds, `bits` the rope's word, at the rope block: the VM's flat copy of it, a new
+    /// record the register holds from here on, then the flat record's words go to `ready`.
+    fn flatten_rope(&mut self, state: &mut State, (register, bits): (Register, ir::Value), (ready, rope): (ir::Block, ir::Block), exit: ir::Block) {
+        // A rope: the VM's flat copy of it, a new record the register holds from here on. The
+        // helper allocates and so may move the bases the lowering holds (`allocated`); a
+        // record it cannot make flat leaves at the header.
+        self.builder.switch_to_block(rope);
+        self.builder.seal_block(rope);
+        let flattened = self.helper_call(LaneHelper::FlattenString, &[self.payload, bits]);
+        let made = self.raw_compare_imm(Relation::NotEqual, flattened, Value::DELETED.to_bits() as i64);
+        emit_js_guard(&mut self.builder, made, exit);
+        self.allocated(state);
+        self.define(state, register, flattened, RegisterFact::definition(Type::language(quench_runtime::ValueType::String), Representation::Tagged));
+        let records = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+        let flat = self.flat_record_words(records, flattened, exit);
+        self.goto(ready, &flat);
+    }
+
+    /// Defines the variables of the hoisted string `register` from its record words `parts` (record, form and width), and
+    /// guards the length it reads to fit an int32 (`exit`).
+    fn hoist_string_variables(&mut self, register: Register, parts: [ir::Value; FLAT_RECORD_WORDS], exit: ir::Block) {
+        let [record, short, wide] = parts;
+        let length = {
+            let mut stage = super::super::object_slots::emit(&mut self.builder);
+            let short = stage.ne_imm(short, 0u32);
+            strings::record_length(&mut stage, record, short)
+        };
+        let fits = self.raw_compare_imm(Relation::UnsignedLessEqual, length, i64::from(i32::MAX));
+        emit_js_guard(&mut self.builder, fits, exit);
+        let variables = self.string_variables(register);
+        self.builder.def_var(variables.record, record);
+        self.builder.def_var(variables.short, short);
+        self.builder.def_var(variables.wide, wide);
+        self.builder.def_var(variables.length, length);
     }
 
     /// The record, form and width words of the flat string `value` names among the string records at
