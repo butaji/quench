@@ -8,7 +8,7 @@ use super::lower::{Key, Variables};
 use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
 use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
-use quench_runtime::cranelift_frontend::FunctionBuilder;
+use quench_runtime::cranelift_frontend::{FunctionBuilder, Variable};
 use quench_runtime::staged::DecodeContext;
 
 /// `held`'s word and the representation it is in.
@@ -72,6 +72,8 @@ struct Registers<'v> {
     vars: &'v mut Variables,
     before: &'v [Val],
     after: &'v [Val],
+    /// The variable of the function's object `this`, where it has one.
+    this: Option<Variable>,
 }
 
 impl Homes for Registers<'_> {
@@ -99,6 +101,9 @@ impl Homes for Registers<'_> {
         write_slot(builder, self.vars, to, self.after.get(to)?, held);
         rep_of(held).0
     }
+    fn this(&mut self, builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
+        Some(builder.use_var(self.this?))
+    }
 }
 
 impl Emitter<'_, '_> {
@@ -112,9 +117,11 @@ impl Emitter<'_, '_> {
             _ => None,
         };
         let context = DecodeContext { constants: &[], constant_at: Some(&constant_at), method_sites: &[] };
+        let plans = self.plans(pc, state, instruction)?;
         let after = self.after(pc)?;
-        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after };
-        let stepped = closed::step(self.b, &mut homes, instruction, context).map_err(|_| "a register row that leaves residue on its facts")?;
+        let this = self.kinds.this.is_pointer().then(|| self.vars.get(self.b, Key::This));
+        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after, this };
+        let stepped = closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| "a register row that leaves residue on its facts")?;
         match stepped {
             None => Ok(false),
             Some(Stepped::Value) if returning => self.returned(&after, instruction.result_register()).map(|()| true),

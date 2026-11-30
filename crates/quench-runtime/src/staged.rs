@@ -131,7 +131,7 @@ pub(crate) mod ic_read;
 pub mod object;
 pub mod narrow;
 pub mod store;
-#[cfg(not(stencil_build))]
+#[cfg_attr(stencil_build, allow(dead_code))] // the b-jit keeps no sealed records; its property rows name the plan
 pub mod sealed;
 #[cfg(feature = "test-support")]
 pub mod slot_store;

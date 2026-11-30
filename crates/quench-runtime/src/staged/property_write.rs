@@ -22,6 +22,11 @@ type Stored<W> = (Option<W>, Type, Option<W>);
 #[inline(always)]
 pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F,
     (value, base): (Register, Option<Register>), (atom, site): (u32, u16), miss: S::Miss) -> Option<S::Word> {
+    match frame.plans().store_plan(site) {
+        Some(StorePlan::Sealed(place)) => return sealed_store(stage, frame, (value, base), place, miss),
+        Some(StorePlan::Folded) => return Some(stage.constant(0)),
+        _ => {}
+    }
     let fact = frame.value_fact(value);
     let (raw, tagged) = match frame.plans().store_plan(site) {
         Some(StorePlan::Own { arms, .. }) => (arms.iter().any(|arm| arm.raw_double), arms.iter().any(|arm| !arm.raw_double)),
@@ -36,6 +41,20 @@ pub(super) fn set_field<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mu
             store_value(stage, frame, base, (Some(tagged), fact, number), value_source(tagged), (atom, site), miss)
         }
     }
+}
+
+/// The store of `value` to its place of the sealed record `base` (or `this`) names: the value's word in
+/// the place's representation (a binary64 place takes the Number word, `PropertyFrame::stored_number`).
+#[inline(always)]
+fn sealed_store<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F, (value, base): (Register, Option<Register>),
+    place: super::sealed::Place, miss: S::Miss) -> Option<S::Word> {
+    let record = base_word(stage, frame, base.map_or(FieldBase::THIS, FieldBase::register), miss)?;
+    let word = match place.held {
+        super::sealed::Held::Float64 => frame.stored_number(stage, value, miss)?,
+        super::sealed::Held::Int32 | super::sealed::Held::Word => frame.read(stage, value),
+    };
+    super::sealed::write(stage, record, place, word);
+    Some(word)
 }
 
 /// `base.atom = value` of a word no register names, of type `fact`: the word, or a leave at `miss`.
@@ -117,6 +136,9 @@ fn store_value<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mut F, base
         StorePlan::Add => (&[][..], StoreJoin::Add),
         StorePlan::Host => (&[][..], StoreJoin::Host),
         StorePlan::Bound => (&[][..], StoreJoin::Bound),
+        // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
+        StorePlan::Sealed(_) => return None,
+        StorePlan::Folded => return Some(stage.constant(0)),
     };
     let base = base.map_or(FieldBase::THIS, FieldBase::register);
     let at = (Owner::of(base)?, base_word(stage, frame, base, miss)?);

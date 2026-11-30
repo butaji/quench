@@ -992,8 +992,9 @@ fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, fra
     if overflow == Overflow::Exit && stage.guard_false(overflowed, miss).is_none() {
         return Step::Unresolved;
     }
+    let negative_zero = negative_zero(stage, operation, left_value, right_value, result)
+        .filter(|_| zero == NegativeZero::Exit || overflow == Overflow::Widen);
     if overflow == Overflow::Widen {
-        let negative_zero = negative_zero(stage, operation, left_value, right_value, result);
         let widen = match negative_zero {
             Some(negative_zero) => stage.either(overflowed, negative_zero),
             None => overflowed,
@@ -1026,7 +1027,14 @@ fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, fra
         frame.write(stage, destination, number, fact);
         return Step::Value(number);
     }
-    int_result_unless_negative_zero(stage, frame, destination, (left_value, right_value, result), operation, zero, miss)
+    if let Some(negative_zero) = negative_zero
+        && stage.guard_false(negative_zero, miss).is_none() {
+        return Step::Unresolved;
+    }
+    let result = frame.int_result(stage, result);
+    let fact = frame.int_fact();
+    frame.write(stage, destination, result, fact);
+    Step::Value(result)
 }
 
 /// Defines `destination` with the int32 `result` of `operation`, leaving to `miss` where it is a `-0` product
