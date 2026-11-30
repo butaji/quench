@@ -33,24 +33,7 @@ impl Vm {
         let source = self.heap.root(this);
         let comparator = comparator.map(|value| self.heap.root(value));
         let mut values = Vec::new();
-        let outcome = (|| {
-            let this = self.heap.root_value(source).unwrap();
-            let length = self.typed_array_length(this).unwrap_or_default();
-            for index in 0..length {
-                let this = self.heap.root_value(source).unwrap();
-                let value = self
-                    .typed_array_get(this, index)
-                    .unwrap_or(Value::UNDEFINED);
-                values.push(self.heap.root(value));
-            }
-            self.typed_array_sort_values(p, &mut values, comparator)?;
-            for (index, value) in values.iter().enumerate() {
-                let this = self.heap.root_value(source).unwrap();
-                let value = self.heap.root_value(*value).unwrap();
-                self.typed_array_set(p, this, index, value)?;
-            }
-            Ok(self.heap.root_value(source).unwrap())
-        })();
+        let outcome = self.sort_typed_array_outcome(p, source, comparator, &mut values);
         for value in values {
             self.heap.release_root(value);
         }
@@ -59,6 +42,32 @@ impl Vm {
         }
         self.heap.release_root(source);
         outcome
+    }
+
+    /// Copies the rooted array's elements into `values`, sorts them, and writes them back.
+    fn sort_typed_array_outcome(
+        &mut self,
+        p: &ResidualProgram,
+        source: RootId,
+        comparator: Option<RootId>,
+        values: &mut Vec<RootId>,
+    ) -> Result<Value, JsError> {
+        let this = self.heap.root_value(source).unwrap();
+        let length = self.typed_array_length(this).unwrap_or_default();
+        for index in 0..length {
+            let this = self.heap.root_value(source).unwrap();
+            let value = self
+                .typed_array_get(this, index)
+                .unwrap_or(Value::UNDEFINED);
+            values.push(self.heap.root(value));
+        }
+        self.typed_array_sort_values(p, values, comparator)?;
+        for (index, value) in values.iter().enumerate() {
+            let this = self.heap.root_value(source).unwrap();
+            let value = self.heap.root_value(*value).unwrap();
+            self.typed_array_set(p, this, index, value)?;
+        }
+        Ok(self.heap.root_value(source).unwrap())
     }
 
     pub(super) fn typed_array_sort_values(
