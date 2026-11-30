@@ -51,6 +51,7 @@ pub fn begin_main() -> Result<(), String> {
         // SAFETY: mallopt only adjusts allocator parameters; no allocation is in flight.
         unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, MMAP_THRESHOLD_BYTES) };
     }
+    super::resident_pages::phase_peak("begin main");
     Ok(())
 }
 

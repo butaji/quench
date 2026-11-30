@@ -464,6 +464,7 @@ fn execute_shared_on_worker(
     let host = new_host(worker)?;
     #[cfg(feature = "profile-memory")]
     profile_startup_boundary("node_host_ready");
+    crate::host::resident_pages::phase_peak("host ready");
     let snapshot_entry = match &entry_file {
         Some(path) => Some(crate::host::startup_snapshot::SnapshotEntry::File(path)),
         None if eval_builtin_globals => Some(crate::host::startup_snapshot::SnapshotEntry::Inline(&source)),

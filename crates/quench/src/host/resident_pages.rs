@@ -69,7 +69,10 @@ pub fn phase_peak(phase: &str) {
 }
 
 /// macOS exposes current resident bytes and cumulative fault counts. These are
-/// boundary samples, not Linux's resettable per-phase peak or anonymous/file split.
+/// boundary samples, not Linux's resettable per-phase peak or anonymous/file split. Each
+/// sample also reports the microseconds since the first boundary and the engine's work clock
+/// (`clock::now_work`): what a boot's pace boundary has to fall inside of, and what a
+/// released boundary freed.
 #[cfg(target_os = "macos")]
 pub fn phase_peak(phase: &str) {
     if !quench_runtime::trace::Channel::RssPhases.on() {
@@ -88,8 +91,10 @@ pub fn phase_peak(phase: &str) {
     }
     // SAFETY: the API returned the complete initialized structure.
     let info = unsafe { info.assume_init() };
-    eprintln!("quench: rss phase {phase:<20} resident_bytes {} cumulative_faults {} cumulative_pageins {}",
-        info.pti_resident_size, info.pti_faults, info.pti_pageins);
+    static FIRST: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let us = FIRST.get_or_init(std::time::Instant::now).elapsed().as_micros();
+    eprintln!("quench: rss phase {phase:<20} resident_bytes {} cumulative_faults {} cumulative_pageins {} at_us {us} work {}",
+        info.pti_resident_size, info.pti_faults, info.pti_pageins, quench_runtime::clock::now_work());
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -1209,9 +1214,17 @@ pub fn unmap_tracked_mapping(start: usize, length: usize) {
 /// unchanged (0.84 s both) and the benchmark's user time 2.01 s both, score within the host's
 /// noise (medians 2600 vs 2624). The default and `--u-jit` runs fall with it (median 22.9 ->
 /// 21.2 and 22.8 -> 21.2 MiB).
+///
+/// `QUENCH_TRACE=rss-phases` reports the resident and work-clock readings before (`pace`) and
+/// after (`released`) each release: on the experiment build a richards no-JIT run releases
+/// 16.8 MiB resident to 7.5 MiB at its first boundary, and its peak is set before that
+/// boundary by the warmup, which faults in about 10 MiB of the main image's `__TEXT` while
+/// the work clock advances only 41K units (one lane fuel batch; M4, 2026-11-29).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub fn at_run_pace() {
+    phase_peak("pace");
     darwin::release_main_text();
+    phase_peak("released");
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
