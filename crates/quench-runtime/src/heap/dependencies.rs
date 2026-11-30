@@ -26,202 +26,16 @@ use std::cell::UnsafeCell;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// A prototype chain's validity cell (as V8's prototype validity cells): it holds while every
-/// prototype of one chain keeps the layout it had when the cell was made
-/// (`Dependencies::chain_cell`), and retires for good at the first change to one of them, to
-/// any one's death, or at an event no subject names (`Dependencies::retire_cells`). A proof
-/// made about a chain keeps the chain's cell, so a change to a prototype retires only the
-/// proofs whose chain holds it: a prototype built elsewhere leaves them standing.
-///
-/// A copy of plain words, so a proof held in a direct-mapped table keeps it as it kept an
-/// epoch, and a use is one load and one compare: the cell's word still holds `id`. Words live
-/// in a thread's slab (`CELL_SLAB`) that never frees them, so a cell outlives any table; a
-/// retired word is reused under a new id, which no earlier cell names.
-#[derive(Clone, Copy)]
-pub(crate) struct ChainCell {
-    word: &'static AtomicU64,
-    id: u64,
-}
-
-impl ChainCell {
-    /// Whether every prototype of the cell's chain keeps the layout it was made under.
-    #[inline(always)]
-    pub(crate) fn holds(self) -> bool {
-        self.word.load(Ordering::Relaxed) == self.id
-    }
-
-    /// A new cell, holding until retired.
-    fn new() -> Self {
-        let word = CELL_SLAB.try_with(|slab| {
-            let mut free = slab.borrow_mut();
-            if free.is_empty() {
-                let chunk: &'static [AtomicU64] = (0..CELL_CHUNK).map(|_| AtomicU64::new(0)).collect::<Vec<_>>().leak();
-                free.extend(chunk.iter());
-            }
-            free.pop()
-        });
-        // A slab that cannot be reached (a thread exiting) gives a word of its own.
-        let word: &'static AtomicU64 = match word {
-            Ok(Some(word)) => word,
-            _ => Box::leak(Box::new(AtomicU64::new(0))),
-        };
-        let id = NEXT_CELL_ID.fetch_add(1, Ordering::Relaxed);
-        word.store(id, Ordering::Relaxed);
-        Self { word, id }
-    }
-
-    /// Retires the cell, whose word then serves another; a retired cell stays retired. Whether
-    /// it held.
-    fn retire(self) -> bool {
-        let held = self.holds();
-        if held {
-            self.word.store(0, Ordering::Relaxed);
-            // A slab gone with its thread only loses the word.
-            let _ = CELL_SLAB.try_with(|slab| slab.borrow_mut().push(self.word));
-        }
-        held
-    }
-}
-
-/// Cells are equal when they are one cell: ids are never reused.
-impl PartialEq for ChainCell {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for ChainCell {}
-
-impl std::fmt::Debug for ChainCell {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_tuple("ChainCell").field(&self.id).field(&self.holds()).finish()
-    }
-}
-
-/// Words a slab allocates at once (`ChainCell::new`).
-const CELL_CHUNK: usize = 256;
-
-/// The next cell id: process-wide, so no cell of any table or thread repeats another's id.
-static NEXT_CELL_ID: AtomicU64 = AtomicU64::new(1);
-
-thread_local! {
-    /// The words no holding cell names, for new cells (`ChainCell`).
-    static CELL_SLAB: std::cell::RefCell<Vec<&'static AtomicU64>> = const { std::cell::RefCell::new(Vec::new()) };
-}
+mod chain_cell;
+pub(crate) use chain_cell::ChainCell;
 
 /// The length past which a subject's cell list drops the cells already retired, at each power
 /// of two, amortized over the pushes that grew it (`Dependencies::chain_cell`).
 const CELL_READERS_PRUNE: usize = 8;
 
-/// Prototypes an inherited field load may traverse to its holder, or to the end of the chain
-/// for an absent name. Node's stream objects (an `IncomingMessage` above `Readable`, `Stream`,
-/// `EventEmitter` and `Object.prototype`) sit five prototypes above their instances, and the
-/// Babel parser's methods up to a dozen (its parser classes and plugin mixins); deeper chains
-/// stay uncached.
-pub const INHERITED_FIELD_CACHE_MAX_DEPTH: usize = 16;
-/// A field load answered `depth` prototypes above a receiver of shape `receiver`: the chain
-/// still has exactly the `depth` prototype shapes interned at `chain`
-/// (`Dependencies::inherited_chain`), and `answer` says what that chain holds.
-///
-/// The shapes are interned, not held inline: every site reading through one class
-/// hierarchy names the same chain, and an inline array of `INHERITED_FIELD_CACHE_MAX_DEPTH`
-/// shapes was 64 of the entry's 120 bytes. An entry is now 56: holder, constant and watch
-/// (24), receiver, atom, chain, proved prototype, proved layout and next (24), answer (4),
-/// depth, function links and proved (3), padded.
-#[derive(Clone)]
-pub struct InheritedFieldCache {
-    pub receiver: u32,
-    pub atom: crate::bytecode::Atom,
-    /// Where the chain's prototype shapes start in the interned chains
-    /// (`Dependencies::intern_inherited_chain`).
-    pub chain: u32,
-    pub depth: u8,
-    /// Whether a function may stand on the chain (`Vm::function_links_answer` of the name).
-    pub function_links: bool,
-    pub answer: InheritedFieldAnswer,
-    /// Whether a walk proved the chain from `proved_prototype` up to `proved_holder`, its
-    /// last recorded prototype: the table clears it when any prototype the walk read
-    /// changes or dies (`Dependencies::prove_inherited`), so it never outlives the record
-    /// it names, and a use needs no walk while it holds.
-    pub proved: bool,
-    /// The receiver's prototype link the proof holds for, compared undecoded.
-    pub proved_prototype: super::ProtoLink,
-    /// The layout id (`heap::layouts`) of a receiver the proof last answered, or
-    /// `NO_PROVED_LAYOUT`: its header word holds the receiver shape and the prototype link,
-    /// so a receiver of that layout matches both on one compare. Reset with each new proof.
-    pub proved_layout: u32,
-    pub proved_holder: Value,
-    /// The value a `Slot` answer read under the current proof, held while `constant_watch`
-    /// is published (`heap::watch_prototype_values` of the holder): a use then reads it
-    /// without the holder. `None` before a read and once a walk proves the chain again.
-    pub constant: Value,
-    pub constant_watch: Option<crate::heap::PrototypeValueWatch>,
-    /// The site's next older entry, or `NO_INHERITED_FIELD`: a site keeps up to
-    /// `INHERITED_FIELD_CACHE_WAYS` receiver shapes, newest first.
-    pub next: u32,
-}
-/// Shape chains interned once each, by content: a cache entry names its chain by the
-/// offset of its first shape, and keeps its length itself. Stored as each chain's length,
-/// then its shapes, with a hash table of the offsets. Equal chains intern to one offset, so
-/// two entries' chains are equal exactly when their offsets and lengths are.
-#[derive(Default)]
-pub(crate) struct InternedChains {
-    words: Vec<u32>,
-    index: hashbrown::HashTable<u32>,
-}
-
-impl InternedChains {
-    fn at(words: &[u32], offset: u32) -> &[u32] {
-        let offset = offset as usize;
-        let len = words[offset - 1] as usize;
-        &words[offset..offset + len]
-    }
-
-    fn hash(shapes: &[u32]) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = rustc_hash::FxHasher::default();
-        shapes.hash(&mut hasher);
-        hasher.finish()
-    }
-
-    /// The offset of `shapes`, interned first where no chain held them yet; an empty chain
-    /// names offset zero and holds nothing.
-    pub(crate) fn intern(&mut self, shapes: &[u32]) -> u32 {
-        if shapes.is_empty() {
-            return 0;
-        }
-        let hash = Self::hash(shapes);
-        let words = &self.words;
-        if let Some(&offset) = self.index.find(hash, |&offset| Self::at(words, offset) == shapes) {
-            return offset;
-        }
-        self.words.push(shapes.len() as u32);
-        let offset = u32::try_from(self.words.len()).expect("interned chains fit u32");
-        self.words.extend_from_slice(shapes);
-        let words = &self.words;
-        self.index.insert_unique(hash, offset, |&offset| Self::hash(Self::at(words, offset)));
-        offset
-    }
-
-    /// The `len` shapes interned at `offset`; empty for an offset no chain of that length
-    /// starts at.
-    #[inline(always)]
-    pub(crate) fn get(&self, offset: u32, len: usize) -> &[u32] {
-        self.words.get(offset as usize..).and_then(|chain| chain.get(..len)).unwrap_or(&[])
-    }
-
-    /// Drops every chain: no entry names one any more.
-    pub(crate) fn clear(&mut self) {
-        self.words.clear();
-        self.index.clear();
-    }
-
-    /// Bytes held: the words and the index's slots and control bytes.
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn bytes(&self) -> usize {
-        self.words.capacity() * size_of::<u32>() + self.index.capacity() * (size_of::<u32>() + 1)
-    }
-}
+mod inherited;
+pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
+pub(crate) use inherited::InternedChains;
 
 /// An `InheritedFieldCache::proved_layout` no layout id reaches.
 pub(crate) const NO_PROVED_LAYOUT: u32 = u32::MAX;
@@ -358,13 +172,7 @@ impl Table {
                 store.clear(entry);
             }
         }
-        if let Some(entries) = self.inherited_readers.get_mut(subject as usize) {
-            for entry in std::mem::take(entries) {
-                if let Some(cache) = self.inherited.get_mut(entry as usize) {
-                    cache.proved = false;
-                }
-            }
-        }
+        self.retire_inherited_readers(subject);
         let Some(readers) = self.readers.get_mut(subject as usize) else { return };
         let kinds = std::mem::take(readers);
         if kinds == 0 {
@@ -373,6 +181,17 @@ impl Table {
         for kind in PROOF_KINDS {
             if kinds & 1 << kind as u32 != 0 {
                 self.retire_kind(kind);
+            }
+        }
+    }
+
+    /// Drops the inherited proofs that read `subject`: each reader's proof is no longer proved.
+    fn retire_inherited_readers(&mut self, subject: u32) {
+        if let Some(entries) = self.inherited_readers.get_mut(subject as usize) {
+            for entry in std::mem::take(entries) {
+                if let Some(cache) = self.inherited.get_mut(entry as usize) {
+                    cache.proved = false;
+                }
             }
         }
     }
@@ -600,101 +419,6 @@ impl Dependencies {
     pub(crate) fn fuses_mut(&mut self) -> &mut crate::code_dependencies::Fuses {
         &mut self.table_mut().fuses
     }
-
-    /// Inherited field cache entry `entry`.
-    ///
-    /// # Safety
-    /// `entry` is an index `push_inherited` returned since the last `clear_inherited`.
-    #[inline(always)]
-    pub(crate) unsafe fn inherited_unchecked(&self, entry: u32) -> &InheritedFieldCache {
-        // SAFETY: as the caller promises.
-        unsafe { self.table().inherited.get_unchecked(entry as usize) }
-    }
-
-    #[inline(always)]
-    pub(crate) fn inherited(&self, entry: u32) -> &InheritedFieldCache {
-        &self.table().inherited[entry as usize]
-    }
-
-    /// Inherited field cache entry `entry`, where the cache holds one.
-    #[inline(always)]
-    pub(crate) fn inherited_get(&self, entry: u32) -> Option<&InheritedFieldCache> {
-        self.table().inherited.get(entry as usize)
-    }
-
-    pub(crate) fn inherited_mut(&mut self, entry: u32) -> &mut InheritedFieldCache {
-        &mut self.table_mut().inherited[entry as usize]
-    }
-
-    /// How many inherited entries the cache holds.
-    #[cfg(test)]
-    pub(crate) fn inherited_count(&self) -> usize {
-        self.table().inherited.len()
-    }
-
-    /// The offset of `shapes` among the interned chains, interned first where no entry named
-    /// it yet; an empty chain names none. Chains repeat across sites and receiver shapes
-    /// (one class hierarchy's), so the table grows by the distinct chains only, however
-    /// often a site records.
-    pub(crate) fn intern_inherited_chain(&mut self, shapes: &[u32]) -> u32 {
-        self.table_mut().inherited_chains.intern(shapes)
-    }
-
-    /// The prototype shapes `cache`'s chain names, nearest first.
-    #[inline(always)]
-    pub(crate) fn inherited_chain(&self, cache: &InheritedFieldCache) -> &[u32] {
-        self.table().inherited_chains.get(cache.chain, usize::from(cache.depth))
-    }
-
-    /// Adds `cache` as a new inherited entry, and its index.
-    pub(crate) fn push_inherited(&mut self, cache: InheritedFieldCache) -> u32 {
-        let inherited = &mut self.table_mut().inherited;
-        inherited.push(cache);
-        (inherited.len() - 1) as u32
-    }
-
-    /// Holds inherited field cache entry `entry`'s chain proof, as read from `subjects`.
-    pub(crate) fn prove_inherited(&mut self, entry: u32, subjects: &[u32]) {
-        let table = self.table_mut();
-        let entries = table.inherited.len();
-        for subject in subjects {
-            let readers = &mut table.inherited_readers[*subject as usize];
-            readers.push(entry);
-            // An entry recached and proved again without its subjects changing is listed
-            // again: past twice the entries, the list is deduplicated, amortized over the
-            // pushes that grew it.
-            if readers.len() > INHERITED_READERS_SLACK * entries + INHERITED_READERS_SLACK {
-                readers.sort_unstable();
-                readers.dedup();
-            }
-        }
-        table.inherited[entry as usize].proved = true;
-    }
-
-    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of
-    /// them clears it (`Table::retire`). A list past twice the store's entries is
-    /// deduplicated, amortized over the pushes that grew it.
-    pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
-        // SAFETY: as `table`: no reference to the table is live across this call.
-        let table = unsafe { &mut *self.0.get() };
-        table.fact_store = Some(store);
-        for subject in subjects {
-            let readers = &mut table.fact_readers[*subject as usize];
-            readers.push(entry);
-            if readers.len() > INHERITED_READERS_SLACK * store.count as usize {
-                readers.sort_unstable();
-                readers.dedup();
-            }
-        }
-    }
-
-    /// Drops every inherited entry's proof: the caches were cleared.
-    pub(crate) fn clear_inherited(&mut self) {
-        let table = self.table_mut();
-        table.inherited.clear();
-        table.inherited_chains.clear();
-        table.inherited_readers.iter_mut().for_each(Vec::clear);
-    }
 }
 
 /// A watched prototype's subject in its heap's table (`Dependencies::watch`), kept in the
@@ -740,63 +464,4 @@ impl Watch {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Three watched prototypes: `parent`, `child` above it, and `other` on no chain of theirs.
-    fn three() -> (Dependencies, [Watch; 3]) {
-        let mut dependencies = Dependencies::default();
-        let watches = [dependencies.watch(), dependencies.watch(), dependencies.watch()];
-        (dependencies, watches)
-    }
-
-    #[test]
-    fn a_cell_retires_at_a_change_on_its_chain_only() {
-        let (dependencies, [child, parent, other]) = three();
-        let subject = |watch: &Watch| watch.subject().unwrap();
-        let chain = dependencies.chain_cell(&[subject(&child), subject(&parent)]);
-        let parent_only = dependencies.chain_cell(&[subject(&parent)]);
-        let other_only = dependencies.chain_cell(&[subject(&other)]);
-        assert_eq!(dependencies.chain_cell(&[subject(&child), subject(&parent)]), chain, "one chain shares one cell");
-        other.retire();
-        assert!(chain.holds() && parent_only.holds(), "a prototype on neither chain retires neither");
-        assert!(!other_only.holds());
-        child.retire();
-        assert!(!chain.holds(), "a change to the chain's first prototype retires it");
-        assert!(parent_only.holds(), "a change below the parent keeps the parent's own chain");
-        let chain = dependencies.chain_cell(&[subject(&child), subject(&parent)]);
-        assert!(chain.holds() && chain != parent_only, "a retired chain takes a new cell");
-        parent.retire();
-        assert!(!chain.holds() && !parent_only.holds(), "a change to the parent retires every chain through it");
-    }
-
-    #[test]
-    fn a_dying_prototype_and_a_global_event_retire_cells_and_layout_holds() {
-        let (mut dependencies, [child, parent, other]) = three();
-        let subject = |watch: &Watch| watch.subject().unwrap();
-        let chain = dependencies.chain_cell(&[subject(&child), subject(&parent)]);
-        let set = dependencies.subjects_cell(&[subject(&other), subject(&parent)]);
-        let held = crate::code_dependencies::new_dependency();
-        let dependency: std::rc::Rc<dyn crate::code_dependencies::DependentCode> = held.clone();
-        assert!(dependencies.hold_layouts(&[subject(&other)], &dependency));
-        dependencies.release(subject(&child));
-        assert!(!chain.holds(), "a dead prototype's chains retire, so no proof names its reused record");
-        assert!(set.holds() && held.is_published());
-        let none = dependencies.chain_cell(&[]);
-        assert!(none.holds(), "the cell of no chain holds until an event no subject names");
-        dependencies.retire_cells();
-        assert!(!set.holds() && !none.holds() && !held.is_published(), "a global event retires every cell");
-        let fresh = dependencies.subjects_cell(&[subject(&other)]);
-        other.retire();
-        assert!(!fresh.holds(), "a subjects cell retires at a change to any of its subjects");
-    }
-
-    #[test]
-    fn a_retired_cells_word_serves_a_new_cell_under_a_new_id() {
-        let (dependencies, [child, ..]) = three();
-        let first = dependencies.subjects_cell(&[child.subject().unwrap()]);
-        child.retire();
-        let second = dependencies.subjects_cell(&[child.subject().unwrap()]);
-        assert!(!first.holds() && second.holds(), "a reused word holds only for the cell that took it");
-    }
-}
+mod tests;

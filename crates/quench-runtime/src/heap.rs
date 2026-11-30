@@ -649,6 +649,8 @@ const FREED_TRIM_BYTES: usize = 16 << 20;
 /// A full collection that frees more than a quarter of the payload it swept returns it too, once
 /// it frees at least this much: a small heap's share is not worth a trim.
 const FREED_TRIM_SHARE_MIN_BYTES: usize = 1 << 20;
+/// The share of the payload a full collection must free, as `1 / FREED_TRIM_SHARE_FRACTION`.
+const FREED_TRIM_SHARE_FRACTION: usize = 4;
 
 /// Returns the allocator's free memory to the kernel. Quench's small-object allocator, where it
 /// is the global allocator, releases its empty pages and ages its kept large blocks
@@ -2304,8 +2306,12 @@ impl Heap {
     /// slot holds a surviving cell and every record a surviving record, so the walk lists exactly
     /// what the sweep would have listed had it known.
     fn list_property_owners(&self) -> (Vec<u64>, Vec<(usize, Value)>) {
+        (self.slot_property_owners(), self.direct_property_owners())
+    }
+
+    /// The cells whose property vectors are compact ranges, packed with their slot (`list_property_owners`).
+    fn slot_property_owners(&self) -> Vec<u64> {
         let mut slot_owners = Vec::with_capacity(self.property_owner_counts.0);
-        let mut direct_owners = Vec::with_capacity(self.property_owner_counts.1);
         let properties = &self.properties;
         for (index, slot) in self.slots.iter().enumerate() {
             if let Some(object) = slot.cell.as_ref().and_then(Cell::object)
@@ -2314,6 +2320,12 @@ impl Heap {
                 slot_owners.push(pack_offset_owner(object.properties().start_offset(), index));
             }
         }
+        slot_owners
+    }
+
+    /// The records whose property vectors are compact ranges, with their range offset (`list_property_owners`).
+    fn direct_property_owners(&self) -> Vec<(usize, Value)> {
+        let mut direct_owners = Vec::with_capacity(self.property_owner_counts.1);
         self.object_records.for_each_live(|record_id, object| {
             if object.properties().has_compact_range() {
                 direct_owners.push((object.properties().start_offset(), Value::direct_object(record_id)));
@@ -2344,7 +2356,13 @@ impl Heap {
                 direct_owners.push((array.properties().start_offset(), Value::direct_array(record_id)));
             }
         });
-        (slot_owners, direct_owners)
+        direct_owners
+    }
+
+    /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
+    /// a plain object's, while narrow runs are on (`compact_property_arena`).
+    fn compacts_narrow(narrow_runs: bool, owner: Value, object: &Object) -> bool {
+        narrow_runs && owner.direct_object_index().is_some() && !object.has_extras() && !object.is_array()
     }
 
     /// Slide every live arena range down over released ones, in offset order.
@@ -2409,7 +2427,7 @@ impl Heap {
             .expect("property owner remains live during compaction");
             let mut vector = object.properties();
             // A plain object's values may take a narrow run (`value_vec::NARROW_FORM`).
-            let narrows = *narrow_runs && owner.direct_object_index().is_some() && !object.has_extras() && !object.is_array();
+            let narrows = Self::compacts_narrow(*narrow_runs, owner, object);
             target += properties.compact_vector(&mut vector, target, narrows);
             object.set_properties(vector, properties);
         }
@@ -2712,7 +2730,7 @@ impl Heap {
         }
         self.properties.return_free_pages();
         let freed = payload_before.saturating_sub(self.payload_bytes);
-        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES && freed.saturating_mul(4) > payload_before;
+        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
         if freed > FREED_TRIM_BYTES || share_freed {
             release_freed_allocator_memory();
         }
@@ -4048,167 +4066,236 @@ impl Heap {
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         if let Some(record_id) = value.direct_iterator_index() {
-            if !self.iterator_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Iterator as usize] += 1;
-            }
-            // SAFETY: a direct iterator Value names an initialized record.
-            let iterator = unsafe { self.iterator_records.get_live(record_id) };
-            Self::object_children(
-                value,
-                &iterator.object,
-                &self.properties,
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-            Self::iterator_edges(iterator, ctx.work);
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+            self.mark_iterator(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_collection_index() {
-            if !self.collection_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                let kind = match unsafe { self.collection_records.get_live(record_id) }.entries {
-                    CollectionStorage::Map(_) => CellKind::Map,
-                    CollectionStorage::Set(_) => CellKind::Set,
-                };
-                self.gc_profile.marked_kinds[kind as usize] += 1;
-            }
-            // SAFETY: a direct collection Value names an initialized record.
-            let collection = unsafe { self.collection_records.get_live(record_id) };
-            Self::object_children(
-                value,
-                &collection.object,
-                &self.properties,
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-            Self::collection_edges(&collection.entries, ctx.work);
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+            self.mark_collection(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_v128_index() {
-            // A vector holds no heap edges: marking it is the whole visit.
-            if self.v128_records.mark(record_id) {
-                #[cfg(feature = "profile-aggregate")]
-                {
-                    self.gc_profile.marked += 1;
-                    self.gc_profile.marked_kinds[CellKind::WasmV128 as usize] += 1;
-                }
-            }
+            self.mark_vector(record_id);
         } else if let Some(record_id) = value.direct_environment_index() {
-            // A full collection traces environments by what their readers read.
-            // SAFETY: a direct environment Value names an initialized record while it is live.
-            let function = unsafe { self.environment_records.get_live(record_id) }.function;
-            if ctx.environments.whole(value, record_id, function) {
-                return;
-            }
-            if !self.environment_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Environment as usize] += 1;
-            }
-            // SAFETY: as above.
-            Self::environment_children(unsafe { self.environment_records.get_live(record_id) }, ctx.work, &mut ctx.last_proto);
+            self.mark_environment(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_wasm_gc_index() {
-            // The payload holds the references the object keeps: marking it pushes them.
-            if self.wasm_gc_records.mark(record_id) {
-                #[cfg(feature = "profile-aggregate")]
-                {
-                    self.gc_profile.marked += 1;
-                    self.gc_profile.marked_kinds[CellKind::WasmGc as usize] += 1;
-                }
-                // SAFETY: just marked, so occupied.
-                unsafe { self.wasm_gc_records.get_live(record_id) }.trace_children(ctx.work);
-                // A Wasm GC object may key a weak map (a JS cache of its wrapper): the value that
-                // waits on it is told that it is marked.
-                self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-            }
+            self.mark_wasm_gc(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_symbol_index() {
-            // A symbol holds no edges: marking it is the whole visit, and a weak key's ephemeron
-            // is told that it is marked.
-            if self.symbol_records.mark(record_id) {
-                #[cfg(feature = "profile-aggregate")]
-                {
-                    self.gc_profile.marked += 1;
-                    self.gc_profile.marked_kinds[CellKind::Symbol as usize] += 1;
-                }
-                self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-            }
+            self.mark_symbol(value, record_id, ctx);
         } else if let Some(record_id) = value.direct_await_index() {
-            if !self.await_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::AwaitState as usize] += 1;
-            }
-            // SAFETY: a direct await Value names an initialized record.
-            unsafe { self.await_records.get_live(record_id) }.extend_roots(ctx.work);
+            self.mark_await(record_id, ctx);
         } else if let Some(record_id) = value.direct_promise_index() {
-            if !self.promise_records.mark(record_id) {
-                return;
-            }
-            #[cfg(feature = "profile-aggregate")]
-            {
-                self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
-            }
-            // SAFETY: a direct promise Value names an initialized record.
-            let promise = unsafe { self.promise_records.get_live(record_id) };
-            Self::object_children(
-                value,
-                &promise.object,
-                &self.properties,
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-            promise.record.append_roots(ctx.work);
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+            self.mark_promise(value, record_id, ctx);
         } else {
-            let Some(index) = value.legacy_heap_index().map(|value| value as usize) else {
-                return;
+            self.mark_legacy_cell(value, ctx);
+        }
+    }
+
+    /// Marks a direct iterator, with its object children and edges (`mark_rare_value`).
+    fn mark_iterator<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.iterator_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Iterator as usize] += 1;
+        }
+        // SAFETY: a direct iterator Value names an initialized record.
+        let iterator = unsafe { self.iterator_records.get_live(record_id) };
+        Self::object_children(
+            value,
+            &iterator.object,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
+        Self::iterator_edges(iterator, ctx.work);
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// Marks a direct collection, with its object children and entries (`mark_rare_value`).
+    fn mark_collection<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.collection_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            let kind = match unsafe { self.collection_records.get_live(record_id) }.entries {
+                CollectionStorage::Map(_) => CellKind::Map,
+                CollectionStorage::Set(_) => CellKind::Set,
             };
-            let Some(slot) = self.slots.get_mut(index) else {
-                return;
-            };
-            if slot.cell.is_none() {
-                return;
-            }
-            if !Self::mark_serial(&self.marks, index) {
-                return;
-            }
-            let cell = slot.cell.as_ref().unwrap();
+            self.gc_profile.marked_kinds[kind as usize] += 1;
+        }
+        // SAFETY: a direct collection Value names an initialized record.
+        let collection = unsafe { self.collection_records.get_live(record_id) };
+        Self::object_children(
+            value,
+            &collection.object,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
+        Self::collection_edges(&collection.entries, ctx.work);
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// Marks a direct vector: it holds no heap edges, so marking it is the whole visit.
+    fn mark_vector(&mut self, record_id: RecordId) {
+        // A vector holds no heap edges: marking it is the whole visit.
+        if self.v128_records.mark(record_id) {
             #[cfg(feature = "profile-aggregate")]
             {
                 self.gc_profile.marked += 1;
-                self.gc_profile.marked_kinds[Self::cell_kind(cell) as usize] += 1;
+                self.gc_profile.marked_kinds[CellKind::WasmV128 as usize] += 1;
             }
-            Self::children(
-                value,
-                cell,
-                &self.properties,
-                ctx.work,
-                ctx.object_roots,
-                ctx.trace_kind,
-                &mut ctx.last_proto,
-            );
-            ephemeron_tail!(self, ctx, value, Some(cell));
         }
+    }
+
+    /// Marks a direct environment, or counts it whole where its readers see it (`mark_rare_value`).
+    fn mark_environment<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        // A full collection traces environments by what their readers read.
+        // SAFETY: a direct environment Value names an initialized record while it is live.
+        let function = unsafe { self.environment_records.get_live(record_id) }.function;
+        if ctx.environments.whole(value, record_id, function) {
+            return;
+        }
+        if !self.environment_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Environment as usize] += 1;
+        }
+        // SAFETY: as above.
+        Self::environment_children(unsafe { self.environment_records.get_live(record_id) }, ctx.work, &mut ctx.last_proto);
+    }
+
+    /// Marks a Wasm GC object and traces the references its payload holds.
+    fn mark_wasm_gc<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        // The payload holds the references the object keeps: marking it pushes them.
+        if self.wasm_gc_records.mark(record_id) {
+            #[cfg(feature = "profile-aggregate")]
+            {
+                self.gc_profile.marked += 1;
+                self.gc_profile.marked_kinds[CellKind::WasmGc as usize] += 1;
+            }
+            // SAFETY: just marked, so occupied.
+            unsafe { self.wasm_gc_records.get_live(record_id) }.trace_children(ctx.work);
+            // A Wasm GC object may key a weak map (a JS cache of its wrapper): the value that
+            // waits on it is told that it is marked.
+            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+        }
+    }
+
+    /// Marks a symbol, which holds no edges, and tells the ephemerons it keys that it is marked.
+    fn mark_symbol<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        // A symbol holds no edges: marking it is the whole visit, and a weak key's ephemeron
+        // is told that it is marked.
+        if self.symbol_records.mark(record_id) {
+            #[cfg(feature = "profile-aggregate")]
+            {
+                self.gc_profile.marked += 1;
+                self.gc_profile.marked_kinds[CellKind::Symbol as usize] += 1;
+            }
+            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+        }
+    }
+
+    /// Marks an await state and its roots.
+    fn mark_await<R>(&mut self, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.await_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::AwaitState as usize] += 1;
+        }
+        // SAFETY: a direct await Value names an initialized record.
+        unsafe { self.await_records.get_live(record_id) }.extend_roots(ctx.work);
+    }
+
+    /// Marks a promise with its object children and roots.
+    fn mark_promise<R>(&mut self, value: Value, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        if !self.promise_records.mark(record_id) {
+            return;
+        }
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[CellKind::Object as usize] += 1;
+        }
+        // SAFETY: a direct promise Value names an initialized record.
+        let promise = unsafe { self.promise_records.get_live(record_id) };
+        Self::object_children(
+            value,
+            &promise.object,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
+        promise.record.append_roots(ctx.work);
+        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
+    }
+
+    /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.
+    fn mark_legacy_cell<R>(&mut self, value: Value, ctx: &mut MarkCtx<'_, '_, R>)
+    where
+        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
+    {
+        let Some(index) = value.legacy_heap_index().map(|value| value as usize) else {
+            return;
+        };
+        let Some(slot) = self.slots.get_mut(index) else {
+            return;
+        };
+        if slot.cell.is_none() {
+            return;
+        }
+        if !Self::mark_serial(&self.marks, index) {
+            return;
+        }
+        let cell = slot.cell.as_ref().unwrap();
+        #[cfg(feature = "profile-aggregate")]
+        {
+            self.gc_profile.marked += 1;
+            self.gc_profile.marked_kinds[Self::cell_kind(cell) as usize] += 1;
+        }
+        Self::children(
+            value,
+            cell,
+            &self.properties,
+            ctx.work,
+            ctx.object_roots,
+            ctx.trace_kind,
+            &mut ctx.last_proto,
+        );
+        ephemeron_tail!(self, ctx, value, Some(cell));
     }
 
     /// Traces the parts of a small string and counts them when the string survives.
@@ -4339,25 +4426,28 @@ impl Heap {
     /// owner-attached VM tables): `owner` is logged as if it had been written.
     pub(crate) fn write_barrier(&mut self, owner: Value) {
         match owner.heap_reference() {
-            Some(HeapReference::ObjectRecord(record_id)) => self.object_records.barrier(record_id, &self.properties),
-            Some(HeapReference::ArrayRecord(record_id)) => self.array_records.barrier(record_id, &self.properties),
-            Some(HeapReference::FunctionRecord(record_id)) => {
-                self.function_records.barrier(record_id, &self.properties)
-            }
-            Some(HeapReference::PromiseRecord(record_id)) => self.promise_records.barrier(record_id, &self.properties),
-            Some(HeapReference::AwaitRecord(record_id)) => self.await_records.barrier(record_id, &self.properties),
-            Some(HeapReference::EnvironmentRecord(record_id)) => self.environment_records.barrier(record_id, &self.properties),
-            Some(HeapReference::IteratorRecord(record_id)) => {
-                self.iterator_records.barrier(record_id, &self.properties)
-            }
-            Some(HeapReference::CollectionRecord(record_id)) => {
-                self.collection_records.barrier(record_id, &self.properties)
-            }
-            Some(HeapReference::WasmGcRecord(record_id)) => self.wasm_gc_records.barrier(record_id, &self.properties),
             Some(HeapReference::LegacySlot(index)) => self.remember(index as usize),
             // Strings and vectors are immutable and hold no edges, so nothing is ever stored
             // into them.
             Some(HeapReference::StringRecord(_) | HeapReference::V128Record(_) | HeapReference::SymbolRecord(_)) | None => {}
+            Some(reference) => self.record_write_barrier(reference),
+        }
+    }
+
+    /// `write_barrier` of a record of one of the record spaces, by its space. The legacy slot and
+    /// the immutable kinds are `write_barrier`'s own.
+    fn record_write_barrier(&mut self, reference: HeapReference) {
+        match reference {
+            HeapReference::ObjectRecord(record_id) => self.object_records.barrier(record_id, &self.properties),
+            HeapReference::ArrayRecord(record_id) => self.array_records.barrier(record_id, &self.properties),
+            HeapReference::FunctionRecord(record_id) => self.function_records.barrier(record_id, &self.properties),
+            HeapReference::PromiseRecord(record_id) => self.promise_records.barrier(record_id, &self.properties),
+            HeapReference::AwaitRecord(record_id) => self.await_records.barrier(record_id, &self.properties),
+            HeapReference::EnvironmentRecord(record_id) => self.environment_records.barrier(record_id, &self.properties),
+            HeapReference::IteratorRecord(record_id) => self.iterator_records.barrier(record_id, &self.properties),
+            HeapReference::CollectionRecord(record_id) => self.collection_records.barrier(record_id, &self.properties),
+            HeapReference::WasmGcRecord(record_id) => self.wasm_gc_records.barrier(record_id, &self.properties),
+            _ => {}
         }
     }
     pub(crate) fn sparse_set(&mut self, array: Value, index: usize, value: Value) {
@@ -4767,17 +4857,30 @@ impl Heap {
         if self.object_store_logs(record_id, value) {
             return false;
         }
-        let form = crate::staged::ic::layout_form(hint);
-        if form == 0
+        if crate::staged::ic::layout_form(hint) == 0
             // SAFETY: the matched layout's shape holds `slot`, in the arena form; the barrier admitted the store.
             && unsafe { self.held_arena_store(record_id, crate::staged::ic::layout_shape(hint), slot, value) } {
             return true;
         }
+        // SAFETY: the caller's contract, and the barrier's test above.
+        unsafe { self.hinted_store_fallback(record_id, hint, slot, value) }
+    }
+
+    /// The rest of `hinted_tracked_store` after its arena store: a packed inline store, or else
+    /// the joining store.
+    ///
+    /// # Safety
+    /// As `hinted_tracked_store`, with the barrier's test passed for this store.
+    #[cold]
+    #[inline(never)]
+    unsafe fn hinted_store_fallback(&mut self, record_id: u32, hint: u32, slot: u16, value: Value) -> bool {
+        // SAFETY: the caller's contract.
+        let record = unsafe { &*self.unlogged_object_record(record_id) };
         // Packed inline values: where the slot's owner already holds the value's class, the store
         // widens nothing, so it is the value's narrow form into its half of the payload word, which
         // encodes no slot type (`store_exact_slot`'s packed arm, without the join). A widening or
         // unnarrowable store, or a marked object, takes the joining store below.
-        if form == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
+        if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
             && unsafe { self.properties.held_slot_word(crate::staged::ic::layout_shape(hint), usize::from(slot), value) }.is_some() {
             if let Some(narrow) = value.to_narrow() {
@@ -5068,30 +5171,42 @@ impl Heap {
         // kind of inline values, so `mark_leaf` stays inlined at a single site.
         let inline = if let Some((link, narrows)) = object.plain_inline_trace() {
             if last_proto.first_link(link) {
-                let proto = link.prototype();
-                if proto.is_heap() && last_proto.first_push(proto) {
-                    work.push(proto);
-                }
+                Self::push_fresh_prototype(last_proto, link.prototype(), work);
             }
             object_roots(trace_kind, owner, object.shape(), false, work);
             Some(narrows.map(|narrow| if Value::narrow_is_heap(narrow) { Value::from_narrow(narrow) } else { Value::UNDEFINED }))
         } else {
-            let proto = object.proto();
-            if proto.is_heap() && last_proto.first_push(proto) {
-                work.push(proto);
-            }
+            Self::push_fresh_prototype(last_proto, object.proto(), work);
             object_roots(trace_kind, owner, object.shape(), object.was_used_as_prototype(), work);
             object.visit_extras_roots(|value| work.push(value));
             object.inline_properties()
         };
         if let Some(values) = inline {
-            for value in values {
-                if value.is_heap() && !value.is_deleted() && !mark_leaf(value, work, last_proto) {
-                    work.push(value);
-                }
-            }
+            Self::push_inline_values(values, work, &mut mark_leaf, last_proto);
         } else {
             properties.append_heap_references(object.properties(), work);
+        }
+    }
+
+    /// Pushes a prototype the walk did not push last (`PushedProtos::first_push`), when it is a heap value.
+    fn push_fresh_prototype(last_proto: &mut PushedProtos, proto: Value, work: &mut Vec<Value>) {
+        if proto.is_heap() && last_proto.first_push(proto) {
+            work.push(proto);
+        }
+    }
+
+    /// Pushes each inline value of an object that is a heap value and not deleted, unless
+    /// `mark_leaf` marks it where the trace finds it (`object_children_marking`).
+    fn push_inline_values(
+        values: impl IntoIterator<Item = Value>,
+        work: &mut Vec<Value>,
+        mark_leaf: &mut impl FnMut(Value, &mut Vec<Value>, &mut PushedProtos) -> bool,
+        last_proto: &mut PushedProtos,
+    ) {
+        for value in values {
+            if value.is_heap() && !value.is_deleted() && !mark_leaf(value, work, last_proto) {
+                work.push(value);
+            }
         }
     }
 
@@ -5294,7 +5409,11 @@ impl Heap {
             }
             last = value;
         };
-        let elements = array.elements();
+        Self::push_heap_elements(array.elements(), work, &mut push);
+    }
+
+    /// Pushes each heap value an array's elements hold, in order, through `push` (`array_children`).
+    fn push_heap_elements(elements: &ArrayElements, work: &mut Vec<Value>, push: &mut impl FnMut(Value, &mut Vec<Value>)) {
         if let Some(values) = elements.wide_values() {
             for &value in values {
                 if value.is_heap() {
@@ -5672,17 +5791,26 @@ fn store_exact_slot(data: &mut Object, properties: &mut ValueArena, slot: usize,
         unsafe { properties.set_flat_at(start, slot, value, ty) };
         return true;
     }
+    store_by_storage(data, properties, slot, value, layout, ty)
+}
+
+/// `store_exact_slot`'s store by the object's storage form, once the plain arena run is ruled
+/// out: false where `layout` declines a store that would widen.
+fn store_by_storage(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    slot: usize,
+    value: Value,
+    layout: PropertyStoreLayout,
+    ty: crate::typed_ir::SlotType,
+) -> bool {
     match data.exact_storage() {
         // SAFETY: as above.
         ExactStorage::Plain(start) => unsafe { properties.set_flat_at(start, slot, value, ty) },
         // An object without extras was never a prototype: its store moves no epoch.
         ExactStorage::PackedInline => {
-            if !data.store_packed_narrow(slot, value.to_narrow()) {
-                if layout != PropertyStoreLayout::MayWiden {
-                    return false;
-                }
-                let length = properties.len(data.properties());
-                widen_inline_storage(data, properties, data.shape(), length, slot, value);
+            if !store_packed_inline(data, properties, slot, value, layout) {
+                return false;
             }
         }
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
@@ -5692,18 +5820,42 @@ fn store_exact_slot(data: &mut Object, properties: &mut ValueArena, slot: usize,
             // SAFETY: as above.
             unsafe { store_extended_slot(data, properties, (slot, ty), value, inline) };
         }
-        // A narrow run takes a narrow value in place; another value widens it first.
-        ExactStorage::Narrow => match value.to_narrow() {
-            // SAFETY: as above.
-            Some(narrow) => unsafe { properties.narrow_set(data.properties(), slot, narrow) },
-            None if layout != PropertyStoreLayout::MayWiden => return false,
-            None => {
-                let wide = properties.widen_for_value(data.properties());
-                data.set_properties(wide, properties);
-                // SAFETY: as above; the widened run holds every slot.
-                unsafe { properties.set_unchecked(data.properties(), slot, value) };
+        ExactStorage::Narrow => {
+            if !store_narrow_run(data, properties, slot, value, layout) {
+                return false;
             }
-        },
+        }
+    }
+    true
+}
+
+/// The store into packed inline storage: the value's narrow form in place, else the storage
+/// widens when `layout` allows it; false where it declines.
+fn store_packed_inline(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+    if data.store_packed_narrow(slot, value.to_narrow()) {
+        return true;
+    }
+    if layout != PropertyStoreLayout::MayWiden {
+        return false;
+    }
+    let length = properties.len(data.properties());
+    widen_inline_storage(data, properties, data.shape(), length, slot, value);
+    true
+}
+
+/// The store into a narrow run: a narrow value in place; another value widens the run first,
+/// unless `layout` declines it (false).
+fn store_narrow_run(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
+    match value.to_narrow() {
+        // SAFETY: as above.
+        Some(narrow) => unsafe { properties.narrow_set(data.properties(), slot, narrow) },
+        None if layout != PropertyStoreLayout::MayWiden => return false,
+        None => {
+            let wide = properties.widen_for_value(data.properties());
+            data.set_properties(wide, properties);
+            // SAFETY: as above; the widened run holds every slot.
+            unsafe { properties.set_unchecked(data.properties(), slot, value) };
+        }
     }
     true
 }
@@ -5730,11 +5882,14 @@ mod offset_order_tests;
 /// objects alternates between theirs and their arrays' (V8-v7 Splay's leaves: one entry
 /// missed about twice per leaf, a third of the pops of a full collection).
 #[derive(Clone, Copy)]
-pub(crate) struct PushedProtos([Value; 2], ProtoLink, [Value; 2]);
+pub(crate) struct PushedProtos([Value; PUSHED_PROTOTYPES], ProtoLink, [Value; PUSHED_PROTOTYPES]);
+
+/// The prototypes a mark walk pushes last, on each side of the walk's own alternation.
+const PUSHED_PROTOTYPES: usize = 2;
 
 impl Default for PushedProtos {
     fn default() -> Self {
-        Self([Value::UNDEFINED; 2], ProtoLink::NULL, [Value::UNDEFINED; 2])
+        Self([Value::UNDEFINED; PUSHED_PROTOTYPES], ProtoLink::NULL, [Value::UNDEFINED; PUSHED_PROTOTYPES])
     }
 }
 
@@ -5776,6 +5931,96 @@ impl PushedProtos {
     }
 }
 
+/// The bytes a narrow value saves: an 8-byte value takes 4 bytes in a container that is narrow whole.
+const BYTES_SAVED_PER_NARROW_VALUE: usize = 4;
+/// Words a map entry takes beside its key and value: a key and a value, both one word.
+const MAP_WORDS_PER_ENTRY: usize = 2;
+/// The reasons a property vector is not narrow, as `StorageCensus::reasons` counts them: some
+/// value is not narrow, every value is but the class is not smaller, or it would be smaller.
+const CENSUS_REASONS: usize = 3;
+const REASON_WIDE: usize = 0;
+const REASON_ELIGIBLE: usize = 1;
+const REASON_SAME_CLASS: usize = 2;
+/// `/proc/self/statm` counts pages of this many kilobytes.
+const RSS_PAGE_KB: usize = 4;
+
+/// The narrow-form tally of one kind of container for `trace_storage_census`.
+#[derive(Default)]
+struct Tally {
+    containers: usize,
+    values: usize,
+    narrow: usize,
+    words: usize,
+}
+
+impl Tally {
+    fn take(&mut self, values: impl Iterator<Item = Value>) {
+        self.containers += 1;
+        for value in values {
+            self.values += 1;
+            if value.to_narrow().is_some() {
+                self.narrow += 1;
+            }
+        }
+    }
+
+    fn line(&self, name: &str) -> String {
+        format!("{name}={}/{}n/{}w/{}c save={}KB", self.values, self.narrow, self.words, self.containers, self.narrow_savings() / 1024)
+    }
+
+    fn narrow_savings(&self) -> usize {
+        self.narrow * BYTES_SAVED_PER_NARROW_VALUE
+    }
+}
+
+/// What `trace_storage_census` tallies over the live containers.
+#[derive(Default)]
+struct StorageCensus {
+    own: Tally,
+    elements: Tally,
+    maps: Tally,
+    sets: Tally,
+    environments: Tally,
+    runs_narrow: usize,
+    reasons: [(usize, usize); CENSUS_REASONS],
+    objects: usize,
+    arrays: usize,
+    functions: usize,
+    cells: usize,
+    map_bytes: usize,
+}
+
+/// Tallies the own-property storage of one object (an array's or a function's included):
+/// its values, and whether it is narrow already, or why not.
+fn census_object(properties: &ValueArena, object: &Object, census: &mut StorageCensus) {
+    let vector = object.properties();
+    if vector.is_dictionary() {
+        return;
+    }
+    let len = properties.len(vector);
+    if !vector.has_inline_property_storage() {
+        census.own.words += properties.capacity(vector);
+    }
+    if vector.is_narrow() || vector.has_inline_property_storage() {
+        // Already 4 bytes a value, or in the record's own word: nothing more to save.
+        census.runs_narrow += usize::from(vector.is_narrow());
+        census.own.containers += 1;
+        census.own.values += len;
+        return;
+    }
+    let all_narrow = (0..len).all(|slot| properties.get(vector, slot).is_some_and(|v| v.to_narrow().is_some()));
+    let idx = if !all_narrow {
+        REASON_WIDE
+    } else if properties.narrow_class_smaller(len) {
+        REASON_ELIGIBLE
+    } else {
+        REASON_SAME_CLASS
+    };
+    census.reasons[idx].0 += 1;
+    census.reasons[idx].1 += len;
+    census.own.take((0..len).filter_map(|slot| properties.get(vector, slot)));
+}
+
 impl Heap {
     /// `QUENCH_TRACE=storage-census`: per container, the live 8-byte values and how many have a
     /// narrow form (`Value::to_narrow`), the bytes that 4-byte storage would save, and the
@@ -5783,83 +6028,81 @@ impl Heap {
     #[cold]
     #[inline(never)]
     fn trace_storage_census(&self) {
-        #[derive(Default)]
-        struct Tally { containers: usize, values: usize, narrow: usize, words: usize }
-        impl Tally {
-            fn take(&mut self, values: impl Iterator<Item = Value>) {
-                self.containers += 1;
-                for value in values {
-                    self.values += 1;
-                    if value.to_narrow().is_some() { self.narrow += 1; }
-                }
-            }
-            fn line(&self, name: &str) -> String {
-                format!("{name}={}/{}n/{}w/{}c save={}KB", self.values, self.narrow, self.words, self.containers, self.narrow_savings() / 1024)
-            }
-            fn narrow_savings(&self) -> usize {
-                // A narrow value takes 4 bytes of the 8, where the container is narrow whole.
-                self.narrow * 4
-            }
-        }
+        let StorageCensus { own, elements, maps, sets, environments, runs_narrow, reasons, objects, arrays, functions, cells, map_bytes } =
+            self.census_containers();
+        let (strings, string_bytes) = self.census_strings();
+        let kinds = self.census_cell_kinds();
+        let kinds = kinds.iter().map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024)).collect::<Vec<_>>().join(",");
+        eprintln!("storage census strings={strings} string_bytes={}KB slot_bytes={} cells[{kinds}]", string_bytes / 1024, std::mem::size_of::<Slot>());
+        eprintln!("storage census reasons: wide={:?} eligible={:?} same_class={:?}", reasons[0], reasons[1], reasons[2]);
+        let rss_kb = std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
+            .map_or(0, |pages| pages * RSS_PAGE_KB);
+        let total = own.narrow_savings() + elements.narrow_savings() + maps.narrow_savings() + sets.narrow_savings();
+        eprintln!(
+            "storage census: rss_kb={rss_kb} records objects={objects} arrays={arrays} functions={functions} cells={cells} arena_words={} {} narrow_runs={runs_narrow} {} {} {} envs={}/{}c map_set_payload={}KB save_total={}KB",
+            self.properties.resident_words(),
+            own.line("own"),
+            elements.line("elements"),
+            maps.line("map"),
+            sets.line("set"),
+            environments.values,
+            environments.containers,
+            map_bytes / 1024,
+            total / 1024,
+        );
+    }
+
+    /// Tallies the live containers for `trace_storage_census`: objects, arrays, functions,
+    /// collections and environments, and the narrow forms of their values.
+    fn census_containers(&self) -> StorageCensus {
         let properties = &self.properties;
-        let mut own = Tally::default();
-        let mut runs_narrow = 0usize;
-        let mut elements = Tally::default();
-        let mut element_capacity = 0usize;
-        let mut reasons = [(0usize, 0usize); 3];
-        let mut take_object = |object: &Object, own: &mut Tally| {
-            let vector = object.properties();
-            if vector.is_dictionary() { return; }
-            let len = properties.len(vector);
-            if !vector.has_inline_property_storage() {
-                own.words += properties.capacity(vector);
-            }
-            if vector.is_narrow() || vector.has_inline_property_storage() {
-                // Already 4 bytes a value, or in the record's own word: nothing more to save.
-                runs_narrow += usize::from(vector.is_narrow());
-                own.containers += 1;
-                own.values += len;
-                return;
-            }
-            let all_narrow = (0..len).all(|slot| properties.get(vector, slot).is_some_and(|v| v.to_narrow().is_some()));
-            let idx = if !all_narrow { 0 } else if properties.narrow_class_smaller(len) { 1 } else { 2 };
-            reasons[idx].0 += 1; reasons[idx].1 += len;
-            own.take((0..len).filter_map(|slot| properties.get(vector, slot)));
-        };
-        let (mut objects, mut arrays, mut functions) = (0usize, 0usize, 0usize);
-        self.object_records.for_each_live(|_, object| { objects += 1; take_object(object, &mut own); });
+        let mut census = StorageCensus::default();
+        self.object_records.for_each_live(|_, object| {
+            census.objects += 1;
+            census_object(properties, object, &mut census);
+        });
         self.array_records.for_each_live(|_, array| {
-            arrays += 1;
-            take_object(array, &mut own);
+            census.arrays += 1;
+            census_object(properties, array, &mut census);
             let backing = array.elements();
-            element_capacity += backing.capacity();
-            elements.words += backing.capacity();
-            elements.take(backing.as_slice().iter().copied());
+            census.elements.words += backing.capacity();
+            census.elements.take(backing.as_slice().iter().copied());
         });
-        self.function_records.for_each_live(|_, function| { functions += 1; take_object(&function.object, &mut own); });
-        let (mut maps, mut sets, mut environments, mut cells) = (Tally::default(), Tally::default(), Tally::default(), 0usize);
-        self.environment_records.for_each_live(|_, environment| {
-            environments.containers += 1;
-            environments.values += environment.slots.len();
-            environments.words += environment.slots.len();
+        self.function_records.for_each_live(|_, function| {
+            census.functions += 1;
+            census_object(properties, &function.object, &mut census);
         });
-        let mut map_bytes = 0usize;
-        cells += self.slots.iter().filter(|slot| slot.cell.is_some()).count();
+        self.census_environments(&mut census);
+        census.cells = self.slots.iter().filter(|slot| slot.cell.is_some()).count();
         self.collection_records.for_each_live(|_, collection| {
-            map_bytes += collection.entries.payload_bytes();
+            census.map_bytes += collection.entries.payload_bytes();
             match &collection.entries {
                 CollectionStorage::Map(entries) => {
-                    maps.words += 2 * entries.capacity();
-                    maps.take(entries.iter().flat_map(|(key, value)| [key, value]));
+                    census.maps.words += MAP_WORDS_PER_ENTRY * entries.capacity();
+                    census.maps.take(entries.iter().flat_map(|(key, value)| [key, value]));
                 }
                 CollectionStorage::Set(entries) => {
-                    sets.words += entries.capacity();
-                    sets.take(entries.iter());
+                    census.sets.words += entries.capacity();
+                    census.sets.take(entries.iter());
                 }
             }
         });
-        let _ = element_capacity;
-        // Strings: records and their unit storage (shared storage counted once).
+        census
+    }
+
+    /// Tallies the live environments for `trace_storage_census`: their count and their slots.
+    fn census_environments(&self, census: &mut StorageCensus) {
+        self.environment_records.for_each_live(|_, environment| {
+            census.environments.containers += 1;
+            census.environments.values += environment.slots.len();
+            census.environments.words += environment.slots.len();
+        });
+    }
+
+    /// The live strings and the bytes of their units, each shared storage counted once.
+    fn census_strings(&self) -> (usize, usize) {
         let (mut strings, mut string_bytes) = (0usize, 0usize);
         let mut seen = rustc_hash::FxHashSet::default();
         self.string_records.for_each_live(|_, string| {
@@ -5868,7 +6111,11 @@ impl Heap {
             if unit_bytes > 0 && seen.insert(unit_address) { string_bytes += unit_bytes; }
             if let Some((address, bytes)) = host { if seen.insert(address) { string_bytes += bytes; } }
         });
-        // Cells by kind, with the payload each owns beyond its slot.
+        (strings, string_bytes)
+    }
+
+    /// The live cells and collections by kind, with the payload each owns beyond its slot.
+    fn census_cell_kinds(&self) -> std::collections::BTreeMap<&'static str, (usize, usize)> {
         let mut kinds: std::collections::BTreeMap<&'static str, (usize, usize)> = Default::default();
         for slot in self.slots.iter() {
             let Some(cell) = slot.cell.as_ref() else { continue };
@@ -5890,25 +6137,6 @@ impl Heap {
             entry.0 += 1;
             entry.1 += collection.entries.payload_bytes();
         });
-        let kinds = kinds.iter().map(|(kind, (count, bytes))| format!("{kind}:{count}/{}KB", bytes / 1024)).collect::<Vec<_>>().join(",");
-        eprintln!("storage census strings={strings} string_bytes={}KB slot_bytes={} cells[{kinds}]", string_bytes / 1024, std::mem::size_of::<Slot>());
-        eprintln!("storage census reasons: wide={:?} eligible={:?} same_class={:?}", reasons[0], reasons[1], reasons[2]);
-        let rss_kb = std::fs::read_to_string("/proc/self/statm")
-            .ok()
-            .and_then(|statm| statm.split_whitespace().nth(1)?.parse::<usize>().ok())
-            .map_or(0, |pages| pages * 4);
-        let total = own.narrow_savings() + elements.narrow_savings() + maps.narrow_savings() + sets.narrow_savings();
-        eprintln!(
-            "storage census: rss_kb={rss_kb} records objects={objects} arrays={arrays} functions={functions} cells={cells} arena_words={} {} narrow_runs={runs_narrow} {} {} {} envs={}/{}c map_set_payload={}KB save_total={}KB",
-            properties.resident_words(),
-            own.line("own"),
-            elements.line("elements"),
-            maps.line("map"),
-            sets.line("set"),
-            environments.values,
-            environments.containers,
-            map_bytes / 1024,
-            total / 1024,
-        );
+        kinds
     }
 }

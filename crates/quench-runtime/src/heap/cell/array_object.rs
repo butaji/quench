@@ -6,6 +6,10 @@
 
 use super::*;
 
+/// The memo of a layout is indexed by a Fibonacci hash of the 32-bit layout, into 16 entries.
+const LAYOUT_MEMO_MULTIPLIER: u32 = 0x9e37_79b9;
+const LAYOUT_MEMO_SHIFT: u32 = 28;
+
 impl ArrayObject {
     /// A new array of `prototype` with no properties: `new` of `Object::new(prototype)`,
     /// made with its arena storage at once.
@@ -16,7 +20,7 @@ impl ArrayObject {
         #[thread_local]
         static mut LAST: [(u32, u32); 16] = [(u32::MAX, 0); 16];
         let meta = Object::encode_array_proto(prototype) | OBJECT_ARRAY;
-        let at = (meta.wrapping_mul(0x9e37_79b9) >> 28) as usize;
+        let at = (meta.wrapping_mul(LAYOUT_MEMO_MULTIPLIER) >> LAYOUT_MEMO_SHIFT) as usize;
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
         let object = if key == meta {
@@ -43,7 +47,7 @@ impl ArrayObject {
         #[thread_local]
         static mut LAST: [(u32, u32); 16] = [(u32::MAX, 0); 16];
         let input = object.layout;
-        let at = (input.wrapping_mul(0x9e37_79b9) >> 28) as usize;
+        let at = (input.wrapping_mul(LAYOUT_MEMO_MULTIPLIER) >> LAYOUT_MEMO_SHIFT) as usize;
         let plain = object.extras_pointer().is_none();
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };

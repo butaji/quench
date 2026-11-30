@@ -1,9 +1,15 @@
 //! A record space's address range: reserved on its first allocation, released with it.
 
-use super::{OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK, RecordId, RecordSpace};
+use super::{HOLE_SPAN_FACTOR, OCCUPANCY_WORD_BITS, RECORDS_PER_BLOCK, RecordId, RecordSpace};
 use std::alloc::Layout;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
+
+/// The page size assumed where the system does not report one, which is also the alignment
+/// every mapping has.
+const PAGE_BYTES_FALLBACK: usize = 4096;
+/// Each failed mapping retries with this fraction of the range it asked for.
+const RESERVE_RETRY_DIVISOR: usize = 2;
 
 /// Whether a record space has its address range: reserved on its first allocation, once;
 /// a failed reservation is not retried.
@@ -44,12 +50,12 @@ unsafe fn unmap_range(base: NonNull<u8>, layout: Layout) {
 #[cfg(target_os = "linux")]
 pub(super) fn page_bytes() -> usize {
     // SAFETY: `sysconf` reads a constant of the system.
-    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096)
+    usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(PAGE_BYTES_FALLBACK)
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn page_bytes() -> usize {
-    4096
+    PAGE_BYTES_FALLBACK
 }
 
 /// Gives the pages of `[start, start + bytes)` back to the kernel (`MADV_DONTNEED`): they stay
@@ -107,13 +113,13 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             Reservation::Unreserved => {}
         }
         // The mapping is page aligned, so it serves any record alignment up to a page.
-        const { assert!(std::mem::align_of::<MaybeUninit<T>>() <= 4096) };
+        const { assert!(std::mem::align_of::<MaybeUninit<T>>() <= PAGE_BYTES_FALLBACK) };
         const { assert!(CAPACITY < u32::MAX as usize) };
         // The whole range where the address space allows it, else half of it, and so on down to
         // `MIN_RESERVED_RECORDS`: a process whose address space is limited (an address-space
         // rlimit, an instrumenting tool's own map) runs with smaller spaces rather than none.
         // A space with a hole (`HOLE`) keeps the ids past it, so it never maps less than them.
-        let floor = CAPACITY.min(MIN_RESERVED_RECORDS.max(2 * HOLE));
+        let floor = CAPACITY.min(MIN_RESERVED_RECORDS.max(HOLE_SPAN_FACTOR * HOLE));
         let mut records = CAPACITY;
         let base = loop {
             let mapped = Layout::array::<MaybeUninit<T>>(records).ok()
@@ -121,7 +127,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 .and_then(|layout| unsafe { map_range(layout) });
             match mapped {
                 Some(base) => break base,
-                None if records > floor => records /= 2,
+                None if records > floor => records /= RESERVE_RETRY_DIVISOR,
                 None => {
                     self.reservation = Reservation::Failed;
                     return false;
