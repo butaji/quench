@@ -128,6 +128,10 @@ pub trait NumericFrame<S: Stage>: Frame<S> + super::GlobalFrame<S> + super::Prop
     /// What the Static facts of a comparison's two operands say (`compare::PairFact`): two numbers of
     /// one domain, or two words compared by identity (addresses or `null`, booleans). `None` where the
     /// frame holds no such facts and the decoded comparison or the words decide it.
+    /// The decoded Number operation `decoded` as the operands' Static facts specialize it (the domain,
+    /// overflow and `-0` handling they decide, rule 1); `decoded` itself where the frame holds no such facts.
+    #[cfg(not(stencil_build))]
+    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation { decoded }
     #[cfg(not(stencil_build))]
     fn static_operands(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> Option<super::compare::PairFact> { None }
 
@@ -217,6 +221,8 @@ fn constant_int32(_number: f64) -> i32 { 0 }
 #[inline(always)]
 pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
     operation: NumberOperation) -> Step<S::Word, F::Control> {
+    #[cfg(not(stencil_build))]
+    let operation = frame.number_by_facts(operation);
     step_of::<{ kind::ANY }, S, F>(stage, frame, operation)
 }
 

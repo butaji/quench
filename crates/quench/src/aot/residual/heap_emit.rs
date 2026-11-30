@@ -55,7 +55,8 @@ impl Emitter<'_, '_> {
         match instruction.op().staged() {
             Some(Decoder::Property) => {}
             Some(Decoder::Call) => return Ok(ClosedPlans { call: true, ..ClosedPlans::default() }),
-            Some(Decoder::Generic) => return Ok(ClosedPlans { generic: instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump, ..ClosedPlans::default() }),
+            Some(Decoder::Generic) => return Ok(ClosedPlans { generic: instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump,
+                number: self.number_plan(pc, state, instruction), ..ClosedPlans::default() }),
             _ => return Ok(ClosedPlans::default()),
         }
         if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
