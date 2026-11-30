@@ -201,6 +201,12 @@ impl Vm {
         if !done {
             return Ok(result);
         }
+        self.complete_yield_star_throw(p, generator, destination, result)
+    }
+
+    /// A delegate's `throw` that reported done with `result`: the `yield*` completes with its `value`, and
+    /// the generator resumes after the `yield*` with that value written to `destination`.
+    fn complete_yield_star_throw(&mut self, p: &ResidualProgram, generator: Value, destination: u16, result: Value) -> Result<Value, JsError> {
         let value_atom = self.runtime_atoms.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
