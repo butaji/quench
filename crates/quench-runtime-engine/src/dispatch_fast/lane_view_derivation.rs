@@ -366,7 +366,7 @@ fn scan_records<'live>(scan: Scan<'_, 'live>) -> Scanned {
 /// One instruction's record: its handler, operand and carried accumulator (`scan_records`).
 #[cfg(feature = "jit")]
 fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u16>, out: &mut Scanned) {
-    let Scan { function, decoded, constants, live, memory_register, entries, wasm, resolves_names, kept_arguments } = scan;
+    let Scan { function, decoded, constants, live, memory_register, entries, .. } = scan;
 
     let instruction = decoded[pc];
     let op = instruction.op();
@@ -403,81 +403,11 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
                 && instruction.imm() as usize <= pc
         };
     // A memory binding installs its view whether or not the record has an operand.
-    let selected = (binds_memory || operand.is_some()).then_some(()).and_then(|_| if binds_memory {
-        Some(LaneHandler {
-            handler: lane_instance_binding_memory as Handler,
-            produces: false,
-        })
-    } else if quench_runtime::staged::wasm_f64_unary(op)
-        && F64UnaryOperator::from_tag(instruction.imm())
-            == Some(F64UnaryOperator::SquareRoot)
-    {
-        handler_in_lane(backward_jump, acc, op as usize)
-            .and_then(|_| {
-                LaneHandler::producer(match acc {
-                    ACC_NONE => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_NONE, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_NONE as u16 }) as Handler,
-                    ACC_A => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_A, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_A as u16 }) as Handler,
-                    ACC_B => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_B, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_B as u16 }) as Handler,
-                    ACC_C => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_C, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_C as u16 }) as Handler,
-                    _ => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_PAIR, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_PAIR as u16 }) as Handler,
-                })
-            })
-    } else if admits_row(op) && op.reads_arguments()
-        && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
-        && kept_arguments.get_or_init(|| function.kept_arguments()).is_some()
-    {
-        // The count of the function's kept arguments: its row with that fact (`row_near`).
-        let row = handler_in_lane(backward_jump, acc, op as usize);
-        row.map(|row| LaneHandler { handler: row_near::<ARGUMENTS_COUNT>(row.handler as *const ()).unwrap_or(row.handler), ..row })
-    } else if quench_runtime::staged::local_read_family(op)
-        && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
-        && let Some(kept) = *kept_arguments.get_or_init(|| function.kept_arguments())
-    {
-        // The binding a keeping activation may leave unmaterialized: its local read's row answers it
-        // (`Frame::arguments_binding`). The object is made where no forwarding call follows the read
-        // and the activation keeps its values to its last read (`KeptArguments::Passes`); else the marker.
-        let forwards = decoded.get(pc + 1).is_some_and(|next| {
-            quench_runtime::staged::forwarded_call_family(next.op()) && next.call_window().last() == Some(instruction.result_register())
-        });
-        let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
-        handler_in_lane(backward_jump, acc, op as usize)
-            .and_then(|row| lane_frame::kept_row(row.handler as *const (), object)
-                .map(|handler| LaneHandler { handler, ..row }))
-    } else if quench_runtime::staged::calls(op) && iteration_step_in_lane(&decoded, pc) {
-        Some(LaneHandler {
-            handler: match for_of_step_in_lane(&decoded, pc) {
-                Some(ForOfTest::Emitted) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::READS_EMITTED as u16 }>(),
-                Some(ForOfTest::Threaded) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::READS_THREADED as u16 }>(),
-                None if binding_step_in_lane(&decoded, pc) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::BINDING as u16 }>(),
-                None => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::STEP as u16 }>(),
-            },
-            produces: false,
-        })
-    } else if spreads_rest_view(instruction) {
-        Some(LaneHandler { handler: call_rest_miss as Handler, produces: false })
-    } else if quench_runtime::staged::writes_environment_slot(op) && resolves_names {
-        None
-    } else if quench_runtime::staged::checked_local(op)
-        && !plain_frame_local(function, instruction.local_slot())
-    {
-        // A slot an environment, a mapped `arguments` or the self binding holds keeps its hand
-        // handler; `specialize_frame_locals` then gives it the handler of its binding facts.
-        Some(LaneHandler { handler: lane_frame::checked_local_hand(op) as Handler, produces: false })
-    } else if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
-        Some(LaneHandler {
-            handler: generated_row!(FIELD_LEAF_READ, ACC_NONE, SINK_SITE) as Handler,
-            produces: false,
-        })
-    } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags && ImmediateLayout::super_construct(instruction.imm()) {
-        // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
-        Some(LaneHandler { handler: derived_frames::super_construct_in_frame as Handler, produces: false })
-    } else if let Some(kind) = returning_kind(instruction) {
-        Some(LaneHandler { handler: returning_handler(kind), produces: false })
-    } else if let Some(handler) = wasm.then(|| wasm_lane_handler(instruction)).flatten() {
-        handler
+    let selected = if binds_memory || operand.is_some() {
+        selected_group_1(Selection { scan, binds_memory, pc, instruction, op, acc, backward_jump })
     } else {
-        handler_in_lane(backward_jump, acc, op as usize)
-    });
+        None
+    };
     // A generated row reads its record's `a` as its result register (`LaneFields::wide`);
     // a record whose `a` carries result flags (a numeric local target) runs the general
     // step, which decodes them, so no row tests for them.
@@ -531,3 +461,124 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
     });
 }
 
+
+/// The inputs of one record's handler selection (`selected_group_1..4`).
+#[cfg(feature = "jit")]
+#[derive(Clone, Copy)]
+struct Selection<'a, 'live> {
+    scan: Scan<'a, 'live>,
+    binds_memory: bool,
+    pc: usize,
+    instruction: WideInstruction,
+    op: quench_runtime::bytecode::Op,
+    acc: u8,
+    backward_jump: bool,
+}
+
+/// One group of the selection `scan_record` makes: its branches in order, then the next group.
+#[cfg(feature = "jit")]
+fn selected_group_1(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+    let Selection { binds_memory, instruction, op, acc, backward_jump, .. } = sel;
+    if binds_memory {
+        Some(LaneHandler {
+            handler: lane_instance_binding_memory as Handler,
+            produces: false,
+        })
+    } else if quench_runtime::staged::wasm_f64_unary(op)
+        && F64UnaryOperator::from_tag(instruction.imm())
+            == Some(F64UnaryOperator::SquareRoot)
+    {
+        handler_in_lane(backward_jump, acc, op as usize)
+            .and_then(|_| {
+                LaneHandler::producer(match acc {
+                    ACC_NONE => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_NONE, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_NONE as u16 }) as Handler,
+                    ACC_A => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_A, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_A as u16 }) as Handler,
+                    ACC_B => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_B, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_B as u16 }) as Handler,
+                    ACC_C => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_C, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_C as u16 }) as Handler,
+                    _ => protocol_row!({ quench_runtime::bytecode::WASM_F64_UNARY_ROW as u16 }, ACC_PAIR, { protocol_family::LOOP | protocol_misses::loops::F64_SQRT_PAIR as u16 }) as Handler,
+                })
+            })
+    } else {
+        selected_group_2(sel)
+    }
+}
+
+/// One group of the selection `scan_record` makes: its branches in order, then the next group.
+#[cfg(feature = "jit")]
+fn selected_group_2(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+    let Scan { function, decoded, kept_arguments, .. } = sel.scan;
+    let Selection { pc, instruction, op, acc, backward_jump, .. } = sel;
+    if admits_row(op) && op.reads_arguments()
+        && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
+        && kept_arguments.get_or_init(|| function.kept_arguments()).is_some()
+    {
+        // The count of the function's kept arguments: its row with that fact (`row_near`).
+        let row = handler_in_lane(backward_jump, acc, op as usize);
+        row.map(|row| LaneHandler { handler: row_near::<ARGUMENTS_COUNT>(row.handler as *const ()).unwrap_or(row.handler), ..row })
+    } else if quench_runtime::staged::local_read_family(op)
+        && function.arguments_slot == u16::try_from(instruction.local_slot()).ok()
+        && let Some(kept) = *kept_arguments.get_or_init(|| function.kept_arguments())
+    {
+        // The binding a keeping activation may leave unmaterialized: its local read's row answers it
+        // (`Frame::arguments_binding`). The object is made where no forwarding call follows the read
+        // and the activation keeps its values to its last read (`KeptArguments::Passes`); else the marker.
+        let forwards = decoded.get(pc + 1).is_some_and(|next| {
+            quench_runtime::staged::forwarded_call_family(next.op()) && next.call_window().last() == Some(instruction.result_register())
+        });
+        let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
+        handler_in_lane(backward_jump, acc, op as usize)
+            .and_then(|row| lane_frame::kept_row(row.handler as *const (), object)
+                .map(|handler| LaneHandler { handler, ..row }))
+    } else if quench_runtime::staged::calls(op) && iteration_step_in_lane(&decoded, pc) {
+        Some(LaneHandler {
+            handler: match for_of_step_in_lane(&decoded, pc) {
+                Some(ForOfTest::Emitted) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::READS_EMITTED as u16 }>(),
+                Some(ForOfTest::Threaded) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::READS_THREADED as u16 }>(),
+                None if binding_step_in_lane(&decoded, pc) => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::BINDING as u16 }>(),
+                None => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::ITERATION | protocol_misses::iteration::STEP as u16 }>(),
+            },
+            produces: false,
+        })
+    } else if spreads_rest_view(instruction) {
+        Some(LaneHandler { handler: call_rest_miss as Handler, produces: false })
+    } else {
+        selected_group_3(sel)
+    }
+}
+
+/// One group of the selection `scan_record` makes: its branches in order, then the next group.
+#[cfg(feature = "jit")]
+fn selected_group_3(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+    let Scan { function, resolves_names, wasm, .. } = sel.scan;
+    let Selection { instruction, op, .. } = sel;
+    if quench_runtime::staged::writes_environment_slot(op) && resolves_names {
+        None
+    } else if quench_runtime::staged::checked_local(op)
+        && !plain_frame_local(function, instruction.local_slot())
+    {
+        // A slot an environment, a mapped `arguments` or the self binding holds keeps its hand
+        // handler; `specialize_frame_locals` then gives it the handler of its binding facts.
+        Some(LaneHandler { handler: lane_frame::checked_local_hand(op) as Handler, produces: false })
+    } else if quench_runtime::staged::reads_named_field(op) && sinks_field_in_lane(instruction) {
+        Some(LaneHandler {
+            handler: generated_row!(FIELD_LEAF_READ, ACC_NONE, SINK_SITE) as Handler,
+            produces: false,
+        })
+    } else if op.immediate_layout() == ImmediateLayout::ConstructCountAndFlags && ImmediateLayout::super_construct(instruction.imm()) {
+        // `super(...)`: the parent pushed in place in the frame the lane runs (`derived_frames`).
+        Some(LaneHandler { handler: derived_frames::super_construct_in_frame as Handler, produces: false })
+    } else if let Some(kind) = returning_kind(instruction) {
+        Some(LaneHandler { handler: returning_handler(kind), produces: false })
+    } else if let Some(handler) = wasm.then(|| wasm_lane_handler(instruction)).flatten() {
+        handler
+    } else {
+        selected_group_4(sel)
+    }
+}
+
+/// One group of the selection `scan_record` makes: its branches in order, then the next group.
+#[cfg(feature = "jit")]
+fn selected_group_4(sel: Selection<'_, '_>) -> Option<LaneHandler> {
+    let Selection { op, acc, backward_jump, .. } = sel;
+    handler_in_lane(backward_jump, acc, op as usize)
+}
