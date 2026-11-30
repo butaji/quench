@@ -105,6 +105,18 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     known.iter().any(|op| *op as u32 == operator).then_some(rank).ok_or_else(|| format!("comparison operator {operator}"))
 }
 
+/// The value `await` yields for `value`: itself for a value that cannot be a thenable. No job is
+/// pending before a residual program's await (its supported operations create none, and a host
+/// call is a synchronous edge), so the await's own resume is the only job and the value it
+/// settles with is the value it was given.
+fn await_value(value: Val) -> Result<Val, String> {
+    match value {
+        Val::Undefined | Val::Null | Val::Int32 | Val::Bounded | Val::Int53 | Val::Number | Val::Text(_)
+        | Val::Boolean | Val::Closure(_) | Val::Process | Val::Console | Val::Log | Val::Argv | Val::Argument => Ok(value),
+        other => Err(format!("await of {other:?}, which may be a thenable")),
+    }
+}
+
 /// The constant number `operand` names, if it is one.
 pub(super) fn constant_number(cx: &Context<'_>, operand: Operand) -> Option<f64> {
     match (operand.kind(), cx.program.constants.get(usize::from(operand.payload()))) {
@@ -118,6 +130,7 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
         Op::Move => register(state, instruction.register_b())?,
+        Op::Await => await_value(register(state, instruction.register_b())?)?,
         Op::LoadEnvLocal => env_local(cx, state, instruction)?,
         Op::Unary => unary(instruction.unary_operator(), register(state, instruction.register_b())?)?,
         Op::IncDec => inc_dec(state, instruction)?,

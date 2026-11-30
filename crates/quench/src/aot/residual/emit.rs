@@ -124,6 +124,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(self.registers + instruction.local_slot(), &kind, held);
                 return self.jump(pc, pc + 1);
             }
+            Op::InitializeTdz => return self.jump(pc, pc + 1),
             Op::SetThisField | Op::SetField => {
                 self.store_field(&state, instruction)?;
                 return self.jump(pc, pc + 1);
@@ -344,7 +345,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
-            Op::Move => self.copy(state, instruction)?,
+            Op::Move | Op::Await => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,
             Op::Binary => self.binary(pc, state, instruction)?,

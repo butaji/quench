@@ -318,7 +318,7 @@ fn solve((program, bodies): (&ResidualProgram, &super::bodies::Bodies), index: u
     facts: &super::heap::Facts, out: &mut Out) -> Result<FunctionKinds, String> {
     let params = &current.params;
     let function = program.function(index);
-    if function.rest || function.is_async || function.is_generator || !function.handlers.is_empty() {
+    if function.rest || function.is_generator || !function.handlers.is_empty() {
         return Err(format!("function {index} is not a plain function"));
     }
     let code = bodies.code(index as u32);
@@ -414,6 +414,10 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
             *state.get_mut(cx.registers + instruction.local_slot()).ok_or("an environment local past the frame")? = value;
             return Ok(None);
         }
+        Op::InitializeTdz => {
+            *state.get_mut(cx.registers + instruction.local_slot()).ok_or("an environment local past the frame")? = Val::Undefined;
+            return Ok(None);
+        }
         Op::SetThisField | Op::SetField => {
             super::heap::store_field(cx, state, instruction, &mut out.facts)?;
             return Ok(None);
@@ -457,6 +461,16 @@ mod tests {
     use super::*;
 
     /// A module's top level is its own entry function; a script's is what the CommonJS wrapper makes.
+    /// A module's top-level await of a value that is no thenable is that value: its lexical
+    /// slot's dead zone opens (`InitializeTdz`) and the store follows, and the await resumes at
+    /// once because a residual program has no pending job before it.
+    #[test]
+    fn a_module_await_of_a_non_thenable_is_its_value() {
+        let program = quench_runtime::Engine::specialize_module_unspecialized(
+            "const x = await 1; console.log(x + process.argv.length);", "await.mjs").unwrap();
+        analyze(&program, quench_runtime::SourceKind::Module).unwrap();
+    }
+
     #[test]
     fn a_module_entry_is_its_top_level_and_a_script_entry_is_the_wrapped_body() {
         let module = quench_runtime::Engine::specialize_module_unspecialized("await 0;", "entry.mjs").unwrap();
