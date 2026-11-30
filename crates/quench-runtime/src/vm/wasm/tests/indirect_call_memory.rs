@@ -149,6 +149,50 @@ fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {
     }
 }
 
+/// Two instances of `module` keep their own environments and memories; a table entry that borrows
+/// the first instance's function still calls with the second instance's memory.
+fn assert_foreign_instance_memory_call(vm: &mut Vm, module: &crate::WasmModule) {
+    let first = vm.instantiate_wasm_module(&module).unwrap();
+    let second = vm.instantiate_wasm_module(&module).unwrap();
+    let first_env = vm.root_value(first.environment).unwrap();
+    let second_env = vm.root_value(second.environment).unwrap();
+    assert_ne!(first_env, second_env);
+    let first_memory = vm.wasm_memory(&first, 0).unwrap();
+    let second_memory = vm.wasm_memory(&second, 0).unwrap();
+    vm.wasm_memory_bulk(first_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x11, 4))
+        .unwrap();
+    vm.wasm_memory_bulk(second_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x22, 4))
+        .unwrap();
+
+    // Point the second instance's table at the first instance's function.
+    // It has the same ProgramId and signature, but must retain its own env.
+    let first_function = vm.wasm_function(&first, 0).unwrap();
+    let second_table = vm.wasm_table(&second, 0).unwrap();
+    vm.wasm_table_fill(second_table, 0, first_function, 1)
+        .unwrap();
+    assert_eq!(
+        vm.invoke_wasm(&second, 1, &[]).unwrap(),
+        Some(crate::WasmValue::I32(0x1111_1111))
+    );
+
+}
+
+/// The indirect caller and its target are compiled: the target has a native entry and no direct reference.
+fn assert_indirect_targets_compiled(vm: &Vm, module: &crate::WasmModule) {
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("indirect caller and target compiled");
+    assert_eq!(compiled.native_entries(0), Some(1));
+    assert_eq!(compiled.native_entries(1), Some(1));
+    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+}
+
 #[test]
 fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
     let signature = crate::WasmSignature {
@@ -221,41 +265,8 @@ fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
     let mut vm = Vm::new(crate::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    let first = vm.instantiate_wasm_module(&module).unwrap();
-    let second = vm.instantiate_wasm_module(&module).unwrap();
-    let first_env = vm.root_value(first.environment).unwrap();
-    let second_env = vm.root_value(second.environment).unwrap();
-    assert_ne!(first_env, second_env);
-    let first_memory = vm.wasm_memory(&first, 0).unwrap();
-    let second_memory = vm.wasm_memory(&second, 0).unwrap();
-    vm.wasm_memory_bulk(first_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x11, 4))
-        .unwrap();
-    vm.wasm_memory_bulk(second_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x22, 4))
-        .unwrap();
-
-    // Point the second instance's table at the first instance's function.
-    // It has the same ProgramId and signature, but must retain its own env.
-    let first_function = vm.wasm_function(&first, 0).unwrap();
-    let second_table = vm.wasm_table(&second, 0).unwrap();
-    vm.wasm_table_fill(second_table, 0, first_function, 1)
-        .unwrap();
-    assert_eq!(
-        vm.invoke_wasm(&second, 1, &[]).unwrap(),
-        Some(crate::WasmValue::I32(0x1111_1111))
-    );
-
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("indirect caller and target compiled");
-    assert_eq!(compiled.native_entries(0), Some(1));
-    assert_eq!(compiled.native_entries(1), Some(1));
-    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+    assert_foreign_instance_memory_call(&mut vm, &module);
+    assert_indirect_targets_compiled(&vm, &module);
 }
 
 #[test]
