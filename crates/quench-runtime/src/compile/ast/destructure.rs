@@ -53,12 +53,51 @@ pub(super) enum AssignmentReference {
     },
 }
 
+/// The `AssignmentOperator` discriminants of the logical assignments, as `u8` operator codes.
+const LOGICAL_OR_ASSIGN: u8 = AssignmentOperator::LogicalOr as u8;
+const LOGICAL_AND_ASSIGN: u8 = AssignmentOperator::LogicalAnd as u8;
+const LOGICAL_NULLISH_ASSIGN: u8 = AssignmentOperator::LogicalNullish as u8;
 /// The rejection for a destructuring key the compiler does not lower.
 const DESTRUCTURING_KEY_UNSUPPORTED: &str = "destructuring key is unsupported";
 /// The rejection for an assignment target the compiler does not lower.
 const ASSIGNMENT_TARGET_UNSUPPORTED: &str = "assignment target unsupported";
 
 impl FunctionCompiler<'_, '_> {
+    /// The jump that skips the right side of the logical assignment `operator` (`||=`, `&&=`,
+    /// `??=`) when `old` settles it; the caller patches it to the store's end.
+    fn logical_assignment_skip(&mut self, operator: u8, old: Register) -> usize {
+        match operator {
+            LOGICAL_OR_ASSIGN => {
+                let evaluate_right = self.emit(Op::JumpFalse, old, 0, 0, 0);
+                let skip = self.emit(Op::Jump, 0, 0, 0, 0);
+                self.patch(evaluate_right);
+                skip
+            }
+            LOGICAL_AND_ASSIGN => self.emit(Op::JumpFalse, old, 0, 0, 0),
+            LOGICAL_NULLISH_ASSIGN => {
+                let null = self.literal(Constant::Null);
+                let is_null = self.emit_binary(
+                    BinaryOperator::StrictEquality as u32,
+                    Operand::register(old),
+                    Operand::register(null),
+                );
+                let not_null = self.emit(Op::JumpFalse, is_null, 0, 0, 0);
+                let evaluate_null = self.emit(Op::Jump, 0, 0, 0, 0);
+                self.patch(not_null);
+                let undefined = self.literal(Constant::Undefined);
+                let is_undefined = self.emit_binary(
+                    BinaryOperator::StrictEquality as u32,
+                    Operand::register(old),
+                    Operand::register(undefined),
+                );
+                let skip = self.emit(Op::JumpFalse, is_undefined, 0, 0, 0);
+                self.patch(evaluate_null);
+                skip
+            }
+            _ => unreachable!(),
+        }
+    }
+
     pub(super) fn assignment(&mut self, value: &AssignmentExpression<'_>) -> Register {
         if let Some(target) = value.left.as_simple_assignment_target() {
             let write_source = self.owner.source_delimiter(
@@ -109,36 +148,7 @@ impl FunctionCompiler<'_, '_> {
             let reference = self.canonicalize_assignment_reference(reference, true);
             let old = self.load_assignment_reference(reference);
             if (13..=15).contains(&operator) {
-                let skip = match operator {
-                    13 => {
-                        let evaluate_right = self.emit(Op::JumpFalse, old, 0, 0, 0);
-                        let skip = self.emit(Op::Jump, 0, 0, 0, 0);
-                        self.patch(evaluate_right);
-                        skip
-                    }
-                    14 => self.emit(Op::JumpFalse, old, 0, 0, 0),
-                    15 => {
-                        let null = self.literal(Constant::Null);
-                        let is_null = self.emit_binary(
-                            BinaryOperator::StrictEquality as u32,
-                            Operand::register(old),
-                            Operand::register(null),
-                        );
-                        let not_null = self.emit(Op::JumpFalse, is_null, 0, 0, 0);
-                        let evaluate_null = self.emit(Op::Jump, 0, 0, 0, 0);
-                        self.patch(not_null);
-                        let undefined = self.literal(Constant::Undefined);
-                        let is_undefined = self.emit_binary(
-                            BinaryOperator::StrictEquality as u32,
-                            Operand::register(old),
-                            Operand::register(undefined),
-                        );
-                        let skip = self.emit(Op::JumpFalse, is_undefined, 0, 0, 0);
-                        self.patch(evaluate_null);
-                        skip
-                    }
-                    _ => unreachable!(),
-                };
+                let skip = self.logical_assignment_skip(operator, old);
                 let right = self.expression(&value.right);
                 if Self::anonymous_function_definition(&value.right)
                     && let Some(name) = self.assignment_identifier_name(&value.left)
