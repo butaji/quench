@@ -74,14 +74,7 @@ var result = [first.join(), afterDelete.join(), afterHide.join(), afterAdd.join(
     );
 }
 
-#[test]
-fn lane_private_sites_read_by_shape_while_homes_are_unique() {
-    // Warm private reads, stores, method reads and `#x in` answer from the receiver's shape
-    // while the class owning the name was evaluated once; a second evaluation of a class
-    // makes a second home and shares that class's names alone, after which a warmed site of
-    // one still refuses an object of the first home's class, and the other classes' sites
-    // keep their shapes.
-    let source = r#"
+const PRIVATE_SHAPE_SITES_SOURCE: &str = r#"
       const out = [];
       class V {
         #x; #y;
@@ -134,6 +127,15 @@ fn lane_private_sites_read_by_shape_while_homes_are_unique() {
       out.push(after);
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_private_sites_read_by_shape_while_homes_are_unique() {
+    // Warm private reads, stores, method reads and `#x in` answer from the receiver's shape
+    // while the class owning the name was evaluated once; a second evaluation of a class
+    // makes a second home and shares that class's names alone, after which a warmed site of
+    // one still refuses an object of the first home's class, and the other classes' sites
+    // keep their shapes.
+    let source = PRIVATE_SHAPE_SITES_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-private-unique-homes.js").unwrap()).unwrap();
