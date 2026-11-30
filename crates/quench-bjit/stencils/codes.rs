@@ -90,3 +90,7 @@ pub const fn holds_int(place: u8) -> bool {
     matches!(place, PIN..=LAST_INT_PIN | MEMINT)
 }
 
+/// Whether `kind` ignores the order of its two operands (its stencil for (a, b) serves (b, a) with the operands' holes swapped).
+pub fn commutes(kind: u8) -> bool {
+    matches!(kind, ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EQ | NE)
+}

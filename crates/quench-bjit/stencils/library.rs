@@ -41,11 +41,6 @@ fn speculates(kind: u8, places: [u8; 3], spec: bool) -> bool {
     }
 }
 
-/// Whether `kind` ignores the order of its two operands (its stencil for (a, b) serves (b, a) with the operands' holes swapped).
-pub fn commutes(kind: u8) -> bool {
-    matches!(kind, ADD | MUL | IMUL | AND | OR | XOR | MIN | MAX | ADD_NO_OVERFLOW | EQ | NE)
-}
-
 /// The row whose stencil computes `code`: operands and speculation a row ignores are fixed.
 pub fn canonical((kind, dst, a, b, spec): Code) -> Code {
     // The operands a kind ignores are fixed first, so the float test sees only the ones it reads.
