@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The most parameters an exported function's frame call takes: one bit per parameter of the
+/// `f32_params` mask.
+const FRAME_CALL_MAX_PARAMS: usize = u16::BITS as usize;
+
 impl Vm {
     /// The frozen, null-prototype exports object of a fresh instance.
     pub(super) fn wasm_exports_object(
@@ -101,7 +105,7 @@ impl Vm {
             &[ty @ (WasmType::I32 | WasmType::F32 | WasmType::F64)] => Some(ty),
             _ => return None,
         };
-        if signature.params.len() > 16 {
+        if signature.params.len() > FRAME_CALL_MAX_PARAMS {
             return None;
         }
         let mut f32_params = 0u16;
@@ -162,6 +166,20 @@ impl Vm {
             .defined_signature(index)
             .ok_or_else(|| JsError::validation("missing Wasm function signature".into()))?;
         let declarations = Some(&signatures.declarations);
+        let encoded = self.encode_wasm_export_arguments(p, args, signature, declarations)?;
+        let result = self.run_wasm_export(p, program, environment, index, &encoded)?;
+        self.decode_wasm_export_results(p, &signature.results, result, declarations)
+    }
+
+    /// The arguments of an export call as encoded VM values, one per parameter of `signature`
+    /// (`undefined` past the end of `args`).
+    fn encode_wasm_export_arguments(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        signature: &crate::WasmSignature,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>, JsError> {
         let mut encoded: smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]> =
             smallvec::SmallVec::with_capacity(signature.params.len());
         if signature.params.iter().any(|ty| encoding_allocates(*ty)) {
@@ -181,8 +199,21 @@ impl Vm {
                 encoded.push(self.encode_wasm_value(value));
             }
         }
+        Ok(encoded)
+    }
+
+    /// Runs the export function `index` of `program` in `environment` on the encoded `encoded`
+    /// arguments, compiled where it can be, else interpreted. The encoded result, or the trap.
+    fn run_wasm_export(
+        &mut self,
+        p: &ResidualProgram,
+        program: ProgramId,
+        environment: Value,
+        index: u32,
+        encoded: &[Value],
+    ) -> Result<Value, JsError> {
         let previous = self.replace_active_program(program);
-        let result = match self.run_compiled(program, environment, index, &encoded) {
+        let result = match self.run_compiled(program, environment, index, encoded) {
             Some(result) => result,
             None => match self.programs.get(program) {
                 Some(residual) => {
@@ -199,7 +230,7 @@ impl Vm {
                         index,
                         environment,
                         Value::UNDEFINED,
-                        &encoded,
+                        encoded,
                         CallContext::Internal,
                     )
                 }
@@ -207,8 +238,18 @@ impl Vm {
             },
         };
         self.set_active_program(previous);
-        let result = result.map_err(|error| self.trap_raised_in_javascript(p, error))?;
-        match signature.results.as_slice() {
+        result.map_err(|error| self.trap_raised_in_javascript(p, error))
+    }
+
+    /// The JavaScript value of an export call's encoded `result`, of the result types `types`.
+    fn decode_wasm_export_results(
+        &mut self,
+        p: &ResidualProgram,
+        types: &[WasmType],
+        result: Value,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<Value, JsError> {
+        match types {
             [] => Ok(Value::UNDEFINED),
             &[ty] => {
                 let value = self.decode_wasm_value_in(result, ty, declarations)?;

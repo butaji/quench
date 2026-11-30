@@ -158,6 +158,59 @@ impl Vm {
         }
     }
 
+    /// The value an import names in the `imports` object: its field `name.name` of the module
+    /// namespace `name.module`, which must be an object.
+    fn wasm_import_field(&mut self, p: &ResidualProgram, imports: Value, name: &crate::WasmImportName) -> Result<Value, JsError> {
+        let module_atom = self.intern_atom(&name.module);
+        let namespace = self.get_property(p, imports, module_atom)?;
+        if !self.is_object_like(namespace) {
+            return Err(self.type_error(
+                p,
+                format!(
+                    "WebAssembly import module '{}' must be an object",
+                    name.module
+                ),
+            ));
+        }
+        let field_atom = self.intern_atom(&name.name);
+        self.get_property(p, namespace, field_atom)
+    }
+
+    /// Resolves each import of `module` (`import_kinds`, in order) from the `imports` object to a
+    /// value of its kind, rooted in `roots` in import order.
+    fn resolve_wasm_import_values(
+        &mut self,
+        p: &ResidualProgram,
+        module: &crate::WasmModule,
+        imports: Value,
+        import_kinds: &[(crate::WasmImportName, ExternalKind)],
+        roots: &mut Vec<RootId>,
+    ) -> Result<(), JsError> {
+        let mut function_index = 0;
+        for (name, kind) in import_kinds {
+            let value = self.wasm_import_field(p, imports, name)?;
+            let value = match kind {
+                ExternalKind::Func | ExternalKind::FuncExact => {
+                    let index = function_index;
+                    function_index += 1;
+                    self.wasm_import_function(p, module, index, value, name)?
+                }
+                ExternalKind::Global => self.wasm_import_global(p, module, name, value)?,
+                ExternalKind::Memory => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmMemory { .. })
+                })?,
+                ExternalKind::Table => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmTable { .. })
+                })?,
+                ExternalKind::Tag => self.wasm_import_object(p, value, name, |cell| {
+                    matches!(cell, Cell::WasmTag { .. })
+                })?,
+            };
+            roots.push(self.root(value));
+        }
+        Ok(())
+    }
+
     /// Resolves each import from `imports`, instantiates `module` and returns its
     /// `WebAssembly.Instance`.
     pub(super) fn wasm_instantiate(
@@ -178,43 +231,9 @@ impl Vm {
             return Err(self.type_error(p, "WebAssembly module requires an imports object".into()));
         }
         let mut roots = Vec::with_capacity(import_kinds.len());
-        let resolved = (|| {
-            let mut function_index = 0;
-            for (name, kind) in &import_kinds {
-                let module_atom = self.intern_atom(&name.module);
-                let namespace = self.get_property(p, imports, module_atom)?;
-                if !self.is_object_like(namespace) {
-                    return Err(self.type_error(
-                        p,
-                        format!(
-                            "WebAssembly import module '{}' must be an object",
-                            name.module
-                        ),
-                    ));
-                }
-                let field_atom = self.intern_atom(&name.name);
-                let value = self.get_property(p, namespace, field_atom)?;
-                let value = match kind {
-                    ExternalKind::Func | ExternalKind::FuncExact => {
-                        let index = function_index;
-                        function_index += 1;
-                        self.wasm_import_function(p, module, index, value, name)?
-                    }
-                    ExternalKind::Global => self.wasm_import_global(p, module, name, value)?,
-                    ExternalKind::Memory => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmMemory { .. })
-                    })?,
-                    ExternalKind::Table => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmTable { .. })
-                    })?,
-                    ExternalKind::Tag => self.wasm_import_object(p, value, name, |cell| {
-                        matches!(cell, Cell::WasmTag { .. })
-                    })?,
-                };
-                roots.push(self.root(value));
-            }
-            self.instantiate_wasm_module_with_imports(module, &roots)
-        })();
+        let resolved = self
+            .resolve_wasm_import_values(p, module, imports, &import_kinds, &mut roots)
+            .and_then(|()| self.instantiate_wasm_module_with_imports(module, &roots));
         for root in roots {
             self.release_root(root);
         }

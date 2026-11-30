@@ -56,6 +56,12 @@ impl Vm {
                 ty,
             );
         }
+        self.wasm_builtin_reference_valid(value, ty)
+    }
+
+    /// Whether `value` is a reference of one of the built-in heap types: an i31, an `eq`, an
+    /// `any`, an exception or a function.
+    fn wasm_builtin_reference_valid(&self, value: Value, ty: wasmparser::RefType) -> bool {
         match ty.heap_type() {
             wasmparser::HeapType::Abstract {
                 shared: false,
@@ -292,6 +298,19 @@ impl Vm {
         // Both ranges are checked before writes, including empty copies.
         let output = table_range(output, length, self.wasm_table_elements(destination)?.len())?;
         let input = table_range(input, length, self.wasm_table_elements(source)?.len())?;
+        self.wasm_table_elements_copy(destination, source, output, input);
+        Ok(())
+    }
+
+    /// Copies the checked `input` range of the table `source` into the `output` range of the table
+    /// `destination`; within one table the copy is an overlapping move.
+    fn wasm_table_elements_copy(
+        &mut self,
+        destination: Value,
+        source: Value,
+        output: std::ops::Range<usize>,
+        input: std::ops::Range<usize>,
+    ) {
         if destination == source {
             let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(destination) else {
                 unreachable!()
@@ -313,7 +332,6 @@ impl Vm {
             };
             destination_elements.copy_from(output, source_elements, input);
         }
-        Ok(())
     }
 }
 

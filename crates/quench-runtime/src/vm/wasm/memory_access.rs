@@ -207,7 +207,18 @@ impl Vm {
         if output.is_empty() {
             return Ok(());
         }
-        let source = source.expect("nonempty source range");
+        self.copy_wasm_memory_buffer(destination, source.expect("nonempty source range"), input, output)
+    }
+
+    /// Copies the checked `input` range of the array buffer `source` into the `output` range of the
+    /// linear memory `destination`, through the memory's own storage where the two share it.
+    fn copy_wasm_memory_buffer(
+        &mut self,
+        destination: Value,
+        source: Value,
+        input: std::ops::Range<usize>,
+        output: std::ops::Range<usize>,
+    ) -> Result<(), JsError> {
         let Some(Cell::WasmMemory {
             bytes: destination, ..
         }) = self.heap.get(destination)

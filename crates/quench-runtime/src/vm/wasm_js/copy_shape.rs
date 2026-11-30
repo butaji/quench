@@ -4,6 +4,7 @@
 //! text or name decides it.
 
 use super::*;
+use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_ARITY;
 use crate::bytecode::{Atom, FieldBase, FieldLookup, Operand, OperandKind, Register, RETURN_REGISTER};
 use crate::staged::{Arguments, CallOperation, Callee, DecodeContext, Invocation, NumberOperation, Operation, Receiver};
 use crate::vm::operations::NumberArithmetic;
@@ -24,6 +25,10 @@ enum BodyValue {
     /// Any other value.
     Other,
 }
+
+/// The parameter the body's `copyWithin` reads its source from, and the one its byte count comes from.
+const SOURCE_PARAMETER: usize = 1;
+const COUNT_PARAMETER: usize = 2;
 
 /// The call's arguments, in order: `dest`, `src` and `src + num`.
 const COPY_WITHIN_ARGUMENTS: [BodyValue; 3] = [
@@ -153,8 +158,8 @@ impl CopyWithinBody<'_> {
     }
 
     fn sum(&mut self, destination: Register, left: Operand, right: Operand) -> bool {
-        let adds_parameters = self.operand(left) == BodyValue::Parameter(1)
-            && self.operand(right) == BodyValue::Parameter(2);
+        let adds_parameters = self.operand(left) == BodyValue::Parameter(SOURCE_PARAMETER)
+            && self.operand(right) == BodyValue::Parameter(COUNT_PARAMETER);
         if self.summed || !adds_parameters {
             return false;
         }
@@ -260,7 +265,7 @@ impl Vm {
         };
         let program = self.programs.get(*program_id)?;
         let metadata = program.function_get(*function_id as usize)?;
-        if metadata.params != 3
+        if usize::from(metadata.params) != EMSCRIPTEN_MEMCPY_ARITY
             || metadata.inherited_with_scope
             || !metadata.binding_sites.is_empty()
         {
@@ -269,10 +274,21 @@ impl Vm {
         let (depth, slot) = copy_within_capture(&program, metadata)?;
         let owner_environment = self.environment_capture_env(*env, false, depth)?;
         let view_atom = self.captured_binding_atom(owner_environment, slot)?;
-        // Verify that the statically resolved binding still names this slot in a
-        // plain lexical environment. Captured with/eval scopes can shadow a static
-        // outer declaration even though their parent chain also contains that slot.
-        let mut environment = *env;
+        self.lexical_capture_owner(*env, owner_environment, view_atom, slot)
+    }
+
+    /// Verifies that the statically resolved binding still names this slot in a plain lexical
+    /// environment, walking from `environment` out to `owner_environment`, and gives the owner's
+    /// capture location. Captured with/eval scopes can shadow a static outer declaration even though
+    /// their parent chain also contains that slot.
+    fn lexical_capture_owner(
+        &self,
+        environment: Value,
+        owner_environment: Value,
+        view_atom: Atom,
+        slot: u16,
+    ) -> Option<(Value, usize)> {
+        let mut environment = environment;
         loop {
             let crate::heap::EnvironmentRecord {
                 parent,
@@ -280,29 +296,13 @@ impl Vm {
                 slots,
                 scope,
             } = self.heap.environment(environment)?;
-            if scope.root_eval_scope()
-                || scope.binding_site_pc().is_some()
-                || !scope.with_objects().is_empty()
-                || self
-                    .heap
-                    .environment_bindings(environment)?
-                    .iter()
-                    .any(|(atom, _)| *atom == view_atom)
-            {
+            if self.scope_shadows_capture(environment, scope, view_atom)? {
                 return None;
             }
             if environment == owner_environment {
                 let owner_program_id = super::program_store::ProgramId::from_raw(scope.program()?);
                 let owner_program = self.programs.get(owner_program_id)?;
-                let owner_metadata = owner_program.function_get(*owner_function as usize)?;
-                let owns_atom = if *owner_function == super::ROOT_FUNCTION_ID {
-                    owner_metadata.declares_global_lexical(view_atom)
-                        || (owner_program.root_variables_are_local()
-                            && owner_metadata.global_var_atoms().contains(&view_atom))
-                } else {
-                    owner_metadata.declares_environment_atom(view_atom)
-                };
-                if !owns_atom
+                if !self.owner_declares_atom(&owner_program, *owner_function, view_atom)?
                     || self.local_binding_slot(&owner_program, *owner_function, view_atom)?
                         != usize::from(slot)
                     || usize::from(slot) >= slots.len()
@@ -313,6 +313,34 @@ impl Vm {
             }
             environment = *parent;
         }
+    }
+
+    /// Whether the scope `scope` of `environment` can shadow the binding `view_atom`: a root eval
+    /// scope, a binding site, a with-object, or a binding of the atom itself.
+    fn scope_shadows_capture(&self, environment: Value, scope: &crate::heap::EnvironmentScopeRef, view_atom: Atom) -> Option<bool> {
+        Some(
+            scope.root_eval_scope()
+                || scope.binding_site_pc().is_some()
+                || !scope.with_objects().is_empty()
+                || self
+                    .heap
+                    .environment_bindings(environment)?
+                    .iter()
+                    .any(|(atom, _)| *atom == view_atom),
+        )
+    }
+
+    /// Whether function `owner_function` of `owner_program` declares `view_atom` as its own: a
+    /// root's global declaration, else one of its environment atoms.
+    fn owner_declares_atom(&self, owner_program: &ResidualProgram, owner_function: u32, view_atom: Atom) -> Option<bool> {
+        let owner_metadata = owner_program.function_get(owner_function as usize)?;
+        Some(if owner_function == super::ROOT_FUNCTION_ID {
+            owner_metadata.declares_global_lexical(view_atom)
+                || (owner_program.root_variables_are_local()
+                    && owner_metadata.global_var_atoms().contains(&view_atom))
+        } else {
+            owner_metadata.declares_environment_atom(view_atom)
+        })
     }
 
     /// The atom of the binding in local `slot` of the function that owns `environment`: the name a

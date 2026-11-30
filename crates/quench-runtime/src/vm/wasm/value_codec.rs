@@ -195,59 +195,80 @@ impl Vm {
             crate::WasmType::Reference {
                 kind: crate::WasmReferenceKind::DeclaredGc { .. },
                 nullable,
-            } => {
-                let Some(target_owner) = declarations else {
-                    return false;
-                };
-                if value.is_null() {
-                    return nullable;
-                }
-                let Some(record) = self.heap.wasm_gc(value) else {
-                    return false;
-                };
-                record.declarations().reference_subtype(
-                    wasmparser::RefType::new(
-                        false,
-                        wasmparser::HeapType::Exact(wasmparser::UnpackedIndex::Module(record.ty())),
-                    )
-                    .unwrap(),
-                    target_owner,
-                    ty.reference_type().unwrap(),
-                )
-            }
+            } => self.wasm_declared_gc_reference_valid(value, ty, nullable, declarations),
             crate::WasmType::Reference {
                 kind: crate::WasmReferenceKind::DeclaredFunction { index, exact },
                 nullable,
-            } => {
-                let Some(declarations) = declarations else {
-                    return false;
-                };
-                if value.is_null() {
-                    return nullable;
-                }
-                match self.heap.function(value) {
-                    Some(FunctionRecord {
-                        kind: FunctionKind::User(program, function),
-                        ..
-                    }) => self.programs.wasm_signatures(*program).is_some_and(|pool| {
-                        pool.defined_type_index(*function).is_some_and(|actual| {
-                            pool.matches_declaration(actual, declarations, index, exact)
-                        })
-                    }),
-                    Some(FunctionRecord {
-                        kind: FunctionKind::Native(Native::WasmHost),
-                        ..
-                    }) => self
-                        .wasm_callable_signature(value)
-                        .is_some_and(|signature| {
-                            declarations.matches_implicit_function(index as usize, signature)
-                        }),
-                    _ => false,
-                }
-            }
+            } => self.wasm_declared_function_reference_valid(value, index, exact, nullable, declarations),
             _ => ty
                 .reference_type()
                 .is_some_and(|ty| self.wasm_reference_valid(value, ty)),
+        }
+    }
+
+    /// Whether `value` is a reference of the declared GC type `ty`, a subtype of it in the
+    /// declarations `declarations` (`nullable` admits null).
+    fn wasm_declared_gc_reference_valid(
+        &self,
+        value: Value,
+        ty: crate::WasmType,
+        nullable: bool,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> bool {
+        let Some(target_owner) = declarations else {
+            return false;
+        };
+        if value.is_null() {
+            return nullable;
+        }
+        let Some(record) = self.heap.wasm_gc(value) else {
+            return false;
+        };
+        record.declarations().reference_subtype(
+            wasmparser::RefType::new(
+                false,
+                wasmparser::HeapType::Exact(wasmparser::UnpackedIndex::Module(record.ty())),
+            )
+            .unwrap(),
+            target_owner,
+            ty.reference_type().unwrap(),
+        )
+    }
+
+    /// Whether `value` is a function that matches the declared function type `index` (exact when
+    /// `exact`) in `declarations`, where `nullable` admits null.
+    fn wasm_declared_function_reference_valid(
+        &self,
+        value: Value,
+        index: u32,
+        exact: bool,
+        nullable: bool,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> bool {
+        let Some(declarations) = declarations else {
+            return false;
+        };
+        if value.is_null() {
+            return nullable;
+        }
+        match self.heap.function(value) {
+            Some(FunctionRecord {
+                kind: FunctionKind::User(program, function),
+                ..
+            }) => self.programs.wasm_signatures(*program).is_some_and(|pool| {
+                pool.defined_type_index(*function).is_some_and(|actual| {
+                    pool.matches_declaration(actual, declarations, index, exact)
+                })
+            }),
+            Some(FunctionRecord {
+                kind: FunctionKind::Native(Native::WasmHost),
+                ..
+            }) => self
+                .wasm_callable_signature(value)
+                .is_some_and(|signature| {
+                    declarations.matches_implicit_function(index as usize, signature)
+                }),
+            _ => false,
         }
     }
 
@@ -280,35 +301,7 @@ impl Vm {
         declarations: Option<&crate::WasmTypes>,
     ) -> Result<crate::WasmValue, JsError> {
         if let crate::WasmType::Reference { kind, .. } = ty {
-            if ty.requires_declarations() && declarations.is_none() {
-                return Err(JsError::validation(
-                    "Wasm reference requires a declaration owner".into(),
-                ));
-            }
-            if !self.wasm_reference_valid_in(value, ty, declarations) {
-                let message = match kind {
-                    crate::WasmReferenceKind::DeclaredGc { .. } => {
-                        "unsupported Wasm GC reference representation"
-                    }
-                    crate::WasmReferenceKind::DeclaredFunction { .. } => {
-                        "Wasm function reference type mismatch"
-                    }
-                    _ => "invalid Wasm reference representation",
-                };
-                return Err(JsError::validation(message.into()));
-            }
-            return Ok(match kind {
-                crate::WasmReferenceKind::Function
-                | crate::WasmReferenceKind::BottomFunction
-                | crate::WasmReferenceKind::DeclaredFunction { .. } => {
-                    crate::WasmValue::FuncRef(value)
-                }
-                crate::WasmReferenceKind::External | crate::WasmReferenceKind::BottomExternal => {
-                    crate::WasmValue::ExternRef(value)
-                }
-                crate::WasmReferenceKind::Internal(_)
-                | crate::WasmReferenceKind::DeclaredGc { .. } => crate::WasmValue::GcRef(value),
-            });
+            return self.decode_wasm_reference_slow(value, ty, kind, declarations);
         }
         // A vector lives only in its cell, which the scalar probes below would miss first.
         if ty == crate::WasmType::V128 {
@@ -317,12 +310,57 @@ impl Vm {
                 _ => Err(JsError::validation("invalid Wasm scalar representation".into())),
             };
         }
-        let bits = if let Some(bits) = value.as_int() {
+        let bits = self.scalar_bits_of(value);
+        bits.and_then(|bits| ty.decode(bits))
+            .ok_or_else(|| JsError::validation("invalid Wasm scalar representation".into()))
+    }
+
+    /// The bits a scalar value holds: a tagged 32-bit integer, a 64-bit payload, or a vector's cell.
+    fn scalar_bits_of(&self, value: Value) -> Option<crate::wasm::ScalarBits> {
+        if let Some(bits) = value.as_int() {
             Some(crate::wasm::ScalarBits::Bits32(bits as u32))
         } else if let Some(bits) = self.decode_bits64(value) {
             Some(crate::wasm::ScalarBits::Bits64(bits))
-        } else { self.heap.v128(value).map(crate::wasm::ScalarBits::Bits128) };
-        bits.and_then(|bits| ty.decode(bits))
-            .ok_or_else(|| JsError::validation("invalid Wasm scalar representation".into()))
+        } else { self.heap.v128(value).map(crate::wasm::ScalarBits::Bits128) }
+    }
+
+    /// The value of a reference operand of type `ty`, whose representation kind is `kind`: checked
+    /// against the declarations, then wrapped as the reference class its kind names.
+    fn decode_wasm_reference_slow(
+        &self,
+        value: Value,
+        ty: crate::WasmType,
+        kind: crate::WasmReferenceKind,
+        declarations: Option<&crate::WasmTypes>,
+    ) -> Result<crate::WasmValue, JsError> {
+        if ty.requires_declarations() && declarations.is_none() {
+            return Err(JsError::validation(
+                "Wasm reference requires a declaration owner".into(),
+            ));
+        }
+        if !self.wasm_reference_valid_in(value, ty, declarations) {
+            let message = match kind {
+                crate::WasmReferenceKind::DeclaredGc { .. } => {
+                    "unsupported Wasm GC reference representation"
+                }
+                crate::WasmReferenceKind::DeclaredFunction { .. } => {
+                    "Wasm function reference type mismatch"
+                }
+                _ => "invalid Wasm reference representation",
+            };
+            return Err(JsError::validation(message.into()));
+        }
+        Ok(match kind {
+            crate::WasmReferenceKind::Function
+            | crate::WasmReferenceKind::BottomFunction
+            | crate::WasmReferenceKind::DeclaredFunction { .. } => {
+                crate::WasmValue::FuncRef(value)
+            }
+            crate::WasmReferenceKind::External | crate::WasmReferenceKind::BottomExternal => {
+                crate::WasmValue::ExternRef(value)
+            }
+            crate::WasmReferenceKind::Internal(_)
+            | crate::WasmReferenceKind::DeclaredGc { .. } => crate::WasmValue::GcRef(value),
+        })
     }
 }
