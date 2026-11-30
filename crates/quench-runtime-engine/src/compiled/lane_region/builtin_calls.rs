@@ -79,20 +79,7 @@ impl Lowering<'_, '_> {
         let argument = ImmediateLayout::call_window_base(instruction.imm());
         let (receiver, result) = (instruction.register_c(), instruction.result_register());
         match builtin {
-            Builtin::CharCodeAt => {
-                // The row answers NaN past the string's end, which leaves at `exit` before the call
-                // changes anything: the result is an int32 wherever the call completes.
-                // A read whose index the point proves below the string's length takes no bounds test.
-                let within = self.ranges.string_in_bounds(pc);
-                let code = match self.loop_string(pc, Some(receiver)) {
-                    Some(string) => self.held_char_code_at(state, string, argument, within, exit),
-                    None => self.char_code_at(state, receiver, argument, within, exit),
-                };
-                let integer = is_int_tagged(&mut self.builder, code);
-                emit_js_guard(&mut self.builder, integer, exit);
-                let int = self.raw_unary(Unary::Narrow(Lane::I32), code);
-                self.set_int(state, result, int);
-            }
+            Builtin::CharCodeAt => self.char_code_call(state, pc, receiver, argument, result, exit),
             Builtin::CharAt => {
                 let character = self.char_at(state, receiver, argument, exit);
                 self.define(state, result, character, RegisterFact::definition(Type::language(quench_runtime::ValueType::String), Representation::Tagged));
@@ -105,13 +92,7 @@ impl Lowering<'_, '_> {
                 let popped = self.pop(state, pc, receiver, exit);
                 self.set_tagged(state, result, popped);
             }
-            Builtin::IsInteger => {
-                let number = self.number(state, argument, exit);
-                let mut stage = super::super::object_slots::emit(&mut self.builder);
-                let integral = builtins::is_integral(&mut stage, Domain::Float64, number);
-                let boolean = self.boolean(integral);
-                self.set_boolean(state, result, boolean);
-            }
+            Builtin::IsInteger => self.is_integer_call(state, argument, result, exit),
             Builtin::Includes => {
                 let position = self.element_search(state, pc, receiver, argument, exit);
                 let found = self.raw_compare_imm(Relation::NotEqual, position, -1);
@@ -126,15 +107,43 @@ impl Lowering<'_, '_> {
                 let element = self.element_at(state, pc, receiver, argument, exit);
                 self.set_tagged(state, result, element);
             }
-            Builtin::IsArray => {
-                // An ordinary array answers true; any other value leaves before the call changes anything, and the
-                // call's own step answers it (`Vm::is_array`).
-                self.plain_array_argument(state, argument, exit);
-                let holds = self.raw_const(Lane::I8, 1);
-                let boolean = self.boolean(holds);
-                self.set_boolean(state, result, boolean);
-            }
+            Builtin::IsArray => self.is_array_call(state, argument, result, exit),
         }
+    }
+
+    /// The `String.prototype.charCodeAt` call on its staged row: its result is an int32.
+    fn char_code_call(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, result: Register, exit: ir::Block) {
+        // The row answers NaN past the string's end, which leaves at `exit` before the call
+        // changes anything: the result is an int32 wherever the call completes.
+        // A read whose index the point proves below the string's length takes no bounds test.
+        let within = self.ranges.string_in_bounds(pc);
+        let code = match self.loop_string(pc, Some(receiver)) {
+            Some(string) => self.held_char_code_at(state, string, argument, within, exit),
+            None => self.char_code_at(state, receiver, argument, within, exit),
+        };
+        let integer = is_int_tagged(&mut self.builder, code);
+        emit_js_guard(&mut self.builder, integer, exit);
+        let int = self.raw_unary(Unary::Narrow(Lane::I32), code);
+        self.set_int(state, result, int);
+    }
+
+    /// The `Number.isInteger` call of a Number argument.
+    fn is_integer_call(&mut self, state: &mut State, argument: Register, result: Register, exit: ir::Block) {
+        let number = self.number(state, argument, exit);
+        let mut stage = super::super::object_slots::emit(&mut self.builder);
+        let integral = builtins::is_integral(&mut stage, Domain::Float64, number);
+        let boolean = self.boolean(integral);
+        self.set_boolean(state, result, boolean);
+    }
+
+    /// The `Array.isArray` call: an ordinary array answers true.
+    fn is_array_call(&mut self, state: &mut State, argument: Register, result: Register, exit: ir::Block) {
+        // An ordinary array answers true; any other value leaves before the call changes anything, and the
+        // call's own step answers it (`Vm::is_array`).
+        self.plain_array_argument(state, argument, exit);
+        let holds = self.raw_const(Lane::I8, 1);
+        let boolean = self.boolean(holds);
+        self.set_boolean(state, result, boolean);
     }
 
     /// Guards that the value in `register` is an ordinary array, one whose record holds no extras: a direct array
@@ -265,22 +274,8 @@ impl Lowering<'_, '_> {
     fn element_search(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, exit: ir::Block) -> ir::Value {
         let base = self.tagged(state, receiver);
         let hoisted = self.loop_array(pc, Some(receiver)).filter(|hoisted| hoisted.views == ElementViews::Dense);
-        let (values, length) = match hoisted {
-            Some(hoisted) => self.hoisted_view(hoisted),
-            None => {
-                let view = emit_dense_array_view(&mut self.builder, self.payload, base, false, exit);
-                (view.values, view.length)
-            }
-        };
-        // A loop's entry proved the prototypes once (`hoist_arrays`); an invalidation unsets the flag, and the next search re-checks.
-        match hoisted.and_then(|hoisted| self.prototype_clear.get(&hoisted.source).copied()) {
-            Some(checked) => self.prototypes_checked(base, checked, exit),
-            None => {
-                let clear = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
-                let clear = self.raw_compare_imm(Relation::NotEqual, clear, 0);
-                emit_js_guard(&mut self.builder, clear, exit);
-            }
-        }
+        let (values, length) = self.dense_words(hoisted, base, exit);
+        self.guard_search_prototypes(hoisted, base, exit);
         let populated = self.raw_compare_imm(Relation::NotEqual, length, 0);
         emit_js_guard(&mut self.builder, populated, exit);
         let int = self.int(state, argument, exit);
@@ -289,24 +284,33 @@ impl Lowering<'_, '_> {
         let ints_only = self.holds_no_double(values);
         let length = self.raw_unary(Unary::ZeroExtend(Lane::I64), length);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
-        let zero = stage.constant(0);
-        // Pass 1: the first word equal to the key, or `length`.
-        let words = [key];
-        let at = scan_dense(&mut stage, values, zero, length, DenseNeedle { words: &words, number: None, hole: None }, DENSE_ELEMENT_BYTES);
-        let hit = stage.ult(at, length);
-        // What the search answers when no double is equal: the word hit, else -1.
-        let fallback = {
-            let none = stage.constant(u64::MAX);
-            stage.select(hit, at, none)
-        };
-        // Pass 2, over [0, end): the first double equal to the int, else `fallback`.
-        let end = stage.select(hit, at, length);
-        let index = stage.choose(ints_only, |_| fallback, |stage| {
-            let double = scan_dense(stage, values, zero, end, DenseNeedle { words: &[], number: Some(search), hole: None }, DENSE_ELEMENT_BYTES);
-            let none = stage.eq(double, end);
-            stage.select(none, fallback, double)
-        });
+        let index = search_passes(&mut stage, values, length, key, search, ints_only);
         self.raw_unary(Unary::Narrow(Lane::I32), index)
+    }
+
+    /// The values and length words of the dense array `receiver` holds: the loop's hoisted view where `hoisted` names
+    /// one, else the array's own view, guarded at `exit`.
+    fn dense_words(&mut self, hoisted: Option<LoopArray>, base: ir::Value, exit: ir::Block) -> (ir::Value, ir::Value) {
+        match hoisted {
+            Some(hoisted) => self.hoisted_view(hoisted),
+            None => {
+                let view = emit_dense_array_view(&mut self.builder, self.payload, base, false, exit);
+                (view.values, view.length)
+            }
+        }
+    }
+
+    /// Guards that the prototypes of the array `base` hold no index it could search past. A loop's entry proved them once
+    /// (`hoist_arrays`); an invalidation unsets the flag, and the next search re-checks.
+    fn guard_search_prototypes(&mut self, hoisted: Option<LoopArray>, base: ir::Value, exit: ir::Block) {
+        match hoisted.and_then(|hoisted| self.prototype_clear.get(&hoisted.source).copied()) {
+            Some(checked) => self.prototypes_checked(base, checked, exit),
+            None => {
+                let clear = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
+                let clear = self.raw_compare_imm(Relation::NotEqual, clear, 0);
+                emit_js_guard(&mut self.builder, clear, exit);
+            }
+        }
     }
 
     /// `at` of the dense array in `receiver` at the int32 in `argument`: the element at the index, or at
@@ -315,13 +319,7 @@ impl Lowering<'_, '_> {
     fn element_at(&mut self, state: &mut State, pc: usize, receiver: Register, argument: Register, exit: ir::Block) -> ir::Value {
         let base = self.tagged(state, receiver);
         let hoisted = self.loop_array(pc, Some(receiver)).filter(|hoisted| hoisted.views == ElementViews::Dense);
-        let (values, length) = match hoisted {
-            Some(hoisted) => self.hoisted_view(hoisted),
-            None => {
-                let view = emit_dense_array_view(&mut self.builder, self.payload, base, false, exit);
-                (view.values, view.length)
-            }
-        };
+        let (values, length) = self.dense_words(hoisted, base, exit);
         let int = self.int(state, argument, exit);
         let negative = self.raw_compare_imm(Relation::SignedLess, int, 0);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
@@ -355,4 +353,28 @@ impl Lowering<'_, '_> {
         self.reload_dense_views(pc);
         popped
     }
+}
+
+/// The two scans of an element search (`element_search`): pass 1 finds the first word equal to the key, or `length`;
+/// pass 2 finds the first double float-equal to the int `search`, over [0, end) where pass 1 hit at `end`, else over the
+/// whole backing, and runs only where the backing may hold one (`ints_only` is false). Returns the index word.
+fn search_passes(stage: &mut super::super::object_slots::Emit<'_, '_>, values: ir::Value, length: ir::Value, key: ir::Value,
+    search: ir::Value, ints_only: ir::Value) -> ir::Value {
+    let zero = stage.constant(0);
+    // Pass 1: the first word equal to the key, or `length`.
+    let words = [key];
+    let at = scan_dense(stage, values, zero, length, DenseNeedle { words: &words, number: None, hole: None }, DENSE_ELEMENT_BYTES);
+    let hit = stage.ult(at, length);
+    // What the search answers when no double is equal: the word hit, else -1.
+    let fallback = {
+        let none = stage.constant(u64::MAX);
+        stage.select(hit, at, none)
+    };
+    // Pass 2, over [0, end): the first double equal to the int, else `fallback`.
+    let end = stage.select(hit, at, length);
+    stage.choose(ints_only, |_| fallback, |stage| {
+        let double = scan_dense(stage, values, zero, end, DenseNeedle { words: &[], number: Some(search), hole: None }, DENSE_ELEMENT_BYTES);
+        let none = stage.eq(double, end);
+        stage.select(none, fallback, double)
+    })
 }
