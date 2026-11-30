@@ -34,7 +34,6 @@ fn fit(ty: ir::Type, value: u64) -> i64 {
 /// blocks unreachable, which the compile removes before any analysis visits them. The count of
 /// branches it decided.
 pub(crate) fn decide(function: &mut ir::Function) -> usize {
-    use ir::condcodes::IntCC;
     let mut decided = 0;
     let blocks: Vec<ir::Block> = function.layout.blocks().collect();
     for block in blocks {
@@ -42,14 +41,8 @@ pub(crate) fn decide(function: &mut ir::Function) -> usize {
         for inst in insts {
             match function.dfg.insts[inst] {
                 InstructionData::IntCompare { opcode: Opcode::Icmp, cond, args } => {
-                    let (Some((au, as_)), Some((bu, bs))) = (known(function, args[0]), known(function, args[1])) else { continue };
-                    let holds = match cond {
-                        IntCC::Equal => au == bu, IntCC::NotEqual => au != bu,
-                        IntCC::SignedLessThan => as_ < bs, IntCC::SignedLessThanOrEqual => as_ <= bs,
-                        IntCC::SignedGreaterThan => as_ > bs, IntCC::SignedGreaterThanOrEqual => as_ >= bs,
-                        IntCC::UnsignedLessThan => au < bu, IntCC::UnsignedLessThanOrEqual => au <= bu,
-                        IntCC::UnsignedGreaterThan => au > bu, IntCC::UnsignedGreaterThanOrEqual => au >= bu,
-                    };
+                    let (Some(a), Some(b)) = (known(function, args[0]), known(function, args[1])) else { continue };
+                    let holds = compare_holds(cond, a, b);
                     let result_ty = function.dfg.value_type(function.dfg.first_result(inst));
                     function.replace(inst).iconst(result_ty, i64::from(holds));
                 }
@@ -57,33 +50,61 @@ pub(crate) fn decide(function: &mut ir::Function) -> usize {
                     let (Some((a, _)), Some((b, _))) = (known(function, args[0]), known(function, args[1])) else { continue };
                     let ty = function.dfg.value_type(function.dfg.first_result(inst));
                     if !ty.is_int() || ty.bits() > U64_BITS { continue; }
-                    let width = ty.bits();
-                    let shift = |b: u64| (b % u64::from(width)) as u32;
-                    let value = match opcode {
-                        Opcode::Iadd => a.wrapping_add(b), Opcode::Isub => a.wrapping_sub(b), Opcode::Imul => a.wrapping_mul(b),
-                        Opcode::Band => a & b, Opcode::Bor => a | b, Opcode::Bxor => a ^ b,
-                        Opcode::Ishl => a.wrapping_shl(shift(b)), Opcode::Ushr => a.wrapping_shr(shift(b)),
-                        _ => continue,
-                    };
+                    let Some(value) = fold_binary(opcode, a, b, ty.bits()) else { continue };
                     function.replace(inst).iconst(ty, fit(ty, value));
                 }
                 InstructionData::Unary { opcode: opcode @ (Opcode::Ireduce | Opcode::Uextend | Opcode::Sextend), arg } => {
-                    let Some((unsigned, signed)) = known(function, arg) else { continue };
-                    let ty = function.dfg.value_type(function.dfg.first_result(inst));
-                    let value = if opcode == Opcode::Sextend { signed as u64 } else { unsigned };
-                    function.replace(inst).iconst(ty, fit(ty, value));
+                    fold_extend(function, inst, opcode, arg);
                 }
                 InstructionData::Brif { arg, blocks, .. } => {
-                    let Some((flag, _)) = known(function, arg) else { continue };
-                    let taken = blocks[usize::from(flag == 0)];
-                    let target = taken.block(&function.dfg.value_lists);
-                    let arguments: Vec<ir::BlockArg> = taken.args(&function.dfg.value_lists).collect();
-                    function.replace(inst).jump(target, &arguments);
-                    decided += 1;
+                    decided += usize::from(take_known_branch(function, inst, arg, blocks));
                 }
                 _ => {}
             }
         }
     }
     decided
+}
+
+/// Replaces the reduction or extension `opcode` of the known constant `arg` with its constant.
+fn fold_extend(function: &mut ir::Function, inst: ir::Inst, opcode: Opcode, arg: ir::Value) {
+    let Some((unsigned, signed)) = known(function, arg) else { return };
+    let ty = function.dfg.value_type(function.dfg.first_result(inst));
+    let value = if opcode == Opcode::Sextend { signed as u64 } else { unsigned };
+    function.replace(inst).iconst(ty, fit(ty, value));
+}
+
+/// Replaces the branch `inst` on the known condition `arg` with a jump to the edge it takes, and
+/// reports whether it did.
+fn take_known_branch(function: &mut ir::Function, inst: ir::Inst, arg: ir::Value, blocks: [ir::BlockCall; 2]) -> bool {
+    let Some((flag, _)) = known(function, arg) else { return false };
+    let taken = blocks[usize::from(flag == 0)];
+    let target = taken.block(&function.dfg.value_lists);
+    let arguments: Vec<ir::BlockArg> = taken.args(&function.dfg.value_lists).collect();
+    function.replace(inst).jump(target, &arguments);
+    true
+}
+
+/// Whether `cond` holds of the known constants `a` and `b`, each as (zero-extended, sign-extended).
+fn compare_holds(cond: ir::condcodes::IntCC, (au, as_): (u64, i64), (bu, bs): (u64, i64)) -> bool {
+    use ir::condcodes::IntCC;
+    match cond {
+        IntCC::Equal => au == bu, IntCC::NotEqual => au != bu,
+        IntCC::SignedLessThan => as_ < bs, IntCC::SignedLessThanOrEqual => as_ <= bs,
+        IntCC::SignedGreaterThan => as_ > bs, IntCC::SignedGreaterThanOrEqual => as_ >= bs,
+        IntCC::UnsignedLessThan => au < bu, IntCC::UnsignedLessThanOrEqual => au <= bu,
+        IntCC::UnsignedGreaterThan => au > bu, IntCC::UnsignedGreaterThanOrEqual => au >= bu,
+    }
+}
+
+/// The unsigned value of the integer `opcode` computes over `a` and `b` at `bits` width, or `None`
+/// for an opcode that folds no further.
+fn fold_binary(opcode: Opcode, a: u64, b: u64, bits: u32) -> Option<u64> {
+    let shift = |b: u64| (b % u64::from(bits)) as u32;
+    Some(match opcode {
+        Opcode::Iadd => a.wrapping_add(b), Opcode::Isub => a.wrapping_sub(b), Opcode::Imul => a.wrapping_mul(b),
+        Opcode::Band => a & b, Opcode::Bor => a | b, Opcode::Bxor => a ^ b,
+        Opcode::Ishl => a.wrapping_shl(shift(b)), Opcode::Ushr => a.wrapping_shr(shift(b)),
+        _ => return None,
+    })
 }
