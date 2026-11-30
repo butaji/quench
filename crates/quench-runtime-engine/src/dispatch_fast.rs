@@ -532,6 +532,8 @@ use operand_feedback::Records;
 use operand_feedback::note_operands;
 #[path = "body_tier_in_lane.rs"]
 pub(crate) mod body_tier_in_lane;
+#[path = "loop_calls.rs"]
+pub(crate) mod loop_calls;
 #[path = "loop_tier.rs"]
 pub(crate) mod loop_tier;
 use loop_tier::loop_compile_in_lane;

@@ -180,6 +180,10 @@ pub struct LaneBody {
     /// costs code and compile time at every call site, and short bodies (accessors, field updates)
     /// are where a call costs most relative to its work.
     pub max_inlined_instructions: usize,
+    /// The compile polls a loop's region waits between looks while a callee's body it would call
+    /// directly is still to publish (`loop_calls::direct_callees_ready`): a publish costs the callee
+    /// its own entries to pay for, and the loop interprets meanwhile, so the look is rare.
+    pub callee_publish_polls: u32,
     /// The most entries between looks for a compiling body's code, which start one entry apart
     /// and double (`LaneBody::Compiling`). A look costs a channel poll
     /// and the specialization's bookkeeping, some 300 instructions, at each backward jump of
@@ -301,7 +305,7 @@ impl crate::vm::Vm {
 /// compilation, so this row must compute what `MEASURED` computes.
 const FLOOR: Tiers = Tiers {
     loops: Loops { warmup_taken: 2, ..MEASURED.loops },
-    lane_body: LaneBody { warmup_entries: 2, reoptimize_exits: 2, compile_poll_interval: 0, ..MEASURED.lane_body },
+    lane_body: LaneBody { warmup_entries: 2, reoptimize_exits: 2, callee_publish_polls: 1, compile_poll_interval: 0, ..MEASURED.lane_body },
     js_function: JsFunction { promotion_looks: [(1, 1), (2, 2), (3, 3), (4, 4)] },
     wasm: Wasm { promotion_entries: 1, backedges_per_entry: 2, eager_module_bytecodes: usize::MAX },
     stitch: MEASURED.stitch,
@@ -396,6 +400,7 @@ const MEASURED: Tiers = Tiers {
         max_callee_recompiles: 1,
         late_call_calls: 4096,
         max_inlined_instructions: 96,
+        callee_publish_polls: 32,
         compile_poll_interval: 64,
     },
     js_function: JsFunction { promotion_looks: [(32, 31), (64, 59), (128, 113), (255, 219)] },

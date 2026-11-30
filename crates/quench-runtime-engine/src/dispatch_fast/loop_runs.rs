@@ -48,6 +48,13 @@ impl super::LoopSite {
         self.settle(&mut tier);
     }
 
+    /// Passes the next `entries` header entries to the interpreter untried, without weighing a
+    /// decline: a compile that is only not due yet (its callees' bodies are still to publish,
+    /// `loop_tier::direct_callees_ready`) asks again after them, not at every back edge.
+    pub(crate) fn back_off(&self, entries: u32) {
+        self.skipped_entries.set(entries);
+    }
+
     /// Whether this entry passes to the interpreter untried, counting it off the backoff.
     #[inline(always)]
     pub(crate) fn skips_entry(&self) -> bool {

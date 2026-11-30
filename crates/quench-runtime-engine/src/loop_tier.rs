@@ -350,7 +350,12 @@ pub(crate) fn loop_compile_in_lane(
         else { unit_region_calls(cx, machine, program, function) }).unwrap_or_default();
     // Stores run in place for the atoms no method cache names, while the VM and the program run specialized.
     let stores = program.as_deref().filter(|program| machine.specialized && program.specialized).map(|_| machine.method_cache_atoms.bits().clone());
-    let admitted = crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Region(policy), facts: Default::default() }).compiled();
+    let admitted = crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Region(policy), facts: Default::default() })
+        .compiled()
+        // A direct row proves its callee's entry once, when its code compiles (`admit_native`): a
+        // region compiled before the callee's body publishes never calls it natively, while one that
+        // inlines its calls needs no entry (`direct_callees_ready`).
+        .filter(|_| direct_callees_ready(cx, site, region.inlining.is_some()));
     let started = program.as_deref().zip(admitted).and_then(|(program, admitted)| crate::compiled::start_osr_region(region, tier.views,
         &observation, machine.programs.tiers(), program, function, helpers,
         &mut |unit, table| machine.global_table(program, function, unit, table), (&tier.widened, stores.as_ref()), calls, base, admitted,
@@ -599,26 +604,7 @@ pub(crate) fn loop_function_in_lane(cx: *mut LaneContext, code: &ResidualProgram
     Some((function_index, function, function.instructions().collect(), constants))
 }
 
-/// The plain region of `site`'s loop, which leaves at each method call the inliner declined
-/// (`MethodCalls::Exit`).
-#[inline(never)]
-pub(crate) fn method_call_region_in_lane(cx: *mut LaneContext, site: &LoopSite) -> Option<LoopRegion> {
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*cx).code };
-    let (function_index, function, decoded, constants) = loop_function_in_lane(cx, code)?;
-    // A native method the loop holds inline is run in place by the lane (`intrinsic_call`), so its call
-    // is no exit of the region (`native_method_call`). The lane run owns the VM here.
-    // A member of a Stable global read by name (`Math.abs`) is one too (`Vm::native_callees`).
-    let machine = unsafe { vm(cx) };
-    let members = machine.native_callees(code, function_index, &decoded);
-    let natives: Vec<bool> = (0..decoded.len())
-        .map(|pc| crate::compiled::native_method_call(machine, &decoded, pc)
-            || members[pc].is_some_and(|(_, native, _)| crate::compiled::inlines_in_loop_call(native,
-                quench_runtime::bytecode::ImmediateLayout::argument_count(decoded[pc].imm())))).collect();
-    crate::compiled::analyze_osr_region_detailed(function, &decoded, &constants, &code.field_sites,
-        code.shared_register_root_masks(function_index), site.header, site.backedge,
-        crate::compiled::MethodCalls::Exit, &|pc| natives.get(pc).copied().unwrap_or(false)).ok()
-}
+pub(crate) use super::loop_calls::{direct_callees_ready, method_call_region_in_lane};
 
 /// The depth-zero capture slots the running function reads that hold typed arrays now (an observation
 /// the compiled loop's entry checks): a loop indexing such a capture views it as a typed array.

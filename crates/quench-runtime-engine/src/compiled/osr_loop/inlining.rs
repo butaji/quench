@@ -76,8 +76,12 @@ pub(crate) fn admitted_callee<'a>(
     body(&callee, &reached)
         .all(|instruction| {
             // The ops an inlined callee's instructions may be: those the loop admits, its `Return`,
-            // and none that names its function's own state (captures, frame, calls).
-            inlinable(instruction, InlineScope::Loop)
+            // and none that names its function's own state (captures, frame) or calls. A callee that
+            // calls would run its call through the helper row, one residual dynamic call per
+            // iteration, where its own body runs it by its entry: the region calls that callee
+            // (`loop_tier::method_call_region_in_lane` admits the site by entry) rather than inline it.
+            !quench_runtime::staged::calls(instruction.op())
+                && inlinable(instruction, InlineScope::Loop)
                 && (instruction.result_flags() == 0 || inlined_returning(instruction) || inlined_set_this(instruction, sites).is_some())
         })
         .then_some(())?;

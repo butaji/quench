@@ -161,8 +161,11 @@ pub(crate) fn direct_callee_in_lane(vm: &Vm, view: &LaneView, function: u32, pc:
         ThisBinding::Lexical => vm.programs.residual(target.admission.program()).filter(|code| !quench_runtime::bytecode::activation_reads_this(code, code.function(target.function as usize))).map(|_| (None, false))?,
         _ => return None,
     };
+    // A target the lane answers by a read (`CallEntry::answered_by_read`) is a body too: the read is
+    // its shortcut, not its semantics, and a caller entering it by its entry runs the same body as an
+    // activation (`body_script_call` falls back to exactly that activation when a read misses).
     (target.admission.current(vm.lane_stack.admission)
-        && target.entry.activates() && !target.view.is_null() && argc <= target.params).then_some(())?;
+        && (target.entry.activates() || target.entry.answered_by_read()) && !target.view.is_null() && argc <= target.params).then_some(())?;
     // SAFETY: a resolved target's view outlives its program.
     let view_of = unsafe { &*target.view };
     let (method, body) = view_of.pinned_callee(target.function == function);
