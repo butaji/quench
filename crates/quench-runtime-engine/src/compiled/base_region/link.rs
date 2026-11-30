@@ -354,6 +354,28 @@ pub(crate) struct Linked {
 /// body, which fall through to their successors; everything a guard, a miss or a branch out of the
 /// region reaches (the leave rows, the exit routines and each exiting row's stub) is placed after it
 /// (`place_rows`).
+/// The hole words of the rows `link` places, in row order: the entry's, the body's, the leave rows' (`leaves` zero words), the
+/// stubs', and the proven entry's, which starts at the index returned with them.
+fn hole_words(entry: &[EntryRow], body: &[&Planned], leaves: usize, stubs: &[Stub], proven: &Option<Proven>) -> (Vec<[u64; HOLES]>, usize) {
+    let mut holes: Vec<[u64; HOLES]> = entry.iter().map(|row| row.holes).collect();
+    holes.extend(body.iter().map(|row| row.holes));
+    holes.extend(std::iter::repeat_n([0; HOLES], leaves));
+    holes.extend(stubs.iter().flat_map(Stub::holes));
+    let proven_at = holes.len();
+    holes.extend(proven.iter().flat_map(Proven::holes));
+    (holes, proven_at)
+}
+
+/// The exits of the rows `link` places, in row order: the entry's, the body's, the leave rows' (none), the stubs' and the
+/// proven entry's (none past its end).
+fn row_exits(entry: &[EntryRow], body_exits: Vec<Vec<Target>>, leaves: usize, stubs: &[Stub], proven: &Option<Proven>, failed_row: usize) -> Vec<Vec<Target>> {
+    entry.iter().map(|row| row.exits(failed_row)).chain(body_exits)
+        .chain(std::iter::repeat_with(Vec::new).take(leaves))
+        .chain(stubs.iter().flat_map(|stub| stub.exits(failed_row)))
+        .chain(std::iter::repeat_with(Vec::new).take(proven.as_ref().map_or(0, Proven::len)))
+        .collect()
+}
+
 pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, String> {
     let starts = row_starts(planned);
     let parts = body_parts(planned, &starts);
@@ -366,12 +388,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
     let (body_exits, routines) = exit_targets(layout, &body, (g, g + n), &mut leaves)?;
     let stubs = if layout.ending == Ending::Region { resume_stubs(layout, planned, (g, &starts))? } else { Vec::new() };
     let jump = leave_row(jump_row());
-    let mut holes: Vec<[u64; HOLES]> = entry.iter().map(|row| row.holes).collect();
-    holes.extend(body.iter().map(|row| row.holes));
-    holes.extend(std::iter::repeat_n([0; HOLES], leaves.0.len()));
-    holes.extend(stubs.iter().flat_map(Stub::holes));
-    let proven_at = holes.len();
-    holes.extend(proven.iter().flat_map(Proven::holes));
+    let (holes, proven_at) = hole_words(&entry, &body, leaves.0.len(), &stubs, &proven);
     let failed_row = g + n + failed;
     let mut rows: Vec<Placed> = Vec::with_capacity(g + n + leaves.0.len());
     rows.extend(entry.iter().enumerate().map(|(k, row)| Placed { stencil: row.stencil, hole: &holes[k], taken: row.taken(failed_row), cold: false }));
@@ -383,11 +400,7 @@ pub(crate) fn link(layout: &Layout, planned: &[Planned]) -> Result<Linked, Strin
         proven.place(&mut rows, &holes, proven_at)?;
     }
     // Behind the body: the leave rows, then each stub's rows and jump (`place_stubs`), then the proven entry's.
-    let exits: Vec<Vec<Target>> = entry.iter().map(|row| row.exits(failed_row)).chain(body_exits)
-        .chain(std::iter::repeat_with(Vec::new).take(leaves.0.len()))
-        .chain(stubs.iter().flat_map(|stub| stub.exits(failed_row)))
-        .chain(std::iter::repeat_with(Vec::new).take(proven.as_ref().map_or(0, Proven::len)))
-        .collect();
+    let exits = row_exits(&entry, body_exits, leaves.0.len(), &stubs, &proven, failed_row);
     debug_assert_eq!(exits.len(), rows.len());
     let mut symbols = vec![NO_SYMBOLS; g];
     symbols.extend(body.iter().map(|row| row.symbolic));
