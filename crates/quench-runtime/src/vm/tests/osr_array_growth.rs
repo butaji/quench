@@ -37,9 +37,7 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
       print(expandWords(lifetimeSeed, 65));
     "#;
     let program = Engine::specialize(source, "osr-array-alias-lifetimes.js").unwrap();
-    let function_id = program.functions.iter().position(|function| {
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "expandWords")
-    }).unwrap();
+    let function_id = function_named(&program, "expandWords");
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
