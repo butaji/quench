@@ -5,9 +5,8 @@
 use super::emit::Provenance;
 use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
-use quench_runtime::cranelift_codegen::ir::{self, types, AbiParam};
-use quench_runtime::cranelift_codegen::isa::TargetIsa;
-use quench_runtime::cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use quench_layers::engine::closed_code::ir::{self, types, AbiParam, TargetIsa};
 use quench_runtime::vm::jit_backend::NativeTarget;
 use quench_runtime::ResidualProgram;
 use std::collections::BTreeMap;
@@ -67,10 +66,10 @@ pub(super) struct Module<'a> {
     /// Each function's declaration index and signature, by bytecode function index; `None` for
     /// a function the program does not reach.
     pub(super) declared: Vec<Option<(u32, ir::Signature)>>,
-    pub(super) call_conv: quench_runtime::cranelift_codegen::isa::CallConv,
+    pub(super) call_conv: ir::CallConv,
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
-    pub(super) frontend: quench_runtime::cranelift_codegen::isa::TargetFrontendConfig,
+    pub(super) frontend: ir::TargetFrontendConfig,
 }
 
 impl Module<'_> {

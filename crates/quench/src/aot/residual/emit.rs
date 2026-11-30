@@ -7,8 +7,7 @@ use super::ops;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_runtime::bytecode::{ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
-use quench_runtime::cranelift_frontend::FunctionBuilder;
+use quench_layers::engine::closed_code::{self as code, frontend::FunctionBuilder, ir::{self, types}};
 use quench_runtime::staged::{Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver};
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
@@ -84,7 +83,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.b.def_var(var, mark);
         }
         let first = self.blocks.first().copied().flatten().ok_or("an empty function")?;
-        self.b.ins().jump(first, &[]);
+        code::jump(self.b, first, &[]);
         for pc in 0..self.code.len() {
             if self.kinds.states[pc].is_none() {
                 continue;
@@ -161,8 +160,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.edge_call(Edge::ArenaRelease, &[mark]);
         }
         if self.index == self.module.analysis.entry {
-            let status = self.b.ins().iconst(types::I32, 0);
-            self.b.ins().return_(&[status]);
+            let status = code::constant(self.b, types::I32, 0);
+            code::ret(self.b, &[status]);
             return Ok(());
         }
         let value = match (self.kinds.returns.rank(), held) {
@@ -172,7 +171,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (None, Held::Pointer(value)) if self.kinds.returns.is_pointer() => Some(value),
             (None, _) => None,
         };
-        self.b.ins().return_(&value.into_iter().collect::<Vec<_>>());
+        code::ret(self.b, &value.into_iter().collect::<Vec<_>>());
         Ok(())
     }
 
@@ -192,7 +191,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         // An instruction that only its predecessor reaches goes on in the same block.
         if let Some(block) = self.blocks[to] {
-            self.b.ins().jump(block, &[]);
+            code::jump(self.b, block, &[]);
         }
         Ok(())
     }
@@ -233,8 +232,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 callee
             }
         };
-        let call = self.b.ins().call(callee, arguments);
-        self.b.inst_results(call).to_vec()
+        code::call(self.b, callee, arguments)
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
@@ -255,8 +253,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let number = ops::constant_number(&cx, operand);
         Ok((match (&kind, number) {
-            (kind, Some(number)) if kind.rank() == Some(RANK_INT32) => Held::Number(self.b.ins().iconst(types::I32, i64::from(number as i32)), RANK_INT32),
-            (Val::Number, Some(number)) => Held::Number(self.b.ins().f64const(number), RANK_NUMBER),
+            (kind, Some(number)) if kind.rank() == Some(RANK_INT32) => Held::Number(code::constant(self.b, types::I32, i64::from(number as i32)), RANK_INT32),
+            (Val::Number, Some(number)) => Held::Number(code::number(self.b, number), RANK_NUMBER),
             (Val::Null, _) => self.null(),
             _ => Held::Known,
         }, kind))
@@ -314,7 +312,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let (held, _) = self.operand(state, operand)?;
             self.capture(pc as u32, side, held);
         }
-        let placeholder = self.b.ins().iconst(self.module.pointer, 0);
+        let placeholder = code::constant(self.b, self.module.pointer, 0);
         Ok(Some(ClosedPlans { number: Operation::<u64, ()>::number_of(instruction), float: true, host: Some((placeholder, Rep::Static)), ..ClosedPlans::default() }))
     }
 
@@ -377,7 +375,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     pub(super) fn text(&mut self, text: &str) {
         let pointer = self.module.pointer;
-        let length = self.b.ins().iconst(pointer, text.len() as i64);
+        let length = code::constant(self.b, pointer, text.len() as i64);
         let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
         self.edge_call(Edge::LineText, &[bytes, length]);
     }

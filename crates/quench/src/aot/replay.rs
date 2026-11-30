@@ -7,8 +7,8 @@
 //! data the build left; the questions are the only branches.
 use super::prefix::Question;
 use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_DATA_NAMESPACE, NATIVE_FUNCTION_NAMESPACE};
-use quench_runtime::cranelift_codegen::ir::{self, condcodes::IntCC, types, AbiParam, InstBuilder};
-use quench_runtime::cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use quench_layers::engine::closed_code::frontend::{FunctionBuilder, FunctionBuilderContext};
+use quench_layers::engine::closed_code::{self as code, ir::{self, types, AbiParam}};
 use quench_runtime::vm::jit_backend::NativeTarget;
 use std::collections::HashMap;
 
@@ -82,8 +82,8 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
     for run in runs {
         emit_run(&mut builder, &callees, &mut data, run, pointer)?;
     }
-    let status = builder.ins().iconst(types::I32, NO_RUN);
-    builder.ins().return_(&[status]);
+    let status = code::constant(&mut builder, types::I32, NO_RUN);
+    code::ret(&mut builder, &[status]);
     builder.seal_block(start);
     builder.finalize(isa.frontend_config());
     let mut functions: Vec<NativeFunction> = CALLEES.iter()
@@ -104,8 +104,7 @@ fn import_callees(entry: &mut ir::Function, signature: &dyn Fn(&[Param], bool) -
 
 /// Calls `callee` with `arguments`, returning its first result where it has one.
 fn call(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], callee: Callee, arguments: &[ir::Value]) -> Option<ir::Value> {
-    let call = builder.ins().call(callees[callee as usize], arguments);
-    builder.inst_results(call).first().copied()
+    code::call(builder, callees[callee as usize], arguments).first().copied()
 }
 
 /// Emits one run: each question asked in turn, leaving on to the next run where an answer does not
@@ -115,20 +114,18 @@ fn emit_run(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &m
     for (question, answer) in run.answers {
         let asked = ask(builder, callees, data, question, pointer)?;
         let holds = builder.create_block();
-        let differs = if *answer { IntCC::Equal } else { IntCC::NotEqual };
-        let differs = builder.ins().icmp_imm_s(differs, asked, 0);
-        builder.ins().brif(differs, next, &[], holds, &[]);
+        code::branch_on_answer(builder, asked, *answer, holds, next);
         builder.switch_to_block(holds);
         builder.seal_block(holds);
     }
     for (fd, bytes) in run.effects {
-        let fd = builder.ins().iconst(types::I32, i64::from(*fd));
-        let length = builder.ins().iconst(pointer, bytes.len() as i64);
+        let fd = code::constant(builder, types::I32, i64::from(*fd));
+        let length = code::constant(builder, pointer, bytes.len() as i64);
         let bytes = data.address(builder, bytes.clone(), pointer);
         call(builder, callees, Callee::Put, &[fd, bytes, length]);
     }
-    let status = builder.ins().iconst(types::I32, i64::from(run.exit));
-    builder.ins().return_(&[status]);
+    let status = code::constant(builder, types::I32, i64::from(run.exit));
+    code::ret(builder, &[status]);
     builder.switch_to_block(next);
     builder.seal_block(next);
     Ok(())
@@ -139,18 +136,18 @@ fn emit_run(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &m
 fn ask(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Data, question: &Question, pointer: ir::Type) -> Result<ir::Value, String> {
     let asked = match question {
         Question::Terminal(fd) => {
-            let fd = builder.ins().iconst(types::I32, i64::from(*fd));
+            let fd = code::constant(builder, types::I32, i64::from(*fd));
             call(builder, callees, Callee::Terminal, &[fd])
         }
         Question::Colorize(fd) => {
-            let fd = builder.ins().iconst(types::I32, i64::from(*fd));
+            let fd = code::constant(builder, types::I32, i64::from(*fd));
             call(builder, callees, Callee::Colorize, &[fd])
         }
         Question::Environment(name, value) => {
             let mut terminated = name.as_bytes().to_vec();
             terminated.push(0);
             let name = data.address(builder, terminated, pointer);
-            let length = builder.ins().iconst(pointer, value.len() as i64);
+            let length = code::constant(builder, pointer, value.len() as i64);
             let value = data.address(builder, value.as_bytes().to_vec(), pointer);
             call(builder, callees, Callee::EnvironmentIs, &[name, value, length])
         }
@@ -184,10 +181,10 @@ impl Data {
         let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, index));
         let symbol = builder.create_global_value(ir::GlobalValueData::Symbol {
             name: ir::ExternalName::user(name),
-            offset: ir::immediates::Imm64::new(0),
+            offset: ir::Imm64::new(0),
             colocated: true,
             tls: false,
         });
-        builder.ins().symbol_value(pointer, symbol)
+        code::data_address(builder, pointer, symbol)
     }
 }
