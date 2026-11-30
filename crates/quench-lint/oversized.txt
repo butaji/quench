@@ -930,8 +930,8 @@ file-lines crates/quench-runtime/src/heap/records.rs 1115
 file-lines crates/quench-runtime/src/heap/records.rs 1114
 file-lines crates/quench-runtime/src/host.rs 543
 file-lines crates/quench-runtime/src/native_link/link.rs 590
-file-lines crates/quench-runtime/src/snapshot.rs 892
-file-lines crates/quench-runtime/src/value.rs 935
+file-lines crates/quench-runtime/src/snapshot.rs 802
+file-lines crates/quench-runtime/src/value.rs 738
 file-lines crates/quench-runtime/src/value_vec.rs 503
 file-lines crates/quench-runtime/src/vm.rs 3438
 file-lines crates/quench-runtime/src/vm/closure_retention_tests.rs 552
@@ -951,12 +951,12 @@ file-lines crates/quench-runtime/src/vm/relational.rs 626
 file-lines crates/quench-runtime/src/vm/snapshot.rs 796
 file-lines crates/quench-runtime/src/vm/value_serializer.rs 578
 file-lines crates/quench-runtime/src/vm/wtf16.rs 1114
-file-lines crates/quench-runtime/src/wasm.rs 2140
-file-lines crates/quench-runtime/src/wasm/control.rs 1037
+file-lines crates/quench-runtime/src/wasm.rs 1979
+file-lines crates/quench-runtime/src/wasm/control.rs 1033
 file-lines crates/quench-runtime/src/wasm/gc.rs 623
 file-lines crates/quench-runtime/src/wasm/inline.rs 694
 file-lines crates/quench-runtime/src/wasm/memory.rs 818
-file-lines crates/quench-runtime/src/wasm/scalar.rs 777
+file-lines crates/quench-runtime/src/wasm/scalar.rs 641
 file-lines crates/quench-test262/src/bin/compare-runs.rs 525
 file-lines crates/quench-test262/src/bin/run-all.rs 975
 file-lines crates/quench-test262/src/bin/run-stages.rs 567
@@ -2051,7 +2051,6 @@ function-lines crates/quench-runtime/src/profile/dispatch_opcodes.rs::report 50
 function-lines crates/quench-runtime/src/profile/dispatch_pairs.rs::derive 44
 function-lines crates/quench-runtime/src/profile/dispatch_pairs.rs::tests::partitions_pairs_and_nonsequential_boundaries_by_dispatch_class 51
 function-lines crates/quench-runtime/src/profile/instruction_words.rs::report 43
-function-lines crates/quench-runtime/src/profile/regional.rs::report 52
 function-lines crates/quench-runtime/src/profile/root_maps.rs::report 45
 function-lines crates/quench-runtime/src/shared_backing.rs::SharedBacking::wait_inner 61
 function-lines crates/quench-runtime/src/subset_tests/closure_environments.rs::closure_making_arrows_run_as_environment_activations_with_their_lexical_this 51
@@ -2063,9 +2062,7 @@ function-lines crates/quench-runtime/src/subset_tests/regexp_matching.rs::sticky
 function-lines crates/quench-runtime/src/subset_tests/numeric_dispatch.rs::string_switches_select_the_first_strictly_equal_case 43
 function-lines crates/quench-runtime/src/subset_tests/closure_environments.rs::try_finally_bodies_keep_registers_only_activations 48
 function-lines crates/quench-runtime/src/subset_tests/regexp_matching.rs::unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead 188
-function-lines crates/quench-runtime/src/value.rs::tests::number_encoding_preserves_arbitrary_float_bits_and_integer_boundaries 51
-function-lines crates/quench-runtime/src/value.rs::tests::values_round_trip 67
-function-lines crates/quench-runtime/src/value_vec/buffer.rs::PropertyBuffer::grow 57
+function-lines crates/quench-runtime/src/value_vec/buffer.rs::PropertyBuffer::grow 55
 function-lines crates/quench-runtime/src/value_vec/buffer.rs::PropertyBuffer::shrink_to 48
 function-lines crates/quench-runtime/src/vm/call_printer.rs::freeze_expressions 66
 function-lines crates/quench-runtime/src/vm/call_printer.rs::render 78
@@ -2112,7 +2109,7 @@ function-lines crates/quench-runtime/src/vm/primitive_bench/captures.rs::dense_r
 function-lines crates/quench-runtime/src/vm/primitive_bench/field_reads.rs::entry_reads_at 132
 function-lines crates/quench-runtime/src/vm/primitive_bench/fields.rs::cached_own 116
 function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::fractional_stencil 170
-function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::indexed_composition 62
+function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::indexed_composition 42
 function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_forwarding.rs::indexed_number_forwarding_restores_every_fallback_boundary 44
 function-lines crates/quench-runtime/src/vm/program_store.rs::JitTierManager::note_js_entry 62
 function-lines crates/quench-runtime/src/vm/program_store/wasm_signature_records.rs::ProgramStore::attach_wasm_signatures 132
@@ -2396,10 +2393,6 @@ function-lines crates/quench-runtime/src/vm/wtf16/unit_access.rs::JsString::memo
 function-lines crates/quench-runtime/src/wasm.rs::Lowering<'_>::emit_wasm_call 64
 function-lines crates/quench-runtime/src/wasm.rs::Lowering<'_>::fill_register_locals 41
 function-lines crates/quench-runtime/src/wasm.rs::Lowering<'_>::operator 206
-function-lines crates/quench-runtime/src/wasm.rs::tests::lowering_rejects_invalid_control_structure_and_stack_domains 47
-function-lines crates/quench-runtime/src/wasm.rs::tests::residual_validation_rejects_unknown_wasm_numeric_selectors 92
-function-lines crates/quench-runtime/src/wasm.rs::tests::serialized_float_rows_preserve_rounding_and_nan_classes 56
-function-lines crates/quench-runtime/src/wasm.rs::tests::serialized_i64_numeric_rows_execute_after_decoding 44
 function-lines crates/quench-runtime/src/wasm/atomic.rs::AtomicOperator::apply 57
 function-lines crates/quench-runtime/src/wasm/atomic.rs::super::Lowering<'_>::atomic_operator 46
 function-lines crates/quench-runtime/src/wasm/atomic.rs::tests::atomic_accesses_preserve_critical_sections_and_cross_memory_order 94
@@ -2409,7 +2402,7 @@ function-lines crates/quench-runtime/src/wasm/constant/tests.rs::initializer_fac
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::begin 66
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::control_operator 121
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::end 56
-function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::jump_on 55
+function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::jump_on 53
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::legacy_delegate 44
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::pop_condition 91
 function-lines crates/quench-runtime/src/wasm/element.rs::Lowering<'_>::element_operator 43
@@ -2417,13 +2410,10 @@ function-lines crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::array_bulk 52
 function-lines crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::array_constructor 59
 function-lines crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::array_segment 69
 function-lines crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::gc_operator 260
-function-lines crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::struct_field 45
 function-lines crates/quench-runtime/src/wasm/inline.rs::LeafPlan<'m,'a,I>::form 92
 function-lines crates/quench-runtime/src/wasm/inline.rs::LeafPlan<'m,'a,I>::stream 81
 function-lines crates/quench-runtime/src/wasm/integer.rs::super::Lowering<'_>::wide_integer_operator 68
 function-lines crates/quench-runtime/src/wasm/reference.rs::Lowering<'_>::reference_operator 106
-function-lines crates/quench-runtime/src/wasm/scalar.rs::signature_pool_tests::accepts_uses_pool_identity_only_as_a_sufficient_fast_path 41
-function-lines crates/quench-runtime/src/wasm/scalar.rs::signature_pool_tests::equal_function_facts_share_one_signature_and_unused_types_do_not_become_functions 111
 function-lines crates/quench-runtime/src/wasm/simd.rs::super::Lowering<'_>::simd_operator 51
 function-lines crates/quench-runtime/src/wasm/simd.rs::super::Lowering<'_>::ternary_simd_operator 53
 function-lines crates/quench-runtime/src/wasm/table.rs::Lowering<'_>::table_operator 196
@@ -3274,8 +3264,6 @@ magic crates/quench-runtime/src/shared_backing.rs::SharedBacking::wait_async 2
 magic crates/quench-runtime/src/shared_backing.rs::SharedBacking::wait_inner 2
 magic crates/quench-runtime/src/snapshot.rs::Writer::new 1
 magic crates/quench-runtime/src/typed_ir/slot_type.rs::SlotType::join 2
-magic crates/quench-runtime/src/value_vec/allocation_and_capacity.rs::ValueArena::bucket 1
-magic crates/quench-runtime/src/value_vec.rs::capacity_class 2
 magic crates/quench-runtime/src/vm.rs::DictionaryTrigger::index 2
 magic crates/quench-runtime/src/vm/call_printer.rs::render 1
 magic crates/quench-runtime/src/vm/coercion.rs::typeof_name_index 6
