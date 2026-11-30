@@ -27,6 +27,10 @@ pub(crate) const ROUNDING_MODES: [&str; 9] = [
 const DEFAULT_ROUNDING_MODE: &str = "trunc";
 const DEFAULT_SMALLEST_UNIT: &str = "nanosecond";
 const DEFAULT_LARGEST_UNIT: &str = "second";
+pub(crate) const TEMPORAL_DURATION_FIELDS: usize = 10;
+const MAX_HOUR_INCREMENT: i128 = 24;
+const MAX_MINUTE_OR_SECOND_INCREMENT: i128 = 60;
+const MAX_SUBSECOND_INCREMENT: i128 = 1_000;
 
 pub(super) fn difference(
     vm: &mut Vm,
@@ -189,9 +193,9 @@ fn validate_units(
 
 fn increment_limit(unit: &str) -> i128 {
     match unit {
-        "hour" => 24,
-        "minute" | "second" => 60,
-        "millisecond" | "microsecond" | "nanosecond" => 1_000,
+        "hour" => MAX_HOUR_INCREMENT,
+        "minute" | "second" => MAX_MINUTE_OR_SECOND_INCREMENT,
+        "millisecond" | "microsecond" | "nanosecond" => MAX_SUBSECOND_INCREMENT,
         _ => 0,
     }
 }
@@ -200,8 +204,8 @@ fn decompose(
     mut delta: i128,
     smallest: (&str, i128, usize),
     largest: (&str, i128, usize),
-) -> [f64; 10] {
-    let mut fields = [0.0; 10];
+) -> [f64; TEMPORAL_DURATION_FIELDS] {
+    let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
     for (_, scale, index) in UNITS
         .iter()
         .copied()

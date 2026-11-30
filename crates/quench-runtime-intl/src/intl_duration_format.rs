@@ -1,4 +1,12 @@
 use crate::intl_prelude::*;
+use quench_runtime::units::DECIMAL_RADIX;
+
+mod options;
+mod parts;
+
+use options::IntlDurationFormatOptionsVm;
+
+use parts::format_duration_parts;
 
 const DURATION_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-duration-format-locale";
 const DURATION_FORMAT_NUMBERING_SLOT: &str = "\0quench:intl-duration-format-numbering";
@@ -45,6 +53,16 @@ const DURATION_OPTION_ORDER: &[&str] = &[
     "fractionalDigits",
 ];
 
+const DAYS_INDEX: usize = 3;
+const HOURS_INDEX: usize = 4;
+const MINUTES_INDEX: usize = 5;
+const SECONDS_INDEX: usize = 6;
+const SUBSECOND_START_INDEX: usize = 7;
+const FRACTIONAL_DIGITS_MAX: f64 = 9.0;
+const FRACTION_DIGITS_SECONDS: usize = 9;
+const FRACTION_DIGITS_MILLISECONDS: usize = 6;
+const FRACTION_DIGITS_MICROSECONDS: usize = 3;
+
 #[derive(Clone)]
 struct DurationFormatOptions {
     locale: String,
@@ -71,8 +89,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDurationFormat, global, global);
-        let prototype = self
-            .allocate_object(Self::empty_object(object_prototype));
+        let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .intl_duration_format_constructors
@@ -91,6 +108,16 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
+        self.install_duration_format_methods(global, prototype, constructor)?;
+        self.set_builtin_value_named(intl, "DurationFormat", constructor)
+    }
+
+    fn install_duration_format_methods(
+        &mut self,
+        global: Value,
+        prototype: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         let format = self.native_with_realm(Native::IntlDurationFormatFormat, global, global);
         self.set_builtin_function_name(format, "format")?;
         self.set_builtin_value_named(prototype, "format", format)?;
@@ -106,7 +133,7 @@ impl Vm {
             self.native_with_realm(Native::IntlDurationFormatSupportedLocalesOf, global, global);
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
-        self.set_builtin_value_named(intl, "DurationFormat", constructor)
+        Ok(())
     }
 
     pub(super) fn intl_duration_format_construct(
@@ -146,7 +173,10 @@ impl Vm {
             }
             let value = if *name == "fractionalDigits" {
                 let number = self.to_number(p, value)?;
-                if !number.is_finite() || number.fract() != 0.0 || !(0.0..=9.0).contains(&number) {
+                if !number.is_finite()
+                    || number.fract() != 0.0
+                    || !(0.0..=FRACTIONAL_DIGITS_MAX).contains(&number)
+                {
                     return Err(self.range_error(p, "invalid fractionalDigits".into()));
                 }
                 number.to_string()
@@ -156,87 +186,6 @@ impl Vm {
             raw.insert(*name, value);
         }
         self.resolve_duration_format_options(p, raw, locale)
-    }
-
-    fn resolve_duration_format_options(
-        &mut self,
-        p: &ResidualProgram,
-        raw: FxHashMap<&'static str, String>,
-        requested_locale: &str,
-    ) -> Result<DurationFormatOptions, JsError> {
-        if let Some(matcher) = raw.get("localeMatcher")
-            && !matches!(matcher.as_str(), "lookup" | "best fit")
-        {
-            return Err(self.range_error(p, "invalid localeMatcher".into()));
-        }
-        let style = raw.get("style").cloned().unwrap_or_else(|| "short".into());
-        if !matches!(style.as_str(), "long" | "short" | "narrow" | "digital") {
-            return Err(self.range_error(p, "invalid style".into()));
-        }
-        let requested_numbering = raw.get("numberingSystem").cloned();
-        if let Some(numbering) = requested_numbering.as_deref()
-            && !quench_intl::valid_unicode_type(numbering)
-        {
-            return Err(self.range_error(p, "invalid numberingSystem".into()));
-        }
-        let locale_numbering = locale_numbering_system(requested_locale);
-        let selected_option =
-            requested_numbering.filter(|numbering| quench_intl::valid_numbering_system(numbering));
-        let numbering_system = selected_option
-            .clone()
-            .unwrap_or_else(|| locale_numbering.clone());
-        let locale_extension = locale_numbering_extension(requested_locale);
-        let locale = match selected_option.as_deref() {
-            Some(value) if locale_extension.as_deref() == Some(value) => {
-                requested_locale.to_owned()
-            }
-            Some(_) => strip_numbering_extension(requested_locale),
-            None if locale_extension
-                .as_deref()
-                .is_some_and(quench_intl::valid_numbering_system) =>
-            {
-                requested_locale.to_owned()
-            }
-            None if locale_extension.is_some() => strip_numbering_extension(requested_locale),
-            None => requested_locale.to_owned(),
-        };
-        let mut units = Vec::with_capacity(DURATION_UNITS.len());
-        let mut displays = Vec::with_capacity(DURATION_UNITS.len());
-        let mut previous_numeric = false;
-        for (index, unit) in DURATION_UNITS.iter().enumerate() {
-            let explicit = raw.get(unit).cloned();
-            let value = explicit.clone().unwrap_or_else(|| {
-                default_duration_unit_style(unit, index, previous_numeric, &style)
-            });
-            if !valid_duration_unit_style(index, &value)
-                || (previous_numeric
-                    && explicit.is_some()
-                    && !matches!(value.as_str(), "numeric" | "2-digit"))
-            {
-                return Err(self.range_error(p, "invalid unit style".into()));
-            }
-            previous_numeric = matches!(value.as_str(), "numeric" | "2-digit");
-            let display_key = display_option_name(unit);
-            let display = raw.get(display_key).cloned().unwrap_or_else(|| {
-                default_duration_display(explicit.is_some(), &value, &style, unit)
-            });
-            if !matches!(display.as_str(), "auto" | "always") {
-                return Err(self.range_error(p, "invalid display".into()));
-            }
-            units.push(value);
-            displays.push(display);
-        }
-        let fractional_digits = raw
-            .get("fractionalDigits")
-            .and_then(|value| value.parse::<usize>().ok());
-        Ok(DurationFormatOptions {
-            locale,
-            numbering_system,
-            style,
-            units,
-            displays,
-            fractional_digits,
-        })
     }
 
     fn write_duration_format_slots(
@@ -351,10 +300,12 @@ impl Vm {
             }
             values.push(object);
         }
-        Ok(self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+        Ok(
+            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
                 Self::empty_object(self.array_proto),
                 values,
-            )))
+            )),
+        )
     }
 
     fn duration_format_parts(
@@ -466,414 +417,4 @@ fn unit_slot(unit: &str) -> String {
 
 fn display_slot(unit: &str) -> String {
     format!("\0quench:intl-duration-format:{unit}Display")
-}
-
-fn display_option_name(unit: &str) -> &'static str {
-    match unit {
-        "years" => "yearsDisplay",
-        "months" => "monthsDisplay",
-        "weeks" => "weeksDisplay",
-        "days" => "daysDisplay",
-        "hours" => "hoursDisplay",
-        "minutes" => "minutesDisplay",
-        "seconds" => "secondsDisplay",
-        "milliseconds" => "millisecondsDisplay",
-        "microseconds" => "microsecondsDisplay",
-        "nanoseconds" => "nanosecondsDisplay",
-        _ => unreachable!("duration unit table is closed"),
-    }
-}
-
-fn default_duration_unit_style(
-    unit: &str,
-    index: usize,
-    previous_numeric: bool,
-    style: &str,
-) -> String {
-    if style == "digital" {
-        return match unit {
-            "hours" => "numeric",
-            "minutes" | "seconds" => "2-digit",
-            _ if index > 3 => "numeric",
-            _ => "short",
-        }
-        .into();
-    }
-    if !previous_numeric {
-        return "short".into();
-    }
-    match unit {
-        "minutes" | "seconds" => "2-digit".into(),
-        _ => "numeric".into(),
-    }
-}
-
-fn valid_duration_unit_style(index: usize, style: &str) -> bool {
-    if index < 4 {
-        matches!(style, "long" | "short" | "narrow")
-    } else {
-        matches!(style, "long" | "short" | "narrow" | "numeric" | "2-digit")
-    }
-}
-
-fn default_duration_display(explicit: bool, unit_style: &str, style: &str, unit: &str) -> String {
-    if (explicit && !matches!(unit_style, "numeric" | "2-digit"))
-        || (style == "digital" || matches!(unit_style, "numeric" | "2-digit"))
-            && matches!(unit, "hours" | "minutes" | "seconds")
-    {
-        "always"
-    } else {
-        "auto"
-    }
-    .into()
-}
-
-fn locale_numbering_system(locale: &str) -> String {
-    locale
-        .split_once("-u-nu-")
-        .and_then(|(_, ext)| ext.split('-').next())
-        .filter(|system| quench_intl::valid_numbering_system(system))
-        .map(str::to_owned)
-        .unwrap_or_else(|| quench_intl::default_numbering_system(locale).into())
-}
-
-fn locale_numbering_extension(locale: &str) -> Option<String> {
-    locale
-        .split_once("-u-nu-")
-        .and_then(|(_, extension)| extension.split('-').next())
-        .map(str::to_owned)
-}
-
-fn strip_numbering_extension(locale: &str) -> String {
-    locale
-        .split_once("-u-nu-")
-        .map_or_else(|| locale.into(), |(base, _)| base.into())
-}
-
-fn format_duration_parts(options: &DurationFormatOptions, fields: [f64; 10]) -> Vec<DurationPart> {
-    if options.style == "digital" {
-        return digital_duration_parts(options, fields);
-    }
-    let negative = fields.iter().any(|value| *value < 0.0);
-    let mut groups: Vec<Vec<DurationPart>> = Vec::new();
-    let mut need_separator = false;
-    let mut show_negative = negative;
-    for (index, (unit, raw)) in DURATION_UNITS.iter().zip(fields).enumerate() {
-        let unit_style = &options.units[index];
-        let unit_name = unit.trim_end_matches('s');
-        let mut number = raw.to_string();
-        let mut combined = false;
-        if matches!(unit, &"seconds" | &"milliseconds" | &"microseconds")
-            && options
-                .units
-                .get(index + 1)
-                .is_some_and(|style| style == "numeric")
-        {
-            let exponent = match *unit {
-                "seconds" => 9,
-                "milliseconds" => 6,
-                _ => 3,
-            };
-            number = duration_fraction(fields, index, exponent, options.fractional_digits);
-            combined = true;
-        }
-        let display_required = need_separator
-            && ((*unit == "minutes"
-                && (options.displays[6..]
-                    .iter()
-                    .any(|display| display == "always")
-                    || fields[6..].iter().any(|value| *value != 0.0)))
-                || (*unit == "seconds" && fields[7..].iter().any(|value| *value != 0.0)));
-        if raw == 0.0
-            && !number.contains('.')
-            && options.displays[index] == "auto"
-            && !display_required
-        {
-            continue;
-        }
-        if need_separator {
-            if let Some(group) = groups.last_mut() {
-                group.push(DurationPart {
-                    kind: "literal",
-                    value: ":".into(),
-                    unit: Some(unit_name),
-                });
-            }
-        } else {
-            groups.push(Vec::new());
-        }
-        let signed = show_negative && negative;
-        show_negative = false;
-        let unsigned = number.trim_start_matches('-');
-        let text = unsigned.to_owned();
-        let (integer, fraction) = text.split_once('.').unwrap_or((&text, ""));
-        let padding = if (unit_style == "2-digit" || (*unit == "seconds" && need_separator))
-            && integer.trim_start_matches('-').len() < 2
-        {
-            format!(
-                "{}0{}",
-                if signed { "-" } else { "" },
-                integer.trim_start_matches('-')
-            )
-        } else {
-            integer.to_owned()
-        };
-        let group = groups.last_mut().expect("duration group was just created");
-        if signed {
-            group.push(DurationPart {
-                kind: "minusSign",
-                value: "-".into(),
-                unit: Some(unit_name),
-            });
-        }
-        group.push(DurationPart {
-            kind: "integer",
-            value: localize_duration_number(&padding, &options.numbering_system),
-            unit: Some(unit_name),
-        });
-        if !fraction.is_empty() {
-            group.push(DurationPart {
-                kind: "decimal",
-                value: ".".into(),
-                unit: Some(unit_name),
-            });
-            group.push(DurationPart {
-                kind: "fraction",
-                value: localize_duration_number(fraction, &options.numbering_system),
-                unit: Some(unit_name),
-            });
-        }
-        if !matches!(unit_style.as_str(), "numeric" | "2-digit") {
-            if unit_style != "narrow" {
-                group.push(DurationPart {
-                    kind: "literal",
-                    value: " ".into(),
-                    unit: Some(unit_name),
-                });
-            }
-            group.push(DurationPart {
-                kind: "unit",
-                value: duration_unit_label(unit, unit_style, raw.abs()),
-                unit: Some(unit_name),
-            });
-        }
-        need_separator = matches!(unit_style.as_str(), "numeric" | "2-digit");
-        if combined {
-            break;
-        }
-    }
-    let mut parts = Vec::new();
-    let group_count = groups.len();
-    for (index, group) in groups.into_iter().enumerate() {
-        if index > 0 {
-            parts.push(DurationPart {
-                kind: "literal",
-                value: crate::intl_list_format::list_separator(
-                    index,
-                    group_count,
-                    &options.locale,
-                    "unit",
-                    &options.style,
-                )
-                .into(),
-                unit: None,
-            });
-        }
-        parts.extend(group);
-    }
-    parts
-}
-
-fn digital_duration_parts(options: &DurationFormatOptions, fields: [f64; 10]) -> Vec<DurationPart> {
-    let negative = fields.iter().any(|value| *value < 0.0);
-    let hours = fields[4].abs();
-    let minutes = fields[5].abs();
-    let seconds = duration_fraction(fields, 6, 9, options.fractional_digits);
-    let (seconds_integer, seconds_fraction) = seconds.split_once('.').unwrap_or((&seconds, ""));
-    let show_hours = options.displays[4] == "always" || hours != 0.0;
-    let mut parts = Vec::new();
-    for index in 0..4 {
-        let value = fields[index].abs();
-        if value == 0.0 && options.displays[index] == "auto" {
-            continue;
-        }
-        if !parts.is_empty() {
-            parts.push(DurationPart {
-                kind: "literal",
-                value: ", ".into(),
-                unit: None,
-            });
-        }
-        let number = if index == 3 {
-            crate::intl_number::group_decimal_integer(&value.to_string())
-        } else {
-            value.to_string()
-        };
-        parts.push(DurationPart {
-            kind: "integer",
-            value: number,
-            unit: Some(DURATION_UNITS[index].trim_end_matches('s')),
-        });
-        parts.push(DurationPart {
-            kind: "literal",
-            value: " ".into(),
-            unit: Some(DURATION_UNITS[index].trim_end_matches('s')),
-        });
-        parts.push(DurationPart {
-            kind: "unit",
-            value: if index == 3 && value != 1.0 {
-                "days".into()
-            } else {
-                duration_unit_label(DURATION_UNITS[index], &options.units[index], value)
-            },
-            unit: Some(DURATION_UNITS[index].trim_end_matches('s')),
-        });
-    }
-    let has_prefix = !parts.is_empty();
-    let clock_start = parts.len();
-    if show_hours {
-        push_duration_number(&mut parts, hours, "hour", false, &options.numbering_system);
-        parts.push(DurationPart {
-            kind: "literal",
-            value: ":".into(),
-            unit: None,
-        });
-    }
-    push_duration_number(
-        &mut parts,
-        minutes,
-        "minute",
-        true,
-        &options.numbering_system,
-    );
-    parts.push(DurationPart {
-        kind: "literal",
-        value: ":".into(),
-        unit: None,
-    });
-    push_duration_text(
-        &mut parts,
-        seconds_integer,
-        "second",
-        true,
-        &options.numbering_system,
-    );
-    if !seconds_fraction.is_empty() {
-        parts.push(DurationPart {
-            kind: "decimal",
-            value: ".".into(),
-            unit: Some("second"),
-        });
-        parts.push(DurationPart {
-            kind: "fraction",
-            value: localize_duration_number(seconds_fraction, &options.numbering_system),
-            unit: Some("second"),
-        });
-    }
-    if has_prefix {
-        parts.insert(
-            clock_start,
-            DurationPart {
-                kind: "literal",
-                value: ", ".into(),
-                unit: None,
-            },
-        );
-    }
-    if negative
-        && let Some(first) = parts.iter().position(|part| part.kind == "integer") {
-            let unit = parts[first].unit;
-            parts.insert(
-                first,
-                DurationPart {
-                    kind: "minusSign",
-                    value: "-".into(),
-                    unit,
-                },
-            );
-        }
-    parts
-}
-
-fn duration_fraction(
-    fields: [f64; 10],
-    index: usize,
-    exponent: usize,
-    digits: Option<usize>,
-) -> String {
-    let mut fraction = 0i128;
-    for offset in 1..=3 {
-        if let Some(subunit) = fields.get(index + offset) {
-            let divisor = match (exponent, offset) {
-                (9, 1) => 1_000_000,
-                (9, 2) => 1_000,
-                (9, 3) => 1,
-                (6, 1) => 1_000,
-                (6, 2) => 1,
-                (3, 1) => 1,
-                _ => continue,
-            };
-            fraction += *subunit as i128 * divisor;
-        }
-    }
-    let whole = fields[index] as i128;
-    let scale = 10i128.pow(exponent as u32);
-    let value = whole * scale + fraction;
-    let sign = if value < 0 { "-" } else { "" };
-    let absolute = value.saturating_abs();
-    let integer = (absolute / scale).to_string();
-    let raw_fraction = format!("{:0width$}", absolute % scale, width = exponent);
-    let digit_limit = digits.unwrap_or(exponent).min(exponent);
-    let mut fractional = raw_fraction[..digit_limit].to_owned();
-    if digits.is_none() {
-        while fractional.ends_with('0') {
-            fractional.pop();
-        }
-    }
-    if fractional.is_empty() {
-        format!("{sign}{integer}")
-    } else {
-        format!("{sign}{integer}.{fractional}")
-    }
-}
-
-fn push_duration_number(
-    parts: &mut Vec<DurationPart>,
-    value: f64,
-    unit: &'static str,
-    pad: bool,
-    numbering: &str,
-) {
-    push_duration_text(parts, &value.to_string(), unit, pad, numbering);
-}
-
-fn push_duration_text(
-    parts: &mut Vec<DurationPart>,
-    value: &str,
-    unit: &'static str,
-    pad: bool,
-    numbering: &str,
-) {
-    let absolute = value.trim_start_matches('-');
-    let padded = if pad && absolute.len() < 2 {
-        format!("0{absolute}")
-    } else {
-        absolute.to_owned()
-    };
-    parts.push(DurationPart {
-        kind: "integer",
-        value: localize_duration_number(&padded, numbering),
-        unit: Some(unit),
-    });
-}
-
-/// A duration unit's label; duration units are the plural measure units.
-fn duration_unit_label(unit: &str, style: &str, value: f64) -> String {
-    let unit = unit.strip_suffix('s').unwrap_or(unit);
-    let label = crate::intl_number::unit_label(unit, style, value == 1.0);
-    label.unwrap_or_else(|| unreachable!("{unit} is a duration unit")).into()
-}
-
-fn localize_duration_number(value: &str, numbering: &str) -> String {
-    quench_intl::localize_digits(value.into(), numbering)
 }

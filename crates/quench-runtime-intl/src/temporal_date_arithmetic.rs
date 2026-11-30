@@ -5,6 +5,7 @@ pub(crate) const DURATION_MONTHS_FIELD: usize = 1;
 pub(crate) const DURATION_WEEKS_FIELD: usize = 2;
 pub(crate) const DURATION_DAYS_FIELD: usize = 3;
 pub(super) const DURATION_HOURS_FIELD: usize = 4;
+pub(super) const DURATION_RECORD_FIELDS: usize = 10;
 pub(super) use quench_runtime::units::DAYS_PER_WEEK;
 pub(super) const NANOS_PER_DAY: i128 = 86_400_000_000_000;
 pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
@@ -15,6 +16,15 @@ pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
     1_000,
     1,
 ];
+
+/// The sub-day part of a duration record (hours through nanoseconds), in nanoseconds.
+fn subday_nanos(duration: &[f64; 10]) -> i128 {
+    duration[DURATION_HOURS_FIELD..]
+        .iter()
+        .zip(TIME_UNIT_NANOSECOND_SCALES)
+        .map(|(value, scale)| *value as i128 * scale)
+        .sum::<i128>()
+}
 
 #[quench_macros::ext(TemporalDateArithmeticVm)]
 impl Vm {
@@ -50,14 +60,10 @@ impl Vm {
         let overflow = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let constrain = self.plain_date_overflow(p, overflow)?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, this)?;
-        let subday_nanos = duration[4..]
-            .iter()
-            .zip(TIME_UNIT_NANOSECOND_SCALES)
-            .map(|(value, scale)| *value as i128 * scale)
-            .sum::<i128>();
-        let days =
-            i64::try_from(duration[DURATION_DAYS_FIELD] as i128 + subday_nanos / NANOS_PER_DAY)
-                .map_err(|_| self.range_error(p, "Invalid PlainDate".into()))?;
+        let days = i64::try_from(
+            duration[DURATION_DAYS_FIELD] as i128 + subday_nanos(&duration) / NANOS_PER_DAY,
+        )
+        .map_err(|_| self.range_error(p, "Invalid PlainDate".into()))?;
         let result = quench_intl::calendar_date_add(
             (year, month, day),
             (
