@@ -382,20 +382,7 @@ fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
     let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
     let interrupt = quench_runtime::ExecutionInterrupt::default();
     let mut context = CallContext::interrupt_only(&interrupt);
-    let boundary = [0.0, -0.0, 1.0, -1.0, f64::from(i32::MIN), f64::from(i32::MAX),
-        f64::from(i32::MIN) - 1.0, f64::from(i32::MAX) + 1.0,
-        1.5, -1.5, f64::MIN_POSITIVE, f64::from_bits(1), -f64::from_bits(1),
-        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::MAX, -f64::MAX,
-        EXACT_I64_TRUNCATION_LIMIT, -EXACT_I64_TRUNCATION_LIMIT,
-        EXACT_I64_TRUNCATION_LIMIT.next_down(), -EXACT_I64_TRUNCATION_LIMIT.next_down()];
-    let mut random = 0x517c_c1b7_2722_0a95_u64;
-    let samples = boundary.into_iter().chain((0..256).map(|_| {
-        random ^= random << 13;
-        random ^= random >> 7;
-        random ^= random << 17;
-        f64::from_bits(random)
-    }));
-    for number in samples {
+    for number in int32_samples() {
         let input = [Value::number(number).to_bits()];
         let BodyReturn { status, value: out } = unsafe { entry(&mut context, 0, 0, input.as_ptr()) };
         if number.abs() < EXACT_I64_TRUNCATION_LIMIT {
@@ -409,6 +396,23 @@ fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
     }
 }
 
+
+/// The Numbers the native-to-int32 check runs: the boundary values, then 256 pseudo-random bit patterns.
+fn int32_samples() -> impl Iterator<Item = f64> {
+    let boundary = [0.0, -0.0, 1.0, -1.0, f64::from(i32::MIN), f64::from(i32::MAX),
+        f64::from(i32::MIN) - 1.0, f64::from(i32::MAX) + 1.0,
+        1.5, -1.5, f64::MIN_POSITIVE, f64::from_bits(1), -f64::from_bits(1),
+        f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::MAX, -f64::MAX,
+        EXACT_I64_TRUNCATION_LIMIT, -EXACT_I64_TRUNCATION_LIMIT,
+        EXACT_I64_TRUNCATION_LIMIT.next_down(), -EXACT_I64_TRUNCATION_LIMIT.next_down()];
+    let mut random = 0x517c_c1b7_2722_0a95_u64;
+    boundary.into_iter().chain((0..256).map(move |_| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        f64::from_bits(random)
+    }))
+}
 
 #[test]
 fn a_masked_index_reads_the_element_it_names_whatever_the_array_length() {
