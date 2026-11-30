@@ -3687,27 +3687,8 @@ impl<'a> Compiler<'a> {
         }
         // A replayable function resolves every name statically and no dynamic lookup reaches
         // its bindings, so nothing outside its own compilation and layout decides its code.
-        let mut replays: FxHashMap<u32, replay::FunctionReplay> = std::mem::take(&mut self.early_replays);
-        if self.replayable_source {
-            for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
-                if dynamic[id as usize] || reachable[id as usize] {
-                    continue;
-                }
-                let Some(function) = functions[id as usize].as_ref() else {
-                    continue;
-                };
-                replays.insert(
-                    id,
-                    replay::FunctionReplay {
-                        entry,
-                        call,
-                        layout: layout_inputs[id as usize].clone(),
-                        arguments_slot: function.arguments_slot,
-                        rewrite: replay::Rewrite::Loaded(replay::RewriteStart { field_sites: 0, superinstructions: 0 }),
-                    },
-                );
-            }
-        }
+        let early_replays = std::mem::take(&mut self.early_replays);
+        let mut replays = self.add_replayable_calls(early_replays, &dynamic, &reachable, &functions, &layout_inputs);
         for (id, function) in functions.iter_mut().enumerate() {
             if let Some(function) = function {
                 capture_layout::apply_function(function, id, &layout_inputs[id], &self.atoms);
@@ -3733,22 +3714,7 @@ impl<'a> Compiler<'a> {
         let undefined_constant = self.constant(Constant::Undefined);
         let lower_at_load = lowers_at_load();
         let lowered_here = |id: usize| lower_at_load || id == crate::vm::ROOT_FUNCTION_ID as usize;
-        for (id, function) in functions.iter_mut().enumerate() {
-            let Some(function) = function else { continue };
-            if lowered_here(id) {
-                let solved = self.lower_function(function, undefined_constant);
-                function.register_roots = liveness::register_roots_from(
-                    function,
-                    self.method_sites.as_slice(),
-                    self.field_sites.as_slice(),
-                    self.superinstructions.as_slice(),
-                    solved,
-                );
-            } else {
-                self.settle_dispatch_only(function);
-            }
-            function.shrink_to_fit();
-        }
+        self.lower_program_functions(&mut functions, undefined_constant, &lowered_here);
         #[cfg(feature = "profile-memory")]
         if crate::trace::Channel::Memory.on() && released.is_empty() {
             let records: Vec<BcFunction> = functions
@@ -3893,6 +3859,51 @@ impl<'a> Compiler<'a> {
             program_profile::ProgramFootprint::report(&program);
         }
         Ok(program)
+    }
+
+    /// Lowers the functions `lowered_here` selects and settles the dispatch of the rest.
+    fn lower_program_functions(&mut self, functions: &mut [Option<BcFunction>], undefined_constant: u32, lowered_here: &impl Fn(usize) -> bool) {
+        for (id, function) in functions.iter_mut().enumerate() {
+            let Some(function) = function else { continue };
+            if lowered_here(id) {
+                let solved = self.lower_function(function, undefined_constant);
+                function.register_roots = liveness::register_roots_from(
+                    function,
+                    self.method_sites.as_slice(),
+                    self.field_sites.as_slice(),
+                    self.superinstructions.as_slice(),
+                    solved,
+                );
+            } else {
+                self.settle_dispatch_only(function);
+            }
+            function.shrink_to_fit();
+        }
+    }
+
+    /// Adds the replayable functions' calls to `replays`, which holds the early ones.
+    fn add_replayable_calls(&mut self, mut replays: FxHashMap<u32, replay::FunctionReplay>, dynamic: &[bool], reachable: &[bool], functions: &[Option<BcFunction>], layout_inputs: &[capture_layout::LayoutInputs]) -> FxHashMap<u32, replay::FunctionReplay> {
+        if self.replayable_source {
+            for (id, (entry, call)) in std::mem::take(&mut self.replay_calls) {
+                if dynamic[id as usize] || reachable[id as usize] {
+                    continue;
+                }
+                let Some(function) = functions[id as usize].as_ref() else {
+                    continue;
+                };
+                replays.insert(
+                    id,
+                    replay::FunctionReplay {
+                        entry,
+                        call,
+                        layout: layout_inputs[id as usize].clone(),
+                        arguments_slot: function.arguments_slot,
+                        rewrite: replay::Rewrite::Loaded(replay::RewriteStart { field_sites: 0, superinstructions: 0 }),
+                    },
+                );
+            }
+        }
+        replays
     }
 
     fn atom(&mut self, text: &str) -> Atom {
