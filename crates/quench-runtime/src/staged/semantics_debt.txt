@@ -24,8 +24,8 @@ increment quench-runtime/src/vm/dispatch/increment.rs:fn increment_delta(is_decr
 increment quench-runtime/src/vm/dispatch/increment.rs:pub(in crate::vm) fn number_increment(input: Value, is_decrement: bool) -> Option<Value> {
 increment quench-runtime/src/vm/dispatch/increment.rs:integer.checked_sub(1)
 increment quench-runtime/src/vm/dispatch/increment.rs:integer.checked_add(1)
-increment quench-runtime/src/vm/operations.rs:integer.checked_sub(1)
-increment quench-runtime/src/vm/operations.rs:integer.checked_add(1)
+increment quench-runtime/src/vm/operations/equality_comparisons.rs:integer.checked_sub(1)
+increment quench-runtime/src/vm/operations/equality_comparisons.rs:integer.checked_add(1)
 int32_tag quench-bjit/stencils/facade.rs:if self.0 & words::TAG_MASK == words::INT_TAG { Some(self.0 as u32 as i32) } else { None }
 int32_tag quench-bjit/stencils/facade.rs:} else if self.0 & words::TAG_MASK == words::INT_TAG {
 int32_tag quench-bjit/stencils/words.rs:x >> TAG_SHIFT == INT_TAG >> TAG_SHIFT
