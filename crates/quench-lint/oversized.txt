@@ -470,7 +470,7 @@ complexity crates/quench-runtime/src/bytecode/validate.rs::field_domains_in_boun
 complexity crates/quench-runtime/src/bytecode/validate.rs::immediate_domains_in_bounds 26
 complexity crates/quench-runtime/src/bytecode/validate.rs::promoted_local_layout_is_valid 33
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::collect_body_lexical_bindings 17
-complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::compile_function 64
+complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::compile_function 57
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::finish 30
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::name_made_function 12
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::program 40
@@ -573,8 +573,6 @@ complexity crates/quench-runtime/src/vm/program_store/reclaim_store.rs::ProgramS
 complexity crates/quench-runtime/src/vm/program_store/js_jit_entry_records.rs::ProgramStore::record_js_jit_counter_entry 15
 complexity crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::write_snapshot 12
 complexity crates/quench-runtime/src/vm/regexp.rs::escape_regexp_character 11
-complexity crates/quench-runtime/src/vm/regexp.rs::escape_regexp_source 15
-complexity crates/quench-runtime/src/vm/regexp.rs::regexp_parser_source 12
 complexity crates/quench-runtime/src/vm/tests/array_iterator_roots.rs::array_iterator_advance_roots_owner_and_applies_index_transition 12
 complexity crates/quench-runtime/src/vm/tests/enumeration_roots.rs::array_like_list_roots_release_after_callback_completion 16
 complexity crates/quench-runtime/src/vm/tests/coercion_and_instanceof_roots.rs::coerced_binary_operands_restore_roots_after_each_completion 16
@@ -940,16 +938,15 @@ file-lines crates/quench-runtime/src/vm/dispatch_frame.rs 1207
 file-lines crates/quench-runtime/src/vm/disposal.rs 987
 file-lines crates/quench-runtime/src/vm/gc.rs 716
 file-lines crates/quench-runtime/src/vm/json.rs 1696
-file-lines crates/quench-runtime/src/vm/number.rs 549
 file-lines crates/quench-runtime/src/vm/object.rs 4809
 file-lines crates/quench-runtime/src/vm/operations.rs 1505
 file-lines crates/quench-runtime/src/vm/primitive_bench.rs 651
 file-lines crates/quench-runtime/src/vm/program_store.rs 1413
-file-lines crates/quench-runtime/src/vm/regexp.rs 769
-file-lines crates/quench-runtime/src/vm/relational.rs 626
+file-lines crates/quench-runtime/src/vm/regexp.rs 687
+file-lines crates/quench-runtime/src/vm/relational.rs 558
 file-lines crates/quench-runtime/src/vm/snapshot.rs 585
 file-lines crates/quench-runtime/src/vm/value_serializer.rs 578
-file-lines crates/quench-runtime/src/vm/wtf16.rs 1114
+file-lines crates/quench-runtime/src/vm/wtf16.rs 1032
 file-lines crates/quench-runtime/src/wasm.rs 1979
 file-lines crates/quench-runtime/src/wasm/control.rs 1033
 file-lines crates/quench-runtime/src/wasm/gc.rs 623
@@ -2120,8 +2117,6 @@ function-lines crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEn
 function-lines crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::write_snapshot 94
 function-lines crates/quench-runtime/src/vm/module_graph.rs::StaticModuleLinks::add 49
 function-lines crates/quench-runtime/src/vm/module_graph.rs::same_static_module_binding 44
-function-lines crates/quench-runtime/src/vm/regexp.rs::escape_regexp_source 51
-function-lines crates/quench-runtime/src/vm/regexp.rs::regexp_parser_source 55
 function-lines crates/quench-runtime/src/vm/string_extra.rs::encode_uri 46
 function-lines crates/quench-runtime/src/vm/tests/shape_property_transitions.rs::accessor_descriptor_transitions_do_not_root_values_in_the_cache 49
 function-lines crates/quench-runtime/src/vm/tests/shape_property_transitions.rs::accessor_descriptors_share_get_and_set_property_semantics 72
@@ -3279,7 +3274,6 @@ magic crates/quench-runtime/src/vm/json.rs::JsonParser<'a,'b,T,B>::hex_escape 1
 magic crates/quench-runtime/src/vm/json/heap_builder.rs::short_run_ends 1
 magic crates/quench-runtime/src/vm/lane_exits.rs::call_target 1
 magic crates/quench-runtime/src/vm/lane_exits.rs::report 2
-magic crates/quench-runtime/src/vm/number.rs::PreciseSumState::add 4
 magic crates/quench-runtime/src/vm/number.rs::format_scientific_exponential 5
 magic crates/quench-runtime/src/vm/object.rs::FieldCacheSet::with_pair 1
 magic crates/quench-runtime/src/vm/object_static.rs::array_index 1
