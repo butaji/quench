@@ -46,11 +46,7 @@ impl SlotType {
         match ty.0 {
             TypeKind::Int(_) => Self::Int32,
             TypeKind::DirectObjectFamily => Self::DirectObject,
-            TypeKind::NullableDirectObjectFamily(bits) => {
-                if bits == Type::language(ValueType::Null).kinds() { Self::DirectObjectOrNull }
-                else if bits == Type::language(ValueType::Undefined).kinds() { Self::DirectObjectOrUndefined }
-                else { Self::DirectObjectOrNullish }
-            }
+            TypeKind::NullableDirectObjectFamily(bits) => Self::nullable_direct_object(bits),
             _ if ty == Type::NEVER => Self::None,
             _ if ty == Type::NUMBER => Self::Number,
             _ if ty == Type::language(ValueType::Null) => Self::Null,
@@ -70,6 +66,12 @@ impl SlotType {
             Self::Null => Type::language(ValueType::Null),
             Self::Undefined => Type::language(ValueType::Undefined),
             Self::Nullish => Type::NULLISH,
+            _ => self.ty_of_object_or_string(),
+        }
+    }
+
+    fn ty_of_object_or_string(self) -> Type {
+        match self {
             Self::DirectObject => Type::DIRECT_OBJECT_FAMILY,
             Self::DirectObjectOrNull => Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Null)),
             Self::DirectObjectOrUndefined => Type::DIRECT_OBJECT_FAMILY.join(Type::language(ValueType::Undefined)),
@@ -77,7 +79,17 @@ impl SlotType {
             Self::String => Type::language(ValueType::String),
             Self::Boolean => Type::language(ValueType::Boolean),
             Self::Tagged => Type::ANY,
+            Self::None | Self::Int32 | Self::Number | Self::Null | Self::Undefined | Self::Nullish => {
+                unreachable!("scalar slot types are typed by `ty`")
+            }
         }
+    }
+
+    /// The direct-object-or-nullish family named by its nullable bits.
+    fn nullable_direct_object(bits: u16) -> Self {
+        if bits == Type::language(ValueType::Null).kinds() { Self::DirectObjectOrNull }
+        else if bits == Type::language(ValueType::Undefined).kinds() { Self::DirectObjectOrUndefined }
+        else { Self::DirectObjectOrNullish }
     }
 
     /// Whether this representation already holds `value`'s class: `join(of(value)) == self`
@@ -133,16 +145,16 @@ impl SlotType {
     }
 
     pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::None => "no_live_object", Self::Int32 => "int32", Self::Number => "number",
-            Self::Null => "null", Self::Undefined => "undefined", Self::Nullish => "nullish",
-            Self::DirectObject => "direct_object", Self::DirectObjectOrNull => "direct_object_or_null",
-            Self::DirectObjectOrUndefined => "direct_object_or_undefined",
-            Self::DirectObjectOrNullish => "direct_object_or_nullish", Self::String => "string",
-            Self::Boolean => "boolean", Self::Tagged => "tagged",
-        }
+        LABELS[self as usize]
     }
 }
+
+/// The label of each slot type, by discriminant (declaration order).
+const LABELS: [&str; 13] = [
+    "no_live_object", "int32", "number", "null", "undefined", "nullish", "direct_object",
+    "direct_object_or_null", "direct_object_or_undefined", "direct_object_or_nullish", "string",
+    "boolean", "tagged",
+];
 
 /// Each type's value classes, by discriminant: int32 and other numbers (the low two bits), then
 /// null, undefined and direct objects (the bits `NON_NUMBERS` indexes), then the classes that mix
