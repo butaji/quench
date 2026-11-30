@@ -3655,21 +3655,7 @@ impl<'a> Compiler<'a> {
         // uses it (`Vm::private_home`), and no capture records that walk, so a program that names
         // any private member reads each closure's whole chain.
         let names_private_members = self.private_name_references != 0;
-        let closure_reads = (facts.len() == functions.len()).then(|| {
-            let initializers: Vec<capture_layout::InstanceInitializer> = functions
-                .iter()
-                .enumerate()
-                .map(|(id, function)| match function {
-                    Some(function) => capture_layout::InstanceInitializer::Known(function.instance_initializer()),
-                    None if released.get(&id).is_some_and(|released| released.header.is_class_constructor) => {
-                        capture_layout::InstanceInitializer::Unknown
-                    }
-                    None => capture_layout::InstanceInitializer::Known(None),
-                })
-                .collect();
-            let dynamic_scopes = if names_private_members { vec![true; facts.len()] } else { reachable.clone() };
-            std::rc::Rc::new(capture_layout::closure_reads(&facts, &dynamic_scopes, &initializers))
-        });
+        let closure_reads = closure_reads_of(&facts, &functions, &released, &reachable, names_private_members);
         self.resolve_name_bindings(&mut functions, &reachable);
         let mut layout_inputs = capture_layout::inputs(&facts, &dynamic, |id| {
             functions[id].as_ref().and_then(capture_layout::mapped_arguments)
@@ -4843,4 +4829,31 @@ struct PromotedLocalPlan {
     promoted_local_slots: Vec<u16>,
     clobbered_local_slots: Vec<u16>,
     unaliased_arguments: bool,
+}
+
+/// The closure reads of a program's functions (`bytecode::ClosureReads`), where every function
+/// has its facts. A released class constructor's instance initializer is not at hand, so its
+/// reads are unknown; `dynamic` marks every scope when the program names a private member.
+fn closure_reads_of(
+    facts: &[capture_layout::FunctionFacts],
+    functions: &[Option<BcFunction>],
+    released: &FxHashMap<usize, Box<function_table::ReleasedFunction>>,
+    reachable: &[bool],
+    names_private_members: bool,
+) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {
+    (facts.len() == functions.len()).then(|| {
+        let initializers: Vec<capture_layout::InstanceInitializer> = functions
+            .iter()
+            .enumerate()
+            .map(|(id, function)| match function {
+                Some(function) => capture_layout::InstanceInitializer::Known(function.instance_initializer()),
+                None if released.get(&id).is_some_and(|released| released.header.is_class_constructor) => {
+                    capture_layout::InstanceInitializer::Unknown
+                }
+                None => capture_layout::InstanceInitializer::Known(None),
+            })
+            .collect();
+        let dynamic_scopes = if names_private_members { vec![true; facts.len()] } else { reachable.to_vec() };
+        std::rc::Rc::new(capture_layout::closure_reads(facts, &dynamic_scopes, &initializers))
+    })
 }
