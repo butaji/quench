@@ -70,6 +70,22 @@ impl FunctionCompiler<'_, '_> {
         let Some(last) = self.code.len().checked_sub(1).filter(|&pc| pc >= first_pc) else {
             return false;
         };
+        if self.jumps_between(first_pc, last) {
+            return false;
+        }
+        let instruction = self.code[last];
+        if dst > crate::bytecode::REGISTER_MASK {
+            return false;
+        }
+        if instruction.is_wide() {
+            self.retarget_wide_result(instruction.wide_index(), value, dst)
+        } else {
+            self.retarget_narrow_result(last, value, dst)
+        }
+    }
+
+    /// Whether an instruction of `code[first_pc..last]` is a jump.
+    fn jumps_between(&self, first_pc: usize, last: usize) -> bool {
         let jumps = |op: Op| {
             matches!(
                 op.control_flow_layout(),
@@ -78,34 +94,32 @@ impl FunctionCompiler<'_, '_> {
                     | crate::bytecode::ControlFlowLayout::BranchTable
             )
         };
-        if self.code[first_pc..last].iter().any(|&instruction| {
+        self.code[first_pc..last].iter().any(|&instruction| {
             let op = crate::bytecode::widen(instruction, &self.wide).op();
             jumps(op)
-        }) {
+        })
+    }
+
+    fn retarget_wide_result(&mut self, index: usize, value: Register, dst: Register) -> bool {
+        let wide = self.wide[index];
+        if !crate::compile::rewrite::plain_producer(wide.op()) || wide.a() != value {
             return false;
         }
+        self.wide[index].set_a(dst);
+        true
+    }
+
+    fn retarget_narrow_result(&mut self, last: usize, value: Register, dst: Register) -> bool {
         let instruction = self.code[last];
-        if dst > crate::bytecode::REGISTER_MASK {
+        if !crate::compile::rewrite::plain_producer(instruction.op())
+            || instruction.result_register() != value
+            || instruction.result_flags() != 0
+        {
             return false;
         }
-        if instruction.is_wide() {
-            let index = instruction.wide_index();
-            let wide = self.wide[index];
-            if !crate::compile::rewrite::plain_producer(wide.op()) || wide.a() != value {
-                return false;
-            }
-            self.wide[index].set_a(dst);
-        } else {
-            if !crate::compile::rewrite::plain_producer(instruction.op())
-                || instruction.result_register() != value
-                || instruction.result_flags() != 0
-            {
-                return false;
-            }
-            let mut retargeted = instruction;
-            retargeted.set_result_register(dst);
-            self.code[last] = retargeted;
-        }
+        let mut retargeted = instruction;
+        retargeted.set_result_register(dst);
+        self.code[last] = retargeted;
         true
     }
 
