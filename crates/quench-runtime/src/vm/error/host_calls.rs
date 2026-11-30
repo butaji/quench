@@ -78,18 +78,8 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let function_realm = self.realm.globals;
-        let mut argument_strings = Vec::with_capacity(args.len());
-        for argument in args {
-            argument_strings.push(self.to_string(program, *argument)?);
-        }
-        let source = argument_strings.pop().unwrap_or_default();
-        let parameters = argument_strings.join(",");
-        let kind = match native {
-            Native::AsyncFunction => crate::compile::DynamicFunctionKind::Async,
-            Native::GeneratorFunction => crate::compile::DynamicFunctionKind::Generator,
-            Native::AsyncGeneratorFunction => crate::compile::DynamicFunctionKind::AsyncGenerator,
-            _ => crate::compile::DynamicFunctionKind::Ordinary,
-        };
+        let (parameters, source) = self.dynamic_function_text(program, args)?;
+        let kind = dynamic_function_kind(native);
         #[cfg(feature = "native-execution")]
         let native_program = {
             let parts = kind.native_parts(self.specialization_part(), &parameters, &source);
@@ -106,61 +96,136 @@ impl Vm {
         } else { None };
         #[cfg(not(feature = "native-execution"))]
         let native_program_id: Option<super::super::program_store::ProgramId> = None;
-        let program_id = if let Some(id) = native_program_id { id } else {
-            #[cfg(not(feature = "jit"))]
-            {
-                return Err(self.type_error(program, "dynamic source compilation requires the jit feature".into()));
-            }
-            #[cfg(feature = "jit")]
-            {
-            self.require_source_compilation(program)?;
-            let dynamic = crate::compile::DynamicFunctionSource::new(&parameters, &source, kind);
-            let source_name = crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME;
-            // A Function body compiles from its text alone, so its compiled form goes through the
-            // host's compile cache (`Host::kept_compiled_program`).
-            let kept_key = [self.specialization_part(), dynamic.text.as_str()];
-            let kept = self.host.kept_compiled_program(source_name, &kept_key).and_then(|bytes| {
-                let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(dynamic.text.as_str()));
-                let specialized = self.specialized;
-                self.decode_cached_program(bytes, text, 0, source_name, specialized).ok()
-            });
-            let compiled = kept.is_none();
-            let residual = match kept {
-                Some(residual) => residual,
-                None => crate::Engine::specialize_function_constructor(&dynamic, source_name, &*self, false)
-                    .map_err(|diagnostics| {
-                        if diagnostics
-                            .iter()
-                            .any(crate::compile::Diagnostic::is_stack_exhausted)
-                        {
-                            return self.stack_exhaustion_error();
-                        }
-                        let message = diagnostics
-                            .first()
-                            .map_or_else(|| "invalid Function source".to_owned(), |diagnostic| diagnostic.syntax_message().to_owned());
-                        self.syntax_error_result(program, &message)
-                            .expect_err("dynamic Function syntax errors must throw")
-                    })?,
-            };
-            let Some(program_id) = self.store_dynamic_program(residual) else {
-                return Err(self.type_error(program, "dynamic program store is full".into()));
-            };
-            if compiled
-                && self.dynamic_functions_to_keep > 0
-                && let Some(compiled) = self.programs.get(program_id)
-                && let Some(bytes) = self.encode_cached_program(&compiled)
-            {
-                self.host.keep_compiled_program(source_name, &kept_key, &bytes);
-                self.dynamic_functions_to_keep -= 1;
-            }
-            program_id
-            }
+        let program_id = match native_program_id {
+            Some(id) => id,
+            None => self.compile_dynamic_function(program, kind, &parameters, &source)?,
         };
         let origin = self.capture_eval_origin(program)?;
         self.programs.set_origin(
             program_id,
             super::super::program_store::CompilationOrigin::FunctionConstructor { caller: origin },
         );
+        let function = self.run_dynamic_function(program, program_id, function_realm)?;
+        self.finish_dynamic_function(function, kind, &parameters, &source)?;
+        Ok(function)
+    }
+
+    /// Names the dynamic function `function` `anonymous` and gives it its source text.
+    fn finish_dynamic_function(
+        &mut self,
+        function: Value,
+        kind: crate::compile::DynamicFunctionKind,
+        parameters: &str,
+        source: &str,
+    ) -> Result<(), JsError> {
+        self.set_function_name_text(
+            function,
+            crate::compile::DYNAMIC_FUNCTION_PUBLIC_NAME.to_owned(),
+        );
+        let function_source = kind.source(parameters, source);
+        self.set_function_source(function, &function_source)
+    }
+
+    /// The parameters and body text of a dynamic function from its arguments: every argument but
+    /// the last is a parameter, and the last is the body.
+    fn dynamic_function_text(&mut self, program: &ResidualProgram, args: &[Value]) -> Result<(String, String), JsError> {
+        let mut argument_strings = Vec::with_capacity(args.len());
+        for argument in args {
+            argument_strings.push(self.to_string(program, *argument)?);
+        }
+        let source = argument_strings.pop().unwrap_or_default();
+        let parameters = argument_strings.join(",");
+        Ok((parameters, source))
+    }
+
+    /// Compiles the dynamic function `kind` with `parameters` and `source` (through the host's
+    /// compile cache when it keeps the program) and stores the program, returning its id.
+    fn compile_dynamic_function(
+        &mut self,
+        program: &ResidualProgram,
+        kind: crate::compile::DynamicFunctionKind,
+        parameters: &str,
+        source: &str,
+    ) -> Result<super::super::program_store::ProgramId, JsError> {
+        #[cfg(not(feature = "jit"))]
+        {
+            return Err(self.type_error(program, "dynamic source compilation requires the jit feature".into()));
+        }
+        #[cfg(feature = "jit")]
+        {
+        self.require_source_compilation(program)?;
+        let dynamic = crate::compile::DynamicFunctionSource::new(parameters, source, kind);
+        let source_name = crate::compile::DYNAMIC_FUNCTION_SOURCE_NAME;
+        // A Function body compiles from its text alone, so its compiled form goes through the
+        // host's compile cache (`Host::kept_compiled_program`).
+        let kept_key = [self.specialization_part(), dynamic.text.as_str()];
+        let kept = self.host.kept_compiled_program(source_name, &kept_key).and_then(|bytes| {
+            let text = crate::bytecode::SourceText::Shared(std::sync::Arc::from(dynamic.text.as_str()));
+            let specialized = self.specialized;
+            self.decode_cached_program(bytes, text, 0, source_name, specialized).ok()
+        });
+        let compiled = kept.is_none();
+        let residual = match kept {
+            Some(residual) => residual,
+            None => self.specialize_dynamic_function(program, &dynamic, source_name)?,
+        };
+        let Some(program_id) = self.store_dynamic_program(residual) else {
+            return Err(self.type_error(program, "dynamic program store is full".into()));
+        };
+        if compiled {
+            self.keep_compiled_dynamic_program(source_name, &kept_key, program_id);
+        }
+        Ok(program_id)
+        }
+    }
+
+    /// Specializes a dynamic function's source text, a syntax error or stack exhaustion throwing.
+    fn specialize_dynamic_function(
+        &mut self,
+        program: &ResidualProgram,
+        dynamic: &crate::compile::DynamicFunctionSource,
+        source_name: &str,
+    ) -> Result<ResidualProgram, JsError> {
+        crate::Engine::specialize_function_constructor(dynamic, source_name, &*self, false)
+            .map_err(|diagnostics| {
+                if diagnostics
+                    .iter()
+                    .any(crate::compile::Diagnostic::is_stack_exhausted)
+                {
+                    return self.stack_exhaustion_error();
+                }
+                let message = diagnostics
+                    .first()
+                    .map_or_else(|| "invalid Function source".to_owned(), |diagnostic| diagnostic.syntax_message().to_owned());
+                self.syntax_error_result(program, &message)
+                    .expect_err("dynamic Function syntax errors must throw")
+            })
+    }
+
+    /// Keeps the compiled form of the dynamic program `program_id` in the host's compile cache,
+    /// while the cache's budget of kept dynamic functions lasts.
+    fn keep_compiled_dynamic_program(
+        &mut self,
+        source_name: &str,
+        kept_key: &[&str; 2],
+        program_id: super::super::program_store::ProgramId,
+    ) {
+        if self.dynamic_functions_to_keep > 0
+            && let Some(compiled) = self.programs.get(program_id)
+            && let Some(bytes) = self.encode_cached_program(&compiled)
+        {
+            self.host.keep_compiled_program(source_name, kept_key, &bytes);
+            self.dynamic_functions_to_keep -= 1;
+        }
+    }
+
+    /// Creates the closure of the dynamic function program `program_id` in `function_realm`.
+    fn run_dynamic_function(
+        &mut self,
+        program: &ResidualProgram,
+        program_id: super::super::program_store::ProgramId,
+        function_realm: Value,
+    ) -> Result<Value, JsError> {
         let residual = self
             .programs
             .get(program_id)
@@ -179,14 +244,7 @@ impl Vm {
             self.closure_in_realm(&residual, function, Value::NULL, function_realm)
         })();
         self.set_active_program(active_program);
-        let function = result?;
-        self.set_function_name_text(
-            function,
-            crate::compile::DYNAMIC_FUNCTION_PUBLIC_NAME.to_owned(),
-        );
-        let function_source = kind.source(&parameters, &source);
-        self.set_function_source(function, &function_source)?;
-        Ok(function)
+        result
     }
 
     pub(in crate::vm) fn call_host(
@@ -216,5 +274,15 @@ impl Vm {
         } else {
             self.function_native(program, native, args)
         }
+    }
+}
+
+/// The kind of the dynamic function a constructor native creates.
+fn dynamic_function_kind(native: Native) -> crate::compile::DynamicFunctionKind {
+    match native {
+        Native::AsyncFunction => crate::compile::DynamicFunctionKind::Async,
+        Native::GeneratorFunction => crate::compile::DynamicFunctionKind::Generator,
+        Native::AsyncGeneratorFunction => crate::compile::DynamicFunctionKind::AsyncGenerator,
+        _ => crate::compile::DynamicFunctionKind::Ordinary,
     }
 }
