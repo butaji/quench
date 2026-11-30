@@ -340,6 +340,8 @@ pub mod api {
         lower_native_js_module_for,
     };
     pub use crate::compiled::ahead_images::AheadImagesOps1;
+    /// The closed-world projection of an AOT image (`compiled::closed`).
+    pub use crate::compiled::closed;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1;
     pub use crate::native_program::NativeJsProgramOps1;
     pub use crate::jit_routes::{LANE_ROW_GROUP, LaneRow, install_all_lane_rows, install_lane_rows, lane_rows};

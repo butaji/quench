@@ -4,8 +4,8 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
-#[path = "residual/arith_emit.rs"]
-mod arith_emit;
+#[path = "residual/number_emit.rs"]
+mod number_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 #[path = "residual/heap.rs"]

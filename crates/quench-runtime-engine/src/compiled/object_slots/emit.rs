@@ -377,10 +377,15 @@ impl Stage for Emit<'_, '_> {
         Some(())
     }
     fn guard(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
+        // A condition the stage knows true passes: no branch.
+        #[cfg(not(test))]
+        if self.known(cond) == Some(true) {
+            return Some(());
+        }
         emit_js_guard(self.builder, cond, miss);
         Some(())
     }
-    fn known(&self, _cond: ir::Value) -> Option<bool> { None }
+    fn known(&self, cond: ir::Value) -> Option<bool> { fold::constant(&self.builder.func.dfg, cond).map(|bits| bits != 0) }
     fn table(&mut self, table: Table) -> ir::Value {
         match table {
             Table::PropertyValues => match (self.property_values, self.payload) {
@@ -532,6 +537,11 @@ impl NumericStage for Emit<'_, '_> {
     fn either(&mut self, a: ir::Value, b: ir::Value) -> ir::Value { self.or(a, b) }
     fn cond_word(&mut self, cond: ir::Value) -> ir::Value { cond }
     fn guard_false(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
+        // A condition the stage knows false leaves nowhere: no branch.
+        #[cfg(not(test))]
+        if self.known(cond) == Some(false) {
+            return Some(());
+        }
         let passed = self.builder.create_block();
         // The forced-deopt switch counts this guard too: both successors leave.
         #[cfg(test)]
@@ -547,6 +557,7 @@ impl NumericStage for Emit<'_, '_> {
 #[cfg(all(test, feature = "jit"))]
 pub(crate) mod tests;
 mod effects;
+mod fold;
 mod gate;
 #[cfg(all(test, feature = "jit"))] mod tier_homomorphism_tests;
 #[cfg(all(test, feature = "jit", target_arch = "x86_64"))] mod ir_predict_tests;

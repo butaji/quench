@@ -7,6 +7,7 @@
 //! specialized to its call site). Bounded by `UNFOLD_BYTECODES` and to leaves, so it terminates.
 use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
+use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::bytecode::{ControlFlowLayout, ImmediateLayout, ImmediateRole, Op, Register, ResidualProgram, Traits, WideInstruction};
 
 /// The longest callee unfolded, in bytecodes: the accessors and predicates whose call costs more
@@ -17,20 +18,29 @@ const UNFOLD_BYTECODES: usize = 24;
 pub(super) struct Bodies {
     code: Vec<Vec<WideInstruction>>,
     registers: Vec<u16>,
+    /// Per function and instruction, whether every use of its integer value truncates (`aot_facts::truncated`).
+    truncated: Vec<Vec<bool>>,
 }
 
 impl Bodies {
     /// The program's own instructions.
     pub(super) fn of(program: &ResidualProgram) -> Self {
         let functions = 0..program.function_count();
+        let code: Vec<Vec<WideInstruction>> = functions.clone().map(|index| program.function(index).instructions().collect()).collect();
         Self {
-            code: functions.clone().map(|index| program.function(index).instructions().collect()).collect(),
+            truncated: code.iter().map(|code| truncated(code)).collect(),
+            code,
             registers: functions.map(|index| program.function(index).registers).collect(),
         }
     }
 
     pub(super) fn code(&self, function: u32) -> &[WideInstruction] {
         &self.code[function as usize]
+    }
+
+    /// Whether every use of the integer value the instruction at `pc` of `function` defines applies ToInt32.
+    pub(super) fn truncated(&self, function: u32, pc: usize) -> bool {
+        self.truncated[function as usize].get(pc).copied().unwrap_or(false)
     }
 
     pub(super) fn registers(&self, function: u32) -> usize {
@@ -43,6 +53,7 @@ impl Bodies {
         let mut any = false;
         for function in 0..program.function_count() as u32 {
             if let Some((code, registers)) = splice(program, analysis, function) {
+                bodies.truncated[function as usize] = truncated(&code);
                 bodies.code[function as usize] = code;
                 bodies.registers[function as usize] = registers;
                 any = true;
