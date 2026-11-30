@@ -202,13 +202,20 @@ impl Cell {
             Self::ArrayBuffer { .. } => "ArrayBuffer",
             Self::TypedArray { object, .. } => object.native.kind().name(),
             Self::DataView { .. } => "DataView",
+            Self::Date { .. } => "Date",
+            Self::RegExp { .. } => "RegExp",
+            Self::Error(_) => "Error",
+            _ => return self.weak_class_name(),
+        })
+    }
+
+    /// The class name of a weak collection, weak reference or finalization registry.
+    fn weak_class_name(&self) -> Option<&'static str> {
+        Some(match self {
             Self::WeakMap { .. } => "WeakMap",
             Self::WeakSet { .. } => "WeakSet",
             Self::WeakRef { .. } => "WeakRef",
             Self::FinalizationRegistry { .. } => "FinalizationRegistry",
-            Self::Date { .. } => "Date",
-            Self::RegExp { .. } => "RegExp",
-            Self::Error(_) => "Error",
             _ => return None,
         })
     }
