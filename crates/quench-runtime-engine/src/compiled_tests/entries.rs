@@ -2,6 +2,34 @@
 
 use super::*;
 
+unsafe extern "C" fn nested_outer_entry(context: *mut CallContext, _: u64, _: u64,
+    arguments: *const u64, out: *mut u64) -> u32 {
+    // Only borrowed raw inputs live across the poll: recovery skips no destructor.
+    let inputs = unsafe { std::slice::from_raw_parts(arguments, 4) };
+    let vm = unsafe { &mut *(inputs[0] as *mut Vm) };
+    let method = unsafe { &*(inputs[1] as *const LaneMethod) };
+    let program = unsafe { &*(inputs[2] as *const ResidualProgram) };
+    let registers = inputs[3] as *mut Value;
+    let result = vm.run_nested_lane_method(method, ProgramId::MAIN, program,
+        registers, Value::DELETED, std::ptr::null(), std::ptr::null_mut());
+    let LaneExit::Returned { value, .. } = result else { return NATIVE_JS_STOPPED; };
+    unsafe { out.write(value.to_bits()); }
+    vm.execution_interrupt.request_termination();
+    // The restored outer landing must own this fault, after the inner landing died.
+    let poll = unsafe { (*context).poll_start as *const std::sync::atomic::AtomicBool };
+    unsafe { (*poll).load(std::sync::atomic::Ordering::Acquire); }
+    0
+}
+
+/// The binding fields a nested entry must borrow from the outer frame, not replace.
+fn binding_fields(frame: *mut BodyRunContext) -> impl PartialEq + std::fmt::Debug {
+    unsafe {
+        let context = &(*frame).context;
+        (context.stack_limit, context.entry_stack, context.interrupt,
+            context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner)
+    }
+}
+
 #[test]
 #[allow(dangerous_implicit_autorefs)] // the test reads and restores the frame header through its raw pointer
 fn nested_lane_entry_restores_outer_fault_binding() {
@@ -23,52 +51,22 @@ fn nested_lane_entry_restores_outer_fault_binding() {
     let original_program = unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) };
     let outer_program = (ProgramId::from_raw(1), (&program as *const ResidualProgram).addr());
     unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) = outer_program; }
-    let before = unsafe {
-        let context = &(*frame).context;
-        (context.stack_limit, context.entry_stack, context.interrupt,
-            context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner)
-    };
+    let before = binding_fields(frame);
     let mut registers = vec![Value::number(7.0); usize::from(method.caller_registers)];
     let result = vm.run_nested_lane_method(&method, ProgramId::MAIN, &program,
         registers.as_mut_ptr(), Value::DELETED, std::ptr::null(), std::ptr::null_mut());
     assert!(matches!(result, LaneExit::Returned { value, .. } if value == Value::number(7.0)));
-    let after = unsafe {
-        let context = &(*frame).context;
-        (context.stack_limit, context.entry_stack, context.interrupt,
-            context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner)
-    };
-    assert_eq!(before, after, "outer native recovery binding is borrowed, not replaced");
+    assert_eq!(before, binding_fields(frame), "outer native recovery binding is borrowed, not replaced");
     assert_eq!(unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) }, outer_program,
         "the nested entry must restore the outer program's field table");
-    unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) = original_program; }
-    unsafe { (*frame).context.entry_stack = original_landing; }
+    unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) = original_program; (*frame).context.entry_stack = original_landing; }
 
-    unsafe extern "C" fn outer(context: *mut CallContext, _: u64, _: u64,
-        arguments: *const u64, out: *mut u64) -> u32 {
-        // Only borrowed raw inputs live across the poll: recovery skips no destructor.
-        let inputs = unsafe { std::slice::from_raw_parts(arguments, 4) };
-        let vm = unsafe { &mut *(inputs[0] as *mut Vm) };
-        let method = unsafe { &*(inputs[1] as *const LaneMethod) };
-        let program = unsafe { &*(inputs[2] as *const ResidualProgram) };
-        let registers = inputs[3] as *mut Value;
-        let result = vm.run_nested_lane_method(method, ProgramId::MAIN, program,
-            registers, Value::DELETED, std::ptr::null(), std::ptr::null_mut());
-        let LaneExit::Returned { value, .. } = result else { return NATIVE_JS_STOPPED; };
-        unsafe { out.write(value.to_bits()); }
-        vm.execution_interrupt.request_termination();
-        // The restored outer landing must own this fault, after the inner landing died.
-        let poll = unsafe { (*context).poll_start as *const std::sync::atomic::AtomicBool };
-        unsafe { (*poll).load(std::sync::atomic::Ordering::Acquire); }
-        0
-    }
     let inputs = [&mut vm as *mut _ as u64, &method as *const _ as u64,
         &program as *const _ as u64, registers.as_mut_ptr() as u64];
     let page = native_poll_page(&vm.execution_interrupt).expect("owned poll page");
     let context = unsafe { &mut (*frame).context };
-    context.bind_native_adapter(context.adapter_payload,
-        vm.execution_interrupt.attention_flag(), Some(page));
-    let mut out = 0;
-    let status = unsafe { enter_wasm(context, 0, 0, inputs.as_ptr(), &mut out, outer) };
+    context.bind_native_adapter(context.adapter_payload, vm.execution_interrupt.attention_flag(), Some(page));
+    let mut out = 0; let status = unsafe { enter_wasm(context, 0, 0, inputs.as_ptr(), &mut out, nested_outer_entry) };
     assert_eq!(i64::from(status), TERMINATED_STATUS);
     assert_eq!(Value::from_bits(out), Value::number(7.0));
 }
