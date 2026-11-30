@@ -54,6 +54,29 @@ pub(crate) fn typed_reads(vm: &Vm, function: u32, unit: &super::lane_unit::Unit)
     same_array_accesses(unit, observed)
 }
 
+/// The registers a sole `Move` copied into, with the source each copies (a register written once).
+fn copy_sources(unit: &super::lane_unit::Unit) -> std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register> {
+    use quench_runtime::staged::Operation;
+    let mut writes = std::collections::HashMap::<quench_runtime::bytecode::Register, usize>::new();
+    for instruction in &unit.instructions { for register in instruction.written_registers() { *writes.entry(register).or_default() += 1; } }
+    let mut copied = std::collections::HashMap::new();
+    for instruction in &unit.instructions {
+        if let Some(Operation::Move { destination, source }) = crate::compiled::performed(*instruction) {
+            if writes.get(&destination) == Some(&1) { copied.insert(destination, source); }
+        }
+    }
+    copied
+}
+
+/// `register` followed back through its copies, at most `MAX_COPY_CHAIN` of them.
+fn array_root(
+    copied: &std::collections::HashMap<quench_runtime::bytecode::Register, quench_runtime::bytecode::Register>,
+    mut register: quench_runtime::bytecode::Register,
+) -> quench_runtime::bytecode::Register {
+    for _ in 0..MAX_COPY_CHAIN { match copied.get(&register) { Some(&source) => register = source, None => break } }
+    register
+}
+
 /// `observed` and, for each element access no record observed (code the interpreter never ran), the kind of an
 /// observed access whose base is the same array: the same register, or one a `Move` copied it to and nothing else
 /// writes. The kind is a fact of the array, not of the site: its access proves the view for that kind once (or takes
@@ -66,15 +89,8 @@ fn same_array_accesses(unit: &super::lane_unit::Unit, mut observed: Vec<super::f
         _ => None,
     };
     // A register's array: the register a sole `Move` copied into it, followed back (each written once).
-    let mut writes = std::collections::HashMap::<quench_runtime::bytecode::Register, usize>::new();
-    for instruction in &unit.instructions { for register in instruction.written_registers() { *writes.entry(register).or_default() += 1; } }
-    let mut copied = std::collections::HashMap::new();
-    for instruction in &unit.instructions {
-        if let Some(Operation::Move { destination, source }) = crate::compiled::performed(*instruction) {
-            if writes.get(&destination) == Some(&1) { copied.insert(destination, source); }
-        }
-    }
-    let root = |mut register| { for _ in 0..MAX_COPY_CHAIN { match copied.get(&register) { Some(&source) => register = source, None => break } } register };
+    let copied = copy_sources(unit);
+    let root = |register| array_root(&copied, register);
     let kinds: Vec<(quench_runtime::bytecode::Register, quench_runtime::tier_surface::TypedArrayKind)> = observed.iter()
         .filter_map(|read| Some((root(base_of(unit.instructions[read.pc])?.0), read.kind?))).collect();
     let mut added = Vec::new();

@@ -194,43 +194,13 @@ fn test(program: &ResidualProgram, values: &[Option<Value>], instruction: WideIn
 /// the redirection against every incoming state, including enclosing backedges.
 fn constants<'a>(program: &'a ResidualProgram, unit: &'a Unit, instructions: &'a [WideInstruction], entry: usize,
     latch: usize, exit: usize) -> (Constants, ConstantFlow<'a>) {
-    let length = instructions.len();
-    let mut leaders = super::lane_region::leaders(instructions);
-    leaders.insert(entry);
-    if let Some(redirected) = instructions.get(latch) {
-        leaders.insert(redirected.jump_target() as usize);
-        leaders.insert(latch);
-    }
-    for frame in &unit.frames {
-        if let Some(next) = frame.alternative { leaders.insert(next); }
-    }
-    for pc in unit.markers.iter().copied() { leaders.insert(pc); }
-    let heads: Vec<usize> = leaders.iter().filter(|&pc| pc < length).collect();
+    let heads = block_heads(instructions, unit, entry, latch);
+    let markers = block_markers(unit, &heads);
     let block_of = |pc: usize| heads.binary_search(&pc).ok();
-    let mut markers = vec![None; heads.len()];
-    for (frame, pc) in unit.markers.iter().copied().enumerate() {
-        if let Some(block) = block_of(pc) { markers[block] = Some(frame); }
-    }
     let (mut ends, mut successors, mut successor_starts, mut frames) =
         (Vec::with_capacity(heads.len()), Vec::new(), vec![0], Vec::with_capacity(heads.len()));
     for (block, &head) in heads.iter().enumerate() {
-        let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
-        let mut pc = head;
-        loop {
-            if pc == latch { targets.push(exit); break; }
-            let instruction = instructions[pc];
-            if instruction.returns_from_frame() { break; }
-            match instruction.op().control_flow_layout() {
-                ControlFlowLayout::Jump => { targets.push(instruction.jump_target() as usize); break; }
-                ControlFlowLayout::ConditionalJump => { targets.push(instruction.jump_target() as usize); targets.push(pc + 1); break; }
-                ControlFlowLayout::Fallthrough => {
-                    if pc + 1 >= length { break; }
-                    if block_of(pc + 1).is_some() { targets.push(pc + 1); break; }
-                    pc += 1;
-                }
-                _ => break,
-            }
-        }
+        let (pc, targets) = block_run(instructions, &heads, head, latch, exit);
         ends.push(pc + 1);
         let first = successors.len();
         for target in targets.into_iter().filter_map(block_of) {
@@ -253,6 +223,58 @@ fn constants<'a>(program: &'a ResidualProgram, unit: &'a Unit, instructions: &'a
     flow.heads = heads;
     let rows = quench_runtime::dataflow::solve(&mut flow);
     (Constants { heads: flow.heads.clone(), rows }, flow)
+}
+
+/// The block heads of a constant flow: the leaders of the instructions in range, with the entry, the
+/// latch and its redirect, the frames' alternatives and the unit's markers.
+fn block_heads(instructions: &[WideInstruction], unit: &Unit, entry: usize, latch: usize) -> Vec<usize> {
+    let length = instructions.len();
+    let mut leaders = super::lane_region::leaders(instructions);
+    leaders.insert(entry);
+    if let Some(redirected) = instructions.get(latch) {
+        leaders.insert(redirected.jump_target() as usize);
+        leaders.insert(latch);
+    }
+    for frame in &unit.frames {
+        if let Some(next) = frame.alternative { leaders.insert(next); }
+    }
+    for pc in unit.markers.iter().copied() { leaders.insert(pc); }
+    leaders.iter().filter(|&pc| pc < length).collect()
+}
+
+/// The frame each block of `heads` carries, by the markers that name a block's head.
+fn block_markers(unit: &Unit, heads: &[usize]) -> Vec<Option<usize>> {
+    let block_of = |pc: usize| heads.binary_search(&pc).ok();
+    let mut markers = vec![None; heads.len()];
+    for (frame, pc) in unit.markers.iter().copied().enumerate() {
+        if let Some(block) = block_of(pc) { markers[block] = Some(frame); }
+    }
+    markers
+}
+
+/// Runs the block that starts at `head` to its last instruction: returns that instruction's position
+/// and the targets it leaves to (the latch leaves to `exit`).
+fn block_run(instructions: &[WideInstruction], heads: &[usize], head: usize, latch: usize, exit: usize) -> (usize, smallvec::SmallVec<[usize; 2]>) {
+    let length = instructions.len();
+    let block_of = |pc: usize| heads.binary_search(&pc).ok();
+    let mut targets = smallvec::SmallVec::<[usize; 2]>::new();
+    let mut pc = head;
+    loop {
+        if pc == latch { targets.push(exit); break; }
+        let instruction = instructions[pc];
+        if instruction.returns_from_frame() { break; }
+        match instruction.op().control_flow_layout() {
+            ControlFlowLayout::Jump => { targets.push(instruction.jump_target() as usize); break; }
+            ControlFlowLayout::ConditionalJump => { targets.push(instruction.jump_target() as usize); targets.push(pc + 1); break; }
+            ControlFlowLayout::Fallthrough => {
+                if pc + 1 >= length { break; }
+                if block_of(pc + 1).is_some() { targets.push(pc + 1); break; }
+                pc += 1;
+            }
+            _ => break,
+        }
+    }
+    (pc, targets)
 }
 
 /// No latch: the whole unit's own control flow (`static_rows`).
