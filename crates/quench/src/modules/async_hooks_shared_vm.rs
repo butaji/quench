@@ -3,6 +3,7 @@
 //! Async identity counters are shared by both adapters; shared roots and the
 //! exported classes live on the shared-VM side of the host boundary.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
@@ -893,11 +894,7 @@ pub(crate) fn initialize_resource(
             && (-1.0..=super::util_shared_vm::MAX_SAFE_INTEGER).contains(&n)
     }) {
         let received = super::util_shared_vm::range_error_received(context, trigger)?;
-        let error =
-            context.range_error_rooted(&format!("Invalid triggerAsyncId value: {received}"))?;
-        let code = context.string_rooted("ERR_INVALID_ASYNC_ID");
-        context.assign_named_property_rooted(error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_INVALID_ASYNC_ID", &format!("Invalid triggerAsyncId value: {received}")));
     }
     let trigger = number.unwrap() as i64;
     let id = identity.allocate_async_id();
@@ -918,10 +915,7 @@ pub(crate) fn initialize_resource(
             super::async_hook_registry_shared_vm::HookKind::Init,
         )
     {
-        let error = context.type_error_rooted("Invalid name for async \"type\": ")?;
-        let code = context.string_rooted("ERR_ASYNC_TYPE");
-        context.assign_named_property_rooted(error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_ASYNC_TYPE", "Invalid name for async \"type\": "));
     }
     emit_init(context, receiver, &kind_text, id)?;
     Ok(receiver)
@@ -1147,10 +1141,5 @@ pub(super) fn invalid_function(
     context: &mut NativeContext<'_>,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    let error =
-        context.type_error_rooted(&format!("The \"{name}\" argument must be a function"))?;
-    let key = context.string_rooted("code");
-    let value = context.string_rooted("ERR_INVALID_ARG_TYPE");
-    let _ = context.set_property_rooted(error, key, value, error)?;
-    Err(context.throw(error))
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!("The \"{name}\" argument must be a function")))
 }

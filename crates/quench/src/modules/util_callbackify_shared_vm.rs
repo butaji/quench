@@ -1,4 +1,5 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -106,9 +107,7 @@ pub(crate) fn invoke(
         let error = if context.truthy_rooted(value)? {
             value
         } else {
-            let error = context.error_rooted("Promise was rejected with falsy value")?;
-            let code = context.string_rooted("ERR_FALSY_VALUE_REJECTION");
-            set(context, error, "code", code)?;
+            let error = plain_coded(context, Plain::Error, "ERR_FALSY_VALUE_REJECTION", "Promise was rejected with falsy value")?;
             set(context, error, "reason", value)?;
             error
         };

@@ -1,3 +1,4 @@
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::net_connect_error::TcpConnectFailure;
 use crate::host::shared_vm::marked_operation;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
@@ -2156,9 +2157,8 @@ fn queue_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = context.error_rooted(&format!("listen {code}: {reason} {path}"))?;
+    let error = plain_coded(context, Plain::Error, &code, &format!("listen {code}: {reason} {path}"))?;
     for (name, text) in [
-        ("code", code.as_str()),
         ("syscall", "listen"),
         ("address", path),
     ] {
@@ -2562,10 +2562,7 @@ pub(crate) fn write_after_fin(
     } else {
         args[3]
     };
-    let error = context.error_rooted("This socket has been ended by the other party")?;
-    let key = context.string_rooted("code");
-    let code = context.string_rooted("EPIPE");
-    context.define_data_property_rooted(error, key, code, true, true, true)?;
+    let error = plain_coded(context, Plain::Error, "EPIPE", "This socket has been ended by the other party")?;
     if context.is_callable_rooted(callback)? {
         let receiver = context.undefined();
         super::shared_event_loop::queue_next_tick(context, callback, receiver, &[error])?;

@@ -1,4 +1,5 @@
 //! Shared OpenSSL engine loading and errors for crypto and TLS.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const ENGINE_METHOD_ALL: u32 = 0xffff;
@@ -25,18 +26,11 @@ pub(crate) fn error(context: &mut NativeContext<'_>, failure: Failure) -> Rooted
         Failure::Search(stack, _) => super::crypto_error_shared_vm::list(context, stack),
         Failure::Operation(stack) => super::crypto_error_shared_vm::decorated(context, stack),
         Failure::Initialize => {
-            super::tls_shared_vm::operation_error(context, "Failure to initialize engine")
+            throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failure to initialize engine")
         }
         #[cfg(not(quench_openssl_engine))]
         Failure::Unsupported => {
-            let result = (|| {
-                let error = context.error_rooted("Custom engines not supported by this OpenSSL")?;
-                let key = context.string_rooted("code");
-                let code = context.string_rooted("ERR_CRYPTO_CUSTOM_ENGINE_NOT_SUPPORTED");
-                context.define_data_property_rooted(error, key, code, true, true, true)?;
-                Ok::<_, RootedError>(context.throw(error))
-            })();
-            result.unwrap_or_else(|error| error)
+            throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_CUSTOM_ENGINE_NOT_SUPPORTED", "Custom engines not supported by this OpenSSL")
         }
     }
 }

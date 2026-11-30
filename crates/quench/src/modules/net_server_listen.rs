@@ -1,4 +1,5 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::get;
 use super::net_shared_vm;
 use crate::modules::js::Context;
@@ -77,9 +78,8 @@ fn queue_tcp_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = context.error_rooted(&format!("listen {code}: {reason} {address}:{port}"))?;
+    let error = plain_coded(context, Plain::Error, &code, &format!("listen {code}: {reason} {address}:{port}"))?;
     for (name, text) in [
-        ("code", code.as_str()),
         ("syscall", "listen"),
         ("address", address),
     ] {

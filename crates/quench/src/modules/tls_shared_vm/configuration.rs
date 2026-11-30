@@ -1,4 +1,5 @@
 //! Configuration values are read once; public native-method hooks retain their effects.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) const METHODS: &[&str] = &[
     "setCiphers",
@@ -357,7 +358,7 @@ pub(crate) fn method(
                         .is_some_and(|error| error.reason_code() == SSL_R_NO_CIPHER_MATCH);
                 if !cleared {
                     return Err(if action == "setECDHCurve" {
-                        super::operation_error(context, "Failed to set ECDH curve")
+                        throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to set ECDH curve")
                     } else {
                         super::super::crypto_error_shared_vm::decorated(context, error)
                     });
@@ -591,9 +592,8 @@ pub(crate) fn method(
                     .tls_contexts
                     .configuration(index)?
                     .set_tmp_dh(&dh);
-                result.map_err(|_| {
-                    super::operation_error(context, "Error setting temp DH parameter")
-                })?;
+                let message = "Error setting temp DH parameter";
+                result.map_err(|_| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message))?;
                 if bits < RECOMMENDED_DH_BITS {
                     return Ok(context.string_rooted("DH parameter is less than 2048 bits"));
                 }
@@ -606,7 +606,7 @@ pub(crate) fn method(
             let mut chain = chain.into_iter();
             let cert = chain
                 .next()
-                .ok_or_else(|| super::operation_error(context, "Failed to parse certificate"))?;
+                .ok_or_else(|| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to parse certificate"))?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let configuration = state.tls_contexts.configuration(index)?;
@@ -703,7 +703,7 @@ pub(crate) fn method(
         "addCRL" => {
             let bytes = super::material_bytes(context, value, "options.crl")?;
             let crl = openssl::x509::X509Crl::from_pem(&bytes)
-                .map_err(|_| super::operation_error(context, "Failed to parse CRL"))?;
+                .map_err(|_| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to parse CRL"))?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let store = state.tls_contexts.configuration(index)?.cert_store_mut();

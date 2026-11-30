@@ -1,3 +1,4 @@
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn structured_clone(
@@ -6,15 +7,12 @@ pub(crate) fn structured_clone(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(mut value) = args.first().copied() else {
-        let error = context.type_error_rooted(
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            "ERR_MISSING_ARGS",
             "The \"The value argument must be specified\" argument must be specified",
-        )?;
-        let code = context.string_rooted("code");
-        let missing_args = context.string_rooted("ERR_MISSING_ARGS");
-        if !context.set_property_rooted(error, code, missing_args, error)? {
-            return Err(RootedError::host("cannot set missing-argument error code"));
-        }
-        return Err(context.throw(error));
+        ));
     };
     let is_file_backed_blob = if context.is_object_rooted(value)? {
         let file_blob_marker = context.string_rooted("\0quench:file-backed:clone-unsupported");
@@ -24,16 +22,12 @@ pub(crate) fn structured_clone(
         false
     };
     if is_file_backed_blob {
-        let error =
-            context.type_error_rooted("Invalid state: File-backed Blobs are not cloneable")?;
-        let code = context.string_rooted("code");
-        let value = context.string_rooted("ERR_INVALID_STATE");
-        if !context.set_property_rooted(error, code, value, error)? {
-            return Err(RootedError::host(
-                "cannot set file-backed Blob clone error code",
-            ));
-        }
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            "ERR_INVALID_STATE",
+            "Invalid state: File-backed Blobs are not cloneable",
+        ));
     }
     // The public process.env surface uses a Proxy to match Node's assignment
     // coercion and deprecation behavior. Node's native environment object is
@@ -97,14 +91,7 @@ const NOT_OBJECT: &str = "Value is not an object";
 fn serialize_options_transfer(context: &mut NativeContext<'_>, options: RootId) -> Result<Vec<RootId>, RootedError> {
     let conversion_error = |context: &mut NativeContext<'_>, message: &str| -> RootedError {
         let message = if message == NOT_OBJECT { message.to_owned() } else { format!("{OPTIONS_PREFIX}: {message}") };
-        match context.type_error_rooted(&message) {
-            Ok(error) => {
-                let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-                let _ = context.assign_named_property_rooted(error, "code", code);
-                context.throw(error)
-            }
-            Err(error) => error,
-        }
+        throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &message)
     };
     if context.rooted_value(options).is_some_and(|value| value.is_null()) {
         return Ok(Vec::new());

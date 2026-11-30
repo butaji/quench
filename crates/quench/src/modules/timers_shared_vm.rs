@@ -1,3 +1,4 @@
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::modules::shared_event_loop::SharedCallback;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{arg, get, is_undefined};
@@ -231,10 +232,7 @@ pub(crate) fn scheduler_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let error = context.type_error_rooted("Illegal constructor")?;
-    let code = context.string_rooted("ERR_ILLEGAL_CONSTRUCTOR");
-    install(context, error, "code", code)?;
-    Err(context.throw(error))
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor"))
 }
 
 enum PromiseTimerSpec {
@@ -541,9 +539,7 @@ fn type_error(
     message: &str,
     code: &str,
 ) -> Result<RootId, RootedError> {
-    let error = context.type_error_rooted(message)?;
-    let code = context.string_rooted(code);
-    install(context, error, "code", code)?;
+    let error = plain_coded(context, Plain::TypeError, code, message)?;
     Ok(error)
 }
 
@@ -1208,15 +1204,9 @@ fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    let error = context.type_error_rooted(&format!(
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
         "The \"callback\" argument must be of type function. Received {received}"
-    ))?;
-    let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-    let property = context.string_rooted("code");
-    if !context.set_property_rooted(error, property, code, error)? {
-        return Err(RootedError::host("cannot set setImmediate error code"));
-    }
-    Err(context.throw(error))
+    )))
 }
 
 fn install(

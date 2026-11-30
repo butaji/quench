@@ -1,4 +1,5 @@
 //! `internalBinding('zlib')` (src/node_zlib.cc): compression handles lib/zlib.js drives.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use super::zlib_constants::Mode;
 use crate::host::NodeHost;
@@ -227,10 +228,7 @@ pub(crate) fn initialize(
             } else {
                 "Initialization failed"
             };
-            let exception = c.error_rooted(init_message)?;
-            let code = c.string_rooted("ERR_ZLIB_INITIALIZATION_FAILED");
-            define(c, exception, "code", code)?;
-            return Err(c.throw(exception));
+            return Err(throw_plain_coded(c, Plain::Error, "ERR_ZLIB_INITIALIZATION_FAILED", init_message));
         }
     };
     let data = payload(c, api, handle)?;
@@ -252,10 +250,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         return Ok(None);
     };
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
-        let error = c.type_error_rooted("pledgedSrcSize must be a number")?;
-        let code = c.string_rooted("ERR_INVALID_ARG_TYPE");
-        define(c, error, "code", code)?;
-        return Err(c.throw(error));
+        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "pledgedSrcSize must be a number"));
     };
     let message =
         if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_JS_INTEGER {
@@ -265,10 +260,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         } else {
             return Ok(Some(number as u64));
         };
-    let error = c.range_error_rooted(message)?;
-    let code = c.string_rooted("ERR_OUT_OF_RANGE");
-    define(c, error, "code", code)?;
-    Err(c.throw(error))
+    Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", message))
 }
 fn dictionary_bytes(
     c: &mut Context<'_>,
@@ -281,10 +273,7 @@ fn dictionary_bytes(
     if let Some(bytes) = c.view_bytes_rooted(value) {
         return Ok(Some(bytes));
     }
-    let error = c.type_error_rooted("dictionary must be an ArrayBufferView if provided")?;
-    let code = c.string_rooted("ERR_INVALID_ARG_TYPE");
-    define(c, error, "code", code)?;
-    Err(c.throw(error))
+    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "dictionary must be an ArrayBufferView if provided"))
 }
 fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, RootedError> {
     let params = args

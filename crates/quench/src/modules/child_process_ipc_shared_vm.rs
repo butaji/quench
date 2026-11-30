@@ -1,4 +1,5 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{get, set};
@@ -611,9 +612,7 @@ fn coded_error(
     code: &str,
     message: &str,
 ) -> Result<RootId, RootedError> {
-    let error = context.error_rooted(message)?;
-    let value = context.string_rooted(code);
-    set(context, error, "code", value)?;
+    let error = plain_coded(context, Plain::Error, code, message)?;
     Ok(error)
 }
 
@@ -662,10 +661,7 @@ pub(crate) fn send(
         .rooted_value(message)
         .ok_or_else(|| RootedError::host("IPC message is missing"))?;
     if value.is_undefined() {
-        let error = context.type_error_rooted("The \"message\" argument must be specified")?;
-        let code = context.string_rooted("ERR_MISSING_ARGS");
-        set(context, error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_MISSING_ARGS", "The \"message\" argument must be specified"));
     }
     if !(value.as_number().is_some()
         || value.as_bool().is_some()

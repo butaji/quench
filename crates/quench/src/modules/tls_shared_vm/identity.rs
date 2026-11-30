@@ -1,4 +1,5 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -39,16 +40,7 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
 
 use crate::modules::js::{define, get};
 fn format_error(context: &mut NativeContext<'_>) -> RootedError {
-    match context.syntax_error_rooted("Invalid subject alternative name string") {
-        Ok(error) => {
-            let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_FORMAT");
-            match define(context, error, "code", code) {
-                Ok(()) => context.throw(error),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
+    throw_plain_coded(context, Plain::SyntaxError, "ERR_TLS_CERT_ALTNAME_FORMAT", "Invalid subject alternative name string")
 }
 // JSON string boundaries follow ECMA-404. Parsing uses the shared VM JSON owner.
 fn quoted_end(text: &str) -> Option<usize> {
@@ -167,11 +159,9 @@ pub(crate) fn check_server_identity(
     let ascii_is_ip = context.call_rooted(is_ip_fn, net, &[ascii_root])?;
     if !context.truthy_rooted(hostname_is_ip)? && context.truthy_rooted(ascii_is_ip)? {
         let reason = "Host is a non-canonical IP address";
-        let error = context.error_rooted(&format!(
+        let error = plain_coded(context, Plain::Error, "ERR_TLS_CERT_ALTNAME_INVALID", &format!(
             "Hostname/IP does not match certificate's altnames: {reason}"
         ))?;
-        let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_INVALID");
-        define(context, error, "code", code)?;
         let reason = context.string_rooted(reason);
         define(context, error, "reason", reason)?;
         let hostname = context.string_rooted(hostname);
@@ -248,11 +238,9 @@ pub(crate) fn check_server_identity(
             "Cert does not contain a DNS name".to_owned()
         }
     };
-    let error = context.error_rooted(&format!(
+    let error = plain_coded(context, Plain::Error, "ERR_TLS_CERT_ALTNAME_INVALID", &format!(
         "Hostname/IP does not match certificate's altnames: {reason}"
     ))?;
-    let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_INVALID");
-    define(context, error, "code", code)?;
     let reason = context.string_rooted(&reason);
     define(context, error, "reason", reason)?;
     let hostname = context.string_rooted(hostname);

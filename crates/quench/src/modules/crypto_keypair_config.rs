@@ -1,4 +1,5 @@
 //! Projects the native constructor ABI after unchanged SDK policy validation.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::{
     crypto_asymmetric::Format,
     crypto_digest::Digest,
@@ -10,27 +11,12 @@ use super::{
 use crate::modules::js::{is_nullish, Context};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-fn fail(c: &mut Context<'_>, code: &str, message: &str) -> RootedError {
-    match c.type_error_rooted(message) {
-        Ok(error) => {
-            let name = c.string_rooted("code");
-            let value = c.string_rooted(code);
-            match c.define_data_property_rooted(error, name, value, true, true, true) {
-                Ok(_) => c.throw(error),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
-}
 fn number(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {
     Ok(c.to_number(value)? as u32)
 }
 fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     c.string_text(value)?.ok_or_else(|| {
-        fail(
-            c,
-            "ERR_INVALID_ARG_TYPE",
+        throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE",
             "Expected native key generation string",
         )
     })
@@ -49,9 +35,7 @@ fn digest(
         .map(Arc::new)
         .map(Some)
         .map_err(|_| {
-            fail(
-                c,
-                "ERR_CRYPTO_INVALID_DIGEST",
+            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST",
                 &format!(
                     "Invalid {}digest: {}",
                     if mgf { "MGF1 " } else { "" },
@@ -78,9 +62,7 @@ fn enc(
                 2 => true,  // POINT_CONVERSION_COMPRESSED
                 4 => false, // POINT_CONVERSION_UNCOMPRESSED
                 _ => {
-                    return Err(fail(
-                        c,
-                        "ERR_INVALID_ARG_VALUE",
+                    return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE",
                         "Unsupported raw public point conversion",
                     ));
                 }
@@ -90,18 +72,14 @@ fn enc(
         Some(NativeFormat::RawPrivate) => return Ok(Some(OutputEncoding::RawPrivate)),
         Some(NativeFormat::RawSeed) => return Ok(Some(OutputEncoding::RawSeed)),
         _ => {
-            return Err(fail(
-                c,
-                "ERR_INVALID_ARG_VALUE",
+            return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE",
                 "Unsupported native output format",
             ));
         }
     };
     let kind = NativeEncoding::from_native(number(c, kind)?)
         .ok_or_else(|| {
-            fail(
-                c,
-                "ERR_INVALID_ARG_VALUE",
+            throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE",
                 "Unsupported native output encoding",
             )
         })?
@@ -152,7 +130,7 @@ pub(crate) fn configure(
             offset = 3;
             let curve = string(c, arg(1))?;
             if !super::crypto_asymmetric_generate::curve_available(&curve) {
-                return Err(fail(c, "ERR_CRYPTO_INVALID_CURVE", "Invalid EC curve name"));
+                return Err(throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_CURVE", "Invalid EC curve name"));
             }
             Parameters::Ec {
                 curve,
@@ -171,11 +149,7 @@ pub(crate) fn configure(
             let params = if let Some(group) = c.string_text(arg(1))? {
                 offset = 2;
                 if super::crypto_asymmetric_generate::standard_group(&group).is_err() {
-                    let error = c.error_rooted("Unknown DH group")?;
-                    let name = c.string_rooted("code");
-                    let code = c.string_rooted("ERR_CRYPTO_UNKNOWN_DH_GROUP");
-                    c.define_data_property_rooted(error, name, code, true, true, true)?;
-                    return Err(c.throw(error));
+                    return Err(throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNKNOWN_DH_GROUP", "Unknown DH group"));
                 }
                 DhOwned::Group(group)
             } else {
@@ -193,9 +167,7 @@ pub(crate) fn configure(
             let name = string(c, arg(1))?;
             let native = super::crypto_provider_facts::named_generation_algorithm(&name, mode == 2)
                 .ok_or_else(|| {
-                    fail(
-                        c,
-                        "ERR_INVALID_ARG_VALUE",
+                    throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE",
                         &format!(
                             "The argument 'type' must be a supported key type. Received '{}'",
                             super::crypto_strings::null_terminated_prefix(&name)

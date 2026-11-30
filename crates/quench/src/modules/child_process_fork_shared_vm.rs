@@ -1,4 +1,5 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -20,13 +21,10 @@ fn null_check(
         .is_some_and(|value| value.contains('\0'))
     {
         let text = context.to_string(value)?;
-        let error = context.type_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
             "The argument '{name}' must be a string without null bytes. Received {}",
             text
-        ))?;
-        let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-        define(context, error, "code", code)?;
-        return Err(context.throw(error));
+        )));
     }
     Ok(())
 }
@@ -153,12 +151,9 @@ pub(crate) fn plan(
         let mode = match value.as_str() {
             "pipe" | "overlapped" | "inherit" | "ignore" => value,
             _ => {
-                let error = context.type_error_rooted(&format!(
+                return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
                     "The argument 'stdio' is invalid. Received '{value}'"
-                ))?;
-                let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-                define(context, error, "code", code)?;
-                return Err(context.throw(error));
+                )));
             }
         };
         fork_stdio(context, &mode)?
@@ -175,12 +170,9 @@ pub(crate) fn plan(
             .iter()
             .any(|value| context.string_text(*value).ok().flatten().as_deref() == Some("ipc"))
         {
-            let error = context.error_rooted(
+            return Err(throw_plain_coded(context, Plain::Error, "ERR_CHILD_PROCESS_IPC_REQUIRED", 
                 "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio",
-            )?;
-            let code = context.string_rooted("ERR_CHILD_PROCESS_IPC_REQUIRED");
-            define(context, error, "code", code)?;
-            return Err(context.throw(error));
+            ));
         }
         stdio
     };

@@ -2,6 +2,7 @@
 //!
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{call_method, get, is_undefined};
@@ -104,10 +105,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     // provider is owned by the process main thread. Keep the module unavailable
     // in the same way instead of exposing an isolated per-worker trace facade.
     if context.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.is_worker() {
-        let error = context.error_rooted("Trace events are unavailable")?;
-        let code = context.string_rooted("ERR_TRACE_EVENTS_UNAVAILABLE");
-        put(context, error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::Error, "ERR_TRACE_EVENTS_UNAVAILABLE", "Trace events are unavailable"));
     }
     let api = context.null_object_rooted()?;
     let slot = context.private_symbol_rooted(Some("Tracing"));
@@ -174,10 +172,7 @@ pub(crate) fn create(
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
     if !context.greater_than_rooted(length, zero)? {
-        let error = context.type_error_rooted("At least one category is required")?;
-        let code = context.string_rooted("ERR_TRACE_EVENTS_CATEGORY_REQUIRED");
-        put(context, error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_TRACE_EVENTS_CATEGORY_REQUIRED", "At least one category is required"));
     }
     let original = get(context, options, "categories")?;
     let api = context.host_function_data()?;
@@ -376,10 +371,7 @@ fn build_internal_binding(
     match built {
         Some(binding) => Ok(binding),
         None => {
-            let error = context.error_rooted(&format!("No such binding: {name}"))?;
-            let code = context.string_rooted("ERR_INVALID_MODULE");
-            put(context, error, "code", code)?;
-            Err(context.throw(error))
+            Err(throw_plain_coded(context, Plain::Error, "ERR_INVALID_MODULE", &format!("No such binding: {name}")))
         }
     }
 }

@@ -1,6 +1,7 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::api::{self, Flavor};
 use super::classes::{self, Root};
 use super::ops::Op;
@@ -134,9 +135,7 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
                 _ => None,
             })
             .unwrap_or_default();
-        let error = c.error_rooted("file closed")?;
-        let code = c.string_rooted("EBADF");
-        put(c, error, "code", code)?;
+        let error = plain_coded(c, Plain::Error, "EBADF", "file closed")?;
         let syscall = c.string_rooted(syscall);
         put(c, error, "syscall", syscall)?;
         let promise = c.pending_promise_rooted()?;

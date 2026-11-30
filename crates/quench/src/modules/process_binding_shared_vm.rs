@@ -1,4 +1,5 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 include!("node_legacy_bindings.rs");
 
@@ -49,9 +50,8 @@ pub(crate) fn binding(
         state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
     };
     if permission_enabled {
-        let error = context.error_rooted("process.binding")?;
+        let error = plain_coded(context, Plain::Error, "ERR_ACCESS_DENIED", "process.binding")?;
         for (name, value) in [
-            ("code", "ERR_ACCESS_DENIED"),
             ("permission", ""),
             ("resource", ""),
         ] {

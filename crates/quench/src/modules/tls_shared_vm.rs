@@ -1,4 +1,5 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) mod bundled;
@@ -117,11 +118,7 @@ fn parsed_pfx(
         } else if let Some(bytes) = context.view_bytes_rooted(pass) {
             bytes
         } else {
-            let error = context.type_error_rooted("Pass phrase must be a buffer")?;
-            let key = context.string_rooted("code");
-            let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-            context.define_data_property_rooted(error, key, code, true, true, true)?;
-            return Err(context.throw(error));
+            return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "Pass phrase must be a buffer"));
         };
         let end = bytes
             .iter()
@@ -134,15 +131,11 @@ fn parsed_pfx(
     let archive = archive_from_bio(&bytes).map_err(|error| parser_error(context, error))?;
     let parsed = parse_archive(&archive, &pass).map_err(|error| parser_error(context, error))?;
     if parsed.pkey.is_none() {
-        return Err(operation_error(
-            context,
-            "Unable to load private key from PFX data",
+        return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load private key from PFX data",
         ));
     }
     if parsed.cert.is_none() {
-        return Err(operation_error(
-            context,
-            "Unable to load certificate from PFX data",
+        return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load certificate from PFX data",
         ));
     }
     Ok(parsed)
@@ -176,24 +169,7 @@ fn pfx_bytes(
     }
     context
         .view_bytes_rooted(value)
-        .ok_or_else(|| operation_error(context, "Unable to load PFX certificate"))
-}
-
-pub(crate) fn operation_error(
-    context: &mut NativeContext<'_>,
-    message: &str,
-) -> RootedError {
-    match context.error_rooted(message) {
-        Ok(error) => {
-            let key = context.string_rooted("code");
-            let code = context.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-            match context.define_data_property_rooted(error, key, code, true, true, true) {
-                Ok(_) => context.throw(error),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
+        .ok_or_else(|| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load PFX certificate"))
 }
 
 fn parser_error(

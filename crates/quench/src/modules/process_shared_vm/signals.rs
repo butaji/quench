@@ -1,5 +1,6 @@
 //! Signals: `process.kill` and listening for process signals.
 
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
 
 pub(crate) fn kill_native(

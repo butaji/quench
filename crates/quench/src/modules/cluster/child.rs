@@ -1,6 +1,7 @@
 //! The worker side (Node's `internal/cluster/child`): `cluster.worker`, and servers that
 //! listen through the primary — on the listening handle it sends (shared) or on the
 //! connections it hands off (round-robin).
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use super::{function, number, process, route, send, text, with_state, Pending};
 use crate::modules::js::{call_method, get, set, Context};
@@ -239,9 +240,7 @@ fn listen_error(c: &mut Context<'_>, server: RootId, query: RootId, errno: f64) 
     let address_text = c.to_string(address)?;
     let port = get(c, query, "port")?;
     let port_text = c.to_string(port)?;
-    let error = c.error_rooted(&format!("bind {code} {address_text}:{port_text}"))?;
-    let code = c.string_rooted(&code);
-    set(c, error, "code", code)?;
+    let error = plain_coded(c, Plain::Error, &code, &format!("bind {code} {address_text}:{port_text}"))?;
     let errno = c.number(errno);
     set(c, error, "errno", errno)?;
     let syscall = c.string_rooted("bind");

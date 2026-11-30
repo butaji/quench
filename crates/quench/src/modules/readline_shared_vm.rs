@@ -5,6 +5,7 @@
 //! `cursor`, `history`, ...) and its private fields under the symbols Node names them with;
 //! the legacy `readline.Interface` exposes those as `_`-prefixed members.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::stream_shared_vm::{
     emit, inherit, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member, Class,
 };
@@ -181,9 +182,7 @@ fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<()
 
 /// `new AbortError(message)`.
 fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = c.error_rooted(message)?;
-    let code = text(c, "ABORT_ERR");
-    put(c, error, "code", code)?;
+    let error = plain_coded(c, Plain::Error, "ABORT_ERR", message)?;
     let name = text(c, "AbortError");
     put(c, error, "name", name)?;
     Ok(error)

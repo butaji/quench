@@ -10,6 +10,8 @@ pub(crate) mod typescript_files;
 use typescript_files::TypeScriptFile;
 mod operation_index;
 mod catalog;
+mod import_location;
+pub(crate) use import_location::referrer_location;
 pub(crate) use catalog::BOOTSTRAP_ABI;
 pub use catalog::{OPERATION_CALLBACKS, OPERATION_CALLBACK_PATHS};
 use catalog::{global_operations, BESIDE_OPERATIONS, OPERATION_DESCRIPTORS, OPERATION_ROWS};
@@ -138,28 +140,6 @@ pub fn enable_wasm() {
     quench_runtime::enable_wasm_js();
 }
 
-
-/// The file a directory's `package.json` `main` names, which Node suggests importing
-/// instead of the directory (`ERR_UNSUPPORTED_DIR_IMPORT`).
-fn esm_directory_import_suggestion(directory: &std::path::Path) -> Option<String> {
-    let manifest = std::fs::read_to_string(directory.join("package.json")).ok()?;
-    let package = serde_json::from_str::<serde_json::Value>(&manifest).ok()?;
-    let main = package.get("main")?.as_str()?;
-    let target = directory.join(main);
-    let candidates = if target.extension().is_some() {
-        vec![target]
-    } else {
-        ["js", "mjs", "cjs", "json"]
-            .into_iter()
-            .map(|extension| target.with_extension(extension))
-            .collect()
-    };
-    candidates
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-        .and_then(|candidate| url::Url::from_file_path(candidate).ok())
-        .map(|url| url.to_string())
-}
 
 impl quench_runtime::Host for NodeHost {
     fn observes_promise_lifecycle(&self) -> bool {
@@ -832,141 +812,6 @@ impl NodeHost {
 pub(crate) struct ImportLocation {
     path: std::path::PathBuf,
     name: String,
-}
-
-/// An import referrer's file URL, when it is one, and its path: Node resolves filesystem
-/// specifiers as URLs before accessing a file.
-pub(crate) fn referrer_location(
-    referrer: &str,
-) -> Result<(Option<url::Url>, std::path::PathBuf), quench_runtime::ModuleLoadError> {
-    let Some(url) = referrer
-        .starts_with("file:")
-        .then(|| url::Url::parse(referrer))
-        .transpose()
-        .map_err(|error| error.to_string())?
-    else {
-        return Ok((None, std::path::PathBuf::from(referrer)));
-    };
-    let path = url
-        .to_file_path()
-        .map_err(|_| "invalid file URL referrer".to_owned())?;
-    Ok((Some(url), path))
-}
-
-impl NodeHost {
-    /// Where an import of `specifier` from `referrer` loads from: the file and the module's
-    /// name, which keeps a file URL's query and fragment.
-    fn import_location(
-        &mut self,
-        referrer: &str,
-        specifier: &str,
-        from_require: bool,
-    ) -> Result<Option<ImportLocation>, quench_runtime::ModuleLoadError> {
-        use std::path::Path;
-
-        // Node resolves filesystem specifiers as URLs before accessing a file.
-        // The URL suffix belongs to module identity, never to the disk path.
-        let (referrer_url, referrer_path) = referrer_location(referrer)?;
-        // Eval and stdin scripts have synthetic names (`[eval1]`, `<stdin>`); Node resolves
-        // their imports from the guest `process.cwd()`.
-        let referrer_path = if referrer_url.is_none() && (referrer.starts_with('<') || referrer.starts_with('[')) {
-            let cwd = self.shared_state.borrow().cwd.clone();
-            cwd.query_path().map_err(|error| error.to_string())?.join(referrer)
-        } else {
-            referrer_path
-        };
-        let base = referrer_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
-        let file_url = if specifier
-            .get(..5)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:"))
-        {
-            Some(url::Url::parse(specifier).map_err(|error| error.to_string())?)
-        } else if specifier.starts_with("./")
-            || specifier.starts_with("../")
-            || Path::new(specifier).is_absolute()
-        {
-            let base_url = match referrer_url {
-                Some(url) => url,
-                None => {
-                    let absolute = if referrer_path.is_absolute() {
-                        referrer_path.clone()
-                    } else {
-                        std::env::current_dir()
-                            .map_err(|error| error.to_string())?
-                            .join(&referrer_path)
-                    };
-                    url::Url::from_file_path(absolute)
-                        .map_err(|_| "invalid file module referrer".to_owned())?
-                }
-            };
-            Some(
-                base_url
-                    .join(specifier)
-                    .map_err(|error| error.to_string())?,
-            )
-        } else {
-            None
-        };
-        let path = if let Some(url) = &file_url {
-            let encoded = url.path().to_ascii_lowercase();
-            if encoded.contains("%2f") || (cfg!(windows) && encoded.contains("%5c")) {
-                return Err("File URL path must not include encoded path separators".into());
-            }
-            Some(
-                url.to_file_path()
-                    .map_err(|_| "invalid file module URL".to_owned())?,
-            )
-        } else {
-            commonjs::exact_file_path(&base, specifier)
-        };
-        let path = match path {
-            Some(path) => path,
-            None => {
-                let resolved = with_import_resolver(|resolver| {
-                    match commonjs::resolve_kept(resolver, |resolver| resolver.resolve(&base, specifier)) {
-                        Ok(resolution) => Ok(Some(resolution.full_path())),
-                        Err(oxc_resolver::ResolveError::Specifier(_)) => Ok(None),
-                        Err(error) => Err(esm_errors::unresolved(resolver, error, specifier, &base, &referrer_path)),
-                    }
-                })?;
-                let Some(path) = resolved else {
-                    return Ok(None);
-                };
-                path
-            }
-        };
-        let path = self.real_path(path);
-        if path.is_dir() {
-            let mut message = format!(
-                "Directory import '{}' is not supported resolving ES modules imported from {referrer}",
-                path.display()
-            );
-            if let Some(suggestion) = esm_directory_import_suggestion(&path) {
-                message.push_str(&format!("\nDid you mean to import \"{suggestion}\"?"));
-            }
-            return Err(quench_runtime::ModuleLoadError::new(
-                quench_runtime::ModuleLoadErrorKind::Error,
-                "ERR_UNSUPPORTED_DIR_IMPORT",
-                message,
-            ));
-        }
-        if let Some(error) = esm_errors::unloadable(&path, from_require, self.esm_required.contains(&path)) {
-            return Err(error);
-        }
-        let name = if let Some(original) = file_url.as_ref().filter(|url| {
-            url.query().is_some_and(|value| !value.is_empty())
-                || url.fragment().is_some_and(|value| !value.is_empty())
-        }) {
-            let mut canonical = url::Url::from_file_path(&path)
-                .map_err(|_| "invalid canonical module path".to_owned())?;
-            canonical.set_query(original.query().filter(|value| !value.is_empty()));
-            canonical.set_fragment(original.fragment().filter(|value| !value.is_empty()));
-            canonical.to_string()
-        } else {
-            path.to_string_lossy().into_owned()
-        };
-        Ok(Some(ImportLocation { path, name }))
-    }
 }
 
 #[cfg(test)]

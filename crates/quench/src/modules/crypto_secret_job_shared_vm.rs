@@ -1,4 +1,5 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
 use crate::modules::js::{define, get, Context};
@@ -711,7 +712,7 @@ pub(crate) fn create_rsa_cipher(
         .ok_or_else(|| fail(c, "RSA digest must be a string"))?;
     let digest = std::sync::Arc::new(
         super::crypto_digest::Digest::from_sdk_name(&name)
-            .map_err(|_| invalid_digest(c, &format!("Invalid digest: {name}")))?,
+            .map_err(|_| throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}")))?,
     );
     let label = c
         .bytes_prefix_rooted(arg(6), usize::MAX)
@@ -814,21 +815,6 @@ fn register(
     Ok(job)
 }
 #[cfg(quench_openssl_provider)]
-fn invalid_digest(c: &mut Context<'_>, message: &str) -> RootedError {
-    match c.type_error_rooted(message) {
-        Ok(error) => {
-            let result = (|| {
-                let key = c.string_rooted("code");
-                let code = c.string_rooted("ERR_CRYPTO_INVALID_DIGEST");
-                c.define_data_property_rooted(error, key, code, true, true, true)?;
-                Ok::<_, RootedError>(c.throw(error))
-            })();
-            result.unwrap_or_else(|error| error)
-        }
-        Err(error) => error,
-    }
-}
-#[cfg(quench_openssl_provider)]
 pub(crate) fn create_hash(
     c: &mut Context<'_>,
     job: RootId,
@@ -849,9 +835,7 @@ pub(crate) fn create_hash(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            invalid_digest(
-                c,
-                &format!(
+            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -870,7 +854,7 @@ pub(crate) fn create_hash(
         .filter(|n| *n >= 0.0 && *n <= u32::MAX as f64 && n.fract() == 0.0)
         .map(|n| (n as u32 / u8::BITS) as usize);
     if length.is_some_and(|length| length != digest.size() && !digest.is_xof()) {
-        return Err(invalid_digest(c, "Digest method not supported"));
+        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Digest method not supported"));
     }
     if args.get(4..).is_some_and(|options| {
         options.iter().any(|value| {
@@ -878,9 +862,7 @@ pub(crate) fn create_hash(
                 .is_some_and(|value| value.is_undefined())
         })
     }) {
-        return Err(invalid_digest(
-            c,
-            "Customized cSHAKE digest parameters are not supported by this native job",
+        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Customized cSHAKE digest parameters are not supported by this native job",
         ));
     }
     // Async/WebCrypto native jobs own the constructor-time snapshot. Sync jobs
@@ -1102,16 +1084,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "Signature job failed",
             };
-            match c.error_rooted(message) {
-                Ok(error) => {
-                    let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match define(c, error, "code", code) {
-                        Ok(()) => c.throw(error),
-                        Err(error) => error,
-                    }
-                }
-                Err(error) => error,
-            }
+            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
         }
         #[cfg(quench_openssl_provider)]
         Failure::RsaCipher(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
@@ -1123,16 +1096,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "RSA cipher job failed",
             };
-            match c.error_rooted(message) {
-                Ok(error) => {
-                    let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match define(c, error, "code", code) {
-                        Ok(()) => c.throw(error),
-                        Err(error) => error,
-                    }
-                }
-                Err(error) => error,
-            }
+            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
         }
         #[cfg(quench_openssl_provider)]
         Failure::DhBits(stack) => super::crypto_error_shared_vm::job_failure(
@@ -1180,16 +1144,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(super::crypto_asymmetric::KeyError::Unsupported("unknown cipher")) => {
-            match c.error_rooted("Unknown cipher") {
-                Ok(error) => {
-                    let value = c.string_rooted("ERR_CRYPTO_UNKNOWN_CIPHER");
-                    match define(c, error, "code", value) {
-                        Ok(()) => c.throw(error),
-                        Err(error) => error,
-                    }
-                }
-                Err(error) => error,
-            }
+            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNKNOWN_CIPHER", "Unknown cipher")
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(_) => match c.error_rooted("Key generation job failed") {
@@ -1203,16 +1158,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             } else {
                 "Encapsulation failed"
             };
-            match c.error_rooted(message) {
-                Ok(error) => {
-                    let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match define(c, error, "code", code) {
-                        Ok(()) => c.throw(error),
-                        Err(error) => error,
-                    }
-                }
-                Err(error) => error,
-            }
+            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
         }
         Failure::WorkerDisconnected => match c.error_rooted("Secret key worker disconnected") {
             Ok(error) => c.throw(error),
@@ -1802,9 +1748,7 @@ pub(crate) fn create_hkdf(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            invalid_digest(
-                c,
-                &format!(
+            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -1826,18 +1770,12 @@ pub(crate) fn create_hkdf(
         ("info", info.len()),
     ] {
         if length > i32::MAX as usize {
-            let error = c.range_error_rooted(&format!("{name} is too big"))?;
-            let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            define(c, error, "code", code)?;
-            return Err(c.throw(error));
+            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} is too big")));
         }
     }
     let length = uint(c, arg(5))? as usize;
     if length > super::crypto_hkdf::maximum(&digest) {
-        let error = c.range_error_rooted("Invalid key length")?;
-        let code = c.string_rooted("ERR_CRYPTO_INVALID_KEYLEN");
-        define(c, error, "code", code)?;
-        return Err(c.throw(error));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_CRYPTO_INVALID_KEYLEN", "Invalid key length"));
     }
     let request = HkdfRequest {
         digest,
@@ -2029,17 +1967,7 @@ pub(crate) fn create_sign(
     let digest = if let Some(name) = c.string_text(arg(8))? {
         Some(std::sync::Arc::new(
             super::crypto_digest::Digest::from_sdk_name(&name).map_err(|_| {
-                let error = c.type_error_rooted(&format!("Invalid digest: {name}"));
-                match error {
-                    Ok(error) => {
-                        let code = c.string_rooted("ERR_CRYPTO_INVALID_DIGEST");
-                        match define(c, error, "code", code) {
-                            Ok(()) => c.throw(error),
-                            Err(error) => error,
-                        }
-                    }
-                    Err(error) => error,
-                }
+                throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}"))
             })?,
         ))
     } else {
@@ -2062,10 +1990,7 @@ pub(crate) fn create_sign(
     if context.as_ref().is_some_and(|bytes| {
         bytes.len() > super::crypto_signature_request::MAX_CONTEXT_STRING_BYTES
     }) {
-        let error = c.range_error_rooted("context string must be at most 255 bytes")?;
-        let code = c.string_rooted("ERR_OUT_OF_RANGE");
-        define(c, error, "code", code)?;
-        return Err(c.throw(error));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "context string must be at most 255 bytes"));
     }
     let mut signature = if verify {
         Some(
@@ -2148,9 +2073,7 @@ pub(crate) fn create_hmac(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            invalid_digest(
-                c,
-                &format!(
+            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -2331,20 +2254,14 @@ pub(crate) fn create_pbkdf2(
         .ok_or_else(|| fail(c, "PBKDF2 salt must be a BufferSource"))?;
     for (name, length) in [("pass", password.len()), ("salt", salt.len())] {
         if length > i32::MAX as usize {
-            let error = c.range_error_rooted(&format!("{name} is too large"))?;
-            let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            define(c, error, "code", code)?;
-            return Err(c.throw(error));
+            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} is too large")));
         }
     }
     let iterations = uint(c, arg(3))?;
     let length = uint(c, arg(4))?;
     for (name, value) in [("iterations", iterations), ("length", length)] {
         if value > i32::MAX as u32 {
-            let error = c.range_error_rooted(&format!("{name} must be <= {}", i32::MAX))?;
-            let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            define(c, error, "code", code)?;
-            return Err(c.throw(error));
+            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} must be <= {}", i32::MAX)));
         }
     }
     let name = c
@@ -2353,9 +2270,7 @@ pub(crate) fn create_pbkdf2(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            invalid_digest(
-                c,
-                &format!(
+            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),

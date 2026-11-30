@@ -3,6 +3,7 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{functions, Context};
 use quench_runtime::{
     DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate,
@@ -17,19 +18,6 @@ pub(crate) const FRAME_HEADER_BYTES: usize = 4;
 const ARRAY_BUFFER_VIEW_TAG: u32 = 0;
 const NOT_ARRAY_BUFFER_VIEW_TAG: u32 = 1;
 
-
-fn invalid_state(c: &mut Context<'_>, message: &str) -> RootedError {
-    let error = c.error_rooted(message).and_then(|error| {
-        let key = c.string_rooted("code");
-        let code = c.string_rooted("ERR_INVALID_STATE");
-        c.define_data_property_rooted(error, key, code, true, true, true)?;
-        Ok(error)
-    });
-    match error {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
 
 use super::serdes_shared_vm::throw_error as plain_error;
 
@@ -49,7 +37,7 @@ impl SerializerDelegate for IpcSerializer {
         }
         quench_runtime::write_uint32(output, ARRAY_BUFFER_VIEW_TAG);
         if !super::serdes_shared_vm::write_view(c, output, object)? {
-            return Err(invalid_state(c, "Unserializable host object"));
+            return Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Unserializable host object"));
         }
         Ok(None)
     }
@@ -76,12 +64,12 @@ impl DeserializerDelegate for IpcDeserializer {
         match tag {
             Some(NOT_ARRAY_BUFFER_VIEW_TAG) => return Ok(HostObjectRead::NextValue),
             Some(ARRAY_BUFFER_VIEW_TAG) => {}
-            Some(_) => return Err(invalid_state(c, "Invalid host object tag")),
+            Some(_) => return Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Invalid host object tag")),
             None => return Err(plain_error(c, "Unable to deserialize cloned data.")),
         }
         match super::serdes_shared_vm::read_view(c, input, self.buffer, self.frame_offset)? {
             Some(view) => Ok(HostObjectRead::Object(view)),
-            None => Err(invalid_state(c, "Invalid host object type index")),
+            None => Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Invalid host object type index")),
         }
     }
 

@@ -1,5 +1,6 @@
 //! Shared-VM adapter for the canonical Node Path string algorithms.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -541,13 +542,9 @@ fn path_type_error(
     name: &str,
     received: &str,
 ) -> Result<RootedError, RootedError> {
-    let error = context.type_error_rooted(&format!(
+    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
         "The \"{name}\" argument must be of type string. Received {received}"
-    ))?;
-    let key = context.string_rooted("code");
-    let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-    let _ = context.set_property_rooted(error, key, code, error)?;
-    Ok(context.throw(error))
+    )))
 }
 
 fn format_operation_result(
@@ -571,13 +568,9 @@ fn format_operation_result(
         } else {
             "an instance of Object".to_owned()
         };
-        let error = context.type_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
             "The \"pathObject\" argument must be of type object. Received {received}"
-        ))?;
-        let key = context.string_rooted("code");
-        let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-        let _ = context.set_property_rooted(error, key, code, error)?;
-        return Err(context.throw(error));
+        )));
     }
 
     let key = context.string_rooted("dir");

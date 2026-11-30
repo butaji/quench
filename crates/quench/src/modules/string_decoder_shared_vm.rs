@@ -1,4 +1,5 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
 use crate::modules::js::{define, Context};
 use quench_runtime::{RootId, RootedError};
@@ -80,10 +81,7 @@ fn finish(
                 "Cannot create a string longer than 0x{:x} characters",
                 super::string_decoder_codec::MAX_STRING_BYTES
             );
-            let error = c.error_rooted(&message)?;
-            let code = c.string_rooted("ERR_STRING_TOO_LONG");
-            define(c, error, "code", code)?;
-            Err(c.throw(error))
+            Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &message))
         }
     }
 }

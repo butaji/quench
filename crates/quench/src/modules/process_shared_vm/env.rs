@@ -1,5 +1,6 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, throw_with_code, Plain};
 use super::*;
 
 pub(crate) fn set_env(
@@ -127,22 +128,15 @@ fn dotenv_permission_error(
     context: &mut NativeContext<'_>,
     path: &str,
 ) -> RootedError {
-    let error = match context.error_rooted(
-        "Access to this API has been restricted. Use --allow-fs-read to manage permissions.",
-    ) {
+    let message = "Access to this API has been restricted. Use --allow-fs-read to manage permissions.";
+    let error = match plain_coded(context, Plain::Error, "ERR_ACCESS_DENIED", message) {
         Ok(error) => error,
         Err(error) => return error,
     };
-    for (name, value) in [
-        ("code", "ERR_ACCESS_DENIED"),
-        ("permission", "FileSystemRead"),
-    ] {
+    for (name, value) in [("permission", "FileSystemRead"), ("resource", path)] {
         if let Err(error) = set_text(context, error, name, value) {
             return error;
         }
-    }
-    if let Err(error) = set_text(context, error, "resource", path) {
-        return error;
     }
     let stack_key = context.string_rooted("stack");
     let stack = match context.get_property_rooted(error, stack_key) {
@@ -173,13 +167,10 @@ fn dotenv_file_error(
     error: std::io::Error,
 ) -> RootedError {
     let details = crate::modules::fs_error_details::error_details("open", Some(path), &error);
-    let error_root = match context.error_rooted(&details.message) {
+    let error_root = match plain_coded(context, Plain::Error, details.code, &details.message) {
         Ok(error) => error,
         Err(error) => return error,
     };
-    if let Err(error) = set_text(context, error_root, "code", details.code) {
-        return error;
-    }
     if let Err(error) = set_text(context, error_root, "syscall", &details.syscall) {
         return error;
     }

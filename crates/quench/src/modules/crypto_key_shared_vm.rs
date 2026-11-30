@@ -1,4 +1,5 @@
 //! Native key slot ownership for the configured Node key classes.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
 use crate::modules::js::{define, get, Context};
 use quench_runtime::{RootId, RootedError};
@@ -18,15 +19,6 @@ fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
 }
 // NativeKeyObject::GetSlots and NativeCryptoKey::GetSlots reject unbranded
 // receivers before the source classes access their private lazy caches.
-fn invalid_this(c: &mut Context<'_>, kind: &str) -> RootedError {
-    let result = (|| {
-        let error = c.type_error_rooted(&format!("Value of \"this\" must be of type {kind}"))?;
-        let code = c.string_rooted("ERR_INVALID_THIS");
-        define(c, error, "code", code)?;
-        Ok::<_, RootedError>(c.throw(error))
-    })();
-    result.unwrap_or_else(|error| error)
-}
 fn function(
     c: &mut Context<'_>,
     state: RootId,
@@ -420,14 +412,9 @@ pub(crate) fn operation(
                 }
                 c.array_rooted(&values)
             } else {
-                Err(invalid_this(
-                    c,
-                    if op == "keySlots" {
-                        "KeyObject"
-                    } else {
-                        "CryptoKey"
-                    },
-                ))
+                let kind = if op == "keySlots" { "KeyObject" } else { "CryptoKey" };
+                let message = format!("Value of \"this\" must be of type {kind}");
+                Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", &message))
             }
         }
         #[cfg(quench_openssl_provider)]

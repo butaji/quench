@@ -1,4 +1,5 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -368,10 +369,7 @@ pub(crate) fn event(
         let overflow = get(context, options, "overflow")?;
         if context.string_text(overflow)?.as_deref() == Some("error") {
             clear_queue(context, queue)?;
-            let error =
-                context.error_rooted(&format!("fs.watch() queued more than {capacity} events"))?;
-            let code = context.string_rooted("ERR_FS_WATCH_QUEUE_OVERFLOW");
-            define(context,error, "code", code)?;
+            let error = plain_coded(context, Plain::Error, "ERR_FS_WATCH_QUEUE_OVERFLOW", &format!("fs.watch() queued more than {capacity} events"))?;
             define(context,record, "error", error)?;
             call(context, "push", queue, &[record])?;
             settle(context, data)?;

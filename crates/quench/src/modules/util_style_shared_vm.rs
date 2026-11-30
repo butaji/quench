@@ -1,4 +1,5 @@
 //! ANSI color facts and native util.styleText policy.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{get, is_nullish, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -377,10 +378,7 @@ fn invalid_format(
         let value = context.call_rooted(inspect, undefined, &[format])?;
         context.to_string(value)?
     };
-    let error = context.type_error_rooted(&format!(
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
         "The argument 'format' {requirement}. Received {received}"
-    ))?;
-    let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-    set(context, error, "code", code)?;
-    Err(context.throw(error))
+    )))
 }

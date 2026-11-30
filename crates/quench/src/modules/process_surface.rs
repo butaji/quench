@@ -305,6 +305,7 @@ pub(crate) const NODE_FLAGS: &[&str] = &[
     "-r",
 ];
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -427,10 +428,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
 
 /// `--disable-proto=throw`'s `__proto__` accessor.
 pub(crate) fn proto_access(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let error = c.error_rooted(PROTO_ACCESS_MESSAGE)?;
-    let code = c.string_rooted(PROTO_ACCESS_CODE);
-    c.assign_named_property_rooted(error, "code", code)?;
-    Err(c.throw(error))
+    Err(throw_plain_coded(c, Plain::Error, PROTO_ACCESS_CODE, PROTO_ACCESS_MESSAGE))
 }
 
 /// `process.loadEnvFile` where the host provides none.
@@ -463,10 +461,7 @@ pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
             match PORTABLE_SIGNALS.iter().find(|(signal, _)| *signal == name) {
                 Some((_, number)) => *number,
                 None => {
-                    let error = c.type_error_rooted(&format!("Unknown signal: {name}"))?;
-                    let code = c.string_rooted("ERR_UNKNOWN_SIGNAL");
-                    c.assign_named_property_rooted(error, "code", code)?;
-                    return Err(c.throw(error));
+                    return Err(throw_plain_coded(c, Plain::TypeError, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {name}")));
                 }
             }
         }
@@ -479,10 +474,7 @@ pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     if c.truthy_rooted(result)? {
         let errno = c.rooted_value(result).and_then(|value| value.as_number()).unwrap_or(f64::NAN);
         let name = KILL_ERRORS.iter().find(|(code, _)| *code == errno).map_or("UNKNOWN", |(_, name)| *name);
-        let error = c.error_rooted(&format!("kill {name}"))?;
-        let code = c.string_rooted(name);
-        c.assign_named_property_rooted(error, "code", code)?;
-        return Err(c.throw(error));
+        return Err(throw_plain_coded(c, Plain::Error, name, &format!("kill {name}")));
     }
     Ok(c.boolean(true))
 }

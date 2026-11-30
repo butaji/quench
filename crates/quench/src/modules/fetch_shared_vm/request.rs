@@ -1,5 +1,6 @@
 //! `Request` (undici's `lib/web/fetch/request.js`).
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::{private_slot, required, type_error, usv_or_byte_string, usv_string, Slot};
@@ -168,9 +169,7 @@ fn enum_member(c: &mut Context<'_>, init: RootId, name: &str, allowed: &[&str]) 
 /// The request's URL: an absolute URL without credentials.
 fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
     let Ok(url) = url::Url::parse(input) else {
-        let cause = c.type_error_rooted("Invalid URL")?;
-        let code = c.string_rooted("ERR_INVALID_URL");
-        put(c, cause, "code", code)?;
+        let cause = plain_coded(c, Plain::TypeError, "ERR_INVALID_URL", "Invalid URL")?;
         let error = c.type_error_rooted(&format!("Failed to parse URL from {input}"))?;
         let key = c.string_rooted("cause");
         c.define_data_property_rooted(error, key, cause, true, false, true)?;

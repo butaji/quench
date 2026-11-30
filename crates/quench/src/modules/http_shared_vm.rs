@@ -14,6 +14,7 @@ mod state;
 pub(crate) use state::State;
 pub(crate) use crate::modules::host_members::{accessors, captured, constructor, current, function, members, methods};
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{call_method, get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
@@ -245,9 +246,7 @@ pub(crate) fn format(c: &mut Context<'_>, template: &str, values: &[RootId]) -> 
 
 /// Node's `ConnResetException(message)`: an `Error` with code `ECONNRESET`.
 pub(crate) fn connection_reset(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = c.error_rooted(message)?;
-    let code = c.string_rooted("ECONNRESET");
-    c.assign_named_property_rooted(error, "code", code)?;
+    let error = plain_coded(c, Plain::Error, "ECONNRESET", message)?;
     Ok(error)
 }
 

@@ -1,6 +1,7 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{arg, define, Context};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
@@ -163,8 +164,8 @@ fn publish(c: &mut Context<'_>, url: &Url) -> Result<RootId, RootedError> {
 /// `ThrowInvalidURL`: `ERR_INVALID_URL` with the `input` and, when given, the `base`.
 fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> RootedError {
     let build = |c: &mut Context<'_>| -> Result<RootedError, RootedError> {
-        let error = c.type_error_rooted("Invalid URL")?;
-        for (name, value) in [("code", Some("ERR_INVALID_URL")), ("input", input), ("base", base)] {
+        let error = plain_coded(c, Plain::TypeError, "ERR_INVALID_URL", "Invalid URL")?;
+        for (name, value) in [("input", input), ("base", base)] {
             if let Some(value) = value {
                 let value = c.string_rooted(value);
                 define(c, error, name, value)?;

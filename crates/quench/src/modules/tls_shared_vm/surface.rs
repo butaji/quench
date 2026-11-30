@@ -2,6 +2,7 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::host_members::{accessors, constructor, current, function, members, methods};
 use crate::modules::js::{call_method, get, is_nullish, set, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
@@ -336,9 +337,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             }
             let yes = c.boolean(true);
             set(c, this, "_hadError", yes)?;
-            let error = c.error_rooted("Client network socket disconnected before secure TLS connection was established")?;
-            let code = c.string_rooted("ECONNRESET");
-            set(c, error, "code", code)?;
+            let error = plain_coded(c, Plain::Error, "ECONNRESET", "Client network socket disconnected before secure TLS connection was established")?;
             connect_fields(c, this, error)?;
             call_method(c, this, "destroy", &[error])
         }

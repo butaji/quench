@@ -1,5 +1,6 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::js::{arg, get, is_undefined};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -725,9 +726,7 @@ fn unhandled_or_dispatch(
         return Err(context.throw(error));
     }
     let detail = super::console_format_shared_vm::inspect(context, error, Default::default())?;
-    let unhandled = context.error_rooted(&format!("Unhandled error. ({detail})"))?;
-    let code = context.string_rooted("ERR_UNHANDLED_ERROR");
-    context.assign_named_property_rooted(unhandled, "code", code)?;
+    let unhandled = plain_coded(context, Plain::Error, "ERR_UNHANDLED_ERROR", &format!("Unhandled error. ({detail})"))?;
     context.assign_named_property_rooted(unhandled, "context", error)?;
     Err(context.throw(unhandled))
 }

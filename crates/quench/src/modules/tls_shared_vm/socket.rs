@@ -1,4 +1,5 @@
 //! TLS session operations share the existing physical net socket owner.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
 use crate::modules::js::{call_method, get, set};
@@ -833,13 +834,9 @@ pub(crate) fn connect(
     // it rejects values below one and NaN, but applies no upper bound.
     if number < 1.0 || number.is_nan() {
         let received = super::super::util_shared_vm::range_error_received(context, min_dh_size)?;
-        let error = context.range_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
             "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"
-        ))?;
-        let key = context.string_rooted("code");
-        let code = context.string_rooted("ERR_OUT_OF_RANGE");
-        context.set_property_rooted(error, key, code, error)?;
-        return Err(context.throw(error));
+        )));
     }
     let servername = get(context, options, "servername")?;
     if context.truthy_rooted(servername)? {
@@ -1024,9 +1021,7 @@ pub(super) fn verify_error(
     } else {
         reason.to_owned()
     };
-    let error = context.error_rooted(&reason)?;
-    let code = context.string_rooted(code);
-    set(context, error, "code", code)?;
+    let error = plain_coded(context, Plain::Error, code, &reason)?;
     Ok(error)
 }
 /// `enableKeylogCallback()`: record the session's key log lines from now on, whether the

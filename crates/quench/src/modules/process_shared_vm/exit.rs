@@ -297,17 +297,6 @@ fn exit_code_range_error(
     Err(super::super::util_shared_vm::out_of_range_error(context, "code", &range, value)?)
 }
 
-pub(super) fn throw_with_code(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: &str,
-) -> RootedError {
-    let key = context.string_rooted("code");
-    let value = context.string_rooted(code);
-    let _ = context.set_property_rooted(error, key, value, error);
-    context.throw(error)
-}
-
 pub(super) fn cleanup_environment(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
     state: &Rc<RefCell<crate::host::SharedNodeState>>,

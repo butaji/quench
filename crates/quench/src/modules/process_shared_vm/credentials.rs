@@ -1,5 +1,6 @@
 //! Process credentials: user and group ids, by id or by name, and the OS errors their calls raise.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, throw_with_code, Plain};
 use super::*;
 
 pub(crate) fn getuid(
@@ -307,14 +308,7 @@ pub(super) fn throw_process_error(
     code: &str,
     type_error: bool,
 ) -> Result<RootedError, RootedError> {
-    let error = if type_error {
-        context.type_error_rooted(message)?
-    } else {
-        context.error_rooted(message)?
-    };
-    let code = context.string_rooted(code);
-    install(context, error, "code", code)?;
-    Ok(context.throw(error))
+    Ok(throw_plain_coded(context, if type_error { Plain::TypeError } else { Plain::Error }, code, message))
 }
 
 fn errno_name(errno: i32) -> &'static str {

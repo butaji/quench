@@ -1,4 +1,5 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -18,9 +19,7 @@ fn read_error(
 ) -> Result<(), RootedError> {
     let status_number = context.to_number(status)?;
     let text = super::util_system_error_shared_vm::system_error_name(status_number);
-    let code = context.string_rooted(&text);
-    let error = context.error_rooted(&format!("read {text}"))?;
-    set(context, error, "code", code)?;
+    let error = plain_coded(context, Plain::Error, &text, &format!("read {text}"))?;
     set(context, error, "errno", status)?;
     let syscall = context.string_rooted("read");
     set(context, error, "syscall", syscall)?;

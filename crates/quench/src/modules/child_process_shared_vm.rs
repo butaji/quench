@@ -1,5 +1,6 @@
 //! Child process execution backed by the host operating system.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::{node_host::SharedChildProcess, NodeHost};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]
@@ -1601,10 +1602,7 @@ fn reject_cwd_null(
     let undefined = context.undefined();
     let detail = context.call_rooted(inspect, undefined, &[value])?;
     let detail = context.to_string(detail)?;
-    let error=context.type_error_rooted(&format!("The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}"))?;
-    let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-    set(context, error, "code", code)?;
-    Err(context.throw(error))
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!("The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}")))
 }
 
 fn property_string(
@@ -1854,11 +1852,7 @@ pub(crate) fn sync_kill_signal(
             return Ok(signal);
         }
         let value = context.to_string(value)?;
-        let error = context.type_error_rooted(&format!("Unknown signal: {value}"))?;
-        let key = context.string_rooted("code");
-        let code = context.string_rooted("ERR_UNKNOWN_SIGNAL");
-        context.define_data_property_rooted(error, key, code, true, true, true)?;
-        Err(context.throw(error))
+        Err(throw_plain_coded(context, Plain::TypeError, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {value}")))
     }
     #[cfg(not(target_os = "linux"))]
     Ok(libc::SIGTERM)

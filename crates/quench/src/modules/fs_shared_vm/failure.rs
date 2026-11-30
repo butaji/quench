@@ -1,6 +1,7 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::js::{Context, put};
 use quench_runtime::{RootId, RootedError};
 
@@ -152,9 +153,7 @@ pub(crate) fn out_of_range(c: &mut Context<'_>, name: &str, requirement: &str, v
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = c.error_rooted("The operation was aborted")?;
-        let code = c.string_rooted("ABORT_ERR");
-        put(c, error, "code", code)?;
+        let error = plain_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
         let name = c.string_rooted("AbortError");
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;

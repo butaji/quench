@@ -1,5 +1,6 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::js::{get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
@@ -92,7 +93,7 @@ pub(crate) fn prepare(
                 if let Some(range) = range {
                     let received = super::util_shared_vm::range_error_received(context, value)?;
                     let error = context.range_error_rooted(&format!("The value of \"{property}\" is out of range. It must be {range}. Received {received}"))?;
-                    return Err(coded(context, error, "ERR_OUT_OF_RANGE")?);
+                    return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
                 }
             }
             Rule::Shell => {
@@ -140,16 +141,6 @@ pub(crate) fn prepare(
     Ok(options)
 }
 
-fn coded(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: &str,
-) -> Result<RootedError, RootedError> {
-    let key = context.string_rooted("code");
-    let code = context.string_rooted(code);
-    context.define_data_property_rooted(error, key, code, true, true, true)?;
-    Ok(context.throw(error))
-}
 pub(crate) fn null_check(
     context: &mut NativeContext<'_>,
     value: RootId,
@@ -173,7 +164,7 @@ pub(crate) fn null_check(
     let error = context.type_error_rooted(&format!(
         "The {kind} '{name}' must be a string without null bytes. Received {detail}"
     ))?;
-    Err(coded(context, error, "ERR_INVALID_ARG_VALUE")?)
+    Err(throw_with_code(context, error, "ERR_INVALID_ARG_VALUE"))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -284,7 +275,7 @@ pub(crate) fn file_text(
     if text.is_empty() {
         let error =
             context.type_error_rooted("The argument 'file' cannot be empty. Received ''")?;
-        return Err(coded(context, error, "ERR_INVALID_ARG_VALUE")?);
+        return Err(throw_with_code(context, error, "ERR_INVALID_ARG_VALUE"));
     }
     Ok(text)
 }
@@ -363,7 +354,7 @@ pub(super) fn validate_serialization(
         let detail = context.call_rooted(inspect, undefined, &[serialization])?;
         let detail = context.to_string(detail)?;
         let error = context.type_error_rooted(&format!("The property 'options.serialization' must be one of: undefined, 'json', 'advanced'. Received {detail}"))?;
-        return Err(coded(context, error, "ERR_INVALID_ARG_VALUE")?);
+        return Err(throw_with_code(context, error, "ERR_INVALID_ARG_VALUE"));
     }
     Ok(())
 }
