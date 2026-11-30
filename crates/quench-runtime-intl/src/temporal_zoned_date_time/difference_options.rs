@@ -10,78 +10,44 @@ impl Vm {
         if !options.is_undefined() && !self.is_object_like(options) {
             return Err(self.type_error(p, "Invalid options".into()));
         }
-        let largest_value = if options.is_undefined() {
-            Value::UNDEFINED
-        } else {
-            self.get_option_property(p, options, "largestUnit")?
-        };
-        let largest_was_default = largest_value.is_undefined();
-        let largest_value = if largest_was_default {
-            None
-        } else {
-            Some(self.to_string(p, largest_value)?)
-        };
-        let increment_value = if options.is_undefined() {
-            Value::UNDEFINED
-        } else {
-            self.get_option_property(p, options, "roundingIncrement")?
-        };
-        let increment = if increment_value.is_undefined() {
-            MIN_ROUNDING_INCREMENT
-        } else {
-            let increment = self.to_number(p, increment_value)?;
-            if !increment.is_finite()
-                || increment <= 0.0
-                || increment
-                    > crate::temporal_date_time_difference::MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT
-                        as f64
-            {
-                return Err(self.range_error(p, "Invalid roundingIncrement".into()));
-            }
-            increment.trunc() as i128
-        };
-        let mode_value = if options.is_undefined() {
-            Value::UNDEFINED
-        } else {
-            self.get_option_property(p, options, "roundingMode")?
-        };
-        let rounding_mode = if mode_value.is_undefined() {
-            "trunc".to_owned()
-        } else {
-            self.to_string(p, mode_value)?
-        };
-        let smallest_value = if options.is_undefined() {
-            Value::UNDEFINED
-        } else {
-            self.get_option_property(p, options, "smallestUnit")?
-        };
-        let smallest_was_default = smallest_value.is_undefined();
-        let smallest_value = if smallest_was_default {
-            "nanosecond".to_owned()
-        } else {
-            self.to_string(p, smallest_value)?
-        };
+        let largest_value = self.difference_option_string(p, options, "largestUnit")?;
+        let increment = self.read_difference_increment(p, options)?;
+        let rounding_mode = self
+            .difference_option_string(p, options, "roundingMode")?
+            .unwrap_or_else(|| "trunc".to_owned());
+        let smallest_value = self
+            .difference_option_string(p, options, "smallestUnit")?
+            .unwrap_or_else(|| "nanosecond".to_owned());
         let smallest = canonical_zoned_difference_unit(&smallest_value)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?;
-        let largest_value = largest_value.unwrap_or_else(|| {
-            if largest_was_default
-                && zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank("hour")
-            {
-                smallest.to_owned()
-            } else {
-                "hour".to_owned()
-            }
-        });
+        let largest_value = largest_value.unwrap_or_else(|| default_largest_unit(smallest));
         let largest = if normalize_zoned_difference_unit(&largest_value) == "auto" {
             "hour"
         } else {
             canonical_zoned_difference_unit(&largest_value)
                 .ok_or_else(|| self.range_error(p, "Invalid largestUnit".into()))?
         };
+        self.validate_difference_options(p, (smallest, largest), &rounding_mode, increment)?;
+        Ok(ZonedDateTimeDifferenceOptions {
+            largest,
+            smallest,
+            increment,
+            rounding_mode,
+        })
+    }
+
+    /// Checks the unit order, rounding mode, and increment of resolved difference options.
+    fn validate_difference_options(
+        &mut self,
+        p: &ResidualProgram,
+        (smallest, largest): (&str, &str),
+        rounding_mode: &str,
+        increment: i128,
+    ) -> Result<(), JsError> {
         if zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank(largest) {
             return Err(self.range_error(p, "smallestUnit larger than largestUnit".into()));
         }
-        if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
+        if !ROUNDING_MODES.contains(&rounding_mode) {
             return Err(self.range_error(p, "Invalid roundingMode".into()));
         }
         if !crate::temporal_date_time_difference::difference_increment_is_valid(
@@ -91,12 +57,58 @@ impl Vm {
         ) {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
-        Ok(ZonedDateTimeDifferenceOptions {
-            largest,
-            smallest,
-            increment,
-            rounding_mode,
-        })
+        Ok(())
+    }
+
+    /// The raw value of a difference option, undefined when the options object is undefined.
+    fn difference_option_value(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+        name: &str,
+    ) -> Result<Value, JsError> {
+        if options.is_undefined() {
+            Ok(Value::UNDEFINED)
+        } else {
+            self.get_option_property(p, options, name)
+        }
+    }
+
+    /// A string difference option, or `None` when it is undefined.
+    fn difference_option_string(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+        name: &str,
+    ) -> Result<Option<String>, JsError> {
+        let value = self.difference_option_value(p, options, name)?;
+        if value.is_undefined() {
+            Ok(None)
+        } else {
+            Ok(Some(self.to_string(p, value)?))
+        }
+    }
+
+    /// The roundingIncrement difference option, truncated and bounded to the calendar limit.
+    fn read_difference_increment(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<i128, JsError> {
+        let increment_value = self.difference_option_value(p, options, "roundingIncrement")?;
+        if increment_value.is_undefined() {
+            return Ok(MIN_ROUNDING_INCREMENT);
+        }
+        let increment = self.to_number(p, increment_value)?;
+        if !increment.is_finite()
+            || increment <= 0.0
+            || increment
+                > crate::temporal_date_time_difference::MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT
+                    as f64
+        {
+            return Err(self.range_error(p, "Invalid roundingIncrement".into()));
+        }
+        Ok(increment.trunc() as i128)
     }
 
     fn zoned_date_time_local_plain_date_time(
@@ -144,31 +156,66 @@ impl Vm {
             quantum,
             &options.rounding_mode,
         ) * quantum;
-        let sign = rounded.signum();
-        let mut remainder = rounded.unsigned_abs() as i128;
-        let mut time = [0_i128; ZONED_TIME_FIELD_COUNT];
-        let scales = crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
-        for (index, scale) in scales.into_iter().enumerate() {
-            time[index] = remainder / scale;
-            remainder %= scale;
-        }
+        let mut time = time_units_from_nanoseconds(rounded.unsigned_abs() as i128);
         let first_unit = zoned_date_time_unit_rank(options.largest)
             .saturating_sub(zoned_date_time_unit_rank("hour"));
-        if first_unit != 0 {
-            time[first_unit] += time[..first_unit]
-                .iter()
-                .zip(scales.iter().take(first_unit))
-                .map(|(value, scale)| value * scale)
-                .sum::<i128>()
-                / scales[first_unit];
-            time[..first_unit].fill(0);
-        }
-        let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-        for (index, value) in time.into_iter().enumerate() {
-            fields[index + crate::temporal_date_arithmetic::DURATION_HOURS_FIELD] =
-                (value * sign) as f64;
-        }
+        fold_largest_time_units(&mut time, first_unit);
+        let fields = duration_fields_from_time(time, rounded.signum());
         self.make_temporal_duration(p, fields)
+    }
+
+}
+
+
+/// The default largestUnit of a difference: the smallestUnit when it is finer than an hour,
+/// otherwise an hour.
+fn default_largest_unit(smallest: &str) -> String {
+    if zoned_date_time_unit_rank(smallest) < zoned_date_time_unit_rank("hour") {
+        smallest.to_owned()
+    } else {
+        "hour".to_owned()
     }
 }
 
+/// The hour, minute, second, and sub-second units of a nanosecond count, largest first.
+fn time_units_from_nanoseconds(nanoseconds: i128) -> [i128; ZONED_TIME_FIELD_COUNT] {
+    let mut time = [0_i128; ZONED_TIME_FIELD_COUNT];
+    let mut remainder = nanoseconds;
+    for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
+        .into_iter()
+        .enumerate()
+    {
+        time[index] = remainder / scale;
+        remainder %= scale;
+    }
+    time
+}
+
+/// Folds the units smaller than the largest unit into that unit, so that the largest unit
+/// carries the whole time and the smaller ones are zero.
+fn fold_largest_time_units(time: &mut [i128; ZONED_TIME_FIELD_COUNT], first_unit: usize) {
+    if first_unit == 0 {
+        return;
+    }
+    let scales = crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
+    time[first_unit] += time[..first_unit]
+        .iter()
+        .zip(scales.iter().take(first_unit))
+        .map(|(value, scale)| value * scale)
+        .sum::<i128>()
+        / scales[first_unit];
+    time[..first_unit].fill(0);
+}
+
+/// The duration fields of signed time units, placed after the date fields.
+fn duration_fields_from_time(
+    time: [i128; ZONED_TIME_FIELD_COUNT],
+    sign: i128,
+) -> [f64; TEMPORAL_DURATION_FIELDS] {
+    let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
+    for (index, value) in time.into_iter().enumerate() {
+        fields[index + crate::temporal_date_arithmetic::DURATION_HOURS_FIELD] =
+            (value * sign) as f64;
+    }
+    fields
+}
