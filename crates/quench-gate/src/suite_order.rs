@@ -19,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 const LADDER: [&str; 3] = ["no-jit", "b-jit", "default"];
 const TIME_BAND: f64 = 0.05;
 const IR_BAND: f64 = 0.02;
+/// The tiers of one step up the ladder: a pair, lower then higher.
+const TIERS_PER_STEP: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Metric {
@@ -129,15 +131,58 @@ fn value(cell: &Cell, metric: Metric) -> Option<f64> {
     }
 }
 
+/// What the ladder judge has found so far.
+#[derive(Default)]
+struct Found {
+    failures: Vec<String>,
+    /// The inversions as they stand now.
+    inversions: Debt,
+    /// Listed inversions that no longer invert.
+    met: BTreeSet<(String, String, Metric)>,
+    /// The report lines of the inversions.
+    lines: Vec<String>,
+}
+
+impl Found {
+    /// Judges one metric of the step `label` (`lower` to `upper`) of bench `name`.
+    fn step(&mut self, file: &str, debt: &Debt, name: &str, label: &str, metric: Metric, lower: &Cell, upper: &Cell) {
+        let (Some(low), Some(up)) = (value(lower, metric), value(upper, metric)) else { return };
+        if low <= 0.0 {
+            return;
+        }
+        let ratio = up / low;
+        let inverted = ratio > 1.0 + metric.band();
+        let key = (name.to_owned(), label.to_owned(), metric);
+        let what = format!("{name} {label} {}", metric.name());
+        match (inverted, debt.get(&key)) {
+            (false, None) => {}
+            (false, Some(_)) => {
+                self.failures.push(format!("{what}: {ratio:.3} no longer inverts; remove it from {file}"));
+                self.met.insert(key);
+            }
+            (true, None) => {
+                self.failures.push(format!("{what}: {ratio:.3}x slower going up the ladder, not listed in {file}"));
+                self.inversions.insert(key, ratio);
+            }
+            (true, Some(recorded)) => {
+                if ratio > recorded * (1.0 + metric.band()) {
+                    self.failures.push(format!("{what}: {ratio:.3} is worse than the recorded {recorded:.3}"));
+                }
+                self.inversions.insert(key, ratio);
+            }
+        }
+        if inverted {
+            self.lines.push(format!("  {what} {ratio:.2}x"));
+        }
+    }
+}
+
 pub fn judge(file: &str, cells: &Cells, debt: &Debt) -> Judgement {
     let names: BTreeSet<&String> = cells.keys().map(|(cell, _)| cell).collect();
-    let mut failures = Vec::new();
-    let mut inversions = BTreeMap::new();
-    let mut met = BTreeSet::new();
-    let mut lines = Vec::new();
+    let mut found = Found::default();
     let mut rss_inversions = 0;
     for name in names {
-        for pair in LADDER.windows(2) {
+        for pair in LADDER.windows(TIERS_PER_STEP) {
             let (Some(lower), Some(upper)) = (cells.get(&(name.clone(), pair[0].to_owned())), cells.get(&(name.clone(), pair[1].to_owned()))) else { continue };
             let label = format!("{}-{}", pair[0], pair[1]);
             if let (Some(low), Some(up)) = (lower.rss, upper.rss)
@@ -146,44 +191,17 @@ pub fn judge(file: &str, cells: &Cells, debt: &Debt) -> Judgement {
                 rss_inversions += 1;
             }
             for metric in [Metric::Time, Metric::Ir] {
-                let (Some(low), Some(up)) = (value(lower, metric), value(upper, metric)) else { continue };
-                if low <= 0.0 {
-                    continue;
-                }
-                let ratio = up / low;
-                let inverted = ratio > 1.0 + metric.band();
-                let key = (name.clone(), label.clone(), metric);
-                let what = format!("{name} {label} {}", metric.name());
-                match (inverted, debt.get(&key)) {
-                    (false, None) => {}
-                    (false, Some(_)) => {
-                        failures.push(format!("{what}: {ratio:.3} no longer inverts; remove it from {file}"));
-                        met.insert(key);
-                    }
-                    (true, None) => {
-                        failures.push(format!("{what}: {ratio:.3}x slower going up the ladder, not listed in {file}"));
-                        inversions.insert(key, ratio);
-                    }
-                    (true, Some(recorded)) => {
-                        if ratio > recorded * (1.0 + metric.band()) {
-                            failures.push(format!("{what}: {ratio:.3} is worse than the recorded {recorded:.3}"));
-                        }
-                        inversions.insert(key, ratio);
-                    }
-                }
-                if inverted {
-                    lines.push(format!("  {what} {ratio:.2}x"));
-                }
+                found.step(file, debt, name, &label, metric, lower, upper);
             }
         }
     }
     for (cell, pair, metric) in debt.keys() {
         if !cells.keys().any(|(name, _)| name == cell) {
-            failures.push(format!("{cell} {pair} {}: not measured in this sweep; remove it from {file}", metric.name()));
+            found.failures.push(format!("{cell} {pair} {}: not measured in this sweep; remove it from {file}", metric.name()));
         }
     }
-    let report = format!("tier order: {} inversions ({} listed), {rss_inversions} RSS inversions (reported, not judged)\n{}", inversions.len(), debt.len(), lines.join("\n"));
-    Judgement { failures, inversions, met, report }
+    let report = format!("tier order: {} inversions ({} listed), {rss_inversions} RSS inversions (reported, not judged)\n{}", found.inversions.len(), debt.len(), found.lines.join("\n"));
+    Judgement { failures: found.failures, inversions: found.inversions, met: found.met, report }
 }
 
 /// Shrink-only rewrite: a header-only list is seeded with every inversion; otherwise listed
