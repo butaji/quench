@@ -59,20 +59,26 @@ impl Config {
         let mut config = Self { jobs, quick: false, record: false, passed: false, only: None, strict: false, suites: false, root, target, jetstream };
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
-            match arg.as_str() {
-                QUICK_FLAG => config.quick = true,
-                RECORD_FLAG => config.record = true,
-                PASSED_FLAG => config.passed = true,
-                STRICT_FLAG => config.strict = true,
-                SUITES_FLAG => config.suites = true,
-                name if !name.starts_with('-') => config.only = Some(name.to_owned()),
-                ONLY_FLAG => config.only = Some(args.next().ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?),
-                JETSTREAM_FLAG => config.jetstream = config.root.join(args.next().ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?),
-                JOBS_FLAG => config.jobs = args.next().and_then(|jobs| jobs.parse().ok()).filter(|jobs| *jobs > 0).ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?,
-                other => return Err(format!("unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]")),
-            }
+            config.apply(&arg, &mut args)?;
         }
         Ok(config)
+    }
+
+    /// Applies one command-line argument; a flag that takes a value reads it from `args`.
+    fn apply(&mut self, arg: &str, args: &mut impl Iterator<Item = String>) -> Result<(), String> {
+        match arg {
+            QUICK_FLAG => self.quick = true,
+            RECORD_FLAG => self.record = true,
+            PASSED_FLAG => self.passed = true,
+            STRICT_FLAG => self.strict = true,
+            SUITES_FLAG => self.suites = true,
+            name if !name.starts_with('-') => self.only = Some(name.to_owned()),
+            ONLY_FLAG => self.only = Some(args.next().ok_or_else(|| format!("{ONLY_FLAG} needs a step name"))?),
+            JETSTREAM_FLAG => self.jetstream = self.root.join(args.next().ok_or_else(|| format!("{JETSTREAM_FLAG} needs a directory"))?),
+            JOBS_FLAG => self.jobs = args.next().and_then(|jobs| jobs.parse().ok()).filter(|jobs| *jobs > 0).ok_or_else(|| format!("{JOBS_FLAG} needs a positive number"))?,
+            other => return Err(format!("unknown argument `{other}`; usage: quench-gate [{QUICK_FLAG}] [{JOBS_FLAG} N] [{RECORD_FLAG}] [{PASSED_FLAG}] [{ONLY_FLAG} STEP] [{STRICT_FLAG}] [{SUITES_FLAG}] [{JETSTREAM_FLAG} DIR]")),
+        }
+        Ok(())
     }
 
     /// The binary `name` the profile builds, or what to do when it is not built.

@@ -5,8 +5,8 @@ use std::ops::Range;
 use std::path::Path;
 
 use wasmparser::{
-    BinaryReader, FuncValidatorAllocations, FunctionBody, KnownCustom, Operator, Parser, Payload,
-    TypeRef, ValidPayload, Validator, WasmFeatures,
+    BinaryReader, CustomSectionReader, FuncValidatorAllocations, FunctionBody, ImportSectionReader, KnownCustom, Operator, Parser, Payload,
+    TypeRef, TypeSectionReader, ValidPayload, Validator, WasmFeatures,
 };
 
 /// Outcome of inspecting a Wasm binary without executing it.
@@ -138,45 +138,61 @@ struct ExtensionFacts {
 }
 
 impl ExtensionFacts {
-    /// Records the facts of `payload`, which has validated.
+    /// Records the facts of `payload`, which has validated. A payload that does not read back
+    /// marks the facts unreadable.
     fn record(&mut self, payload: &Payload<'_>) {
-        match payload {
-            Payload::TypeSection(section) => {
-                for rec in section.clone() {
-                    let Ok(rec) = rec else { self.unreadable = true; return };
-                    for ty in rec.types() {
-                        let has_descriptor = ty.composite_type.descriptor_idx.is_some();
-                        let supertype = ty.supertype_idx.and_then(|index| index.as_module_index());
-                        self.types.push((supertype, has_descriptor));
-                    }
-                }
+        let readable = match payload {
+            Payload::TypeSection(section) => self.record_types(section.clone()),
+            Payload::ImportSection(section) => self.record_imports(section.clone()),
+            Payload::CodeSectionEntry(body) => {
+                self.bodies.push(body.range());
+                Some(())
             }
-            Payload::ImportSection(section) => {
-                for group in section.clone() {
-                    let Ok(group) = group else { self.unreadable = true; return };
-                    for item in group {
-                        let Ok((_, import)) = item else { self.unreadable = true; return };
-                        if matches!(import.ty, TypeRef::Func(_) | TypeRef::FuncExact(_)) {
-                            self.imported_functions += 1;
-                        }
-                    }
-                }
+            Payload::CustomSection(section) => self.record_hints(section),
+            _ => Some(()),
+        };
+        self.unreadable |= readable.is_none();
+    }
+
+    /// The types of a type section, each with its supertype and whether it has a descriptor.
+    fn record_types(&mut self, section: TypeSectionReader<'_>) -> Option<()> {
+        for rec in section {
+            let rec = rec.ok()?;
+            for ty in rec.types() {
+                let has_descriptor = ty.composite_type.descriptor_idx.is_some();
+                let supertype = ty.supertype_idx.and_then(|index| index.as_module_index());
+                self.types.push((supertype, has_descriptor));
             }
-            Payload::CodeSectionEntry(body) => self.bodies.push(body.range()),
-            Payload::CustomSection(section) => {
-                if let KnownCustom::BranchHints(functions) = section.as_known() {
-                    for function in functions {
-                        let Ok(function) = function else { self.unreadable = true; return };
-                        let func = function.func;
-                        for hint in function.hints {
-                            let Ok(hint) = hint else { self.unreadable = true; return };
-                            self.hints.push((func, hint.func_offset));
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
+        Some(())
+    }
+
+    /// The function imports of an import section.
+    fn record_imports(&mut self, section: ImportSectionReader<'_>) -> Option<()> {
+        for group in section {
+            for item in group.ok()? {
+                let (_, import) = item.ok()?;
+                if matches!(import.ty, TypeRef::Func(_) | TypeRef::FuncExact(_)) {
+                    self.imported_functions += 1;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// The branch hints of a branch-hints custom section, by function index.
+    fn record_hints(&mut self, section: &CustomSectionReader<'_>) -> Option<()> {
+        if let KnownCustom::BranchHints(functions) = section.as_known() {
+            for function in functions {
+                let function = function.ok()?;
+                let func = function.func;
+                for hint in function.hints {
+                    let hint = hint.ok()?;
+                    self.hints.push((func, hint.func_offset));
+                }
+            }
+        }
+        Some(())
     }
 
     /// The first rule the module breaks, if any.

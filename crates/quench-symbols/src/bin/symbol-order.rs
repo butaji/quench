@@ -35,6 +35,13 @@ use std::{collections::HashSet, env, fs, process::Command, process::ExitCode};
 /// changes between builds while the function is the same.
 const LTO_LOCAL_SUFFIX: &str = ".llvm.";
 
+/// The exit status of a usage error.
+const USAGE_ERROR_EXIT: u8 = 2;
+/// The `--sets` group of profiles, and the `--run` group of a run tier (`main`'s grouping of
+/// arguments; the start-up group is 0).
+const SETS_GROUP: u8 = 1;
+const RUN_GROUP: u8 = 2;
+
 /// A symbol's name without its LTO module hash.
 fn stable_name(name: &str) -> &str {
     name.split_once(LTO_LOCAL_SUFFIX)
@@ -171,6 +178,18 @@ fn place<'a>(
     }
 }
 
+/// The binary's copies of each stable name (`stable_name`): a profile may come from an earlier
+/// link of the same build, so names are matched without LTO module hashes, and the binary's
+/// current names are written. A name can belong to several local copies, which a profile cannot
+/// tell apart; every copy is ordered.
+fn known_names(symbols: &[String]) -> std::collections::HashMap<&str, Vec<&str>> {
+    let mut known: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
+    for name in symbols {
+        known.entry(stable_name(name)).or_default().push(name);
+    }
+    known
+}
+
 fn run(
     binary: &str,
     out: &str,
@@ -181,14 +200,7 @@ fn run(
     foreign_first: bool,
 ) -> Result<(), String> {
     let symbols = code_symbols(binary)?;
-    // Profiles may come from an earlier link of the same build: match names
-    // without LTO module hashes, and write the binary's current names. A
-    // name can belong to several local copies, which a profile cannot tell
-    // apart; every copy is ordered.
-    let mut known: std::collections::HashMap<&str, Vec<&str>> = std::collections::HashMap::new();
-    for name in &symbols {
-        known.entry(stable_name(name)).or_default().push(name);
-    }
+    let known = known_names(&symbols);
     let mut seen = HashSet::new();
     let mut order: Vec<&str> = Vec::new();
     if !sets.is_empty() {
@@ -209,19 +221,17 @@ fn run(
     for tier in later_tiers {
         place(ranked(tier)?, &known, &mut seen, &mut order);
     }
-    let runtime = PROCESS_RUNTIME.iter().map(|name| (*name).to_owned());
     for profile in profiles {
-        for name in runtime.clone().chain(executed(profile)?) {
-            for name in known.get(stable_name(&name)).into_iter().flatten() {
-                if seen.insert(*name) {
-                    order.push(name);
-                }
-            }
-        }
+        place(PROCESS_RUNTIME.iter().map(|name| (*name).to_owned()).chain(executed(profile)?), &known, &mut seen, &mut order);
     }
     if foreign_first {
         order.sort_by_key(|name| name.starts_with(RUST_SYMBOL_PREFIX));
     }
+    write_order(out, &order)
+}
+
+/// Writes `order`, one symbol per line, to `out`.
+fn write_order(out: &str, order: &[&str]) -> Result<(), String> {
     let mut text = order.join("\n");
     text.push('\n');
     fs::write(out, text).map_err(|error| format!("{out}: {error}"))?;
@@ -229,11 +239,35 @@ fn run(
     Ok(())
 }
 
+/// Groups the profiles after the binary and the output by the flag that opens them: the start-up
+/// profiles, the `--sets` profiles, and each `--run` tier's profiles.
+fn group_profiles(rest: Vec<String>) -> (Vec<String>, Vec<String>, Vec<Vec<String>>) {
+    let mut profiles = Vec::new();
+    let mut sets = Vec::new();
+    let mut run_profiles: Vec<Vec<String>> = Vec::new();
+    let mut group: u8 = 0; // 0 start-up, SETS_GROUP, RUN_GROUP
+    for argument in rest {
+        match argument.as_str() {
+            "--sets" => group = SETS_GROUP,
+            "--run" => {
+                group = RUN_GROUP;
+                run_profiles.push(Vec::new());
+            }
+            _ => match group {
+                0 => profiles.push(argument),
+                SETS_GROUP => sets.push(argument),
+                _ => run_profiles.last_mut().expect("a run tier").push(argument),
+            },
+        }
+    }
+    (profiles, sets, run_profiles)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, profiles @ ..] = args.as_slice() else {
         eprintln!("usage: symbol-order <binary> <out.order> [--foreign-first] [--dense PATTERN]... <cachegrind.out>... [--sets <cachegrind.out>...] [--run <callgrind.out>...]...");
-        return ExitCode::from(2);
+        return ExitCode::from(USAGE_ERROR_EXIT);
     };
     let mut dense = Vec::new();
     let mut foreign_first = false;
@@ -251,24 +285,7 @@ fn main() -> ExitCode {
     }
     // Each `--run` starts a run tier and `--sets` the leading set-ordered group; profiles
     // before either are start-up profiles.
-    let mut profiles = Vec::new();
-    let mut sets = Vec::new();
-    let mut run_profiles: Vec<Vec<String>> = Vec::new();
-    let mut group = 0; // 0 start-up, 1 sets, 2 run tier
-    for argument in rest {
-        match argument.as_str() {
-            "--sets" => group = 1,
-            "--run" => {
-                group = 2;
-                run_profiles.push(Vec::new());
-            }
-            _ => match group {
-                0 => profiles.push(argument),
-                1 => sets.push(argument),
-                _ => run_profiles.last_mut().expect("a run tier").push(argument),
-            },
-        }
-    }
+    let (profiles, sets, run_profiles) = group_profiles(rest);
     match run(binary, out, &profiles, &sets, &run_profiles, &dense, foreign_first) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

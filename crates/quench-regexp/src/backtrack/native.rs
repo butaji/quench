@@ -45,9 +45,12 @@ pub struct NativePlan {
 /// The bit an ASCII letter and its other case differ by.
 pub const CASE_BIT: u32 = 0x20;
 
+/// Words of the ASCII units' bit mask (`ASCII_UNITS` bits, 64 to a word).
+const CASE_MASK_WORDS: usize = 2;
+
 /// The ASCII units whose case partner (`unit ^ CASE_BIT`) has the same canonical form.
-fn case_partners(unicode: bool) -> [u64; 2] {
-    let mut mask = [0u64; 2];
+fn case_partners(unicode: bool) -> [u64; CASE_MASK_WORDS] {
+    let mut mask = [0u64; CASE_MASK_WORDS];
     for unit in (0..ASCII_UNITS).filter(|unit| canonical(*unit, unicode) == canonical(unit ^ CASE_BIT, unicode)) {
         mask[(unit / u64::BITS) as usize] |= 1 << (unit % u64::BITS);
     }
