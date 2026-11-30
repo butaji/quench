@@ -75,6 +75,7 @@ mod machine {
 }
 #[cfg(stencil_build)]
 mod machine {
+    use super::ABS_SIGN_CLEAR_MASK;
     #[inline(always)]
     pub(super) fn floor(value: f64) -> f64 { core::f64::math::floor(value) }
     #[inline(always)]
