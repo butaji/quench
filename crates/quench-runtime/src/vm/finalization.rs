@@ -207,3 +207,5 @@ impl Vm {
 
 include!("disposal.rs");
 include!("relational.rs");
+#[path = "relational/has_instance.rs"]
+mod relational_has_instance;
