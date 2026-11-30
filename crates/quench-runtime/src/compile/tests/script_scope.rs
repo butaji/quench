@@ -79,11 +79,11 @@ fn parenthesized_function_expressions_keep_their_records() {
     assert!(!kept("declared"));
 }
 
-#[test]
-fn records_lowered_on_first_read_match_records_lowered_at_load() {
-    // Each source reaches a lowering pass: numeric dispatch, plain locals promoted to frame
-    // registers, plain-local stores, `with`, handlers, generators, `arguments` and captures.
-    let sources = [
+/// The sources whose records lower on first read: each reaches one lowering pass.
+fn lowering_sources() -> [&'static str; 9] {
+    [
+        // Each source reaches a lowering pass: numeric dispatch, plain locals promoted to frame
+        // registers, plain-local stores, `with`, handlers, generators, `arguments` and captures.
         "function numeric(n) { let a = 0, b = 1, c = 2, d = 3; for (let i = 0; i < n; i++) { a = a + b * c - d; b = b + a * 2 - c; c = c * d + a - b; d = d - a + b * c; a = a ^ b; b = b | c; } return a + b + c + d; } numeric(10);",
         "function plain(x) { var total = 0; for (var i = 0; i < x.length; i++) { total += x[i]; } return total; } plain([1, 2, 3]);",
         "function scoped(o) { with (o) { return value + 1; } } scoped({ value: 1 });",
@@ -93,8 +93,12 @@ fn records_lowered_on_first_read_match_records_lowered_at_load() {
         "function legacy() { return arguments.length + arguments[0]; } legacy(1, 2);",
         "function outer() { let count = 0; function inner() { return ++count; } return [inner(), inner()]; } outer();",
         "class Point { constructor(x) { this.x = x; } get double() { return this.x * 2; } static of(x) { return new Point(x); } } Point.of(2).double;",
-    ];
-    for source in sources {
+    ]
+}
+
+#[test]
+fn records_lowered_on_first_read_match_records_lowered_at_load() {
+    for source in lowering_sources() {
         let lazy = Engine::specialize(source, "lowering.js").unwrap();
         crate::compile::LOWER_AT_LOAD.with(|flag| flag.set(true));
         let eager = Engine::specialize(source, "lowering.js");
