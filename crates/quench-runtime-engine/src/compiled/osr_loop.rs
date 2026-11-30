@@ -2507,28 +2507,13 @@ pub(crate) fn number_reads(instruction: WideInstruction) -> Vec<Register> {
 fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, Type)> {
     let instruction = region.instructions[offset];
     let pc = region.header + offset as u32;
-    let strict_number_test = quench_runtime::staged::compare_jump(instruction.op())
-        && quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()).is_some_and(|(strict, _)| strict)
-        && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| operand.kind() == Some(OperandKind::Constant));
-    let expected = if is_move_row(instruction) || is_truthiness_row(instruction)
-        || region.identity_branches.contains_key(&pc) || strict_number_test {
-        Type::ANY
-    } else {
-        Type::NUMBER
-    };
+    let expected = expected_number_type(region, instruction, pc);
     let mut reads: Vec<_> = number_reads(instruction).into_iter().map(|register| (register, expected)).collect();
     if reads_type(instruction) {
         reads.push((instruction.register_b(), Type::ANY));
     }
     if let Some(register) = object_reads(instruction) {
-        let dynamic = match instruction.op() {
-            opcode if quench_runtime::staged::reads_named_field(opcode) => region.dynamic_field_reads.contains_key(&(offset as u32)),
-            opcode if quench_runtime::staged::reads_element(opcode) => region.dynamic_arrays.contains(&register)
-                || !region.arrays.iter().any(|array| array.register == register),
-            _ if instruction.field_store_register().is_some() => region.dynamic_field_stores.contains_key(&(offset as u32)),
-            _ => region.dynamic_arrays.contains(&register),
-        };
-        if dynamic { reads.push((register, Type::ANY)); }
+        if object_read_is_dynamic(region, instruction, offset, register) { reads.push((register, Type::ANY)); }
     }
     if admitted_store(instruction) {
         let store = region.field_stores.get(&(offset as u32)).map(|index| &region.field_store_sites[*index]);
@@ -2536,6 +2521,32 @@ fn value_reads(region: &LoopRegion, offset: usize) -> Vec<(Register, Type)> {
         reads.push((instruction.register_a(), expected));
     }
     reads
+}
+
+/// The type a Number read of `instruction` expects: Number, or Any where the instruction reads any value (a move, a truthiness
+/// test, an identity branch, or a strict test against a Number constant).
+fn expected_number_type(region: &LoopRegion, instruction: WideInstruction, pc: u32) -> Type {
+    let strict_number_test = quench_runtime::staged::compare_jump(instruction.op())
+        && quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()).is_some_and(|(strict, _)| strict)
+        && [instruction.operand_b(), instruction.operand_c()].iter().any(|operand| operand.kind() == Some(OperandKind::Constant));
+    if is_move_row(instruction) || is_truthiness_row(instruction)
+        || region.identity_branches.contains_key(&pc) || strict_number_test {
+        Type::ANY
+    } else {
+        Type::NUMBER
+    }
+}
+
+/// Whether the object `register` the instruction at `offset` reads is read dynamically (through the receiver's current slot,
+/// or as an array the region does not hold as one).
+fn object_read_is_dynamic(region: &LoopRegion, instruction: WideInstruction, offset: usize, register: Register) -> bool {
+    match instruction.op() {
+        opcode if quench_runtime::staged::reads_named_field(opcode) => region.dynamic_field_reads.contains_key(&(offset as u32)),
+        opcode if quench_runtime::staged::reads_element(opcode) => region.dynamic_arrays.contains(&register)
+            || !region.arrays.iter().any(|array| array.register == register),
+        _ if instruction.field_store_register().is_some() => region.dynamic_field_stores.contains_key(&(offset as u32)),
+        _ => region.dynamic_arrays.contains(&register),
+    }
 }
 
 /// Whether `instruction` is a register move, by its staged row (`Operation::Move`).
@@ -2615,8 +2626,42 @@ fn webs(region: &LoopRegion) -> Webs {
     let entries = region.entry_count();
     let bits = entries + count;
     let words = bits.div_ceil(quench_runtime::bitset::WORD_BITS);
-    let inside = |pc: u32| (region.header..=region.backedge).contains(&pc);
-    let mut written: BTreeMap<Register, Vec<u64>> = BTreeMap::new();
+    let (written, seed) = written_definitions(region, entries, words);
+    let flow = solve_flow(region, entries, bits, &written, &seed);
+    let mut webs = Webs { flow, written, sets: quench_runtime::webs::DefSets::new(bits), leaves: BTreeMap::new(), entry_read: vec![false; entries] };
+    let mut reads: Vec<Definition> = Vec::new();
+    for offset in 0..count {
+        if !webs.reachable(offset) {
+            continue;
+        }
+        let pc = region.header + offset as u32;
+        for (register, _) in value_reads(region, offset) {
+            let definitions = webs.reaching(offset, register);
+            unify(&mut webs, definitions, &mut reads);
+        }
+        // Native code may leave at any instruction of the region, before its effects, and
+        // resumes the lane where a jump leaves the region; each writes back what is live.
+        record_leave(region, &mut webs, (offset, entries), (pc, false), &mut reads);
+        for successor in successors(region, pc).into_iter().filter(|pc| !inside(region, *pc)) {
+            // A fallthrough exit sees this instruction's completed definition;
+            // an exit before its effects sees the incoming web instead.
+            record_leave(region, &mut webs, (offset, entries), (successor, true), &mut reads);
+        }
+    }
+    let read_webs: BTreeSet<Definition> = reads.iter().map(|definition| webs.find(*definition)).collect();
+    webs.entry_read = (0..entries).map(|entry| read_webs.contains(&webs.find(entry))).collect();
+    webs
+}
+
+/// Whether `pc` lies in the region's span, from its header to its backedge.
+fn inside(region: &LoopRegion, pc: u32) -> bool {
+    (region.header..=region.backedge).contains(&pc)
+}
+
+/// The definitions that write each register, as the bits of a state (`Webs::written`), and the seed of the flow: the
+/// definitions the entry registers hold at the header.
+fn written_definitions(region: &LoopRegion, entries: usize, words: usize) -> (std::collections::BTreeMap<Register, Vec<u64>>, Vec<u64>) {
+    let mut written: std::collections::BTreeMap<Register, Vec<u64>> = std::collections::BTreeMap::new();
     let mut seed = vec![0; words];
     for (index, register) in region.entry_registers().enumerate() {
         quench_runtime::webs::set(written.entry(register).or_insert_with(|| vec![0; words]), index);
@@ -2627,58 +2672,45 @@ fn webs(region: &LoopRegion) -> Webs {
             quench_runtime::webs::set(written.entry(register).or_insert_with(|| vec![0; words]), entries + offset);
         }
     }
+    (written, seed)
+}
+
+/// The definitions reaching each instruction of the region (`quench_runtime::webs::solve`).
+fn solve_flow(region: &LoopRegion, entries: usize, bits: usize, written: &std::collections::BTreeMap<Register, Vec<u64>>, seed: &[u64]) -> quench_runtime::webs::Reaching {
     // An instruction's definition replaces every other of its register.
     let transfer = |offset: usize, out: &mut [u64]| if let Some(register) = number_definition(region.instructions[offset]) {
         for (word, kill) in out.iter_mut().zip(&written[&register]) { *word &= !kill; }
         quench_runtime::webs::set(out, entries + offset);
     };
     let next = |offset: usize, deliver: &mut dyn FnMut(quench_runtime::webs::Next)| for pc in successors(region, region.header + offset as u32) {
-        deliver(if inside(pc) { quench_runtime::webs::Next::Row((pc - region.header) as usize) } else { quench_runtime::webs::Next::Leave(pc) });
+        deliver(if inside(region, pc) { quench_runtime::webs::Next::Row((pc - region.header) as usize) } else { quench_runtime::webs::Next::Leave(pc) });
     };
-    let flow = quench_runtime::webs::solve(count, bits, &seed, &transfer, &next, false);
-    let mut webs = Webs { flow, written, sets: quench_runtime::webs::DefSets::new(bits), leaves: BTreeMap::new(), entry_read: vec![false; entries] };
-    let mut reads: Vec<Definition> = Vec::new();
-    let unify = |webs: &mut Webs, definitions: Vec<Definition>, reads: &mut Vec<Definition>| -> Option<Definition> {
-        let first = webs.sets.join_all(definitions)?;
-        reads.push(first);
-        Some(first)
-    };
-    for offset in 0..count {
-        if !webs.reachable(offset) {
-            continue;
-        }
-        let pc = region.header + offset as u32;
-        let instruction = region.instructions[offset];
-        for (register, _) in value_reads(region, offset) {
-            let definitions = webs.reaching(offset, register);
-            unify(&mut webs, definitions, &mut reads);
-        }
-        // Native code may leave at any instruction of the region, before its effects, and
-        // resumes the lane where a jump leaves the region; each writes back what is live.
-        let leave = |webs: &mut Webs, at: u32, after: bool, reads: &mut Vec<Definition>| {
-            for register in region.entry_registers().filter(|register| region.is_live(at, *register)) {
-                let mut definitions: BTreeSet<Definition> = if after && number_definition(instruction) == Some(register) {
-                    BTreeSet::from([entries + offset])
-                } else {
-                    webs.reaching(offset, register).into_iter().collect()
-                };
-                if let Some(previous) = webs.leaves.get(&(at, register)) {
-                    definitions.insert(*previous);
-                }
-                if let Some(first) = unify(webs, definitions.into_iter().collect(), reads) {
-                    webs.leaves.insert((at, register), first);
-                }
-            }
+    quench_runtime::webs::solve(region.instructions.len(), bits, seed, &transfer, &next, false)
+}
+
+/// Unifies the definitions a read reaches into one web, recording the read in `reads`; `None` where they join no web.
+fn unify(webs: &mut Webs, definitions: Vec<Definition>, reads: &mut Vec<Definition>) -> Option<Definition> {
+    let first = webs.sets.join_all(definitions)?;
+    reads.push(first);
+    Some(first)
+}
+
+/// Records the web written back at a leave: at the PC `at` (`pc_after`: its successor after the instruction at `offset`, else
+/// the instruction's own PC), each entry register live there gets the web of its definitions reaching the instruction.
+fn record_leave(region: &LoopRegion, webs: &mut Webs, (offset, entries): (usize, usize), (at, after): (u32, bool), reads: &mut Vec<Definition>) {
+    let instruction = region.instructions[offset];
+    for register in region.entry_registers().filter(|register| region.is_live(at, *register)) {
+        let mut definitions: std::collections::BTreeSet<Definition> = if after && number_definition(instruction) == Some(register) {
+            std::collections::BTreeSet::from([entries + offset])
+        } else {
+            webs.reaching(offset, register).into_iter().collect()
         };
-        leave(&mut webs, pc, false, &mut reads);
-        for successor in successors(region, pc).into_iter().filter(|pc| !inside(*pc)) {
-            // A fallthrough exit sees this instruction's completed definition;
-            // an exit before its effects sees the incoming web instead.
-            leave(&mut webs, successor, true, &mut reads);
+        if let Some(previous) = webs.leaves.get(&(at, register)) {
+            definitions.insert(*previous);
+        }
+        if let Some(first) = unify(webs, definitions.into_iter().collect(), reads) {
+            webs.leaves.insert((at, register), first);
         }
     }
-    let read_webs: BTreeSet<Definition> = reads.iter().map(|definition| webs.find(*definition)).collect();
-    webs.entry_read = (0..entries).map(|entry| read_webs.contains(&webs.find(entry))).collect();
-    webs
 }
 
