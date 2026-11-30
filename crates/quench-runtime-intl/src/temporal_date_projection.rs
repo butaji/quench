@@ -27,7 +27,7 @@ const BASIC_ISO_TIME_SECONDS_LENGTH: usize = 6;
 pub(crate) const CALENDAR_ARG_INDEX: usize = 2;
 const REFERENCE_YEAR_ARG_INDEX: usize = 3;
 const REFERENCE_DAY_ARG_INDEX: usize = 3;
-const LONGEST_ISO_MONTH_DAYS: i32 = 31;
+use crate::temporal_date::LONGEST_ISO_MONTH_DAYS;
 const BARE_YEAR_MONTH_LENGTH: usize = 7;
 const TIME_OF_DAY_FIELD_COUNT: usize = 6;
 
@@ -132,7 +132,7 @@ impl Vm {
             } else {
                 self.temporal_plain_year_month_proto = prototype;
             }
-            self.link_projection_prototype(constructor, prototype)?;
+            self.link_constructor(constructor, prototype)?;
             self.set_builtin_named(p, constructor, "from", from)?;
             self.set_builtin_named(p, constructor, "compare", compare)?;
             self.install_projection_getters(prototype, getters)?;
@@ -143,28 +143,6 @@ impl Vm {
             self.set_builtin_value_named(temporal, name, constructor)?;
         }
         Ok(())
-    }
-
-    fn link_projection_prototype(
-        &mut self,
-        constructor: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
     fn install_projection_getters(

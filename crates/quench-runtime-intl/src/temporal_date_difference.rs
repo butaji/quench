@@ -15,7 +15,7 @@ use rounding::{
 };
 
 mod options;
-mod rounding;
+pub(crate) mod rounding;
 
 pub(crate) const MONTHS_PER_YEAR: i128 = 12;
 const DAYS_PER_WEEK: i64 = 7;

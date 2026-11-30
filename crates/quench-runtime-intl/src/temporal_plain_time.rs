@@ -58,8 +58,8 @@ const PLAIN_TIME_ROUNDING_MODES: [&str; 9] = [
     "halfEven",
 ];
 const DECIMAL_BASE: i128 = 10;
-const MINUTES_PER_HOUR: i128 = 60;
-const SECONDS_PER_MINUTE: i128 = 60;
+pub(crate) const MINUTES_PER_HOUR: i128 = 60;
+pub(crate) const SECONDS_PER_MINUTE: i128 = 60;
 const HOUR_UNIT: usize = 0;
 const MINUTE_UNIT: usize = 1;
 const SECOND_UNIT: usize = 2;

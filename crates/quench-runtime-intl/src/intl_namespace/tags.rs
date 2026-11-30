@@ -6,7 +6,7 @@ use crate::intl_display_names::{
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
-const ALPHA3_LENGTH: usize = 3;
+pub(super) const ALPHA3_LENGTH: usize = 3;
 const TYPE_SUBTAG_LENGTHS: RangeInclusive<usize> = 3..=8;
 pub(super) const MIN_VARIANT_LENGTH: usize = 4;
 const EXTENSION_KEY_LENGTH: usize = 2;

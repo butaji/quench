@@ -24,8 +24,8 @@ const MAX_CLOCK_HOUR: u32 = 23;
 const MAX_CLOCK_MINUTE: u32 = 59;
 const MAX_CLOCK_SECOND: u32 = 59;
 const MAX_LEAP_SECOND: u32 = 60;
-const MAX_MONTH: u32 = 12;
-const MAX_DAY: u32 = 31;
+pub(crate) const MAX_MONTH: u32 = 12;
+pub(crate) const MAX_DAY: u32 = 31;
 
 /// The text-level checks that reject a plain date string, in the order they are tried.
 const PLAIN_DATE_STRING_REJECTIONS: [fn(&str) -> bool; 14] = [

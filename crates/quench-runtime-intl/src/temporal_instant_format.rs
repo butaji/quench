@@ -11,8 +11,7 @@ const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const DECIMAL_RADIX: i128 = 10;
 const FRACTION_DIGITS_PER_UNIT_STEP: usize = 3;
-const MINUTES_PER_HOUR: i128 = 60;
-const SECONDS_PER_MINUTE: i128 = 60;
+use crate::temporal_plain_time::{MINUTES_PER_HOUR, SECONDS_PER_MINUTE};
 const TIME_STRING_UNITS: [(&str, i128); 5] = [
     ("minute", NANOSECONDS_PER_MINUTE),
     ("second", NANOSECONDS_PER_SECOND),

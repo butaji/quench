@@ -13,7 +13,7 @@ const HALF_DIGIT: u8 = 5;
 /// The divisor that tells an even digit from an odd one.
 const PARITY_DIVISOR: u8 = 2;
 /// The fraction a rounding decision treats as a tie.
-const HALF: f64 = 0.5;
+use crate::temporal_date_difference::rounding::HALF;
 /// How far a scaled value may sit from a tie and still count as one.
 const TIE_TOLERANCE: f64 = 1e-9;
 /// The digits an en-IN integer keeps in its last group.

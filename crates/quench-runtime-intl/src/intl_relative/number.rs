@@ -1,8 +1,6 @@
 use super::*;
 
 const RELATIVE_PARTS_MAX_FRACTION_DIGITS: usize = 3;
-const THOUSANDS_GROUP_LENGTH: usize = 3;
-const POLISH_UNGROUPED_LIMIT: f64 = 10_000.0;
 
 pub(super) fn relative_number(value: f64, locale: &str) -> String {
     let mut text = format!("{value:.RELATIVE_PARTS_MAX_FRACTION_DIGITS$}");

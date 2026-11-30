@@ -1,7 +1,7 @@
 use super::tags::{MIN_VARIANT_LENGTH, is_script_subtag, locale_base_name};
 use crate::intl_display_names::ALPHA2_LENGTH;
 
-const ALPHA3_LENGTH: usize = 3;
+use super::tags::ALPHA3_LENGTH;
 const LANGUAGE_PART: usize = 0;
 const SCRIPT_PART: usize = 1;
 const REGION_PART: usize = 2;

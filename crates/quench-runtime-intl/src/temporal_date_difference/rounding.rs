@@ -1,6 +1,6 @@
 use super::*;
 
-const HALF: f64 = 0.5;
+pub(crate) const HALF: f64 = 0.5;
 const PARITY_MODULUS: i64 = 2;
 
 #[derive(Clone, Copy)]
