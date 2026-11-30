@@ -6,12 +6,13 @@ use super::*;
 
 #[quench_macros::ext(JsStepDispatchOps2)]
 impl JsStepDispatch {
-    /// What a VM may change between native entries: the call targets its eval state admits.
+    /// What a VM may change between native entries: the call targets its eval state admits. The host's
+    /// tail-call setting is the VM's for its life (its lane views are derived with it), so it is bound
+    /// once, where the frame first meets the VM (`bind_native_storage`), not per entry.
     #[inline(always)]
     pub(crate) fn bind_run_storage(&mut self, vm: &Vm) {
         self.call_targets = if vm.direct_eval || vm.parameter_eval { NO_CALL_TARGETS.as_ptr() }
             else { vm.call_targets.as_ptr() } as usize;
-        self.proper_tail_calls = u64::from(vm.host.proper_tail_calls());
     }
 
     /// The storage a lane run reads: the thread's lane frame binds a VM's constants when it

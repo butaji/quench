@@ -3050,6 +3050,7 @@ impl JsStepDispatch {
         // SAFETY: the VM outlives this entry; the eval flags hold through it (`function_matches_in_lane`).
         let vm_ref = unsafe { &*vm };
         self.bind_run_storage(vm_ref);
+        self.proper_tail_calls = u64::from(vm_ref.host.proper_tail_calls());
         self.element_get = general_elements::general_element_get as *const () as usize;
     }
 

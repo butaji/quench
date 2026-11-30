@@ -602,19 +602,28 @@ pub(crate) fn enter_published_body(cx: *mut LaneContext, ip: Ip, r: Registers, v
     // A function of a program with a loaded AOT image takes the image's body at its first entry, no warm-up.
     // One the image holds no lane body for gives its prologue back, once: its entries run its records,
     // not this path and the image lookup again (as `tier_enter_in_lane` releases a declined body).
-    if own.cell_body().is_none() && own.body_view_in_lane().is_none() && !own.declined_in_lane() && vm.programs.ahead_images(program, code).is_some()
+    if !own.entry_published() && own.body_view_in_lane().is_none() && !own.declined_in_lane() && vm.programs.ahead_images(program, code).is_some()
         && !specialize_in_lane(cx, own, function, true, &[], None)
     {
         own.release_from_tier();
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
     // A body a lifecycle edge retired gives its prologue back and warms again.
-    let Some(method) = own.cell_body().or_else(|| own.body_view_in_lane()) else { own.settle_retired_body(); return Resumed::At(r, base, Carried::script_in(cx, view)) };
+    // The cell's body is borrowed: its publication wrote it there once, and the view pins it while the run
+    // lasts (`cell_method`); only a body the cell does not hold is leased from the view.
+    let mut leased = None;
+    let method: &crate::compiled::LaneMethod = match own.cell_method() {
+        Some(method) => method,
+        None => match own.body_view_in_lane() {
+            Some(method) => &*leased.insert(method),
+            None => { own.settle_retired_body(); return Resumed::At(r, base, Carried::script_in(cx, view)) }
+        },
+    };
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
-    if !reaches || !body_admits_in_lane(cx, &method, NO_PENDING_ACTIVATIONS) {
-        if reaches && body_prepare_recovery_in_lane(cx, &method) { return Resumed::Exit(exit(base)); }
-        drop(method);
+    if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
+        if reaches && body_prepare_recovery_in_lane(cx, method) { return Resumed::Exit(exit(base)); }
+        drop(leased);
         body_refused_in_lane(vm, own);
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
@@ -623,11 +632,11 @@ pub(crate) fn enter_published_body(cx: *mut LaneContext, ip: Ip, r: Registers, v
     let captures = unsafe { (*cx).registers }.capture();
     // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
     let left = if crate::compiled::body_running_in_lane() {
-        vm.run_nested_lane_method(&method, program, code, r.0, receiver, captures, cx.cast())
+        vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast())
     } else {
-        vm.run_lane_method(&method, direct_calls_in_lane(cx), program, code, r.0, receiver, captures, cx.cast())
+        vm.run_lane_method(method, direct_calls_in_lane(cx), program, code, r.0, receiver, captures, cx.cast())
     };
-    body_concluded_in_lane(cx, r, ip, own, &method, left, function)
+    body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit

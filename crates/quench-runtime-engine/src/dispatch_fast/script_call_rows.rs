@@ -45,8 +45,8 @@ pub(super) fn activate_unproven_in_lane<const ARGC: u16>(cx: *mut LaneContext, r
     // SAFETY: the record's window of `r` holds its values.
     let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
     // A callee whose entry cell holds a body that pays its entry runs it before any activation exists.
-    if !returns && unsafe { (*target.view).enters_cell_body() } {
-        if let Some(resumed) = enter_cell_body_in_lane(cx, r, ip, target, passed, argc, this) {
+    if let Some(method) = (!returns).then(|| unsafe { (*target.view).entered_cell_body() }).flatten() {
+        if let Some(resumed) = enter_cell_body_in_lane(cx, r, ip, target, method, passed, argc, this) {
             return Some(resumed);
         }
         // A declined body may have made the plain activations records (entering emitted code spills them):
