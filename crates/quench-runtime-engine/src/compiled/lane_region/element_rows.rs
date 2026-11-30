@@ -10,6 +10,9 @@ use quench_runtime::staged::typed_elements::{typed_read_integer, TypedView, View
 use quench_runtime::staged::{Operation, Stage, Step};
 use quench_runtime::staged::NumericStage as _;
 
+#[path = "element_rows/typed.rs"]
+mod typed;
+
 impl Lowering<'_, '_> {
     /// The row of `instruction` where it is an element access whose operands this unit holds.
     fn element_row(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
@@ -51,14 +54,7 @@ impl Lowering<'_, '_> {
             self.pending_unit = Some(pending);
             return true;
         }
-        if let Some(array) = array.filter(|array| self.int32_read(*array, pc))
-            && self.int32_element_read(state, (destination, key), array, exit) { return true; }
-        if let Some(array) = array.filter(|array| self.reads_int32(*array))
-            && self.integer_element_read(state, (destination, key), array, exit) { return true; }
-        if let Some(array) = array.filter(|array| self.int_only.contains(&(array.header, array.source)))
-            && self.observed.at(pc).is_some_and(|ty| ty.is_int32())
-            && self.proved_int_element_read(state, pc, (destination, key), array, exit) { return true; }
-        if array.is_none() && self.typed_int_read(state, pc, (destination, base, key), exit) { return true; }
+        if self.typed_element_read(state, pc, (destination, base, key), array, exit) { return true; }
         // An element read as a Number (`number_reads`) needs no hole test of its own: a hole is a NaN
         // pattern, which the Number proof's one NaN test sends to the tag check that leaves.
         let packed = self.observed.at(pc).is_some();
@@ -75,6 +71,28 @@ impl Lowering<'_, '_> {
             }
             _ => self.element_read_row(state, pc, array.is_some(), exit, Operation::ElementRead { base, key, destination }),
         };
+        self.define_element_read(state, pc, destination, array, value, exit);
+        true
+    }
+
+    /// The element read at `pc` into `destination` by one of the typed forms, in order: an int32 or integer read of a
+    /// loop's array, a proved int read of an int-only array, or a typed element of a base no loop array holds. Whether
+    /// one took the read.
+    fn typed_element_read(&mut self, state: &mut State, pc: usize, (destination, base, key): (Register, Register, quench_runtime::bytecode::Operand),
+        array: Option<LoopArray>, exit: ir::Block) -> bool {
+        if let Some(array) = array.filter(|array| self.int32_read(*array, pc))
+            && self.int32_element_read(state, (destination, key), array, exit) { return true; }
+        if let Some(array) = array.filter(|array| self.reads_int32(*array))
+            && self.integer_element_read(state, (destination, key), array, exit) { return true; }
+        if let Some(array) = array.filter(|array| self.int_only.contains(&(array.header, array.source)))
+            && self.observed.at(pc).is_some_and(|ty| ty.is_int32())
+            && self.proved_int_element_read(state, pc, (destination, key), array, exit) { return true; }
+        array.is_none() && self.typed_int_read(state, pc, (destination, base, key), exit)
+    }
+
+    /// Defines the element read `value` into `destination`: a Number where the held array is a typed or double view,
+    /// else a tagged word, then proves the observed type the read's observation gave.
+    fn define_element_read(&mut self, state: &mut State, pc: usize, destination: Register, array: Option<LoopArray>, value: ir::Value, exit: ir::Block) {
         if array.is_some_and(|array| matches!(array.views, ElementViews::Typed(_) | ElementViews::Double)) {
             self.set_number(state, destination, value);
         } else {
@@ -85,7 +103,6 @@ impl Lowering<'_, '_> {
             Some(_) => { self.number(state, destination, exit); }
             None => {}
         }
-        true
     }
 
     /// The element read `row`: through the held view of a loop's array, else `row_or_typed`.
@@ -200,127 +217,20 @@ impl Lowering<'_, '_> {
         self.builder.switch_to_block(typed);
         let arms = self.typed_arms(&entry, (bits, kind), (row, destination, exit, join));
         self.builder.switch_to_block(join);
-        // A register whose arms each made their own tagged word (the key's, beside its int32) is tagged again past the
-        // join, as one arm leaves it: a later join with a tagged arm needs it current.
+        self.join_typed_arms(state, pc, destination, arms);
+        joined
+    }
+
+    /// Joins the typed arms of a base's element row into `state` at `pc`: a register whose arms each made their own
+    /// tagged word (the key's, beside its int32) is tagged again past the join, as one arm leaves it: a later join with a
+    /// tagged arm needs it current.
+    fn join_typed_arms(&mut self, state: &mut State, pc: usize, destination: Option<Register>, arms: Vec<State>) {
         let retag: Vec<usize> = (0..state.values.len()).filter(|&register| state.values[register].tagged.current() && arms.iter().all(|arm| arm.values[register].tagged.current())).collect();
         for mut incoming in arms {
             if let Some(destination) = destination { incoming.values[usize::from(destination)] = state.values[usize::from(destination)]; }
             self.join_states(state, &incoming, pc);
         }
         for register in retag { if !state.values[register].tagged.current() { self.tagged(state, register as Register); } }
-        joined
-    }
-
-    /// The element `row` of a base whose record observed the typed array kind `native` alone: the row over that kind's
-    /// view, which an earlier access of the same base and kind proved (`Proofs::typed`) or this one proves and keeps. Any
-    /// other base, a direct array included, leaves at `exit` before the row's effect: no VM store runs, so no backing
-    /// moves and the kept views stay current past a store.
-    fn typed_only(&mut self, state: &mut State, (base, bits, native): (Register, ir::Value, quench_runtime::staged::typed_elements::NativeKind), (row, destination, exit): (Operation<ir::Value, EmitProof>, Option<Register>, ir::Block)) -> Option<ir::Value> {
-        let view = self.typed_view_kept(state, (base, bits, native), destination.is_none(), exit);
-        let held = self.held_view.replace(frame_elements::Held::TypedValues(view));
-        let value = self.step(state, frame::Edges::ValueGuarded { miss: exit }, row);
-        self.held_view = held;
-        match (value, destination) { (Step::Value(value), Some(_)) => Some(value), _ => None }
-    }
-
-    /// The view of the typed array `bits` of kind `native` an earlier access proved and no storage change retired
-    /// (`Proofs::typed`), else proved here, leaving at `exit`, and kept for the accesses after.
-    fn typed_view_kept(&mut self, state: &mut State, (base, bits, native): (Register, ir::Value, quench_runtime::staged::typed_elements::NativeKind), writable: bool, exit: ir::Block) -> TypedView<ir::Value> {
-        if let Some(proof) = self.typed_view_of(state, (base, native.kind, writable), exit) {
-            return TypedView { values: proof.values, length: proof.length, kind: quench_runtime::staged::typed_elements::ViewKind::Static(native), within: false };
-        }
-        // A unit that also stores into a typed array proves its views for stores at once: one proof serves both.
-        let publish = !writable;
-        let writable = writable || self.typed_stores();
-        let view = self.typed_view_here((bits, Some(native)), writable, exit, publish);
-        // Every register holding the same word (a copy of the base) holds the same view.
-        let same: smallvec::SmallVec<[Register; 4]> = (0..state.values.len()).filter(|&register| register == usize::from(base)
-            || state.values[register].tagged == super::TaggedView::Value(bits)).map(|register| register as Register).collect();
-        state.proofs.typed.retain(|proof| !same.contains(&proof.register));
-        for register in same {
-            state.proofs.typed.push(super::TypedProof { register, kind: native.kind, values: view.values, length: view.length, writable, kept: false });
-        }
-        view
-    }
-
-    /// Whether the unit holds a typed-only element store (`typed_only_at`).
-    fn typed_stores(&self) -> bool {
-        // A store's base is often another register holding the same array (a copy the reads do not name): any
-        // typed-only store of the unit proves the reads' views for stores too, as one proof serves both.
-        self.unit.instructions.iter().enumerate().any(|(pc, instruction)| self.typed_only_at(pc)
-            && matches!(crate::compiled::performed(*instruction), Some(Operation::ElementWrite { .. })))
-    }
-
-    /// An element read at `pc` of a base no loop array holds, whose record observed one native typed array kind
-    /// (`typed_only_at`), over the kept view (`typed_view_kept`): an int32 kind's element as its int32 word
-    /// (`typed_read_integer`), any other's as its Number in a float register, with no Number word made and tested
-    /// again. `false` where the read is not one, with nothing emitted.
-    fn typed_int_read(&mut self, state: &mut State, pc: usize, (destination, base, key): (Register, Register, quench_runtime::bytecode::Operand), exit: ir::Block) -> bool {
-        let Some(native) = self.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new) else { return false };
-        let bits = self.tagged(state, base);
-        if !native.is_int32() {
-            // Any other native kind's element is read as the Number it is, into a float register (`typed_read`):
-            // no Number word is boxed and tested again.
-            let view = self.typed_view_kept(state, (base, bits, native), false, exit);
-            let held = self.held_view.replace(frame_elements::Held::Typed(view));
-            let read = self.step(state, frame::Edges::ValueGuarded { miss: exit }, Operation::ElementRead { base, key, destination });
-            self.held_view = held;
-            let Step::Value(number) = read else { unreachable!("an element read yields a value or leaves at its miss edge") };
-            self.set_number(state, destination, number);
-            return true;
-        }
-        let Some(index) = self.operand_index(state, key, exit) else { return false };
-        let view = self.typed_view_kept(state, (base, bits, native), false, exit);
-        let word = {
-            let mut stage = super::super::object_slots::emit(&mut self.builder);
-            let index = stage.uextend32(index);
-            typed_read_integer(&mut stage, view, index, exit)
-        }.expect("an int32 kind's static view reads its integer");
-        let int = if self.raw_lane(word) == Lane::I64 { self.raw_unary(Unary::Narrow(Lane::I32), word) } else { word };
-        self.set_int(state, destination, int);
-        true
-    }
-
-    /// Whether the element access at `pc` takes `typed_only`: its record observed one native typed array kind.
-    pub(super) fn typed_only_at(&self, pc: usize) -> bool {
-        self.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new).is_some()
-    }
-
-    /// `row` on `state`, leaving at `exit`, whose value (a read's) goes to `join`.
-    fn row_arm(&mut self, state: &mut State, (row, destination, exit, join): (Operation<ir::Value, EmitProof>, Option<Register>, ir::Block, ir::Block)) {
-        let value = self.step(state, frame::Edges::ValueGuarded { miss: exit }, row);
-        self.goto(join, &match (value, destination) { (Step::Value(value), Some(_)) => vec![value], _ => Vec::new() });
-    }
-
-    /// The arms of `row_or_typed` past its direct array test, each from `entry`: the row over the typed view proved here
-    /// (`Held::TypedValues`); a base that is no typed array leaves at `exit` for a read (as the row's array proof would),
-    /// and takes the row's VM store for a write. The arms' states.
-    fn typed_arms(&mut self, entry: &State, (bits, kind): (ir::Value, Option<quench_runtime::staged::typed_elements::NativeKind>), (row, destination, exit, join): (Operation<ir::Value, EmitProof>, Option<Register>, ir::Block, ir::Block)) -> Vec<State> {
-        let other = if destination.is_some() { exit } else { self.builder.create_block() };
-        let view = self.typed_view_here((bits, kind), destination.is_none(), other, destination.is_some());
-        let held = self.held_view.replace(frame_elements::Held::TypedValues(view));
-        let mut arms = vec![entry.clone()];
-        self.row_arm(&mut arms[0], (row, destination, exit, join));
-        self.held_view = held;
-        if other != exit {
-            self.builder.switch_to_block(other);
-            arms.push(entry.clone());
-            self.row_arm(&mut arms[1], (row, destination, exit, join));
-        }
-        arms
-    }
-
-    /// The view of the typed array `bits` (of any native kind), proved here as a loop's entering edge
-    /// proves it (`hoist_typed_view`): a base no loop array holds, which the dense row declined.
-    /// Unpublished, a view is the VM's to publish (`hoist_typed_view`'s slow arm), else `miss` is taken at once.
-    fn typed_view_here(&mut self, (bits, kind): (ir::Value, Option<quench_runtime::staged::typed_elements::NativeKind>), writable: bool, miss: ir::Block, publish: bool) -> TypedView<ir::Value> {
-        let mut declare = |ty| self.builder.declare_var(ty);
-        let variables = ArrayVariables { bits: declare(types::I64), values: declare(types::I64), length: declare(types::I64), kind: declare(types::I64), room: declare(types::I32) };
-        let access = ViewAccess { kind, writable };
-        if publish { self.hoist_typed_view(access, bits, variables, miss) } else { self.prove_typed_view_into(variables, bits, access, miss) }
-        let mut used = |variable| self.builder.use_var(variable);
-        let kind = match kind { Some(native) => ViewKind::Static(native), None => ViewKind::Dynamic(used(variables.kind)) };
-        TypedView { values: used(variables.values), length: used(variables.length), kind, within: false }
     }
 
     /// Whether `array` is a hoisted typed array of a fixed kind whose elements are all int32s.
@@ -500,24 +410,33 @@ impl Lowering<'_, '_> {
         match array {
             Some(array) if array.views == ElementViews::Dense && self.left_here =>
                 self.dense_element_write(state, array, pc as u32, instruction, number, exit),
-            held => {
-                self.held_view = held.map(|array| self.held_array(array, (false, self.ranges.in_bounds(pc))));
-                let row = Operation::ElementWrite { value, base, key, strict: instruction.boolean_flag().unwrap_or(false) };
-                if held.is_some() { self.step(state, frame::Edges::ValueGuarded { miss: exit }, row); } else { self.row_or_typed(state, pc, base, exit, row); }
-                // A store through a held view leaves where it misses (`index_set_host`) and calls no
-                // helper, so no backing moved and no view is read again. Only the general row may
-                // call the VM's store, which may move any backing.
-                if held.is_none() { self.reload_dense_arrays(pc); }
-            }
+            held => self.write_row(state, (pc, instruction), (value, base, key), held, exit),
         }
-        state.proofs.arrays.clear();
         // A typed-only store calls no VM store (`typed_only`), so no typed view moved.
-        if !keeps_typed { state.proofs.keep_typed_views(); }
-        state.proofs.fields.clear();
-        // The VM's store may write a prototype's element or a mapped argument.
-        state.proofs.stable = false;
+        forget_after_store(state, keeps_typed);
         true
     }
+
+    /// The element write row at `pc` through the `held` view of a loop's array, else the general row (`row_or_typed`).
+    fn write_row(&mut self, state: &mut State, (pc, instruction): (usize, WideInstruction), (value, base, key): (Register, Register, Register),
+        held: Option<LoopArray>, exit: ir::Block) {
+        self.held_view = held.map(|array| self.held_array(array, (false, self.ranges.in_bounds(pc))));
+        let row = Operation::ElementWrite { value, base, key, strict: instruction.boolean_flag().unwrap_or(false) };
+        if held.is_some() { self.step(state, frame::Edges::ValueGuarded { miss: exit }, row); } else { self.row_or_typed(state, pc, base, exit, row); }
+        // A store through a held view leaves where it misses (`index_set_host`) and calls no
+        // helper, so no backing moved and no view is read again. Only the general row may
+        // call the VM's store, which may move any backing.
+        if held.is_none() { self.reload_dense_arrays(pc); }
+    }
+}
+
+/// The proofs an element store leaves: the arrays and fields are forgotten, the typed views kept unless the store moved
+/// one, and the stable flag cleared, as the VM's store may write a prototype's element or a mapped argument.
+fn forget_after_store(state: &mut State, keeps_typed: bool) {
+    state.proofs.arrays.clear();
+    if !keeps_typed { state.proofs.keep_typed_views(); }
+    state.proofs.fields.clear();
+    state.proofs.stable = false;
 }
 
 /// Whether the element write `instruction` is strict code's, whose refused store raises (`Operation::ElementWrite::strict`).
