@@ -55,6 +55,16 @@ pub enum FieldAt { Sealed(staged::sealed::Place), Known(Option<(ir::Value, Rep)>
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
 
+/// Where an element read of a closed array literal is: its word in the sealed array, or the value the
+/// caller already holds (an element it keeps in a variable, defined once and never written after).
+#[derive(Debug, Clone, Copy)]
+pub enum ElementAt { Sealed(staged::sealed::Place), Known(ir::Value, Rep) }
+
+/// An element definition of a closed array literal: its word in the sealed array, whether the value is an
+/// int32 the element holds as a binary64, and the variable the caller keeps the element in, if any.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementWrite { pub place: staged::sealed::Place, pub widen: bool, pub kept: Option<cranelift_frontend::Variable> }
+
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
@@ -74,6 +84,13 @@ pub struct ClosedPlans {
     /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) are the caller's frame slots
     /// (`Homes::local_load`, `local_store`): a closed function's environment is scalar-replaced into its frame.
     pub environment: bool,
+    /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
+    /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
+    pub allocated: Option<ir::Value>,
+    /// The element an indexed read reads (`ElementFrame::planned_element`).
+    pub element_read: Option<ElementAt>,
+    /// The element a literal's definition writes (`Frame::define_element`).
+    pub element_write: Option<ElementWrite>,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -97,12 +114,13 @@ impl ClosedPlans {
     fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
         // A Number row defines its destination itself, in the representation of its domain.
         if self.number.is_some() { return None }
+        match self.element_read {
+            Some(ElementAt::Sealed(place)) => return Some((word, held_rep(place.held))),
+            Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
+            None => {}
+        }
         match self.field? {
-            FieldAt::Sealed(place) => Some((word, match place.held {
-                staged::sealed::Held::Int32 => Rep::Int32,
-                staged::sealed::Held::Float64 => Rep::Float64,
-                staged::sealed::Held::Word => Rep::Word,
-            })),
+            FieldAt::Sealed(place) => Some((word, held_rep(place.held))),
             FieldAt::Known(held) => Some(held.unwrap_or((word, Rep::Static))),
         }
     }
@@ -191,6 +209,21 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow { Flow::Jump }
     fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) { (condition, Rep::Byte) }
     fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> { Some(Flow::Return(register)) }
+    /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
+    fn allocate_value(&mut self, stage: &mut Emit<'_, '_>, destination: Register, _allocation: staged::Allocation, _proof: EmitProof) -> Option<ir::Value> {
+        let word = self.plans.allocated?;
+        self.homes.write(stage.builder, destination, word, Rep::Word);
+        Some(word)
+    }
+    /// An element definition is one store at its sealed place (`ClosedPlans::element_write`), and the
+    /// caller's variable for it where it keeps one.
+    fn define_element(&mut self, stage: &mut Emit<'_, '_>, array: ir::Value, _index: u32, value: ir::Value) -> Option<()> {
+        let write = self.plans.element_write?;
+        let value = if write.widen { stage.i32_to_f64(value) } else { value };
+        staged::sealed::write(stage, array, write.place, value);
+        if let Some(kept) = write.kept { stage.builder.def_var(kept, value) }
+        Some(())
+    }
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
     fn vm_step(&mut self, stage: &mut Emit<'_, '_>, call: staged::CallOut, _result: Option<Register>) -> Option<(ir::Value, Rep)> {
         match call {
@@ -217,7 +250,18 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Some(stage.constant(0))
     }
 }
-impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
+impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
+    fn planned_element(&mut self, stage: &mut Emit<'_, '_>, base: Register, _key: Operand) -> Option<ir::Value> {
+        match self.plans.element_read? {
+            ElementAt::Known(word, _) => Some(word),
+            ElementAt::Sealed(place) => {
+                let array = self.word(stage, base);
+                Some(staged::sealed::read(stage, array, place))
+            }
+        }
+    }
+}
 impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Plans = ClosedPlans;
     fn plans(&self) -> ClosedPlans { self.plans }
@@ -306,6 +350,15 @@ pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operati
     }
 }
 
+/// The representation a sealed word is held in.
+fn held_rep(held: staged::sealed::Held) -> Rep {
+    match held {
+        staged::sealed::Held::Int32 => Rep::Int32,
+        staged::sealed::Held::Float64 => Rep::Float64,
+        staged::sealed::Held::Word => Rep::Word,
+    }
+}
+
 /// What a register or flow step did: defined its registers, ended in control the caller realizes, or
 /// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
 #[derive(Debug, Clone, Copy)]
@@ -327,10 +380,18 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         Some(Decoder::Value) => plans.number.is_some(),
         Some(Decoder::Names) => plans.environment,
+        Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
+        Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,
     };
-    let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };
+    if !admitted { return Ok(None) }
     let miss = builder.create_block();
+    let decoded = match instruction.op().staged() {
+        // A literal decodes under its allocation's proof, whose miss is the frame's.
+        Some(Decoder::Literal) => staged::Operation::<ir::Value, EmitProof>::decode_literal(instruction, EmitProof::Allocation { miss }),
+        _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
+    };
+    let Some(operation) = decoded else { return Ok(None) };
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
     let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context };
     let step = staged::step(&mut stage, &mut frame, operation);

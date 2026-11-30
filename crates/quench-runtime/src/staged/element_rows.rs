@@ -76,6 +76,8 @@ fn dense_view<S: Stage, F: ElementFrame<S>>(stage: &mut S, frame: &mut F, base: 
 /// index past the backing.
 #[inline(always)]
 fn read<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, base: Register, key: Operand) -> Option<S::Word> {
+    #[cfg(not(stencil_build))]
+    if let Some(word) = frame.planned_element(stage, base, key) { return Some(word) }
     let miss = frame.miss();
     let object = frame.tagged(stage, base);
     let view = match frame.kept_view(stage, object, false) {

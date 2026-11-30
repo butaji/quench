@@ -136,11 +136,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let emitted = self.b.func.dfg.num_insts();
         let value = match instruction.op() {
-            Op::DefineArrayElement => {
-                self.hand(instruction);
-                self.define_element(&state, instruction)?;
-                return self.jump(pc, pc + 1);
-            }
             Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
             _ => self.value(pc, &state, instruction)?,
         };
@@ -272,7 +267,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(match instruction.op() {
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
-            Op::MakeArray => self.make_array(pc, instruction),
             Op::Unary => self.unary(state, instruction)?,
             Op::Binary => self.binary(pc, state, instruction)?,
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.

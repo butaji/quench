@@ -21,6 +21,13 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> {
     #[inline(always)]
     fn proved_view(&mut self, _stage: &mut S, _base: Register, _writable: bool) -> Option<DenseView<S::Word>> { None }
 
+    /// The element `base[key]` reads where the frame's facts place it whole (a closed array literal's
+    /// sealed word, or a value the frame keeps): no view and no guard. `None` where the frame holds no such
+    /// plan, and the read takes its view.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    fn planned_element(&mut self, _stage: &mut S, _base: Register, _key: Operand) -> Option<S::Word> { None }
+
     /// The VM's store of `value` to `base[key]` where no in-place replacement answers it: an
     /// added element, a typed array, a keyed property, a setter; a failure leaves at `miss`.
     #[inline(always)]

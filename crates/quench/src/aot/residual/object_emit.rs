@@ -8,9 +8,9 @@ use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_layers::engine::closed;
+use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite};
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
-use quench_runtime::staged::sealed;
+use quench_runtime::staged::{sealed, Allocation};
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
 const LENGTH_SLOT_BYTES: u32 = 8;
@@ -43,11 +43,6 @@ impl Emitter<'_, '_> {
         Held::Pointer(self.b.use_var(var))
     }
 
-    /// An array literal's words.
-    pub(super) fn make_array(&mut self, pc: usize, instruction: WideInstruction) -> Held {
-        Held::Pointer(self.allocate(pc, (instruction.imm() as usize).max(1) * FIELD_BYTES))
-    }
-
     /// `bytes` for the object the instruction at `pc` builds. A function that owns its objects
     /// (`heap::mark_regions`: none outlives its return) and builds this one at most once per
     /// entry keeps it in its frame (lifetime = the activation, no arena call), whose address is
@@ -67,23 +62,28 @@ impl Emitter<'_, '_> {
         Ok((index * FIELD_BYTES, kind))
     }
 
-    /// A `DefineArrayElement`: one store at its fixed index.
-    pub(super) fn define_element(&mut self, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else { return Err("an element of no array".into()) };
-        let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
-        let (offset, element) = self.element_at((function, pc), instruction.imm() as usize)?;
+    /// The plan of an array literal's row (`closed::ClosedPlans`): the words its allocation takes (an
+    /// arena block, or a stack slot where the function builds it at most once), or the sealed place and
+    /// kept variable of the element a definition writes. A literal row that allocates nothing defines an element.
+    pub(super) fn literal_plan(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        match Allocation::decode(instruction, &[]) {
+            Some((_, Allocation::Array { length, .. })) => {
+                let allocated = self.allocate(pc, (length as usize).max(1) * FIELD_BYTES);
+                return Ok(ClosedPlans { allocated: Some(allocated), ..ClosedPlans::default() });
+            }
+            Some(_) => return Ok(ClosedPlans::default()),
+            None => {}
+        }
+        let Val::Array(function, at) = kinds::register(state, instruction.register_b())? else { return Err("an element of no array".into()) };
+        let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
-        let value = match (self.read(usize::from(instruction.register_a()), &kind), element.rank()) {
-            (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-            (Held::Pointer(value), None) if element.is_pointer() => value,
+        let widen = match (kind.rank(), element.rank()) {
+            (Some(from), Some(to)) => from != to,
+            (None, None) if kind.is_pointer() && element.is_pointer() => false,
             _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
         };
-        self.store_word(array, offset, &element, value)?;
-        if let Some(key) = self.element_key((function, pc), instruction.imm() as usize, &element) {
-            let var = self.vars.get(self.b, key);
-            self.b.def_var(var, value);
-        }
-        Ok(())
+        let kept = self.element_key((function, at), instruction.imm() as usize, &element).map(|key| self.vars.get(self.b, key));
+        Ok(ClosedPlans { element_write: Some(ElementWrite { place: place(offset, &element)?, widen, kept }), ..ClosedPlans::default() })
     }
 
     /// The variable an element of the array literal at `site` stays in, where this function builds
@@ -109,25 +109,34 @@ impl Emitter<'_, '_> {
         true
     }
 
-    /// `GetIndex`: an argument of `process.argv`, or an array literal's element at its fixed index.
+    /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
+    /// variable it stays in, or its sealed word. Any other read has none (`index`).
+    pub(super) fn element_plan(&mut self, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return Ok(ClosedPlans::default()) };
+        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else { return Ok(ClosedPlans::default()) };
+        let (offset, element) = self.element_at((function, pc), index)?;
+        let at = match self.element_key((function, pc), index, &element) {
+            Some(key) => {
+                let var = self.vars.get(self.b, key);
+                let rep = super::register_emit::rep_of(match element.rank() { Some(rank) => Held::Number(self.b.use_var(var), rank), None => Held::Pointer(self.b.use_var(var)) });
+                ElementAt::Known(rep.0.ok_or("an element of no word")?, rep.1)
+            }
+            None => ElementAt::Sealed(place(offset, &element)?),
+        };
+        Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() })
+    }
+
+    /// `GetIndex` its plan leaves: an argument of `process.argv`, or an array literal's element at an index masked
+    /// into its length (a union of the elements' kinds).
     pub(super) fn index(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return self.argument(state, instruction) };
         let register = usize::from(instruction.operand_b().register_index().ok_or("an array in no register")?);
         let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
-            let mask = ops::masked(range)?;
-            let element = super::union::masked_element(&self.context(), (function, pc), mask)?;
-            let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
-            return self.masked_element(array, index, &element, state);
-        };
-        let (offset, element) = self.element_at((function, pc), index)?;
-        if let Some(key) = self.element_key((function, pc), index, &element) {
-            let var = self.vars.get(self.b, key);
-            let value = self.b.use_var(var);
-            return Ok(match element.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) });
-        }
-        self.load_word(array, offset, &element)
+        let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
+        let mask = ops::masked(range)?;
+        let element = super::union::masked_element(&self.context(), (function, pc), mask)?;
+        let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
+        self.masked_element(array, index, &element, state)
     }
 
     /// The word at byte `offset` of the sealed record or array at `record`, as a value of `kind`
@@ -135,12 +144,6 @@ impl Emitter<'_, '_> {
     pub(super) fn load_word(&mut self, record: ir::Value, offset: usize, kind: &Val) -> Result<Held, String> {
         let value = closed::field_read(self.b, record, place(offset, kind)?);
         Ok(match kind.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) })
-    }
-
-    /// Writes `value`, of `kind`, to the word at byte `offset` of `record` (`staged::sealed::write`).
-    pub(super) fn store_word(&mut self, record: ir::Value, offset: usize, kind: &Val, value: ir::Value) -> Result<(), String> {
-        closed::field_write(self.b, record, place(offset, kind)?, value);
-        Ok(())
     }
 
     /// A call of a known closure, the receiver register `receiver` its `this`: an object's address
