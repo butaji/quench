@@ -213,8 +213,10 @@ impl LoweringJob<'_> {
             invalidation: self.invalidation, constants: &self.constants, instanceofs: &instanceofs, shape_stable: &shape_stable,
             names: Some(&names), own_constant: &own_constant, root_constant: &root_constant }), construct_plans: Some(&construct_plans), ..self.facts };
         let admitted = super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::Body, facts: Default::default() }).compiled()?;
-        lane_region::lower_body(&self.program, self.function, &self.unit, self.helpers, &self.fields, &self.global_reads, facts,
-            &self.leaves, &self.direct_sites, &self.frame_captures, self.entry, &self.number_reads, self.views, admitted)
+        lane_region::lower_body(lane_region::BodyRequest { program: &self.program, function_id: self.function, unit: &self.unit,
+            helpers: self.helpers, fields: &self.fields, global_reads: &self.global_reads, vm: facts, generic: &self.leaves,
+            direct: &self.direct_sites, frame_captures: &self.frame_captures, entry: self.entry, number_reads: &self.number_reads,
+            views: self.views, admitted })
     }
 }
 

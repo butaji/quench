@@ -1882,9 +1882,7 @@ impl Specializer for RegionSpecializer<'_> {
     type Residual = LoweredRegion;
 
     fn specialize(self, program: &ResidualProgram) -> Result<Self::Residual, String> {
-        lower(program, self.function_id, self.unit, self.helpers, self.fields,
-            self.global_reads, self.facts, self.generic, self.direct, self.frame_captures,
-            self.isa, self.entry_fields, self.number_reads, (self.int_entries, self.number_entries, self.string_entries), self.typed_captures, self.int_captures, self.typed_kinds, self.plan.coverage, self.plan.completion, self.plan.views, self.plan.entry_bounds)
+        lower(program, &self)
             .ok_or_else(|| format!("function {} does not lower under {:?}", self.function_id, self.plan))
     }
 }
@@ -1915,27 +1913,31 @@ fn declined(why: &'static str, pc: usize) {
     DECLINED.with(|declined| if declined.get().is_none() { declined.set(Some((why, pc))); });
 }
 
-/// Lowers `unit` (`lane_unit::unit`) as a lane body, whose field cache sites `fields`
+/// What `lower_body` lowers a lane body from: the function's unit, its helpers, the proved fields and the VM's facts.
+pub(crate) struct BodyRequest<'a> {
+    pub(crate) program: &'a ResidualProgram,
+    pub(crate) function_id: u32,
+    pub(crate) unit: &'a super::lane_unit::Unit,
+    pub(crate) helpers: LaneHelpers,
+    pub(crate) fields: &'a FieldSites,
+    pub(crate) global_reads: &'a quench_runtime::vm::global_facts::GlobalReads,
+    pub(crate) vm: VmFacts<'a>,
+    pub(crate) generic: &'a [usize],
+    pub(crate) direct: &'a DirectSites,
+    pub(crate) frame_captures: &'a [(usize, usize)],
+    pub(crate) entry: Option<usize>,
+    pub(crate) number_reads: &'a [super::facts::ObservedRead],
+    pub(crate) views: ElementViews,
+    pub(crate) admitted: super::admission::CompiledUnit,
+}
+
+/// Lowers `request`'s unit (`lane_unit::unit`) as a lane body, whose field cache sites `fields`
 /// gives the proved shapes and slots of; `None` where it does not lower.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn lower_body(
-    program: &ResidualProgram,
-    function_id: u32,
-    unit: &super::lane_unit::Unit,
-    helpers: LaneHelpers,
-    fields: &FieldSites,
-    global_reads: &quench_runtime::vm::global_facts::GlobalReads,
-    vm: VmFacts<'_>,
-    generic: &[usize],
-    direct: &DirectSites,
-    frame_captures: &[(usize, usize)], entry: Option<usize>,
-    number_reads: &[super::facts::ObservedRead], views: ElementViews,
-    admitted: super::admission::CompiledUnit,
-) -> Option<LoweredLane> {
+pub(crate) fn lower_body(request: BodyRequest<'_>) -> Option<LoweredLane> {
+    let BodyRequest { program, function_id, unit, helpers, fields, global_reads, vm, generic, direct, frame_captures, entry,
+        number_reads, views, admitted } = request;
     let isa = super::jit_backend::target_isa()?;
-    DECLINED.with(|declined| declined.set(None));
-    UNLOWERED.with(|unlowered| unlowered.borrow_mut().clear());
-    MISMATCH.with(|mismatch| mismatch.set(false));
+    reset_lowering_notes();
     let body = RegionSpecializer { function_id, unit, helpers, fields, global_reads, facts: vm,
         generic, direct, frame_captures, isa: &*isa, entry_fields: &NO_ENTRY_FIELDS, number_reads, int_entries: &[], number_entries: &[], string_entries: &[], typed_captures: &[], int_captures: &[], typed_kinds: &[], admitted,
         plan: RegionPlan { entry_bounds: true, coverage: entry.map_or(Coverage::Prefix, Coverage::PrefixFrom),
@@ -1944,23 +1946,39 @@ pub(crate) fn lower_body(
     let abi = scalar::ScalarAbi::of(program, function_id, unit, direct).filter(|_| entry.is_none());
     let scalar = abi.and_then(|abi| scalar::lowered(program, RegionSpecializer { generic: &[], facts: VmFacts { scalar: Some(abi), ..vm }, plan: scalar::plan(abi), ..body }));
     let region = RegionSpecializer { facts: VmFacts { scalar: abi.filter(|_| scalar.is_some()), ..vm }, ..body }.specialize(program)
-        .inspect_err(|_| if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
-            let (why, pc) = DECLINED.with(|declined| declined.get()).unwrap_or(("a decline no note names", usize::MAX));
-            let op = unit.instructions.get(pc).map(|instruction| format!("{:?}", instruction.op())).unwrap_or_default();
-            let unlowered = UNLOWERED.with(|unlowered| unlowered.borrow().iter().cloned().collect::<Vec<_>>().join(","));
-            eprintln!("aot-lanes: function {function_id}: lowering declines: {why} {op} [leaves at {unlowered}]");
-        }).ok()?;
-    // The proven entry lowers the same body with its parameters' entry guards taken as proved (`VmFacts::proven_entry`).
-    // It is kept only where it folds exactly the body's Stable facts, which its publication takes once for both.
-    let params = program.function_get(function_id as usize).is_some_and(|function| function.params > 0);
-    let proven = (entry.is_none() && params).then(|| RegionSpecializer { facts: VmFacts { proven_entry: true, ..vm }, ..body }
-        .specialize(program).ok()).flatten()
-        .filter(|proven| proven.stable == region.stable && proven.fault_poll == region.fault_poll && proven.hoists_arrays == region.hoists_arrays
-            && proven.entry_types.iter().any(|ty| *ty != Type::ANY))
-        .map(|proven| (proven.function, proven.entry_types));
+        .inspect_err(|_| report_declined_lowering(helpers, function_id, unit)).ok()?;
+    let proven = proven_lowering(program, &body, &region);
     super::residuals::report_clif(function_id, &region.function);
     let clif = native_dump_directory().map(|_| region.function.to_string());
     Some(LoweredLane { region, clif, scalar, proven })
+}
+
+/// Clears this thread's notes of the last lowering: why it declined, the opcodes it left at, and any mismatch.
+fn reset_lowering_notes() {
+    DECLINED.with(|declined| declined.set(None));
+    UNLOWERED.with(|unlowered| unlowered.borrow_mut().clear());
+    MISMATCH.with(|mismatch| mismatch.set(false));
+}
+
+/// Traces why an ahead body's lowering declined, where the AOT lanes channel is on.
+fn report_declined_lowering(helpers: LaneHelpers, function_id: u32, unit: &super::lane_unit::Unit) {
+    if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
+        let (why, pc) = DECLINED.with(|declined| declined.get()).unwrap_or(("a decline no note names", usize::MAX));
+        let op = unit.instructions.get(pc).map(|instruction| format!("{:?}", instruction.op())).unwrap_or_default();
+        let unlowered = UNLOWERED.with(|unlowered| unlowered.borrow().iter().cloned().collect::<Vec<_>>().join(","));
+        eprintln!("aot-lanes: function {function_id}: lowering declines: {why} {op} [leaves at {unlowered}]");
+    }
+}
+
+/// The proven entry lowers the same body with its parameters' entry guards taken as proved (`VmFacts::proven_entry`).
+/// It is kept only where it folds exactly the body's Stable facts, which its publication takes once for both.
+fn proven_lowering(program: &ResidualProgram, body: &RegionSpecializer<'_>, region: &LoweredRegion) -> Option<(ir::Function, Box<[Type]>)> {
+    let params = program.function_get(body.function_id as usize).is_some_and(|function| function.params > 0);
+    (body.plan.coverage == Coverage::Prefix && params).then(|| RegionSpecializer { facts: VmFacts { proven_entry: true, ..body.facts }, ..*body }
+        .specialize(program).ok()).flatten()
+        .filter(|proven| proven.stable == region.stable && proven.fault_poll == region.fault_poll && proven.hoists_arrays == region.hoists_arrays
+            && proven.entry_types.iter().any(|ty| *ty != Type::ANY))
+        .map(|proven| (proven.function, proven.entry_types))
 }
 
 /// What an ahead lane body reads of its image. Its leaves return their exit words, as a JIT lane's
@@ -1983,8 +2001,6 @@ pub(crate) fn entry_leave(unit: &super::lane_unit::Unit) -> usize {
     unit.instructions.len()
 }
 
-/// Build the typed residual and validate every value/CFG edge before publication.
-#[allow(clippy::too_many_arguments)]
 /// The entry block of the native function, its parameters, and the four entry words the entry reads.
 fn open_entry(builder: &mut FunctionBuilder<'_>, completion: Completion) -> Option<(Vec<ir::Value>, [ir::Value; scalar::ENTRY_WORDS])> {
     let entry_block = builder.create_block();
@@ -2040,228 +2056,149 @@ fn region_blocks(builder: &mut FunctionBuilder<'_>, leaders: &BitSet, len: usize
     (blocks, leave, stop)
 }
 
-pub(crate) fn lower(
-    program: &ResidualProgram,
-    function_id: u32,
-    unit: &super::lane_unit::Unit,
-    helpers: LaneHelpers,
-    fields: &FieldSites,
-    global_reads: &quench_runtime::vm::global_facts::GlobalReads,
-    vm: VmFacts<'_>,
-    generic: &[usize],
-    direct: &DirectSites,
-    frame_captures: &[(usize, usize)],
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    entry_fields: &EntryWords,
-    number_reads: &[super::facts::ObservedRead],
-    (int_entries, number_entries, string_entries): (&[(Register, IntRange)], &[Register], &[Register]),
-    typed_captures: &[u16],
-    int_captures: &[u16],
-    typed_kinds: &[(Register, quench_runtime::tier_surface::TypedArrayKind)],
-    coverage: Coverage,
-    completion: Completion,
-    views: ElementViews,
-    entry_bounds: bool,
-) -> Option<LoweredRegion> {
-    // A loop entry may take the rotated residual of its proven condition.
-    let residual = super::static_loops::specialize(program, unit, coverage.entry())
-        .map(|instructions| super::lane_unit::Unit { instructions, origins: unit.origins.clone(),
-            frames: unit.frames.clone(), markers: unit.markers.clone(), caller_registers: unit.caller_registers,
-            registers: unit.registers, end: unit.end });
+/// Build the typed residual and validate every value/CFG edge before publication.
+pub(crate) fn lower(program: &ResidualProgram, request: &RegionSpecializer<'_>) -> Option<LoweredRegion> {
+    let RegionSpecializer { function_id, unit, helpers, isa, plan: RegionPlan { coverage, completion, .. }, .. } = *request;
+    let residual = residual_unit(program, unit, coverage);
     let unit = residual.as_ref().unwrap_or(unit);
     trace_jones(program, unit, function_id, coverage);
     let naming = super::NamingSymbols::enter(helpers);
     crate::dispatch_fast::lane_body_stats::lowering_function(function_id);
     let function = program.function_get(function_id as usize)?;
-    let numeric = completion.numeric();
-    if !admits_region(program, function, unit, completion, direct, fields) { return None; }
-    let signature = completion.signature(isa.pointer_type(), isa.default_call_conv());
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(LANE_REGION_NAMESPACE, function_id), signature);
-    // Every access this lowering emits is tagged with its alias region (`regions::flags`), so the
-    // function names them before anything verifies or compiles it (declaring again is a no-op).
-    super::regions::declare_regions(&mut native);
+    if !admits_region(program, function, unit, completion, request.direct, request.fields) { return None; }
+    let mut native = native_function(function_id, completion, isa);
     // The SSA builder's tables come back from the last lowering that finished, which
     // `finalize` left empty; one that gave up drops its context with it.
     let mut builder_context = super::jit_backend::builder::take_context();
-    let mut builder = FunctionBuilder::new(&mut native, &mut builder_context);
-    let (parameters, [context, entry_this, entry_captures, registers_base]) = open_entry(&mut builder, completion)?;
-    let mut stage = emit(&mut builder);
-    let payload = if numeric { stage.raw_const(Lane::I64, 0) } else {
-        stage.raw_load(Lane::I64, regions::dispatch(), context, std::mem::offset_of!(CallContext, head.adapter_payload) as i32) };
-    // An image body is linked away from its compile, so a fault poll would name the compiling
-    // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
-    let fault_poll = fault_poll_for(helpers, coverage, unit);
-    let shared_headers = shared_loop_headers(unit);
-    let interrupt = super::native_interrupt_pointer(&mut builder, context, fault_poll);
-    let helpers = linked_helpers(&mut builder, helpers, isa);
-    let interrupt_owner = fault_poll.then(|| polls::interrupt_owner_call(&mut builder, helpers, context, isa));
-    let count = usize::from(unit.registers);
-    let live = lane_liveness(program, unit, function_id);
-    let registers = Registers {
-        tagged: (0..count).map(|_| builder.declare_var(types::I64)).collect(),
-        int: vec![None; count],
-        long: vec![None; count],
-        float: vec![None; count],
-    };
-    let (leaders, catches) = region_leaders(program, function, unit, coverage, completion)?;
-    let entry_pc = coverage.entry();
-    let (blocks, leave, stop) = region_blocks(&mut builder, &leaders, unit.instructions.len());
-    // A numeric region leaves at its calls (`native_calls` is off), so it types none of them.
-    let numeric_reads: Vec<super::facts::ObservedRead>;
-    let number_reads = if numeric {
-        numeric_reads = number_reads.iter().copied()
-            .filter(|read| !unit.instructions.get(read.pc).is_some_and(|instruction| matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Call(_)))))
-            .collect();
-        &numeric_reads[..]
-    } else { number_reads };
-    let observed = super::facts::Observed(number_reads);
-    let inputs = lowering_inputs(program, unit, usize::from(function.params), function_id, helpers, fields, entry_fields, observed,
-        int_entries, number_entries, int_captures, global_reads, vm, generic, direct, frame_captures);
-    let values = Values { context, payload, registers_base, entry_words: (entry_this, entry_captures), interrupt, fault_poll,
-        shared_headers, registers };
-    let analysis = lowering_analysis(&inputs, &leaders, live, catches, coverage, completion, views, entry_bounds, blocks, (leave, stop));
-    let mut lowering = new_lowering(builder, inputs, analysis, values, count);
-    let instructions = unit.instructions.clone();
-    for instruction in &instructions {
-        for register in writes(*instruction).into_iter().map(usize::from).filter(|r| *r < count) {
-            lowering.flow.written.insert(register);
-        }
-    }
-    let mut initial = completion.initial_types(count, usize::from(function.params));
-    if let Coverage::Loop { header, backedge, .. } = coverage {
-        seed_constant_entries(&instructions, program, (header, backedge), &mut initial);
-    }
-    let heap = literals::heap_primitive_pcs(entry_pc, &initial, &instructions, &leaders, &program.constants, lowering.analysis.native_calls, &lowering.analysis.raises);
-    if !numeric {
-        scalar::require_entry_types(program, function, &instructions, |pc| generic.contains(&entry_leave(unit)) || heap.contains(pc), &lowering.flow.written, &mut initial);
-        scalar::declared_entry_types(function, &lowering.flow.written, &mut initial);
-        int_inputs::closed_entry_types(vm, function_id, function, &mut initial);
-        lowering.declared.declared_definitions = declared::declared_local_types(program, function);
-        int_inputs::closed_local_types(vm, function_id, function, &mut lowering.declared.declared_definitions);
-        lowering.declared.declared_this = declared::declared_this(program, function);
-        lowering.declared.declared_rest = declared::declared_rest_read(program, function, &lowering.flow.written);
-        lowering.declared.declared_members = declared::declared_member_reads(program, function, &lowering.flow.written);
-        lowering.declared.declared_member_start = function.source_span.map(|span| span.start);
-    }
-    let own_shape = |pc: usize| {
-        let instruction = instructions[pc];
-        if !matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) || instruction.result_flags() != 0 { return None; }
-        // A native method's read names its holder's function whatever its receiver (`fold_native_member`):
-        // a string primitive's `charCodeAt` proves no object shape of it.
-        if matches!(global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) { return None; }
-        let FieldLookup::Atom { base, cache_site, .. } = instruction.field_lookup()? else { return None };
-        let [field] = site_loads(fields, cache_site)?.as_slice() else { return None };
-        field.own_direct().then_some((base.register_index()?, field.shape))
-    };
-    lowering.analysis.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, lowering.analysis.native_calls, &lowering.analysis.raises, super::facts::Seeds::observing(observed));
-    lowering.hoists.intrinsics = native_calls::intrinsic_calls(unit, global_reads, |pc| direct.contains_key(&pc));
-    let loops = local_loops(unit, &program.constants, entry_pc, &lowering.hoists.intrinsics, global_reads);
-    // One entry query of the call depth replaces each binding's helper with its cached
-    // target probe (`cached_call_target`). A completed call leaves the depth it found.
-    if !numeric && unit.frames.iter().any(|frame| frame.target.callee == CalleeBinding::Function) {
-        let helper = lowering.inputs.helpers.target(&mut lowering.builder, LaneHelper::CallBudget);
-        lowering.effects.call_budget = Some(emit_lane_helper_call(&mut lowering.builder, lowering.values.payload, helper, &[]));
-    }
-    if coverage.selected_entry() {
-        lowering.refine_selected_entry(program, unit, entry_pc, count, &instructions, &leaders, &loops, &writes, &own_shape, observed, &mut initial);
-    }
-    lowering.prepare_loops(program, unit, global_reads, generic, numeric, coverage, entry_pc, typed_kinds, typed_captures, string_entries,
-        &instructions, &leaders, &loops, &initial, &own_shape);
-    (lowering.flow.forward, lowering.flow.sealable) = edges::leader_edges(&instructions, &leaders, entry_pc);
-    lowering.loops.loop_carry = loop_carries(&instructions, &leaders, entry_pc);
-    // No forward edge of the bytecode's enters a handler's block: its proofs are none, and it
-    // seals once the region ends.
-    for (pc, catch) in lowering.analysis.catches.iter().enumerate().filter_map(|(pc, catch)| Some((pc, (*catch)?))) {
-        lowering.flow.forward[catch.target] = None;
-        lowering.flow.sealable.remove(catch.target);
-        // A throw of an inlined callee reaches its caller's handler block after the walk passed
-        // it: the block is lowered when the walk reaches it, as one an edge entered.
-        if catch.target < pc { lowering.flow.entered.insert(catch.target); }
-    }
-    lowering.flow.entered.insert(entry_pc);
-    lowering.effects.stable.start = entry_pc;
-    let proven_types = lowering.enter_entry(entry_pc, count, function, completion, coverage, numeric, fault_poll, &parameters, registers_base, interrupt)?;
-    let summarized = completion == Completion::Body && matches!(coverage, Coverage::Prefix);
-    let mut census = clif_census::Census::new();
-    let emitted = |lowering: &Lowering<'_, '_>| lowering.builder.func.dfg.num_insts();
-    let mut mark = emitted(&lowering);
-    let mut block_mark = lowering.builder.func.dfg.num_blocks();
-    if let Some(census) = census.as_mut() { census.part(clif_census::Part::Entry, mark); }
-    lowering.walk(&instructions, coverage, count, &mut census, &mut mark, &mut block_mark);
-    for (header, latch) in std::mem::take(&mut lowering.effects.poll_latches).iter() {
-        if let Some(latch) = latch {
-            lowering.builder.switch_to_block(*latch);
-            lowering.emit_fault_poll();
-            lowering.goto(header, &[]);
-        }
-    }
+    let builder = FunctionBuilder::new(&mut native, &mut builder_context);
+    let numeric_reads = numeric_number_reads(request, unit);
+    let observed = super::facts::Observed(numeric_reads.as_deref().unwrap_or(request.number_reads));
+    let (mut lowering, prepared) = begin_lowering(program, request, unit, function, observed, builder)?;
+    let initial = lowering.seed_entry_types(request, &prepared);
+    lowering.analyze_loops(request, &prepared, initial);
+    lowering.link_blocks(&prepared);
+    let proven_types = lowering.enter_entry(&prepared)?;
+    let mut marks = CensusMarks::enter(&lowering);
+    lowering.walk(&prepared, &mut marks);
+    lowering.close_poll_latches();
     // A prefix pays for its entry with a loop, or with the calls it runs inlined.
     if matches!(coverage, Coverage::PrefixFrom(_)) && !lowering.effects.backedge && unit.frames.is_empty() { return None; }
-    if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Tail, now - mark); mark = now; }
+    marks.part(&lowering, clif_census::Part::Tail);
     let named = lowering.named_leaves();
-    for GuardExit { block, values, homed, virtuals, pc, line, .. } in lowering.take_leaves() {
-        lowering.switch_to(block, true);
-        if helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
-            eprintln!("aot-lanes: function {function_id}: a leave at {pc} (lowering line {line})");
-        }
-        let mut leaving = State { values, proofs: LocalProofs { homed, ..LocalProofs::default() }, refinements: smallvec::SmallVec::new(), virtuals };
-        lowering.record_line(line);
-        lowering.leave_at(&mut leaving, pc);
-    }
-    if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Leaves, now - mark); mark = now; }
+    lowering.fill_guard_leaves();
+    marks.part(&lowering, clif_census::Part::Leaves);
     lowering.fill_call_out_stop();
     if lowering.fill_exits().is_none() { declined("an exit fill declines", usize::MAX); return None; }
     let exits = ExitTable::of_unit(unit, |pc, frame| lowering.inlined_stores(pc, frame), |pc| named.get(pc).copied().flatten());
-    if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Exits, now - mark); mark = now; }
-    lowering.builder.switch_to_block(stop);
-    let word = lowering.builder.block_params(stop)[0];
-    let status = lowering.raw_const(Lane::I32, i64::from(NATIVE_JS_STOPPED));
-    lowering.leave_with(status, Some(word));
-    lowering.builder.switch_to_block(leave);
-    let results = lowering.builder.block_params(leave).to_vec();
-    lowering.flush_trips();
-    lowering.leave(&results);
-    if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Tail, now - mark); census.report(function_id, now);
-        let mut opcodes: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-        for index in 0..now { *opcodes.entry(format!("{:?}", lowering.builder.func.dfg.insts[ir::Inst::new(index)].opcode())).or_default() += 1; }
-        let blocks = lowering.builder.func.layout.blocks().count();
-        let cold = lowering.builder.func.layout.blocks().filter(|block| lowering.builder.func.layout.is_cold(*block)).count();
-        eprintln!("QUENCH_CLIF_BLOCKS {blocks} {cold}");
-        eprintln!("QUENCH_CLIF_OPCODES {}", opcodes.iter().map(|(name, count)| format!("{name}={count}")).collect::<Vec<_>>().join(" ")); }
-    // A lane body is a whole function body and must complete; so must an inlined unit, whose
-    // callees rejoin it. A loop or range over the function's own code completes by its exits
-    // and backedge, which the plan emits where the interpreter resumes.
-    let must_finish = match coverage {
-        Coverage::Prefix | Coverage::PrefixFrom(_) | Coverage::Full => true,
-        Coverage::Loop { .. } => !unit.frames.is_empty(),
-    };
-    if !lowering.flow.valid || (completion.status_and_pc() && must_finish && !lowering.flow.finishes) {
-        if lowering.flow.valid { declined("the body does not finish", usize::MAX); }
-        return None;
-    }
-    let number_result = numeric.then(|| lowering.finish_number_returns());
-    let summary = summarized.then(|| TypeSummary { result: lowering.returned_type(&instructions, &leaders, &writes) });
-    let native_count = lowering.effects.native;
-    let hoists_arrays = !lowering.loops.loop_arrays.is_empty();
-    let mut polls = std::mem::take(&mut lowering.effects.polls);
-    let reentries = std::mem::take(&mut lowering.effects.reentries);
-    let stable = lowering.effects.stable.take();
+    marks.part(&lowering, clif_census::Part::Exits);
+    lowering.close_epilogue();
+    marks.finish(&lowering, function_id);
+    if !lowering.region_finishes() { return None; }
+    let mut taken = lowering.take_parts(&prepared);
+    let (helpers, fault_poll) = (lowering.inputs.helpers, lowering.values.fault_poll);
     lowering.builder.seal_all_blocks();
     lowering.builder.finalize(isa.frontend_config());
     super::jit_backend::builder::keep_context(builder_context);
     name_process_statics(&mut native, helpers);
     let decided = known_branches::decide(&mut native);
     if clif_census::enabled() { eprintln!("QUENCH_CLIF_DECIDED {decided}"); }
-    if let Some(owner) = interrupt_owner { specialize_closed_polls(&mut native, &reentries, &mut polls, owner); }
+    if let Some(owner) = prepared.interrupt_owner { specialize_closed_polls(&mut native, &taken.reentries, &mut taken.polls, owner); }
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
-    Some(LoweredRegion { function: native, native: native_count, fault_poll, number_result, hoists_arrays, stable, summary, entry_types: proven_types, exits })
+    Some(taken.into_region(native, fault_poll, proven_types, exits))
+}
+
+/// The unit a loop entry lowers: the rotated residual of its proven condition (`static_loops::specialize`), where it has one.
+fn residual_unit(program: &ResidualProgram, unit: &super::lane_unit::Unit, coverage: Coverage) -> Option<super::lane_unit::Unit> {
+    super::static_loops::specialize(program, unit, coverage.entry())
+        .map(|instructions| super::lane_unit::Unit { instructions, origins: unit.origins.clone(),
+            frames: unit.frames.clone(), markers: unit.markers.clone(), caller_registers: unit.caller_registers,
+            registers: unit.registers, end: unit.end })
+}
+
+/// The empty native function of function `function_id`, with its signature and alias regions declared.
+fn native_function(function_id: u32, completion: Completion, isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
+    let signature = completion.signature(isa.pointer_type(), isa.default_call_conv());
+    let mut native = ir::Function::with_name_signature(UserFuncName::user(LANE_REGION_NAMESPACE, function_id), signature);
+    // Every access this lowering emits is tagged with its alias region (`regions::flags`), so the
+    // function names them before anything verifies or compiles it (declaring again is a no-op).
+    super::regions::declare_regions(&mut native);
+    native
+}
+
+/// The element reads a numeric region types. A numeric region leaves at its calls (`native_calls` is off), so it types none of them.
+fn numeric_number_reads(request: &RegionSpecializer<'_>, unit: &super::lane_unit::Unit) -> Option<Vec<super::facts::ObservedRead>> {
+    request.plan.completion.numeric().then(|| request.number_reads.iter().copied()
+        .filter(|read| !unit.instructions.get(read.pc).is_some_and(|instruction| matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Call(_)))))
+        .collect())
+}
+
+/// What `lower` derives from its unit before the walk and reads through it: the instructions, the block leaders, the
+/// function and its entry.
+struct Prepared<'a> {
+    instructions: Vec<WideInstruction>,
+    leaders: BitSet,
+    function: &'a quench_runtime::bytecode::Function,
+    entry_pc: usize,
+    count: usize,
+    parameters: Vec<ir::Value>,
+    interrupt_owner: Option<ir::Inst>,
+}
+
+/// The entry words of a region's native function, and what its entry needs: its words and registers, the entry
+/// parameters, the linked helpers and the interrupt owner's call.
+fn entry_values(builder: &mut FunctionBuilder<'_>, request: &RegionSpecializer<'_>, unit: &super::lane_unit::Unit)
+    -> Option<(Values, Vec<ir::Value>, LaneHelpers, Option<ir::Inst>)> {
+    let RegionPlan { coverage, completion, .. } = request.plan;
+    let (parameters, [context, entry_this, entry_captures, registers_base]) = open_entry(builder, completion)?;
+    let mut stage = emit(builder);
+    let payload = if completion.numeric() { stage.raw_const(Lane::I64, 0) } else {
+        stage.raw_load(Lane::I64, regions::dispatch(), context, std::mem::offset_of!(CallContext, head.adapter_payload) as i32) };
+    // An image body is linked away from its compile, so a fault poll would name the compiling
+    // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
+    let fault_poll = fault_poll_for(request.helpers, coverage, unit);
+    let shared_headers = shared_loop_headers(unit);
+    let interrupt = super::native_interrupt_pointer(builder, context, fault_poll);
+    let helpers = linked_helpers(builder, request.helpers, request.isa);
+    let interrupt_owner = fault_poll.then(|| polls::interrupt_owner_call(builder, helpers, context, request.isa));
+    let registers = declare_registers(builder, usize::from(unit.registers));
+    let values = Values { context, payload, registers_base, entry_words: (entry_this, entry_captures), interrupt, fault_poll,
+        shared_headers, registers };
+    Some((values, parameters, helpers, interrupt_owner))
+}
+
+/// `count` registers, each with its tagged variable declared and no typed variable yet.
+fn declare_registers(builder: &mut FunctionBuilder<'_>, count: usize) -> Registers {
+    Registers {
+        tagged: (0..count).map(|_| builder.declare_var(types::I64)).collect(),
+        int: vec![None; count],
+        long: vec![None; count],
+        float: vec![None; count],
+    }
+}
+
+/// The lowering of a region before any of its instructions: the entry's values and blocks, the region's inputs and
+/// analyses, and what `lower` reads of its unit.
+fn begin_lowering<'a, 'f>(program: &'a ResidualProgram, request: &RegionSpecializer<'a>, unit: &'a super::lane_unit::Unit,
+    function: &'a quench_runtime::bytecode::Function, observed: super::facts::Observed<'a>, mut builder: FunctionBuilder<'f>)
+    -> Option<(Lowering<'a, 'f>, Prepared<'a>)> {
+    let RegionPlan { coverage, completion, .. } = request.plan;
+    let (values, parameters, helpers, interrupt_owner) = entry_values(&mut builder, request, unit)?;
+    let count = usize::from(unit.registers);
+    let live = lane_liveness(program, unit, request.function_id);
+    let (leaders, catches) = region_leaders(program, function, unit, coverage, completion)?;
+    let (blocks, leave, stop) = region_blocks(&mut builder, &leaders, unit.instructions.len());
+    let inputs = lowering_inputs(program, unit, usize::from(function.params), helpers, observed, request);
+    let analysis = lowering_analysis(&inputs, &leaders, live, catches, request.plan, blocks, (leave, stop));
+    let lowering = new_lowering(builder, inputs, analysis, values, count);
+    let instructions = unit.instructions.clone();
+    Some((lowering, Prepared { instructions, leaders, function, entry_pc: coverage.entry(), count, parameters, interrupt_owner }))
 }
 
 /// The region's analyses, which its walk reads: its coverage and views, the liveness and exception edges of its
 /// unit, and the demands its blocks make on their registers.
 fn lowering_analysis<'a>(inputs: &Inputs<'a>, leaders: &quench_runtime::dataflow::BitSet, live: Liveness<'a>, catches: catches::Catches,
-    coverage: Coverage, completion: Completion, views: ElementViews, entry_bounds: bool, blocks: Vec<Option<ir::Block>>,
-    (leave, stop): (ir::Block, ir::Block)) -> Analysis<'a> {
+    plan: RegionPlan, blocks: Vec<Option<ir::Block>>, (leave, stop): (ir::Block, ir::Block)) -> Analysis<'a> {
+    let RegionPlan { coverage, completion, views, entry_bounds } = plan;
     let demands = demand::analyze(inputs.program, inputs.unit, leaders, &live);
     // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
     let native_calls = completion.status_and_pc()
@@ -2272,11 +2209,10 @@ fn lowering_analysis<'a>(inputs: &Inputs<'a>, leaders: &quench_runtime::dataflow
 }
 
 /// The region's inputs from its caller, as `lower` gathers them.
-fn lowering_inputs<'a>(program: &'a ResidualProgram, unit: &'a super::lane_unit::Unit, params: usize, function_id: u32,
-    helpers: LaneHelpers, fields: &'a FieldSites, entry_fields: &'a EntryWords, observed: super::facts::Observed<'a>,
-    int_entries: &'a [(Register, IntRange)], number_entries: &'a [Register], int_captures: &'a [u16],
-    global_reads: &'a quench_runtime::vm::global_facts::GlobalReads, vm: VmFacts<'a>, generic: &'a [usize],
-    direct: &'a DirectSites, frame_captures: &'a [(usize, usize)]) -> Inputs<'a> {
+fn lowering_inputs<'a>(program: &'a ResidualProgram, unit: &'a super::lane_unit::Unit, params: usize, helpers: LaneHelpers,
+    observed: super::facts::Observed<'a>, request: &RegionSpecializer<'a>) -> Inputs<'a> {
+    let RegionSpecializer { function_id, fields, entry_fields, int_entries, number_entries, int_captures, global_reads, facts: vm,
+        generic, direct, frame_captures, .. } = *request;
     Inputs { program, unit, function_id, params, helpers, fields, entry_fields, observed, int_entries, number_entries, int_captures,
         global_reads, vm, generic, direct, frame_captures }
 }
@@ -2290,103 +2226,392 @@ fn new_lowering<'a, 'f>(builder: FunctionBuilder<'f>, inputs: Inputs<'a>, analys
         hoists: Hoists::default(), effects: Effects::default(), flow }
 }
 
+/// What a lowered region's walk leaves for its publication: its results, polls and facts, taken before the builder finalizes.
+struct Taken {
+    number_result: Option<NativeNumberResult>,
+    summary: Option<TypeSummary>,
+    native: usize,
+    hoists_arrays: bool,
+    polls: smallvec::SmallVec<[ir::Inst; INLINE_EFFECT_EDGES]>,
+    reentries: smallvec::SmallVec<[ir::Block; INLINE_EFFECT_EDGES]>,
+    stable: StableFacts,
+}
+
+impl Taken {
+    /// The region published over its finalized `function`.
+    fn into_region(self, function: ir::Function, fault_poll: bool, entry_types: Box<[Type]>, exits: ExitTable) -> LoweredRegion {
+        LoweredRegion { function, native: self.native, fault_poll, number_result: self.number_result, hoists_arrays: self.hoists_arrays,
+            stable: self.stable, summary: self.summary, entry_types, exits }
+    }
+}
+
+/// The CLIF census's marks over one lowering (`QUENCH_CLIF_CENSUS`): the instructions and blocks emitted so far, which
+/// its parts and operations are charged the difference of.
+struct CensusMarks {
+    census: Option<clif_census::Census>,
+    mark: usize,
+    block_mark: usize,
+}
+
+impl CensusMarks {
+    /// The marks at the walk's entry, which the census charges to its entry part.
+    fn enter(lowering: &Lowering<'_, '_>) -> Self {
+        let mut census = clif_census::Census::new();
+        let mark = lowering.emitted_insts();
+        let block_mark = lowering.builder.func.dfg.num_blocks();
+        if let Some(census) = census.as_mut() { census.part(clif_census::Part::Entry, mark); }
+        Self { census, mark, block_mark }
+    }
+
+    /// Charges `part` what the lowering emitted since the last mark.
+    fn part(&mut self, lowering: &Lowering<'_, '_>, part: clif_census::Part) {
+        if let Some(census) = self.census.as_mut() {
+            let now = lowering.emitted_insts();
+            census.part(part, now - self.mark);
+            self.mark = now;
+        }
+    }
+
+    /// Charges the edges to the walk's position, and starts the block count of its next operation.
+    fn edges(&mut self, lowering: &Lowering<'_, '_>) {
+        if self.census.is_some() {
+            self.part(lowering, clif_census::Part::Edges);
+            self.block_mark = lowering.builder.func.dfg.num_blocks();
+        }
+    }
+
+    /// Charges the operation `instruction` at `pc` what it emitted, and prints its CLIF where it is sampled.
+    fn operation(&mut self, lowering: &Lowering<'_, '_>, pc: usize, instruction: WideInstruction) {
+        let Some(census) = self.census.as_mut() else { return };
+        let now = lowering.emitted_insts();
+        if census.sample(instruction.op()) {
+            let insts: Vec<String> = (self.mark..now).map(|index| format!("{}", lowering.builder.func.dfg.display_inst(ir::Inst::new(index)))).collect();
+            eprintln!("QUENCH_CLIF_SAMPLE {:?} pc={pc} n={}\n  {}", instruction.op(), now - self.mark, insts.join("\n  "));
+        }
+        census.op(instruction.op(), now - self.mark);
+        self.mark = now;
+        let blocks = lowering.builder.func.dfg.num_blocks();
+        census.blocks(instruction.op(), blocks - self.block_mark);
+        self.block_mark = blocks;
+    }
+
+    /// Charges the tail and reports the census of function `function_id`, with its blocks and opcodes.
+    fn finish(&mut self, lowering: &Lowering<'_, '_>, function_id: u32) {
+        let Some(census) = self.census.as_mut() else { return };
+        let now = lowering.emitted_insts();
+        census.part(clif_census::Part::Tail, now - self.mark);
+        census.report(function_id, now);
+        let mut opcodes: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+        for index in 0..now { *opcodes.entry(format!("{:?}", lowering.builder.func.dfg.insts[ir::Inst::new(index)].opcode())).or_default() += 1; }
+        let blocks = lowering.builder.func.layout.blocks().count();
+        let cold = lowering.builder.func.layout.blocks().filter(|block| lowering.builder.func.layout.is_cold(*block)).count();
+        eprintln!("QUENCH_CLIF_BLOCKS {blocks} {cold}");
+        eprintln!("QUENCH_CLIF_OPCODES {}", opcodes.iter().map(|(name, count)| format!("{name}={count}")).collect::<Vec<_>>().join(" "));
+    }
+}
+
+/// The type of an own-direct field read at `pc` of `instructions`: the register it reads and the shape it proves.
+fn own_field_shape(instructions: &[WideInstruction], global_reads: &quench_runtime::vm::global_facts::GlobalReads, fields: &FieldSites,
+    pc: usize) -> Option<(Register, u32)> {
+    let instruction = instructions[pc];
+    if !matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) || instruction.result_flags() != 0 { return None; }
+    // A native method's read names its holder's function whatever its receiver (`fold_native_member`):
+    // a string primitive's `charCodeAt` proves no object shape of it.
+    if matches!(global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) { return None; }
+    let FieldLookup::Atom { base, cache_site, .. } = instruction.field_lookup()? else { return None };
+    let [field] = site_loads(fields, cache_site)?.as_slice() else { return None };
+    field.own_direct().then_some((base.register_index()?, field.shape))
+}
+
+impl Lowering<'_, '_> {
+    /// Marks the registers the unit's `instructions` write, among the `count` the region has (`Flow::written`).
+    fn mark_written(&mut self, instructions: &[WideInstruction], count: usize) {
+        for instruction in instructions {
+            for register in writes(*instruction).into_iter().map(usize::from).filter(|r| *r < count) {
+                self.flow.written.insert(register);
+            }
+        }
+    }
+
+    /// The types the entry's registers take before the walk: what the function's parameters, declarations and closed-world
+    /// facts require of them, and the function's declared types the entry checks (`lower`).
+    fn seed_entry_types(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>) -> Vec<Type> {
+        let RegionPlan { coverage, completion, .. } = request.plan;
+        let (program, function) = (self.inputs.program, prepared.function);
+        self.mark_written(&prepared.instructions, prepared.count);
+        let mut initial = completion.initial_types(prepared.count, usize::from(function.params));
+        if let Coverage::Loop { header, backedge, .. } = coverage {
+            seed_constant_entries(&prepared.instructions, program, (header, backedge), &mut initial);
+        }
+        let heap = literals::heap_primitive_pcs(prepared.entry_pc, &initial, &prepared.instructions, &prepared.leaders, &program.constants, self.analysis.native_calls, &self.analysis.raises);
+        if !completion.numeric() { self.seed_declared_types(function, &heap, &mut initial); }
+        initial
+    }
+
+    /// Seeds a body's `initial` entry types from its function's parameters and declarations, and keeps the declarations
+    /// its entry checks (`Declared`). `heap` is the PCs of its string and BigInt operators.
+    fn seed_declared_types(&mut self, function: &quench_runtime::bytecode::Function, heap: &BitSet, initial: &mut Vec<Type>) {
+        let (program, vm, function_id, generic) = (self.inputs.program, self.inputs.vm, self.inputs.function_id, self.inputs.generic);
+        scalar::require_entry_types(program, function, &self.inputs.unit.instructions, |pc| generic.contains(&entry_leave(self.inputs.unit)) || heap.contains(pc), &self.flow.written, initial);
+        scalar::declared_entry_types(function, &self.flow.written, initial);
+        int_inputs::closed_entry_types(vm, function_id, function, initial);
+        self.declared.declared_definitions = declared::declared_local_types(program, function);
+        int_inputs::closed_local_types(vm, function_id, function, &mut self.declared.declared_definitions);
+        self.declared.declared_this = declared::declared_this(program, function);
+        self.declared.declared_rest = declared::declared_rest_read(program, function, &self.flow.written);
+        self.declared.declared_members = declared::declared_member_reads(program, function, &self.flow.written);
+        self.declared.declared_member_start = function.source_span.map(|span| span.start);
+    }
+
+    /// The region's facts and its loops' preparation before the walk: the registers' types at each leader, the
+    /// intrinsic calls, the call budget, the selected entry's refinement and the loops' hoists (`lower`).
+    fn analyze_loops(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>, mut initial: Vec<Type>) {
+        let RegionSpecializer { fields, global_reads, direct, .. } = *request;
+        let own_shape = |pc: usize| own_field_shape(&prepared.instructions, global_reads, fields, pc);
+        self.analysis.facts = super::facts::analyze(prepared.entry_pc, &initial, &prepared.instructions, &prepared.leaders, &self.inputs.program.constants, &writes, &own_shape, self.analysis.native_calls, &self.analysis.raises, super::facts::Seeds::observing(self.inputs.observed));
+        self.hoists.intrinsics = native_calls::intrinsic_calls(self.inputs.unit, global_reads, |pc| direct.contains_key(&pc));
+        let loops = local_loops(self.inputs.unit, &self.inputs.program.constants, prepared.entry_pc, &self.hoists.intrinsics, global_reads);
+        self.open_call_budget();
+        if self.analysis.coverage.selected_entry() {
+            self.refine_selected_entry(prepared, &loops, &own_shape, &mut initial);
+        }
+        self.prepare_loops(request, prepared, &loops, &initial, &own_shape);
+    }
+
+    /// One entry query of the call depth replaces each binding's helper with its cached
+    /// target probe (`cached_call_target`). A completed call leaves the depth it found.
+    fn open_call_budget(&mut self) {
+        let unit = self.inputs.unit;
+        if !self.analysis.completion.numeric() && unit.frames.iter().any(|frame| frame.target.callee == CalleeBinding::Function) {
+            let helper = self.inputs.helpers.target(&mut self.builder, LaneHelper::CallBudget);
+            self.effects.call_budget = Some(emit_lane_helper_call(&mut self.builder, self.values.payload, helper, &[]));
+        }
+    }
+
+    /// The forward edges and loop carries of the region's block leaders, and the handler blocks no edge enters (`lower`).
+    fn link_blocks(&mut self, prepared: &Prepared<'_>) {
+        let (instructions, leaders, entry_pc) = (&prepared.instructions, &prepared.leaders, prepared.entry_pc);
+        (self.flow.forward, self.flow.sealable) = edges::leader_edges(instructions, leaders, entry_pc);
+        self.loops.loop_carry = loop_carries(instructions, leaders, entry_pc);
+        // No forward edge of the bytecode's enters a handler's block: its proofs are none, and it
+        // seals once the region ends.
+        for (pc, catch) in self.analysis.catches.iter().enumerate().filter_map(|(pc, catch)| Some((pc, (*catch)?))) {
+            self.flow.forward[catch.target] = None;
+            self.flow.sealable.remove(catch.target);
+            // A throw of an inlined callee reaches its caller's handler block after the walk passed
+            // it: the block is lowered when the walk reaches it, as one an edge entered.
+            if catch.target < pc { self.flow.entered.insert(catch.target); }
+        }
+        self.flow.entered.insert(entry_pc);
+        self.effects.stable.start = entry_pc;
+    }
+
+    /// Fills the latches that already-conforming backedges meet before their common fault poll.
+    fn close_poll_latches(&mut self) {
+        for (header, latch) in std::mem::take(&mut self.effects.poll_latches).iter() {
+            if let Some(latch) = latch {
+                self.builder.switch_to_block(*latch);
+                self.emit_fault_poll();
+                self.goto(header, &[]);
+            }
+        }
+    }
+
+    /// Fills the failure block of each guard the walk made, leaving from the state the guard had.
+    fn fill_guard_leaves(&mut self) {
+        let function_id = self.inputs.function_id;
+        for GuardExit { block, values, homed, virtuals, pc, line, .. } in self.take_leaves() {
+            self.switch_to(block, true);
+            if self.inputs.helpers == LaneHelpers::Ahead && quench_runtime::trace::Channel::AotLanes.on() {
+                eprintln!("aot-lanes: function {function_id}: a leave at {pc} (lowering line {line})");
+            }
+            let mut leaving = State { values, proofs: LocalProofs { homed, ..LocalProofs::default() }, refinements: smallvec::SmallVec::new(), virtuals };
+            self.record_line(line);
+            self.leave_at(&mut leaving, pc);
+        }
+    }
+
+    /// Fills the stop block, which writes its word and leaves stopped, and the epilogue every other stop shares.
+    fn close_epilogue(&mut self) {
+        let (leave, stop) = (self.analysis.leave, self.analysis.stop);
+        self.builder.switch_to_block(stop);
+        let word = self.builder.block_params(stop)[0];
+        let status = self.raw_const(Lane::I32, i64::from(NATIVE_JS_STOPPED));
+        self.leave_with(status, Some(word));
+        self.builder.switch_to_block(leave);
+        let results = self.builder.block_params(leave).to_vec();
+        self.flush_trips();
+        self.leave(&results);
+    }
+
+    /// Whether the lowered region is valid and finishes as its coverage needs; a body that does not finish declines (`lower`).
+    fn region_finishes(&self) -> bool {
+        // A lane body is a whole function body and must complete; so must an inlined unit, whose
+        // callees rejoin it. A loop or range over the function's own code completes by its exits
+        // and backedge, which the plan emits where the interpreter resumes.
+        let must_finish = match self.analysis.coverage {
+            Coverage::Prefix | Coverage::PrefixFrom(_) | Coverage::Full => true,
+            Coverage::Loop { .. } => !self.inputs.unit.frames.is_empty(),
+        };
+        if !self.flow.valid || (self.analysis.completion.status_and_pc() && must_finish && !self.flow.finishes) {
+            if self.flow.valid { declined("the body does not finish", usize::MAX); }
+            return false;
+        }
+        true
+    }
+
+    /// Takes the region's results, polls and Stable facts, which its publication keeps once the builder finalizes.
+    fn take_parts(&mut self, prepared: &Prepared<'_>) -> Taken {
+        let (coverage, completion) = (self.analysis.coverage, self.analysis.completion);
+        let summarized = completion == Completion::Body && matches!(coverage, Coverage::Prefix);
+        let number_result = completion.numeric().then(|| self.finish_number_returns());
+        let summary = summarized.then(|| TypeSummary { result: self.returned_type(&prepared.instructions, &prepared.leaders, &writes) });
+        let native = self.effects.native;
+        let hoists_arrays = !self.loops.loop_arrays.is_empty();
+        let polls = std::mem::take(&mut self.effects.polls);
+        let reentries = std::mem::take(&mut self.effects.reentries);
+        let stable = self.effects.stable.take();
+        Taken { number_result, summary, native, hoists_arrays, polls, reentries, stable }
+    }
+}
+
 impl Lowering<'_, '_> {
     /// The selected entry's refinement of its inputs: the loop-carried types the backedge proves, the entering edge's
     /// integer induction bounds, and the inductive inputs the facts refine (`lower`).
-    fn refine_selected_entry(&mut self, program: &ResidualProgram, unit: &super::lane_unit::Unit, entry_pc: usize, count: usize,
-        instructions: &[WideInstruction], leaders: &BitSet, loops: &[(usize, usize)], writes: &dyn Fn(WideInstruction) -> super::facts::Writes,
-        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, observed: super::facts::Observed<'_>, initial: &mut Vec<Type>) {
-    self.flow.written = self.analysis.facts.written(&instructions, &writes, count);
-    // Backedge definitions choose a numeric entry signature. Conformance
-    // proves the external input once; every subsequent edge carries the
-    // same verified SSA view. This is an admission requirement, not a fact
-    // assumed about the source program (a declared parameter type is checked
-    // the same way: `scalar::declared_entry_types`).
-    let mut refined = false;
-    for (input, carried) in initial.iter_mut().take(usize::from(unit.caller_registers)).zip(self.analysis.facts.backedge().iter().map(|ty| ty.machine())) {
-        if matches!(carried, Type::INT32 | Type::NUMBER) && *input != carried {
-            *input = carried;
-            refined = true;
-        }
+    fn refine_selected_entry(&mut self, prepared: &Prepared<'_>, loops: &[(usize, usize)],
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, initial: &mut Vec<Type>) {
+        let (instructions, leaders) = (&prepared.instructions, &prepared.leaders);
+        self.flow.written = self.analysis.facts.written(instructions, &writes, prepared.count);
+        let mut refined = self.carry_backedge_types(initial);
+        refined |= self.refine_induction_inputs(instructions[prepared.entry_pc], initial);
+        refined |= self.seed_loop_ints(initial, loops);
+        if refined { self.analysis.facts = super::facts::analyze(prepared.entry_pc, initial, instructions, leaders, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, super::facts::Seeds::observing(self.inputs.observed)); }
+        self.refine_inductive_inputs(initial, instructions, leaders, loops, own_shape);
     }
-    // An integer induction value can compare against an invariant integer
-    // input directly. This selects a checked entry contract; a fractional
-    // or wider bound resumes the original header with its value unchanged.
-    let instruction = instructions[entry_pc];
-    if !self.analysis.facts.backedge().is_empty() && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
-        && matches!(super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
-                Some(super::operations::NumberRelation::LessThan | super::operations::NumberRelation::LessEqual
-                    | super::operations::NumberRelation::GreaterThan | super::operations::NumberRelation::GreaterEqual)) {
+
+    /// Takes the numeric types the backedge carries into the caller's registers' `initial` types; whether any changed.
+    fn carry_backedge_types(&self, initial: &mut [Type]) -> bool {
+        // Backedge definitions choose a numeric entry signature. Conformance
+        // proves the external input once; every subsequent edge carries the
+        // same verified SSA view. This is an admission requirement, not a fact
+        // assumed about the source program (a declared parameter type is checked
+        // the same way: `scalar::declared_entry_types`).
+        let mut refined = false;
+        for (input, carried) in initial.iter_mut().take(usize::from(self.inputs.unit.caller_registers)).zip(self.analysis.facts.backedge().iter().map(|ty| ty.machine())) {
+            if matches!(carried, Type::INT32 | Type::NUMBER) && *input != carried {
+                *input = carried;
+                refined = true;
+            }
+        }
+        refined
+    }
+
+    /// An integer induction value can compare against an invariant integer
+    /// input directly. This selects a checked entry contract; a fractional
+    /// or wider bound resumes the original header with its value unchanged.
+    fn refine_induction_inputs(&self, instruction: WideInstruction, initial: &mut [Type]) -> bool {
+        let mut refined = false;
+        if self.analysis.facts.backedge().is_empty() || !is_ordered_compare_jump(instruction) { return false; }
         let operands = [instruction.operand_b(), instruction.operand_c()];
-        if operands.iter().any(|operand| super::facts::operand_type(&program.constants, *operand,
-            |register| self.analysis.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()) {
+        if operands.iter().any(|operand| self.int32_at_backedge(*operand)) {
             for register in operands.into_iter().filter_map(Operand::register_index)
-                .filter(|register| *register < unit.caller_registers && !self.flow.written.contains(usize::from(*register))) {
+                .filter(|register| *register < self.inputs.unit.caller_registers && !self.flow.written.contains(usize::from(*register))) {
                 if initial[usize::from(register)] == Type::NUMBER {
                     initial[usize::from(register)] = Type::INT32;
                     refined = true;
                 }
             }
         }
+        refined
     }
-    refined |= self.seed_loop_ints(initial, &loops);
-    if refined { self.analysis.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, self.analysis.native_calls, &self.analysis.raises, super::facts::Seeds::observing(observed)); }
-    self.refine_inductive_inputs(initial, &instructions, &leaders, &loops, &own_shape);
+
+    /// Whether `operand` is an int32 in the facts the backedge carries.
+    fn int32_at_backedge(&self, operand: Operand) -> bool {
+        super::facts::operand_type(&self.inputs.program.constants, operand,
+            |register| self.analysis.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()
     }
+}
+
+/// Whether `instruction` is a compare and jump on an ordering relation, which an integer induction value can decide.
+fn is_ordered_compare_jump(instruction: WideInstruction) -> bool {
+    matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
+        && matches!(super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
+            Some(super::operations::NumberRelation::LessThan | super::operations::NumberRelation::LessEqual
+                | super::operations::NumberRelation::GreaterThan | super::operations::NumberRelation::GreaterEqual))
 }
 
 impl Lowering<'_, '_> {
     /// The loops' prepared facts and arrays before the walk: the loop inputs and object latches the facts refine, the
     /// hoisted reads and arrays each loop keeps, its strings and fields, and the ranges the entry proves (`lower`).
-    fn prepare_loops(&mut self, program: &ResidualProgram, unit: &super::lane_unit::Unit, global_reads: &quench_runtime::vm::global_facts::GlobalReads,
-        generic: &[usize], numeric: bool, coverage: Coverage, entry_pc: usize, typed_kinds: &[(Register, quench_runtime::tier_surface::TypedArrayKind)],
-        typed_captures: &[u16], string_entries: &[Register], instructions: &[WideInstruction], leaders: &BitSet, loops: &[(usize, usize)],
-        initial: &[Type], own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
-    self.refine_loop_inputs(entry_pc, &initial, &instructions, &leaders, &loops, &own_shape);
-    self.require_object_latches(&instructions, &leaders, &loops);
-    for &pc in generic { self.analysis.facts.widen(pc); }
-    if !numeric { self.flow.entry = Some(self.entry_facts(&instructions, &loops, &leaders)); }
-    // A preliminary run of the facts over the arrays the loops index without their captured reads
-    // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
-    // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
-    self.loops.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders, |_, _| false, |at| self.held_field(at),
-    self.analysis.views, typed_kinds, typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
-    self.flow.entering = self.entering_ranges(entry_pc);
-    self.flow.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
-    let preliminary = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
-    let quiet_store = |pc: usize| preliminary.numeric_store(pc) && self.typed_access(pc) == Some(super::facts::TypedAccess::Store);
-    let hoists = invariant_reads(program, unit, &loops, &self.hoists.intrinsics, &quiet_store, global_reads);
-    self.hoists.hoists = hoists;
-    self.loops.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders,
-    |header, at| self.hoists.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
-        read.pc == at && read.owner.is_none() && matches!(crate::compiled::performed(&instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })))),
-    |at| self.held_field(at), self.analysis.views, typed_kinds, typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
-    let arrays = std::mem::take(&mut self.loops.loop_arrays);
-    self.loops.loop_arrays = arrays.into_iter().filter(|array| !self.string_base(array)
-    && !matches!(array.source, ArraySource::Register(register) if string_entries.contains(&register))).collect();
-    self.loops.loop_strings = loop_strings::loop_strings(unit, &loops, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
-    self.flow.entering = self.entering_ranges(entry_pc);
-    self.flow.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
-    self.analysis.ranges = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
-    self.loops.arrays_fixed = self.arrays_stay_put(&leaders, &writes);
-    self.loops.loop_fields = loop_fields(program, unit, &loops);
-    for field in &self.loops.loop_fields {
-    self.hoists.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
+    fn prepare_loops(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>, loops: &[(usize, usize)], initial: &[Type],
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
+        let (instructions, leaders) = (&prepared.instructions, &prepared.leaders);
+        self.refine_loop_inputs(prepared.entry_pc, initial, instructions, leaders, loops, own_shape);
+        self.require_object_latches(instructions, leaders, loops);
+        for &pc in request.generic { self.analysis.facts.widen(pc); }
+        if !self.analysis.completion.numeric() { self.flow.entry = Some(self.entry_facts(instructions, loops, leaders)); }
+        self.preliminary_hoists(request, prepared, loops, initial, own_shape);
+        self.keep_loop_arrays(request, prepared, loops);
+        self.prove_loop_ranges(prepared, loops, initial, own_shape);
     }
-    // Field admissions establish the actual counterpart types used to select
-    // capture views. Callee reads/bindings must precede their inlined captures.
-    for reads in self.hoists.hoists.values_mut() {
-    reads.sort_by_key(|read| (matches!(crate::compiled::performed(&instructions[read.pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
-        matches!(unit.origins[read.pc], super::lane_unit::Origin::Inlined { .. })));
+
+    /// The loops' invariant reads from a preliminary run of the facts over the arrays they index without their captured reads.
+    fn preliminary_hoists(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>, loops: &[(usize, usize)], initial: &[Type],
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
+        let (instructions, leaders, entry_pc) = (&prepared.instructions, &prepared.leaders, prepared.entry_pc);
+        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
+        // A preliminary run of the facts over the arrays the loops index without their captured reads
+        // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
+        // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
+        self.loops.loop_arrays = loop_arrays::loop_arrays(unit, loops, leaders, |_, _| false, |at| self.held_field(at),
+            self.analysis.views, request.typed_kinds, request.typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+        self.flow.entering = self.entering_ranges(entry_pc);
+        self.flow.entering = self.kept_entering(entry_pc, initial, instructions, leaders, own_shape);
+        let preliminary = self.prove_ranges(entry_pc, initial, instructions, leaders, own_shape, loops);
+        let quiet_store = |pc: usize| preliminary.numeric_store(pc) && self.typed_access(pc) == Some(super::facts::TypedAccess::Store);
+        let hoists = invariant_reads(self.inputs.program, unit, loops, &self.hoists.intrinsics, &quiet_store, request.global_reads);
+        self.hoists.hoists = hoists;
     }
+
+    /// The loops' arrays and strings their entering edges hoist: the arrays no string or entry string base holds.
+    fn keep_loop_arrays(&mut self, request: &RegionSpecializer<'_>, prepared: &Prepared<'_>, loops: &[(usize, usize)]) {
+        let (instructions, leaders) = (&prepared.instructions, &prepared.leaders);
+        let (unit, coverage) = (self.inputs.unit, self.analysis.coverage);
+        self.loops.loop_arrays = loop_arrays::loop_arrays(unit, loops, leaders,
+            |header, at| self.hoists.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
+                read.pc == at && read.owner.is_none() && matches!(crate::compiled::performed(&instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })))),
+            |at| self.held_field(at), self.analysis.views, request.typed_kinds, request.typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+        let arrays = std::mem::take(&mut self.loops.loop_arrays);
+        self.loops.loop_arrays = arrays.into_iter().filter(|array| !self.string_base(array)
+            && !matches!(array.source, ArraySource::Register(register) if request.string_entries.contains(&register))).collect();
+        self.loops.loop_strings = loop_strings::loop_strings(unit, loops, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+    }
+
+    /// The ranges the entry proves, the loops' fields, and the hoisted reads in the order their admissions need.
+    fn prove_loop_ranges(&mut self, prepared: &Prepared<'_>, loops: &[(usize, usize)], initial: &[Type],
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
+        let (instructions, leaders, entry_pc) = (&prepared.instructions, &prepared.leaders, prepared.entry_pc);
+        let unit = self.inputs.unit;
+        self.flow.entering = self.entering_ranges(entry_pc);
+        self.flow.entering = self.kept_entering(entry_pc, initial, instructions, leaders, own_shape);
+        self.analysis.ranges = self.prove_ranges(entry_pc, initial, instructions, leaders, own_shape, loops);
+        self.loops.arrays_fixed = self.arrays_stay_put(leaders, &writes);
+        self.loops.loop_fields = loop_fields(self.inputs.program, unit, loops);
+        for field in &self.loops.loop_fields {
+            self.hoists.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
+        }
+        // Field admissions establish the actual counterpart types used to select
+        // capture views. Callee reads/bindings must precede their inlined captures.
+        for reads in self.hoists.hoists.values_mut() {
+            reads.sort_by_key(|read| (matches!(crate::compiled::performed(&instructions[read.pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
+                matches!(unit.origins[read.pc], super::lane_unit::Origin::Inlined { .. })));
+        }
     }
 
     /// The entry block of the selected region: the entry's guards and conformance, and its native admission of the
     /// hoisted reads, which returns the entry types a proven caller established (`lower`).
-    fn enter_entry(&mut self, entry_pc: usize, count: usize, function: &quench_runtime::bytecode::Function, completion: Completion,
-        coverage: Coverage, numeric: bool, fault_poll: bool, parameters: &[ir::Value], registers_base: ir::Value, interrupt: ir::Value)
-        -> Option<Box<[Type]>> {
-        let pc = entry_pc;
+    fn enter_entry(&mut self, prepared: &Prepared<'_>) -> Option<Box<[Type]>> {
+        let (pc, count, coverage, completion) = (prepared.entry_pc, prepared.count, self.analysis.coverage, self.analysis.completion);
         let block = self.builder.create_block();
         self.goto(block, &[]);
         self.builder.switch_to_block(block);
@@ -2394,17 +2619,17 @@ impl Lowering<'_, '_> {
         if !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
             return None;
         }
-        self.load_entry_window(count, function, completion, pc, registers_base);
+        self.load_entry_window(count, prepared.function, completion, pc, self.values.registers_base);
         let target = self.analysis.blocks.get(pc).copied().flatten()?;
         let mut state = State::canonical(count);
         if let Some(budget) = self.effects.call_budget {
             self.admit_call_budget(&state, pc, budget);
         }
-        if numeric { self.enter_numeric_parameters(&mut state, pc, &parameters); }
-        if fault_poll {
-            self.admit_fault_poll(&state, pc, interrupt);
+        if completion.numeric() { self.enter_numeric_parameters(&mut state, pc, &prepared.parameters); }
+        if self.values.fault_poll {
+            self.admit_fault_poll(&state, pc, self.values.interrupt);
         }
-        let proven_types = self.seed_proven_entry(&mut state, pc, function);
+        let proven_types = self.seed_proven_entry(&mut state, pc, prepared.function);
         self.entry_conform(&mut state, pc, coverage);
         self.hoist_proven_entry(&mut state, pc);
         self.goto(target, &[]);
@@ -2478,54 +2703,50 @@ impl Lowering<'_, '_> {
 
     /// Walks the instructions of the selected region from its entry: each reachable lowered PC is lowered in order, and the
     /// walk's last path exits at the coverage's exit (`lower`).
-    fn walk(&mut self, instructions: &[WideInstruction], coverage: Coverage, count: usize, census: &mut Option<clif_census::Census>,
-        mark: &mut usize, block_mark: &mut usize) {
+    fn walk(&mut self, prepared: &Prepared<'_>, marks: &mut CensusMarks) {
+        let (coverage, count) = (self.analysis.coverage, prepared.count);
         let mut state = State::canonical(count);
         let mut reachable = false;
-        for (pc, instruction) in instructions.iter().copied().enumerate() {
+        for (pc, instruction) in prepared.instructions.iter().copied().enumerate() {
             if !coverage.lowered(pc) { continue; }
             if let Some(block) = self.analysis.blocks[pc] {
-                if reachable {
-                    self.hoist_entry(&mut state, pc);
-                    self.conform(&mut state, pc);
-                    self.arrive(&state, pc);
-                    self.flow.entered.insert(pc);
-                    self.goto(block, &[]);
-                }
-                // Marker alternatives add real native edges beyond the bytecode
-                // analysis's Nop fallthrough. Missing type facts select canonical
-                // guarded lowering; they do not make an entered block unreachable.
-                if !self.flow.entered.contains(pc) {
-                    reachable = false;
-                    continue;
-                }
-                self.switch_to(block, self.flow.sealable.contains(pc));
-                state = self.entry_state(pc, count);
-                self.keep_shared_proofs(&mut state, pc);
-                self.carry_typed_views(&mut state, pc);
-                self.seed_loop_shapes(&mut state, pc);
-                reachable = true;
+                reachable = self.enter_block(&mut state, pc, block, reachable, count);
             }
             if !reachable {
                 continue;
             }
             self.flow.at = pc;
-            if let Some(census) = census.as_mut() { let now = self.emitted_insts(); census.part(clif_census::Part::Edges, now - *mark); *mark = now; *block_mark = self.builder.func.dfg.num_blocks(); }
+            marks.edges(self);
             reachable = self.instruction(&mut state, pc, instruction);
-            if let Some(census) = census.as_mut() {
-                let now = self.emitted_insts();
-                if census.sample(instruction.op()) {
-                    let insts: Vec<String> = (*mark..now).map(|index| format!("{}", self.builder.func.dfg.display_inst(ir::Inst::new(index)))).collect();
-                    eprintln!("QUENCH_CLIF_SAMPLE {:?} pc={pc} n={}\n  {}", instruction.op(), now - *mark, insts.join("\n  "));
-                }
-                census.op(instruction.op(), now - *mark); *mark = now;
-                let blocks = self.builder.func.dfg.num_blocks();
-                census.blocks(instruction.op(), blocks - *block_mark); *block_mark = blocks;
-            }
+            marks.operation(self, pc, instruction);
         }
         if reachable {
-            self.exit(&mut state, coverage.exit_pc(instructions.len()) as u32);
+            self.exit(&mut state, coverage.exit_pc(prepared.instructions.len()) as u32);
         }
+    }
+
+    /// Enters the block of the leader at `pc`: the walk's fallthrough into it where `reachable`, then its entry state where
+    /// an edge enters it. Whether the walk continues in it.
+    fn enter_block(&mut self, state: &mut State, pc: usize, block: ir::Block, reachable: bool, count: usize) -> bool {
+        if reachable {
+            self.hoist_entry(state, pc);
+            self.conform(state, pc);
+            self.arrive(state, pc);
+            self.flow.entered.insert(pc);
+            self.goto(block, &[]);
+        }
+        // Marker alternatives add real native edges beyond the bytecode
+        // analysis's Nop fallthrough. Missing type facts select canonical
+        // guarded lowering; they do not make an entered block unreachable.
+        if !self.flow.entered.contains(pc) {
+            return false;
+        }
+        self.switch_to(block, self.flow.sealable.contains(pc));
+        *state = self.entry_state(pc, count);
+        self.keep_shared_proofs(state, pc);
+        self.carry_typed_views(state, pc);
+        self.seed_loop_shapes(state, pc);
+        true
     }
     /// The number of instructions the builder has emitted so far (the census's marks).
     fn emitted_insts(&self) -> usize {
