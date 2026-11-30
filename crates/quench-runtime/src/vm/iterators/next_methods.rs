@@ -75,134 +75,192 @@ impl Vm {
                 Some(IteratorRecord { done: true, .. }) => {
                     return vm.iterator_result(Value::UNDEFINED, true);
                 }
-                _ => {
-                    let atom = vm.intern_atom("next");
-                    let method = vm.get_property(p, this, atom)?;
-                    if !vm.is_function(method) {
-                        return Err(vm.type_error(p, "iterator next method is not callable".into()));
-                    }
-                    let result = vm.call_value(p, method, this, args)?;
-                    vm.require_iterator_result(p, result)?;
-                    return Ok(result);
-                }
+                _ => return vm.iterator_next_unrecorded(p, this, args),
             };
-            if kind == IteratorKind::IntlSegments {
-                return layer_hooks::intl_segment_iterator_next(vm, p, this);
-            }
-            if kind == IteratorKind::Generator {
-                return vm.generator_next(p, this, args);
-            }
-            if kind == IteratorKind::Protocol {
-                let next_method = match vm.heap.iterator(this) {
-                    Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
-                        next_method
-                    }
-                    _ => {
-                        return Err(vm.type_error(p, "iterator next method is not callable".into()));
-                    }
-                };
-                return vm.call_value(p, next_method, source, &[]);
-            }
-            if kind == IteratorKind::RegExpStringMatchAll {
-                let (input, global, unicode) = match vm.heap.iterator(this) {
-                    Some(IteratorRecord { ext, .. }) if let Some(helper) = &ext.helper => {
-                        match helper.as_ref() {
-                            IteratorHelper::RegExpStringMatchAll {
-                                input,
-                                global,
-                                unicode,
-                            } => (*input, *global, *unicode),
-                            _ => {
-                                return Err(
-                                    vm.type_error(p, "invalid RegExp string iterator".into())
-                                );
-                            }
-                        }
-                    }
-                    _ => return Err(vm.type_error(p, "invalid RegExp string iterator".into())),
-                };
-                let result = vm.regexp_exec_value(p, source, input)?;
-                if result.is_null() {
-                    if let Some(IteratorRecord { done, .. }) = vm.heap.iterator_mut(this) {
-                        *done = true;
-                    }
-                    return vm.iterator_result(Value::UNDEFINED, true);
-                }
-                return vm.with_call_roots([source, result, input], |vm| {
-                    if global {
-                        let matched_atom = vm.intern_atom("0");
-                        let matched = vm.get_property(p, result, matched_atom)?;
-                        if vm.coerce_js_string(p, matched)?.units().is_empty() {
-                            let last_index_atom = vm.intern_atom("lastIndex");
-                            let last_index = vm.get_property(p, source, last_index_atom)?;
-                            let index = vm.regexp_to_length_value(p, last_index)?;
-                            let units = vm.heap.string(input).expect("the input is a string").units();
-                            let next = super::super::regexp::advance_string_index_units(units, index, unicode);
-                            vm.set_property_with_program_mode(
-                                p,
-                                source,
-                                last_index_atom,
-                                Value::number(next as f64),
-                                true,
-                            )?;
-                        }
-                    } else if let Some(IteratorRecord { done, .. }) = vm.heap.iterator_mut(this) {
-                        *done = true;
-                    }
-                    vm.iterator_result(result, false)
-                });
-            }
-            if matches!(
-                kind,
-                IteratorKind::Map
-                    | IteratorKind::Filter
-                    | IteratorKind::Take
-                    | IteratorKind::Drop
-                    | IteratorKind::FlatMap
-                    | IteratorKind::Concat
-                    | IteratorKind::Zip
-            ) {
-                return vm.iterator_helper_next(p, this, args);
-            }
-            if kind == IteratorKind::AsyncGenerator {
-                return vm.async_generator_next(p, this, args);
-            }
-            if kind == IteratorKind::AsyncFromSync {
-                let result = vm.iterator_next_with_args(p, source, args)?;
-                vm.require_iterator_result(p, result)?;
-                return vm.async_from_sync_result(p, this, result, true);
-            }
-            // Collection iterators skip deleted slots, so they record where they stopped.
-            let mut next_position = index + 1;
-            let selected = match kind {
-                kind if kind.is_array_iterator() => {
-                    vm.array_iterator_item(p, this, source, kind, index)?
-                }
-                _ => vm.collection_iterator_item(kind, source, index).map(|(item, after)| {
-                    next_position = after;
-                    item
-                }),
-            };
-            let item = selected.map(|item| vm.iterator_item_value(item));
-            if let Some(value) = item {
-                if !kind.is_array_iterator()
-                    && let Some(IteratorRecord {
-                        index: low, ext, ..
-                    }) = vm.heap.iterator_mut(this)
-                {
-                    ext.store_position(low, next_position);
-                }
-                vm.iterator_result(value, false)
-            } else {
-                if let Some(IteratorRecord { done, source, .. }) = vm.heap.iterator_mut(this) {
-                    *done = true;
-                    if kind.is_array_iterator() {
-                        *source = Value::UNDEFINED;
-                    }
-                }
-                vm.iterator_result(Value::UNDEFINED, true)
-            }
+            vm.iterator_next_by_kind(p, this, source, kind, index, args)
         })
+    }
+
+    /// `next` of a receiver with no iterator record: its own `next` method is called.
+    fn iterator_next_unrecorded(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let atom = self.intern_atom("next");
+        let method = self.get_property(p, this, atom)?;
+        if !self.is_function(method) {
+            return Err(self.type_error(p, "iterator next method is not callable".into()));
+        }
+        let result = self.call_value(p, method, this, args)?;
+        self.require_iterator_result(p, result)?;
+        Ok(result)
+    }
+
+    /// One `next` step of the live iterator `this` (`source`, `kind`, `index`), by its kind.
+    fn iterator_next_by_kind(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        source: Value,
+        kind: IteratorKind,
+        index: usize,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if kind == IteratorKind::IntlSegments {
+            return layer_hooks::intl_segment_iterator_next(self, p, this);
+        }
+        if kind == IteratorKind::Generator {
+            return self.generator_next(p, this, args);
+        }
+        if kind == IteratorKind::Protocol {
+            return self.protocol_next(p, this, source);
+        }
+        if kind == IteratorKind::RegExpStringMatchAll {
+            return self.regexp_string_step(p, this, source);
+        }
+        if is_helper_kind(kind) {
+            return self.iterator_helper_next(p, this, args);
+        }
+        if kind == IteratorKind::AsyncGenerator {
+            return self.async_generator_next(p, this, args);
+        }
+        if kind == IteratorKind::AsyncFromSync {
+            let result = self.iterator_next_with_args(p, source, args)?;
+            self.require_iterator_result(p, result)?;
+            return self.async_from_sync_result(p, this, result, true);
+        }
+        self.iterator_item_step(p, this, source, kind, index)
+    }
+
+    /// `next` of a protocol record: the method it recorded, called on its source.
+    fn protocol_next(&mut self, p: &ResidualProgram, this: Value, source: Value) -> Result<Value, JsError> {
+        let next_method = match self.heap.iterator(this) {
+            Some(IteratorRecord { ext, .. }) if let Some(next_method) = ext.next_method => {
+                next_method
+            }
+            _ => {
+                return Err(self.type_error(p, "iterator next method is not callable".into()));
+            }
+        };
+        self.call_value(p, next_method, source, &[])
+    }
+
+    /// The step of an array or collection iterator: its next item, or done.
+    fn iterator_item_step(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        source: Value,
+        kind: IteratorKind,
+        index: usize,
+    ) -> Result<Value, JsError> {
+        // Collection iterators skip deleted slots, so they record where they stopped.
+        let mut next_position = index + 1;
+        let selected = match kind {
+            kind if kind.is_array_iterator() => {
+                self.array_iterator_item(p, this, source, kind, index)?
+            }
+            _ => self.collection_iterator_item(kind, source, index).map(|(item, after)| {
+                next_position = after;
+                item
+            }),
+        };
+        let item = selected.map(|item| self.iterator_item_value(item));
+        if let Some(value) = item {
+            if !kind.is_array_iterator()
+                && let Some(IteratorRecord {
+                    index: low, ext, ..
+                }) = self.heap.iterator_mut(this)
+            {
+                ext.store_position(low, next_position);
+            }
+            self.iterator_result(value, false)
+        } else {
+            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
+                *done = true;
+                if kind.is_array_iterator() {
+                    *source = Value::UNDEFINED;
+                }
+            }
+            self.iterator_result(Value::UNDEFINED, true)
+        }
+    }
+
+    /// The step of a RegExp string iterator `this` over `source`: the next match, or done.
+    fn regexp_string_step(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        source: Value,
+    ) -> Result<Value, JsError> {
+        let state = self.regexp_string_state(p, this)?;
+        let (input, _, _) = state;
+        let result = self.regexp_exec_value(p, source, input)?;
+        if result.is_null() {
+            if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
+                *done = true;
+            }
+            return self.iterator_result(Value::UNDEFINED, true);
+        }
+        self.with_call_roots([source, result, input], |vm| {
+            vm.regexp_string_match_result(p, this, source, result, state)
+        })
+    }
+
+    /// The input, global and unicode flags of a RegExp string iterator.
+    fn regexp_string_state(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<(Value, bool, bool), JsError> {
+        match self.heap.iterator(this) {
+            Some(IteratorRecord { ext, .. }) if let Some(helper) = &ext.helper => {
+                match helper.as_ref() {
+                    IteratorHelper::RegExpStringMatchAll {
+                        input,
+                        global,
+                        unicode,
+                    } => Ok((*input, *global, *unicode)),
+                    _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
+                }
+            }
+            _ => Err(self.type_error(p, "invalid RegExp string iterator".into())),
+        }
+    }
+
+    /// The result of a RegExp string iterator's step that found `result`: a global match of
+    /// the empty string advances `lastIndex`, and a non-global iterator is done after one.
+    fn regexp_string_match_result(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        source: Value,
+        result: Value,
+        (input, global, unicode): (Value, bool, bool),
+    ) -> Result<Value, JsError> {
+        if global {
+            let matched_atom = self.intern_atom("0");
+            let matched = self.get_property(p, result, matched_atom)?;
+            if self.coerce_js_string(p, matched)?.units().is_empty() {
+                let last_index_atom = self.intern_atom("lastIndex");
+                let last_index = self.get_property(p, source, last_index_atom)?;
+                let index = self.regexp_to_length_value(p, last_index)?;
+                let units = self.heap.string(input).expect("the input is a string").units();
+                let next = super::super::regexp::advance_string_index_units(units, index, unicode);
+                self.set_property_with_program_mode(
+                    p,
+                    source,
+                    last_index_atom,
+                    Value::number(next as f64),
+                    true,
+                )?;
+            }
+        } else if let Some(IteratorRecord { done, .. }) = self.heap.iterator_mut(this) {
+            *done = true;
+        }
+        self.iterator_result(result, false)
     }
 
     /// %ArrayIteratorPrototype%.next of this realm (`callee`) on a keys or values iterator
@@ -234,11 +292,7 @@ impl Vm {
             return None;
         }
         let Some(element) = array.elements().get(position) else {
-            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
-                *source = Value::UNDEFINED;
-            }
-            return self.iterator_result(Value::UNDEFINED, true).ok();
+            return self.exhaust_array_iterator(iterator);
         };
         if element.is_deleted() {
             return None;
@@ -247,4 +301,27 @@ impl Vm {
         let value = if kind == IteratorKind::ArrayKeys { Value::number(position as f64) } else { element };
         self.iterator_result(value, false).ok()
     }
+
+    /// The done result of a plain array iterator whose position is past its elements.
+    fn exhaust_array_iterator(&mut self, iterator: Value) -> Option<Value> {
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+            *source = Value::UNDEFINED;
+        }
+        self.iterator_result(Value::UNDEFINED, true).ok()
+    }
+}
+
+/// Whether `kind` is a lazy iterator helper, whose `next` is `Vm::iterator_helper_next`.
+fn is_helper_kind(kind: IteratorKind) -> bool {
+    matches!(
+        kind,
+        IteratorKind::Map
+            | IteratorKind::Filter
+            | IteratorKind::Take
+            | IteratorKind::Drop
+            | IteratorKind::FlatMap
+            | IteratorKind::Concat
+            | IteratorKind::Zip
+    )
 }
