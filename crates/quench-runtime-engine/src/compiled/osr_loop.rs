@@ -245,9 +245,6 @@ fn held_registers(
     let Some(header_live) = header_live else { return std::collections::BTreeMap::new() };
     // A register holding a capture's value roots the paths read through it, with no steps.
     let mut held = receivers::captured(instructions, header_live);
-    let definitions = |register: Register| {
-        instructions.iter().copied().filter(move |instruction| number_definition(*instruction) == Some(register))
-    };
     let mut pending: std::collections::BTreeSet<Register> = instructions
         .iter()
         .copied()
@@ -255,31 +252,16 @@ fn held_registers(
         .chain(objects.iter().copied())
         .filter(|register| {
             !quench_runtime::compile::liveness::register_in(header_live, usize::from(*register))
-                && definitions(*register).next().is_some()
-                && definitions(*register).all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
+                && definitions_of(instructions, *register).next().is_some()
+                && definitions_of(instructions, *register).all(|instruction| quench_runtime::staged::reads_named_field(instruction.op()))
         })
         .collect();
-    // A path through a register still pending waits for it; a register whose definitions
-    // read different paths, or wait on one another, holds no field.
     loop {
-        let mut decided = Vec::new();
-        for register in pending.iter().copied() {
-            let mut paths = Vec::new();
-            for instruction in definitions(register) {
-                let waits = field_base(instruction, sites).and_then(FieldBase::register_index);
-                if waits.is_some_and(|base| pending.contains(&base)) {
-                    paths.clear();
-                    break;
-                }
-                paths.push(field_path(instruction, sites, &held));
-            }
-            if paths.is_empty() {
-                continue;
-            }
-            let first = paths[0].clone();
-            let one = first.as_ref().filter(|first| paths.iter().all(|path| path.as_ref().is_some_and(|path| path.reads_as(first))));
-            decided.push((register, one.cloned()));
-        }
+        let decided: Vec<(Register, Option<FieldPath>)> = pending
+            .iter()
+            .copied()
+            .filter_map(|register| decide_path(instructions, sites, &held, &pending, register).map(|path| (register, path)))
+            .collect();
         if decided.is_empty() {
             return held;
         }
@@ -290,6 +272,39 @@ fn held_registers(
             }
         }
     }
+}
+
+/// The instructions that define `register` as a Number.
+fn definitions_of(instructions: &[WideInstruction], register: Register) -> impl Iterator<Item = WideInstruction> + '_ {
+    instructions.iter().copied().filter(move |instruction| number_definition(*instruction) == Some(register))
+}
+
+/// The path a pending register's definitions all read, as `held_registers` decides it: `None` where the register is not
+/// decided yet (no definition, or one waiting on another pending register), else `Some` of the path, if they agree on one.
+/// A path through a register still pending waits for it; a register whose definitions read different paths, or wait on one
+/// another, holds no field.
+fn decide_path(
+    instructions: &[WideInstruction],
+    sites: &[FieldSite],
+    held: &std::collections::BTreeMap<Register, FieldPath>,
+    pending: &std::collections::BTreeSet<Register>,
+    register: Register,
+) -> Option<Option<FieldPath>> {
+    let mut paths = Vec::new();
+    for instruction in definitions_of(instructions, register) {
+        let waits = field_base(instruction, sites).and_then(FieldBase::register_index);
+        if waits.is_some_and(|base| pending.contains(&base)) {
+            paths.clear();
+            break;
+        }
+        paths.push(field_path(instruction, sites, held));
+    }
+    if paths.is_empty() {
+        return None;
+    }
+    let first = paths[0].clone();
+    let one = first.as_ref().filter(|first| paths.iter().all(|path| path.as_ref().is_some_and(|path| path.reads_as(first))));
+    Some(one.cloned())
 }
 
 pub(crate) use quench_runtime::vm::engine_types::FieldUse;
@@ -419,7 +434,24 @@ fn tagged_registers_with_failure(
         .filter(|instruction| !is_move_row(*instruction))
         .flat_map(number_reads)
         .collect();
-    let mut tagged: std::collections::BTreeSet<Register> = instructions
+    let mut tagged: std::collections::BTreeSet<Register> = tag_sources(instructions, constants, dynamic_arrays, &numeric_uses)
+        .chain(held.iter().copied())
+        .chain(callee_and_receiver_tags(instructions))
+        .chain(store_tags(instructions))
+        .collect();
+    propagate_tagged(instructions, constants, header, &mut tagged)?;
+    Ok(tagged)
+}
+
+/// The registers an instruction of the region tags by its own result or its operands: identity tests, the results of
+/// tagged-typed instructions, array reads, call windows, strict tests, and the non-Number constants a load defines.
+fn tag_sources<'a>(
+    instructions: &'a [WideInstruction],
+    constants: &'a [Value],
+    dynamic_arrays: &'a std::collections::BTreeSet<Register>,
+    numeric_uses: &'a std::collections::BTreeSet<Register>,
+) -> impl Iterator<Item = Register> + 'a {
+    instructions
         .iter()
         .filter_map(|instruction| identity_branch(*instruction, constants).map(|branch| branch.register))
         .chain(
@@ -433,7 +465,7 @@ fn tagged_registers_with_failure(
         // its values' webs instead (`representations`), as its register may hold Numbers too.
         .chain(instructions.iter().filter_map(|instruction| array_read(*instruction))
             .filter(|register| !dynamic_arrays.contains(register)))
-        .chain(instructions.iter().enumerate().flat_map(|(offset, instruction)| call_window_tagged(instructions, &numeric_uses, offset, instruction)))
+        .chain(instructions.iter().enumerate().flat_map(|(offset, instruction)| call_window_tagged(instructions, numeric_uses, offset, instruction)))
         // The register a strict test against a non-Number constant compares is tagged: its value may be a string.
         .chain(instructions.iter().filter_map(|instruction| strict_constant_test(*instruction, constants).map(|(register, _)| register)))
         .chain(instructions.iter().filter_map(|instruction| {
@@ -447,37 +479,44 @@ fn tagged_registers_with_failure(
                 .is_none()
                 .then_some(destination)
         }))
-        .chain(held.iter().copied())
-        // A call's callee that only field or element reads define holds a function (a native one the
-        // region calls in place); a register the loop also computes numbers into stays untagged.
-        .chain(instructions.iter().filter(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())).map(|instruction| instruction.register_b())
-            .filter(|callee| loads_alone_define(instructions, *callee, is_receiver_load)))
+}
+
+/// The registers a region's objects and callees hold: a call's callee that only field or element reads define, a field
+/// receiver the region's field or element reads give (or one it never writes), and a truthiness test of a value only field
+/// reads give (a field may hold an object).
+fn callee_and_receiver_tags(instructions: &[WideInstruction]) -> impl Iterator<Item = Register> + '_ {
+    // A call's callee that only field or element reads define holds a function (a native one the
+    // region calls in place); a register the loop also computes numbers into stays untagged.
+    instructions.iter().filter(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())).map(|instruction| instruction.register_b())
+        .filter(move |callee| loads_alone_define(instructions, *callee, is_receiver_load))
         // A field receiver the region's field or element reads give, or one it never writes (its entry value), holds an object.
-        .chain(instructions.iter().filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op())).filter_map(|instruction| {
+        .chain(instructions.iter().filter(|instruction| quench_runtime::staged::reads_named_field(instruction.op())).filter_map(move |instruction| {
             let receiver = object_reads(*instruction)?;
             (loads_alone_define(instructions, receiver, is_receiver_load) || !instructions.iter().any(|candidate| candidate.defined_register() == Some(receiver)))
                 .then_some(receiver)
         }))
         // A branch on a value only field reads give tests its truthiness tagged:
         // a field may hold an object.
-        .chain(instructions.iter().filter(|instruction| is_truthiness_row(**instruction)).filter_map(|instruction| {
+        .chain(instructions.iter().filter(|instruction| is_truthiness_row(**instruction)).filter_map(move |instruction| {
             let value = instruction.register_a();
             field_reads_alone_define(instructions, value).then_some(value)
         }))
-        // A store whose receiver the region redefines passes its receiver, and a value only
-        // field reads give (which may be an object), tagged to the VM's cached store
-        // (`LoopRegion::dynamic_field_stores`); a Number result is boxed at the store.
-        .chain(instructions.iter().filter_map(|instruction| instruction.field_store_register().filter(|&receiver|
-            instructions.iter().any(|candidate| candidate.defined_register() == Some(receiver)))))
+}
+
+/// The registers a region's stores tag: a store whose receiver the region redefines passes its receiver, and a store of a value
+/// only field reads give (which may be an object) is tagged as the VM's cached store takes it.
+fn store_tags(instructions: &[WideInstruction]) -> impl Iterator<Item = Register> + '_ {
+    // A store whose receiver the region redefines passes its receiver, and a value only
+    // field reads give (which may be an object), tagged to the VM's cached store
+    // (`LoopRegion::dynamic_field_stores`); a Number result is boxed at the store.
+    instructions.iter().filter_map(|instruction| instruction.field_store_register().filter(|&receiver|
+            instructions.iter().any(|candidate| candidate.defined_register() == Some(receiver))))
         // Any store of a value only field reads give stores it tagged: it may be an object,
         // which the entry's barrier on the receiver covers (`loop_entry_in_lane`).
-        .chain(instructions.iter().filter(|instruction| admitted_store(**instruction)).filter_map(|instruction| {
+        .chain(instructions.iter().filter(|instruction| admitted_store(**instruction)).filter_map(move |instruction| {
             let value = instruction.register_a();
             field_reads_alone_define(instructions, value).then_some(value)
         }))
-        .collect();
-    propagate_tagged(instructions, constants, header, &mut tagged)?;
-    Ok(tagged)
 }
 
 /// Extends `tagged` along moves and type tests to the fixed point where every number definition
@@ -1352,6 +1391,14 @@ impl Admission<'_> {
 
 /// The region of the loop from `header` to its backward jump at `backedge`, when every
 /// instruction in it is one the tier lowers.
+/// Whether the span `start..=end` of a `len`-instruction function is one a region may take (`MAX_REGION_INSTRUCTIONS`).
+fn check_region_span(len: usize, start: usize, end: usize, backedge: u32) -> Result<(), RegionAnalysisFailure> {
+    if start > end || end >= len || end - start >= MAX_REGION_INSTRUCTIONS {
+        return Err(RegionAnalysisFailure { reason: RegionRejection::RegionTooLarge, pc: backedge });
+    }
+    Ok(())
+}
+
 pub(crate) fn region(
     function: &Function,
     decoded: &[WideInstruction],
@@ -1364,12 +1411,7 @@ pub(crate) fn region(
     native_call: &dyn Fn(usize) -> bool,
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
     let (start, end) = (header as usize, backedge as usize);
-    if start > end || end >= decoded.len() || end - start >= MAX_REGION_INSTRUCTIONS {
-        return Err(RegionAnalysisFailure {
-            reason: RegionRejection::RegionTooLarge,
-            pc: backedge,
-        });
-    }
+    check_region_span(decoded.len(), start, end, backedge)?;
     let header_live = live.and_then(|live| live.get(start));
     let admitted = admit_region(
         decoded[start..=end].to_vec(),
@@ -1589,16 +1631,7 @@ impl<'a, 'c> RolesPass<'a, 'c> {
             stored_fixed: stored_fixed_names(instructions, written),
             defined_registers: written.clone(),
             calls: instructions.iter().any(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())),
-            admission: Admission {
-                constants,
-                boxed: boxed(instructions),
-                roles: std::collections::BTreeMap::new(),
-                captures: Vec::new(),
-                fields: Vec::new(),
-                numbers: std::collections::BTreeMap::new(),
-                values: std::collections::BTreeMap::new(),
-                field_arrays: std::collections::BTreeMap::new(),
-            },
+            admission: empty_admission(constants, instructions),
             field_reads: std::collections::BTreeMap::new(),
             dynamic_field_reads: std::collections::BTreeMap::new(),
             field_stores: std::collections::BTreeMap::new(),
@@ -1802,6 +1835,20 @@ fn split_stored_captures(captures: Vec<u16>, instructions: &[WideInstruction]) -
         .map(|instruction| instruction.capture_slot())
         .collect();
     captures.into_iter().partition(|slot| stored.contains(slot))
+}
+
+/// The admission of a region's instructions before any is admitted: nothing yet proved, its allocations boxed.
+fn empty_admission<'c>(constants: &'c [Value], instructions: &[WideInstruction]) -> Admission<'c> {
+    Admission {
+        constants,
+        boxed: boxed(instructions),
+        roles: std::collections::BTreeMap::new(),
+        captures: Vec::new(),
+        fields: Vec::new(),
+        numbers: std::collections::BTreeMap::new(),
+        values: std::collections::BTreeMap::new(),
+        field_arrays: std::collections::BTreeMap::new(),
+    }
 }
 
 /// The names the region stores on a receiver it never rewrites: a store on `this`, or on a register no instruction defines.
@@ -2138,6 +2185,14 @@ fn admit_object_row(
         // A capture's or global's store runs as the binding's own (`Lowering::global_cell`), and a binding it does not take
         // leaves; the entry snapshot holds no slot the region stores (`stored_captures`).
         _ if stores_binding(instruction) => Some(admit_binding_store(admission, instruction, tagged, defined_registers)),
+        _ => admit_name_or_allocation_row(admission, instruction, tagged),
+    }
+}
+
+/// Admits a name read, an allocation, a defined array element or an environment slot's read, or `None` where the instruction is
+/// none of them.
+fn admit_name_or_allocation_row(admission: &mut Admission<'_>, instruction: WideInstruction, tagged: &std::collections::BTreeSet<Register>) -> Option<Option<()>> {
+    match instruction.op() {
         // A global binding's read (`Vm::global_reads_in_lane`), a Number where arithmetic reads it.
         opcode if quench_runtime::staged::reads_name(opcode) => Some(admit_name_read(admission, instruction, tagged)),
         // A literal or construction allocates without collecting, a due collection leaving
