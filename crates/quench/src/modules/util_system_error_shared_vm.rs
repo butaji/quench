@@ -1,5 +1,5 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
 include!("uv_errors.rs");
@@ -103,7 +103,7 @@ pub(crate) fn error_map(
 
 // The SDK uv.cc emits once per environment, before validating the error number.
 fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     if !state.borrow().cli_options.enabled("--pending-deprecation") {
         return Ok(());
     }
@@ -203,7 +203,7 @@ pub(crate) fn coded_system_error(
 
 /// `SystemError.prototype`: an `Error` whose `toString` names the code.
 fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     if let Some(prototype) = state.borrow().builtin_cache.get(SYSTEM_ERROR_CLASS).copied() {
         return Ok(prototype);
     }

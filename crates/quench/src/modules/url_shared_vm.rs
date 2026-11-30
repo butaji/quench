@@ -2,7 +2,7 @@
 //! through: the WHATWG classes (`url_whatwg_shared_vm`), the legacy API
 //! (`url_legacy_shared_vm`) and the file URL conversions.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, get, Context};
+use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
@@ -96,7 +96,7 @@ pub(crate) fn is_url_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
     // The intrinsic `String.prototype`, read once: every path argument asks.
     const CACHE_KEY: &str = "\0url:String.prototype";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let cached = shared.borrow().builtin_cache.get(CACHE_KEY).copied();
     let prototype = match cached {
         Some(prototype) => prototype,

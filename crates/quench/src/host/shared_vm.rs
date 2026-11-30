@@ -1,5 +1,6 @@
 //! The existing Node host adapted to the shared VM; Node policy stays in modules.
 
+use crate::modules::js::{node_host, node_state};
 use super::NodeHost;
 use quench_runtime::{HostCallback, HostFunctionDescriptor, NativeContext, RootedError, SystemHost};
 
@@ -61,7 +62,7 @@ pub(crate) fn call_linked(
     id: quench_runtime::HostFunctionId,
     args: &[quench_runtime::RootId],
 ) -> Result<Option<quench_runtime::RootId>, RootedError> {
-    let callback = context.host_as::<NodeHost>().capabilities.operations[id.0 as usize];
+    let callback = node_host(context).capabilities.operations[id.0 as usize];
     if std::ptr::fn_addr_eq(callback, crate::host::unlinked_operation as HostCallback) {
         return Ok(None);
     }
@@ -171,7 +172,7 @@ impl quench_runtime::Host for NodeHost {
     }
 
     fn after_collection(context: &mut quench_runtime::CollectionContext<'_>) {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let hooks: Vec<_> = shared.borrow().armed_hooks().collect();
         for hooks in hooks {
             (hooks.prune_at_collection)(context);
@@ -486,9 +487,7 @@ impl quench_runtime::Host for NodeHost {
         context.scoped(crate::modules::text_decoder_shared_vm::install_global)?;
         #[cfg(feature = "profile-memory")]
         context.profile_memory_checkpoint("node_text_decoder");
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .reset_cached_vm_roots();
         context.scoped(crate::modules::process_shared_vm::initialize)?;
@@ -510,15 +509,15 @@ impl quench_runtime::Host for NodeHost {
         commonjs::initialize(context)?;
         #[cfg(feature = "profile-memory")]
         context.profile_memory_checkpoint("node_commonjs");
-        context.host_as::<crate::host::NodeHost>().bootstrapped = true;
+        node_host(context).bootstrapped = true;
         Ok(())
     }
 
     fn resume(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
         Self::resume_at_rest(context)?;
-        if !context.host_as::<crate::host::NodeHost>().bootstrapped {
+        if !node_host(context).bootstrapped {
             commonjs::finish_initialize(context)?;
-            context.host_as::<crate::host::NodeHost>().bootstrapped = true;
+            node_host(context).bootstrapped = true;
         }
         Ok(())
     }
@@ -540,9 +539,7 @@ impl quench_runtime::Host for NodeHost {
 
 /// The shared EventEmitter, and the process streams that take part in its protocol.
 fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let event_data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let event_data = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
@@ -593,7 +590,7 @@ fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedEr
 
 /// `globalThis.gc` under `--expose-gc`.
 fn install_gc_global(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let shared = shared.borrow();
     let expose_gc = shared.cli_options.expose_gc;
     drop(shared);

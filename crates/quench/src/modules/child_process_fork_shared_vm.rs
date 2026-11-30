@@ -1,6 +1,6 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn invalid(
@@ -108,9 +108,7 @@ pub(crate) fn plan(
     options = copied;
     let shell = context.boolean(false);
     define(context, options, "shell", shell)?;
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("fork has no process"))?;

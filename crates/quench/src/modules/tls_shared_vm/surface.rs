@@ -4,7 +4,7 @@
 
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::host_members::{accessors, constructor, current, function, members, methods};
-use crate::modules::js::{call_method, get, is_nullish, set, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 members!(Surface, "tlsSurface", [
@@ -440,7 +440,7 @@ fn ca_certificates(c: &mut Context<'_>, kind: RootId) -> Outcome {
         return Ok(value);
     }
     let use_system = {
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(c);
         let state = shared.borrow();
         let options = &state.cli_options;
         !options.enabled("--no-use-system-ca")

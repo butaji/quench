@@ -5,7 +5,7 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, illegal_constructor, inspect_as,
@@ -271,7 +271,7 @@ pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
 }
 
 fn clock_ns(c: &mut Context<'_>) -> i64 {
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.clone();
+    let control = node_state(c).borrow().process_control.clone();
     control.monotonic_now_ns().unwrap_or_default() as i64
 }
 

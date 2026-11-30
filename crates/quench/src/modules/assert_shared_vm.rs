@@ -7,7 +7,7 @@
 //! source for `ok`, and the throws/rejects/match families' explanations.
 use super::console_format_shared_vm::{self as format, Layout, Options};
 use super::util_comparisons_shared_vm::{self as comparisons, Mode};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, node_state, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
@@ -204,12 +204,12 @@ fn is_object_like(c: &Context<'_>, value: RootId) -> bool {
 }
 
 fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(key).copied()
+    node_state(c).borrow().builtin_cache.get(key).copied()
 }
 
 fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<(), RootedError> {
     let retained = c.retain(value)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(key.into(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(key.into(), retained);
     Ok(())
 }
 

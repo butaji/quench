@@ -4,6 +4,7 @@
 //! The entry timeline and observers live in `perf_timeline`, histograms in
 //! `perf_histogram`; this module assembles them and keeps the group's shared data
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use.
+use crate::modules::js::node_state;
 use super::event_target_shared_vm::missing_args;
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -91,13 +92,12 @@ const UNREACHED_MILESTONE: f64 = -1.0;
 
 /// The group's shared data, building the module on first use.
 pub(super) fn shared_api(c: &mut Context<'_>) -> Outcome {
-    let api = c.host_as::<crate::host::NodeHost>().shared_state().borrow().performance_native.api;
+    let api = node_state(c).borrow().performance_native.api;
     if let Some(api) = api {
         return Ok(api);
     }
     crate::host::shared_vm::commonjs::perf_hooks_module(c)?;
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .performance_native
         .api
@@ -301,7 +301,7 @@ pub(super) fn plain_object(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Ou
 
 /// The monotonic milliseconds since the time origin.
 pub(super) fn elapsed_ms(c: &mut Context<'_>) -> f64 {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.performance_elapsed_ms()
+    node_state(c).borrow().process_control.performance_elapsed_ms()
 }
 
 pub(crate) fn now(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
@@ -347,7 +347,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
         put(c, api, member, method)?;
     }
     let retained = c.retain(api)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().performance_native.api = Some(retained);
+    node_state(c).borrow_mut().performance_native.api = Some(retained);
 
     let binding = super::performance_binding_shared_vm::binding(c)?;
     let constants = get(c, binding, "constants")?;
@@ -558,7 +558,7 @@ pub(crate) fn mark_resource_timing(c: &mut Context<'_>, _: RootId, args: &[RootI
 
 /// `process.hrtime()` in milliseconds, as `eventLoopUtilization` reads it.
 fn hrtime_ms(c: &mut Context<'_>) -> f64 {
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.clone();
+    let control = node_state(c).borrow().process_control.clone();
     let ns = control.monotonic_now_ns().unwrap_or_default().trunc();
     let seconds = (ns / NANOS_PER_SECOND).trunc();
     seconds * MILLIS_PER_SECOND + (ns - seconds * NANOS_PER_SECOND) / NANOS_PER_MILLI
@@ -584,7 +584,7 @@ pub(crate) fn event_loop_utilization(c: &mut Context<'_>, _: RootId, args: &[Roo
         let zero = c.number(0.0);
         return plain_object(c, &[("idle", zero), ("active", zero), ("utilization", zero)]);
     }
-    let idle_time = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.event_loop_idle_ms();
+    let idle_time = node_state(c).borrow().process_control.event_loop_idle_ms();
     let first = arg(c, args, 0);
     let second = arg(c, args, 1);
     if c.truthy_rooted(second)? {
@@ -645,12 +645,12 @@ pub(crate) fn node_timing_milestone(c: &mut Context<'_>, _: RootId, _: &[RootId]
 }
 
 pub(crate) fn node_timing_idle_time(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let idle = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.event_loop_idle_ms();
+    let idle = node_state(c).borrow().process_control.event_loop_idle_ms();
     Ok(c.number(idle))
 }
 
 pub(crate) fn node_timing_uv_metrics(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let iterations = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.event_loop_iterations() as f64;
+    let iterations = node_state(c).borrow().process_control.event_loop_iterations() as f64;
     let loop_count = c.number(iterations);
     let waiting = c.number(0.0);
     plain_object(c, &[("loopCount", loop_count), ("events", loop_count), ("eventsWaiting", waiting)])

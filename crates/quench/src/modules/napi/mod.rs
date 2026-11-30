@@ -11,7 +11,7 @@
 //! JavaScript exceptions raised while an addon runs become the environment's pending
 //! exception; the trampoline rethrows it when the addon returns, as Node does.
 
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::{
     cell::{Cell, RefCell},
@@ -155,7 +155,7 @@ impl Env {
         });
         let env = Box::into_raw(env);
         ENVS.with(|envs| envs.borrow_mut().push(env));
-        c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut()
+        node_state(c).borrow_mut()
             .poll_on(crate::host::node_host::PollSlot::Napi, |runtime, program, _| work::poll(runtime, program));
         Ok(env)
     }

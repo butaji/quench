@@ -83,11 +83,11 @@ impl Default for State {
     }
 }
 
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 
 /// The watch API (`facade::watch_api`), built when `fs` first needs it.
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = context.host_as::<crate::host::NodeHost>().shared_state().borrow().fs_watch.api {
+    if let Some(api) = node_state(context).borrow().fs_watch.api {
         return Ok(api);
     }
     let api = facade::watch_api(context)?;
@@ -100,7 +100,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let api = context.retain(api)?;
     let dispatch = context.host_function(crate::host::shared_vm::operation!("fsWatchDispatch"))?;
     let dispatch = context.retain(dispatch)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let mut state = state.borrow_mut();
     state.fs_watch.api = Some(api);
     state.fs_watch.dispatch = Some(dispatch);
@@ -189,7 +189,7 @@ fn clone_options(
 pub(crate) fn event_binding(
     context: &mut NativeContext<'_>,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let Some(api) = shared.borrow().fs_watch.api else {
         return Ok(context.undefined());
     };
@@ -270,7 +270,7 @@ fn ignore_matcher(
                 )?;
                 return Err(context.throw(error));
             }
-            let state = context.host_as::<crate::host::NodeHost>().shared_state();
+            let state = node_state(context);
             let api = state
                 .borrow()
                 .fs_watch
@@ -364,7 +364,7 @@ pub(crate) fn ignore_pattern(
         return Ok(context.boolean(false));
     }
     let regexp = get(context, data, "regexp")?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -382,7 +382,7 @@ pub(crate) fn ignore_regexp(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let regexp = context.host_function_data()?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -412,7 +412,7 @@ pub(super) fn path_argument(
     let pathname = if pathname.is_absolute() {
         pathname
     } else {
-        let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+        let cwd = node_state(context).borrow().cwd.clone();
         cwd.current_path()
             .map_err(|error| RootedError::host(error.to_string()))?
             .join(pathname)
@@ -493,7 +493,7 @@ pub(crate) fn watch(
     let (pathname, filename) = path(context, filename)?;
     let ignore = get(context, options, "ignore")?;
     let matcher = ignore_matcher(context, ignore)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -536,7 +536,7 @@ fn register(
     encoding: String,
     options: Option<RootId>,
 ) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let weak = context.host_weak_root(handle)?;
     let id = {
         let mut state = state.borrow_mut();
@@ -617,7 +617,7 @@ pub(super) fn raw_watch(
     callback: RootId,
 ) -> Result<RootId, RootedError> {
     let (pathname, filename) = path_argument(context, filename, "path")?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let api = state
         .borrow()
         .fs_watch
@@ -654,7 +654,7 @@ fn attach_signal(
         } else {
             let add = get(context, signal, "addEventListener")?;
             let event = context.string_rooted("abort");
-            let state = context.host_as::<crate::host::NodeHost>().shared_state();
+            let state = node_state(context);
             let events = state
                 .borrow()
                 .event_targets_api
@@ -683,7 +683,7 @@ fn handle_id(
     context: &mut NativeContext<'_>,
     handle: RootId,
 ) -> Result<u64, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     for (id, entry) in &state.borrow().fs_watch.handles {
         if let Some(candidate) = context.resolve_host_weak_root(entry.weak) {
             if context.strict_equal_rooted(candidate, handle)? {
@@ -718,7 +718,7 @@ pub(crate) fn handle_close(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let root = stop(&mut state.borrow_mut().fs_watch, id);
     if let Some(root) = root {
         context.release_root(root);
@@ -738,9 +738,7 @@ pub(crate) fn handle_ref(
         .map(|value| context.truthy_rooted(value))
         .transpose()?
         .unwrap_or(false);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .fs_watch
         .handles
@@ -756,9 +754,7 @@ pub(crate) fn handle_has_ref(
 ) -> Result<RootId, RootedError> {
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
-    let referenced = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let referenced = node_state(context)
         .borrow()
         .fs_watch
         .handles
@@ -775,9 +771,7 @@ pub(crate) fn handle_initialized(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let initialized = !matches!(
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .fs_watch
             .handles
@@ -802,7 +796,7 @@ pub(crate) fn close(
         return Ok(context.undefined());
     }
     let id = handle_id(context, handle)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if matches!(
         state
             .borrow()
@@ -884,7 +878,7 @@ pub(crate) fn dispatch(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let Some(delivery) = state.borrow_mut().fs_watch.deliveries.pop_front() else {
         return Ok(context.undefined());
     };

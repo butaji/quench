@@ -1,5 +1,5 @@
 //! Native net option validation before any transport effect.
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 
@@ -329,9 +329,7 @@ pub(super) fn connect_family_options(
         .rooted_value(auto)
         .is_some_and(|value| value.is_null() || value.is_undefined())
     {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .net_auto_select_family
     } else if let Some(value) = context.rooted_value(auto).and_then(|value| value.as_bool()) {

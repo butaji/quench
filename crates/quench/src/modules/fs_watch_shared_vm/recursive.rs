@@ -1,12 +1,12 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
 
 
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let parent = shared
         .borrow()
         .fs_watch

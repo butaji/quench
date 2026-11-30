@@ -1,5 +1,6 @@
 //! Scheduler queues and callbacks owned by the shared Node host.
 
+use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -41,7 +42,7 @@ pub(crate) fn queue_next_tick(
 ) -> Result<(), RootedError> {
     let values = if args.is_empty() { context.undefined() } else { context.array_rooted(args)? };
     let resource = context.record_rooted(false, &TICK_OBJECT_FIELDS, &[callback, values])?;
-    let id = super::async_hooks_shared_vm::create_context(&context.host_as::<crate::host::NodeHost>().shared_state());
+    let id = super::async_hooks_shared_vm::create_context(&node_state(context));
     super::async_hooks_shared_vm::emit_init(context, resource, "TickObject", id)?;
     let execution = Some(CallbackExecution {
         lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
@@ -53,7 +54,7 @@ pub(crate) fn queue_next_tick(
     // callable is only an invocation view, as for Timeout handles; it is never exposed to
     // guest code, so every tick without a receiver shares one.
     let receiverless = context.rooted_value(receiver).is_some_and(|value| value.is_undefined());
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let cached = receiverless.then(|| shared.borrow().tick_invocation).flatten();
     let invocation = match cached {
         Some(invocation) => invocation,
@@ -68,9 +69,7 @@ pub(crate) fn queue_next_tick(
     let callback = context.retain(invocation)?;
     let receiver = context.retain(resource)?;
     let args = Vec::new();
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .queue_shared_next_tick(SharedCallback {

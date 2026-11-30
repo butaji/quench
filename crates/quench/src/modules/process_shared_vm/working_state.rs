@@ -1,5 +1,6 @@
 //! Working state: `process.cwd`, `chdir`, `umask` and `hrtime`.
 
+use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, throw_with_code, Plain};
 use super::*;
 
@@ -9,7 +10,7 @@ pub(crate) fn cwd(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     crate::host::startup_snapshot::refuse_process_state(context, "process.cwd()")?;
-    let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+    let cwd = node_state(context).borrow().cwd.clone();
     match cwd.query_path() {
         Ok(path) => Ok(context.string_rooted(&path.to_string_lossy())),
         Err(error) => {
@@ -32,9 +33,7 @@ const NANOSECONDS_PER_SECOND: f64 = quench_runtime::units::NANOSECONDS_PER_SECON
 
 /// The monotonic clock `process.hrtime` reads, in nanoseconds.
 fn monotonic_ns(context: &mut NativeContext<'_>) -> Result<f64, RootedError> {
-    let control = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let control = node_state(context)
         .borrow()
         .process_control
         .clone();
@@ -119,7 +118,7 @@ pub(crate) fn chdir(
     let Some(directory) = context.string_text(directory)? else {
         return Err(chdir_type_error(context)?);
     };
-    let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+    let cwd = node_state(context).borrow().cwd.clone();
     match process_state::change_directory_cwd(&cwd, &directory) {
         Ok(()) => Ok(context.undefined()),
         Err(error) => {
@@ -154,9 +153,7 @@ pub(crate) fn umask(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(mask) = args.first().copied() else {
-        let current = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let current = node_state(context)
             .borrow()
             .process_control
             .umask();
@@ -188,9 +185,7 @@ pub(crate) fn umask(
             "The \"mask\" argument must be of type number or string",
         ));
     };
-    let previous = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let previous = node_state(context)
         .borrow()
         .process_control
         .update_umask(parsed);

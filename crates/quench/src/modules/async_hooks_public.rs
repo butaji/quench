@@ -2,7 +2,7 @@
 use super::async_hooks_shared_vm as engine;
 use super::host_members::leading;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, call_method, get, put, Context};
+use crate::modules::js::{Context, arg, call_method, get, node_state, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The function data's private keys of an instance's fields.
@@ -125,7 +125,7 @@ pub(crate) fn validate_function(c: &mut Context<'_>, value: RootId, name: &str) 
 /// Whether a microtask queued now must carry async context: Node's
 /// `AsyncContextFrame.current() || enabledHooksExist()`, which `queueMicrotask` tests.
 pub(crate) fn microtask_carries_context(c: &mut Context<'_>) -> Result<bool, RootedError> {
-    let store = c.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks.has_visible_store();
+    let store = node_state(c).borrow().async_hooks.has_visible_store();
     Ok(store || super::async_hook_registry_shared_vm::hooks_exist(c)?)
 }
 fn method(c: &mut Context<'_>, holder: RootId, name: &str, op: MarkedOperation, data: RootId) -> Result<(), RootedError> {

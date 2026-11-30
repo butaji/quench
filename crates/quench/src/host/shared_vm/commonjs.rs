@@ -2,7 +2,7 @@
 
 use super::typescript_files::TypeScriptFile;
 use crate::host::EntryGoal;
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 
@@ -151,7 +151,7 @@ pub(crate) fn entry_path(path: &Path, addons_enabled: bool) -> Result<PathBuf, S
 
 /// Match Node's tryGetCwd fallback for eval and stdin module setup.
 fn inline_directory(context: &mut Context<'_>) -> Result<PathBuf, RootedError> {
-    let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+    let cwd = node_state(context).borrow().cwd.clone();
     if let Ok(path) = cwd.query_path() {
         return Ok(path);
     }
@@ -554,7 +554,7 @@ pub(super) fn initialize(context: &mut Context<'_>) -> Result<(), RootedError> {
     // builtin loader in both Script and Module goals. Keep it under a private
     // global key so ESM does not acquire a user-visible global `require`.
     let bootstrap_filename =
-        inline_directory(context)?.join(context.host_as::<crate::host::NodeHost>().inline_source.label());
+        inline_directory(context)?.join(node_host(context).inline_source.label());
     let bootstrap_require = create_require(context, &bootstrap_filename)?;
     set(context, global, BOOTSTRAP_REQUIRE, bootstrap_require)?;
     context.release_root(bootstrap_require);
@@ -607,12 +607,12 @@ pub(super) fn initialize(context: &mut Context<'_>) -> Result<(), RootedError> {
     #[cfg(feature = "profile-memory")]
     context.profile_memory_checkpoint("node_console_global");
     crate::host::resident_pages::release_read_only_pages();
-    if let Some(kind) = context.host_as::<crate::host::NodeHost>().building_snapshot {
+    if let Some(kind) = node_host(context).building_snapshot {
         crate::host::startup_snapshot::preload(context, kind)?;
-        let builtins = std::mem::take(&mut context.host_as::<crate::host::NodeHost>().snapshot_builtins);
+        let builtins = std::mem::take(&mut node_host(context).snapshot_builtins);
         let names: Vec<&str> = builtins.iter().map(String::as_str).collect();
         let loaded = crate::host::startup_snapshot::preload_named(context, &names);
-        context.host_as::<crate::host::NodeHost>().snapshot_builtins = builtins;
+        node_host(context).snapshot_builtins = builtins;
         return loaded;
     }
     finish_initialize(context)
@@ -621,9 +621,9 @@ pub(super) fn initialize(context: &mut Context<'_>) -> Result<(), RootedError> {
 /// The module record, globals and printing of an inline entry (`-e`, `-p`), as Node's
 /// `evalScript` binds them (a source route: `HostSourceRoutes::inline_entry`).
 pub(crate) fn install_inline_entry(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let filename = inline_directory(context)?.join(context.host_as::<crate::host::NodeHost>().inline_source.label());
+    let filename = inline_directory(context)?.join(node_host(context).inline_source.label());
     let module = module_record(context, &filename, None, false)?;
-    let label = context.host_as::<crate::host::NodeHost>().inline_source.label();
+    let label = node_host(context).inline_source.label();
     let label = context.string_rooted(label);
     set(context, module, "id", label)?;
     let global = context.global_root()?;
@@ -636,11 +636,11 @@ pub(crate) fn install_inline_entry(context: &mut Context<'_>) -> Result<(), Root
     let dirname = context.string_rooted(".");
     set(context, global, "__dirname", dirname)?;
     #[cfg(quench_openssl_provider)]
-    if context.host_as::<crate::host::NodeHost>().eval_crypto {
+    if node_host(context).eval_crypto {
         crate::modules::eval_globals_shared_vm::bind_crypto(context)?;
     }
-    if let Some(source) = context.host_as::<crate::host::NodeHost>().eval_print.take() {
-        let name = context.host_as::<crate::host::NodeHost>().inline_source.compilation_name();
+    if let Some(source) = node_host(context).eval_print.take() {
+        let name = node_host(context).inline_source.compilation_name();
         crate::modules::eval_globals_shared_vm::print(context, &source, name)?;
     }
     Ok(())
@@ -658,10 +658,8 @@ pub(super) fn finish_initialize(context: &mut Context<'_>) -> Result<(), RootedE
     context.scoped(initialize_cluster_worker)?;
     #[cfg(feature = "profile-memory")]
     context.profile_memory_checkpoint("node_process_channels");
-    let interactive = context.host_as::<crate::host::NodeHost>().commonjs_entry.is_none()
-        && context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+    let interactive = node_host(context).commonjs_entry.is_none()
+        && node_state(context)
             .borrow()
             .exec_argv
             .iter()
@@ -674,7 +672,7 @@ pub(super) fn finish_initialize(context: &mut Context<'_>) -> Result<(), RootedE
     context.scoped(preload_modules)?;
     #[cfg(feature = "profile-memory")]
     context.profile_memory_checkpoint("node_preloads");
-    if context.host_as::<crate::host::NodeHost>().eval_builtin_globals {
+    if node_host(context).eval_builtin_globals {
         let install = super::source_route(|routes| routes.eval_globals)
             .ok_or_else(|| RootedError::host("this binary evaluates no source"))?;
         context.scoped(install)?;
@@ -683,9 +681,9 @@ pub(super) fn finish_initialize(context: &mut Context<'_>) -> Result<(), RootedE
         crate::aot::prefix::arm(context)?;
         return Ok(());
     }
-    if let Some(entry) = context.host_as::<crate::host::NodeHost>().commonjs_entry.clone() {
+    if let Some(entry) = node_host(context).commonjs_entry.clone() {
         #[cfg(feature = "native-execution")]
-        let filename = context.host_as::<crate::host::NodeHost>().module_path(&entry.path).map_err(|error| RootedError::host(error.to_string()))?;
+        let filename = node_host(context).module_path(&entry.path).map_err(|error| RootedError::host(error.to_string()))?;
         #[cfg(not(feature = "native-execution"))]
         let filename = std::fs::canonicalize(entry.path).map_err(|error| RootedError::host(error.to_string()))?;
         #[cfg(feature = "profile-memory")]
@@ -712,9 +710,7 @@ pub(super) fn finish_initialize(context: &mut Context<'_>) -> Result<(), RootedE
 fn preload_modules(context: &mut Context<'_>) -> Result<(), RootedError> {
     // The shared option parser combines NODE_OPTIONS with the invocation
     // arguments, preserving repeated --require flags in startup order.
-    let requires = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let requires = node_state(context)
         .borrow()
         .cli_options
         .repeated_values()
@@ -799,7 +795,7 @@ const WEBSOCKET_GLOBALS: [&str; 2] = ["WebSocket", "CloseEvent"];
 /// WebSocket family on `--experimental-websocket`).
 fn web_global_enabled(context: &mut Context<'_>, name: &str) -> bool {
     !WEBSOCKET_GLOBALS.contains(&name)
-        || context.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.enabled("--experimental-websocket")
+        || node_state(context).borrow().cli_options.enabled("--experimental-websocket")
 }
 
 
@@ -843,8 +839,7 @@ pub(super) fn module_run_main(
     let filename = context
         .string_text(filename)?
         .ok_or_else(|| RootedError::host("Module.runMain entry path is not a string"))?;
-    let goal = context
-        .host_as::<crate::host::NodeHost>()
+    let goal = node_host(context)
         .commonjs_entry
         .as_ref()
         .map_or(EntryGoal::Node, |entry| entry.goal);
@@ -868,17 +863,13 @@ pub(crate) fn require_for_module(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let requested = specifier(context, args, Request::Require)?;
-    let already_tracing = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let already_tracing = node_state(context)
         .borrow()
         .module_require_trace_active;
     if already_tracing {
         return require_for_module_inner(context, parent, args);
     }
-    let subscribed = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let subscribed = node_state(context)
         .borrow()
         .diagnostics
         .channels
@@ -894,9 +885,7 @@ pub(crate) fn require_for_module(
     context.release_root(requested_value);
     set(context, event, "parentFilename", parent_filename)?;
     context.release_root(parent_filename);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .module_require_trace_active = true;
     let start_publish = crate::modules::diagnostics_channel_shared_vm::publish_named(
@@ -905,37 +894,27 @@ pub(crate) fn require_for_module(
         event,
     );
     if let Err(error) = start_publish {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .module_require_trace_active = false;
         context.release_root(event);
         return Err(error);
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .module_require_trace_active = false;
 
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .module_require_trace_active = true;
     let result = require_for_module_inner(context, parent, args);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .module_require_trace_active = false;
     match result {
         Ok(exports) => {
             set(context, event, "result", exports)?;
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
                 .module_require_trace_active = true;
             let end_publish = crate::modules::diagnostics_channel_shared_vm::publish_named(
@@ -943,9 +922,7 @@ pub(crate) fn require_for_module(
                 "tracing:module.require:end",
                 event,
             );
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
                 .module_require_trace_active = false;
             context.release_root(event);
@@ -955,9 +932,7 @@ pub(crate) fn require_for_module(
         Err(error) => {
             if let Some(exception) = error.exception {
                 set(context, event, "error", exception)?;
-                context
-                    .host_as::<crate::host::NodeHost>()
-                    .shared_state()
+                node_state(context)
                     .borrow_mut()
                     .module_require_trace_active = true;
                 let _ = crate::modules::diagnostics_channel_shared_vm::publish_named(
@@ -971,9 +946,7 @@ pub(crate) fn require_for_module(
                     event,
                 );
             }
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
                 .module_require_trace_active = false;
             context.release_root(event);
@@ -1006,9 +979,7 @@ fn require_for_module_inner(
                 .rooted_value(cached)
                 .is_some_and(|value| value.is_undefined())
             {
-                if context
-                    .host_as::<crate::host::NodeHost>()
-                    .shared_state()
+                if node_state(context)
                     .borrow()
                     .active_esm_requires
                     .contains_key(&filename)
@@ -1052,7 +1023,7 @@ fn require_for_module_inner(
     }
     match requested_builtin(context, &specifier) {
         Some(BuiltinModule::Process) => {
-            return match context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module {
+            return match node_state(context).borrow().process_module {
                 Some(root) => Ok(root),
                 _ => Err(RootedError::host(
                     "shared process module is not initialized",
@@ -1567,9 +1538,7 @@ impl BuiltinModule {
 
 /// Whether scripts can require Node's internal modules (`--expose-internals`).
 fn internals_exposed(context: &mut Context<'_>) -> bool {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .cli_options
         .enabled("--expose-internals")
@@ -1735,7 +1704,7 @@ fn builtin_cache_key(builtin: BuiltinModule) -> Result<String, RootedError> {
 /// Rebind process-dependent state without loading an otherwise unused module.
 pub(super) fn refresh_module_paths(context: &mut Context<'_>) -> Result<(), RootedError> {
     let key = builtin_cache_key(BuiltinModule::Module)?;
-    let module = context.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(&key).copied();
+    let module = node_state(context).borrow().builtin_cache.get(&key).copied();
     if let Some(module) = module {
         crate::modules::module_shared_vm::install_global_paths(context, module)?;
     }
@@ -1768,7 +1737,7 @@ fn cached_builtin(
 /// object) built by its builder operation, so `require` links only the builders a program reaches.
 fn uncached_builtin(context: &mut Context<'_>, key: &str) -> Result<RootId, RootedError> {
     let operation = builtin_operation(key).ok_or_else(|| RootedError::host(format!("node:{key} has no builder")))?;
-    let build = context.host_as::<crate::host::NodeHost>().capabilities.operations[operation.0 as usize];
+    let build = node_host(context).capabilities.operations[operation.0 as usize];
     let undefined = context.undefined();
     build(context, undefined, &[])
 }
@@ -1808,7 +1777,7 @@ fn linked_builtin(context: &mut Context<'_>, key: &str) -> Result<Option<RootId>
     let Some(operation) = builtin_operation(key) else {
         return Ok(None);
     };
-    let callback = context.host_as::<crate::host::NodeHost>().capabilities.operations[operation.0 as usize];
+    let callback = node_host(context).capabilities.operations[operation.0 as usize];
     if std::ptr::fn_addr_eq(callback, crate::host::unlinked_operation as quench_runtime::HostCallback) {
         return Ok(None);
     }
@@ -1824,12 +1793,12 @@ pub(crate) fn keyed_builtin(
     // Reentrant requires must observe module.exports reassignment during loading,
     // rather than a second cache retaining an earlier partial export object.
     let key = format!("\0builtin:{key}");
-    let roots = context.host_as::<crate::host::NodeHost>().shared_state();
+    let roots = node_state(context);
     if let Some(module) = roots.borrow().builtin_cache.get(&key).copied() {
         return Ok(module);
     }
 
-    let build = context.host_as::<crate::host::NodeHost>().capabilities.operations[operation.0 as usize];
+    let build = node_host(context).capabilities.operations[operation.0 as usize];
     let module = host_load(|| {
         HOST_LOADS.with(|loads| loads.compiled.set(true));
         context.with_startup_intrinsics(|context| {
@@ -1849,7 +1818,7 @@ pub(crate) fn cached_native_binding(
     key: &'static str,
     build: impl FnOnce(&mut Context<'_>) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(value) = shared.borrow().builtin_cache.get(key).copied() {
         return Ok(value);
     }
@@ -2109,7 +2078,7 @@ fn install_global_descriptors(context: &mut Context<'_>) -> Result<(), RootedErr
 /// `navigator`'s getter: one object whose `userAgent` names the Node major version.
 pub(crate) fn navigator_get(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0builtin:navigator";
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(navigator) = shared.borrow().builtin_cache.get(CACHE).copied() {
         return Ok(navigator);
     }
@@ -2296,9 +2265,7 @@ pub(super) mod builders {
 
     /// `_tls_common`.
     pub(crate) fn tls_common(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
@@ -2307,9 +2274,7 @@ pub(super) mod builders {
 
     /// `_tls_wrap`.
     pub(crate) fn tls_wrap(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
@@ -2362,9 +2327,7 @@ pub(super) mod builders {
     /// `internal/abort_controller`.
     pub(crate) fn internal_abort_controller(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
             let module = native_global_namespace(context, &["AbortController", "AbortSignal"])?;
-            let data = context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            let data = node_state(context)
                 .borrow()
                 .event_targets_api
                 .ok_or_else(|| RootedError::host("EventTarget API missing"))?;
@@ -2686,14 +2649,14 @@ fn resolve_filename_in(
     let filename = context.string_text(filename)?;
     #[cfg(feature = "native-execution")]
     if lookup.is_none() {
-        if let Some(target) = filename.as_deref().and_then(|parent| context.host_as::<crate::host::NodeHost>().embedded_resolution(Path::new(parent), specifier)) {
+        if let Some(target) = filename.as_deref().and_then(|parent| node_host(context).embedded_resolution(Path::new(parent), specifier)) {
             return Ok(target);
         }
     }
     let resolved = resolve_filename_from_host(context, specifier, parent, lookup, filename.as_deref());
     if lookup.is_none() {
         if let (Some(parent), Ok(target)) = (filename.as_deref(), &resolved) {
-            context.host_as::<crate::host::NodeHost>().record_module_resolution(Path::new(parent), specifier, target).map_err(RootedError::host)?;
+            node_host(context).record_module_resolution(Path::new(parent), specifier, target).map_err(RootedError::host)?;
         }
     }
     resolved
@@ -2721,7 +2684,7 @@ fn resolve_filename_from_host(
             None
         };
         if let Some(path) = virtual_path {
-            if context.host_as::<crate::host::NodeHost>().embedded_module(&path).is_some() {
+            if node_host(context).embedded_module(&path).is_some() {
                 return Ok(path);
             }
         }
@@ -2747,7 +2710,7 @@ fn resolve_filename_from_host(
         }
         Err(failure)
     };
-    let addons_enabled = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.enabled("--addons");
+    let addons_enabled = node_state(context).borrow().cli_options.enabled("--addons");
     let (outcome, missing_package) = with_commonjs_resolver_for(addons_enabled, |resolver| match resolve_kept(resolver, resolve_in_bases) {
         Ok(found) => (Ok(found), None),
         Err((base, error)) => {
@@ -2824,7 +2787,7 @@ fn resolve_filename_from_host(
 /// The weak keys preserve Node's private first-parent relation independently of
 /// the mutable public module.parent projection.
 fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = context.host_as::<crate::host::NodeHost>().shared_state().borrow().module_parent_api {
+    if let Some(api) = node_state(context).borrow().module_parent_api {
         return Ok(api);
     }
     let global = context.global_root()?;
@@ -2853,9 +2816,7 @@ fn module_parent_api(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         set(context, api, key, method)?;
     }
     let api = context.retain(api)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .module_parent_api = Some(api);
     Ok(api)
@@ -2890,7 +2851,7 @@ fn delete_relative_resolution(
 
 pub(crate) fn commonjs_cache(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     use crate::host::node_host::CommonJsCache;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let owner = shared.borrow().commonjs_cache;
     match owner {
         Some(CommonJsCache::Bootstrap(cache)) => Ok(cache),
@@ -2912,9 +2873,7 @@ pub(crate) fn attach_module_cache(
     let cache = commonjs_cache(context)?;
     set(context, module, "_cache", cache)?;
     let owner = context.retain(module)?;
-    let previous = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let previous = node_state(context)
         .borrow_mut()
         .commonjs_cache
         .replace(CommonJsCache::Module(owner));
@@ -2971,7 +2930,7 @@ fn module_record(
     let module = context.object_rooted()?;
     let exports = context.object_rooted()?;
     set(context, module, "exports", exports)?;
-    let hot = context.host_as::<crate::host::NodeHost>().shared_state().borrow().hmr.is_some()
+    let hot = node_state(context).borrow().hmr.is_some()
         && crate::host::hmr::HmrState::watches(filename);
     if hot {
         let hot = crate::host::hmr::create_hot(context, &filename.to_string_lossy())?;
@@ -3025,7 +2984,7 @@ fn module_record(
         .collect::<Vec<_>>();
     let paths = context.array_rooted(&paths)?;
     set(context, module, "paths", paths)?;
-    let process = match context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module {
+    let process = match node_state(context).borrow().process_module {
         Some(root) => root,
         _ => {
             return Err(RootedError::host(
@@ -3100,7 +3059,7 @@ fn require_es_module(context: &mut Context<'_>, filename: &Path, parent: Option<
         return Err(throw_module_load_error(context, error)?);
     }
     let url = url::Url::from_file_path(filename).map_err(|_| RootedError::host("invalid ES module filename"))?;
-    let module = match context.host_as::<crate::host::NodeHost>().resolve_required_module(&filename.to_string_lossy(), url.as_str()) {
+    let module = match node_host(context).resolve_required_module(&filename.to_string_lossy(), url.as_str()) {
         Ok(module) => module,
         Err(error) => return Err(throw_module_load_error(context, error)?),
     }
@@ -3177,7 +3136,7 @@ fn require_es_module(context: &mut Context<'_>, filename: &Path, parent: Option<
 /// Read a module's original bytes through the selected module input provider.
 fn module_file_bytes(context: &mut Context<'_>, path: &Path, kind: quench_runtime::SourceKind) -> std::io::Result<Vec<u8>> {
     #[cfg(feature = "native-execution")]
-    { context.host_as::<crate::host::NodeHost>().module_bytes(path, kind) }
+    { node_host(context).module_bytes(path, kind) }
     #[cfg(not(feature = "native-execution"))]
     { let _ = (context, kind); std::fs::read(path) }
 }
@@ -3200,7 +3159,7 @@ fn load_with_resolution(
 ) -> Result<RootId, RootedError> {
     record_hmr_load(context, parent, filename, resolution.map(|(_, specifier)| specifier))?;
     let key = filename.to_string_lossy().into_owned();
-    let roots = context.host_as::<crate::host::NodeHost>().shared_state();
+    let roots = node_state(context);
     let active = roots.borrow().active_esm_requires.get(&key).copied();
     if let Some(active) = active {
         let mut message = format!("Cannot require() ES Module {key} in a cycle.");
@@ -3231,7 +3190,7 @@ fn load_with_resolution(
     // file is parsed once, not again for detection (typescript.js: a 9 MB text's tree and
     // tables, the peak of loading it).
     #[cfg(feature = "native-execution")]
-    let archived_kind = context.host_as::<crate::host::NodeHost>().embedded_module(filename).map(|file| file.kind);
+    let archived_kind = node_host(context).embedded_module(filename).map(|file| file.kind);
     #[cfg(not(feature = "native-execution"))]
     let archived_kind: Option<quench_runtime::SourceKind> = None;
     let declared = match goal {
@@ -3240,7 +3199,7 @@ fn load_with_resolution(
             .map_err(RootedError::host)?,
         _ => Some(quench_runtime::SourceKind::Script),
     };
-    let is_main = parent.is_none() && context.host_as::<crate::host::NodeHost>().commonjs_entry.is_some();
+    let is_main = parent.is_none() && node_host(context).commonjs_entry.is_some();
     let module = module_record(context, filename, parent, is_main)?;
     if let Some(parent) = parent {
         transition_child(context, parent, module, ChildTransition::Attach)?;
@@ -3278,7 +3237,7 @@ fn record_hmr_load(
     filename: &Path,
     specifier: Option<&str>,
 ) -> Result<(), RootedError> {
-    if context.host_as::<crate::host::NodeHost>().shared_state().borrow().hmr.is_none() {
+    if node_state(context).borrow().hmr.is_none() {
         return Ok(());
     }
     let importer = match parent {
@@ -3339,9 +3298,7 @@ pub(crate) fn hmr_replace(context: &mut Context<'_>, path: &Path) -> Result<bool
     let Some(plan) = crate::host::hmr::accept_plan(context, system, Some(old_hot), &importer_hots)? else {
         return Ok(false);
     };
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("shared process module is not initialized"))?;
@@ -3462,7 +3419,7 @@ fn execute_module(context: &mut Context<'_>, source: ModuleSource<'_>) -> Result
             Err(error) => return Err(RootedError::host(error.to_string())),
         };
     #[cfg(feature = "native-execution")]
-    let prepared = context.host_as::<crate::host::NodeHost>().embedded_module(filename).and_then(|file| file.prepared);
+    let prepared = node_host(context).embedded_module(filename).and_then(|file| file.prepared);
     #[cfg(not(feature = "native-execution"))]
     let prepared: Option<()> = None;
     let file_text: std::borrow::Cow<'static, str> = match prepared {
@@ -3473,7 +3430,7 @@ fn execute_module(context: &mut Context<'_>, source: ModuleSource<'_>) -> Result
         _ => file_text,
     };
     if TypeScriptFile::of(filename).is_some_and(TypeScriptFile::loads_as_commonjs) {
-        context.host_as::<crate::host::NodeHost>().record_prepared_module(filename, &file_text).map_err(RootedError::host)?;
+        node_host(context).record_prepared_module(filename, &file_text).map_err(RootedError::host)?;
     }
 
     // An embedded file is static text the compiled program can retain as is; a
@@ -3587,7 +3544,7 @@ fn load_es_module(
     parent: Option<RootId>,
 ) -> Result<RootId, RootedError> {
     let retained = context.retain(module)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().active_esm_requires.insert(key.to_owned(), retained);
+    node_state(context).borrow_mut().active_esm_requires.insert(key.to_owned(), retained);
     let exports = require_es_module(context, filename, parent)?;
     set(context, module, "exports", exports)?;
     let loaded = context.boolean(true);
@@ -3730,7 +3687,7 @@ fn set(
 /// Run the unchanged SDK worker policy after native process IPC and require
 /// exist, matching initializeClusterIPC's startup boundary.
 pub(crate) fn initialize_cluster_worker(context: &mut Context<'_>) -> Result<(), RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let process = shared
         .borrow()
         .process_module

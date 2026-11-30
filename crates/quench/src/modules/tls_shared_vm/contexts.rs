@@ -1,5 +1,5 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
-use crate::host::NodeHost;
+use crate::{host::NodeHost, modules::js::node_state};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{NameType, SniError, Ssl, SslContextBuilder};
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
@@ -122,7 +122,7 @@ pub(crate) fn owner(
     context: &mut NativeContext<'_>,
     receiver: RootId,
 ) -> Result<usize, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let identities = shared
         .borrow()
         .tls_contexts
@@ -148,9 +148,7 @@ pub(crate) fn register(
 ) -> Result<RootId, RootedError> {
     let object = args.first().copied().unwrap_or_else(|| context.undefined());
     let identity = context.host_weak_root(object)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .register(identity);
@@ -326,9 +324,7 @@ pub(crate) fn initialize(
             openssl::error::ErrorStack::get(),
         ));
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .initialize(index, configuration);
@@ -421,7 +417,7 @@ pub(crate) fn set_options(
     else {
         return Err(RootedError::host("TLS option binding requires a number"));
     };
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut state = shared.borrow_mut();
     let configuration = state.tls_contexts.configuration(index)?;
     unsafe {
@@ -449,7 +445,7 @@ fn protocol_version(
     minimum: bool,
 ) -> Result<RootId, RootedError> {
     let index = owner(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut state = shared.borrow_mut();
     let configuration = state.tls_contexts.configuration(index)?;
     let version = unsafe {

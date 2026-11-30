@@ -8,6 +8,7 @@
 //! empty at the snapshot point (sockets, timers, pending work), so a field added later does
 //! not compile until it is given one of those places.
 
+use crate::modules::js::node_host;
 mod entry_graph;
 
 /// Bump when the serialized host state or its bootstrap/resume invariants change.
@@ -352,7 +353,7 @@ pub(crate) fn refuse_process_state(
     context: &mut quench_runtime::NativeContext<'_>,
     what: &str,
 ) -> Result<(), quench_runtime::RootedError> {
-    if context.host_as::<crate::host::NodeHost>().building_snapshot.is_some() {
+    if node_host(context).building_snapshot.is_some() {
         return Err(quench_runtime::RootedError::host(format!("a startup snapshot cannot keep {what}")));
     }
     Ok(())

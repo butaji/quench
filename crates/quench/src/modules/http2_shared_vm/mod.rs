@@ -23,7 +23,7 @@ pub(crate) use stream::member as stream_member;
 
 use crate::modules::buffer_codec;
 use crate::modules::host_members::{current, function, members};
-use crate::modules::js::{call_method, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state, put};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function, validate_number};
 use connection::Connection;
 use faults::Fault;
@@ -265,7 +265,7 @@ impl State {
 
 /// Run `f` over the module's host state.
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut shared = shared.borrow_mut();
     f(&mut shared.http2)
 }

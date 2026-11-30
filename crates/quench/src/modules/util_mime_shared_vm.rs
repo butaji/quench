@@ -2,7 +2,7 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 const TYPE_SLOT: &str = "\0node/mime/type";
@@ -261,7 +261,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
         c.define_data_property_rooted(params_prototype, iterator, entries, true, false, true)?;
     }
     let cached = c.retain(params)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(PARAMS_CLASS.to_owned(), cached);
+    node_state(c).borrow_mut().builtin_cache.insert(PARAMS_CLASS.to_owned(), cached);
     Ok((mime, params))
 }
 
@@ -278,9 +278,7 @@ pub(crate) fn construct_type(c: &mut Context<'_>, this: RootId, args: &[RootId])
     slots::write(c, this, TYPE_SLOT, kind)?;
     let subtype = c.string_rooted(&subtype);
     slots::write(c, this, SUBTYPE_SLOT, subtype)?;
-    let class = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let class = node_state(c)
         .borrow()
         .builtin_cache
         .get(PARAMS_CLASS)

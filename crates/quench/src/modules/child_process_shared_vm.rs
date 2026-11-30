@@ -1,6 +1,6 @@
 //! Child process execution backed by the host operating system.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use crate::host::NodeHost;
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]
@@ -95,9 +95,7 @@ pub(crate) fn register_child(
     let child = context.retain(child)?;
     let stdout = context.retain(stdout)?;
     let stderr = context.retain(stderr)?;
-    let Some(mut process) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let Some(mut process) = node_state(context)
         .borrow_mut()
         .child_processes
         .remove(&id)
@@ -110,9 +108,7 @@ pub(crate) fn register_child(
     process.child = Some(child);
     process.stdout = Some(stdout);
     process.stderr = Some(stderr);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .child_processes
         .insert(id, process);
@@ -158,7 +154,7 @@ pub(crate) fn stream_closed(
     let kind_key = context.string_rooted("1");
     let kind = context.get_property_rooted(data, kind_key)?;
     let is_stdout = context.truthy_rooted(kind)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
         if is_stdout {
             process.stdout_terminal = true;
@@ -196,7 +192,7 @@ pub(crate) fn flush_stdio(
         .and_then(|root| context.rooted_value(*root))
         .and_then(quench_runtime::Value::as_number)
         .ok_or_else(|| RootedError::host("child stdio flush has no id"))? as u64;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let streams = {
         let state = state.borrow();
         state
@@ -251,7 +247,7 @@ pub(crate) fn request_read(
             .map(|root| context.truthy_rooted(root))
             .transpose()?
             .unwrap_or(false);
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         if let Some(process) = state.borrow_mut().child_processes.get_mut(&id) {
             if stdout {
                 process.stdout_pipe.request();
@@ -284,9 +280,7 @@ pub(crate) fn request_extra_read(
             .and_then(quench_runtime::Value::as_number)
             .ok_or_else(|| RootedError::host("child extra-stdio read has no index"))?
             as usize;
-        if let Some(output) = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        if let Some(output) = node_state(context)
             .borrow_mut()
             .child_processes
             .get_mut(&id)
@@ -328,7 +322,7 @@ pub(crate) fn write_child(
         .copied()
         .ok_or_else(|| RootedError::host("child stdin write callback missing"))?;
     let callback = context.retain(callback)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let result = state.borrow_mut().child_processes.get_mut(&id).map_or_else(
         || Err(std::io::Error::from_raw_os_error(libc::EPIPE)),
         |process| process.stdin.write(bytes, callback),
@@ -386,9 +380,7 @@ pub(crate) fn write_extra_child(
         .ok_or_else(|| RootedError::host("child extra-stdio write callback missing"))?;
     let callback = context.retain(callback)?;
     #[cfg(unix)]
-    let result = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let result = node_state(context)
         .borrow_mut()
         .child_processes
         .get_mut(&id)
@@ -423,7 +415,7 @@ pub(crate) fn end_child(
         .copied()
         .ok_or_else(|| RootedError::host("child stdin final callback missing"))?;
     let callback = context.retain(callback)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let completed = state
         .borrow_mut()
         .child_processes
@@ -457,9 +449,7 @@ pub(crate) fn end_extra_child(
         .ok_or_else(|| RootedError::host("child extra-stdio final callback missing"))?;
     let callback = context.retain(callback)?;
     #[cfg(unix)]
-    let completed = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let completed = node_state(context)
         .borrow_mut()
         .child_processes
         .get_mut(&id)
@@ -522,9 +512,7 @@ pub(crate) fn destroy_input(
         .and_then(|root| context.rooted_value(*root))
         .and_then(quench_runtime::Value::as_number)
         .ok_or_else(|| RootedError::host("child stdin destroy id missing"))? as u64;
-    if let Some(process) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(process) = node_state(context)
         .borrow_mut()
         .child_processes
         .get_mut(&id)
@@ -1233,7 +1221,7 @@ fn child_cwd(
     command: &mut Command,
     requested: Option<&str>,
 ) -> std::io::Result<()> {
-    let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+    let cwd = node_state(context).borrow().cwd.clone();
     cwd.configure_child_command(command, requested)
 }
 
@@ -1463,7 +1451,7 @@ pub(crate) fn shell_args_warning(
     {
         return Ok(undefined);
     }
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if shared.borrow().child_process_shell_args_warning_emitted {
         return Ok(undefined);
     }
@@ -1670,9 +1658,7 @@ pub(crate) fn reference_handle(
     let (id, data) = handle_owner(context, receiver)?;
     let reference = property(context, data, "2")?;
     let reference = context.truthy_rooted(reference)?;
-    if let Some(process) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(process) = node_state(context)
         .borrow_mut()
         .child_processes
         .get_mut(&id)
@@ -1689,9 +1675,7 @@ pub(crate) fn handle_has_ref(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (id, _) = handle_owner(context, receiver)?;
-    let reference = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let reference = node_state(context)
         .borrow()
         .child_processes
         .get(&id)
@@ -1874,9 +1858,7 @@ fn cleanup_failed_initialization(context: &mut NativeContext<'_>, started: RootI
         .and_then(|root| context.rooted_value(root).and_then(|v| v.as_number()))
         .map(|v| v as u64);
     let process = id.and_then(|id| {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .child_processes
             .remove(&id)
@@ -2151,7 +2133,7 @@ pub(crate) fn spawn_failed_run(
         crate::host::shared_vm::operation!("childProcessSpawnFailedFlush"),
         data,
     )?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let id = shared
         .borrow_mut()
         .scheduler

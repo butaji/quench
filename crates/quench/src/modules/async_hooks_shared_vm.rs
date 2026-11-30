@@ -3,7 +3,7 @@
 //! Async identity counters are shared by both adapters; shared roots and the
 //! exported classes live on the shared-VM side of the host boundary.
 
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
@@ -59,7 +59,7 @@ pub(crate) fn default_trigger_scope(
     } else {
         // Node stores through Float64Array; use its ordinary ToNumber coercion.
         let trigger = context.to_number(trigger)?;
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         Some(enter_default_trigger(&shared, trigger))
     };
     let receiver = context.null();
@@ -72,9 +72,7 @@ pub(crate) fn get_default_trigger(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let trigger = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let trigger = node_state(context)
         .borrow()
         .async_hooks
         .default_trigger_async_id();
@@ -130,15 +128,13 @@ pub(crate) fn initialize_promise(
 ) -> Result<(), RootedError> {
     // A promise is weakly tracked only while an init or destroy hook can observe it; its
     // identity and job context need no record (`tracks_promise_lifecycle_resources`).
-    if !context.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks.tracks_promise_lifecycle_resources() {
+    if !node_state(context).borrow().async_hooks.tracks_promise_lifecycle_resources() {
         return Ok(());
     }
     // A long run of promises can stay within one event-loop turn, where the turn-end prune
     // never comes: every new promise first prunes the table once a collection has run since
     // the last prune, so it holds only promises that may still be live.
-    let prune_due = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let prune_due = node_state(context)
         .borrow()
         .async_hooks
         .promise_resources_pruned_epoch
@@ -147,14 +143,12 @@ pub(crate) fn initialize_promise(
         prune_promise_resources(context)?;
     }
     let weak = context.host_weak_root(promise)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .async_hooks
         .promise_resources
         .insert(resource.0, weak);
-    if context.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks.observes_promise_hooks() {
+    if node_state(context).borrow().async_hooks.observes_promise_hooks() {
         emit_promise_init(context, promise, resource)?;
     }
     emit_init(context, promise, "PROMISE", resource.0)
@@ -168,7 +162,7 @@ fn emit_promise_init(
     resource: quench_runtime::HostExecutionContext,
 ) -> Result<(), RootedError> {
     let parent_weak = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let shared = shared.borrow();
         let hooks = &shared.async_hooks;
         hooks.promise_parents.get(&resource.0).copied().flatten().and_then(|id| hooks.promise_resources.get(&id).copied())
@@ -228,7 +222,7 @@ pub(crate) fn prune_promises(
 /// Releases the weak references of collected promises and queues their destroy hooks.
 fn prune_promise_resources(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let epoch = context.collection_epoch();
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     shared.borrow_mut().async_hooks.promise_resources_pruned_epoch = epoch;
     let entries: Vec<_> = shared.borrow().async_hooks.promise_resources.iter().map(|(&id, &weak)| (id, weak)).collect();
     for (id, weak) in entries {
@@ -254,7 +248,7 @@ pub(crate) fn promise_job_boundary(
     snapshot: quench_runtime::HostExecutionContext,
     before: bool,
 ) -> Result<(), RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     // A long run of promise jobs can stay within one event-loop turn, where the turn-end
     // prune never comes: prune here once a collection has run since the last prune, so the
     // table holds only promises that may still be live.
@@ -305,7 +299,7 @@ pub(crate) fn promise_settled(
     context: &mut NativeContext<'_>,
     resource: quench_runtime::HostExecutionContext,
 ) -> Result<(), RootedError> {
-    let weak = promise_hook_target(&context.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks, resource.0);
+    let weak = promise_hook_target(&node_state(context).borrow().async_hooks, resource.0);
     if let Some(promise) = weak.and_then(|weak| context.resolve_host_weak_root(weak)) {
         let result = super::promise_hooks_shared_vm::emit(
             context,
@@ -543,7 +537,7 @@ pub(crate) fn enter_resource_context(
 }
 
 pub(crate) fn complete_callback_context(context: &mut NativeContext<'_>, id: u64) -> Result<(), RootedError> {
-    for root in retire_context(&context.host_as::<crate::host::NodeHost>().shared_state(), id) { context.release_root(root); }
+    for root in retire_context(&node_state(context), id) { context.release_root(root); }
     queue_destroy(context, id)
 }
 
@@ -681,9 +675,7 @@ impl Drop for ContextScope {
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(module) = node_state(context)
         .borrow()
         .async_hooks
         .module
@@ -709,9 +701,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let set_promise_hooks_key = context.string_rooted("\0quench:async_hooks:setPromiseHooks");
     context.define_data_property_rooted(module, set_promise_hooks_key, set_promise_hooks, false, false, false)?;
     let retained = context.retain(module)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .async_hooks
         .module = Some(retained);
@@ -727,7 +717,7 @@ pub(crate) fn emit_init(
     resource_type: &str,
     async_id: u64,
 ) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     {
         let mut state = state.borrow_mut();
         let parent = state.async_hooks.default_trigger_async_id();
@@ -771,7 +761,7 @@ pub(crate) fn execution_id(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let id = visible_async_id(&shared.borrow().async_hooks);
     Ok(context.number(id as f64))
 }
@@ -780,7 +770,7 @@ pub(crate) fn trigger_id(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     let id = visible_async_id(&state.async_hooks);
     let trigger = state
@@ -797,7 +787,7 @@ pub(crate) fn execution_resource(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (api, scoped) = {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let state = state.borrow();
         let hooks = &state.async_hooks;
         let id = hooks.identity.current_async_id();
@@ -810,7 +800,7 @@ pub(crate) fn execution_resource(
         return Ok(resource);
     }
     let promise = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         state
             .async_hooks
@@ -837,7 +827,7 @@ pub(crate) fn external_init(
     let id = if let Some(id) = context.rooted_value(id).and_then(|v| v.as_number()) {
         id as u64
     } else {
-        create_context(&context.host_as::<crate::host::NodeHost>().shared_state())
+        create_context(&node_state(context))
     };
     emit_init(context, resource, &kind, id)?;
     Ok(context.number(id as f64))
@@ -857,7 +847,7 @@ pub(crate) fn initialize_resource(
             context, kind, "type", "string",
         )?);
     };
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let identity = state.borrow().async_hooks.identity.clone();
     let parent = identity.store_context();
     let trigger_parent = state.borrow().async_hooks.default_trigger_async_id();
@@ -950,7 +940,7 @@ pub(crate) fn enter_async_scope(
     let id = number_property(context, receiver, ASYNC_ID)?
         .ok_or_else(|| RootedError::host("AsyncResource has no async ID"))?;
     let resource = context.retain(receiver)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let identity = state.borrow().async_hooks.identity.clone();
     let trigger = state
         .borrow()
@@ -987,9 +977,7 @@ pub(crate) fn exit_async_scope(
     _receiver: RootId,
     _args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let id = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let id = node_state(context)
         .borrow()
         .async_hooks
         .entered_scopes
@@ -1008,7 +996,7 @@ pub(crate) fn exit_async_scope(
 
 /// Restores the context the innermost entered scope replaced and releases its resource.
 fn leave_entered_scope(context: &mut NativeContext<'_>) {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let Some(scope) = state.borrow_mut().async_hooks.entered_scopes.pop() else {
         return;
     };
@@ -1037,9 +1025,7 @@ fn queue_destroy(context: &mut NativeContext<'_>, id: u64) -> Result<(), RootedE
     // ordering lets an explicitly queued destroy run before a following
     // setImmediate callback, while keeping destroy callbacks asynchronous.
     let data = context.retain(data)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .queue_shared_next_tick(super::shared_event_loop::SharedCallback {
@@ -1090,7 +1076,7 @@ pub(crate) fn emit_destroy(
 ) -> Result<RootId, RootedError> {
     let id = number_property(context, receiver, ASYNC_ID)?
         .ok_or_else(|| RootedError::host("AsyncResource has no async ID"))?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     // Taking a resource's stores removes them, so a repeated destroy releases nothing twice.
     for root in take_context_stores(&state, id) {
         context.release_root(root);

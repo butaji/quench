@@ -1,7 +1,7 @@
 //! Native key slot ownership for the configured Node key classes.
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 // Node crypto_keys.cc's native key type and slot tuple ABI.
@@ -53,9 +53,7 @@ fn function(
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(value) = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(value) = node_state(c)
         .borrow()
         .builtin_cache
         .get(CACHE)
@@ -81,8 +79,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     };
     define(c, state, "set", setter)?;
     let root = c.retain(state)?;
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow_mut()
         .builtin_cache
         .insert(CACHE.into(), root);

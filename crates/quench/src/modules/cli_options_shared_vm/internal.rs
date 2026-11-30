@@ -2,7 +2,7 @@
 //! refresh boundary of the upstream JS module over the same native projections.
 use super::{embedder_options, flags, info, values};
 use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
-use crate::modules::js::{Context, Outcome};
+use crate::modules::js::{Context, Outcome, node_state};
 use quench_runtime::{RootId, RootedError};
 
 type Projection = fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome;
@@ -80,9 +80,7 @@ impl Slot {
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let state = c.null_object_rooted()?;
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;

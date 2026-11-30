@@ -4,7 +4,7 @@
 use super::api::{Call, Reply};
 use super::args::{self, FsPath};
 use super::failure::{self, Coded, Syscall};
-use crate::modules::js::{Context, get, is_undefined};
+use crate::modules::js::{Context, get, is_undefined, node_state};
 use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -276,7 +276,7 @@ impl Copy {
     fn link(&self, c: &mut Context<'_>, source: &FsPath, destination: &FsPath) -> Result<(), RootedError> {
         let target = std::fs::read_link(&source.io);
         let mut target = failure::check(c, target, Syscall::at("readlink", &source.shown))?;
-        let cwd = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+        let cwd = node_state(c).borrow().cwd.clone();
         let cwd = cwd.current_path().map_err(|error| RootedError::host(error.to_string()))?;
         let cwd = cwd.to_string_lossy();
         if !self.options.verbatim_symlinks && target.is_relative() {

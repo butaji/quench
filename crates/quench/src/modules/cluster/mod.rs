@@ -9,7 +9,7 @@ pub(crate) mod child;
 pub(crate) mod primary;
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{call_method, get, set, Context};
+use crate::modules::js::{Context, call_method, get, node_state, set};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -65,7 +65,7 @@ pub(crate) struct State {
 }
 
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut shared = shared.borrow_mut();
     f(&mut shared.cluster)
 }
@@ -79,8 +79,7 @@ fn number(c: &mut Context<'_>, value: RootId) -> Option<f64> {
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process module is not initialized"))

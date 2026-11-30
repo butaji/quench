@@ -1,5 +1,5 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::modules::js::{define, get, is_nullish, Context};
+use crate::modules::js::{Context, define, get, is_nullish, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 fn undefined(c: &Context<'_>, value: RootId) -> bool {
     c.rooted_value(value).is_some_and(|v| v.is_undefined())
@@ -788,15 +788,13 @@ fn config_value(
     Ok(if is_nullish(c, value) { fallback } else { value })
 }
 fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError> {
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let argv = get(c, process, "argv")?;
     // Read the normalized startup fact, independent of public argv metadata.
-    let eval = c.host_as::<crate::host::NodeHost>().eval_source_nonempty;
+    let eval = node_host(c).eval_source_nonempty;
     let start = c.number(if eval { 1.0 } else { 2.0 });
     op.call(c, "arraySlice", argv, &[start])
 }

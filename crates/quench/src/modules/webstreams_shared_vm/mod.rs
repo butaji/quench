@@ -17,7 +17,7 @@ pub(crate) mod strategies;
 pub(crate) mod transform;
 pub(crate) mod writable;
 
-use crate::modules::host_members::{self, Members};
+use crate::{modules::host_members::{self, Members}, modules::js::node_state};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
 use quench_runtime::{DescriptorFields, PromiseSnapshot, RootId, RootedError};
 
@@ -283,12 +283,12 @@ pub(crate) mod list {
 
 /// The realm's intrinsics record, built on first use from the startup intrinsics.
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
-    if let Some(root) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(INTRINSICS).copied() {
+    if let Some(root) = node_state(c).borrow().builtin_cache.get(INTRINSICS).copied() {
         return Ok(root);
     }
     let built = c.with_startup_intrinsics(build_intrinsics)?;
     let retained = c.retain(built)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(INTRINSICS.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(INTRINSICS.to_owned(), retained);
     Ok(built)
 }
 

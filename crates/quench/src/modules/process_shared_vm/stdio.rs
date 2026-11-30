@@ -1,6 +1,6 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::{modules::node_errors_shared_vm::throw_with_code, modules::js::node_state};
 use super::*;
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`. A build-time evaluation keeps
@@ -177,7 +177,7 @@ pub(crate) fn stream_write(
             "of type string or an instance of Buffer, TypedArray, or DataView",
         )?);
     };
-    let worker = context.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.context.as_ref().map(|worker| worker.control.clone());
+    let worker = node_state(context).borrow().messaging.context.as_ref().map(|worker| worker.control.clone());
     if crate::aot::prefix::armed() {
         // A build-time evaluation keeps its output for the image to write (`aot::prefix`).
         crate::aot::prefix::record(fd, bytes);
@@ -190,7 +190,7 @@ pub(crate) fn stream_write(
             .write_all(&bytes)
             .map_err(|error| RootedError::host(error.to_string()))?;
     } else {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         let output = state.stdout_output.clone().or_else(|| state.output.clone());
         drop(state);

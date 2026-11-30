@@ -5,7 +5,7 @@
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
 use super::console_format_shared_vm::{self as format, Options};
 use super::console_shared_vm::Stream;
-use crate::modules::js::{arg, define_method, get, put, Context};
+use crate::modules::js::{Context, arg, define_method, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
 
 /// The cache key of the private symbol naming a console's slot.
@@ -97,7 +97,7 @@ const PROTOTYPE_KEYS: [(&str, &str, Method, f64); 19] = [
 ];
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(key) = shared.borrow().builtin_cache.get(SLOT_KEY).copied() {
         return Ok(key);
     }
@@ -359,9 +359,7 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
         Method::Clear => {
             let global = super::console_shared_vm::facade(c)?;
             let stream = if c.strict_equal_rooted(console, global)? {
-                let process = c
-                    .host_as::<crate::host::NodeHost>()
-                    .shared_state()
+                let process = node_state(c)
                     .borrow()
                     .process_module
                     .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -445,9 +443,7 @@ fn table(c: &mut Context<'_>, console: RootId, name: &str) -> Result<RootId, Roo
 /// Defines `console`'s members after its writers: the methods bound to it, the streams,
 /// the error handlers and `Console`, in `CONSOLE_KEYS` order.
 pub(super) fn install_global_members(c: &mut Context<'_>, console: RootId, keys: &[(&str, bool)]) -> Result<(), RootedError> {
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -526,7 +522,7 @@ pub(crate) fn task_run(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 /// The `Console` class, built once.
 pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CLASS_KEY: &str = "\0node/console/class";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(class) = shared.borrow().builtin_cache.get(CLASS_KEY).copied() {
         return Ok(class);
     }

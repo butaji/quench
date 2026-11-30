@@ -1,6 +1,6 @@
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::net_connect_error::TcpConnectFailure;
-use crate::host::shared_vm::marked_operation;
+use crate::{host::shared_vm::marked_operation, modules::js::{node_host, node_state}};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -703,7 +703,7 @@ fn is_raw_wrapped_socket(
     socket: RootId,
     id: u64,
 ) -> Result<bool, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let current = state
         .borrow()
         .net_sockets
@@ -1276,9 +1276,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         close_outcome,
     )?;
     let close_completed = context.retain(close_completed)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .net_socket_close_completed = Some(close_completed);
     let listen =
@@ -1307,9 +1305,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     )?;
     let readable_end =
         super::net_internal_shared_vm::method(context, readable_end, "onReadableStreamEnd")?;
-    let emitter_api = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let emitter_api = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
@@ -1410,18 +1406,14 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         let function = context.host_function_named(operation.id(), name)?;
         export(context, name, function)?;
     }
-    let options_data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let options_data = node_state(context)
         .borrow()
         .net_socket_option_keys
         .ok_or_else(|| RootedError::host("socket option metadata missing"))?;
     let key = context.string_rooted("module");
     context.define_data_property_rooted(options_data, key, module, false, false, false)?;
     let retained = context.retain(find("Socket"))?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .net_socket_constructor = Some(retained);
     Ok(module)
@@ -1506,7 +1498,7 @@ pub(crate) fn connect_operation(
         .transpose()?
         .flatten()
     {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let bind_path = resolve_local_path(&shared.borrow().cwd, &path);
         let id = connect_local(&mut shared.borrow_mut().tcp, bind_path, path)
             .map_err(RootedError::host)?;
@@ -1530,7 +1522,7 @@ pub(crate) fn connect_operation(
         let port_root = context.number(f64::from(port));
         return super::net_lookup_shared_vm::start(context, socket, host_root, port_root, options);
     }
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let id = reserve_lookup(&mut shared.borrow_mut().tcp).map_err(RootedError::host)?;
     register_socket(context, socket, id)?;
     super::net_options_shared_vm::connect_family_options(context, options)?;
@@ -1676,7 +1668,7 @@ pub(crate) fn write_operation(
         // A TLS session's first write starts its handshake (`tlsStartForWrite`).
         crate::host::shared_vm::call_linked(context, crate::host::shared_vm::static_operation("tlsStartForWrite"), &[socket])?;
     }
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if !state.borrow().net_sockets.contains_key(&id) {
         return Err(RootedError::host("socket is closed"));
     }
@@ -1696,7 +1688,7 @@ pub(crate) fn write_operation(
             .map_err(RootedError::host)?;
     } else {
         // Connecting sockets keep their existing deferred submission path.
-        context.host_as::<crate::host::NodeHost>().net_pending_writes.push((id, bytes, raw));
+        node_host(context).net_pending_writes.push((id, bytes, raw));
     }
     Ok(context.boolean(true))
 }
@@ -1719,7 +1711,7 @@ pub(crate) fn end_operation(
     }
     let id = socket_id(context, socket)?;
     let raw = is_raw_wrapped_socket(context, socket, id)?;
-    context.host_as::<crate::host::NodeHost>().net_pending_ends.push((id, raw));
+    node_host(context).net_pending_ends.push((id, raw));
     Ok(socket)
 }
 
@@ -1746,9 +1738,7 @@ pub(crate) fn destroy_operation(
         Err(_) => {
             let undefined = context.undefined();
             context.call_rooted(callback, undefined, &[error])?;
-            let callback = context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            let callback = node_state(context)
                 .borrow()
                 .net_socket_close_completed
                 .ok_or_else(|| RootedError::host("socket close callback missing"))?;
@@ -1763,15 +1753,13 @@ pub(crate) fn destroy_operation(
             return Ok(socket);
         }
     };
-    context
-        .host_as::<crate::host::NodeHost>()
+    node_host(context)
         .net_pending_writes
         .retain(|(socket, _, _)| *socket != id);
-    context
-        .host_as::<crate::host::NodeHost>()
+    node_host(context)
         .net_pending_ends
         .retain(|(socket, _)| *socket != id);
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let was_connected = is_connected(&state.borrow().tcp, id);
     let reset_key = context.string_rooted("resetAndClosing");
     let reset = context.get_property_rooted(socket, reset_key)?;
@@ -1780,8 +1768,7 @@ pub(crate) fn destroy_operation(
             .map_err(|error| RootedError::host(error.to_string()))?;
     }
     close_socket(&mut state.borrow_mut().tcp, id);
-    context
-        .host_as::<crate::host::NodeHost>()
+    node_host(context)
         .net_pending_destroys
         .push((id, was_connected));
     let key = context.string_rooted("_handle");
@@ -1816,9 +1803,7 @@ pub(crate) fn set_encoding_operation(
         .copied()
         .map(|value| context.to_string(value))
         .transpose()?;
-    if let Some(socket) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(socket) = node_state(context)
         .borrow_mut()
         .net_sockets
         .get_mut(&id)
@@ -1834,7 +1819,7 @@ pub(super) fn listen_local_server(
     server: RootId,
     path: &str,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let cwd = shared.borrow().cwd.clone();
     let bind_path = resolve_local_path(&cwd, path);
     let cleanup_path = cleanup_local_path(&cwd, path);
@@ -1866,7 +1851,7 @@ pub(crate) fn server_address_operation(
     let Some(id) = optional_server_id(context, server)? else {
         return Ok(context.null());
     };
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let local = listener_path(&shared.borrow().tcp, id).map(str::to_owned);
     if let Some(path) = local {
         return Ok(context.string_rooted(&path));
@@ -1930,7 +1915,7 @@ pub(crate) fn child_stdio_socket_descriptor(
     let Ok(id) = socket_id(context, socket) else {
         return Ok(None);
     };
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     let fd = native_tcp_fd(&state.tcp, id);
     Ok((fd >= 0).then_some(fd))
@@ -1949,9 +1934,7 @@ pub(crate) fn get_timeout(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let timeout = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let timeout = node_state(context)
         .borrow()
         .net_auto_select_family_attempt_timeout;
     Ok(context.number(timeout as f64))
@@ -1964,9 +1947,7 @@ pub(crate) fn set_timeout(
 ) -> Result<RootId, RootedError> {
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let timeout = super::net_options_shared_vm::attempt_timeout(context, value, "value")?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .net_auto_select_family_attempt_timeout = timeout;
     Ok(context.undefined())
@@ -2048,7 +2029,7 @@ pub(crate) fn register_socket(
     socket: RootId,
     id: u64,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let key = context.string_rooted("__quenchNetSocketId");
     let id_value = context.number(id as f64);
     if !context.set_property_rooted(socket, key, id_value, socket)? {
@@ -2083,7 +2064,7 @@ pub(crate) fn ipc_socket_handle(
     let Ok(id) = socket_id(context, handle) else {
         return Ok(None);
     };
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     let Some(socket) = state.tcp.sockets.get(&id) else {
         return Ok(None);
@@ -2119,7 +2100,7 @@ pub(super) fn register_server(
     server: RootId,
     listener: u64,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let key = context.string_rooted("__quenchNetServerId");
     let value = context.number(listener as f64);
     if !context.set_property_rooted(server, key, value, server)? {
@@ -2464,7 +2445,7 @@ pub(crate) fn deliver_data(
         Ok(result)
     })();
     release_delivery(
-        &mut context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().tcp,
+        &mut node_state(context).borrow_mut().tcp,
         socket,
     );
     result
@@ -2502,7 +2483,7 @@ fn complete_connection_delivery(
         .ok_or_else(|| RootedError::host("queued socket owner is unavailable"))?
         as u64;
     {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         if let Some(socket) = shared.borrow_mut().tcp.sockets.get_mut(&socket) {
             socket.delivery = DeliveryPhase::DeliveringConnection;
         };
@@ -2517,7 +2498,7 @@ fn complete_connection_delivery(
         }
         Ok(result)
     })();
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     {
         let mut state = shared.borrow_mut();
         release_delivery(&mut state.tcp, socket);

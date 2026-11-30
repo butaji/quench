@@ -1,5 +1,5 @@
 //! Cipher discovery follows the active OpenSSL provider and Node TLS policy.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslContextBuilder, SslMethod};
 use std::collections::BTreeSet;
@@ -42,7 +42,7 @@ pub(crate) fn ciphers(
     _: quench_runtime::RootId,
     _: &[quench_runtime::RootId],
 ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if shared.borrow().tls_contexts.ciphers.is_none() {
         let names = discover()
             .map_err(|errors| super::super::crypto_error_shared_vm::decorated(context, errors))?;
@@ -114,9 +114,7 @@ pub(crate) fn ca_certificates(
         .and_then(|value| value.as_bool())
         .unwrap_or(false);
     if kind == "default" {
-        let defaults = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let defaults = node_state(context)
             .borrow()
             .tls_contexts
             .default_ca_certificates
@@ -241,9 +239,7 @@ fn set_default_ca_certificates(
             }
         }
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .default_ca_certificates = Some(certificates);

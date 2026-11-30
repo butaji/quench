@@ -1,5 +1,6 @@
 //! AsyncLocalStorage over the shared async context: each storage owns one slot, by its ID,
 //! in every context's store frame.
+use crate::modules::js::node_state;
 use super::async_hooks_shared_vm::{invalid_function, number_property, set_number, LOCAL_ID};
 use super::async_hooks_state::{SharedAsyncHooksState, StoreContext};
 use super::host_members::leading;
@@ -10,7 +11,7 @@ pub(crate) fn initialize_storage(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let identity = context.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks.identity.clone();
+    let identity = node_state(context).borrow().async_hooks.identity.clone();
     let id = identity.allocate_local_storage_id();
     set_number(context, receiver, LOCAL_ID, id)?;
     Ok(receiver)
@@ -29,7 +30,7 @@ pub(crate) fn enter_with(
     let store = args.first().copied().unwrap_or_else(|| context.undefined());
     let local_id = storage_id(context, receiver)?;
     let store = context.retain(store)?;
-    let store_context = context.host_as::<crate::host::NodeHost>().shared_state().borrow().async_hooks.identity.store_context();
+    let store_context = node_state(context).borrow().async_hooks.identity.store_context();
     put_local_store(context, store_context, local_id, store);
     Ok(context.undefined())
 }
@@ -37,7 +38,7 @@ pub(crate) fn enter_with(
 /// Puts the retained `store` in storage `local_id`'s slot of `store_context`'s frame and
 /// releases the value it replaced when that was its last reference.
 fn put_local_store(context: &mut NativeContext<'_>, store_context: StoreContext, local_id: u64, store: RootId) {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let released = replace_local_store(&mut shared.borrow_mut().async_hooks, store_context, local_id, store);
     if let Some(released) = released {
         context.release_root(released);
@@ -77,7 +78,7 @@ pub(crate) fn run_storage(
         return invalid_function(context, "callback");
     }
     let local_id = storage_id(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let store_context = shared.borrow().async_hooks.identity.store_context();
     let previous = local_store(&shared.borrow().async_hooks, store_context, local_id);
     let previous = match previous {
@@ -114,7 +115,7 @@ pub(crate) fn disable_storage(
 ) -> Result<RootId, RootedError> {
     let local_id = storage_id(context, receiver)?;
     let released = {
-        let shared_state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared_state = node_state(context);
         let mut shared = shared_state.borrow_mut();
         let current = shared.async_hooks.identity.store_context();
         shared.async_hooks.enabled_local_storages.remove(local_id);
@@ -127,7 +128,7 @@ pub(crate) fn disable_storage(
 
 pub(super) fn current_local_store(context: &mut NativeContext<'_>, receiver: RootId) -> Result<Option<RootId>, RootedError> {
     let local_id = storage_id(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     Ok(local_store(&state.async_hooks, state.async_hooks.identity.store_context(), local_id))
 }

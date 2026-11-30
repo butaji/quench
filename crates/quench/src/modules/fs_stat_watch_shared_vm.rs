@@ -35,13 +35,13 @@ pub(crate) struct State {
     watchers: Vec<Watcher>,
 }
 
-use crate::modules::js::{define, get};
+use crate::modules::js::{define, get, node_state};
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
 pub(crate) fn function(
     context: &mut NativeContext<'_>,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let existing = shared.borrow().fs_stat_watch.api;
     let api = match existing {
         Some(api) => api,
@@ -84,7 +84,7 @@ fn find(
     context: &mut NativeContext<'_>,
     watcher: RootId,
 ) -> Result<Option<usize>, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let identities = shared
         .borrow()
         .fs_stat_watch
@@ -163,7 +163,7 @@ pub(crate) fn watch(
             "ERR_INVALID_ARG_TYPE",
         )?);
     }
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let cached = shared.borrow().fs_stat_watch.cache.get(&path).copied();
     let watcher = if let Some(watcher) = cached {
         let index = find(context, watcher)?
@@ -229,7 +229,7 @@ pub(crate) fn reference(
         .unwrap_or_else(|| context.boolean(false));
     let reference = context.truthy_rooted(reference)?;
     if let Some(index) = find(context, watcher)? {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let mut state = shared.borrow_mut();
         let entry = &mut state.fs_stat_watch.watchers[index];
         if entry.active.is_some() {
@@ -249,7 +249,7 @@ pub(crate) fn stop(
 ) -> Result<RootId, RootedError> {
     let watcher = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(index) = find(context, watcher)? {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let active = shared.borrow_mut().fs_stat_watch.watchers[index]
             .active
             .take();
@@ -282,7 +282,7 @@ pub(crate) fn unwatch(
 ) -> Result<RootId, RootedError> {
     let filename = args.first().copied().unwrap_or_else(|| context.undefined());
     let path = resolved_path(context, filename)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let Some(watcher) = shared.borrow().fs_stat_watch.cache.get(&path).copied() else {
         return Ok(context.undefined());
     };
@@ -382,7 +382,7 @@ pub(crate) fn dispatch(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let now = Instant::now();
     let ready = shared
         .borrow()

@@ -7,7 +7,7 @@
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use crate::modules::js::{arg, functions, Context};
+use crate::modules::js::{Context, arg, functions, node_state};
 use quench_runtime::{
     BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate,
     SharedWireInput, ValueDeserializer, ValueSerializer, Value, WireInput, WireOutput,
@@ -50,7 +50,7 @@ impl State {
 }
 
 fn state(c: &mut Context<'_>) -> Rc<RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 fn handle(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {

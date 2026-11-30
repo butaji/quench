@@ -5,7 +5,7 @@ use super::body::{self, Consume};
 use super::headers::{self, Guard};
 use super::{private_slot, required, type_error, usv_or_byte_string, usv_string, Slot};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
 use quench_runtime::{RootId, RootedError};
 
@@ -188,7 +188,7 @@ fn method(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         let warning = c.string_rooted(PATCH_WARNING);
         let code = c.string_rooted(PATCH_WARNING_CODE);
         let options = literal(c, &["code"], &[code])?;
-        let process = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("fetch has no process"))?;
+        let process = node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("fetch has no process"))?;
         let emit = get(c, process, "emitWarning")?;
         c.call_rooted(emit, process, &[warning, options])?;
     }

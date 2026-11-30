@@ -1,6 +1,6 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
 use super::{closed, method, operation};
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -75,7 +75,7 @@ pub(crate) fn executor(
         }
         let add = get(context, signal, "addEventListener")?;
         let event = context.string_rooted("abort");
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let events = shared
             .borrow()
             .event_targets_api

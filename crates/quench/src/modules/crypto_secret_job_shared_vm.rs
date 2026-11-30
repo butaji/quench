@@ -2,7 +2,7 @@
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 #[cfg(quench_openssl_provider)]
@@ -336,8 +336,7 @@ fn uint(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
     }
 }
 fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .builtin_cache
         .get(CACHE)
@@ -364,8 +363,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         Ok(api)
     })?;
     let root = c.retain(api)?;
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow_mut()
         .builtin_cache
         .insert(CACHE.into(), root);
@@ -792,7 +790,7 @@ fn register(
     let map = get(c, api, "jobs")?;
     let setter = get(c, api, "set")?;
     c.call_rooted(setter, map, &[job, record])?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let id_value = c.number(id as f64);
     define(c, record, "asyncId", id_value)?;
@@ -886,7 +884,7 @@ pub(crate) fn create_hash(
 }
 #[cfg(quench_openssl_provider)]
 fn take_request(c: &mut Context<'_>, job: RootId) -> Result<Option<NativeRequest>, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .crypto_secret_jobs
@@ -907,7 +905,7 @@ fn take_request(c: &mut Context<'_>, job: RootId) -> Result<Option<NativeRequest
 }
 #[cfg(quench_openssl_provider)]
 pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let synchronized = shared
         .borrow_mut()
         .crypto_secret_jobs
@@ -1182,7 +1180,7 @@ fn queue(c: &mut Context<'_>, data: RootId, completion: bool) -> Result<(), Root
         },
         data,
     )?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let id = shared
         .borrow_mut()
         .scheduler
@@ -1484,7 +1482,7 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
     let data = c.array_rooted(&[job, record])?;
     let identity = c.host_weak_root(job)?;
     let (sender, receiver) = mpsc::channel();
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let worker = shared.borrow_mut().native_tasks.submit(move || {
         let result = work();
         let _ = sender.send(result);
@@ -1493,7 +1491,7 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
         c.release_host_weak_root(identity);
         return Err(RootedError::host(error.to_string()));
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     shared
         .borrow_mut()
         .crypto_secret_jobs
@@ -1517,7 +1515,7 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
 pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let job = get(c, data, "0")?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .crypto_secret_jobs
@@ -1572,7 +1570,7 @@ pub(crate) fn complete(
     let data = c.host_function_data()?;
     let job = get(c, data, "0")?;
     let record = get(c, data, "1")?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .crypto_secret_jobs

@@ -1,12 +1,12 @@
 //! Native option queries project the same startup state used by feature gates.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::functions;
+use crate::modules::js::{functions, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
 mod schema;
 const CACHE_KEY: &str = "\0native:options";
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(root) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(root);
     }
@@ -63,7 +63,7 @@ pub(crate) fn info(
 }
 /// Original arguments in startup precedence order, retained for permission policy.
 pub(crate) fn option_flags(context: &mut NativeContext<'_>) -> Vec<String> {
-    let exec_argv = context.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.clone();
+    let exec_argv = node_state(context).borrow().exec_argv.clone();
     let mut flags = Vec::new();
     if let Ok(node_options) = std::env::var("NODE_OPTIONS") {
         if let Ok(arguments) = crate::modules::cli_options::parse_node_options(&node_options) {
@@ -81,7 +81,7 @@ pub(crate) fn flags(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let options = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.clone();
+    let options = node_state(context).borrow().cli_options.clone();
     let values = options.flags()
         .map(|flag| context.string_rooted(&flag))
         .collect::<Vec<_>>();
@@ -193,9 +193,7 @@ pub(crate) fn values(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let options = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let options = node_state(context)
         .borrow()
         .cli_options
         .clone();

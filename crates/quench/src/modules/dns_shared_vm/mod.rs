@@ -13,7 +13,7 @@ use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::NodeHost;
 use answers::{Answer, Field, Item, QueryKind, Reply, Status, QUERIES};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{arg, define, functions, Context};
+use crate::modules::js::{Context, arg, define, functions, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -68,7 +68,7 @@ impl State {
 }
 
 fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 pub(crate) fn has_work(shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>) -> bool {

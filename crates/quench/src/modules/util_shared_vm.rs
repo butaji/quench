@@ -1,6 +1,6 @@
 //! Shared-VM utilities and native builtin-brand predicates.
 
-use crate::modules::js::{functions, get};
+use crate::modules::js::{functions, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 // Node src/node_util.cc validates the native stack-frame request against this limit.
@@ -25,9 +25,7 @@ pub(crate) struct UtilIntrinsics {
 
 fn intrinsics(context: &mut NativeContext<'_>) -> Result<UtilIntrinsics, RootedError> {
     module(context)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .util_intrinsics
         .ok_or_else(|| RootedError::host("util intrinsics missing"))
@@ -52,7 +50,7 @@ pub(crate) fn primordials(
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let cached = context.host_as::<crate::host::NodeHost>().shared_state().borrow().util_intrinsics;
+    let cached = node_state(context).borrow().util_intrinsics;
     if let Some(api) = cached {
         return Ok(api.module);
     }
@@ -63,7 +61,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let (module, formatters) = super::util_module_shared_vm::build(context, primordials)?;
     let module = context.retain(module)?;
     let formatters = context.retain(formatters)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().util_intrinsics = Some(UtilIntrinsics {
+    node_state(context).borrow_mut().util_intrinsics = Some(UtilIntrinsics {
         module,
         inspect,
         formatters,

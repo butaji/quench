@@ -4,7 +4,7 @@
 //! code with any fatal exception.
 
 use super::ports::{Endpoint, Message};
-use crate::host::NodeHost;
+use crate::{host::NodeHost, modules::js::node_state};
 use crate::shared_run::{EntryGoal, SharedCompletion, SharedInput};
 use quench_runtime::{NativeContext, RootId, RootedError, SerializedValue, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -223,7 +223,7 @@ pub(crate) fn capture_error(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let exception = args.first().copied().unwrap_or_else(|| c.undefined());
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.context.as_ref().map(|context| context.control.clone());
+    let control = node_state(c).borrow().messaging.context.as_ref().map(|context| context.control.clone());
     if let Some(control) = control {
         let failure = match c.serialize_rooted(exception, &[], &[]) {
             Ok(value) => Failure::Thrown(value),

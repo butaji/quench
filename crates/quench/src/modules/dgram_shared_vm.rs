@@ -2,6 +2,7 @@
 //! private state names its handle and its bind and connect phases. Sends and connects made
 //! before the socket is bound wait in its queue until it is listening.
 
+use crate::modules::js::node_state;
 use crate::modules::js::{arg, call_method, emit, get, is_nullish, is_undefined, methods, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
@@ -202,9 +203,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
     put(c, holder, "owner", owner)?;
     let binding = super::udp_binding::binding(c)?;
     put(c, holder, "binding", binding)?;
-    let emitter_api = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let emitter_api = node_state(c)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
@@ -492,9 +491,7 @@ fn enqueue(c: &mut Context<'_>, socket: RootId, entry: RootId) -> Result<(), Roo
     let queue = if is_undefined(c, queue) {
         let queue = c.array_rooted(&[])?;
         put(c, state, "queue", queue)?;
-        let emitter_api = c
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let emitter_api = node_state(c)
             .borrow()
             .event_targets_api
             .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;

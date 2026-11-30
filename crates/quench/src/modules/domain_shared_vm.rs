@@ -5,7 +5,7 @@
 use crate::modules::js::{arg, call_method, define, define_method, functions, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::keys::STATE;
+use crate::{modules::keys::STATE, modules::js::node_state};
 const STATE_STACK: &str = "stack";
 const STATE_EXPORTS: &str = "exports";
 const STATE_SET_CAPTURE: &str = "setCapture";
@@ -56,11 +56,11 @@ fn nullish(c: &Context<'_>, value: RootId) -> bool {
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(STATE).copied().ok_or_else(|| RootedError::host("node:domain is not loaded"))
+    node_state(c).borrow().builtin_cache.get(STATE).copied().ok_or_else(|| RootedError::host("node:domain is not loaded"))
 }
 
 fn intrinsic(c: &mut Context<'_>, constructor: &str, member: &str) -> Result<RootId, RootedError> {
@@ -172,7 +172,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     let state = c.null_object_rooted()?;
     let state = c.retain(state)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(STATE.into(), state);
+    node_state(c).borrow_mut().builtin_cache.insert(STATE.into(), state);
     let exports = c.object_rooted()?;
     define(c, state, STATE_EXPORTS, exports)?;
     let stack = c.array_rooted(&[])?;

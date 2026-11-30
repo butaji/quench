@@ -3,7 +3,7 @@
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
 use super::util_shared_vm::validate_boolean;
 use crate::host::shared_vm::{commonjs, marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, functions, get, is_undefined, methods, Context};
+use crate::modules::js::{Context, arg, define, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::cell::Cell;
 
@@ -32,7 +32,7 @@ pub(crate) fn support(c: &mut Context<'_>) -> Support {
     if let Some(support) = SUPPORT.get() {
         return support;
     }
-    let enabled = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.enabled("--enable-source-maps");
+    let enabled = node_state(c).borrow().cli_options.enabled("--enable-source-maps");
     let support = Support { enabled, node_modules: enabled, generated_code: enabled };
     SUPPORT.set(Some(support));
     support
@@ -40,7 +40,7 @@ pub(crate) fn support(c: &mut Context<'_>) -> Support {
 
 pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
     SUPPORT.set(Some(support));
-    if let Some(cell) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(SUPPORT_OBJECT).copied() {
+    if let Some(cell) = node_state(c).borrow().builtin_cache.get(SUPPORT_OBJECT).copied() {
         let undefined = c.undefined();
         let key = c.string_rooted("0");
         let _ = c.set_property_rooted(cell, key, undefined, cell);

@@ -50,7 +50,7 @@ fn extra_roots() -> &'static [openssl::x509::X509] {
     })
 }
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 fn absent(context: &NativeContext<'_>, value: RootId) -> bool {
     context
         .rooted_value(value)
@@ -301,7 +301,7 @@ pub(crate) fn method(
     let action = context.to_string(action)?;
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let index = super::contexts::owner(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     match action.as_str() {
         "setClientCertEngine" | "setEngineKey" => {
             let name = context

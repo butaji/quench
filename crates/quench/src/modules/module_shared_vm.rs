@@ -206,12 +206,12 @@ const DEFAULT_EXTENSIONS: [&str; 3] = [".js", ".json", ".node"];
 const FALLBACK_EXTENSION: &str = ".js";
 
 fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(key).copied()
+    node_state(context).borrow().builtin_cache.get(key).copied()
 }
 
 fn cache(context: &mut NativeContext<'_>, key: String, value: RootId) -> Result<(), RootedError> {
     let value = context.retain(value)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(key, value);
+    node_state(context).borrow_mut().builtin_cache.insert(key, value);
     Ok(())
 }
 
@@ -833,7 +833,7 @@ fn set(
     }
 }
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 
 /// `module.constants.compileCacheStatus`.
 const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[("FAILED", 0.0), ("ENABLED", 1.0), ("ALREADY_ENABLED", 2.0), ("DISABLED", 3.0)];
@@ -856,7 +856,7 @@ fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<Str
 pub(crate) fn parent_deprecated(context: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let warned = get(context, data, "warned")?;
-    let pending = context.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation")
+    let pending = node_state(context).borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation")
         || process_env(context, "NODE_PENDING_DEPRECATION")?.as_deref() == Some("1");
     if pending && !context.has_own_property_rooted(warned, "done")? {
         let yes = context.boolean(true);

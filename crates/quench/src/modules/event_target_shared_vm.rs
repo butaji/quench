@@ -5,7 +5,7 @@
 //! list of listener records in registration order, as Node keeps them: a removed record
 //! keeps its `next`, so a dispatch walking the list continues past it, and a listener added
 //! during a dispatch is reached unless it follows the record running.
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use crate::modules::js::{Context, arg, get, is_nullish, is_undefined, node_state, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The event group's members (`SharedNodeState::event_targets_api`) naming each private slot.
@@ -68,8 +68,7 @@ pub(super) fn is_object_like(c: &mut Context<'_>, value: RootId) -> Result<bool,
 
 /// The event group's shared data.
 pub(super) fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventTarget API missing"))
@@ -679,9 +678,7 @@ fn listener_registers(c: &mut Context<'_>, listener: RootId) -> Result<bool, Roo
 
 /// `process.emitWarning(warning)`.
 pub(super) fn emit_warning(c: &mut Context<'_>, warning: RootId) -> Result<(), RootedError> {
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;

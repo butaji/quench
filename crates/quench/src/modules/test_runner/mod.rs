@@ -13,7 +13,7 @@ pub(crate) mod run;
 pub(crate) mod wait_for;
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
 
@@ -223,7 +223,7 @@ pub(crate) struct State {
 }
 
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut shared = shared.borrow_mut();
     f(&mut shared.node_test)
 }
@@ -311,7 +311,7 @@ fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
     }
     let child = std::env::var(cli::CHILD_CONTEXT_VARIABLE).is_ok_and(|value| value == cli::CHILD_CONTEXT);
     let (requested, only_filter) = {
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(c);
         let shared = shared.borrow();
         let options = &shared.cli_options;
         (
@@ -358,8 +358,7 @@ fn current_directory() -> String {
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process module is not initialized"))

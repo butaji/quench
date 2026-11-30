@@ -1,6 +1,6 @@
 //! Net lookup callbacks retain endpoint ownership before requesting OS connect.
 use super::net_shared_vm;
-use crate::modules::js::{define, get};
+use crate::modules::js::{define, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 
@@ -18,7 +18,7 @@ pub(super) fn start(
     port: RootId,
     options: RootId,
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let id =
         net_shared_vm::reserve_lookup(&mut state.borrow_mut().tcp).map_err(RootedError::host)?;
     net_shared_vm::register_socket(context, socket, id)?;
@@ -112,7 +112,7 @@ fn active(
     socket: RootId,
     id: u64,
 ) -> Result<bool, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if !net_shared_vm::is_looking_up(&state.borrow().tcp, id) {
         return Ok(false);
     }
@@ -334,7 +334,7 @@ pub(crate) fn result(
     let options = get(context, owner, "options")?;
     let (local_address, local_port) =
         super::net_options_shared_vm::connect_source(context, options)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     net_shared_vm::connect_resolved(
         &mut state.borrow_mut().tcp,
         id,
@@ -364,9 +364,7 @@ pub(crate) fn get_default(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let enabled = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let enabled = node_state(context)
         .borrow()
         .net_auto_select_family;
     Ok(context.boolean(enabled))
@@ -388,9 +386,7 @@ pub(crate) fn set_default(
             "ERR_INVALID_ARG_TYPE",
         )?);
     };
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .net_auto_select_family = enabled;
     Ok(context.undefined())

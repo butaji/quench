@@ -1,7 +1,7 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 use crate::host::NodeHost;
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
@@ -79,9 +79,7 @@ impl Registry {
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(api) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(api) = node_state(context)
         .borrow()
         .async_hooks
         .registry
@@ -96,9 +94,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     )?;
     let fatal_error_key = context.string_rooted("fatalError");
     context.define_data_property_rooted(api, fatal_error_key, fatal_error, true, false, true)?;
-    let operations = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let operations = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
@@ -125,9 +121,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let resource = context.object_rooted()?;
     context.assign_named_property_rooted(api, "defaultResource", resource)?;
     let retained = context.retain(api)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .async_hooks
         .registry
@@ -234,7 +228,7 @@ fn transition(
     let tracks_promises = !context.truthy_rooted(no_promise)?;
     let method = get(context, api, if enable { "add" } else { "delete" })?;
     context.call_rooted(method, hooks, &[hook])?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let mut state = state.borrow_mut();
     let registry = &mut state.async_hooks.registry;
     let previous_total = registry.total();
@@ -306,9 +300,7 @@ pub(crate) fn dispatch(
 }
 
 pub(super) fn has_hooks(context: &mut NativeContext<'_>, kind: HookKind) -> bool {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .async_hooks
         .registry
@@ -319,7 +311,7 @@ pub(super) fn has_hooks(context: &mut NativeContext<'_>, kind: HookKind) -> bool
 /// Node's `enabledHooksExist()`: whether any async hook is enabled.
 pub(crate) fn hooks_exist(context: &mut NativeContext<'_>) -> Result<bool, RootedError> {
     let (api, snapshot) = {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let state = state.borrow();
         let registry = &state.async_hooks.registry;
         (registry.api, registry.snapshot)
@@ -358,7 +350,7 @@ pub(super) fn emit(
     if !has_hooks(context, kind) {
         return Ok(());
     }
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let (api, snapshot, nested) = {
         let state = state.borrow();
         let registry = &state.async_hooks.registry;

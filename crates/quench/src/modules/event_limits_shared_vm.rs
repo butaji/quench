@@ -2,7 +2,7 @@
 
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{get, is_nullish, set};
+use crate::modules::js::{get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
@@ -46,7 +46,7 @@ fn validate(
 }
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let data = state
         .borrow()
         .event_targets_api

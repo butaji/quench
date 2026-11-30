@@ -2,6 +2,7 @@
 //! duplex streams over a terminal descriptor, with their window size, color depth and
 //! cursor helpers.
 
+use crate::modules::js::node_state;
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
@@ -418,7 +419,7 @@ fn class(c: &mut Context<'_>, name: &str, operation: quench_runtime::HostFunctio
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
         return Ok(module);
     }

@@ -6,7 +6,7 @@ use super::outgoing::{self, has_token};
 use super::parser::{HeadOutcome, Kind};
 use super::parsing::{self, Executed};
 use super::{captured, class, current, function, get_slot, put_slot, throw_coded, Class, ErrorClass, Slot};
-use crate::modules::http_protocol::STATUS_CODES;
+use crate::{modules::http_protocol::STATUS_CODES, modules::js::node_state};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member,
@@ -1013,7 +1013,7 @@ const RESPONSE_FINISH_CHANNEL: &str = "http.server.response.finish";
 /// Publish an exchange's members (`request`, `response`, then `socket` and `server` where
 /// the channel carries them) on `channel` when it has subscribers.
 fn publish_exchange(c: &mut Context<'_>, channel: &str, members: &[(&str, RootId)]) -> Result<(), RootedError> {
-    if !crate::modules::diagnostics_channel_shared_vm::channel_has_subscribers(&c.host_as::<crate::host::NodeHost>().shared_state().borrow(), channel) {
+    if !crate::modules::diagnostics_channel_shared_vm::channel_has_subscribers(&node_state(c).borrow(), channel) {
         return Ok(());
     }
     let message = c.object_rooted()?;

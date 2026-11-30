@@ -3,6 +3,7 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
+use crate::modules::js::node_state;
 use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, methods, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
@@ -56,9 +57,7 @@ fn process(c: &mut Context<'_>) -> Outcome {
 
 /// The public module object, built once with the classes it exports.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let emitter_api = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let emitter_api = node_state(c)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;

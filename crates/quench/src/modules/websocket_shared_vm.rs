@@ -2,7 +2,7 @@
 //! upgrade, its frames, the close handshake and the `open`, `message`, `error` and `close`
 //! events.
 
-use crate::modules::host_members::{captured, current, function, members};
+use crate::{modules::host_members::{captured, current, function, members}, modules::js::node_state};
 use crate::modules::message_event_shared_vm::{self as events, Event};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{self as web, literal, num, put_num, record};
@@ -124,7 +124,7 @@ fn accessor(c: &mut Context<'_>, holder: RootId, name: &str, getter: RootId, set
 
 /// The class over `EventTarget`, built once.
 pub(crate) fn class(c: &mut Context<'_>) -> Outcome {
-    if let Some(class) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(CLASS).copied() {
+    if let Some(class) = node_state(c).borrow().builtin_cache.get(CLASS).copied() {
         return Ok(class);
     }
     let class = c.with_startup_intrinsics(|c| {
@@ -171,7 +171,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Outcome {
         Ok(constructor)
     })?;
     let retained = c.retain(class)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(CLASS.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(CLASS.to_owned(), retained);
     Ok(class)
 }
 

@@ -1,7 +1,7 @@
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::modules::shared_event_loop::SharedCallback;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, node_state};
 use quench_runtime::{HostFunctionId, NativeArithmetic, NativeContext, RootId, RootedError};
 use std::time::Duration;
 
@@ -583,9 +583,7 @@ pub(super) fn schedule_timer(
         return invalid_callback(context, "non-function");
     }
     let delay = timer_delay(context, args.get(1).copied())?;
-    let id = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let id = node_state(context)
         .borrow_mut()
         .scheduler
         .reserve_shared_timer_id()
@@ -623,7 +621,7 @@ pub(super) fn schedule_timer(
     };
     install(context, handle, TIMER_REPEAT, repeat)?;
     let async_id =
-        crate::modules::async_hooks_shared_vm::create_context(&context.host_as::<crate::host::NodeHost>().shared_state());
+        crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_id_value = context.number(async_id as f64);
     context.define_data_property_rooted(
         handle,
@@ -650,17 +648,13 @@ pub(super) fn schedule_timer(
         args: Vec::new(),
     };
     let interval = repeating.then_some(delay.duration);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .queue_shared_timer(id, delay.duration, interval, callback);
     let refed = context.get_property_rooted(handle, api.refed_key)?;
     let refed = context.truthy_rooted(refed)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .set_shared_timer_ref(id, refed);
@@ -728,7 +722,7 @@ fn timer_delay(
         });
     }
     let warning = {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let mut state = state.borrow_mut();
         let warnings = &mut state.timer_duration_warnings;
         if after > MAX_TIMER_DELAY_MS as f64 {
@@ -826,7 +820,7 @@ fn set_timer_ref(
         let error = context.type_error_rooted("Cannot update timer handle reference state")?;
         return Err(context.throw(error));
     }
-    let shared_state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared_state = node_state(context);
     let mut state = shared_state.borrow_mut();
     match kind {
         TimerHandleKind::Timeout => {
@@ -856,15 +850,13 @@ pub(crate) fn handle_has_ref(
 pub(crate) fn timer_handle_api(
     context: &mut NativeContext<'_>,
 ) -> Result<TimerHandleApi, RootedError> {
-    if let Some(api) = context.host_as::<crate::host::NodeHost>().shared_state().borrow().timer_handle_api {
+    if let Some(api) = node_state(context).borrow().timer_handle_api {
         return Ok(api);
     }
     // Built on first timer use, with the startup intrinsics in place, so the captured
     // Reflect and String are the originals whatever a script has done to them.
     let api = context.with_startup_intrinsics(build_timer_handle_api)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .timer_handle_api = Some(api);
     Ok(api)
@@ -1011,9 +1003,7 @@ fn queued_guest_immediate_id(
     context: &mut NativeContext<'_>,
     handle: RootId,
 ) -> Result<Option<u64>, RootedError> {
-    let candidates = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let candidates = node_state(context)
         .borrow()
         .scheduler
         .shared_guest_immediate_handles();
@@ -1050,9 +1040,7 @@ pub(crate) fn set_immediate(
         return invalid_callback(context, received);
     }
 
-    let id = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let id = node_state(context)
         .borrow_mut()
         .scheduler
         .reserve_shared_immediate_id()
@@ -1071,7 +1059,7 @@ pub(crate) fn set_immediate(
         ));
     }
     let async_id =
-        crate::modules::async_hooks_shared_vm::create_context(&context.host_as::<crate::host::NodeHost>().shared_state());
+        crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let async_value = context.number(async_id as f64);
     context.define_data_property_rooted(handle, api.async_id_key, async_value, true, true, true)?;
     crate::modules::async_hooks_shared_vm::emit_init(context, handle, "Immediate", async_id)?;
@@ -1082,9 +1070,7 @@ pub(crate) fn set_immediate(
         .copied()
         .map(|argument| context.retain(argument))
         .collect::<Result<Vec<_>, _>>()?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .queue_shared_immediate(
@@ -1120,17 +1106,13 @@ pub(crate) fn clear_immediate(
         let api = timer_handle_api(context)?;
         let refed = context.get_property_rooted(handle, api.refed_key)?;
         let was_refed = context.truthy_rooted(refed)?;
-        let immediate = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let immediate = node_state(context)
             .borrow_mut()
             .scheduler
             .cancel_shared_guest_immediate(id);
         if let Some(immediate) = immediate {
             if was_refed {
-                context
-                    .host_as::<crate::host::NodeHost>()
-                    .shared_state()
+                node_state(context)
                     .borrow_mut()
                     .scheduler
                     .transition_shared_immediate_ref(false);
@@ -1185,9 +1167,7 @@ pub(crate) fn clear_timer(
         install(context, handle, TIMER_DESTROYED, destroyed)?;
         let undefined = context.undefined();
         primitive_cleanup(context, undefined, &[handle])?;
-        let callback = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let callback = node_state(context)
             .borrow_mut()
             .scheduler
             .cancel_shared_timer(id);
@@ -1275,9 +1255,7 @@ pub(crate) fn active_resources(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let (timers, immediates) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let (timers, immediates) = node_state(context)
         .borrow()
         .scheduler
         .shared_active_timer_counts();
@@ -1414,9 +1392,7 @@ pub(crate) fn invoke_timeout(
     let repeat = get(context, receiver, TIMER_REPEAT)?;
     if context.truthy_rooted(repeat)? {
         if let Some(id) = timer_id(context, receiver)? {
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
                 .scheduler
                 .begin_shared_timer_repeat(id);
@@ -1489,7 +1465,7 @@ pub(crate) fn refresh(
     let Some(id) = timer_id(context, receiver)? else {
         return Ok(receiver);
     };
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let existing = state.borrow_mut().scheduler.refresh_shared_timer(id, delay);
     let destroyed = get(context, receiver, TIMER_DESTROYED)?;
     let mut execution_id = None;
@@ -1569,9 +1545,7 @@ pub(crate) fn libuv_now(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let milliseconds = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let milliseconds = node_state(context)
         .borrow()
         .process_control
         .uptime()

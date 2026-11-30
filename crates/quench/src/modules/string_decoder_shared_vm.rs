@@ -1,11 +1,11 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use crate::modules::js::{define, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
@@ -121,7 +121,7 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(symbol) = shared.borrow().builtin_cache.get(STATE_SYMBOL_KEY).copied() {
         return Ok(symbol);
     }

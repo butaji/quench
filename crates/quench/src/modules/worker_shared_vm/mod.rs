@@ -26,7 +26,7 @@ pub(crate) use api::{
 };
 use crate::host::NodeHost;
 use ports::{Endpoint, Message};
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, Weak};
@@ -94,7 +94,7 @@ impl State {
 static BROADCAST_CHANNELS: Mutex<Option<HashMap<String, Vec<Weak<Endpoint>>>>> = Mutex::new(None);
 
 fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 /// The messaging API object, built on first use.
@@ -344,7 +344,7 @@ fn start_worker(c: &mut Context<'_>, worker: RootId, start: WorkerStart) -> Resu
         environment,
         parent: worker_side,
         mode: c.execution_mode(),
-        capabilities: c.host_as::<crate::host::NodeHost>().capabilities,
+        capabilities: node_host(c).capabilities,
     };
     let (thread_id, control) = thread::spawn(launch).map_err(RootedError::host)?;
     let object = c.retain(worker)?;
@@ -468,7 +468,7 @@ pub(crate) fn drain(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Root
             result?;
         }
         Delivery::Terminate => {
-            c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.request_really_exit(thread::TERMINATED_EXIT_CODE);
+            node_state(c).borrow().process_control.request_really_exit(thread::TERMINATED_EXIT_CODE);
             return Err(RootedError::host("process.exit"));
         }
     }

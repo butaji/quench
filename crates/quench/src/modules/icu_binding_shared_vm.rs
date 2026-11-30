@@ -1,7 +1,7 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
-use crate::modules::js::{define, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{BuiltinData, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
@@ -16,7 +16,7 @@ struct Entry {
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0binding:icu";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE).copied() {
         return Ok(value);
     }
@@ -76,7 +76,7 @@ pub(crate) fn get_converter(
     let Ok(converter) = Converter::new(&name, flags & FATAL != 0, flags & IGNORE_BOM != 0) else {
         return Ok(c.undefined());
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .icu_converters
@@ -113,7 +113,7 @@ pub(crate) fn decode(
         return Err(c.throw(e));
     };
     let flags = c.to_number(args[2])? as u32;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .icu_converters

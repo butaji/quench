@@ -354,7 +354,7 @@ impl Default for DefaultHighWaterMarks {
 }
 
 pub(crate) fn default_high_water_mark(c: &mut Context<'_>, object_mode: bool) -> f64 {
-    let defaults = c.host_as::<crate::host::NodeHost>().shared_state().borrow().stream_high_water_marks;
+    let defaults = crate::modules::js::node_state(c).borrow().stream_high_water_marks;
     if object_mode { defaults.objects } else { defaults.bytes }
 }
 
@@ -408,7 +408,7 @@ pub(crate) fn set_default_high_water_mark(c: &mut Context<'_>, _: RootId, args: 
     let maximum = c.number(MAX_SAFE_INTEGER);
     let mark = super::super::util_shared_vm::validate_integer(c, value, "value", 0.0, maximum)?;
     let object_mode = c.truthy_rooted(object_mode)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     let mut shared = shared.borrow_mut();
     if object_mode {
         shared.stream_high_water_marks.objects = mark;

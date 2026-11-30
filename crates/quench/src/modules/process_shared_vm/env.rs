@@ -1,5 +1,6 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
+use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{plain_coded, throw_with_code, Plain};
 use super::*;
 
@@ -65,16 +66,14 @@ pub(crate) fn load_env_file(
             }
         },
     };
-    let cwd = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.path();
+    let cwd = node_state(context).borrow().cwd.path();
     let requested = std::path::Path::new(&path_text);
     let path = if requested.is_absolute() {
         requested.to_path_buf()
     } else {
         cwd.join(requested)
     };
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process.loadEnvFile called without process root"))?;
@@ -88,9 +87,7 @@ pub(crate) fn load_env_file(
             let reference = context.string_rooted(&path_text);
             let allowed = context.call_rooted(has, permission, &[scope, reference])?;
             let allowed = context.truthy_rooted(allowed)?;
-            let audit = context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            let audit = node_state(context)
                 .borrow()
                 .cli_options
                 .enabled("--permission-audit");
@@ -198,14 +195,14 @@ pub(crate) fn environment_names(context: &mut NativeContext<'_>, name: &str) -> 
 
 /// The environment `process.env` starts from: a worker's own, else the OS environment.
 pub(crate) fn environment(context: &mut NativeContext<'_>) -> Vec<(String, String)> {
-    let worker_env = context.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.context.as_ref().map(|worker| worker.env.clone());
+    let worker_env = node_state(context).borrow().messaging.context.as_ref().map(|worker| worker.env.clone());
     worker_env.unwrap_or_else(|| std::env::vars().collect())
 }
 
 /// Whether the environment `environment` reads sets `name` to `value`: one lookup, where
 /// `environment` copies every variable.
 pub(crate) fn environment_is(context: &mut NativeContext<'_>, name: &str, value: impl Fn(&str) -> bool) -> bool {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     match state.messaging.context.as_ref() {
         Some(worker) => worker.env.iter().any(|(each, set)| each == name && value(set)),
@@ -217,16 +214,14 @@ pub(crate) fn environment_is(context: &mut NativeContext<'_>, name: &str, value:
 /// variables.
 pub(crate) fn initialize_env(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     crate::host::startup_snapshot::refuse_process_state(context, "process.env")?;
-    let process = context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
     let env = context.object_rooted()?;
     for (name, value) in environment(context) {
         // The parallel harness's private result channel is no variable of the guest's.
         if name == CASE_RESULT_ENV {
             continue;
         }
-        if context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        if node_state(context)
             .borrow()
             .process_ipc
             .channel
@@ -307,9 +302,9 @@ pub(crate) fn env_set(context: &mut NativeContext<'_>, _: RootId, args: &[RootId
     }
     let primitive = context.string_text(value)?.is_some()
         || context.rooted_value(value).is_some_and(|value| value.as_number().is_some() || value.as_bool().is_some());
-    let pending = context.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation");
+    let pending = node_state(context).borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation");
     if !primitive && pending {
-        let process = context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+        let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
         let emit_key = context.string_rooted("emitWarning");
         let emit = context.get_property_rooted(process, emit_key)?;
         let message = context.string_rooted("Assigning any value other than a string, number, or boolean to a process.env property is deprecated. Please make sure to convert the value to a string before setting process.env with it.");

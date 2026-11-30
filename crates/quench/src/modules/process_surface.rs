@@ -306,7 +306,7 @@ pub(crate) const NODE_FLAGS: &[&str] = &[
 ];
 
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.
@@ -337,7 +337,7 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
     if nullish(c, process) {
         return Ok(());
     }
-    let exec_argv = c.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.clone();
+    let exec_argv = node_state(c).borrow().exec_argv.clone();
     let object = get(c, global, "Object")?;
     let object_prototype = get(c, object, "prototype")?;
     let proto_key = c.string_rooted("__proto__");

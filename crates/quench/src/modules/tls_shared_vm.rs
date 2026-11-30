@@ -1,5 +1,5 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) mod bundled;
@@ -80,7 +80,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
 /// The `DEFAULT_*` policy, with Node's CLI precedence: the lowest enabled minimum and the
 /// highest enabled maximum win.
 fn default_versions(context: &mut NativeContext<'_>) -> [(&'static str, String); 4] {
-    let cli_options = context.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.clone();
+    let cli_options = node_state(context).borrow().cli_options.clone();
     let minimum = [
         ("--tls-min-v1.0", "TLSv1"),
         ("--tls-min-v1.1", "TLSv1.1"),

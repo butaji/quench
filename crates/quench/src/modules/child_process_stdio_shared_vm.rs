@@ -1,5 +1,5 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
 
@@ -208,7 +208,7 @@ fn inherited_stream_descriptor(
     context: &mut NativeContext<'_>,
     value: RootId,
 ) -> Result<Option<Specification>, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let streams = state
         .borrow()
         .child_processes
@@ -256,7 +256,7 @@ pub(crate) fn activate_inherited_streams(
         let Specification::Stream { owner, channel, .. } = specification else {
             continue;
         };
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let stream = {
             let mut state = state.borrow_mut();
             state

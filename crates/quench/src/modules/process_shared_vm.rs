@@ -1,6 +1,6 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::host::node_host::NodeHost;
+use crate::{host::node_host::NodeHost, modules::js::node_state};
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
 use quench_runtime::{
     NativeArithmetic, NativeContext, PromiseRejectionEvent, RootId, RootedError, Value,
@@ -60,9 +60,7 @@ const MAX_SAFE_EXIT_CODE: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
 const UNHANDLED_REJECTION_CLI_GUIDANCE: &str = "To terminate the node process on unhandled promise rejection, use the CLI flag `--unhandled-rejections=strict` (see https://nodejs.org/api/cli.html#cli_unhandled_rejections_mode).";
 
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .reset_shared();
@@ -93,9 +91,7 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         context.define_data_property_rooted(capture_state, key, value, true, true, true)?;
     }
     let capture_state = context.retain(capture_state)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .process_capture_state = Some(capture_state);
     Ok(())
@@ -225,7 +221,7 @@ fn install_run_state(context: &mut NativeContext<'_>, process: RootId) -> Result
     // The active domain (`node:domain`), none until one is entered.
     let null = context.null();
     install(context, process, "domain", null)?;
-    let shared_state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared_state = node_state(context);
     let (eval, title) = {
         let state = shared_state.borrow();
         (eval_source(&state.exec_argv).map(str::to_owned), cli_title(&state.exec_argv, &state.cli_options))
@@ -282,9 +278,7 @@ fn publish(context: &mut NativeContext<'_>, process: RootId) -> Result<(), Roote
     install(context, global, "global", global)?;
     define_global_process(context, global, process)?;
     let retained = context.retain(process)?;
-    let previous = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let previous = node_state(context)
         .borrow_mut()
         .process_module
         .replace(retained);

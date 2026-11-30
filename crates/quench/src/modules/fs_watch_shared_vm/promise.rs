@@ -1,12 +1,12 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let parent = shared
         .borrow()
         .fs_watch
@@ -199,7 +199,7 @@ pub(super) fn create(
         define(context,data, "cancel", cancel)?;
         let add = get(context, signal, "addEventListener")?;
         let event = context.string_rooted("abort");
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let events = shared
             .borrow()
             .event_targets_api

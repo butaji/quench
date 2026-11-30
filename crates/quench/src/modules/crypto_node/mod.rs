@@ -19,7 +19,7 @@ pub(crate) mod sign;
 pub(crate) mod web;
 pub(crate) mod x509;
 
-use crate::host::NodeHost;
+use crate::{host::NodeHost, modules::js::node_state};
 use errors::CryptoError;
 use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
 
@@ -130,7 +130,7 @@ impl State {
 }
 
 fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
