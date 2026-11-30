@@ -2,6 +2,33 @@
 
 use super::*;
 
+/// The narrowest handler of `function` that covers `suspended_instruction` and has a return target: its
+/// target, its return slot, and the frame's `captured` flag and environment `env` for that slot.
+fn innermost_return_handler(
+    function: &crate::bytecode::Function,
+    suspended_instruction: u32,
+    captured: bool,
+    env: Value,
+) -> Option<(u32, u16, bool, Value)> {
+    function
+        .handlers
+        .iter()
+        .filter(|handler| {
+            suspended_instruction >= handler.start && suspended_instruction < handler.end
+        })
+        .filter_map(|handler| {
+            Some((
+                handler.return_target?,
+                handler.return_slot?,
+                captured,
+                env,
+                handler.end - handler.start,
+            ))
+        })
+        .min_by_key(|(_, _, _, _, width)| *width)
+        .map(|(target, slot, captured, env, _)| (target, slot, captured, env))
+}
+
 impl Vm {
     pub(in crate::vm) fn generator_return(
         &mut self,
@@ -12,24 +39,7 @@ impl Vm {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.generator_kind(generator)?;
         if kind == IteratorKind::AsyncGenerator {
-            let promise = self.promise_object()?;
-            let running = self
-                .generator_record_mut(generator)
-                .ok_or_else(|| JsError("async generator receiver is invalid".into()))?
-                .is_executing();
-            if running {
-                self.generator_record_mut(generator)
-                    .expect("async generator record exists")
-                    .requests
-                    .push_back(AsyncGeneratorRequest {
-                        operation: AsyncGeneratorOperation::Return,
-                        promise,
-                        value,
-                    });
-                return Ok(promise);
-            }
-            self.async_generator_return_ready(p, generator, value, promise)?;
-            return Ok(promise);
+            return self.async_generator_return(p, generator, value);
         }
         if kind == IteratorKind::Generator
             && let Some((iterator, _)) = self.yield_star_iterator(generator)
@@ -39,6 +49,35 @@ impl Vm {
         if kind == IteratorKind::Generator {
             return self.complete_generator_return(p, generator, value);
         }
+        self.complete_suspended_return(p, generator, value)
+    }
+
+    /// `return` on an async generator: queued behind a running request, else run now. The result is the
+    /// request's promise.
+    fn async_generator_return(&mut self, p: &ResidualProgram, generator: Value, value: Value) -> Result<Value, JsError> {
+        let promise = self.promise_object()?;
+        let running = self
+            .generator_record_mut(generator)
+            .ok_or_else(|| JsError("async generator receiver is invalid".into()))?
+            .is_executing();
+        if running {
+            self.generator_record_mut(generator)
+                .expect("async generator record exists")
+                .requests
+                .push_back(AsyncGeneratorRequest {
+                    operation: AsyncGeneratorOperation::Return,
+                    promise,
+                    value,
+                });
+            return Ok(promise);
+        }
+        self.async_generator_return_ready(p, generator, value, promise)?;
+        Ok(promise)
+    }
+
+    /// `return` on a suspended generator with no delegation: its suspended iterators are closed, then
+    /// it completes with `value`.
+    fn complete_suspended_return(&mut self, p: &ResidualProgram, generator: Value, value: Value) -> Result<Value, JsError> {
         let continuation = {
             let Some(record) = self.generator_record_mut(generator) else {
                 return Err(JsError("generator receiver is invalid".into()));
@@ -88,11 +127,10 @@ impl Vm {
         self.iterator_result(value, true)
     }
 
-    pub(super) fn prepare_generator_return(
-        &mut self,
-        generator: Value,
-        value: Value,
-    ) -> Result<bool, JsError> {
+    /// The handler a return unwinds to from the suspended generator `generator`: its return target, the
+    /// slot the return value goes to, whether that slot is captured, and the environment. `None` when the
+    /// generator has not started or no handler covers its suspension.
+    fn return_unwind(&self, generator: Value) -> Result<Option<(u32, u16, bool, Value)>, JsError> {
         let unwind = {
             let Some(record) = (match self.heap.iterator(generator) {
                 Some(IteratorRecord { ext, .. }) => ext.generator.as_ref(),
@@ -104,7 +142,7 @@ impl Vm {
                 return Err(JsError("generator is suspended".into()));
             };
             if matches!(continuation.completion, Completion::GeneratorStart) {
-                return Ok(false);
+                return Ok(None);
             }
             let program = self
                 .programs
@@ -114,28 +152,32 @@ impl Vm {
                 return Err(JsError("generator function is invalid".into()));
             };
             let suspended_instruction = continuation.frame.pc.saturating_sub(1) as u32;
-            function
-                .handlers
-                .iter()
-                .filter(|handler| {
-                    suspended_instruction >= handler.start && suspended_instruction < handler.end
-                })
-                .filter_map(|handler| {
-                    Some((
-                        handler.return_target?,
-                        handler.return_slot?,
-                        continuation.frame.captured,
-                        continuation.frame.env,
-                        handler.end - handler.start,
-                    ))
-                })
-                .min_by_key(|(_, _, _, _, width)| *width)
-                .map(|(target, slot, captured, env, _)| (target, slot, captured, env))
+            innermost_return_handler(
+                function,
+                suspended_instruction,
+                continuation.frame.captured,
+                continuation.frame.env,
+            )
         };
-        let Some((target, slot, captured, env)) = unwind else {
+        Ok(unwind)
+    }
+
+    pub(super) fn prepare_generator_return(
+        &mut self,
+        generator: Value,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        let Some((target, slot, captured, env)) = self.return_unwind(generator)? else {
             return Ok(false);
         };
+        self.store_return_value_slot(generator, captured, env, slot, value)?;
+        self.resume_at_return_target(generator, target, value);
+        Ok(true)
+    }
 
+    /// Writes the return value into the handler's `slot`: the environment `env` when the frame's locals
+    /// are captured, else the suspended frame's locals.
+    fn store_return_value_slot(&mut self, generator: Value, captured: bool, env: Value, slot: u16, value: Value) -> Result<(), JsError> {
         if captured {
             let Some(target_slot) = self.heap.environment_slot_mut(env, usize::from(slot)) else {
                 return Err(JsError("generator return slot is out of bounds".into()));
@@ -153,6 +195,11 @@ impl Vm {
             };
             *target_slot = value;
         }
+        Ok(())
+    }
+
+    /// Resumes the suspended generator at the handler's `target` with the return completion `value`.
+    fn resume_at_return_target(&mut self, generator: Value, target: u32, value: Value) {
         if let Some(continuation) = self
             .generator_record_mut(generator)
             .and_then(|record| record.continuation_mut())
@@ -161,6 +208,5 @@ impl Vm {
             continuation.resume_register = None;
             continuation.completion = Completion::Return(value);
         }
-        Ok(true)
     }
 }
