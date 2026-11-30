@@ -123,15 +123,7 @@ impl Vm {
         self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
-    fn install_number_format_methods(
-        &mut self,
-        global: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        let resolved_options =
-            self.native_with_realm(Native::IntlNumberFormatResolvedOptions, global, global);
-        self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
-        self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
+    fn install_number_format_getter(&mut self, global: Value, prototype: Value) -> Result<(), JsError> {
         let format_getter =
             self.native_with_realm(Native::IntlNumberFormatFormatGetter, global, global);
         self.set_builtin_function_name(format_getter, "get format")?;
@@ -149,6 +141,19 @@ impl Vm {
                 setter: None,
             },
         );
+        Ok(())
+    }
+
+    fn install_number_format_methods(
+        &mut self,
+        global: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
+        let resolved_options =
+            self.native_with_realm(Native::IntlNumberFormatResolvedOptions, global, global);
+        self.set_builtin_function_name(resolved_options, "resolvedOptions")?;
+        self.set_builtin_value_named(prototype, "resolvedOptions", resolved_options)?;
+        self.install_number_format_getter(global, prototype)?;
         let format_to_parts =
             self.native_with_realm(Native::IntlNumberFormatFormatToParts, global, global);
         self.set_builtin_function_name(format_to_parts, "formatToParts")?;
