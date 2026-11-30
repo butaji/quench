@@ -2423,32 +2423,41 @@ impl Vm {
             return false;
         };
         let receiver = self.heap.object_record_by_id(record_id);
-        // Boxed primitive, stack and error data live in the extras, which most receivers lack.
-        if !receiver.admits_cached_add()
-            || (receiver.has_extras()
-                && (receiver.boxed_primitive().is_some() || receiver.stack_data().is_some() || receiver.has_error_data()))
-        {
+        if !Self::receiver_admits_cached_add(receiver) {
             return false;
         }
+        let (shape, layout) = (receiver.exact_shape(), receiver.layout_id());
         // A define of a name the receiver's shape already holds as a default data property
         // (`record_field_define_overwrite`) is CreateDataProperty's plain value write: an object
         // update's `{...state, n}` overwrites the copied `n`.
         let overwrite = self.field_cache_entry(site);
-        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == receiver.exact_shape() && !self.method_caches_may_name(atom) {
+        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape && !self.method_caches_may_name(atom) {
             self.heap.property_set(object, usize::from(overwrite.slot), value);
             self.profile.field_cache_hit(0, 0);
             return true;
         }
-        let Some((_, cache)) = self.field_add_entry(self.field_cache_index(site), receiver.exact_shape(), atom) else {
+        self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))
+    }
+
+    /// Whether a receiver's extras and kind admit a cached add: boxed primitive, stack and error
+    /// data live in the extras, which most receivers lack.
+    fn receiver_admits_cached_add(receiver: &Object) -> bool {
+        receiver.admits_cached_add()
+            && !(receiver.has_extras()
+                && (receiver.boxed_primitive().is_some() || receiver.stack_data().is_some() || receiver.has_error_data()))
+    }
+
+    /// The add entry of `site` for a receiver of `(shape, layout)` that `proved_field_define_hit`
+    /// takes as a transition: the add itself, after the layouts of a wide run receiver adopt it.
+    fn proved_add_hit(&mut self, object: Value, record_id: u32, atom: Atom, value: Value, site: u16, (shape, layout): (u32, u32)) -> bool {
+        let Some((_, cache)) = self.field_add_entry(self.field_cache_index(site), shape, atom) else {
             return false;
         };
         let transition = cache.transition();
         if self.method_caches_may_name(atom) {
             return false;
         }
-        let layout = receiver.layout_id();
         if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
-            let shape = receiver.exact_shape();
             self.adopt_wide_run_add_layouts(self.field_cache_index(site), shape, atom, None, layout);
         }
         self.add_by_transition(object, record_id, transition, value);
@@ -4172,6 +4181,38 @@ impl Vm {
         self.shape_property_lookup(value, atom)
     }
 
+    /// The answer `inherited_field` takes from the prototype `data` at `depth` holding the name in its
+    /// data slot `slot`: the entry records the slot, and the value is the slot's. `None` where the
+    /// answer is not cached: the immediate prototype is the regular field cache's holder tier, and
+    /// an accessor or an out-of-range slot is not a data field a cache entry names.
+    fn inherited_slot_answer(&self, cache: &mut InheritedFieldCache, depth: usize, data: &Object, slot: usize) -> Option<Value> {
+        if depth == 0 || slot >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
+            return None;
+        }
+        cache.answer = InheritedFieldAnswer::Slot(slot as u16);
+        self.heap.property_get(data, slot)
+    }
+
+    /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
+    /// and no answer yet.
+    fn inherited_field_entry(shape: u32, atom: Atom, function_links: bool) -> InheritedFieldCache {
+        InheritedFieldCache {
+            receiver: shape,
+            atom,
+            chain: 0,
+            depth: 0,
+            function_links,
+            answer: InheritedFieldAnswer::Absent,
+            proved: false,
+            proved_prototype: crate::heap::ProtoLink::NULL,
+            proved_layout: crate::heap::NO_PROVED_LAYOUT,
+            proved_holder: Value::UNDEFINED,
+            constant: Value::UNDEFINED,
+            constant_watch: None,
+            next: NO_INHERITED_FIELD,
+        }
+    }
+
     /// A data field of `atom` held more than one prototype above `object`, which lacks it,
     /// with every prototype on the way a non-dictionary object `inherited_chain_link` passes:
     /// the cache entry that answers the load again, and the value.
@@ -4189,21 +4230,7 @@ impl Vm {
         let function_links = self.function_links_answer(atom);
         // The chain's shapes, which `record_inherited_field` interns as the entry's `chain`.
         let mut shapes = [NO_FIELD_HOLDER; INHERITED_FIELD_CACHE_MAX_DEPTH];
-        let mut cache = InheritedFieldCache {
-            receiver: object.shape(),
-            atom,
-            chain: 0,
-            depth: 0,
-            function_links,
-            answer: InheritedFieldAnswer::Absent,
-            proved: false,
-            proved_prototype: crate::heap::ProtoLink::NULL,
-            proved_layout: crate::heap::NO_PROVED_LAYOUT,
-            proved_holder: Value::UNDEFINED,
-            constant: Value::UNDEFINED,
-            constant_watch: None,
-            next: NO_INHERITED_FIELD,
-        };
+        let mut cache = Self::inherited_field_entry(object.shape(), atom, function_links);
         // Shapes alone prove a name absent only for a receiver whose shape holds every own
         // property of that name (`shape_holds_own`); an arguments object's indices and other
         // index names, and any exotic receiver's own answers, stay uncached.
@@ -4225,12 +4252,8 @@ impl Vm {
             shapes[depth] = shape;
             cache.depth = (depth + 1) as u8;
             if let Some(slot) = self.shape_slot(shape, atom) {
-                // The immediate prototype is the regular field cache's holder tier.
-                if depth == 0 || slot >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
-                    return None;
-                }
-                cache.answer = InheritedFieldAnswer::Slot(slot as u16);
-                return Some((cache, shapes, self.heap.property_get(data, slot)?));
+                let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
+                return Some((cache, shapes, value));
             }
             prototype = data.proto();
         }
@@ -5465,6 +5488,23 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
         }
+        self.define_field_missed(p, object, atom, value, site, shape, function)
+    }
+
+    /// The define of `define_field_cached` that its add entry does not answer: an overwrite of the
+    /// entry the site holds, or a define the class field may record as the add entry of the
+    /// transition it makes from `shape`.
+    fn define_field_missed(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: usize,
+        shape: u32,
+        function: u32,
+    ) -> Result<(), JsError> {
+        let key = PropertyKey::string(atom);
         if let Some(entry) = self.field_define_overwrite(object, atom) {
             self.define_class_field(p, object, key, value)?;
             self.record_field_cache(site, entry);
@@ -5481,25 +5521,40 @@ impl Vm {
             && slot == self.shapes[shape as usize].storage_len()
             && let Ok(slot) = u16::try_from(slot)
         {
-            // Once per transition: the add that creates `target_shape` seeds its slot from the
-            // class's declared type, once the added `value` satisfies it; later adds of the shape
-            // reuse this entry and its seed.
-            if let Some(ty) = declared_field_type(p, function, atom) {
-                self.heap.seed_declared_slot(target_shape, usize::from(slot), ty, value);
-            }
-            self.record_field_add_cache(
-                site,
-                FieldAddCache {
-                    atom,
-                    source_shape: shape,
-                    target_shape,
-                    slot,
-                    layouts: Object::add_layouts(layout, target_shape),
-                    ..FieldAddCache::EMPTY
-                },
-            );
+            self.record_class_field_add(p, function, site, atom, value, (shape, layout, target_shape, slot));
         }
         Ok(())
+    }
+
+    /// The add entry a class field define records once per transition (`define_field_missed`), from
+    /// `(shape, layout, target_shape, slot)`.
+    fn record_class_field_add(
+        &mut self,
+        p: &ResidualProgram,
+        function: u32,
+        site: usize,
+        atom: Atom,
+        value: Value,
+        transition: (u32, u32, u32, u16),
+    ) {
+        let (shape, layout, target_shape, slot) = transition;
+        // Once per transition: the add that creates `target_shape` seeds its slot from the
+        // class's declared type, once the added `value` satisfies it; later adds of the shape
+        // reuse this entry and its seed.
+        if let Some(ty) = declared_field_type(p, function, atom) {
+            self.heap.seed_declared_slot(target_shape, usize::from(slot), ty, value);
+        }
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape: shape,
+                target_shape,
+                slot,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..FieldAddCache::EMPTY
+            },
+        );
     }
 
     /// The own entry a define of `atom` on `object` may take next time as a plain value write
