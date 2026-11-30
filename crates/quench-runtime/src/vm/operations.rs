@@ -1417,68 +1417,85 @@ impl Vm {
 /// `native`'s family, by the families' own membership tests in their precedence order: the
 /// string, RegExp and Math methods belong to none of the families after them.
 fn native_family(native: Native) -> NativeFamily {
+    Self::native_family_head(native)
+        .or_else(|| Self::native_family_middle(native))
+        .or_else(|| Self::native_family_tail(native))
+        .unwrap_or(NativeFamily::Table)
+}
+
+fn native_family_head(native: Native) -> Option<NativeFamily> {
     use NativeFamily as F;
     match native {
-        Native::WasmExportedFunction => return F::WasmExport,
-        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => return F::Generator,
+        Native::WasmExportedFunction => return Some(F::WasmExport),
+        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => return Some(F::Generator),
         _ => {}
     }
     if native.is_string_regexp_or_math() {
-        return F::Table;
+        return Some(F::Table);
     }
     if native.is_array_callback() {
-        return F::ArrayCallback;
+        return Some(F::ArrayCallback);
     }
     if super::string::is_string_html_method(native) {
-        return F::StringHtml;
+        return Some(F::StringHtml);
     }
     if Self::is_finalization_native(native) {
-        return F::Finalization;
+        return Some(F::Finalization);
     }
     if Self::is_disposal_native(native) {
-        return F::Disposal;
+        return Some(F::Disposal);
     }
     if Self::is_collection_native(native) {
-        return F::Collection;
+        return Some(F::Collection);
     }
     #[cfg(feature = "wasm")]
     if super::wasm_js::is_wasm_js_native(native) {
-        return F::WasmJs;
+        return Some(F::WasmJs);
     }
+    None
+}
+
+fn native_family_middle(native: Native) -> Option<NativeFamily> {
+    use NativeFamily as F;
     match native {
         Native::ShadowRealmEvaluate
         | Native::ShadowRealmImportValue
         | Native::ShadowRealmImportValueFulfilled
-        | Native::ShadowRealmWrappedFunction => return F::ShadowRealm,
-        Native::ShadowRealm => return F::ShadowRealmCalled,
-        Native::WeakMap | Native::WeakSet | Native::WeakRef => return F::WeakCalled,
+        | Native::ShadowRealmWrappedFunction => return Some(F::ShadowRealm),
+        Native::ShadowRealm => return Some(F::ShadowRealmCalled),
+        Native::WeakMap | Native::WeakSet | Native::WeakRef => return Some(F::WeakCalled),
         _ => {}
     }
     if native.is_typed_array_method() || native.is_typed_array_iterator() {
-        return F::TypedArray;
+        return Some(F::TypedArray);
     }
     if native.is_typed_array_constructor() {
-        return F::TypedArrayCalled;
+        return Some(F::TypedArrayCalled);
     }
     if native.is_atomics_native() {
-        return F::Atomics;
+        return Some(F::Atomics);
     }
+    None
+}
+
+fn native_family_tail(native: Native) -> Option<NativeFamily> {
+    use NativeFamily as F;
     match native {
-        Native::Test262Agent => return F::Test262Agent,
-        _ if native.is_bigint_native() => return F::BigInt,
-        _ if native.is_promise_native() => return F::Promise,
+        Native::Test262Agent => return Some(F::Test262Agent),
+        _ if native.is_bigint_native() => return Some(F::BigInt),
+        _ if native.is_promise_native() => return Some(F::Promise),
         Native::AsyncFromSyncValue
         | Native::AsyncFromSyncValueRejected
         | Native::AsyncGeneratorReturnFulfilled
         | Native::AsyncGeneratorReturnRejected
-        | Native::AsyncGeneratorDelegateReturnStart => return F::AsyncReaction,
-        _ if native.is_object_static() => return F::ObjectStatic,
-        Native::LazyDataProperty => return F::LazyDataProperty,
-        Native::ProxyRevoke => return F::ProxyRevoke,
-        _ if native.is_data_view_native() => return F::DataView,
+        | Native::AsyncGeneratorDelegateReturnStart => return Some(F::AsyncReaction),
+        _ if native.is_object_static() => return Some(F::ObjectStatic),
+        Native::LazyDataProperty => return Some(F::LazyDataProperty),
+        Native::ProxyRevoke => return Some(F::ProxyRevoke),
+        _ if native.is_data_view_native() => return Some(F::DataView),
         _ => {}
     }
-    F::Table
+    None
 }
 }
 
