@@ -679,7 +679,6 @@ impl Inspector {
         let mut proto_props = (self.options.show_hidden && !self.options.depth_exceeded(recurse_times)).then(Vec::new);
         let constructor = self.constructor_name(c, value, recurse_times, &mut proto_props)?;
         let proto_props = proto_props.filter(|props| !props.is_empty());
-        let bare = |keys: &Vec<RootId>| keys.is_empty() && proto_props.is_none();
         let tag_key = primordial(c, "toStringTag")?;
         let tag_value = c.get_property_rooted(value, tag_key)?;
         let mut tag = c.string_text(tag_value)?.unwrap_or_default();
@@ -693,113 +692,123 @@ impl Inspector {
             }
         }
         let constructor = constructor.as_deref();
-        let mut base = String::new();
-        let mut formatter = Formatter::None;
-        let mut braces = ("{".to_owned(), "}".to_owned());
-        let mut extras = Extras::Object;
-        let mut keys = Vec::new();
-        let iterator_key = primordial(c, "iterator")?;
-        let mut no_iterator = true;
-        if constructor.is_none() || c.has_property_rooted(value, iterator_key)? {
-            no_iterator = false;
-            if c.is_array_rooted(value)? {
+        let shape = match classify_iterable(c, value, constructor)? {
+            Some(shape) => shape,
+            None => {
+                let keys = self.keys(c, value)?;
+                let shape = classify_plain(c, value, constructor)?;
+                return self.format_plain(c, value, recurse_times, typed_array, shape, keys, constructor, &tag, proto_props);
+            }
+        };
+        let bare = |keys: &Vec<RootId>| keys.is_empty() && proto_props.is_none();
+        let (keys, formatter, braces, extras) = match shape {
+            IterableShape::Array => {
                 let length = array_length(c, value)?;
                 let prefix = if constructor != Some("Array") || !tag.is_empty() {
                     prefix(constructor, &tag, "Array", &format!("({length})"))
                 } else {
                     String::new()
                 };
-                keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
-                braces = (format!("{prefix}["), "]".to_owned());
+                let keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
                 if length == 0 && bare(&keys) {
-                    return Ok(format!("{}]", braces.0));
+                    return Ok(format!("{prefix}[]"));
                 }
-                extras = Extras::Array;
-                formatter = Formatter::Array;
-            } else if let Some(BuiltinData::Set(entries)) = brand_data(c, value, BuiltinBrand::Set)? {
-                let prefix = prefix(constructor, &tag, "Set", &format!("({})", entries.len()));
-                keys = self.keys(c, value)?;
-                if entries.is_empty() && bare(&keys) {
+                (keys, Formatter::Array, (format!("{prefix}["), "]".to_owned()), Extras::Array)
+            }
+            IterableShape::Set | IterableShape::Map => {
+                let (name, formatter) = match c.builtin_data_rooted(value)? {
+                    Some(BuiltinData::Set(entries)) => ("Set", Formatter::Set(entries)),
+                    Some(BuiltinData::Map(entries)) => ("Map", Formatter::Map(entries)),
+                    _ if shape == IterableShape::Set => ("Set", Formatter::Set(Vec::new())),
+                    _ => ("Map", Formatter::Map(Vec::new())),
+                };
+                let size = match &formatter {
+                    Formatter::Set(entries) => entries.len(),
+                    Formatter::Map(entries) => entries.len(),
+                    _ => 0,
+                };
+                let prefix = prefix(constructor, &tag, name, &format!("({size})"));
+                let keys = self.keys(c, value)?;
+                if size == 0 && bare(&keys) {
                     return Ok(format!("{prefix}{{}}"));
                 }
-                braces = (format!("{prefix}{{"), "}".to_owned());
-                formatter = Formatter::Set(entries);
-            } else if let Some(BuiltinData::Map(entries)) = brand_data(c, value, BuiltinBrand::Map)? {
-                let prefix = prefix(constructor, &tag, "Map", &format!("({})", entries.len()));
-                keys = self.keys(c, value)?;
-                if entries.is_empty() && bare(&keys) {
-                    return Ok(format!("{prefix}{{}}"));
-                }
-                braces = (format!("{prefix}{{"), "}".to_owned());
-                formatter = Formatter::Map(entries);
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::TypedArray)? {
-                keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
+                (keys, formatter, (format!("{prefix}{{"), "}".to_owned()), Extras::Object)
+            }
+            IterableShape::TypedArray => {
+                let keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
                 let length = c.buffer_storage_rooted(value)?.map(|storage| storage.length).unwrap_or_default();
                 let fallback = if constructor.is_none() { typed_array_name(c, value)? } else { "" };
                 let prefix = prefix(constructor, &tag, fallback, &format!("({length})"));
-                braces = (format!("{prefix}["), "]".to_owned());
                 if length == 0 && keys.is_empty() && !self.options.show_hidden {
-                    return Ok(format!("{}]", braces.0));
+                    return Ok(format!("{prefix}[]"));
                 }
-                formatter = Formatter::TypedArray { length };
-                extras = Extras::Array;
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::MapIterator)? {
-                keys = self.keys(c, value)?;
-                braces = iterator_braces("Map", &tag);
-                formatter = Formatter::Iterator;
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::SetIterator)? {
-                keys = self.keys(c, value)?;
-                braces = iterator_braces("Set", &tag);
-                formatter = Formatter::Iterator;
-            } else {
-                no_iterator = true;
+                (keys, Formatter::TypedArray { length }, (format!("{prefix}["), "]".to_owned()), Extras::Array)
             }
-        }
-        if no_iterator {
-            keys = self.keys(c, value)?;
-            if type_of(c, value) == ValueType::Function {
-                base = function_base(c, value, constructor, &tag)?;
+            IterableShape::MapIterator | IterableShape::SetIterator => {
+                let keys = self.keys(c, value)?;
+                let kind = if shape == IterableShape::MapIterator { "Map" } else { "Set" };
+                (keys, Formatter::Iterator, iterator_braces(kind, &tag), Extras::Object)
+            }
+        };
+        self.format_body(c, value, recurse_times, String::new(), formatter, braces, extras, keys, constructor, &tag, proto_props)
+    }
+
+    /// `formatRaw` for a value without an iteration protocol of its own: the base text and
+    /// braces its shape (`classify_plain`) prints, around its own `keys`.
+    #[allow(clippy::too_many_arguments)]
+    fn format_plain(
+        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, typed_array: bool, shape: ValueShape,
+        mut keys: Vec<RootId>, constructor: Option<&str>, tag: &str, proto_props: Option<Vec<String>>,
+    ) -> Result<String, RootedError> {
+        let bare = |keys: &Vec<RootId>| keys.is_empty() && proto_props.is_none();
+        let open = |fallback: &str| (format!("{}{{", prefix(constructor, tag, fallback, "")), "}".to_owned());
+        let mut base = String::new();
+        let mut formatter = Formatter::None;
+        let mut braces = ("{".to_owned(), "}".to_owned());
+        match shape {
+            ValueShape::Function => {
+                base = function_base(c, value, constructor, tag)?;
                 if bare(&keys) {
                     return self.stylize(c, &base, "special");
                 }
-            } else if constructor == Some("Object") {
+            }
+            ValueShape::Object => {
                 if c.has_builtin_brand_rooted(value, BuiltinBrand::ArgumentsObject)? {
                     "[Arguments] {".clone_into(&mut braces.0);
                 } else if !tag.is_empty() {
-                    braces.0 = format!("{}{{", prefix(constructor, &tag, "Object", ""));
+                    braces = open("Object");
                 }
                 if bare(&keys) {
                     return Ok(format!("{}}}", braces.0));
                 }
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::RegExp)? {
+            }
+            ValueShape::RegExp => {
                 let text = call_primordial(c, "regexpToString", value, &[])?;
-                base = c.to_string(text)?;
-                let prefix = prefix(constructor, &tag, "RegExp", "");
-                if prefix != "RegExp " {
-                    base = format!("{prefix}{base}");
-                }
+                base = prefixed(constructor, tag, "RegExp", c.to_string(text)?);
                 if bare(&keys) || self.options.depth_exceeded(recurse_times) {
                     return self.stylize(c, &base, "regexp");
                 }
-            } else if let Some(BuiltinData::Primitive { brand: BuiltinBrand::Date, value: time }) = brand_data(c, value, BuiltinBrand::Date)? {
-                let valid = number_of(c, time).is_some_and(|time| !time.is_nan());
+            }
+            ValueShape::Date => {
+                let valid = match c.builtin_data_rooted(value)? {
+                    Some(BuiltinData::Primitive { value: time, .. }) => number_of(c, time).is_some_and(|time| !time.is_nan()),
+                    _ => false,
+                };
                 let text = call_primordial(c, if valid { "dateToISOString" } else { "dateToString" }, value, &[])?;
-                base = c.to_string(text)?;
-                let prefix = prefix(constructor, &tag, "Date", "");
-                if prefix != "Date " {
-                    base = format!("{prefix}{base}");
-                }
+                base = prefixed(constructor, tag, "Date", c.to_string(text)?);
                 if bare(&keys) {
                     return self.stylize(c, &base, "date");
                 }
-            } else if is_error(c, value)? {
-                base = self.format_error(c, value, constructor, &tag, &mut keys)?;
+            }
+            ValueShape::Error => {
+                base = self.format_error(c, value, constructor, tag, &mut keys)?;
                 if bare(&keys) {
                     return Ok(base);
                 }
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::AnyArrayBuffer)? {
+            }
+            ValueShape::ArrayBuffer => {
                 let shared = c.has_builtin_brand_rooted(value, BuiltinBrand::SharedArrayBuffer)?;
-                let prefix = prefix(constructor, &tag, if shared { "SharedArrayBuffer" } else { "ArrayBuffer" }, "");
+                let prefix = prefix(constructor, tag, if shared { "SharedArrayBuffer" } else { "ArrayBuffer" }, "");
                 if !typed_array {
                     formatter = Formatter::ArrayBuffer;
                 } else if bare(&keys) {
@@ -811,37 +820,50 @@ impl Inspector {
                 braces.0 = format!("{prefix}{{");
                 let key = c.string_rooted("byteLength");
                 keys.insert(0, key);
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::DataView)? {
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "DataView", ""));
+            }
+            ValueShape::DataView => {
+                braces = open("DataView");
                 let mut front = ["byteLength", "byteOffset", "buffer"].map(|name| c.string_rooted(name)).to_vec();
                 front.append(&mut keys);
                 keys = front;
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::Promise)? {
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "Promise", ""));
+            }
+            ValueShape::Promise => {
+                braces = open("Promise");
                 formatter = Formatter::Promise;
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::WeakSet)? {
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "WeakSet", ""));
-                formatter = Formatter::WeakCollection { map: false };
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::WeakMap)? {
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "WeakMap", ""));
-                formatter = Formatter::WeakCollection { map: true };
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::ModuleNamespaceObject)? {
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "Module", ""));
-            } else if c.has_builtin_brand_rooted(value, BuiltinBrand::BoxedPrimitive)? {
-                base = self.boxed_base(c, value, &mut keys, constructor, &tag)?;
+            }
+            ValueShape::WeakSet | ValueShape::WeakMap => {
+                let map = shape == ValueShape::WeakMap;
+                braces = open(if map { "WeakMap" } else { "WeakSet" });
+                formatter = Formatter::WeakCollection { map };
+            }
+            ValueShape::Module => braces = open("Module"),
+            ValueShape::Boxed => {
+                base = self.boxed_base(c, value, &mut keys, constructor, tag)?;
                 if bare(&keys) {
                     return Ok(base);
                 }
-            } else {
+            }
+            ValueShape::Other => {
                 if bare(&keys) {
                     if let Some(address) = c.external_address_rooted(value) {
                         return self.stylize(c, &format!("[External: {address:x}]"), "special");
                     }
-                    return Ok(format!("{}{{}}", prefix(constructor, &tag, "Object", "")));
+                    return Ok(format!("{}{{}}", prefix(constructor, tag, "Object", "")));
                 }
-                braces.0 = format!("{}{{", prefix(constructor, &tag, "Object", ""));
+                braces = open("Object");
             }
         }
+        self.format_body(c, value, recurse_times, base, formatter, braces, Extras::Object, keys, constructor, tag, proto_props)
+    }
+
+    /// The part of `formatRaw` every shape shares: the depth cut, the entries and properties,
+    /// the circular reference marker, sorting and the reduction to one string.
+    #[allow(clippy::too_many_arguments)]
+    fn format_body(
+        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, mut base: String, formatter: Formatter,
+        mut braces: (String, String), extras: Extras, keys: Vec<RootId>, constructor: Option<&str>, tag: &str,
+        proto_props: Option<Vec<String>>,
+    ) -> Result<String, RootedError> {
         if self.options.depth_exceeded(recurse_times) {
             let name = prefix(constructor, &tag, "Object", "");
             let name = &name[..name.len() - 1];
@@ -1564,6 +1586,107 @@ fn array_index(text: &str) -> Option<f64> {
 }
 
 /// `getPrefix`.
+/// What `formatRaw` prints a value with an iteration protocol of its own as: its branch in
+/// Node's chain, decided by probing the value's brands before any output is built
+/// (`classify_iterable`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IterableShape {
+    Array,
+    Set,
+    Map,
+    TypedArray,
+    MapIterator,
+    SetIterator,
+}
+
+/// What `formatRaw` prints any other value as (`classify_plain`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ValueShape {
+    Function,
+    Object,
+    RegExp,
+    Date,
+    Error,
+    ArrayBuffer,
+    DataView,
+    Promise,
+    WeakSet,
+    WeakMap,
+    Module,
+    Boxed,
+    Other,
+}
+
+/// The iterable shapes after `Array`, in Node's order.
+const ITERABLE_BRANDS: [(BuiltinBrand, IterableShape); 5] = [
+    (BuiltinBrand::Set, IterableShape::Set),
+    (BuiltinBrand::Map, IterableShape::Map),
+    (BuiltinBrand::TypedArray, IterableShape::TypedArray),
+    (BuiltinBrand::MapIterator, IterableShape::MapIterator),
+    (BuiltinBrand::SetIterator, IterableShape::SetIterator),
+];
+/// The plain shapes Node tests before `isError`, in its order.
+const PLAIN_BRANDS_BEFORE_ERROR: [(BuiltinBrand, ValueShape); 2] =
+    [(BuiltinBrand::RegExp, ValueShape::RegExp), (BuiltinBrand::Date, ValueShape::Date)];
+/// The plain shapes Node tests after `isError`, in its order.
+const PLAIN_BRANDS_AFTER_ERROR: [(BuiltinBrand, ValueShape); 7] = [
+    (BuiltinBrand::AnyArrayBuffer, ValueShape::ArrayBuffer),
+    (BuiltinBrand::DataView, ValueShape::DataView),
+    (BuiltinBrand::Promise, ValueShape::Promise),
+    (BuiltinBrand::WeakSet, ValueShape::WeakSet),
+    (BuiltinBrand::WeakMap, ValueShape::WeakMap),
+    (BuiltinBrand::ModuleNamespaceObject, ValueShape::Module),
+    (BuiltinBrand::BoxedPrimitive, ValueShape::Boxed),
+];
+
+/// The first of `table`'s brands `value` carries.
+fn branded<S: Copy>(c: &mut Context<'_>, value: RootId, table: &[(BuiltinBrand, S)]) -> Result<Option<S>, RootedError> {
+    for &(brand, shape) in table {
+        if c.has_builtin_brand_rooted(value, brand)? {
+            return Ok(Some(shape));
+        }
+    }
+    Ok(None)
+}
+
+/// The shape of a value `formatRaw` formats by its iteration
+/// protocol (a null-prototype value or one with `Symbol.iterator`), or `None`. Runs before
+/// the value's keys are read, as Node's probes do.
+fn classify_iterable(c: &mut Context<'_>, value: RootId, constructor: Option<&str>) -> Result<Option<IterableShape>, RootedError> {
+    let iterator = primordial(c, "iterator")?;
+    if constructor.is_some() && !c.has_property_rooted(value, iterator)? {
+        return Ok(None);
+    }
+    if c.is_array_rooted(value)? {
+        return Ok(Some(IterableShape::Array));
+    }
+    branded(c, value, &ITERABLE_BRANDS)
+}
+
+/// The shape of any other value. Runs after its keys are
+/// read, since `isError` can reach guest code (a proxy's `getPrototypeOf`).
+fn classify_plain(c: &mut Context<'_>, value: RootId, constructor: Option<&str>) -> Result<ValueShape, RootedError> {
+    if type_of(c, value) == ValueType::Function {
+        return Ok(ValueShape::Function);
+    }
+    if constructor == Some("Object") {
+        return Ok(ValueShape::Object);
+    }
+    if let Some(shape) = branded(c, value, &PLAIN_BRANDS_BEFORE_ERROR)? {
+        return Ok(shape);
+    }
+    if is_error(c, value)? {
+        return Ok(ValueShape::Error);
+    }
+    Ok(branded(c, value, &PLAIN_BRANDS_AFTER_ERROR)?.unwrap_or(ValueShape::Other))
+}
+
+/// `text` behind the prefix a constructor or tag adds where it differs from `fallback`'s own.
+fn prefixed(constructor: Option<&str>, tag: &str, fallback: &str, text: String) -> String {
+    let prefix = prefix(constructor, tag, fallback, "");
+    if prefix.len() == fallback.len() + 1 && prefix.starts_with(fallback) { text } else { format!("{prefix}{text}") }
+}
+
 fn prefix(constructor: Option<&str>, tag: &str, fallback: &str, size: &str) -> String {
     match constructor {
         None if !tag.is_empty() && fallback != tag => format!("[{fallback}{size}: null prototype] [{tag}] "),
@@ -1582,13 +1705,6 @@ fn iterator_braces(kind: &str, tag: &str) -> (String, String) {
         format!("{tag}] [{iterator}")
     };
     (format!("[{tag}] {{"), "}".to_owned())
-}
-
-fn brand_data(c: &mut Context<'_>, value: RootId, brand: BuiltinBrand) -> Result<Option<BuiltinData>, RootedError> {
-    if !c.has_builtin_brand_rooted(value, brand)? {
-        return Ok(None);
-    }
-    c.builtin_data_rooted(value)
 }
 
 fn array_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
