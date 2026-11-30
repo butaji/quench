@@ -112,6 +112,33 @@ fn numeric_jit_shared_entry_observes_live_termination() {
     worker.join().unwrap();
 }
 
+fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
+    // Realm initialization destroys the old heap reservation. Rebuild the
+    // caller frame as semantic_program does, then admit the current table;
+    // allocators may reuse the address, so pointer inequality is no proof.
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
+    vm.initialize_for_snapshot(&program).unwrap();
+    let current = vm.programs.get(ProgramId::MAIN).unwrap();
+    let body = current.function(0);
+    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
+    frame.registers.resize(usize::from(body.registers), Value::UNDEFINED);
+    frame.locals.resize(usize::from(body.locals), Value::UNDEFINED);
+    frame.initialized_registers = frame.registers.len();
+    vm.frames.push(frame);
+    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
+    let reset_base = vm.heap_reads().object_record_base().unwrap() as usize;
+    assert_binding(vm, reset_base);
+    assert_binding(other, other_base);
+}
+
+fn assert_binding(vm: &mut Vm, expected: usize) {
+    JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
+        assert_ne!(expected, 0);
+        assert_eq!(activation.object_record_base, expected);
+        assert_eq!(vm.heap_reads().object_record_base().unwrap() as usize, expected);
+    }).unwrap();
+}
+
 /// Publishes compiled `code` of a function lowered with `native_entry_signature` to
 /// executable memory, and its entry.
 #[test]
@@ -121,13 +148,6 @@ fn native_object_table_binding_tracks_heap_lifetime() {
     let original = vm.heap_reads().object_record_base().unwrap() as usize;
     let probe = vm.lookup_atom("tableProbe").unwrap();
     let program = vm.programs.get(ProgramId::MAIN).unwrap();
-    let assert_binding = |vm: &mut Vm, expected| {
-        JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
-            assert_ne!(expected, 0);
-            assert_eq!(activation.object_record_base, expected);
-            assert_eq!(vm.heap_reads().object_record_base().unwrap() as usize, expected);
-        }).unwrap();
-    };
     assert_binding(&mut vm, original);
     // A normal semantic store may allocate/widen property storage; neither
     // it nor a full collection replaces the record-table reservation.
@@ -145,21 +165,7 @@ fn native_object_table_binding_tracks_heap_lifetime() {
         assert_eq!(activation.object_record_base, original);
     }).unwrap();
 
-    // Realm initialization destroys the old heap reservation. Rebuild the
-    // caller frame as semantic_program does, then admit the current table;
-    // allocators may reuse the address, so pointer inequality is no proof.
-    vm.initialize_for_snapshot(&program).unwrap();
-    let current = vm.programs.get(ProgramId::MAIN).unwrap();
-    let body = current.function(0);
-    let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
-    frame.registers.resize(usize::from(body.registers), Value::UNDEFINED);
-    frame.locals.resize(usize::from(body.locals), Value::UNDEFINED);
-    frame.initialized_registers = frame.registers.len();
-    vm.frames.push(frame);
-    vm.active_registers = vm.frames[0].registers.as_mut_ptr();
-    let reset_base = vm.heap_reads().object_record_base().unwrap() as usize;
-    assert_binding(&mut vm, reset_base);
-    assert_binding(&mut other, other_base);
+    reset_realm_binding(&mut vm, &mut other, other_base);
 }
 
 #[test]
