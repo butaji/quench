@@ -159,36 +159,58 @@ impl Vm {
         object: Value,
         key: PropertyKey,
     ) -> Option<Option<Value>> {
-        // An array is ordinary for any key but an index and `length`: a symbol, or a name such
-        // as `constructor`, which `ArraySpeciesCreate` reads of every array a method copies.
-        let array_ordinary = match key {
-            PropertyKey::Symbol(_) => true,
-            PropertyKey::String(atom) => {
-                atom != self.length_atom && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-            }
-            PropertyKey::Private(..) => false,
-        };
+        let array_ordinary = self.array_ordinary_key(key);
         let mut current = object;
         loop {
             let data = self.plain_link(current, key, array_ordinary)?;
             if data.is_module_namespace() || data.deferred_module().is_some() {
                 return None;
             }
-            let shape = data.shape();
-            if let Some(slot) = self.property_shape_slot(shape, key) {
-                if self.shape_may_have_accessors(shape) && self.slot_attributes(data, slot)?.accessor {
-                    return None;
-                }
-                return self.heap.property_get(data, slot).map(Some);
+            match self.plain_link_step(current, data, key) {
+                ControlFlow::Break(answer) => return answer,
+                ControlFlow::Continue(proto) => current = proto,
             }
-            if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
-                return None;
-            }
-            let proto = data.proto();
-            if proto.is_null() {
-                return Some(None);
-            }
-            current = proto;
         }
+    }
+
+    /// Whether an array is ordinary for `key`: any key but an index and `length`. A symbol, or a
+    /// name such as `constructor`, is one `ArraySpeciesCreate` reads of every array a method copies.
+    fn array_ordinary_key(&self, key: PropertyKey) -> bool {
+        match key {
+            PropertyKey::Symbol(_) => true,
+            PropertyKey::String(atom) => {
+                atom != self.length_atom && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            }
+            PropertyKey::Private(..) => false,
+        }
+    }
+
+    /// One link of `plain_property_lookup`: its own slot answers `key` (`Break`), a shape that
+    /// leaves it to the general path ends the lookup with `None`, and a link without it continues
+    /// to its prototype (`Continue`), where a null prototype answers `undefined`.
+    fn plain_link_step(
+        &self,
+        current: Value,
+        data: &crate::heap::Object,
+        key: PropertyKey,
+    ) -> ControlFlow<Option<Option<Value>>, Value> {
+        let shape = data.shape();
+        if let Some(slot) = self.property_shape_slot(shape, key) {
+            if self.shape_may_have_accessors(shape) {
+                match self.slot_attributes(data, slot) {
+                    Some(attributes) if !attributes.accessor => {}
+                    _ => return ControlFlow::Break(None),
+                }
+            }
+            return ControlFlow::Break(self.heap.property_get(data, slot).map(Some));
+        }
+        if data.has_side_descriptors() && self.descriptors.contains_key(&(current, key)) {
+            return ControlFlow::Break(None);
+        }
+        let proto = data.proto();
+        if proto.is_null() {
+            return ControlFlow::Break(Some(None));
+        }
+        ControlFlow::Continue(proto)
     }
 }
