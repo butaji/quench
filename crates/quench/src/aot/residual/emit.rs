@@ -4,13 +4,12 @@
 use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
-use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
+use quench_layers::engine::closed::ClosedPlans;
 use quench_runtime::bytecode::{ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
-use quench_runtime::staged::{Arguments, Callee, Domain, Invocation, NumberOperation, Overflow, Receiver};
-use quench_runtime::vm::operations::NumberUnary;
+use quench_runtime::staged::{Arguments, Callee, Domain, Invocation, NumberOperation, Operation, Overflow, Receiver};
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
 /// an argument's bytes and length (a null pointer for `undefined`).
@@ -283,8 +282,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
             Op::Unary => self.unary(state, instruction)?,
-            Op::IncDec => self.inc_dec(state, instruction)?,
             Op::Binary => self.binary(pc, state, instruction)?,
+            // A Number row its kinds did not plan (an update of a non-number) has no hand form.
+            _ if Operation::<u64, ()>::number_of(instruction).is_some() => return Err("a Number row of no numbers".into()),
             _ => Held::Known,
         })
     }
@@ -296,28 +296,29 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(self.read(slot, &kind))
     }
 
-    /// The value of `++` or `--`: the staged step of one (`NumberOperation::IncDec`) in the rank of
-    /// the kind it defines (`ops::inc_dec`); a step to a Number reads its operand as one.
-    fn inc_dec(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (source, destination) = (instruction.register_b(), instruction.result_register());
-        let kind = kinds::register(state, source)?;
-        let Held::Number(value, rank) = self.read(usize::from(source), &kind) else { return Err("an update of a non-number".into()) };
-        let target = ops::inc_dec(state, instruction)?.rank().ok_or("an update of a non-number")?;
-        let operand = Held::Number(self.widen(value, rank, target), target);
-        let operation = NumberOperation::IncDec { destination, source, decrement: instruction.boolean_flag() == Some(true), overflow: Overflow::Impossible };
-        self.number(operation, &[(Operand::register(source), operand)])
+    /// The Number row a value instruction decodes to (`Operation::decode`: `++`/`--`, `+x`, `-x`) as the kinds
+    /// at `pc` specialize it (rule 1): its domain is its result's rank (`ops::inc_dec`, `ops::unary` define
+    /// it), so an update that stays int32 cannot overflow and one whose result is binary64 steps binary64.
+    pub(super) fn value_plan(&self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        let Some(decoded) = Operation::<u64, ()>::number_of(instruction) else { return Ok(ClosedPlans::default()) };
+        let source = kinds::register(state, instruction.register_b())?.rank();
+        let result = self.after(pc)?.get(usize::from(instruction.result_register())).and_then(Val::rank);
+        let (Some(source), Some(result)) = (source, result) else { return Ok(ClosedPlans::default()) };
+        let int = source == RANK_INT32 && result == RANK_INT32;
+        let domain = if int { Domain::Int32 } else { Domain::Float64 };
+        let number = match decoded {
+            NumberOperation::IncDec { destination, source, decrement, .. } => NumberOperation::IncDec { destination, source, decrement, overflow: Overflow::Impossible },
+            NumberOperation::Unary { destination, source, operation, .. } => NumberOperation::Unary { destination, source, operation, domain },
+            _ => return Ok(ClosedPlans::default()),
+        };
+        Ok(ClosedPlans { number: Some(number), float: !int, ..ClosedPlans::default() })
     }
 
+    /// `+x` of a string the build holds as bytes: the host's conversion edge.
     fn unary(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let kind = kinds::register(state, instruction.register_b())?;
-        let held = self.read(usize::from(instruction.register_b()), &kind);
-        Ok(match held {
+        Ok(match self.read(usize::from(instruction.register_b()), &kind) {
             Held::Bytes(bytes, length) => Held::Number(self.edge_call(Edge::StringNumber, &[bytes, length])[0], RANK_NUMBER),
-            Held::Number(value, rank) if instruction.unary_operator() == U::UnaryNegation as u32 => {
-                let source = Operand::register(instruction.register_b());
-                let operation = NumberOperation::Unary { destination: instruction.result_register(), source, operation: NumberUnary::Negate, domain: Domain::Float64 };
-                self.number(operation, &[(source, Held::Number(value, rank))])?
-            }
             held => held,
         })
     }
