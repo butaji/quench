@@ -1821,6 +1821,22 @@ impl Lowering<'_> {
         self.emit_emission(wasm_emit::load_constant(result, constant))
     }
 
+    /// Unpacks the results of a call whose results exceed the scalar arity from the bundle its
+    /// `result` register holds into the `results` registers from `base`.
+    fn unpack_bundled_results(&mut self, base: Register, results: u16, result: Register) -> Result<(), Diagnostic> {
+        if usize::from(results) > SCALAR_RETURN_ARITY {
+            let bundle = self.push()?;
+            self.emit_emission(wasm_emit::move_register(bundle, result))?;
+            let index = self.push()?;
+            for offset in 0..results {
+                self.load_scalar(index, WasmValue::I32(i32::from(offset)))?;
+                self.emit_emission(wasm_emit::get_index(base + offset, bundle, index))?;
+            }
+            self.depth = base + results;
+        }
+        Ok(())
+    }
+
     fn emit_wasm_call(
         &mut self,
         params: u16,
@@ -1875,16 +1891,48 @@ impl Lowering<'_> {
         for _ in 0..results {
             self.push()?;
         }
-        if usize::from(results) > SCALAR_RETURN_ARITY {
-            let bundle = self.push()?;
-            self.emit_emission(wasm_emit::move_register(bundle, result))?;
-            let index = self.push()?;
-            for offset in 0..results {
-                self.load_scalar(index, WasmValue::I32(i32::from(offset)))?;
-                self.emit_emission(wasm_emit::get_index(base + offset, bundle, index))?;
-            }
-            self.depth = base + results;
+        self.unpack_bundled_results(base, results, result)?;
+        Ok(())
+    }
+
+    /// A read or a write of a Wasm global, through its register or its instance.
+    fn global_get_or_set(&mut self, global_index: u32, write: bool) -> Result<(), Diagnostic> {
+        let global = self.globals.get(global_index as usize).ok_or_else(|| {
+            Diagnostic::unsupported(self.name, "Wasm global out of bounds")
+        })?;
+        if write && !global.mutable {
+            return Err(Diagnostic::unsupported(
+                self.name,
+                "write to immutable Wasm global",
+            ));
         }
+        if self.path == Reachability::Dead {
+            return Ok(());
+        }
+        if let Some(binding) = self.global_register(global_index) {
+            if write {
+                let value = self.pop()?;
+                return self.emit_emission(wasm_emit::global_set(value, binding));
+            }
+            let result = self.push()?;
+            self.emit_emission(wasm_emit::global_get(result, binding))?;
+            self.produced(result);
+            return Ok(());
+        }
+        let register = if write { self.pop()? } else { self.push()? };
+        let depth = self.depth;
+        // Keep the popped write operand live while loading the owner.
+        if write {
+            self.depth += 1;
+        }
+        let binding = self.instance_binding(global_index as usize)?;
+        let emission = if write {
+            wasm_emit::global_set(register, binding)
+        } else {
+            wasm_emit::global_get(register, binding)
+        };
+        self.emit_emission(emission)?;
+        self.depth = depth;
         Ok(())
     }
 
@@ -1979,44 +2027,7 @@ impl Lowering<'_> {
                 self.load_scalar(result, value)
             }
             Operator::GlobalGet { global_index } | Operator::GlobalSet { global_index } => {
-                let global = self.globals.get(global_index as usize).ok_or_else(|| {
-                    Diagnostic::unsupported(self.name, "Wasm global out of bounds")
-                })?;
-                let write = matches!(operator, Operator::GlobalSet { .. });
-                if write && !global.mutable {
-                    return Err(Diagnostic::unsupported(
-                        self.name,
-                        "write to immutable Wasm global",
-                    ));
-                }
-                if self.path == Reachability::Dead {
-                    return Ok(());
-                }
-                if let Some(binding) = self.global_register(global_index) {
-                    if write {
-                        let value = self.pop()?;
-                        return self.emit_emission(wasm_emit::global_set(value, binding));
-                    }
-                    let result = self.push()?;
-                    self.emit_emission(wasm_emit::global_get(result, binding))?;
-                    self.produced(result);
-                    return Ok(());
-                }
-                let register = if write { self.pop()? } else { self.push()? };
-                let depth = self.depth;
-                // Keep the popped write operand live while loading the owner.
-                if write {
-                    self.depth += 1;
-                }
-                let binding = self.instance_binding(global_index as usize)?;
-                let emission = if write {
-                    wasm_emit::global_set(register, binding)
-                } else {
-                    wasm_emit::global_get(register, binding)
-                };
-                self.emit_emission(emission)?;
-                self.depth = depth;
-                Ok(())
+                self.global_get_or_set(global_index, matches!(operator, Operator::GlobalSet { .. }))
             }
             Operator::LocalGet { local_index }
             | Operator::LocalSet { local_index }
