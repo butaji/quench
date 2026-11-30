@@ -96,6 +96,15 @@ fn tag_import_roots_transfer_identity_without_retaining_exporter_environment() {
     assert!(!vm.heap.is_live(tag));
 }
 
+/// The import name by which a memory import binds the exporting instance's memory.
+fn owner_memory_import() -> crate::WasmImportName {
+    crate::WasmImportName {
+        index: 0,
+        module: "owner".into(),
+        name: "memory".into(),
+    }
+}
+
 #[test]
 fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environment() {
     let make = |import, maximum, shared| {
@@ -128,11 +137,7 @@ fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environme
     for shared in [false, true] {
         let exported = make(None, Some(3), shared);
         let imported = make(
-            Some(crate::WasmImportName {
-                index: 0,
-                module: "owner".into(),
-                name: "memory".into(),
-            }),
+            Some(owner_memory_import()),
             Some(4),
             shared,
         );
@@ -142,11 +147,7 @@ fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environme
         let memory = vm.wasm_memory(&owner, 0).unwrap();
         let handle = vm.root(memory);
         let mismatched = make(
-            Some(crate::WasmImportName {
-                index: 0,
-                module: "owner".into(),
-                name: "memory".into(),
-            }),
+            Some(owner_memory_import()),
             Some(4),
             !shared,
         );
