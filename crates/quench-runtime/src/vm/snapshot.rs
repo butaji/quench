@@ -31,7 +31,92 @@ macro_rules! builtin_prototypes {
     };
 }
 
+/// Every field of `Vm`, bound to nothing. A field added to `Vm` must be decided in this list,
+/// so the snapshot cannot silently skip it; the pattern compiles to nothing.
+macro_rules! vm_field_guard {
+    ($vm:expr) => {
+        let Vm {
+        typed_views: _, native_microtask_running: _, queue_resumed: _, declined_fast: _,
+        declined_resume: _, shared_entry_pair: _, share_entry_pair: _, builtins: _, main_realm: _,
+        unobserved_jobs_entered: _, job_queue_programs: _, queue_chains: _, chainable_job: _,
+        host: _, host_statics: _, runs_lane: _, specialized: _, heap: _, realm: _, object_proto: _,
+        function_proto: _, array_proto: _, string_proto: _, number_proto: _, promise_proto: _,
+        promise_constructor: _, array_buffer_proto: _, shared_array_buffer_proto: _,
+        array_iterator_proto: _, typed_array_proto: _, typed_array_protos: _, data_view_proto: _,
+        map_proto: _, set_proto: _, shadow_realm_proto: _, map_iterator_proto: _,
+        set_iterator_proto: _, weak_map_proto: _, weak_set_proto: _, weak_ref_proto: _,
+        kept_alive: _, finalization_registry_proto: _, iterator_proto: _, string_iterator_proto: _,
+        regexp_string_iterator_proto: _, generator_proto: _, iterator_helper_proto: _,
+        wrap_for_valid_iterator_proto: _, async_iterator_proto: _, async_generator_proto: _,
+        async_from_sync_iterator_proto: _, regexp_proto: _, temporal_plain_date_proto: _,
+        temporal_plain_time_proto: _, temporal_plain_month_day_proto: _,
+        temporal_plain_year_month_proto: _, natives: _, frames: _, native_stack_frames: _,
+        native_root_lists: _, gc_owned_root_count: _, frame_pool: _, lowered_tier0: _,
+        pending_call_stacks: _, realm_native_proofs: _, js_native_contexts: _, native_roots: _,
+        lane_stack: _, lane_roots: _, spare_lane_stacks: _, execution_mode: _, lane_tiers_run: _,
+        native_execution_rejections: _, js_tier_pending: _,
+        #[cfg(feature = "native-execution")] native_program_resolver: _, execution_interrupt: _,
+        active_call_roots: _, active_roots: _, prepared_roots: _, step_native_proofs: _,
+        with_stack: _, startup_intrinsics: _, with_scope_entered: _, this_trust: _, scope_names: _,
+        test262_agent: _, shared_async_waiters: _, programs: _, program_cache_layouts: _,
+        free_cache_layouts: _, active_registers: _, pending_row: _, row_stop: _, lane_completion: _,
+        lane_raise_site: _, lane_native: _, active_context: _, program_contexts: _, idle_context: _,
+        active_field_entries: _, cache_epochs: _, active_program: _, profile: _, shapes: _,
+        shape_constructors: _, shape_accessors: _, transitions: _, shape_slot_memo: _,
+        shape_attribute_memo: _, plain_copy_shapes: _, plain_assign_shapes: _, adopted_shapes: _,
+        embedding_record_shapes: _, typed_array_geometry: _, symbol_write_proofs: _,
+        symbol_load_proofs: _, private_site_homes: _, private_classes: _, array_iteration_shape: _,
+        collection_iteration_shape: _, array_species_proof: _, concat_spreadable_proof: _,
+        for_in: _, json_plain: _, species_slot_proof: _, iterator_absence_proof: _,
+        then_absence_proof: _, promise_species_proof: _, promise_then_memo: _,
+        function_name_shapes: _, typeof_names: _, closure_templates: _, enumerable_keys: _,
+        enumerable_key_lists: _, enumerable_key_value_lists: _, capture_walks: _, name_atom_memo: _,
+        atom_text: _, atoms: _, array_index_atoms: _, atom_sequence: _, regexp_subjects: _,
+        concat_memo: _, regexp_matchers: _, atom_classes: _, intrinsic_natives: _,
+        native_families: _, first_chunks: _, streamed_stubs: _, dynamic_strings: _,
+        symbol_registry: _, well_known_symbols: _, bound_parts_layout: _, call_targets: _,
+        construct_targets: _, frameless: _, field_caches: _, inherited_field_indices: _,
+        accessor_field_indices: _, accessor_fields: _, field_add_indices: _, field_add_sets: _,
+        field_add_chains: _, json_parse_cache: _, keyed_adds: _, megamorphic_field_indices: _,
+        field_cache_writes: _, megamorphic_fields: _, field_stubs: _, holder_hints: _,
+        rc_pinned_shapes: _, rc_pin_epoch: _, length_atom: _, prototype_atom: _,
+        instanceof_constructor_layouts: _, in_presences: _, instanceof_inheriting_holders: _,
+        instanceof_proofs: _, closure_shapes: _, resolver_function_shape: _,
+        bound_function_shape: _, iterator_result_header: _, reused_iterator_result: _,
+        spare_await_state: _, descriptor_shapes: _, descriptor_layout: _, regexp_object_header: _,
+        regexp_last_index_layouts: _, regexp_builtin_layouts: _, regexp_symbol_layouts: _,
+        instanceof_has_instance_holder: _,
+        // Derived from the holder, which the restore sets through its setter.
+        instanceof_has_instance_link: _, to_fixed_atom: _, to_precision_atom: _, runtime_atoms: _,
+        // A proof of the running heap's methods; a restored heap proves its own.
+        constructed_shapes: _,
+        // Names constructors and shapes of the running heap; a restored heap derives its own.
+        preshaped_receivers: _,
+        // Names constructors and layouts of the running heap; a restored heap learns its own.
+        learned_receivers: _,
+        // Templates name roots of the running heap; a restored heap starts without any,
+        // and its hosts capture them again.
+        object_templates: _, method_caches: _, megamorphic_methods: _, method_cache_atoms: _,
+        method_cache_sites: _, #[cfg(feature = "profile-aggregate")] invalidated_methods: _,
+        object_shapes: _, descriptors: _, function_values: _, module_functions: _,
+        wasm_exported_functions: _, private_homes: _, default_collation: _, wasm_js: _,
+        direct_eval: _, direct_eval_var_program: _, parameter_eval: _, eval_script_context: _,
+        deferred_dependency_batch: _, construct_target: _,
+        // Each process draws its own sequence (`fresh_random_seed`).
+        random_state: _,
+        // Each process keeps its own budget.
+        dynamic_functions_to_keep: _, lane_deferred: _, running_window: _,
+        // A snapshot is taken between runs, with no lane activation's eval running.
+        eval_callers: _,
+        // Resolutions are the process's (its files), not the snapshot's.
+        resolved_module_requests: _, resolved_module_names: _,
+        } = $vm;
+    };
+}
+
 impl Vm {
+    /// The VM as a snapshot, which `restore_snapshot` makes again in a new VM. Refused while
+    /// anything runs or waits: a frame, a job, a module load or an embedder's script.
     /// The VM as a snapshot, which `restore_snapshot` makes again in a new VM. Refused while
     /// anything runs or waits: a frame, a job, a module load or an embedder's script.
     pub(crate) fn write_snapshot(
@@ -42,223 +127,22 @@ impl Vm {
         if self.native_program_resolver.is_some() {
             return Err(SnapshotError::unsupported("a runtime native source resolver"));
         }
-        let Self {
-            typed_views: _,
-            native_microtask_running: _,
-            queue_resumed: _,
-            declined_fast: _,
-            declined_resume: _,
-            shared_entry_pair: _,
-            share_entry_pair: _,
-            builtins: _,
-            main_realm,
-            unobserved_jobs_entered: _,
-            job_queue_programs: _,
-            queue_chains: _,
-            chainable_job: _,
-            host,
-            host_statics: _,
-            runs_lane: _,
-            specialized,
-            heap,
-            realm,
-            object_proto: _, function_proto: _, array_proto: _, string_proto: _, number_proto: _,
-            promise_proto: _, promise_constructor: _,
-            array_buffer_proto: _, shared_array_buffer_proto: _, array_iterator_proto: _,
-            typed_array_proto: _, typed_array_protos: _, data_view_proto: _, map_proto: _, set_proto: _,
-            shadow_realm_proto: _, map_iterator_proto: _, set_iterator_proto: _,
-            weak_map_proto: _, weak_set_proto: _, weak_ref_proto: _, kept_alive: _,
-            finalization_registry_proto: _, iterator_proto: _, string_iterator_proto: _,
-            regexp_string_iterator_proto: _, generator_proto: _, iterator_helper_proto: _,
-            wrap_for_valid_iterator_proto: _, async_iterator_proto: _, async_generator_proto: _,
-            async_from_sync_iterator_proto: _, regexp_proto: _, temporal_plain_date_proto: _,
-            temporal_plain_time_proto: _, temporal_plain_month_day_proto: _,
-            temporal_plain_year_month_proto: _,
-            natives,
-            frames: _,
-            native_stack_frames: _,
-            native_root_lists: _,
-            gc_owned_root_count: _,
-            frame_pool: _,
-            lowered_tier0: _,
-            pending_call_stacks: _,
-            realm_native_proofs: _,
-            js_native_contexts: _,
-            native_roots: _,
-            lane_stack: _,
-            lane_roots: _,
-            spare_lane_stacks: _,
-            execution_mode: _,
-            lane_tiers_run: _,
-            native_execution_rejections: _,
-            js_tier_pending: _,
-            #[cfg(feature = "native-execution")]
-            native_program_resolver: _,
-            execution_interrupt: _,
-            active_call_roots: _,
-            active_roots: _,
-            prepared_roots: _,
-            step_native_proofs: _,
-            with_stack: _,
-            startup_intrinsics,
-            with_scope_entered, this_trust: _, scope_names: _,
-            test262_agent: _,
-            shared_async_waiters: _,
-            programs,
-            program_cache_layouts: _,
-            free_cache_layouts: _,
-            active_registers: _,
-            pending_row: _,
-            row_stop: _,
-            lane_completion: _,
-            lane_raise_site: _,
-            lane_native: _,
-            active_context: _, program_contexts: _, idle_context: _, active_field_entries: _, cache_epochs: _,
-            active_program: _,
-            profile: _,
-            shapes,
-            shape_constructors,
-            shape_accessors,
-            transitions,
-            shape_slot_memo: _,
-            shape_attribute_memo: _,
-            plain_copy_shapes: _,
-            plain_assign_shapes: _,
-            adopted_shapes: _,
-            embedding_record_shapes: _,
-            typed_array_geometry: _,
-            symbol_write_proofs: _,
-            symbol_load_proofs: _,
-            private_site_homes: _,
-            private_classes,
-            array_iteration_shape: _,
-            collection_iteration_shape: _,
-            array_species_proof: _,
-            concat_spreadable_proof: _,
-            for_in: _,
-            json_plain: _,
-            species_slot_proof: _,
-            iterator_absence_proof: _,
-            then_absence_proof: _,
-            promise_species_proof: _,
-            promise_then_memo: _,
-            function_name_shapes: _,
-            typeof_names: _,
-            closure_templates: _,
-            enumerable_keys: _,
-            enumerable_key_lists: _,
-            enumerable_key_value_lists: _,
-            capture_walks: _,
-            name_atom_memo: _,
-            atom_text,
-            atoms: _,
-            array_index_atoms: _,
-            atom_sequence,
-            regexp_subjects: _,
-            concat_memo: _,
-            regexp_matchers: _,
-            atom_classes: _,
-            intrinsic_natives: _,
-            native_families: _, first_chunks: _, streamed_stubs: _,
-            dynamic_strings: _,
-            symbol_registry,
-            well_known_symbols,
-            bound_parts_layout: _,
-            call_targets: _, construct_targets: _, frameless: _,
-            field_caches: _,
-            inherited_field_indices: _,
-            accessor_field_indices: _,
-            accessor_fields: _,
-            field_add_indices: _,
-            field_add_sets: _, field_add_chains: _, json_parse_cache: _,
-            keyed_adds: _,
-            megamorphic_field_indices: _,
-            field_cache_writes: _,
-            megamorphic_fields: _,
-            field_stubs: _,
-            holder_hints: _,
-            rc_pinned_shapes: _,
-            rc_pin_epoch: _,
-            length_atom,
-            prototype_atom,
-            instanceof_constructor_layouts: _,
-            in_presences: _,
-            instanceof_inheriting_holders: _,
-            instanceof_proofs: _,
-            closure_shapes: _,
-            resolver_function_shape: _,
-            bound_function_shape: _,
-            iterator_result_header: _,
-            reused_iterator_result: _,
-            spare_await_state: _,
-            descriptor_shapes: _,
-            descriptor_layout: _,
-            regexp_object_header: _,
-            regexp_last_index_layouts: _,
-            regexp_builtin_layouts: _,
-            regexp_symbol_layouts: _,
-            instanceof_has_instance_holder,
-            // Derived from the holder, which the restore sets through its setter.
-            instanceof_has_instance_link: _,
-            to_fixed_atom,
-            to_precision_atom,
-            runtime_atoms,
-            // A proof of the running heap's methods; a restored heap proves its own.
-            constructed_shapes: _,
-            // Names constructors and shapes of the running heap; a restored heap derives its own.
-            preshaped_receivers: _,
-            // Names constructors and layouts of the running heap; a restored heap learns its own.
-            learned_receivers: _,
-            // Templates name roots of the running heap; a restored heap starts without any,
-            // and its hosts capture them again.
-            object_templates: _,
-            method_caches: _,
-            megamorphic_methods: _,
-            method_cache_atoms: _,
-            method_cache_sites: _,
-            #[cfg(feature = "profile-aggregate")]
-                invalidated_methods: _,
-            object_shapes: _,
-            descriptors,
-            function_values,
-            module_functions,
-            wasm_exported_functions: _,
-            private_homes,
-            default_collation: _,
-            wasm_js,
-            direct_eval: _,
-            direct_eval_var_program: _,
-            parameter_eval: _,
-            eval_script_context: _,
-            deferred_dependency_batch: _,
-            construct_target: _,
-            // Each process draws its own sequence (`fresh_random_seed`).
-            random_state: _,
-            // Each process keeps its own budget.
-            dynamic_functions_to_keep: _,
-            lane_deferred: _, running_window: _,
-            // A snapshot is taken between runs, with no lane activation's eval running.
-            eval_callers: _,
-            // Resolutions are the process's (its files), not the snapshot's.
-            resolved_module_requests: _,
-            resolved_module_names: _,
-        } = self;
-        let Realm {
-            globals,
-            global_lexical_declarations,
-            global_lexical_bindings,
-            immutable_global_lexical_bindings,
-            global_lexical_states,
-            parked,
-            intrinsics,
-            jobs: _,
-            template_objects,
-            promise,
-        } = realm;
+        self.snapshot_field_guard();
         if let Some(what) = self.running_work() {
             return Err(SnapshotError::unsupported(what));
         }
         let mut writer = Writer::new();
+        self.write_atoms_and_heap(&mut writer)?;
+        self.write_realm(&mut writer)?;
+        self.write_runtime_tables(&mut writer)?;
+        self.write_shapes_and_symbols(&mut writer)?;
+        self.write_functions_and_modules(&mut writer, write_host)?;
+        Ok(writer.finish())
+    }
+
+    /// Writes the header flags, the atom table, and the heap.
+    fn write_atoms_and_heap(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+        let Self { specialized, main_realm, atom_text, atom_sequence, heap, .. } = self;
         writer.bool(*specialized);
         writer.value(*main_realm);
         // Atoms first: the programs decode against the restored sequence.
@@ -273,6 +157,24 @@ impl Vm {
             writer.u32(name.units().text_hash());
         }
         heap.write_snapshot(&mut writer)?;
+        Ok(())
+    }
+
+    /// Writes the realm's globals and lexical state, the builtin prototypes, and the promise state.
+    fn write_realm(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+        let Self { realm, .. } = self;
+        let Realm {
+            globals,
+            global_lexical_declarations,
+            global_lexical_bindings,
+            immutable_global_lexical_bindings,
+            global_lexical_states,
+            parked,
+            intrinsics,
+            jobs: _,
+            template_objects,
+            promise,
+        } = realm;
         writer.value(*globals);
         global_lexical_declarations.snap(&mut writer)?;
         global_lexical_bindings.snap(&mut writer)?;
@@ -287,11 +189,23 @@ impl Vm {
         }
         builtin_prototypes!(write_prototypes);
         self.typed_array_protos.iter().for_each(|proto| writer.value(*proto));
+        Ok(())
+    }
+
+    /// Writes the native table, kept atom strings, startup intrinsics, and the programs.
+    fn write_runtime_tables(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+        let Self { natives, startup_intrinsics, with_scope_entered, programs, .. } = self;
         natives.snap(&mut writer)?;
         self.heap.kept_atom_strings().collect::<Vec<_>>().snap(&mut writer)?;
         startup_intrinsics.write_snapshot(&mut writer)?;
         writer.bool(*with_scope_entered);
         programs.write_snapshot(&mut writer)?;
+        Ok(())
+    }
+
+    /// Writes the shape table, the symbol registries, the fixed atoms, and the descriptors.
+    fn write_shapes_and_symbols(&self, mut writer: &mut Writer) -> SnapshotResult<()> {
+        let Self { shapes, shape_constructors, shape_accessors, transitions, symbol_registry, well_known_symbols, length_atom, prototype_atom, to_fixed_atom, to_precision_atom, runtime_atoms, descriptors, .. } = self;
         // The shape table and its transition index as they stand: fixed-width records and raw
         // slots, which a restore copies back with no shape made again.
         writer.records(shapes.iter().map(snap_impls::shape_record));
@@ -306,6 +220,12 @@ impl Vm {
         }
         runtime_atoms.snap(&mut writer)?;
         descriptors.snap(&mut writer)?;
+        Ok(())
+    }
+
+    /// Writes the function values, module functions, private homes, and the host payload.
+    fn write_functions_and_modules(&self, mut writer: &mut Writer, write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>) -> SnapshotResult<()> {
+        let Self { function_values, module_functions, heap, private_homes, private_classes, wasm_js, instanceof_has_instance_holder, host, .. } = self;
         writer.len(function_values.len());
         for (key, handles) in function_values.iter() {
             key.snap(&mut writer)?;
@@ -330,7 +250,14 @@ impl Vm {
         [*module, *instance, *memory, *table, *global, *tag, *js_tag].snap(&mut writer)?;
         writer.value(*instanceof_has_instance_holder);
         write_host(&**host, &mut crate::SnapshotWriter { writer: &mut writer, heap }).map_err(SnapshotError)?;
-        Ok(writer.finish())
+        Ok(())
+    }
+
+    /// Names every VM field, so a field added to `Vm` must be decided here as well. The
+    /// pattern binds nothing and compiles to nothing.
+    /// Names every VM field through `vm_field_guard!`, which checks the snapshot covers them.
+    fn snapshot_field_guard(&self) {
+        vm_field_guard!(self);
     }
 
     /// What a snapshot cannot be taken across that is running or waiting now, if anything.
@@ -655,212 +582,4 @@ impl Vm {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::{Engine, Host, NativeContext, RootId, RootedError, Runtime};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    #[test]
-    fn native_loop_calls_return_their_integer_state_with_a_captured_constant() {
-        let body = r#"
-            const feedback = 0xD008;
-            function state(n, seed) {
-                n |= 0; let x = seed | 0;
-                for (let i = 0; i < n; i = (i + 1) | 0) {
-                    if ((x & 1) === 0) x = x >> 1;
-                    else x = (x >> 1) ^ feedback;
-                }
-                return x | 0;
-            }
-            for (let warm = 0; warm < 64; warm++) state(1, warm);
-            const args = ['-1', '0', '123456789', '1', '17'];
-            print(state(Number(args[0]), Number(args[1])));
-            print(state(Number(args[1]), Number(args[2])));
-            print(state(Number(args[3]), Number(args[2])));
-            print(state(Number(args[4]), Number(args[2])));
-        "#;
-        let method = format!("const sink = {{ log: print }}; {}", body.replace("print(state(", "sink.log(state("));
-        for source in [body.to_owned(), format!("(function () {{ {body} }})();"), format!("(function () {{ {method} }})();")] {
-            let program = Engine::specialize(&source, "native-loop-result.js").unwrap();
-            let mut expected = Runtime::new(crate::test_host::TestHost::default());
-            expected.set_execution_mode(crate::ExecutionMode::Interpreted);
-            expected.execute(&program).unwrap();
-            let expected = expected.host_mut().lines().to_vec();
-            let native = crate::NativeJsProgram::compile_eager(program.clone()).unwrap();
-            let mut builder = Runtime::new(crate::test_host::TestHost::default());
-            let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
-            let mut runtime = Runtime::new(crate::test_host::TestHost::default());
-            runtime.set_execution_mode(crate::ExecutionMode::NativeOnly);
-            runtime.execute_native_from_snapshot(Rc::new(bytes), &native, |_, _| Ok(())).unwrap();
-            assert_eq!(runtime.host_mut().lines().to_vec(), expected, "{source}");
-        }
-    }
-
-    #[test]
-    fn native_bootstrap_preserves_static_namespace_and_retains_code_for_jobs() {
-        let program = Engine::specialize(r#"
-            function fold(n, x) { for (let i = 0; i < n; i++) x = (x ^ (x << 3)) | 0; return x; }
-            print(fold(17, 7));
-            Promise.resolve(9).then(value => print(value));
-        "#, "native-bootstrap.js").unwrap();
-        let mut builder = Runtime::new(crate::test_host::TestHost::default());
-        let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
-        let mut expected = Runtime::new(crate::test_host::TestHost::default());
-        expected.execute(&program).unwrap();
-        let expected = expected.host_mut().lines().to_vec();
-        for mode in [crate::ExecutionMode::Compiled, crate::ExecutionMode::NativeOnly] {
-            let native = crate::NativeJsProgram::compile_eager(program.clone()).unwrap();
-            let mut runtime = Runtime::new(crate::test_host::TestHost::default());
-            runtime.set_execution_mode(mode);
-            runtime.execute_native_from_snapshot(Rc::new(bytes.clone()), &native, |_, _| Ok(())).unwrap();
-            let program = native.residual().clone();
-            drop(native);
-            runtime.run_host_jobs(&program).unwrap();
-            assert_eq!(&*runtime.host_mut().lines(), &expected);
-            assert_eq!(runtime.native_execution_rejections(), 0);
-        }
-    }
-
-    #[test]
-    fn native_bootstrap_rejects_namespace_or_specialization_mismatch_before_entry() {
-        let program = Engine::specialize("function original() { print('effect'); } original();", "native-bootstrap.js").unwrap();
-        let mut builder = Runtime::new(crate::test_host::TestHost::default());
-        let bytes = builder.build_snapshot(&program, |_, _| Ok(())).unwrap();
-        for (foreign, message) in [
-            (Engine::specialize("function foreign() { print('effect'); } foreign();", "foreign.js").unwrap(), "atom IDs"),
-            (Engine::specialize("function foreign(argument) { print(extra); } foreign();", "foreign.js").unwrap(), "atom IDs"),
-            (Engine::specialize_unspecialized("function original() { print('effect'); } original();", "native-bootstrap.js").unwrap(), "specialization"),
-        ] {
-            let native = crate::NativeJsProgram::compile_eager(foreign).unwrap();
-            let mut runtime = Runtime::new(crate::test_host::TestHost::default());
-            runtime.set_execution_mode(crate::ExecutionMode::NativeOnly);
-            let error = runtime.execute_native_from_snapshot(Rc::new(bytes.clone()), &native, |_, _| Ok(())).unwrap_err();
-            assert!(error.to_string().contains(message), "{error}");
-            assert!(runtime.host_mut().lines().is_empty());
-        }
-    }
-
-    /// Global code a host runs while installing: what a snapshot keeps.
-    const SETUP: &str = r#"
-        var counter = 0;
-        function bump() { return ++counter; }
-        var pattern = /a(b+)c/g;
-        var Point = class Point {
-            #x;
-            constructor(x) { this.#x = x; }
-            get x() { return this.#x; }
-            #twice() { return this.#x * 2; }
-            twice() { return this.#twice(); }
-            static #made = 0;
-            static make(x) { Point.#made++; return new Point(x); }
-            static has(object) { return #x in object; }
-            static get count() { return Point.#made; }
-        };
-        var kept = new Point(9);
-        let lexical = 'lexical';
-        function readLexical() { return lexical; }
-        var map = new Map([[1, 'one'], [2, 'two']]);
-        var set = new Set(['member']);
-        var registered = Symbol.for('registered');
-        var local = Symbol('local');
-        var record = { [local]: 7, nested: { deep: [1, 2, 3] } };
-        Object.defineProperty(record, 'hidden', { value: 3, enumerable: false });
-        var bound = bump.bind(null);
-        var bytes = new Uint8Array([1, 2, 3]);
-        var epoch = new Date(0);
-        var weak = new WeakMap([[record, 'weak']]);
-        var settled = Promise.resolve('settled');
-        var template = (strings => strings)`a${1}b`;
-        (function () { globalThis.resumed = counter + 100; })
-    "#;
-
-    /// The entry a restored runtime runs against the setup's realm.
-    const ENTRY: &str = r#"
-        print(bump(), bump(), bound(), resumed);
-        print(readLexical(), pattern.exec('xabbc')[1], Point.make(4).x, typeof Point, Point.has(kept), Point.has({}), kept.x, kept.twice(), Point.count);
-        print(map.get(2), set.has('member'), Symbol.for('registered') === registered);
-        print(record[local], JSON.stringify(record), Object.getOwnPropertyNames(record).join());
-        print(bytes.join(), epoch.toISOString(), weak.get(record), template.raw.join('|'));
-        print([3, 1, 2].sort().join(), 'abc'.replace(/b/, 'B'), new Error('failed').message);
-        settled.then(value => print(value));
-    "#;
-
-    #[derive(Default)]
-    struct SnapshotHost {
-        output: Rc<RefCell<Vec<String>>>,
-        /// Whether `initialize` stops where a snapshot is taken.
-        building: bool,
-        resume_callback: Option<RootId>,
-    }
-
-    impl SnapshotHost {
-        fn finish_installation(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-            let callback = context.host_as::<Self>().resume_callback.take().expect("installed callback");
-            let undefined = context.undefined();
-            context.call_rooted(callback, undefined, &[])?;
-            context.release_root(callback);
-            Ok(())
-        }
-    }
-
-    impl Host for SnapshotHost {
-        // Its tests exercise no lane behaviour (`Host::runs_lane`).
-        fn runs_lane(&self) -> bool { false }
-        fn write_line(&mut self, line: &str) {
-            self.output.borrow_mut().push(line.into());
-        }
-
-        fn clock_millis(&mut self) -> f64 {
-            0.0
-        }
-
-        fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-            let callback = context.evaluate_script_rooted(SETUP, "setup.js")?;
-            let callback = context.retain(callback)?;
-            context.host_as::<Self>().resume_callback = Some(callback);
-            if context.host_as::<Self>().building {
-                return Ok(());
-            }
-            Self::finish_installation(context)
-        }
-
-        fn resume(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-            Self::finish_installation(context)
-        }
-    }
-
-    fn output_of(runtime: &mut Runtime<SnapshotHost>, program: &crate::ResidualProgram) -> Vec<String> {
-        runtime.execute_restored(program).unwrap();
-        runtime.run_host_jobs(program).unwrap();
-        runtime.host_mut().output.borrow().clone()
-    }
-
-    #[test]
-    fn restored_realm_runs_an_entry_as_the_installing_one_does() {
-        let entry = Engine::specialize(ENTRY, "entry.js").unwrap();
-        let mut direct = Runtime::new(SnapshotHost::default());
-        direct.execute_deferred_jobs(&entry).unwrap();
-        direct.run_host_jobs(&entry).unwrap();
-        let expected = direct.host_mut().output.borrow().clone();
-        assert_eq!(expected.len(), 7, "{expected:?}");
-
-        // The builder's own entry differs from the restored one: only its atoms carry over.
-        let builder_entry = Engine::specialize("print('builder');", "builder.js").unwrap();
-        let mut builder = Runtime::new(SnapshotHost { building: true, ..SnapshotHost::default() });
-        let snapshot = builder
-            .build_snapshot(&builder_entry, |host, writer| writer.option_root(host.resume_callback))
-            .unwrap();
-        assert!(builder.host_mut().output.borrow().is_empty());
-
-        for _ in 0..2 {
-            let mut restored = Runtime::new(SnapshotHost::default());
-            let program = restored
-                .restore_snapshot(Rc::new(snapshot.clone()), &entry, |host, reader| {
-                    host.resume_callback = reader.option_root()?;
-                    Ok(())
-                })
-                .unwrap();
-            assert_eq!(output_of(&mut restored, &program), expected);
-        }
-    }
-}
+mod tests;
