@@ -309,6 +309,21 @@ fn capture_entry_preserves_distinct_environments_and_mutations() {
     }
 }
 
+/// The register-file base a comparison test's window starts at.
+const COMPARISON_FRAME: usize = quench_runtime::vm::register_file::FRAME_CONTEXT;
+// A window with its header (the receiver `UNDEFINED`, no captures) below register 0, as a body's entry reads it.
+fn comparison_framed(registers: usize) -> Vec<Value> {
+    let mut words = vec![Value::UNDEFINED; COMPARISON_FRAME + registers];
+    let window = unsafe { words.as_mut_ptr().add(COMPARISON_FRAME) };
+    // SAFETY: the header words lie below the window's register 0, in `words`.
+    unsafe {
+        crate::dispatch_fast::set_frame_word(window, quench_runtime::staged::frame::CONTEXT_THIS, Value::UNDEFINED.to_bits());
+        crate::dispatch_fast::set_frame_word(window, quench_runtime::staged::frame::CONTEXT_BODY, 0);
+    }
+    words
+}
+
+
 #[test]
 fn comparison_boolean_proofs_survive_branch_joins() {
     let program = quench_runtime::Engine::specialize(
@@ -325,34 +340,28 @@ fn comparison_boolean_proofs_survive_branch_joins() {
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
     frame.dispatch.refresh_object_bases(&vm);
     frame.dispatch.bind_native_storage(&mut vm);
-    const FRAME: usize = quench_runtime::vm::register_file::FRAME_CONTEXT;
-    // A window with its header (the receiver `UNDEFINED`, no captures) below register 0, as a body's entry reads it.
-    fn framed(registers: usize) -> Vec<Value> {
-        let mut words = vec![Value::UNDEFINED; FRAME + registers];
-        let window = unsafe { words.as_mut_ptr().add(FRAME) };
-        // SAFETY: the header words lie below the window's register 0, in `words`.
-        unsafe {
-            crate::dispatch_fast::set_frame_word(window, quench_runtime::staged::frame::CONTEXT_THIS, Value::UNDEFINED.to_bits());
-            crate::dispatch_fast::set_frame_word(window, quench_runtime::staged::frame::CONTEXT_BODY, 0);
-        }
-        words
-    }
     frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
     for input in [-2.0, -1.0, 0.0, 1.0, 2.0] {
-        let mut registers = framed(usize::from(unit.caller_registers));
-        registers[FRAME] = Value::number(input);
-        let window = unsafe { registers.as_mut_ptr().add(FRAME) };
+        let mut registers = comparison_framed(usize::from(unit.caller_registers));
+        registers[COMPARISON_FRAME] = Value::number(input);
+        let window = unsafe { registers.as_mut_ptr().add(COMPARISON_FRAME) };
         let BodyReturn { status, value: word } = unsafe { entry(&mut frame.context, Value::UNDEFINED.to_bits(), 0, window.cast()) };
         assert_eq!(status, LANE_BODY_RETURNED, "comparison result must continue natively: {input}, stopped at {word}");
         assert_eq!(Value::from_bits(word), Value::number(if input == -1.0 || input == 1.0 { 7.0 } else { 9.0 }));
     }
+    assert_recovering_numbers_leave(entry, &mut frame, usize::from(unit.caller_registers));
+}
+
+/// Runs the numbers an int32 entry does not take (`-0`, infinities and NaN) through `entry`: each recovers before any guest
+/// operation, the registers unchanged.
+fn assert_recovering_numbers_leave(entry: super::super::BodyEntry, frame: &mut super::super::BodyRunContext, registers_len: usize) {
     // This region selects an int32 entry view. Other Number representations
     // must recover before any guest operation, preserving their exact bits.
     for input in [-0.0, f64::NEG_INFINITY, f64::INFINITY, f64::NAN] {
-        let mut registers = framed(usize::from(unit.caller_registers));
-        registers[FRAME] = Value::number(input);
+        let mut registers = comparison_framed(registers_len);
+        registers[COMPARISON_FRAME] = Value::number(input);
         let before = registers.clone();
-        let window = unsafe { registers.as_mut_ptr().add(FRAME) };
+        let window = unsafe { registers.as_mut_ptr().add(COMPARISON_FRAME) };
         let BodyReturn { status, value: word } = unsafe { entry(&mut frame.context, Value::UNDEFINED.to_bits(), 0, window.cast()) };
         // The entry's proof failed: the leave names it (`LaneExit::Entry`, which resumes
         // at the first record), not a PC the code would continue at.
