@@ -610,7 +610,6 @@ complexity crates/quench-runtime/src/vm/tests/string_replace_split_roots.rs::str
 complexity crates/quench-runtime/src/vm/tests/shape_typed_and_private.rs::typed_shape_edges_preserve_joins_reassignment_and_layout_fallback 12
 complexity crates/quench-runtime/src/vm/typed_array_base64.rs::decode_base64 11
 complexity crates/quench-runtime/src/vm/typed_array_base64.rs::take_group 13
-complexity crates/quench-runtime/src/vm/wtf16/string_concat.rs::JsString::push_js_string 13
 complexity crates/quench-runtime/src/wasm.rs::Lowering<'_>::operator 48
 complexity crates/quench-runtime/src/wasm.rs::WasmTrap::fmt 24
 complexity crates/quench-runtime/src/wasm/constant.rs::Engine::lower_wasm_constant_expression 23
@@ -1984,8 +1983,6 @@ function-lines crates/quench-runtime/src/compile/ast/try_statement.rs::FunctionC
 function-lines crates/quench-runtime/src/compile/ast/try_statement.rs::FunctionCompiler<'_,'_>::try_catch_finally_statement 99
 function-lines crates/quench-runtime/src/compile/ast/try_statement.rs::FunctionCompiler<'_,'_>::try_finally_statement 48
 function-lines crates/quench-runtime/src/compile/ast/try_statement.rs::FunctionCompiler<'_,'_>::try_statement 46
-function-lines crates/quench-runtime/src/compile/call_only.rs::prototype_unobservable_functions 42
-function-lines crates/quench-runtime/src/compile/capture_layout.rs::apply_function 46
 function-lines crates/quench-runtime/src/compile/capture_profile.rs::report 64
 function-lines crates/quench-runtime/src/compile/class.rs::Compiler<'_>::compile_auto_accessor_methods 70
 function-lines crates/quench-runtime/src/compile/class.rs::Compiler<'_>::compile_class_method 57
@@ -1994,7 +1991,6 @@ function-lines crates/quench-runtime/src/compile/class.rs::FunctionCompiler<'_,'
 function-lines crates/quench-runtime/src/compile/early.rs::ParameterEarlyErrors::validate_function 41
 function-lines crates/quench-runtime/src/compile/early.rs::collect_annex_b_collisions 63
 function-lines crates/quench-runtime/src/compile/early.rs::collect_nested_vars 67
-function-lines crates/quench-runtime/src/compile/early.rs::fixed_register_local_facts 339
 function-lines crates/quench-runtime/src/compile/early.rs::validate_block 49
 function-lines crates/quench-runtime/src/compile/early.rs::validate_modifier_groups 44
 function-lines crates/quench-runtime/src/compile/early.rs::validate_nested 77
@@ -3434,10 +3430,6 @@ inline_always_lines crates/quench-bjit/stencils/heap_rows.rs::run 41
 inline_always_lines crates/quench-bjit/stencils/numeric.rs::run 55
 inline_always_lines crates/quench-bjit/stencils/wasm_rows.rs::run 77
 inline_always_lines crates/quench-runtime/src/bigint/digits.rs::div_rem_digits 54
-inline_always_lines crates/quench-runtime/src/heap.rs::Heap::array_children 55
-inline_always_lines crates/quench-runtime/src/heap.rs::Heap::object_children_marking 47
-inline_always_lines crates/quench-runtime/src/heap.rs::store_exact_slot 56
-inline_always_lines crates/quench-runtime/src/heap/access/object_record_lookup.rs::Heap::object_store_mut 42
 inline_always_lines crates/quench-runtime/src/profile/opcode_counts.rs::Profile::opcode 47
 inline_always_lines crates/quench-runtime/src/staged/data_view.rs::data_view_write 42
 inline_always_lines crates/quench-runtime/src/staged/element_rows.rs::read 43
@@ -3457,21 +3449,7 @@ inline_always_lines crates/quench-runtime/src/staged/wasm_jump.rs::step 48
 inline_always_lines crates/quench-runtime/src/staged/wasm_simd.rs::operation::step 46
 inline_always_lines crates/quench-runtime/src/staged/wasm_state.rs::step 51
 inline_always_lines crates/quench-runtime/src/vm.rs::Frame::prepare_wasm_registers 44
-inline_always_lines crates/quench-runtime/src/vm/dispatch/inline_calls.rs::Vm::try_inline_user_call 87
-inline_always_lines crates/quench-runtime/src/vm/dispatch_frame/frame_arguments.rs::Vm::bind_activation_arguments 49
-inline_always_lines crates/quench-runtime/src/vm/dispatch_frame/frame_pushes.rs::Vm::complete_user_frame 41
-inline_always_lines crates/quench-runtime/src/vm/dispatch_frame/frame_pushes.rs::Vm::push_wasm_frame_over 42
-inline_always_lines crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'_>::allocate_value 59
-inline_always_lines crates/quench-runtime/src/vm/environment/capture_chain.rs::Vm::walked_capture_slots 42
-inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::cached_inherited_field_value 78
-inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::fact_accessor 46
 inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::polymorphic_field_entries_hit 79
-inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::proved_field_define_hit 44
-inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::store_record_field_entry 42
-inline_always_lines crates/quench-runtime/src/vm/operations/native_calls.rs::Vm::call_native_dispatch 54
-inline_always_lines crates/quench-runtime/src/vm/operations/native_calls.rs::Vm::call_native_rooting 46
-inline_always_lines crates/quench-runtime/src/vm/operations/equality_comparisons.rs::Vm::identity_equality 41
 inline_always_lines crates/quench-runtime/src/vm/promise/native_calls.rs::Vm::native_activation_within 46
 inline_always_lines crates/quench-runtime/src/vm/string_cache.rs::Vm::string_of_parts 52
-inline_always_lines crates/quench-runtime/src/vm/typed_array_access.rs::Vm::typed_cached_element 42
 inline_always_step crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'a>::step_row 1
