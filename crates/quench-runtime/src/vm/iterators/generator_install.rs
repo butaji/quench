@@ -25,37 +25,13 @@ impl Vm {
             ("return", Native::GeneratorReturn),
             ("throw", Native::GeneratorThrow),
         ] {
-            let method = self.realm_native_method(native, realm);
+            let method = self.iterator_native(native, realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
             let atom = self.intern_atom(name);
             self.set_builtin_method_attributes(prototype, PropertyKey::string(atom));
         }
         Ok(())
-    }
-
-    /// The function a generator prototype's method is: the realm's own native, or the one of
-    /// `realm` when the prototype is installed for another realm.
-    fn realm_native_method(&mut self, native: Native, realm: Option<Value>) -> Value {
-        realm
-            .map(|realm| self.native_with_realm(native, realm, realm))
-            .unwrap_or_else(|| self.native_value(native))
-    }
-
-    /// The attributes of a builtin method property: writable, not enumerable, configurable.
-    fn set_builtin_method_attributes(&mut self, object: Value, key: PropertyKey) {
-        self.set_property_attributes(
-            object,
-            key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
     }
 
     pub(super) fn install_generator_constructor(
@@ -126,7 +102,7 @@ impl Vm {
             let Some(symbol) = self.well_known_symbols.named(symbol_name) else {
                 continue;
             };
-            let method = self.realm_native_method(native, realm);
+            let method = self.iterator_native(native, realm);
             self.set_builtin_function_name(method, function_name)?;
             self.set_symbol_property(prototype, symbol, method)?;
             self.set_builtin_method_attributes(prototype, PropertyKey::symbol(symbol));
@@ -145,7 +121,7 @@ impl Vm {
             ("return", Native::AsyncGeneratorReturn),
             ("throw", Native::AsyncGeneratorThrow),
         ] {
-            let method = self.realm_native_method(native, realm);
+            let method = self.iterator_native(native, realm);
             self.set_builtin_function_name(method, name)?;
             self.set_builtin_value_named(prototype, name, method)?;
         }

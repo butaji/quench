@@ -135,3 +135,53 @@ impl Default for StepNativeProof {
         Self { method: std::cell::Cell::new(u64::MAX), epoch: std::cell::Cell::new(0), realm: std::cell::Cell::new(Value::UNDEFINED) }
     }
 }
+
+impl Vm {
+    /// The attributes of a builtin method: writable and configurable, not enumerable.
+    pub(super) fn set_builtin_method_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    /// The attributes of a builtin constant: read-only and configurable, not enumerable.
+    pub(super) fn set_builtin_constant_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+
+    /// The attributes of a builtin fixed property: read-only and non-configurable, not enumerable.
+    pub(super) fn set_builtin_fixed_attributes(&mut self, object: Value, key: PropertyKey) {
+        self.set_property_attributes(
+            object,
+            key,
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+    }
+}
