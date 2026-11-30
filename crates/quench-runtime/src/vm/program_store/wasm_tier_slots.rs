@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Coverage is compared in parts per thousand.
+const COVERAGE_PER_MILLE: usize = 1000;
+
 impl ProgramStore {
     /// Whether an already retained selective-tier artifact contains this
     /// function. This check is intentionally borrow-only so lane dispatches
@@ -125,7 +128,7 @@ impl ProgramStore {
                 held += function.code.len();
             }
         }
-        held * 1000 < total * WASM_MODULE_MIN_COVERAGE
+        held * COVERAGE_PER_MILLE < total * WASM_MODULE_MIN_COVERAGE
     }
 
     /// Claim a due whole-module compile (`WasmModuleTier::Whole`), releasing the

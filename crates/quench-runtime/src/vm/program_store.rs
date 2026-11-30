@@ -8,6 +8,9 @@ use crate::heap::{PromotionAge, WeakHandle};
 use rustc_hash::FxHashMap;
 use residual::{EncodedResidual, Residual};
 
+/// The spacing of the context epochs each store starts from, so no two stores share one.
+const CONTEXT_EPOCH_STRIDE: u64 = 1 << 40;
+
 pub mod lane_publication;
 mod chunks;
 mod eval_cache;
@@ -866,6 +869,24 @@ pub struct ProgramStore {
     tiers: &'static Tiers,
 }
 
+/// The first context epoch of a new store. Each store's epochs start apart from every other's,
+/// so a context derived from a store a snapshot or reset replaced never matches its successor's.
+fn next_context_epoch_base() -> u64 {
+    static STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    STORES.fetch_add(CONTEXT_EPOCH_STRIDE, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The whole-module wasm compile mode of a new store. TOD-191's correctness oracle may force hot
+/// candidates past the payback model so guarded exits can be tested independently of profitability
+/// (diagnostic only).
+fn initial_wasm_module_compile() -> WasmModuleCompile {
+    if crate::vm::engine_calls::jit_wasm_selective_enabled() {
+        WasmModuleCompile::NEVER
+    } else {
+        WasmModuleCompile::ADAPTIVE
+    }
+}
+
 impl Default for ProgramStore {
     fn default() -> Self {
         crate::jit_coverage::sample_this_thread();
@@ -878,12 +899,7 @@ impl Default for ProgramStore {
             lane_plan_ir: Default::default(),
             programs: Vec::new(),
             shared_ids: FxHashMap::default(),
-            // Each store's epochs start apart from every other's, so a context derived from
-            // a store a snapshot or reset replaced never matches its successor's.
-            context_epoch: {
-                static STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                STORES.fetch_add(1 << 40, std::sync::atomic::Ordering::Relaxed)
-            },
+            context_epoch: next_context_epoch_base(),
             global_eval_programs: FxHashMap::default(),
             direct_eval_programs: FxHashMap::default(),
             strict_direct_eval_code: FxHashMap::default(),
@@ -896,13 +912,7 @@ impl Default for ProgramStore {
             js_jit_tracking_exhaustions: 0,
             js_jit_rejected_functions: 0,
             jit_code_cache: JitCodeCacheBudget::default(),
-            // TOD-191's correctness oracle may force hot candidates past the payback model so
-            // guarded exits can be tested independently of profitability (diagnostic only).
-            wasm_module_compile: if crate::vm::engine_calls::jit_wasm_selective_enabled() {
-                WasmModuleCompile::NEVER
-            } else {
-                WasmModuleCompile::ADAPTIVE
-            },
+            wasm_module_compile: initial_wasm_module_compile(),
             js_jit_diagnostics: (crate::trace::Channel::JsJit.on() || crate::trace::Channel::Census.on()).then(FxHashMap::default),
             js_jit_lane_methods_enabled: tiers.stress,
             warming_ticks: std::cell::Cell::new(0),

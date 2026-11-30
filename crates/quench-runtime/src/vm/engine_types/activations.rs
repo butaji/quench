@@ -74,6 +74,11 @@ pub struct Activation {
 /// Where the kind's tag lies in an activation.
 pub const KIND_OFFSET: usize = std::mem::offset_of!(Activation, kind);
 
+/// The argument count of the pair copy in `copy_arguments`.
+const PAIR_ARGUMENTS: u16 = 2;
+/// The argument count of the triple copy in `copy_arguments`.
+const TRIPLE_ARGUMENTS: u16 = PAIR_ARGUMENTS + 1;
+
 /// Copies the `count` values at `source` to `destination`: a window of at most
 /// `FIXED_ARGUMENT_COPIES` values as one move of its size, which needs no loop.
 ///
@@ -87,21 +92,21 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
         // SAFETY: the caller's contract, for `N` values.
         unsafe { destination.cast::<[Value; N]>().write_unaligned(source.cast::<[Value; N]>().read_unaligned()) }
     }
-    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == TRIPLE_ARGUMENTS + 1);
     // SAFETY: the function's contract.
     unsafe {
         // Compares, not a table, so the common windows of a value or two take a branch each.
-        if count <= 2 {
-            if count == 2 {
-                copy::<2>(destination, source);
+        if count <= PAIR_ARGUMENTS {
+            if count == PAIR_ARGUMENTS {
+                copy::<{ PAIR_ARGUMENTS as usize }>(destination, source);
             } else if count == 1 {
                 copy::<1>(destination, source);
             }
         } else if count <= FIXED_ARGUMENT_COPIES {
             if count == FIXED_ARGUMENT_COPIES {
-                copy::<4>(destination, source);
+                copy::<{ FIXED_ARGUMENT_COPIES as usize }>(destination, source);
             } else {
-                copy::<3>(destination, source);
+                copy::<{ TRIPLE_ARGUMENTS as usize }>(destination, source);
             }
         } else {
             std::ptr::copy_nonoverlapping(source, destination, usize::from(count));
@@ -123,45 +128,49 @@ pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
         }
         return;
     }
-    #[inline(always)]
-    unsafe fn pair(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides both uninitialized values. Individual stores
-        // avoid aggregate-array temporaries in the production call handlers.
-        unsafe {
-            destination.write_unaligned(initial);
-            destination.add(1).write_unaligned(initial);
-        }
-    }
-    #[inline(always)]
-    unsafe fn half(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides a complete half block.
-        unsafe {
-            pair(destination, initial);
-            pair(destination.add(WINDOW_FILL_PAIR), initial);
-        }
-    }
     let mut tail = 0;
     if count >= WINDOW_FILL_BLOCK {
         // SAFETY: the logical range contains one complete block.
         unsafe {
-            half(registers, initial);
-            half(registers.add(WINDOW_FILL_HALF), initial);
+            fill_half(registers, initial);
+            fill_half(registers.add(WINDOW_FILL_HALF), initial);
         }
         tail = WINDOW_FILL_BLOCK;
     }
     if count & WINDOW_FILL_HALF != 0 {
         // SAFETY: this bit proves that a half block remains in the exact tail.
-        unsafe { half(registers.add(tail), initial) };
+        unsafe { fill_half(registers.add(tail), initial) };
         tail += WINDOW_FILL_HALF;
     }
     if count & WINDOW_FILL_PAIR != 0 {
         // SAFETY: this bit proves that a pair remains after the half block.
-        unsafe { pair(registers.add(tail), initial) };
+        unsafe { fill_pair(registers.add(tail), initial) };
         tail += WINDOW_FILL_PAIR;
     }
     if !count.is_multiple_of(WINDOW_FILL_PAIR) {
         // SAFETY: the odd final value is within the logical range.
         unsafe { registers.add(tail).write_unaligned(initial) };
+    }
+}
+
+/// Writes two values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_pair(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides both uninitialized values. Individual stores
+    // avoid aggregate-array temporaries in the production call handlers.
+    unsafe {
+        destination.write_unaligned(initial);
+        destination.add(1).write_unaligned(initial);
+    }
+}
+
+/// Writes a half block of values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_half(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides a complete half block.
+    unsafe {
+        fill_pair(destination, initial);
+        fill_pair(destination.add(WINDOW_FILL_PAIR), initial);
     }
 }
 

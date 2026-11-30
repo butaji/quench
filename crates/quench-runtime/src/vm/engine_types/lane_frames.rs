@@ -316,26 +316,10 @@ impl LaneStack {
     /// innermost's read, the pop and the spill share.
     #[inline(always)]
     pub fn plain_frame(&self, window: Registers, side: Option<Side>, program: ProgramId) -> ActivationView {
-        let (call, caller_registers, caller_base) = window.plain_caller();
-        let (call, caller_registers, caller_base, completion) = if let Some(side) = side {
-            (call, caller_registers, caller_base, side.completion)
-        } else if let Some((call, registers)) = self.callback_return.returns(call) {
-            (call, registers, caller_base, Completion::ReturnsToNative)
-        } else if self.callback_return.steps_return(call) {
-            let step = &self.steps[caller_base.addr()];
-            let header = step.header.expect("an array step's plain callback has its header");
-            (header.call, header.caller_registers, step.caller_base, Completion::ArrayStep)
-        } else {
-            (call, caller_registers, caller_base, Completion::Plain)
-        };
-        // SAFETY: the window's header was written at its push (`push_plain`).
-        let (packed, callee) = unsafe { (*window.0.sub(CONTEXT_PACKED).cast::<u64>(), *window.0.sub(CONTEXT_CALLEE)) };
-        let (forwards, kept, environment, record) =
-            side.map_or((false, 0, false, std::ptr::null_mut()), |side| (side.forwards, side.kept, side.environment, side.record));
-        let (callee_at, body) = match side {
-            Some(side) if side.native != NO_NATIVE => (self.native_table[side.native] as *const DirectCallee, self.body_table[side.native]),
-            _ => (std::ptr::null(), 0),
-        };
+        let (call, caller_registers, caller_base, completion) = self.plain_resolution(window, side);
+        let (packed, callee) = Self::plain_header(window);
+        let (forwards, kept, environment, record) = side.map_or((false, 0, false, std::ptr::null_mut()), |side| (side.forwards, side.kept, side.environment, side.record));
+        let (callee_at, body) = self.native_callee(side);
         ActivationView {
             callee: callee_at,
             this: 0,
@@ -356,6 +340,37 @@ impl LaneStack {
                 record,
             }),
             payload: side.map_or(SidePayload::None, |side| side.payload),
+        }
+    }
+
+    /// The call, caller registers, caller base and completion of a plain window: its side
+    /// record's when it has one, else the callback return's, or the array step's header.
+    fn plain_resolution(&self, window: Registers, side: Option<Side>) -> (Ip, Registers, Ip, Completion) {
+        let (call, caller_registers, caller_base) = window.plain_caller();
+        if let Some(side) = side {
+            (call, caller_registers, caller_base, side.completion)
+        } else if let Some((call, registers)) = self.callback_return.returns(call) {
+            (call, registers, caller_base, Completion::ReturnsToNative)
+        } else if self.callback_return.steps_return(call) {
+            let step = &self.steps[caller_base.addr()];
+            let header = step.header.expect("an array step's plain callback has its header");
+            (header.call, header.caller_registers, step.caller_base, Completion::ArrayStep)
+        } else {
+            (call, caller_registers, caller_base, Completion::Plain)
+        }
+    }
+
+    /// The packed header word and the callee of a plain window's header.
+    fn plain_header(window: Registers) -> (u64, Value) {
+        // SAFETY: the window's header was written at its push (`push_plain`).
+        unsafe { (*window.0.sub(CONTEXT_PACKED).cast::<u64>(), *window.0.sub(CONTEXT_CALLEE)) }
+    }
+
+    /// The native callee's descriptor and body of a side record that names one, else null and 0.
+    fn native_callee(&self, side: Option<Side>) -> (*const DirectCallee, usize) {
+        match side {
+            Some(side) if side.native != NO_NATIVE => (self.native_table[side.native] as *const DirectCallee, self.body_table[side.native]),
+            _ => (std::ptr::null(), 0),
         }
     }
 
