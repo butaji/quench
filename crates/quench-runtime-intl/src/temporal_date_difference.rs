@@ -2,13 +2,24 @@ use crate::temporal_date::{self, IsoDate};
 use crate::intl_prelude::*;
 
 use crate::temporal_date_arithmetic::{
-    DURATION_DAYS_FIELD, DURATION_MONTHS_FIELD, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD,
+    DURATION_DAYS_FIELD, DURATION_MONTHS_FIELD, DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD,
+    DURATION_YEARS_FIELD,
 };
+use options::{
+    DateDifferenceOptions, ParsedOption, parse_date_unit, validate_date_difference_options,
+    year_month_difference_settings,
+};
+use rounding::{
+    DateRoundingMode, is_trunc, parse_date_rounding_mode, round_date_difference,
+    round_date_scalar, without_negative_zero,
+};
+
+mod options;
+mod rounding;
+
 pub(crate) const MONTHS_PER_YEAR: i128 = 12;
 const DAYS_PER_WEEK: i64 = 7;
-
-const DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT: f64 = 1_000_000_000.0;
-const DATE_MONTH_ROUNDING_INCREMENT_LIMIT: f64 = 100_000_000.0;
+const MIN_ISO_YEAR_MONTH: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum DateUnit {
@@ -26,40 +37,19 @@ impl DateUnit {
     }
 }
 
-#[derive(Clone, Copy)]
-enum DateRoundingMode {
-    Ceil,
-    Floor,
-    Expand,
-    HalfCeil,
-    HalfFloor,
-    HalfEven,
-    HalfExpand,
-    HalfTrunc,
-    Trunc,
+fn calendar_difference_unit(largest: DateUnit) -> quench_intl::CalendarDifferenceUnit {
+    if largest == DateUnit::Year {
+        quench_intl::CalendarDifferenceUnit::Years
+    } else {
+        quench_intl::CalendarDifferenceUnit::Months
+    }
 }
 
-struct DateDifferenceOptions {
-    largest: DateUnit,
-    smallest: DateUnit,
-    increment: f64,
-    rounding_mode: DateRoundingMode,
-}
-
-enum ParsedOption<T> {
-    Missing,
-    Valid(T),
-    Invalid,
-}
-
-impl<T> ParsedOption<T> {
-    /// The option's value, `default` when missing, `None` when invalid.
-    fn resolve(self, default: T) -> Option<T> {
-        match self {
-            Self::Missing => Some(default),
-            Self::Valid(value) => Some(value),
-            Self::Invalid => None,
-        }
+fn calendar_difference_direction(is_since: bool) -> quench_intl::CalendarDifferenceDirection {
+    if is_since {
+        quench_intl::CalendarDifferenceDirection::Since
+    } else {
+        quench_intl::CalendarDifferenceDirection::Until
     }
 }
 
@@ -81,51 +71,49 @@ impl Vm {
             && settings.increment == 1.0
             && is_trunc(settings.rounding_mode)
         {
-            let largest_unit = if settings.largest == DateUnit::Year {
-                quench_intl::CalendarDifferenceUnit::Years
-            } else {
-                quench_intl::CalendarDifferenceUnit::Months
-            };
-            let difference = quench_intl::calendar_date_difference(
+            return self.calendar_year_month_difference(
+                p,
+                native,
                 start,
                 end,
                 &calendar,
-                largest_unit,
-                if native == Native::TemporalPlainYearMonthSince {
-                    quench_intl::CalendarDifferenceDirection::Since
-                } else {
-                    quench_intl::CalendarDifferenceDirection::Until
-                },
-            )
-            .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth difference".into()))?;
-            let mut fields = [0.0; 10];
-            fields[DURATION_YEARS_FIELD] = difference.0 as f64;
-            fields[DURATION_MONTHS_FIELD] = difference.1 as f64;
-            return self.make_temporal_duration(p, fields);
+                settings.largest,
+            );
         }
-        let direction = if native == Native::TemporalPlainYearMonthSince {
-            -1.0
-        } else {
-            1.0
-        };
-        let total = ((end.0 - start.0) * crate::temporal_date::ISO_MONTHS_PER_YEAR + end.1 as i32
-            - start.1 as i32) as f64
-            * direction;
+        let total = year_month_total_months(start, end, native);
         if total != 0.0 && settings.increment > f64::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
         {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
         }
-        let (mut years, mut months) = year_month_difference_fields(total, &settings);
-        if years == 0.0 {
-            years = 0.0;
-        }
-        if months == 0.0 {
-            months = 0.0;
-        }
+        let (years, months) = year_month_difference_fields(total, &settings);
+        let (years, months) = (without_negative_zero(years), without_negative_zero(months));
         self.validate_year_month_difference_target(p, (start.0, start.1), total, years, months)?;
-        let mut fields = [0.0; 10];
-        fields[0] = years;
-        fields[1] = months;
+        let mut fields = [0.0; DURATION_RECORD_FIELDS];
+        fields[DURATION_YEARS_FIELD] = years;
+        fields[DURATION_MONTHS_FIELD] = months;
+        self.make_temporal_duration(p, fields)
+    }
+
+    fn calendar_year_month_difference(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        start: (i32, u32, u32),
+        end: (i32, u32, u32),
+        calendar: &str,
+        largest: DateUnit,
+    ) -> Result<Value, JsError> {
+        let difference = quench_intl::calendar_date_difference(
+            start,
+            end,
+            calendar,
+            calendar_difference_unit(largest),
+            calendar_difference_direction(native == Native::TemporalPlainYearMonthSince),
+        )
+        .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth difference".into()))?;
+        let mut fields = [0.0; DURATION_RECORD_FIELDS];
+        fields[DURATION_YEARS_FIELD] = difference.0 as f64;
+        fields[DURATION_MONTHS_FIELD] = difference.1 as f64;
         self.make_temporal_duration(p, fields)
     }
 
@@ -158,7 +146,7 @@ impl Vm {
         if total == 0.0 {
             return Ok(());
         }
-        if start.0 == crate::temporal_date::MIN_ISO_YEAR && start.1 == 4 {
+        if start.0 == crate::temporal_date::MIN_ISO_YEAR && start.1 == MIN_ISO_YEAR_MONTH {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
         let target = i128::from(start.0) * i128::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
@@ -184,16 +172,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let constructor = self.temporal_plain_date_constructor(p)?;
-        let other_args = [args.first().copied().unwrap_or(Value::UNDEFINED)];
-        let other = self.temporal_plain_date_from(p, constructor, &other_args)?;
-        let this = self.temporal_plain_date_slots(p, this)?;
-        let other = self.temporal_plain_date_slots(p, other)?;
-        if this.3 != other.3 {
-            return Err(self.range_error(p, "Calendar mismatch".into()));
-        }
-        let calendar = this.3.clone();
-        let (start, end) = (to_iso_date(this), to_iso_date(other));
+        let (start, end, calendar) = self.plain_date_pair(p, this, args)?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let settings = self.plain_date_difference_options(p, options)?;
         if !matches!(calendar.as_str(), "iso8601" | "gregory")
@@ -202,29 +181,7 @@ impl Vm {
             && settings.increment == 1.0
             && is_trunc(settings.rounding_mode)
         {
-            let largest_unit = if settings.largest == DateUnit::Year {
-                quench_intl::CalendarDifferenceUnit::Years
-            } else {
-                quench_intl::CalendarDifferenceUnit::Months
-            };
-            let difference = quench_intl::calendar_date_difference(
-                (start.year, start.month, start.day),
-                (end.year, end.month, end.day),
-                &calendar,
-                largest_unit,
-                if native == Native::TemporalPlainDateSince {
-                    quench_intl::CalendarDifferenceDirection::Since
-                } else {
-                    quench_intl::CalendarDifferenceDirection::Until
-                },
-            )
-            .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
-            let mut fields = [0.0; 10];
-            fields[DURATION_YEARS_FIELD] = difference.0 as f64;
-            fields[DURATION_MONTHS_FIELD] = difference.1 as f64;
-            fields[DURATION_WEEKS_FIELD] = difference.2 as f64;
-            fields[DURATION_DAYS_FIELD] = difference.3 as f64;
-            return self.make_temporal_duration(p, fields);
+            return self.calendar_date_difference(p, native, start, end, &calendar, settings.largest);
         }
         let mut fields = iso_date_difference(start, end, settings.largest)
             .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
@@ -240,6 +197,49 @@ impl Vm {
         }
         let duration_sign = if is_since { -date_sign } else { date_sign };
         round_date_difference(start, end, &mut fields, &settings, date_sign, duration_sign);
+        self.make_temporal_duration(p, fields)
+    }
+
+    fn plain_date_pair(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<(IsoDate, IsoDate, String), JsError> {
+        let constructor = self.temporal_plain_date_constructor(p)?;
+        let other_args = [args.first().copied().unwrap_or(Value::UNDEFINED)];
+        let other = self.temporal_plain_date_from(p, constructor, &other_args)?;
+        let this = self.temporal_plain_date_slots(p, this)?;
+        let other = self.temporal_plain_date_slots(p, other)?;
+        if this.3 != other.3 {
+            return Err(self.range_error(p, "Calendar mismatch".into()));
+        }
+        let calendar = this.3.clone();
+        Ok((to_iso_date(this), to_iso_date(other), calendar))
+    }
+
+    fn calendar_date_difference(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        start: IsoDate,
+        end: IsoDate,
+        calendar: &str,
+        largest: DateUnit,
+    ) -> Result<Value, JsError> {
+        let difference = quench_intl::calendar_date_difference(
+            (start.year, start.month, start.day),
+            (end.year, end.month, end.day),
+            calendar,
+            calendar_difference_unit(largest),
+            calendar_difference_direction(native == Native::TemporalPlainDateSince),
+        )
+        .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
+        let mut fields = [0.0; DURATION_RECORD_FIELDS];
+        fields[DURATION_YEARS_FIELD] = difference.0 as f64;
+        fields[DURATION_MONTHS_FIELD] = difference.1 as f64;
+        fields[DURATION_WEEKS_FIELD] = difference.2 as f64;
+        fields[DURATION_DAYS_FIELD] = difference.3 as f64;
         self.make_temporal_duration(p, fields)
     }
 
@@ -310,50 +310,16 @@ impl Vm {
     }
 }
 
-impl DateDifferenceOptions {
-    /// A plain date difference's defaults: whole days, truncated.
-    const DATE: Self =
-        Self { largest: DateUnit::Day, smallest: DateUnit::Auto, increment: 1.0, rounding_mode: DateRoundingMode::Trunc };
-    /// A year-month difference's defaults: years and months, truncated to the month.
-    const YEAR_MONTH: Self =
-        Self { largest: DateUnit::Year, smallest: DateUnit::Month, increment: 1.0, rounding_mode: DateRoundingMode::Trunc };
-}
-
-fn year_month_difference_settings(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    largest: ParsedOption<DateUnit>,
-    smallest: ParsedOption<DateUnit>,
-    increment: f64,
-    rounding_mode: ParsedOption<DateRoundingMode>,
-) -> Result<DateDifferenceOptions, JsError> {
-    let largest = match largest {
-        ParsedOption::Missing | ParsedOption::Valid(DateUnit::Auto) => DateUnit::Year,
-        ParsedOption::Valid(unit @ (DateUnit::Year | DateUnit::Month)) => unit,
-        ParsedOption::Valid(_) | ParsedOption::Invalid => {
-            return Err(vm.range_error(p, "Invalid largestUnit".into()));
-        }
+/// The signed number of months from `start` to `end`, negated for `since`.
+fn year_month_total_months(start: (i32, u32, u32), end: (i32, u32, u32), native: Native) -> f64 {
+    let direction = if native == Native::TemporalPlainYearMonthSince {
+        -1.0
+    } else {
+        1.0
     };
-    let smallest = match smallest {
-        ParsedOption::Missing | ParsedOption::Valid(DateUnit::Auto) => DateUnit::Month,
-        ParsedOption::Valid(unit @ (DateUnit::Year | DateUnit::Month)) => unit,
-        ParsedOption::Valid(_) | ParsedOption::Invalid => {
-            return Err(vm.range_error(p, "Invalid smallestUnit".into()));
-        }
-    };
-    let rounding_mode = rounding_mode.resolve(DateRoundingMode::Trunc).ok_or_else(|| vm.range_error(p, "Invalid roundingMode".into()))?;
-    if !increment.is_finite()
-        || !(1.0..=DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT).contains(&increment)
-        || !valid_date_unit_order(largest, smallest)
-    {
-        return Err(vm.range_error(p, "Invalid difference options".into()));
-    }
-    Ok(DateDifferenceOptions {
-        largest,
-        smallest,
-        increment,
-        rounding_mode,
-    })
+    ((end.0 - start.0) * crate::temporal_date::ISO_MONTHS_PER_YEAR + end.1 as i32
+        - start.1 as i32) as f64
+        * direction
 }
 
 fn year_month_difference_fields(
@@ -391,103 +357,16 @@ fn to_iso_date((year, month, day, _): (i32, u32, u32, String)) -> IsoDate {
     IsoDate { year, month, day }
 }
 
-fn parse_date_unit(value: &str) -> Option<DateUnit> {
-    match value {
-        "auto" => Some(DateUnit::Auto),
-        "year" | "years" => Some(DateUnit::Year),
-        "month" | "months" => Some(DateUnit::Month),
-        "week" | "weeks" => Some(DateUnit::Week),
-        "day" | "days" => Some(DateUnit::Day),
-        _ => None,
-    }
-}
-
-fn parse_date_rounding_mode(value: &str) -> Option<DateRoundingMode> {
-    match value {
-        "ceil" => Some(DateRoundingMode::Ceil),
-        "floor" => Some(DateRoundingMode::Floor),
-        "expand" => Some(DateRoundingMode::Expand),
-        "halfCeil" => Some(DateRoundingMode::HalfCeil),
-        "halfFloor" => Some(DateRoundingMode::HalfFloor),
-        "halfEven" => Some(DateRoundingMode::HalfEven),
-        "halfExpand" => Some(DateRoundingMode::HalfExpand),
-        "halfTrunc" => Some(DateRoundingMode::HalfTrunc),
-        "trunc" => Some(DateRoundingMode::Trunc),
-        _ => None,
-    }
-}
-
-fn validate_date_difference_options(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    largest: ParsedOption<DateUnit>,
-    smallest: ParsedOption<DateUnit>,
-    increment: f64,
-    rounding_mode: ParsedOption<DateRoundingMode>,
-) -> Result<DateDifferenceOptions, JsError> {
-    let largest = largest.resolve(DateUnit::Auto).ok_or_else(|| vm.range_error(p, "Invalid largestUnit".into()))?;
-    let smallest = smallest.resolve(DateUnit::Auto).ok_or_else(|| vm.range_error(p, "Invalid smallestUnit".into()))?;
-    let rounding_mode = rounding_mode.resolve(DateRoundingMode::Trunc).ok_or_else(|| vm.range_error(p, "Invalid roundingMode".into()))?;
-    if !increment.is_finite()
-        || !(1.0..=DATE_DIFFERENCE_ROUNDING_INCREMENT_LIMIT).contains(&increment)
-    {
-        return Err(vm.range_error(p, "Invalid roundingIncrement".into()));
-    }
-    if !valid_date_unit_order(largest, smallest) {
-        return Err(vm.range_error(p, "smallestUnit is larger than largestUnit".into()));
-    }
-    let smallest = if smallest == DateUnit::Auto && (increment != 1.0 || !is_trunc(rounding_mode)) {
-        DateUnit::Day
-    } else {
-        smallest
-    };
-    let largest = if largest == DateUnit::Auto {
-        if smallest == DateUnit::Auto {
-            DateUnit::Day
-        } else {
-            smallest
-        }
-    } else {
-        largest
-    };
-    if smallest == DateUnit::Month && increment >= DATE_MONTH_ROUNDING_INCREMENT_LIMIT {
-        return Err(vm.range_error(p, "Rounded PlainDate is out of range".into()));
-    }
-    Ok(DateDifferenceOptions {
-        largest,
-        smallest,
-        increment,
-        rounding_mode,
-    })
-}
-
-fn valid_date_unit_order(largest: DateUnit, smallest: DateUnit) -> bool {
-    if largest == DateUnit::Auto || smallest == DateUnit::Auto {
-        return true;
-    }
-    date_unit_rank(smallest) >= date_unit_rank(largest)
-}
-
-fn date_unit_rank(unit: DateUnit) -> u8 {
-    match unit {
-        DateUnit::Year => 0,
-        DateUnit::Month => 1,
-        DateUnit::Week => 2,
-        DateUnit::Day => 3,
-        DateUnit::Auto => 0,
-    }
-}
-
-fn is_trunc(mode: DateRoundingMode) -> bool {
-    matches!(mode, DateRoundingMode::Trunc)
-}
-
-fn iso_date_difference(start: IsoDate, end: IsoDate, largest: DateUnit) -> Option<[f64; 10]> {
+fn iso_date_difference(
+    start: IsoDate,
+    end: IsoDate,
+    largest: DateUnit,
+) -> Option<[f64; DURATION_RECORD_FIELDS]> {
     let difference =
         temporal_date::days_from_iso_date(end) - temporal_date::days_from_iso_date(start);
     let sign = difference.signum();
     let mut cursor = start;
-    let mut fields = [0.0; 10];
+    let mut fields = [0.0; DURATION_RECORD_FIELDS];
     if sign == 0 {
         return Some(fields);
     }
@@ -514,158 +393,6 @@ fn iso_date_difference(start: IsoDate, end: IsoDate, largest: DateUnit) -> Optio
     fields[DURATION_DAYS_FIELD] =
         (temporal_date::days_from_iso_date(end) - temporal_date::days_from_iso_date(cursor)) as f64;
     Some(fields)
-}
-
-fn round_date_difference(
-    start: IsoDate,
-    end: IsoDate,
-    fields: &mut [f64; 10],
-    settings: &DateDifferenceOptions,
-    date_sign: f64,
-    duration_sign: f64,
-) {
-    if settings.smallest == DateUnit::Auto {
-        return;
-    }
-    let scalar = match settings.smallest {
-        DateUnit::Year => rounded_year_scalar(start, end, fields, date_sign, duration_sign),
-        DateUnit::Month => rounded_month_scalar(start, end, fields, date_sign, duration_sign),
-        DateUnit::Week => fields[DURATION_WEEKS_FIELD] + fields[DURATION_DAYS_FIELD] / 7.0,
-        DateUnit::Day => fields[DURATION_DAYS_FIELD],
-        DateUnit::Auto => return,
-    };
-    let rounded = round_date_scalar(scalar, settings.increment, settings.rounding_mode);
-    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
-    match settings.smallest {
-        DateUnit::Year => {
-            fields[DURATION_YEARS_FIELD] = rounded;
-            fields[DURATION_MONTHS_FIELD] = 0.0;
-            fields[DURATION_WEEKS_FIELD] = 0.0;
-            fields[DURATION_DAYS_FIELD] = 0.0;
-        }
-        DateUnit::Month => {
-            fields[DURATION_MONTHS_FIELD] = rounded;
-            fields[DURATION_WEEKS_FIELD] = 0.0;
-            fields[DURATION_DAYS_FIELD] = 0.0;
-            if settings.largest == DateUnit::Year {
-                let years = (rounded / MONTHS_PER_YEAR as f64).trunc();
-                fields[DURATION_YEARS_FIELD] = years;
-                fields[DURATION_MONTHS_FIELD] = rounded - years * MONTHS_PER_YEAR as f64;
-            }
-        }
-        DateUnit::Week => {
-            fields[DURATION_WEEKS_FIELD] = rounded;
-            fields[DURATION_DAYS_FIELD] = 0.0;
-        }
-        DateUnit::Day | DateUnit::Auto => fields[DURATION_DAYS_FIELD] = rounded,
-    }
-    fields.iter_mut().for_each(|field| {
-        if *field == 0.0 {
-            *field = 0.0;
-        }
-    });
-}
-
-fn rounded_year_scalar(
-    start: IsoDate,
-    end: IsoDate,
-    fields: &[f64; 10],
-    date_sign: f64,
-    duration_sign: f64,
-) -> f64 {
-    let years = fields[DURATION_YEARS_FIELD] * duration_sign;
-    let Some(anchor) = temporal_date::shift_iso_months(
-        start,
-        (years * date_sign * MONTHS_PER_YEAR as f64) as i128,
-    ) else {
-        return fields[DURATION_YEARS_FIELD];
-    };
-    let remainder = (temporal_date::days_from_iso_date(end)
-        - temporal_date::days_from_iso_date(anchor))
-    .unsigned_abs() as f64;
-    let Some(next_year) =
-        temporal_date::shift_iso_months(anchor, if date_sign < 0.0 { -12 } else { 12 })
-    else {
-        return fields[DURATION_YEARS_FIELD];
-    };
-    let year_length = (temporal_date::days_from_iso_date(next_year)
-        - temporal_date::days_from_iso_date(anchor))
-    .unsigned_abs() as f64;
-    (years + remainder / year_length) * duration_sign
-}
-
-fn rounded_month_scalar(
-    start: IsoDate,
-    end: IsoDate,
-    fields: &[f64; 10],
-    date_sign: f64,
-    duration_sign: f64,
-) -> f64 {
-    let months = fields[DURATION_MONTHS_FIELD] * duration_sign
-        + fields[DURATION_YEARS_FIELD] * duration_sign * MONTHS_PER_YEAR as f64;
-    let Some(anchor) = temporal_date::shift_iso_months(start, (months * date_sign) as i128) else {
-        return fields[DURATION_MONTHS_FIELD];
-    };
-    let remainder = (temporal_date::days_from_iso_date(end)
-        - temporal_date::days_from_iso_date(anchor))
-    .unsigned_abs() as f64;
-    let neighbor = temporal_date::shift_iso_months(anchor, if date_sign < 0.0 { -1 } else { 1 });
-    let Some(neighbor) = neighbor else {
-        return fields[DURATION_MONTHS_FIELD];
-    };
-    let month_length = (temporal_date::days_from_iso_date(neighbor)
-        - temporal_date::days_from_iso_date(anchor))
-    .unsigned_abs() as f64;
-    (months + remainder / month_length) * duration_sign
-}
-
-fn round_date_scalar(value: f64, increment: f64, mode: DateRoundingMode) -> f64 {
-    let scaled = value / increment;
-    let rounded = match mode {
-        DateRoundingMode::Ceil => scaled.ceil(),
-        DateRoundingMode::Floor => scaled.floor(),
-        DateRoundingMode::Expand => {
-            if scaled.is_sign_negative() {
-                scaled.floor()
-            } else {
-                scaled.ceil()
-            }
-        }
-        DateRoundingMode::HalfCeil => (scaled + 0.5).floor(),
-        DateRoundingMode::HalfFloor => (scaled - 0.5).ceil(),
-        DateRoundingMode::HalfEven => {
-            let floor = scaled.floor();
-            let fraction = scaled - floor;
-            if (fraction - 0.5).abs() < f64::EPSILON {
-                if (floor as i64) % 2 == 0 {
-                    floor
-                } else {
-                    floor + 1.0
-                }
-            } else if fraction < 0.5 {
-                floor
-            } else {
-                floor + 1.0
-            }
-        }
-        DateRoundingMode::HalfExpand => {
-            if scaled.is_sign_negative() {
-                (scaled - 0.5).ceil()
-            } else {
-                (scaled + 0.5).floor()
-            }
-        }
-        DateRoundingMode::HalfTrunc => {
-            let truncated = scaled.trunc();
-            if scaled.abs() - truncated.abs() > 0.5 {
-                truncated + scaled.signum()
-            } else {
-                truncated
-            }
-        }
-        DateRoundingMode::Trunc => scaled.trunc(),
-    };
-    rounded * increment
 }
 
 fn fit_largest(
