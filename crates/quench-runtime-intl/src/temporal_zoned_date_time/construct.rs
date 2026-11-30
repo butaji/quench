@@ -55,6 +55,16 @@ impl Vm {
             "compare",
             Native::TemporalZonedDateTimeCompare,
         )?;
+        self.install_zoned_getters(prototype)?;
+        for (name, native) in ZONED_DATE_TIME_METHODS.iter().copied() {
+            self.set_builtin_named(p, prototype, name, native)?;
+        }
+        self.install_zoned_to_string_tag(prototype)?;
+        self.set_builtin_value_named(temporal, "ZonedDateTime", constructor)
+    }
+
+    /// The accessor properties of the ZonedDateTime prototype, one per getter.
+    fn install_zoned_getters(&mut self, prototype: Value) -> Result<(), JsError> {
         for (name, native) in ZONED_DATE_TIME_GETTERS {
             let getter = self.native_value(native);
             self.set_builtin_function_name(getter, &format!("get {name}"))?;
@@ -73,12 +83,13 @@ impl Vm {
                 },
             )?;
         }
-        for (name, native) in ZONED_DATE_TIME_METHODS.iter().copied() {
-            self.set_builtin_named(p, prototype, name, native)?;
-        }
+        Ok(())
+    }
+
+    /// The `Symbol.toStringTag` of the ZonedDateTime prototype.
+    fn install_zoned_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
         if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-            let tag = self
-                .allocate_string("Temporal.ZonedDateTime".into());
+            let tag = self.allocate_string("Temporal.ZonedDateTime".into());
             self.set_symbol_property(prototype, symbol, tag)?;
             self.set_property_attributes(
                 prototype,
@@ -93,7 +104,7 @@ impl Vm {
                 },
             );
         }
-        self.set_builtin_value_named(temporal, "ZonedDateTime", constructor)
+        Ok(())
     }
 
     pub(super) fn temporal_zoned_date_time_construct(
@@ -102,38 +113,9 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let epoch = match args.first().copied().unwrap_or(Value::UNDEFINED) {
-            value if matches!(self.heap_reads().get(value), Some(Cell::BigInt(_))) => {
-                let Some(Cell::BigInt(text)) = self.heap_reads().get(value) else {
-                    unreachable!()
-                };
-                i128::try_from(&text.to_num())
-                    .map_err(|_| self.range_error(p, "Invalid epochNanoseconds".into()))?
-            }
-            value if value.as_bool().is_some() => i128::from(value.as_bool().unwrap_or(false)),
-            _ => return Err(self.type_error(p, "Invalid epochNanoseconds".into())),
-        };
-        if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
-            return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
-        }
-        let timezone_value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        if self.is_string(timezone_value) {
-            let timezone = self.to_string(p, timezone_value)?;
-            if time_zone_from_datetime_identifier(&timezone).is_some() {
-                return Err(self.range_error(p, "Invalid time zone".into()));
-            }
-        }
-        let timezone = self.temporal_timezone_id(p, timezone_value)?;
-        let calendar_value = args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED);
-        let calendar = if calendar_value.is_undefined() {
-            "iso8601".to_owned()
-        } else if self.heap_reads().is_string(calendar_value) {
-            let text = self.to_string(p, calendar_value)?;
-            crate::temporal_date_parse::parse_calendar_identifier_name(&text)
-                .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))?
-        } else {
-            return Err(self.type_error(p, "Invalid calendar".into()));
-        };
+        let epoch = self.constructor_epoch_argument(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let timezone = self.constructor_time_zone_argument(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        let calendar = self.constructor_calendar_argument(p, args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED))?;
         let prototype = self.constructor_prototype_value(p, new_target)?;
         let prototype = if self.is_object_like(prototype) {
             prototype
@@ -148,6 +130,49 @@ impl Vm {
             }),
             calendar: Box::new(calendar),
         }))
+    }
+
+    /// The epoch nanoseconds argument of the constructor: a BigInt or a boolean, in range.
+    fn constructor_epoch_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<i128, JsError> {
+        let epoch = match value {
+            value if matches!(self.heap_reads().get(value), Some(Cell::BigInt(_))) => {
+                let Some(Cell::BigInt(text)) = self.heap_reads().get(value) else {
+                    unreachable!()
+                };
+                i128::try_from(&text.to_num())
+                    .map_err(|_| self.range_error(p, "Invalid epochNanoseconds".into()))?
+            }
+            value if value.as_bool().is_some() => i128::from(value.as_bool().unwrap_or(false)),
+            _ => return Err(self.type_error(p, "Invalid epochNanoseconds".into())),
+        };
+        if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
+            return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
+        }
+        Ok(epoch)
+    }
+
+    /// The time zone argument of the constructor, which must not be a date-time identifier.
+    fn constructor_time_zone_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+        if self.is_string(value) {
+            let timezone = self.to_string(p, value)?;
+            if time_zone_from_datetime_identifier(&timezone).is_some() {
+                return Err(self.range_error(p, "Invalid time zone".into()));
+            }
+        }
+        self.temporal_timezone_id(p, value)
+    }
+
+    /// The calendar argument of the constructor: an ISO default, or a calendar identifier.
+    fn constructor_calendar_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+        if value.is_undefined() {
+            Ok("iso8601".to_owned())
+        } else if self.heap_reads().is_string(value) {
+            let text = self.to_string(p, value)?;
+            crate::temporal_date_parse::parse_calendar_identifier_name(&text)
+                .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))
+        } else {
+            Err(self.type_error(p, "Invalid calendar".into()))
+        }
     }
 
     pub(super) fn temporal_timezone_id(
