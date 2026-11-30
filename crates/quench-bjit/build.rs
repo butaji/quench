@@ -245,18 +245,13 @@ fn main() {
     }
     let table = out.join("rustc_stencils.rs");
     let Some((arch, read)) = target() else {
-        watch(&sources::watched(manifest));
-        fs::write(&table, VARIANTS.map(|(name, _)| library_source(&out, name, Counts::default(), &[])).concat()).unwrap();
+        write_empty_table(&out, &table);
         return;
     };
-    let mut instances = instances(&listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
+    let instances = all_instances(&listed, arch);
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
-
-    // `VARIANTS` are x86-64 cpu levels; another target has the one baseline table, built without a
-    // `-C target-cpu` (which for an AArch64 target is not a cpu at all).
-    let variants: &[(&str, Option<&str>)] = if arch == Arch::X86_64 { if builds_v3(&out) { &VARIANTS } else { &VARIANTS[..1] } } else { &[("BASELINE", None)] };
+    let variants = variants_for(arch, &out);
     // Each family's sources as rustc reads them (from the first instance file of the family) are the rerun triggers,
     // as are `EXTRA_WATCHED`. No source is in a key: a shard's key is the IR its rows reach (`ir_key`).
     let all_watched = watched_sources(&out, &parts);
@@ -271,6 +266,31 @@ fn main() {
     fs::write(&table, tables_source(&out, &built)).unwrap();
     prune_objects(&out, &built_keys());
     fs::write(&inputs_file, &inputs).unwrap();
+}
+
+/// Every row's instance: the generated families and the call rows (`call_rows`).
+fn all_instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
+    let mut instances = instances(listed, arch);
+    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
+    instances
+}
+
+/// The table of a target without stencils: the watched triggers, and every variant's table empty.
+fn write_empty_table(out: &Path, table: &Path) {
+    watch(&sources::watched(manifest_dir()));
+    fs::write(table, VARIANTS.map(|(name, _)| library_source(out, name, Counts::default(), &[])).concat()).unwrap();
+}
+
+/// The stencil libraries this target builds. `VARIANTS` are x86-64 cpu levels; another target has the one baseline
+/// table, built without a `-C target-cpu` (which for an AArch64 target is not a cpu at all).
+fn variants_for(arch: Arch, out: &Path) -> &'static [(&'static str, Option<&'static str>)] {
+    if arch != Arch::X86_64 {
+        &[("BASELINE", None)]
+    } else if builds_v3(out) {
+        &VARIANTS
+    } else {
+        &VARIANTS[..1]
+    }
 }
 
 /// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
