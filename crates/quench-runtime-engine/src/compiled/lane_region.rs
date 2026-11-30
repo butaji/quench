@@ -2092,28 +2092,25 @@ pub(crate) fn lower(program: &ResidualProgram, request: &RegionSpecializer<'_>) 
     lowering.close_poll_latches();
     // A prefix pays for its entry with a loop, or with the calls it runs inlined.
     if matches!(coverage, Coverage::PrefixFrom(_)) && !lowering.effects.backedge && unit.frames.is_empty() { return None; }
-    marks.part(&lowering, clif_census::Part::Tail);
-    let named = lowering.named_leaves();
-    lowering.fill_guard_leaves();
-    marks.part(&lowering, clif_census::Part::Leaves);
-    lowering.fill_call_out_stop();
-    if lowering.fill_exits().is_none() { declined("an exit fill declines", usize::MAX); return None; }
-    let exits = ExitTable::of_unit(unit, |pc, frame| lowering.inlined_stores(pc, frame), |pc| named.get(pc).copied().flatten());
-    marks.part(&lowering, clif_census::Part::Exits);
-    lowering.close_epilogue();
-    marks.finish(&lowering, function_id);
+    let exits = lowering.complete_region(&mut marks)?;
     if !lowering.region_finishes() { return None; }
     let mut taken = lowering.take_parts(&prepared);
     let (helpers, fault_poll) = (lowering.inputs.helpers, lowering.values.fault_poll);
     lowering.builder.seal_all_blocks();
     lowering.builder.finalize(isa.frontend_config());
     super::jit_backend::builder::keep_context(builder_context);
-    name_process_statics(&mut native, helpers);
-    let decided = known_branches::decide(&mut native);
-    if clif_census::enabled() { eprintln!("QUENCH_CLIF_DECIDED {decided}"); }
-    if let Some(owner) = prepared.interrupt_owner { specialize_closed_polls(&mut native, &taken.reentries, &mut taken.polls, owner); }
+    optimize_native(&mut native, helpers, prepared.interrupt_owner, &mut taken);
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
     Some(taken.into_region(native, fault_poll, proven_types, exits))
+}
+
+/// Names the process statics of the finalized `native`, decides its known branches, and specializes the polls its
+/// interrupt `owner` gates on.
+fn optimize_native(native: &mut ir::Function, helpers: LaneHelpers, owner: Option<ir::Inst>, taken: &mut Taken) {
+    name_process_statics(native, helpers);
+    let decided = known_branches::decide(native);
+    if clif_census::enabled() { eprintln!("QUENCH_CLIF_DECIDED {decided}"); }
+    if let Some(owner) = owner { specialize_closed_polls(native, &taken.reentries, &mut taken.polls, owner); }
 }
 
 /// The unit a loop entry lowers: the rotated residual of its proven condition (`static_loops::specialize`), where it has one.
@@ -2424,6 +2421,22 @@ impl Lowering<'_, '_> {
                 self.goto(header, &[]);
             }
         }
+    }
+
+    /// Fills the walk's leaves, call-out stop, exits and epilogue, and returns the exit table of the unit's leaves, where its
+    /// exit fill does not decline (`lower`).
+    fn complete_region(&mut self, marks: &mut CensusMarks) -> Option<ExitTable> {
+        marks.part(self, clif_census::Part::Tail);
+        let named = self.named_leaves();
+        self.fill_guard_leaves();
+        marks.part(self, clif_census::Part::Leaves);
+        self.fill_call_out_stop();
+        if self.fill_exits().is_none() { declined("an exit fill declines", usize::MAX); return None; }
+        let exits = ExitTable::of_unit(self.inputs.unit, |pc, frame| self.inlined_stores(pc, frame), |pc| named.get(pc).copied().flatten());
+        marks.part(self, clif_census::Part::Exits);
+        self.close_epilogue();
+        marks.finish(self, self.inputs.function_id);
+        Some(exits)
     }
 
     /// Fills the failure block of each guard the walk made, leaving from the state the guard had.
