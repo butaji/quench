@@ -96,6 +96,8 @@ pub(crate) fn amortizes_entry(tiers: &Tiers, unit: &lane_unit::Unit, function: u
 }
 
 use tier_policy::RECURSION_DEPTH;
+/// The FNV-1a 64-bit offset basis, the hash's initial state.
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// The functions that call `function` back through the targets their call sites linked
 /// (`targets`), each within `RECURSION_DEPTH` calls of it: `function` itself where it recurses
@@ -162,7 +164,7 @@ pub(crate) fn plan_key(unit: &lane_unit::Unit, fields: &dyn std::fmt::Debug,
 struct Fnv(u64);
 
 impl Default for Fnv {
-    fn default() -> Self { Self(0xcbf2_9ce4_8422_2325) }
+    fn default() -> Self { Self(FNV_OFFSET_BASIS) }
 }
 
 impl Fnv {

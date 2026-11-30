@@ -22,6 +22,7 @@ use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::staged::wasm_step::Step;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
+use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
 
 // The row's stencil reads these layouts from `quench_bjit::wasm` (`wasm_rows_indirect.rs`), so each
 // is asserted against the runtime's own.
@@ -110,7 +111,7 @@ pub(crate) fn reference(pc: usize, instructions: &[WideInstruction], world: &Wor
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.
 fn pack(low: u32, high: u32) -> u64 {
-    u64::from(low) | u64::from(high) << 32
+    u64::from(low) | u64::from(high) << HIGH_HALF_SHIFT
 }
 
 /// The indirect site of the `Call::Reference` at `pc`, from the artifact's own analysis: the

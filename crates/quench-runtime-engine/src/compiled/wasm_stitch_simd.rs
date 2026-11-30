@@ -26,11 +26,15 @@ use quench_runtime::wasm::V128_BYTES;
 use quench_runtime::wasm::integer::I64BinaryOperator as Binary;
 use quench_runtime::wasm::simd::SimdOperator;
 use quench_bjit::padded_holes;
+/// The bytes of a vector register's slot in a frame.
+const VECTOR_SLOT_BYTES: u64 = 16;
+/// The bytes of one half of a vector register, as two 64-bit words.
+const VECTOR_HALF_BYTES: usize = 8;
 
 /// The frame byte of vector register `register` in a function of `registers` registers: its low
 /// word (the high word is 8 more).
 pub(crate) const fn vector_slot(registers: u16, register: u16) -> u64 {
-    slot(registers) + 16 * register as u64
+    slot(registers) + VECTOR_SLOT_BYTES * register as u64
 }
 
 /// The frame's bytes of a function of `registers` registers: the scalar frame (`frame_bytes`), and
@@ -44,10 +48,10 @@ pub(crate) fn frame_bytes(registers: u16, vectors: bool) -> u64 {
 
 /// A vector's bytes as its two words, low first (the little-endian bits of the u128).
 fn words(bytes: [u8; V128_BYTES]) -> [u64; 2] {
-    let mut low = [0u8; 8];
-    let mut high = [0u8; 8];
-    low.copy_from_slice(&bytes[..8]);
-    high.copy_from_slice(&bytes[8..]);
+    let mut low = [0u8; VECTOR_HALF_BYTES];
+    let mut high = [0u8; VECTOR_HALF_BYTES];
+    low.copy_from_slice(&bytes[..VECTOR_HALF_BYTES]);
+    high.copy_from_slice(&bytes[VECTOR_HALF_BYTES..]);
     [u64::from_le_bytes(low), u64::from_le_bytes(high)]
 }
 

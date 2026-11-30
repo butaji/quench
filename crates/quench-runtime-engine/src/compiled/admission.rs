@@ -48,6 +48,25 @@ pub(crate) enum Refusal {
     ArrayRedefined,
 }
 
+/// The counter slots of the refusals, in `Refusal::NAMES` order.
+const SLOT_NOT_AMORTIZED: usize = 0;
+const SLOT_CALLEE_NOT_ELIGIBLE: usize = 1;
+const SLOT_NO_UNIT: usize = 2;
+const SLOT_INVALID_BINDINGS: usize = 3;
+const SLOT_FRAME_NOT_ADMITTED: usize = 4;
+const SLOT_NO_ENTRY: usize = 5;
+const SLOT_COMPILE_BOUND: usize = 6;
+const SLOT_NOTHING_NATIVE: usize = 7;
+const SLOT_DEPENDENCIES: usize = 8;
+const SLOT_REGION_TOO_LARGE: usize = 9;
+const SLOT_UNSUPPORTED_INSTRUCTION: usize = 10;
+const SLOT_REGISTER_LIMIT: usize = 11;
+const SLOT_CAPTURE_LIMIT: usize = 12;
+const SLOT_ARRAY_LIMIT: usize = 13;
+const SLOT_FIELD_LIMIT: usize = 14;
+const SLOT_FIELD_STORE_LIMIT: usize = 15;
+const SLOT_FIELD_MUTATION: usize = 16;
+const SLOT_ARRAY_REDEFINED: usize = 17;
 impl Refusal {
     /// The report's names, in `slot` order.
     const NAMES: [&'static str; 18] = [
@@ -60,24 +79,32 @@ impl Refusal {
     /// The counter this refusal counts in (`NAMES`).
     fn slot(self) -> usize {
         match self {
-            Self::NotAmortized => 0,
-            Self::CalleeNotEligible => 1,
-            Self::NoUnit => 2,
-            Self::InvalidBindings => 3,
-            Self::FrameNotAdmitted => 4,
-            Self::NoEntry => 5,
-            Self::CompileBound => 6,
-            Self::NothingNative => 7,
-            Self::Dependencies => 8,
-            Self::RegionTooLarge => 9,
-            Self::UnsupportedInstruction(_) => 10,
-            Self::RegisterLimit => 11,
-            Self::CaptureLimit => 12,
-            Self::ArrayLimit => 13,
-            Self::FieldLimit => 14,
-            Self::FieldStoreLimit => 15,
-            Self::FieldMutation => 16,
-            Self::ArrayRedefined => 17,
+            Self::NotAmortized => SLOT_NOT_AMORTIZED,
+            Self::CalleeNotEligible => SLOT_CALLEE_NOT_ELIGIBLE,
+            Self::NoUnit => SLOT_NO_UNIT,
+            Self::InvalidBindings => SLOT_INVALID_BINDINGS,
+            Self::FrameNotAdmitted => SLOT_FRAME_NOT_ADMITTED,
+            Self::NoEntry => SLOT_NO_ENTRY,
+            Self::CompileBound => SLOT_COMPILE_BOUND,
+            Self::NothingNative => SLOT_NOTHING_NATIVE,
+            Self::Dependencies => SLOT_DEPENDENCIES,
+            _ => self.later_slot(),
+        }
+    }
+
+    /// The counter of a refusal from the region-size group on (`NAMES`).
+    fn later_slot(self) -> usize {
+        match self {
+            Self::RegionTooLarge => SLOT_REGION_TOO_LARGE,
+            Self::UnsupportedInstruction(_) => SLOT_UNSUPPORTED_INSTRUCTION,
+            Self::RegisterLimit => SLOT_REGISTER_LIMIT,
+            Self::CaptureLimit => SLOT_CAPTURE_LIMIT,
+            Self::ArrayLimit => SLOT_ARRAY_LIMIT,
+            Self::FieldLimit => SLOT_FIELD_LIMIT,
+            Self::FieldStoreLimit => SLOT_FIELD_STORE_LIMIT,
+            Self::FieldMutation => SLOT_FIELD_MUTATION,
+            Self::ArrayRedefined => SLOT_ARRAY_REDEFINED,
+            _ => unreachable!("a refusal before the region-size group has an early slot"),
         }
     }
 

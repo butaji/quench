@@ -36,6 +36,16 @@ const HELPERS_RECORD: u32 = 3;
 const REGEXPS_RECORD: u32 = 4;
 /// The bytes of one call record (`CallRecord`).
 const CALL_RECORD_BYTES: i64 = std::mem::size_of::<CallRecord>() as i64;
+/// The words an image function contributes to the entry table: its entry and its base.
+pub(super) const ENTRY_WORDS_PER_FUNCTION: usize = 2;
+/// The entry table's tail, in words from its end of the function records: the image record, the file's length, the call records, the helpers and their count, the RegExp records and their count.
+pub(super) const TAIL_FILE_LENGTH: usize = 1;
+pub(super) const TAIL_CALL_RECORDS: usize = 2;
+pub(super) const TAIL_HELPERS: usize = 3;
+pub(super) const TAIL_HELPERS_COUNT: usize = 4;
+pub(super) const TAIL_REGEXPS: usize = 5;
+pub(super) const TAIL_REGEXPS_COUNT: usize = 6;
+pub(super) const TAIL_WORDS: usize = 7;
 
 /// The declarations an image's code names, and where its definitions are.
 struct Targets<'a> {
@@ -246,17 +256,17 @@ fn entry_table(isa: &dyn TargetIsa, namespace: &str, (bases, first): (&[u32], u3
         addresses.push(NativeFunctionAddress { offset: offset(header + id)?, function: first + id as u32 });
         addresses.push(NativeFunctionAddress { offset: offset(header + count + id)?, function: bases[id] });
     }
-    let tail = header + 2 * count;
+    let tail = header + ENTRY_WORDS_PER_FUNCTION * count;
     let data_addresses = vec![
         NativeDataAddress { offset: offset(tail)?, data: IMAGE_RECORD, addend: 0 },
-        NativeDataAddress { offset: offset(tail + 2)?, data: CALL_RECORDS_RECORD, addend: 0 },
-        NativeDataAddress { offset: offset(tail + 3)?, data: HELPERS_RECORD, addend: 0 },
-        NativeDataAddress { offset: offset(tail + 5)?, data: REGEXPS_RECORD, addend: 0 },
+        NativeDataAddress { offset: offset(tail + TAIL_CALL_RECORDS)?, data: CALL_RECORDS_RECORD, addend: 0 },
+        NativeDataAddress { offset: offset(tail + TAIL_HELPERS)?, data: HELPERS_RECORD, addend: 0 },
+        NativeDataAddress { offset: offset(tail + TAIL_REGEXPS)?, data: REGEXPS_RECORD, addend: 0 },
     ];
-    let mut bytes = vec![0; (tail + 7) * pointer_bytes];
-    bytes[(tail + 6) * pointer_bytes..(tail + 7) * pointer_bytes].copy_from_slice(&regexps.to_ne_bytes());
-    bytes[(tail + 1) * pointer_bytes..(tail + 2) * pointer_bytes].copy_from_slice(&file_length.to_ne_bytes());
-    bytes[(tail + 4) * pointer_bytes..(tail + 5) * pointer_bytes].copy_from_slice(&crate::compiled::LaneHelper::COUNT.to_ne_bytes());
+    let mut bytes = vec![0; (tail + TAIL_WORDS) * pointer_bytes];
+    bytes[(tail + TAIL_REGEXPS_COUNT) * pointer_bytes..(tail + TAIL_WORDS) * pointer_bytes].copy_from_slice(&regexps.to_ne_bytes());
+    bytes[(tail + TAIL_FILE_LENGTH) * pointer_bytes..(tail + TAIL_CALL_RECORDS) * pointer_bytes].copy_from_slice(&file_length.to_ne_bytes());
+    bytes[(tail + TAIL_HELPERS_COUNT) * pointer_bytes..(tail + TAIL_REGEXPS) * pointer_bytes].copy_from_slice(&crate::compiled::LaneHelper::COUNT.to_ne_bytes());
     Ok(NativeData {
         name: format!("{namespace}_entries"),
         bytes,

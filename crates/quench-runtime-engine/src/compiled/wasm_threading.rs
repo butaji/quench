@@ -1,6 +1,8 @@
 //! Jump threading and unrolling: copies of a path to a branch table along a known selector, and unrollable loops.
 
 use super::*;
+/// The smallest unroll factor that is worth a loop's copies.
+const MIN_UNROLL_FACTOR: usize = 2;
 
 /// Where a threaded copy continues once its path is done.
 #[derive(Clone, Copy)]
@@ -85,7 +87,7 @@ pub(super) fn unrollable_loops(instructions: &[WideInstruction], plan: &Plan) ->
         }
         let length = latch - header + 1;
         let factor = (UNROLL_BUDGET / length).min(MAX_UNROLL_FACTOR);
-        if factor < 2 {
+        if factor < MIN_UNROLL_FACTOR {
             continue;
         }
         let straight = (header..latch).all(|pc| {

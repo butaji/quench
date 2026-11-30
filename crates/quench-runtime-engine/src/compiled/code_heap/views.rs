@@ -9,6 +9,8 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 pub(crate) use quench_runtime::vm::engine_types::Views;
+/// The hints tried, one span apart, when a near free span is searched for.
+const NEAR_TEXT_STEPS: usize = 16;
 
 #[quench_macros::ext(ViewsOps1)]
 impl Views {
@@ -76,7 +78,7 @@ impl Views {
         const ALIGN: usize = 2 << 20;
         let anchor = Self::reserve as fn(usize) -> Result<Self, String> as usize;
         let span = bytes.next_multiple_of(ALIGN);
-        (0..16).find_map(|step| {
+        (0..NEAR_TEXT_STEPS).find_map(|step| {
             let hint = (anchor + START + step * span).next_multiple_of(ALIGN);
             // SAFETY: a fresh private inaccessible mapping at a hint, not fixed: it never replaces one; the result is checked.
             let at = unsafe { libc::mmap(hint as *mut libc::c_void, bytes, libc::PROT_NONE,

@@ -11,6 +11,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::{AotImage, base::NO_ENTRY, symbols::{self, Symbol, SymbolTable}};
+use super::object::{ENTRY_WORDS_PER_FUNCTION, TAIL_CALL_RECORDS, TAIL_FILE_LENGTH, TAIL_HELPERS, TAIL_HELPERS_COUNT, TAIL_REGEXPS, TAIL_REGEXPS_COUNT};
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::folded_roots::FoldedRoots;
 use quench_runtime::vm::Vm;
@@ -29,6 +30,9 @@ const VENEER_BYTES: usize = 16;
 const VENEER_LDR_X16: u32 = 0x5800_0050;
 /// `br x16`.
 const VENEER_BR_X16: u32 = 0xD61F_0200;
+const VENEER_WORD_BYTES: usize = 4;
+/// The high half of a 64-bit target address, which a veneer stores in its own word.
+const HALF_ADDRESS_BITS: u32 = 32;
 
 /// The stubs an `Arm64Call` the branch cannot reach takes: `ldr x16, #8; br x16; .quad target`,
 /// written beside the code in the same block, which the branch reaches however far the block is
@@ -44,10 +48,10 @@ impl Veneers<'_> {
     fn emit(&mut self, target: u64) -> u64 {
         let at = self.next * VENEER_BYTES;
         self.next += 1;
-        let words = [VENEER_LDR_X16, VENEER_BR_X16, target as u32, (target >> 32) as u32];
+        let words = [VENEER_LDR_X16, VENEER_BR_X16, target as u32, (target >> HALF_ADDRESS_BITS) as u32];
         for (index, word) in words.iter().enumerate() {
             let word = word.to_le_bytes();
-            self.out[at + index * 4..at + index * 4 + 4].copy_from_slice(&word);
+            self.out[at + index * VENEER_WORD_BYTES..at + index * VENEER_WORD_BYTES + VENEER_WORD_BYTES].copy_from_slice(&word);
         }
         self.base + at as u64
     }
@@ -164,11 +168,11 @@ impl LinkedTable {
             let words = table.cast::<usize>();
             let entries = std::slice::from_raw_parts(words.add(header), count);
             let bases = std::slice::from_raw_parts(words.add(header + count), count);
-            let tail = words.add(header + 2 * count);
-            let file = std::slice::from_raw_parts(tail.read() as *const u8, tail.add(1).read());
-            let helpers = std::slice::from_raw_parts(tail.add(3).read() as *const usize, tail.add(4).read());
-            let regexps = std::slice::from_raw_parts(tail.add(5).read() as *const usize, tail.add(6).read());
-            Ok(Self { entries, bases, file, calls: tail.add(2).read() as *mut CallRecord, helpers, regexps })
+            let tail = words.add(header + ENTRY_WORDS_PER_FUNCTION * count);
+            let file = std::slice::from_raw_parts(tail.read() as *const u8, tail.add(TAIL_FILE_LENGTH).read());
+            let helpers = std::slice::from_raw_parts(tail.add(TAIL_HELPERS).read() as *const usize, tail.add(TAIL_HELPERS_COUNT).read());
+            let regexps = std::slice::from_raw_parts(tail.add(TAIL_REGEXPS).read() as *const usize, tail.add(TAIL_REGEXPS_COUNT).read());
+            Ok(Self { entries, bases, file, calls: tail.add(TAIL_CALL_RECORDS).read() as *mut CallRecord, helpers, regexps })
         }
     }
 }
@@ -339,15 +343,9 @@ fn resolve(image: &AotImage, vm: &mut Vm, places: &Places<'_>, namespace: u32, k
     match symbol {
         // The linked image's helpers are the ones its object names, so the linker keeps no other; an image placed in
         // process takes the process's table, which only a build with the JIT holds (`quench compile`, a `.qimg`).
-        Symbol::Helper(helper) => match places.helpers {
-            Some(linked) => linked.get(helper as usize).copied().filter(|address| *address != 0).map(|address| address as u64),
-            None if cfg!(feature = "jit") => LaneHelper::addresses().get(helper as usize).map(|address| *address as usize as u64),
-            None => None,
-        },
+        Symbol::Helper(helper) => helper_address(places, helper),
         Symbol::CallRecord { .. } => places.calls.get(key as usize).map(|record| record.get().addr() as u64),
-        Symbol::Atom(atom) => value_slot(places, image.atoms.get(atom as usize).map(|_| u32::from(atom))?),
-        Symbol::HeapValue(key) => value_slot(places, u32::from(key) + image.atoms.len() as u32),
-        Symbol::Shape(key) => value_slot(places, u32::from(key) + (image.atoms.len() + image.heap_values.len()) as u32),
+        Symbol::Atom(_) | Symbol::HeapValue(_) | Symbol::Shape(_) => value_symbol_address(image, places, symbol),
         Symbol::Invalidation => Some(places.invalidation as u64),
         Symbol::NarrowUpperWords => Some(quench_runtime::value::NarrowLayout::upper_words() as u64),
         Symbol::Attention => Some(quench_runtime::execution_interrupt::attention_address()),
@@ -355,6 +353,25 @@ fn resolve(image: &AotImage, vm: &mut Vm, places: &Places<'_>, namespace: u32, k
         // A guard's shape is the immediate it compares (`object_slots::emit`), resolved in this VM.
         Symbol::GuardShape(_) | Symbol::HolderLink(_) | Symbol::HolderValue(_) | Symbol::GuardLayout(_) => symbols::resolve_recipe(symbol, image, vm),
         Symbol::EntryCell(_) | Symbol::Descriptor(_) | Symbol::CaptureWords(_) | Symbol::ConstantPool(_) => None,
+    }
+}
+
+/// The address of a value-table symbol (`Symbol::Atom`, `HeapValue`, `Shape`) in `places`'s value table.
+fn value_symbol_address(image: &AotImage, places: &Places<'_>, symbol: Symbol) -> Option<u64> {
+    match symbol {
+        Symbol::Atom(atom) => value_slot(places, image.atoms.get(atom as usize).map(|_| u32::from(atom))?),
+        Symbol::HeapValue(key) => value_slot(places, u32::from(key) + image.atoms.len() as u32),
+        Symbol::Shape(key) => value_slot(places, u32::from(key) + (image.atoms.len() + image.heap_values.len()) as u32),
+        _ => None,
+    }
+}
+
+/// The address of helper `helper`: the linked image's helper table, or this process's table where the image is placed in process.
+fn helper_address(places: &Places<'_>, helper: u32) -> Option<u64> {
+    match places.helpers {
+        Some(linked) => linked.get(helper as usize).copied().filter(|address| *address != 0).map(|address| address as u64),
+        None if cfg!(feature = "jit") => LaneHelper::addresses().get(helper as usize).map(|address| *address as usize as u64),
+        None => None,
     }
 }
 

@@ -1,6 +1,8 @@
 //! Wasm compile plans: a function's derived facts, the program analysis context, regions and memory arguments.
 
 use super::*;
+/// A step's successors: a branch's taken and fall-through paths.
+const BRANCH_SUCCESSORS: usize = 2;
 
 /// A function's derived compilation facts.
 pub(crate) struct Plan {
@@ -54,7 +56,7 @@ impl Plan {
 }
 
 pub(super) fn successors(function: &Function, pc: usize, instruction: WideInstruction) -> Vec<usize> {
-    let mut successors = Vec::with_capacity(2);
+    let mut successors = Vec::with_capacity(BRANCH_SUCCESSORS);
     quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |successor| {
         if successor < function.code.len() {
             successors.push(successor);

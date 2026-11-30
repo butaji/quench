@@ -32,6 +32,26 @@ use quench_runtime::staged::wasm_gc::{Aggregate, WasmGc, array_length, field_rea
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
 use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
 use quench_runtime::vm::wasm_gc::stage::HeapStage;
+use crate::compiled::wasm_stitch::REQUEST_IMM_SHIFT;
+/// Every GC operation, indexed by its tag (its discriminant).
+const CALLS: [GcCall; 12] = [
+    GcCall::ArrayLength,
+    GcCall::IsNull,
+    GcCall::AsNonNull,
+    GcCall::RefEq,
+    GcCall::RefTest,
+    GcCall::RefCast,
+    GcCall::StructGet,
+    GcCall::StructGetSigned,
+    GcCall::ArrayGet,
+    GcCall::ArrayGetSigned,
+    GcCall::StructSet,
+    GcCall::ArraySet,
+];
+/// The mask of a callout request's immediate, once shifted down.
+const REQUEST_IMM_MASK: u64 = 0xffff_ffff;
+/// The mask of a callout request's tag, its low byte.
+const REQUEST_TAG_MASK: u64 = 0xff;
 
 /// The GC operation a callout runs: its tag is the request's low byte (`wasm_stitch_gc.rs`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,21 +83,7 @@ impl GcCall {
     }
 
     fn from_tag(tag: u64) -> Option<Self> {
-        Some(match tag {
-            0 => Self::ArrayLength,
-            1 => Self::IsNull,
-            2 => Self::AsNonNull,
-            3 => Self::RefEq,
-            4 => Self::RefTest,
-            5 => Self::RefCast,
-            6 => Self::StructGet,
-            7 => Self::StructGetSigned,
-            8 => Self::ArrayGet,
-            9 => Self::ArrayGetSigned,
-            10 => Self::StructSet,
-            11 => Self::ArraySet,
-            _ => return None,
-        })
+        CALLS.get(usize::try_from(tag).ok()?).copied()
     }
 }
 
@@ -150,8 +156,8 @@ pub(crate) unsafe extern "C" fn wasm_gc_callout(
     let context = unsafe { &mut *context };
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
     let program = context.program;
-    let imm = ((request >> 8) & 0xffff_ffff) as u32;
-    let result = GcCall::from_tag(request & 0xff)
+    let imm = ((request >> REQUEST_IMM_SHIFT) & REQUEST_IMM_MASK) as u32;
+    let result = GcCall::from_tag(request & REQUEST_TAG_MASK)
         .ok_or_else(|| JsError::validation("invalid Wasm GC callout".into()))
         .and_then(|call| run(vm, program, call, imm, a, b, c));
     match result {

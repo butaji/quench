@@ -33,6 +33,19 @@ const WORD: usize = size_of::<u64>();
 
 /// The bits of one field of a packed instruction: its opcode and its three registers.
 const FIELD_BITS: u32 = 16;
+/// The packed fields an instruction's operands `b` and `c` occupy (field 0 is its opcode).
+const OPERAND_B_FIELD: u32 = 2;
+const OPERAND_C_FIELD: u32 = 3;
+/// The operand sections of a gc allocation: register, kind, then bits, each `count` words long.
+pub(crate) const OPERAND_SECTIONS: usize = 3;
+/// The bits section's index among the operand sections.
+pub(crate) const BITS_SECTION: usize = 2;
+/// The bit at which a frame's meta word stores its operand count.
+const META_COUNT_SHIFT: u32 = 32;
+/// The mask of the operand count within a frame's meta word.
+const META_COUNT_MASK: u64 = 0xff;
+/// The bit at which an operand entry stores its value.
+const ENTRY_VALUE_SHIFT: u32 = 16;
 
 /// The operand registers an allocating step reads, as `Vm::wasm_gc_value_step` reads them: a
 /// window's registers, a pair's, and the fixed operands. `None` for an operation that is not an
@@ -84,7 +97,7 @@ pub(crate) fn pack(instruction: WideInstruction) -> i64 {
 pub(crate) fn unpack(packed: u64, imm: u64) -> WideInstruction {
     let field = |index: u32| ((packed >> (index * FIELD_BITS)) & u64::from(u16::MAX)) as u16;
     let op = Op::from_index(usize::from(field(0))).expect("packed opcode");
-    WideInstruction::new(op, field(1), field(2), field(3), imm as u32)
+    WideInstruction::new(op, field(1), field(OPERAND_B_FIELD), field(OPERAND_C_FIELD), imm as u32)
 }
 
 /// The Value of an operand the emitted code spilled: an i32 from its low word, an i64 boxed
@@ -118,7 +131,7 @@ pub(super) unsafe extern "C" fn gc_allocate(
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
     let values: Vec<(u16, Value)> = (0..count)
         .map(|index| unsafe {
-            let (register, kind, bits) = (*operands.add(index), *operands.add(count + index), *operands.add(2 * count + index));
+            let (register, kind, bits) = (*operands.add(index), *operands.add(count + index), *operands.add(BITS_SECTION * count + index));
             (register as u16, operand_value(vm, kind, bits))
         })
         .collect();
@@ -177,17 +190,10 @@ pub(crate) unsafe extern "C" fn allocate_frame(
     // SAFETY: compiled code passes the context of its call, whose VM is suspended in it.
     let (program, env) = unsafe { ((*context).head.program, (*context).head.env) };
     let instruction = unpack(packed, meta & u64::from(u32::MAX));
-    let count = ((meta >> 32) & 0xff) as usize;
+    let count = ((meta >> META_COUNT_SHIFT) & META_COUNT_MASK) as usize;
     // SAFETY: as above; the VM outlives the call.
     let vm = unsafe { &mut *(*context).head.vm.cast::<Vm>() };
-    let operands: Vec<(u16, Value)> = (0..count)
-        .map(|index| unsafe {
-            let entry = *descriptor.add(index);
-            let register = entry as u16;
-            let bits = *frame.add(WASM_HEADER_WORDS + usize::from(register));
-            (register, operand_value(vm, entry >> 16, bits))
-        })
-        .collect();
+    let operands = unsafe { descriptor_operands(vm, frame, descriptor, count) };
     let allocated = allocating_bits(vm, program, env, instruction, &operands);
     // SAFETY: as above; the allocation may have reserved the record range.
     refresh_wasm_gc_records(unsafe { &mut *context }, vm);
@@ -200,6 +206,21 @@ pub(crate) unsafe extern "C" fn allocate_frame(
         // SAFETY: compiled code passes the context of its call.
         Err(error) => finish_callout(unsafe { &mut *context }, Ok(Err(error))),
     }
+}
+
+/// The operands `descriptor` names, each with its register and its value read from `frame`.
+///
+/// # Safety
+/// `descriptor` holds `count` words, and `frame` is the stitched frame whose registers they name.
+unsafe fn descriptor_operands(vm: &mut Vm, frame: *const u64, descriptor: *const u64, count: usize) -> Vec<(u16, Value)> {
+    (0..count)
+        .map(|index| unsafe {
+            let entry = *descriptor.add(index);
+            let register = entry as u16;
+            let bits = *frame.add(WASM_HEADER_WORDS + usize::from(register));
+            (register, operand_value(vm, entry >> ENTRY_VALUE_SHIFT, bits))
+        })
+        .collect()
 }
 
 impl Analysis<'_> {
@@ -237,7 +258,7 @@ impl Emitter<'_, '_> {
             };
             let register_word = self.constant(Width::I64, i64::from(*register));
             let kind_word = self.constant(Width::I64, *kind as i64);
-            for (word, value) in [(index, register_word), (operand_count + index, kind_word), (2 * operand_count + index, bits)] {
+            for (word, value) in [(index, register_word), (operand_count + index, kind_word), (BITS_SECTION * operand_count + index, bits)] {
                 let address = self.slot_address(slot, (word * WORD) as i32);
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
@@ -252,7 +273,7 @@ impl Emitter<'_, '_> {
         let operand_count = reads.len();
         let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
             ir::StackSlotKind::ExplicitSlot,
-            ((3 * operand_count + 1) * WORD) as u32,
+            ((OPERAND_SECTIONS * operand_count + 1) * WORD) as u32,
             WORD.trailing_zeros() as u8,
         ));
         self.spill_operands(slot, reads);
@@ -261,7 +282,7 @@ impl Emitter<'_, '_> {
         let imm = self.constant(Width::I64, i64::from(instruction.imm()));
         let operands = self.slot_address(slot, 0);
         let count = self.constant(Width::I64, operand_count as i64);
-        let out = self.slot_address(slot, (3 * operand_count * WORD) as i32);
+        let out = self.slot_address(slot, (OPERAND_SECTIONS * operand_count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::GcAllocate;
         let status = self.call_leaf(target, &[context, packed, imm, operands, count, out]);
         self.propagate(status);

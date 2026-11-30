@@ -1,6 +1,12 @@
 //! Building Wasm functions: the Cranelift function of each planned function, ready to compile.
 
 use super::*;
+/// The entry's parameter slots for its length, its argument words and its output.
+const LENGTH_PARAM: usize = 2;
+const ARGS_PARAM: usize = 3;
+const OUT_PARAM: usize = 4;
+/// The bytes of one entry word.
+const ENTRY_WORD_BYTES: usize = 8;
 
 impl<'a> Analysis<'a> {
     /// The Cranelift function of `index` with `plan`, ready for `compile_built`; `None` when
@@ -218,7 +224,6 @@ impl<'a> Analysis<'a> {
         plan: &Plan,
         memory: MemoryArguments,
     ) -> ir::Function {
-        use quench_runtime::staged::machine::{Lane, Unary};
         let call_conv = isa.default_call_conv();
         let signature = native_entry_signature(isa.pointer_type(), call_conv);
         let mut func = ir::Function::with_name_signature(
@@ -232,46 +237,67 @@ impl<'a> Analysis<'a> {
         let (context, base, length, args, out) = (
             parameters[0],
             parameters[1],
-            parameters[2],
-            parameters[3],
-            parameters[4],
+            parameters[LENGTH_PARAM],
+            parameters[ARGS_PARAM],
+            parameters[OUT_PARAM],
         );
-        let target_signature = builder.import_signature(internal_signature(
-            memory,
-            &plan.params,
-            plan.result,
-            BODY_CALL_CONV,
-        ));
-        let wide_context = builder.func.dfg.value_type(context) == types::I64;
-        let mut stage = object_slots::emit(&mut builder);
-        let context = if wide_context {
-            context
-        } else {
-            stage.raw_unary(Unary::ZeroExtend(Lane::I64), context)
-        };
-        let mut call_args = vec![context];
-        call_args.extend(memory.select(base, length));
-        for (offset, ty) in plan.params.iter().enumerate() {
-            let raw = stage.raw_load(Lane::I64, MemFlagsData::trusted(), args, (offset * 8) as i32);
-            call_args.push(match Kind::of(*ty).expect("planned") {
-                Kind::I32 => stage.raw_unary(Unary::Narrow(Lane::I32), raw),
-                Kind::I64 | Kind::Reference => raw,
-            });
-        }
-        let table = stage.raw_load(Lane::I64, MemFlagsData::trusted(), context, CONTEXT_TABLE);
-        let target = stage.entry_target(crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry, MemFlagsData::trusted(), table, (index * 8) as i32);
-        let results = stage.call_signature(target_signature, target, &call_args);
-        if let Some(ty) = plan.result {
-            let value = match Kind::of(ty).expect("planned") {
-                Kind::I32 => stage.raw_unary(Unary::ZeroExtend(Lane::I64), results[1]),
-                Kind::I64 | Kind::Reference => results[1],
-            };
-            stage.raw_store(Lane::I64, MemFlagsData::trusted(), (value, false), out, 0);
-        }
-        let status = stage.raw_unary(Unary::Narrow(Lane::I32), results[0]);
-        stage.leave(&[status]);
+        emit_entry(&mut builder, index, plan, memory, (context, base, length, args, out));
         builder.finalize(isa.frontend_config());
         quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
         func
     }
+}
+
+/// The entry's body: calls the function `index` through the table with the context, the memory
+/// arguments and the loaded parameters, then stores its result at `out` and leaves with its status.
+fn emit_entry(
+    builder: &mut FunctionBuilder<'_>,
+    index: usize,
+    plan: &Plan,
+    memory: MemoryArguments,
+    (context, base, length, args, out): (ir::Value, ir::Value, ir::Value, ir::Value, ir::Value),
+) {
+    use quench_runtime::staged::machine::{Lane, Unary};
+    let target_signature = builder.import_signature(internal_signature(
+        memory,
+        &plan.params,
+        plan.result,
+        BODY_CALL_CONV,
+    ));
+    let wide_context = builder.func.dfg.value_type(context) == types::I64;
+    let mut stage = object_slots::emit(builder);
+    let context = if wide_context {
+        context
+    } else {
+        stage.raw_unary(Unary::ZeroExtend(Lane::I64), context)
+    };
+    let mut call_args = vec![context];
+    call_args.extend(memory.select(base, length));
+    call_args.extend(load_arguments(&mut stage, plan, args));
+    let table = stage.raw_load(Lane::I64, MemFlagsData::trusted(), context, CONTEXT_TABLE);
+    let target = stage.entry_target(crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry, MemFlagsData::trusted(), table, (index * ENTRY_WORD_BYTES) as i32);
+    let results = stage.call_signature(target_signature, target, &call_args);
+    if let Some(ty) = plan.result {
+        let value = match Kind::of(ty).expect("planned") {
+            Kind::I32 => stage.raw_unary(Unary::ZeroExtend(Lane::I64), results[1]),
+            Kind::I64 | Kind::Reference => results[1],
+        };
+        stage.raw_store(Lane::I64, MemFlagsData::trusted(), (value, false), out, 0);
+    }
+    let status = stage.raw_unary(Unary::Narrow(Lane::I32), results[0]);
+    stage.leave(&[status]);
+}
+
+/// The parameters of `plan`, loaded from the argument words at `args` and narrowed to their kinds.
+fn load_arguments(stage: &mut object_slots::Emit<'_, '_>, plan: &Plan, args: ir::Value) -> Vec<ir::Value> {
+    use quench_runtime::staged::machine::{Lane, Unary};
+    let mut values = Vec::new();
+    for (offset, ty) in plan.params.iter().enumerate() {
+        let raw = stage.raw_load(Lane::I64, MemFlagsData::trusted(), args, (offset * ENTRY_WORD_BYTES) as i32);
+        values.push(match Kind::of(*ty).expect("planned") {
+            Kind::I32 => stage.raw_unary(Unary::Narrow(Lane::I32), raw),
+            Kind::I64 | Kind::Reference => raw,
+        });
+    }
+    values
 }

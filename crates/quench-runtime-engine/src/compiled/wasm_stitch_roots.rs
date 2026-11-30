@@ -20,6 +20,11 @@ use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_step::Step;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
+use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
+/// The bits one register takes in a packed root row.
+const REGISTER_LANE_BITS: u32 = 16;
+/// The words a call's row takes beside the roots it pushes.
+const CALL_ROW_WORDS: usize = 2;
 
 /// The registers one `ROOT_PUSH` row holds: the row's hole names at most four, 16 bits each.
 const CHUNK: usize = 4;
@@ -29,7 +34,7 @@ const CALL: &str = "call_";
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.
 fn pair(low: u32, high: u32) -> u64 {
-    u64::from(low) | u64::from(high) << 32
+    u64::from(low) | u64::from(high) << HIGH_HALF_SHIFT
 }
 
 /// The byte offsets of the native roots' fields a root row reads (`NativeRoots::DEPTH`,
@@ -51,7 +56,7 @@ fn pushes(registers: &[u16]) -> Option<Vec<Planned>> {
         .map(|chunk| {
             let mut packed = 0u64;
             for (index, register) in chunk.iter().enumerate() {
-                packed |= u64::from(*register) << (16 * index as u32);
+                packed |= u64::from(*register) << (REGISTER_LANE_BITS * index as u32);
             }
             // Holes: the packed registers; the count and the context's pointer to the roots; the
             // depth's and the capacity's offsets; the slots' offset.
@@ -93,7 +98,7 @@ pub(crate) fn rooted(pc: usize, instruction: WideInstruction, rows: Vec<Planned>
     let mut size = 0;
     for planned in &rows {
         at.push(size);
-        size += if is_call(planned) { pushed + 2 } else { 1 };
+        size += if is_call(planned) { pushed + CALL_ROW_WORDS } else { 1 };
     }
     let mut out = Vec::with_capacity(size);
     for mut planned in rows {
