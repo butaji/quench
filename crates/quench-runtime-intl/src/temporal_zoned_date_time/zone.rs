@@ -196,12 +196,7 @@ pub(crate) fn local_epoch_from_iso_fields(
 
 pub(crate) fn zoned_date_time_fields(epoch: i128, zone: &str) -> Option<[i32; 9]> {
     if let Some(offset) = fixed_time_zone_offset_nanoseconds(zone) {
-        let local = epoch.checked_add(offset)?;
-        let date_days = i64::try_from(local.div_euclid(NANOSECONDS_PER_DAY)).ok()?;
-        let date = quench_temporal::civil_from_days(date_days)?;
-        let date =
-            crate::temporal_date::checked_iso_date(date.year, date.month as i32, date.day as i32)?;
-        return zoned_fields_from_date_and_time(date, local.rem_euclid(NANOSECONDS_PER_DAY));
+        return zoned_fields_from_local_epoch(epoch.checked_add(offset)?);
     }
     let timezone = zone.parse::<chrono_tz::Tz>().ok()?;
     let seconds = epoch.div_euclid(NANOSECONDS_PER_SECOND);
@@ -210,31 +205,41 @@ pub(crate) fn zoned_date_time_fields(epoch: i128, zone: &str) -> Option<[i32; 9]
         .ok()
         .and_then(|seconds| Utc.timestamp_opt(seconds, nanoseconds).single())
     {
-        let offset = timezone
-            .offset_from_utc_datetime(&utc.naive_utc())
-            .fix()
-            .local_minus_utc();
-        let local = utc
-            .naive_utc()
-            .checked_add_signed(Duration::seconds(i64::from(offset)))?;
-        let subsecond = local.and_utc().timestamp_subsec_nanos();
-        let date = crate::temporal_date::checked_iso_date(
-            local.year(),
-            i32::try_from(local.month()).ok()?,
-            i32::try_from(local.day()).ok()?,
-        )?;
-        let time = i128::from(local.hour()) * NANOSECONDS_PER_HOUR
-            + i128::from(local.minute()) * NANOSECONDS_PER_MINUTE
-            + i128::from(local.second()) * NANOSECONDS_PER_SECOND
-            + i128::from(subsecond);
-        return zoned_fields_from_date_and_time(date, time);
+        return zoned_fields_from_utc(utc, timezone);
     }
     let local = epoch.checked_add(timezone_offset_nanoseconds(zone, epoch).unwrap_or_default())?;
+    zoned_fields_from_local_epoch(local)
+}
+
+/// The calendar and clock fields of a local nanosecond count since the epoch.
+fn zoned_fields_from_local_epoch(local: i128) -> Option<[i32; 9]> {
     let date_days = i64::try_from(local.div_euclid(NANOSECONDS_PER_DAY)).ok()?;
     let date = quench_temporal::civil_from_days(date_days)?;
     let date =
         crate::temporal_date::checked_iso_date(date.year, date.month as i32, date.day as i32)?;
     zoned_fields_from_date_and_time(date, local.rem_euclid(NANOSECONDS_PER_DAY))
+}
+
+/// The calendar and clock fields of a UTC instant in a time zone, with the zone's offset.
+fn zoned_fields_from_utc(utc: chrono::DateTime<Utc>, timezone: chrono_tz::Tz) -> Option<[i32; 9]> {
+    let offset = timezone
+        .offset_from_utc_datetime(&utc.naive_utc())
+        .fix()
+        .local_minus_utc();
+    let local = utc
+        .naive_utc()
+        .checked_add_signed(Duration::seconds(i64::from(offset)))?;
+    let subsecond = local.and_utc().timestamp_subsec_nanos();
+    let date = crate::temporal_date::checked_iso_date(
+        local.year(),
+        i32::try_from(local.month()).ok()?,
+        i32::try_from(local.day()).ok()?,
+    )?;
+    let time = i128::from(local.hour()) * NANOSECONDS_PER_HOUR
+        + i128::from(local.minute()) * NANOSECONDS_PER_MINUTE
+        + i128::from(local.second()) * NANOSECONDS_PER_SECOND
+        + i128::from(subsecond);
+    zoned_fields_from_date_and_time(date, time)
 }
 
 pub(super) fn zoned_fields_from_date_and_time(

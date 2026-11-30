@@ -91,15 +91,7 @@ pub(super) fn resolve_zoned_date_time_string(
         calendar,
         local,
     } = parsed;
-    let [hour, minute, second, millisecond, microsecond, nanosecond] = local.time;
-    let local_epoch_nanoseconds = i128::from(crate::temporal_date::days_from_iso_date(local.date))
-        * NANOSECONDS_PER_DAY
-        + i128::from(hour) * NANOSECONDS_PER_HOUR
-        + i128::from(minute) * NANOSECONDS_PER_MINUTE
-        + i128::from(second) * NANOSECONDS_PER_SECOND
-        + i128::from(millisecond) * i128::from(NANOSECONDS_PER_MILLISECOND)
-        + i128::from(microsecond) * i128::from(NANOSECONDS_PER_MICROSECOND)
-        + i128::from(nanosecond);
+    let local_epoch_nanoseconds = local_epoch_from_iso_fields(local.date, local.time);
     if local_epoch_nanoseconds < -MAX_EPOCH_NANOSECONDS && !matches!(offset_mode, "use" | "ignore")
     {
         return None;
@@ -151,24 +143,46 @@ pub(super) fn resolve_zoned_local_epoch(
     if offset_mode == "ignore" {
         return zone_epoch();
     }
+    match offset_matches_zone(local_epoch, offset_epoch, offset, time_zone, offset_minute_precision)
+    {
+        OffsetMatch::Resolved(epoch) => epoch,
+        OffsetMatch::Unmatched => (offset_mode == "prefer").then(zone_epoch).flatten(),
+    }
+}
+
+/// How a written offset compares with the time zone's offset at the candidate epoch.
+enum OffsetMatch {
+    /// The offset agrees with the zone, or a minute-precision offset resolves the local time.
+    Resolved(Option<i128>),
+    /// Neither agrees, so the offset mode decides.
+    Unmatched,
+}
+
+fn offset_matches_zone(
+    local_epoch: i128,
+    offset_epoch: i128,
+    offset: i128,
+    time_zone: &str,
+    offset_minute_precision: bool,
+) -> OffsetMatch {
     if offset_minute_precision
         && let Some(epoch) =
             minute_precision_offset_epoch(local_epoch, offset_epoch, offset, time_zone)
     {
-        return Some(epoch);
+        return OffsetMatch::Resolved(Some(epoch));
     }
     let actual_offset = fixed_time_zone_offset_nanoseconds(time_zone)
         .or_else(|| timezone_offset_nanoseconds(time_zone, offset_epoch));
     if actual_offset == Some(offset) {
-        return Some(offset_epoch);
+        return OffsetMatch::Resolved(Some(offset_epoch));
     }
     if offset_minute_precision
         && let Some(actual_offset) = actual_offset
         && actual_offset.abs_diff(offset) <= OFFSET_MATCH_TOLERANCE_NANOSECONDS as u128
     {
-        return local_epoch.checked_sub(actual_offset);
+        return OffsetMatch::Resolved(local_epoch.checked_sub(actual_offset));
     }
-    (offset_mode == "prefer").then(zone_epoch).flatten()
+    OffsetMatch::Unmatched
 }
 
 pub(crate) fn relative_offset_epoch(
