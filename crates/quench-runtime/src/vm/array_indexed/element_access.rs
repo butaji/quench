@@ -65,7 +65,7 @@ impl Vm {
             .transpose()?
             .unwrap_or(0);
         let end = args
-            .get(2)
+            .get(END_ARGUMENT)
             .copied()
             .filter(|value| !value.is_undefined())
             .map(|value| self.to_relative_index(p, value, length))

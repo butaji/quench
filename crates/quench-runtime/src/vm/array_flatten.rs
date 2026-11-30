@@ -34,11 +34,7 @@ impl Vm {
                 Some((argument, receiver))
             } else {
                 if argument != Value::UNDEFINED {
-                    depth = match vm.to_number(p, argument)? {
-                        value if value.is_nan() || value <= 0.0 => 0,
-                        value if value.is_infinite() => UNBOUNDED_FLAT_DEPTH,
-                        value => value.trunc() as usize,
-                    };
+                    depth = vm.flatten_depth_of(p, argument)?;
                 }
                 None
             };
@@ -52,6 +48,16 @@ impl Vm {
                 None => vm.flatten_into(p, target, &mut frames, None)?,
             }
             Ok(target)
+        })
+    }
+
+    /// The depth `flat` takes from its argument: NaN and the non-positive keep none, an infinite
+    /// depth flattens without a bound, and any other truncates.
+    fn flatten_depth_of(&mut self, p: &ResidualProgram, argument: Value) -> Result<usize, JsError> {
+        Ok(match self.to_number(p, argument)? {
+            value if value.is_nan() || value <= 0.0 => 0,
+            value if value.is_infinite() => UNBOUNDED_FLAT_DEPTH,
+            value => value.trunc() as usize,
         })
     }
 

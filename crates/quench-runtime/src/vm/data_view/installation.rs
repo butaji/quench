@@ -86,6 +86,16 @@ impl Vm {
         }
     }
 
+    /// The prototype a new DataView takes: the realm's `DataView.prototype` when it has one.
+    fn data_view_prototype(&self) -> Value {
+        self.realm
+            .intrinsics
+            .builtin_prototypes
+            .get(&(self.realm.globals, Native::DataView))
+            .copied()
+            .unwrap_or(self.data_view_proto)
+    }
+
     pub(in crate::vm) fn construct_data_view_native(
         &mut self,
         p: &ResidualProgram,
@@ -104,7 +114,7 @@ impl Vm {
         if offset > buffer_length {
             return Err(self.range_error(p, "DataView byte offset is out of range".into()));
         }
-        let requested_length = args.get(2).copied().filter(|value| !value.is_undefined());
+        let requested_length = args.get(BYTE_LENGTH_ARGUMENT).copied().filter(|value| !value.is_undefined());
         let length = match requested_length {
             Some(value) => self.data_view_index(p, Some(value))?,
             None => buffer_length - offset,
@@ -113,13 +123,7 @@ impl Vm {
         if offset.saturating_add(length) > buffer_length {
             return Err(self.range_error(p, "DataView length is out of range".into()));
         }
-        let prototype = self
-            .realm
-            .intrinsics
-            .builtin_prototypes
-            .get(&(self.realm.globals, Native::DataView))
-            .copied()
-            .unwrap_or(self.data_view_proto);
+        let prototype = self.data_view_prototype();
         Ok(self.heap.alloc(Cell::DataView {
             object: Box::new(crate::heap::BufferViewObject {
                 native: Default::default(),

@@ -1,6 +1,11 @@
 use super::property_key::PropertyKey;
 use super::*;
 
+/// The radix a BigInt's `toString` takes by default, and the range it accepts.
+const BIGINT_DEFAULT_RADIX: f64 = 10.0;
+const BIGINT_MIN_RADIX: f64 = 2.0;
+const BIGINT_MAX_RADIX: f64 = 36.0;
+
 impl Vm {
     pub(super) fn install_bigint(&mut self, p: &ResidualProgram) -> Result<(), JsError> {
         let constructor = self.native_value(Native::BigInt);
@@ -144,9 +149,9 @@ impl Vm {
             .copied()
             .map(|value| self.to_number(p, value))
             .transpose()?
-            .unwrap_or(10.0);
-        let radix = if radix.is_nan() { 10.0 } else { radix.trunc() };
-        if !(2.0..=36.0).contains(&radix) {
+            .unwrap_or(BIGINT_DEFAULT_RADIX);
+        let radix = if radix.is_nan() { BIGINT_DEFAULT_RADIX } else { radix.trunc() };
+        if !(BIGINT_MIN_RADIX..=BIGINT_MAX_RADIX).contains(&radix) {
             return Err(self.range_error(p, "toString() radix argument must be between 2 and 36".into()));
         }
         Ok(self

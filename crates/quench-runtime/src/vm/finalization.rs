@@ -163,7 +163,7 @@ impl Vm {
                         "FinalizationRegistry target and held value must differ".into(),
                     ));
                 }
-                let token = match args.get(2).copied().filter(|value| !value.is_undefined()) {
+                let token = match args.get(UNREGISTER_TOKEN_ARGUMENT).copied().filter(|value| !value.is_undefined()) {
                     None => None,
                     Some(value) => {
                         let value = self.weak_key(p, value)?;

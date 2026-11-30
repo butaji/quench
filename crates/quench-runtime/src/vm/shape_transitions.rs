@@ -12,6 +12,10 @@ use std::hash::{Hash, Hasher};
 const EMPTY: u64 = u64::MAX;
 /// The fewest slots an index allocates.
 const MIN_SLOTS: usize = 16;
+/// The high half of a hash, where a slot keeps its hash.
+const HASH_HIGH_SHIFT: u32 = 32;
+/// The index is at most half full: it holds twice as many slots as children.
+const HALF_FULL_RATIO: usize = 2;
 
 #[derive(Default)]
 pub(super) struct ShapeTransitionIndex {
@@ -31,7 +35,7 @@ fn slot_of(hash: u64, child: u32) -> u64 {
 /// half, the part a slot keeps, so a slot is placed again from itself as the index grows.
 #[inline(always)]
 fn home(hash: u64, mask: usize) -> usize {
-    (hash >> 32) as usize & mask
+    (hash >> HASH_HIGH_SHIFT) as usize & mask
 }
 
 /// The shape whose parent and transition a cached child stands for: the child itself, or the
@@ -83,7 +87,7 @@ impl ShapeTransitionIndex {
             if slot == EMPTY {
                 return None;
             }
-            if (slot ^ hash) >> 32 == 0 && is_transition(shapes, slot as u32, parent, key) {
+            if (slot ^ hash) >> HASH_HIGH_SHIFT == 0 && is_transition(shapes, slot as u32, parent, key) {
                 return Some(slot as u32);
             }
             at = (at + 1) & mask;
@@ -100,7 +104,7 @@ impl ShapeTransitionIndex {
         child: u32,
     ) {
         debug_assert!(self.get(shapes, parent, key).is_none());
-        if (self.len + 1) * 2 > self.slots.len() {
+        if (self.len + 1) * HALF_FULL_RATIO > self.slots.len() {
             self.grow();
         }
         self.place(slot_of(hash(parent, key), child));
@@ -119,7 +123,7 @@ impl ShapeTransitionIndex {
 
     /// Doubles the slots, placing each child again by its hash.
     fn grow(&mut self) {
-        let slots = (self.slots.len() * 2).max(MIN_SLOTS);
+        let slots = (self.slots.len() * HALF_FULL_RATIO).max(MIN_SLOTS);
         let old = std::mem::replace(&mut self.slots, vec![EMPTY; slots]);
         self.len = 0;
         for slot in old.into_iter().filter(|&slot| slot != EMPTY) {
@@ -161,7 +165,7 @@ impl ShapeTransitionIndex {
             }
             table.push(slot);
         }
-        (len * 2 <= count).then_some(Self { slots: table, len })
+        (len * HALF_FULL_RATIO <= count).then_some(Self { slots: table, len })
     }
 
     #[cfg(feature = "profile-memory")]

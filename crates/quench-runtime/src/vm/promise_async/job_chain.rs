@@ -31,6 +31,12 @@ const JOB_CHAIN_LIMIT: u32 = 128;
 /// promise its function settles and its generator, which an async function has none of
 /// (`Vm::resume_pending_await`).
 const AWAIT_JOB_ROOTS: usize = 6;
+/// The positions of an await job's roots within its `AWAIT_JOB_ROOTS`: the handler, the derived
+/// promise, the promise its function settles and its generator.
+const AWAIT_ROOT_HANDLER: usize = 1;
+const AWAIT_ROOT_DERIVED: usize = 2;
+const AWAIT_ROOT_PROMISE: usize = 4;
+const AWAIT_ROOT_GENERATOR: usize = 5;
 
 /// An await job of an async function a chain resumes: what its reaction resumes, the run's root,
 /// the frame its await state keeps (`Vm::job_frame`), and the value or error it resumes with.
@@ -322,7 +328,8 @@ impl Vm {
         };
         let roots = &roots[at..];
         let generator = ended.role.generator().unwrap_or(Value::UNDEFINED);
-        ended.state == Some(roots[1]) && roots[2].is_undefined() && roots[4] == ended.promise && roots[5] == generator
+        ended.state == Some(roots[AWAIT_ROOT_HANDLER]) && roots[AWAIT_ROOT_DERIVED].is_undefined()
+            && roots[AWAIT_ROOT_PROMISE] == ended.promise && roots[AWAIT_ROOT_GENERATOR] == generator
     }
 
     /// The call roots of the chained job of `reaction`, which settles `promise` for `generator`

@@ -9,6 +9,8 @@ mod keys;
 
 #[cfg(feature = "profile-aggregate")]
 const ARRAY_INDEX_GET_DENSE: usize = 0;
+/// The array length the MUTABLE-ARRAY trace reports, when the trace is on.
+const TRACED_ARRAY_LENGTH: usize = 16900;
 #[cfg(feature = "profile-aggregate")]
 const ARRAY_INDEX_GET_SPARSE: usize = 1;
 
@@ -17,7 +19,7 @@ const ARRAY_INDEX_GET_SPARSE: usize = 1;
 pub fn mutable_array_elements(
     elements: &mut crate::heap::ArrayElements,
 ) -> &mut crate::heap::UniqueElements {
-    if quench_runtime_trace_on() && elements.len() == 16900 {
+    if quench_runtime_trace_on() && elements.len() == TRACED_ARRAY_LENGTH {
         let caller = std::panic::Location::caller();
         eprintln!("MUTABLE-ARRAY double={} at {}:{}", elements.is_double(), caller.file(), caller.line());
     }

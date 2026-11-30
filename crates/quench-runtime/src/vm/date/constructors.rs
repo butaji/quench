@@ -27,6 +27,20 @@ impl Vm {
         }
     }
 
+    /// The time value of a `Date` built from its components in `args`: the year, month and the
+    /// rest, each converted in turn.
+    fn date_from_components(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<f64, JsError> {
+        let mut parts = DEFAULT_DATE_COMPONENTS;
+        for (index, value) in args.iter().take(DATE_COMPONENT_COUNT).enumerate() {
+            parts[index] = self.to_number(p, *value)?;
+        }
+        parts[YEAR_COMPONENT] = parts[YEAR_COMPONENT].trunc();
+        if (LEGACY_DATE_YEAR_MIN..=LEGACY_DATE_YEAR_MAX).contains(&parts[YEAR_COMPONENT]) {
+            parts[YEAR_COMPONENT] += f64::from(LEGACY_DATE_YEAR_OFFSET);
+        }
+        Ok(make_date_milliseconds(parts, false))
+    }
+
     pub(in crate::vm) fn date_construct_native(
         &mut self,
         p: &ResidualProgram,
@@ -51,15 +65,7 @@ impl Vm {
                 }
             }
         } else {
-            let mut parts = DEFAULT_DATE_COMPONENTS;
-            for (index, value) in args.iter().take(DATE_COMPONENT_COUNT).enumerate() {
-                parts[index] = self.to_number(p, *value)?;
-            }
-            parts[YEAR_COMPONENT] = parts[YEAR_COMPONENT].trunc();
-            if (LEGACY_DATE_YEAR_MIN..=LEGACY_DATE_YEAR_MAX).contains(&parts[YEAR_COMPONENT]) {
-                parts[YEAR_COMPONENT] += f64::from(LEGACY_DATE_YEAR_OFFSET);
-            }
-            make_date_milliseconds(parts, false)
+            self.date_from_components(p, args)?
         };
         // OrdinaryCreateFromConstructor(NewTarget, "%Date.prototype%") follows the time value,
         // so the object is born with its final prototype in NewTarget's realm.

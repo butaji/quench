@@ -17,6 +17,8 @@ const ARM64_ADRP_IMM_BITS: u32 = 21;
 const ARM64_ADRP_IMMLO_SHIFT: u32 = 29;
 const ARM64_ADRP_IMMHI_SHIFT: u32 = 5;
 const ARM64_ADRP_IMMHI_BITS: u32 = 19;
+/// The low bits of an ADRP page offset, which go in `immlo`; `immhi` takes the rest.
+const ARM64_ADRP_IMMLO_BITS: u32 = 2;
 /// The `adrp` bits that are not its immediate: the opcode and the destination register.
 const ARM64_ADRP_FIXED_MASK: u32 = 0x9F00_001F;
 const ARM64_ADD_IMM12_SHIFT: u32 = 10;
@@ -164,8 +166,8 @@ pub(in crate::vm) fn apply_relocation(code: &mut [u8], address: u64, (offset, ki
             }
             let field = bytes.get_mut(..ARM64_INSTRUCTION_BYTES).ok_or("relocation is outside its code")?;
             let word = u32::from_le_bytes((&*field).try_into().expect("four-byte instruction"));
-            let immlo = (imm as u32 & 0x3) << ARM64_ADRP_IMMLO_SHIFT;
-            let immhi = ((imm as u32 >> 2) & ((1 << ARM64_ADRP_IMMHI_BITS) - 1)) << ARM64_ADRP_IMMHI_SHIFT;
+            let immlo = (imm as u32 & ((1 << ARM64_ADRP_IMMLO_BITS) - 1)) << ARM64_ADRP_IMMLO_SHIFT;
+            let immhi = ((imm as u32 >> ARM64_ADRP_IMMLO_BITS) & ((1 << ARM64_ADRP_IMMHI_BITS) - 1)) << ARM64_ADRP_IMMHI_SHIFT;
             field.copy_from_slice(&((word & ARM64_ADRP_FIXED_MASK) | immlo | immhi).to_le_bytes());
         }
         Reloc::Arm64PageOff12 => {

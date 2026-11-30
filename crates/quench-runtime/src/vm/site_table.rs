@@ -39,6 +39,8 @@ impl SiteEntry for u32 {
 
 /// The granule a table's mapping is sized by: the smallest page size of the supported
 /// hosts.
+/// A grown table doubles its capacity.
+const GROWTH_FACTOR: usize = 2;
 pub(super) const MAPPING_GRANULE_BYTES: usize = 4096;
 
 #[cfg(unix)]
@@ -309,7 +311,7 @@ impl<T: SiteEntry> CacheSiteTable<T> {
 
     /// Moves the entries to a mapping of at least `wanted` entries.
     fn grow(&mut self, wanted: usize) {
-        let capacity = wanted.max(self.capacity * 2);
+        let capacity = wanted.max(self.capacity * GROWTH_FACTOR);
         let bytes = (capacity * Self::ENTRY_BYTES).next_multiple_of(MAPPING_GRANULE_BYTES);
         let base = match self.capacity {
             0 => storage::map_zeroed(bytes),
