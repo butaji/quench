@@ -3,36 +3,14 @@
 
     #[test]
     fn native_only_field_probes_use_semantic_specialization_permission() {
-        let program = crate::Engine::specialize(r#"
-            var own={value:7};
-            function Static(){}
-            Static.value=8;
-            var inherited=Object.create({value:9});
-            var getterCalls=0;
-            var accessor={get value(){getterCalls++;return 11;}};
-            function readOwn(object){return object.value;}
-            function readCell(object){return object.value;}
-            function readInherited(object){return object.value;}
-            for(let i=0;i<4;i++){
-                if(readOwn(own)!==7||readCell(Static)!==8||readInherited(inherited)!==9)throw 'data';
-            }
-        "#, "native-field-permission.js").unwrap();
-        let native = crate::NativeJsProgram::compile_eager(program).unwrap();
+        let native = compile_native_field_program();
         let program = native.residual();
         let mut vm = Vm::new(TestHost::default());
         vm.set_execution_mode(crate::ExecutionMode::NativeOnly);
         vm.execute_native_program(&native, true).unwrap();
         assert!(vm.specialized_operations_enabled(program));
         assert!(!vm.admits_in_lane(crate::vm::ProgramId::MAIN, program), "native semantics do not admit interpreter lane dispatch");
-        let site = |name: &str| {
-            let function = program.functions.iter().position(|body| body.header().name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
-            program.function(function).instructions().find_map(|instruction| match instruction.field_lookup() {
-                Some(crate::bytecode::FieldLookup::Atom { atom, cache_site, .. })
-                    if &program.atoms[atom as usize] == "value" => Some(cache_site),
-                _ => None,
-            }).unwrap()
-        };
+        let site = |name: &str| value_read_site(program, name);
         let mut global = |name| {
             let atom = vm.intern_atom(name);
             vm.own_property(vm.realm.globals, atom).unwrap()
@@ -60,3 +38,33 @@
         assert!(!vm.specialized_operations_enabled(program));
         assert!(matches!(vm.cached_field_hit(program, own, own_site), FieldCacheProbe::Ineligible));
     }
+
+    fn compile_native_field_program() -> crate::NativeJsProgram {
+        let program = crate::Engine::specialize(r#"
+            var own={value:7};
+            function Static(){}
+            Static.value=8;
+            var inherited=Object.create({value:9});
+            var getterCalls=0;
+            var accessor={get value(){getterCalls++;return 11;}};
+            function readOwn(object){return object.value;}
+            function readCell(object){return object.value;}
+            function readInherited(object){return object.value;}
+            for(let i=0;i<4;i++){
+                if(readOwn(own)!==7||readCell(Static)!==8||readInherited(inherited)!==9)throw 'data';
+            }
+        "#, "native-field-permission.js").unwrap();
+        crate::NativeJsProgram::compile_eager(program).unwrap()
+    }
+
+    /// The cache site of the `value` field read in function `name` of `program`.
+    fn value_read_site(program: &crate::ResidualProgram, name: &str) -> u16 {
+        let function = program.functions.iter().position(|body| body.header().name
+            .is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap();
+        program.function(function).instructions().find_map(|instruction| match instruction.field_lookup() {
+            Some(crate::bytecode::FieldLookup::Atom { atom, cache_site, .. })
+                if &program.atoms[atom as usize] == "value" => Some(cache_site),
+            _ => None,
+        }).unwrap()
+    }
+
