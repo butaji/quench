@@ -17,6 +17,8 @@ enum CollectionEntries {
     Values,
 }
 include!("collections_set_relations.rs");
+#[path = "collections_set_relations/set_record_lookup.rs"]
+mod set_record_lookup;
 /// The brand of a collection or Date cell a receiver must hold (`Vm::require_brand`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Brand {
