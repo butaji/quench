@@ -188,7 +188,11 @@ pub(crate) fn link_on_observe(cx: *mut LaneContext, depth: usize) {
             }),
         });
     }
-    // The frame's window takes the context words its call would have written (`enter_window_in_lane`).
+    enter_linked_window(vm, window_at, this, callee);
+}
+
+/// The linked frame's window takes the context words its call would have written (`enter_window_in_lane`).
+fn enter_linked_window(vm: &mut Vm, window_at: usize, this: u64, callee: &DirectCallee) {
     let window = Registers(window_at as *mut Value);
     // SAFETY: the program store keeps the view alive with its program.
     crate::dispatch_fast::note_lane_this(vm, Value::from_bits(this), || unsafe { (*callee.target.view).this_rows });

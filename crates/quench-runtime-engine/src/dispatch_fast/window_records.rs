@@ -53,11 +53,8 @@ pub(crate) fn window_local_handler(function: &Function, op: Op, own: usize, scop
     if function.is_self_binding_slot(own) && quench_runtime::staged::stores_local_slot(op) {
         return Some(exit_lane);
     }
-    // A function that resolves names at run time may store to a `with` object's binding instead of the
-    // local: its environment store takes the scope first (the general step).
-    let environment = !op.captures_environment() && function.local_slot_uses_environment(own);
-    if scoped && quench_runtime::staged::stores_environment_slot(op) {
-        return Some(if environment { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE_ENVIRONMENT }>() } else { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE }>() });
+    if let Some(handler) = scoped_store_handler(function, op, own, scoped) {
+        return Some(handler);
     }
     let environment_slot = quench_runtime::staged::addresses_environment_slot(op);
     // A plain slot of a non-root function: the frame's own local, which the window holds too
@@ -69,6 +66,23 @@ pub(crate) fn window_local_handler(function: &Function, op: Op, own: usize, scop
         // binding rules of the activation it runs in. An environment slot keeps its own row.
         return if environment_slot { None } else { Some(row_miss::<FLAG_UNREAD>(op)) };
     }
+    plain_local_row(op)
+}
+
+/// The handler of a store to an environment slot in a function that resolves names at run time
+/// (`scoped`), which takes its scope first; `None` for any other record.
+fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -> Option<Handler> {
+    // A function that resolves names at run time may store to a `with` object's binding instead of the
+    // local: its environment store takes the scope first (the general step).
+    let environment = !op.captures_environment() && function.local_slot_uses_environment(own);
+    if scoped && quench_runtime::staged::stores_environment_slot(op) {
+        return Some(if environment { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE_ENVIRONMENT }>() } else { super::lane_frame::scoped_local_row::<{ super::lane_frame::FLAG_SCOPE }>() });
+    }
+    None
+}
+
+/// The generated row of a plain local record of a window: `None` where its op has none.
+fn plain_local_row(op: Op) -> Option<Handler> {
     let row = quench_runtime::staged::local_access_row(op)?;
     Some(match row {
         quench_runtime::staged::LOCAL_LOAD_ROW => generated_row!(quench_runtime::staged::LOCAL_LOAD_ROW, ACC_NONE, FLAG_WINDOW) as Handler,

@@ -2456,6 +2456,78 @@ pub(crate) fn lower_settled<'a>(
     solved
 }
 
+/// Whether a nested function's plain locals may be promoted to registers: its parameters bind
+/// directly or hide their arguments, and nothing in it or around it needs its locals as they
+/// would be without promotion.
+fn promotes_plain_locals(
+    parent: Option<u32>,
+    options: &FunctionOptions<'_>,
+    direct_parameters: bool,
+    hidden_parameters: bool,
+    dynamic_eval: bool,
+) -> bool {
+    parent.is_some()
+        && (direct_parameters || hidden_parameters)
+        && !options.derived_constructor
+        && !options.class_initializer
+        && options.implicit_body.is_none()
+        && options.with_depth == 0
+        // A constructor runs its instance fields' initializers inline, where a function
+        // one makes captures the constructor's frame as one its body makes would.
+        && !options.instance_fields.is_some_and(|fields| {
+            fields
+                .iter()
+                .any(|field| class::class_field_value(*field).is_some_and(early::expression_makes_function))
+        })
+        // A nested function's own parameters and locals are its own in eval code and host
+        // scripts too: names it does not declare resolve as they would without promotion.
+        && !dynamic_eval
+}
+
+/// The slot that materializes `arguments` in a function: its parameter-arguments slot when it has
+/// one, else the binding it already declares, else a new binding it adds. `without_binding` marks a
+/// field initializer or static block (or the root), which cannot name `arguments`.
+fn arguments_binding_slot(
+    locals: &mut Vec<Atom>,
+    function_scope: &mut FxHashSet<Atom>,
+    arguments: Atom,
+    parameter_arguments_slot: Option<u16>,
+    without_binding: bool,
+    parameter_shadows_arguments: bool,
+    has_arguments_binding: bool,
+) -> Option<u16> {
+    if let Some(slot) = parameter_arguments_slot {
+        Some(slot)
+    } else if without_binding {
+        // Field initializers and static blocks cannot name `arguments` (an early error),
+        // so they have no binding to materialize.
+        None
+    } else if parameter_shadows_arguments {
+        None
+    } else if has_arguments_binding {
+        locals
+            .iter()
+            .position(|atom| *atom == arguments)
+            .map(|slot| slot as u16)
+    } else {
+        locals.push(arguments);
+        function_scope.insert(arguments);
+        Some((locals.len() - 1) as u16)
+    }
+}
+
+/// Starts a script's completion value: a register holding the completion its directive
+/// expressions contribute, or `undefined`, which the body's statements then update.
+fn track_script_completion(function: &mut FunctionCompiler<'_, '_>, directive: Option<&StringLiteral<'_>>) {
+    let completion = function.reg();
+    // Directive expressions precede the body and contribute its initial completion.
+    let initial = if let Some(directive) = directive {
+        function.string_literal(directive)
+    } else { function.literal(Constant::Undefined) };
+    function.emit(REGISTER_MOVE, completion, initial, 0, 0);
+    function.statement_completion = StatementCompletion::Track(completion);
+}
+
 impl<'a> Compiler<'a> {
     /// The captured scopes of `scopes`, innermost first. A scope's names are resolved once per
     /// enclosing chain and shared by every function closing over it.
@@ -4312,24 +4384,15 @@ impl<'a> Compiler<'a> {
             function_scope.retain(|atom| lexical_atoms.contains(atom));
         }
         let module_source = self.source;
-        let arguments_slot = if let Some(slot) = parameter_arguments_slot {
-            Some(slot)
-        } else if parent.is_none() || options.class_initializer {
-            // Field initializers and static blocks cannot name `arguments` (an early error),
-            // so they have no binding to materialize.
-            None
-        } else if parameter_shadows_arguments {
-            None
-        } else if has_arguments_binding {
-            locals
-                .iter()
-                .position(|atom| *atom == arguments)
-                .map(|slot| slot as u16)
-        } else {
-            locals.push(arguments);
-            function_scope.insert(arguments);
-            Some((locals.len() - 1) as u16)
-        };
+        let arguments_slot = arguments_binding_slot(
+            &mut locals,
+            &mut function_scope,
+            arguments,
+            parameter_arguments_slot,
+            parent.is_none() || options.class_initializer,
+            parameter_shadows_arguments,
+            has_arguments_binding,
+        );
         let environment_atoms = locals
             .iter()
             .copied()
@@ -4349,22 +4412,7 @@ impl<'a> Compiler<'a> {
         let hidden_parameters = !direct_parameters
             && !options.rest_override
             && options.defaults.is_some_and(FunctionCompiler::arguments_promotable_apart);
-        let promote_plain_locals = parent.is_some()
-            && (direct_parameters || hidden_parameters)
-            && !options.derived_constructor
-            && !options.class_initializer
-            && options.implicit_body.is_none()
-            && options.with_depth == 0
-            // A constructor runs its instance fields' initializers inline, where a function
-            // one makes captures the constructor's frame as one its body makes would.
-            && !options.instance_fields.is_some_and(|fields| {
-                fields
-                    .iter()
-                    .any(|field| class::class_field_value(*field).is_some_and(early::expression_makes_function))
-            })
-            // A nested function's own parameters and locals are its own in eval code and host
-            // scripts too: names it does not declare resolve as they would without promotion.
-            && !dynamic_eval;
+        let promote_plain_locals = promotes_plain_locals(parent, &options, direct_parameters, hidden_parameters, dynamic_eval);
         let PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, unaliased_arguments } = self.promoted_local_plan(
             promote_plain_locals,
             options.async_function || options.generator,
@@ -4413,13 +4461,7 @@ impl<'a> Compiler<'a> {
         function.strict = root_strict;
         function.class_initializer = options.class_initializer;
         if capture_script_completion {
-            let completion = function.reg();
-            // Directive expressions precede the body and contribute its initial completion.
-            let initial = if let Some(directive) = options.directive_completion {
-                function.string_literal(directive)
-            } else { function.literal(Constant::Undefined) };
-            function.emit(REGISTER_MOVE, completion, initial, 0, 0);
-            function.statement_completion = StatementCompletion::Track(completion);
+            track_script_completion(&mut function, options.directive_completion);
         }
         function.dynamic_eval = dynamic_eval;
         function.literal_singletons = literal_singletons::Owner { parent, binds_dynamically, options: &options }.declarations(&function.owner.atoms, &params, body);

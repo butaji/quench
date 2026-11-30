@@ -3292,53 +3292,11 @@ const JS_NO_STOP_PC: usize = usize::MAX;
 #[cfg(feature = "profile-native-ops")]
 fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
     if meaning_compiled::is_jump_binary_false(instruction) {
-        let Some((strict, _))= quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()) else {
-            return "branch-relation";
-        };
-        let registers = &vm.frames[frame].registers;
-        let constants = vm.programs.constants(vm.frames[frame].program);
-        let value = |operand: Operand| match operand.kind() {
-            Some(OperandKind::Register) => registers.get(usize::from(operand.payload())).copied(),
-            Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).copied(),
-            _ => None,
-        };
-        let (Some(left), Some(right)) = (value(instruction.operand_b()), value(instruction.operand_c())) else {
-            return "branch-computed-operand";
-        };
-        return if left.is_null() || left.is_undefined() || right.is_null() || right.is_undefined() {
-            if strict { "branch-strict-nullish" } else { "branch-loose-nullish" }
-        } else if left.as_bool().is_some() || right.as_bool().is_some() {
-            if strict { "branch-strict-boolean" } else { "branch-loose-boolean" }
-        } else if left.direct_object_index().is_some() || right.direct_object_index().is_some() {
-            "branch-direct-object"
-        } else {
-            "branch-other-equality"
-        };
+        return branch_fallback_kind(vm, frame, instruction);
     }
     // merge: `is_capture_read` does not exist on the staged Operation; match the decoded LoadCapture instead.
     if matches!(quench_runtime::staged::Operation::<u64, ()>::of(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
-        if instruction.capture_depth() != 0 {
-            return "capture-outer-depth";
-        }
-        let Some((slots, root)) = vm.current_capture_slots(frame) else {
-            return "capture-cache-miss";
-        };
-        // SAFETY: current_capture_slots checked the frame and collection epoch.
-        let slots = unsafe { &*slots };
-        return match slots.state(usize::from(instruction.capture_slot())) {
-            Some(quench_runtime::heap::EnvironmentSlotState::Owned(value)) if !value.is_deleted() => {
-                if vm.owned_capture(slots, root, instruction.capture_slot()).is_none() {
-                    "capture-root-projection"
-                } else if root.is_some() {
-                    "capture-root-owned"
-                } else {
-                    "capture-function-owned"
-                }
-            }
-            Some(quench_runtime::heap::EnvironmentSlotState::Owned(_)) => "capture-tdz",
-            Some(quench_runtime::heap::EnvironmentSlotState::Shared(_)) => "capture-shared",
-            None => "capture-slot-miss",
-        };
+        return capture_fallback_kind(vm, frame, instruction);
     }
     if !meaning_compiled::is_get_field(instruction) {
         return "other";
@@ -3346,24 +3304,115 @@ fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstru
     if vm.frames[frame].function == 0 {
         return "root";
     }
-    if instruction.writes_current_this() || instruction.numeric_local_target().is_some()
-        || !(instruction.result_flags() == 0
-            || (instruction.returns_from_frame() && instruction.result_flags() == RETURN_REGISTER))
-    {
+    if field_result_unsupported(instruction) {
         return "result-flags";
     }
     let Some(FieldLookup::Atom { base, cache_site, .. }) = instruction.field_lookup() else {
         return "nested";
     };
-    let receiver = if base == FieldBase::THIS {
-        if !vm.frames[frame].fixed_this { return "uninitialized-this"; }
-        vm.frames[frame].this
-    } else if let Some(register) = base.register_index() {
-        let Some(value) = vm.frames[frame].registers.get(usize::from(register)) else { return "invalid-register"; };
-        *value
-    } else {
-        return "unsupported-base";
+    let receiver = match field_receiver(vm, frame, base) {
+        Ok(receiver) => receiver,
+        Err(kind) => return kind,
     };
+    field_storage_fallback_kind(vm, frame, receiver, cache_site)
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn branch_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
+    let Some((strict, _))= quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()) else {
+        return "branch-relation";
+    };
+    let registers = &vm.frames[frame].registers;
+    let constants = vm.programs.constants(vm.frames[frame].program);
+    let (Some(left), Some(right)) = (
+        branch_operand(registers, constants, instruction.operand_b()),
+        branch_operand(registers, constants, instruction.operand_c()),
+    ) else {
+        return "branch-computed-operand";
+    };
+    branch_equality_kind(strict, left, right)
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn branch_operand(registers: &[Value], constants: &[Value], operand: Operand) -> Option<Value> {
+    match operand.kind() {
+        Some(OperandKind::Register) => registers.get(usize::from(operand.payload())).copied(),
+        Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).copied(),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn branch_equality_kind(strict: bool, left: Value, right: Value) -> &'static str {
+    if branch_has_nullish(left, right) {
+        return if strict { "branch-strict-nullish" } else { "branch-loose-nullish" };
+    }
+    if left.as_bool().is_some() || right.as_bool().is_some() {
+        return if strict { "branch-strict-boolean" } else { "branch-loose-boolean" };
+    }
+    if left.direct_object_index().is_some() || right.direct_object_index().is_some() {
+        return "branch-direct-object";
+    }
+    "branch-other-equality"
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn branch_has_nullish(left: Value, right: Value) -> bool {
+    left.is_null() || left.is_undefined() || right.is_null() || right.is_undefined()
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn capture_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstruction) -> &'static str {
+    if instruction.capture_depth() != 0 {
+        return "capture-outer-depth";
+    }
+    let Some((slots, root)) = vm.current_capture_slots(frame) else {
+        return "capture-cache-miss";
+    };
+    // SAFETY: current_capture_slots checked the frame and collection epoch.
+    let slots = unsafe { &*slots };
+    match slots.state(usize::from(instruction.capture_slot())) {
+        Some(quench_runtime::heap::EnvironmentSlotState::Owned(value)) if !value.is_deleted() => {
+            if vm.owned_capture(slots, root, instruction.capture_slot()).is_none() {
+                "capture-root-projection"
+            } else if root.is_some() {
+                "capture-root-owned"
+            } else {
+                "capture-function-owned"
+            }
+        }
+        Some(quench_runtime::heap::EnvironmentSlotState::Owned(_)) => "capture-tdz",
+        Some(quench_runtime::heap::EnvironmentSlotState::Shared(_)) => "capture-shared",
+        None => "capture-slot-miss",
+    }
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn field_result_unsupported(instruction: WideInstruction) -> bool {
+    instruction.writes_current_this() || instruction.numeric_local_target().is_some()
+        || !(instruction.result_flags() == 0
+            || (instruction.returns_from_frame() && instruction.result_flags() == RETURN_REGISTER))
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn field_receiver(vm: &Vm, frame: usize, base: FieldBase) -> Result<Value, &'static str> {
+    if base == FieldBase::THIS {
+        if !vm.frames[frame].fixed_this {
+            return Err("uninitialized-this");
+        }
+        return Ok(vm.frames[frame].this);
+    }
+    let Some(register) = base.register_index() else {
+        return Err("unsupported-base");
+    };
+    let Some(value) = vm.frames[frame].registers.get(usize::from(register)) else {
+        return Err("invalid-register");
+    };
+    Ok(*value)
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn field_storage_fallback_kind(vm: &Vm, frame: usize, receiver: Value, cache_site: u16) -> &'static str {
     if receiver.direct_object_index().is_none() {
         return "non-direct-object";
     }
@@ -3372,35 +3421,47 @@ fn native_operation_fallback_kind(vm: &Vm, frame: usize, instruction: WideInstru
         "inline-storage"
     } else if object.plain_storage_start().is_none() {
         "extras-storage"
+    } else if vm.active_program != vm.frames[frame].program {
+        "inactive-program"
     } else {
-        if vm.active_program != vm.frames[frame].program {
-            return "inactive-program";
-        }
-        let cache = vm.field_cache_entry(cache_site);
-        if cache.holder != NO_FIELD_HOLDER {
-            if cache.receiver != object.exact_shape() {
-                "prototype-receiver-shape-miss"
-            } else if let Some(record) = object.proto_link().object_record_id() {
-                let holder = vm.heap_reads().object_record_by_id(record);
-                if holder.exact_shape() != cache.holder {
-                    "prototype-holder-shape-miss"
-                } else if holder.inline_properties().is_some() {
-                    "prototype-holder-inline"
-                } else if holder.extras_storage_start().is_some() {
-                    "prototype-holder-extras"
-                } else if holder.plain_storage_start().is_some() {
-                    "prototype-holder-plain"
-                } else {
-                    "prototype-holder-other-storage"
-                }
-            } else {
-                "prototype-non-record"
-            }
-        } else if cache.receiver != object.exact_shape() {
-            "own-shape-miss"
-        } else {
-            "own-shape-match"
-        }
+        cached_field_fallback_kind(vm, object, vm.field_cache_entry(cache_site))
+    }
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn cached_field_fallback_kind(vm: &Vm, object: &quench_runtime::heap::cell::Object, cache: quench_runtime::vm::FieldCache) -> &'static str {
+    if cache.holder != NO_FIELD_HOLDER {
+        prototype_field_fallback_kind(vm, object, cache)
+    } else if cache.receiver != object.exact_shape() {
+        "own-shape-miss"
+    } else {
+        "own-shape-match"
+    }
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn prototype_field_fallback_kind(vm: &Vm, object: &quench_runtime::heap::cell::Object, cache: quench_runtime::vm::FieldCache) -> &'static str {
+    if cache.receiver != object.exact_shape() {
+        "prototype-receiver-shape-miss"
+    } else if let Some(record) = object.proto_link().object_record_id() {
+        prototype_holder_fallback_kind(vm.heap_reads().object_record_by_id(record), cache.holder)
+    } else {
+        "prototype-non-record"
+    }
+}
+
+#[cfg(feature = "profile-native-ops")]
+fn prototype_holder_fallback_kind(holder: &quench_runtime::heap::cell::Object, expected_shape: u32) -> &'static str {
+    if holder.exact_shape() != expected_shape {
+        "prototype-holder-shape-miss"
+    } else if holder.inline_properties().is_some() {
+        "prototype-holder-inline"
+    } else if holder.extras_storage_start().is_some() {
+        "prototype-holder-extras"
+    } else if holder.plain_storage_start().is_some() {
+        "prototype-holder-plain"
+    } else {
+        "prototype-holder-other-storage"
     }
 }
 

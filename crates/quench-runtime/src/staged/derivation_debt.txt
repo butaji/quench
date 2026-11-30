@@ -359,11 +359,8 @@
 ../../quench-runtime-engine/src/compiled/lane_sites.rs Operation:LoadName 3
 ../../quench-runtime-engine/src/compiled/lane_sites.rs fn:lane_* 1
 ../../quench-runtime-engine/src/compiled/lane_unit.rs Operation:GetField 1
-../../quench-runtime-engine/src/compiled/lane_unit.rs Operation:LoadName 1
 ../../quench-runtime-engine/src/compiled/lane_unit.rs Operation:Return 2
 ../../quench-runtime-engine/src/compiled/lane_unit.rs Operation:Throw 1
-../../quench-runtime-engine/src/compiled/lane_unit.rs fn:lane_* 1
-../../quench-runtime-engine/src/compiled/lane_unit.rs op:Return 1
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs Operation:CompareJump 1
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs Operation:ElementWrite 1
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs Operation:GetField 1
@@ -374,6 +371,9 @@
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs Operation:Number 1
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs Operation:SetField 2
 ../../quench-runtime-engine/src/compiled/lane_unit/admission.rs fn:lane_* 1
+../../quench-runtime-engine/src/compiled/lane_unit/emit.rs Operation:LoadName 1
+../../quench-runtime-engine/src/compiled/lane_unit/emit.rs fn:lane_* 1
+../../quench-runtime-engine/src/compiled/lane_unit/emit.rs op:Return 1
 ../../quench-runtime-engine/src/compiled/lane_unit/static_hints.rs Operation:GetField 1
 ../../quench-runtime-engine/src/compiled/lane_unit/static_hints.rs Operation:GlobalTypeof 1
 ../../quench-runtime-engine/src/compiled/lane_unit/static_hints.rs Operation:LoadCapture 2
@@ -466,9 +466,9 @@
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_ops.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_stack_trace.rs fn:lane_* 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:CallThisMethod 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:SetThisField 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:SetThisFieldStrict 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:CallThisMethod 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisField 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisFieldStrict 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:LoadConst 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Operation:Jump 1

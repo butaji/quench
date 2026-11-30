@@ -173,6 +173,7 @@ impl OwnedRootFilter {
 }
 const OWNED_ROOTS_INLINE: usize = 2;
 
+mod root_gathering;
 mod shape_append;
 
 struct ParallelShapeTrace<'a> {
@@ -321,10 +322,207 @@ fn rebuild_shape(
     parent
 }
 
+/// Traces the marked shapes and owned roots into the heap's collection; returns its finalization jobs.
+fn collect_traced_heap(
+    heap: &mut crate::heap::Heap,
+    programs: &ProgramStore,
+    lexical_this: Atom,
+    shape_trace: &ParallelShapeTrace<'_>,
+    roots: Vec<Value>,
+    full: bool,
+) -> (Vec<(Value, Value)>, Vec<u32>) {
+    let parallel_trace =
+        |trace_kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
+            shape_trace.append(trace_kind, owner, shape, prototype, roots);
+        };
+    let parallel_object_roots = crate::heap::ParallelObjectRootTrace {
+        trace: &parallel_trace,
+        seen_shapes: if shape_trace.owned_roots.is_empty() { shape_trace.marked_constructor_shapes } else { &[] },
+    };
+    let closure_reads = ProgramClosureReads { programs, lexical_this };
+    let finalization_jobs = heap.collect_with_object_roots(
+        roots,
+        |trace_kind, owner, shape, prototype, roots| {
+            shape_trace.append(trace_kind, owner, shape, prototype, roots);
+        },
+        Some(&parallel_object_roots),
+        Some(&closure_reads),
+        full,
+    );
+    (finalization_jobs, shape_trace.live_shapes())
+}
+
+/// The read-only view of the shapes a collection traces.
+fn shape_trace_of<'a>(
+    shapes: &'a [Shape],
+    accessors: &'a [ShapeAccessors],
+    constructors: &'a [Value],
+    marked_shapes: &'a [AtomicU64],
+    marked_constructor_shapes: &'a [AtomicU64],
+    owned_roots: &'a OwnedRoots,
+    owned_root_filter: &'a OwnedRootFilter,
+) -> ParallelShapeTrace<'a> {
+    ParallelShapeTrace {
+        shapes: shapes.as_ptr(),
+        shape_count: shapes.len(),
+        accessors,
+        marked_shapes,
+        marked_constructor_shapes,
+        constructors,
+        owned_roots,
+        owned_root_filter,
+        _shape_borrow: std::marker::PhantomData,
+    }
+}
+
 impl Vm {
 
     /// A stop-the-world collection, full or minor.
     fn collect_inner(&mut self, _program: &ResidualProgram, full: bool) {
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        let mut phase_started = std::time::Instant::now();
+        self.begin_collection(full);
+        let (owned_roots, external_roots) = self.gather_owned_roots(full);
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        self.heap.record_vm_gc_phase(0, phase_started);
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        {
+            phase_started = std::time::Instant::now();
+        }
+        let mut roots = self.heap.take_mark_stack();
+        // Under counts, a minor collection may free any old record nothing counted names. The
+        // edges the VM writes once (program constants, kept atom strings, startup roots, shape
+        // edges) are taken as a minor would take them, where they may name young records, and
+        // their records are pinned (`Heap::rc_pin`) so no epoch frees them; when counts
+        // restarted, which drops pins, every one is taken and pinned again.
+        let rc = self.heap.rc_active();
+        let repin = rc && self.rc_pin_epoch != self.heap.rc_pin_epoch();
+        let all_roots = full || repin;
+        let mut pins = Vec::new();
+        self.gather_roots(&mut roots, &mut pins, rc, all_roots, external_roots);
+        self.report_memory_before();
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        self.heap.record_vm_gc_phase(1, phase_started);
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        {
+            phase_started = std::time::Instant::now();
+        }
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        self.heap.record_vm_gc_phase(VM_PHASE_SHAPE_TRACE_SETUP, phase_started);
+        let (finalization_jobs, live_shapes) = self.trace_marked_objects(full, rc, repin, &owned_roots, roots, pins);
+        self.finish_collection(full, live_shapes, finalization_jobs);
+        self.collection_boundary(full);
+        self.report_memory_after();
+    }
+
+    /// Records the memory peak before a collection's marking (`QUENCH_TRACE=memory`).
+    fn report_memory_before(&self) {
+        #[cfg(feature = "profile-memory")]
+        if crate::trace::Channel::MemoryPeak.on() {
+            let phase = format!("gc_{}_before", self.heap.collection_count() + 1);
+            self.report_memory_snapshot(&phase);
+        }
+    }
+
+    /// Records the memory peak after a collection (`QUENCH_TRACE=memory`).
+    fn report_memory_after(&self) {
+        #[cfg(feature = "profile-memory")]
+        if crate::trace::Channel::MemoryPeak.on() {
+            let phase = format!("gc_{}_after", self.heap.collection_count());
+            self.report_memory_snapshot(&phase);
+        }
+    }
+
+    /// Marks the shape and owned-root edges and collects the heap; returns the finalization
+    /// jobs and the shapes still live.
+    fn trace_marked_objects(
+        &mut self,
+        full: bool,
+        rc: bool,
+        repin: bool,
+        owned_roots: &OwnedRoots,
+        mut roots: Vec<Value>,
+        mut pins: Vec<Value>,
+    ) -> (Vec<(Value, Value)>, Vec<u32>) {
+        let (shape_count, marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
+        let owned_root_filter = OwnedRootFilter::new(owned_roots);
+        let shape_trace = shape_trace_of(
+            &self.shapes,
+            &self.shape_accessors,
+            &self.shape_constructors,
+            &marked_shape_bits,
+            &marked_constructor_shape_bits,
+            owned_roots,
+            &owned_root_filter,
+        );
+        self.append_incremental_roots(&shape_trace, owned_roots, full, rc, repin, shape_count, &mut roots, &mut pins);
+        self.rc_pinned_shapes = if !full && rc { shape_count } else { self.rc_pinned_shapes };
+        if rc {
+            self.heap.rc_pin(&pins);
+            self.rc_pin_epoch = self.heap.rc_pin_epoch();
+        }
+        roots.append(&mut pins);
+        collect_traced_heap(&mut self.heap, &self.programs, self.runtime_atoms.lexical_this, &shape_trace, roots, full)
+    }
+
+    /// Everything after marking: the weak tables, programs, method caches, lanes, finalization
+    /// jobs and abandoned contexts.
+    fn finish_collection(&mut self, full: bool, mut live_shapes: Vec<u32>, finalization_jobs: Vec<(Value, Value)>) {
+        // The heap's collection counter advanced inside that call, the only path into it: every
+        // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
+        self.cache_epochs.bump_gc();
+        self.refresh_startup_roots_old();
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        let after_collection_started = std::time::Instant::now();
+        // The startup snapshot reads its holders' sealed shapes, which no object may hold now.
+        live_shapes.extend(self.startup_intrinsics.sealed_shapes());
+        self.sweep_dead_tables(full);
+        self.reclaim_collected_programs(full);
+        self.compact_or_retain_method_caches(full, live_shapes);
+        self.retire_lane_caches();
+        self.queue_finalization_jobs(finalization_jobs);
+        self.release_collection_garbage();
+        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+        self.heap.record_vm_gc_phase(VM_PHASE_AFTER_COLLECTION, after_collection_started);
+    }
+
+    /// Whether every startup root is old now, so the next minor collection may leave them out
+    /// (`StartupIntrinsics::roots_old`).
+    fn refresh_startup_roots_old(&mut self) {
+        if !self.startup_roots_old() {
+            let heap = &self.heap;
+            let old = self.startup_intrinsic_roots().all(|value| value.heap_reference().is_none() || heap.is_old(value));
+            self.startup_intrinsics.roots_old = old;
+        }
+    }
+
+    fn retire_lane_caches(&mut self) {
+        self.prune_first_chunks();
+        let heap = &self.heap;
+        self.lane_stack.forget_dead_callees(|value| heap.is_live(value));
+        // A lane run this collection interrupts continues under the new epoch: what its
+        // stack resolved before names cells the sweep freed (`LaneStack::retire_after_collection`).
+        let generation_key = (self.cache_epochs.gc, self.realm.globals);
+        self.lane_stack.retire_after_collection(generation_key);
+        // A swept function's id may go to another record (`RealmNativeProofs`).
+        self.realm_native_proofs.forget();
+        crate::vm::engine_calls::retire_running_lane_context();
+        self.forget_dead_parked_lanes_and_hints();
+    }
+
+    fn queue_finalization_jobs(&mut self, finalization_jobs: Vec<(Value, Value)>) {
+        self.realm.jobs.extend(
+            finalization_jobs
+                .into_iter()
+                .map(|(callback, held)| PendingJob::Call {
+                    callback,
+                    this: Value::UNDEFINED,
+                    args: vec![held],
+                }),
+        );
+    }
+
+    fn begin_collection(&mut self, full: bool) {
         // A deferred lane activation's registers are no roots; its frame is.
         self.materialize_deferred_lane();
         // The active for-in names words a collection may move or free.
@@ -341,8 +539,6 @@ impl Vm {
         if crate::trace::Channel::FunctionUse.on() {
             self.report_function_use();
         }
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let mut phase_started = std::time::Instant::now();
         self.constructed_shapes.fill(super::provenance::ConstructedShape::EMPTY);
         // Atom strings are not kept, so a collection may free a cached key string.
         self.enumerable_key_value_lists.clear();
@@ -364,6 +560,9 @@ impl Vm {
                 index + 1 == self.frames.len(),
             );
         }
+    }
+
+    fn gather_owned_roots(&mut self, full: bool) -> (OwnedRoots, Vec<Value>) {
         // Out-of-cell metadata belongs to its object. Derive the edge index for
         // this collection and visit it only when the owner becomes reachable.
         let mut owned_roots = OwnedRoots::with_capacity_and_hasher(
@@ -395,374 +594,10 @@ impl Vm {
                 .flat_map(|(_, edges)| edges.iter().copied())
                 .collect::<Vec<_>>()
         };
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            self.heap.record_vm_gc_phase(0, phase_started);
-            phase_started = std::time::Instant::now();
-        }
-        // Roots are gathered source by source: a single iterator chain over every source
-        // costs each root a step through every nesting level. They go into the previous
-        // collection's mark stack, which holds as many already.
-        let mut roots = self.heap.take_mark_stack();
-        // Under counts, a minor collection may free any old record nothing counted names. The
-        // edges the VM writes once (program constants, kept atom strings, startup roots, shape
-        // edges) are taken as a minor would take them, where they may name young records, and
-        // their records are pinned (`Heap::rc_pin`) so no epoch frees them; when counts
-        // restarted, which drops pins, every one is taken and pinned again.
-        let rc = self.heap.rc_active();
-        let repin = rc && self.rc_pin_epoch != self.heap.rc_pin_epoch();
-        let all_roots = full || repin;
-        let mut pins = Vec::new();
-        self.programs.extend_roots(if rc { &mut pins } else { &mut roots }, all_roots, self.heap.promotion_age());
-        self.heap.extend_folded_roots(&mut roots);
-        roots.extend(self.wasm_js.roots());
-        roots.extend(self.native_roots.live().iter().copied());
-        roots.extend(self.typed_array_protos);
-        roots.extend([
-            self.realm.globals,
-            self.object_proto,
-            self.function_proto,
-            self.promise_proto,
-            self.promise_constructor,
-            self.array_proto,
-            self.array_buffer_proto,
-            self.shared_array_buffer_proto,
-            self.array_iterator_proto,
-            self.typed_array_proto,
-            self.data_view_proto,
-            self.map_proto,
-            self.set_proto,
-            self.shadow_realm_proto,
-            self.map_iterator_proto,
-            self.set_iterator_proto,
-            self.weak_map_proto,
-            self.weak_set_proto,
-            self.weak_ref_proto,
-            self.finalization_registry_proto,
-            self.iterator_proto,
-            self.string_iterator_proto,
-            self.regexp_string_iterator_proto,
-            self.generator_proto,
-            self.iterator_helper_proto,
-            self.wrap_for_valid_iterator_proto,
-            self.async_iterator_proto,
-            self.async_generator_proto,
-            self.async_from_sync_iterator_proto,
-            self.regexp_proto,
-            self.reused_iterator_result,
-            self.shared_entry_pair,
-            self.spare_await_state,
-        ]);
-        // The active realm's top-level lexical bindings, then every inactive realm's.
-        roots.extend(self.realm.global_lexical_bindings.values().copied());
-        roots.extend(
-            self.realm
-                .global_lexical_states
-                .iter()
-                .chain(self.realm.parked.iter().map(|parked| (&parked.global, &parked.state)))
-                .flat_map(|(global, state)| {
-                    std::iter::once(*global).chain(state.bindings.values().copied())
-                }),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .builtin_prototypes
-                .iter()
-                .flat_map(|((realm, _), prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .function_constructors
-                .iter()
-                .flat_map(|((realm, _), constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .promise_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(self.realm.intrinsics.error_intrinsics.iter().flat_map(
-            |(realm, intrinsics)| {
-                [
-                    *realm,
-                    intrinsics.constructor,
-                    intrinsics.stack_getter,
-                    intrinsics.stack_setter,
-                    intrinsics.call_site_constructor,
-                    intrinsics.call_site_prototype,
-                ].into_iter().chain(intrinsics.host_formatter)
-            },
-        ));
-        roots.extend(self.realm.intrinsics.regexp_intrinsics.iter().flat_map(
-            |(realm, intrinsics)| {
-                [*realm, intrinsics.constructor, intrinsics.prototype]
-                    .into_iter()
-                    .chain(intrinsics.result_template.map(|template| template.anchor)).chain(intrinsics.builtin_exec.get())
-            },
-        ));
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_number_format_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_number_format_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_number_format_fallback_symbols
-                .iter()
-                .flat_map(|(realm, symbol)| [*realm, *symbol]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_collator_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_collator_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_plural_rules_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_datetime_format_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_datetime_format_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_datetime_format_fallback_symbols
-                .iter()
-                .flat_map(|(realm, symbol)| [*realm, *symbol]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_display_names_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_display_names_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_duration_format_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_duration_format_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_list_format_constructors
-                .iter()
-                .flat_map(|(realm, constructor)| [*realm, *constructor]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_list_format_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_relative_time_format_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_segmenter_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_segment_iterator_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_segments_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(
-            self.realm
-                .intrinsics
-                .intl_locale_prototypes
-                .iter()
-                .flat_map(|(realm, prototype)| [*realm, *prototype]),
-        );
-        roots.extend(self.natives.roots());
-        roots.extend(Some(self.main_realm).filter(|realm| !realm.is_null()));
-        let kept_atoms = self.heap.kept_atom_roots(all_roots);
-        (if rc { &mut pins } else { &mut roots }).extend(kept_atoms);
-        roots.extend(self.realm.intrinsics.iterator_prototypes.iter().flat_map(
-            |(realm, prototypes)| {
-                [
-                    *realm,
-                    prototypes.helper,
-                    prototypes.wrapper,
-                    prototypes.generator,
-                    prototypes.async_generator,
-                ]
-            },
-        ));
-        roots.extend(self.test262_agent.roots());
-        roots.extend(self.shared_async_waiters.iter().map(|w|w.promise));
-        self.host_frame_roots(&mut roots);
-        roots.extend(
-            self.realm.promise.rejection_notifications.iter().map(
-                |notification| match notification {
-                    super::promise::RejectionNotification::Unhandled(promise)
-                    | super::promise::RejectionNotification::Handled(promise) => *promise,
-                },
-            ),
-        );
-        roots.extend(
-            self.realm
-                .promise
-                .modules
-                .values()
-                .chain(self.realm.promise.module_replacements.values())
-                .flat_map(ModuleRecord::roots),
-        );
-        roots.extend(self.realm.promise.module_sources.values().copied());
-        roots.extend(
-            self.realm
-                .promise
-                .dynamic_import_jobs
-                .iter()
-                .flat_map(super::module_graph::DynamicImportJob::roots),
-        );
-        for job in &self.realm.jobs {
-            job.push_roots(&mut roots);
-        }
-        roots.extend(self.realm.template_objects.values().copied());
-        roots.extend(
-            self.realm
-                .intrinsics
-                .arguments_objects
-                .iter()
-                .flat_map(|((global, _), template)| [*global, template.anchor]),
-        );
-        roots.extend(self.with_stack.iter().copied());
-        // A lane window is filled only up to its entry fill (`lane_fill_window`), and the windows
-        // of the top activation and of a native's callee are scanned whole, so a register past
-        // the fill may hold a stale word an earlier activation left: a Value whose record may
-        // since have been freed. Window roots are therefore admitted only when they name a
-        // record that is still occupied. A stale word naming a reused record keeps that record
-        // one collection longer, which is safe; one naming a free record is dropped.
-        let lane_start = roots.len();
-        self.lane_stack.extend_roots(&self.programs, &mut roots);
-        self.lane_roots.iter().for_each(|parked| parked.extend_roots(&self.programs, &mut roots));
-        let heap = &self.heap;
-        let mut kept = lane_start;
-        for index in lane_start..roots.len() {
-            let value = roots[index];
-            if value.heap_reference().is_none() || heap.is_live(value) {
-                roots[kept] = value;
-                kept += 1;
-            }
-        }
-        roots.truncate(kept);
-        roots.extend(std::iter::once(self.instanceof_has_instance_holder));
-        roots.extend(self.active_call_roots.iter().copied());
-        roots.extend(self.prepared_roots.iter().copied());
-        roots.extend(self.symbol_registry.values().copied());
-        roots.extend(self.well_known_symbols.values());
-        roots.extend(self.typeof_names);
-        // Old startup roots stay marked until a full collection, which takes them all. Under
-        // counts they are pinned when taken, as a minor collection may free old records too.
-        if all_roots || !self.startup_roots_old() {
-            let startup = self.startup_intrinsic_roots();
-            if rc { pins.extend(startup) } else { roots.extend(startup) }
-        }
-        for frame in &self.frames {
-            // A missing map means the function uses a register form the liveness pass cannot
-            // represent; keep the safe conservative scan for that activation.
-            roots.extend([frame.env, frame.this]);
-            roots.extend(frame.context.callee());
-            roots.extend(frame.original_arguments.iter().copied());
-            roots.extend(frame.locals.iter().copied());
-            roots.extend(frame.dynamic_bindings.iter().map(|(_, value)| *value));
-            match self.programs.residual(frame.program).and_then(|program| crate::compile::liveness::RegisterMasks::for_collection(program, frame.function)) {
-                // A frame parked inside a call (`pc_is_resume`) is scanned at the call itself, not
-                // the instruction after it: liveness before the call includes its callee and
-                // argument registers, so the frame keeps them alive while the callee or native
-                // runs and callers need not copy them into `active_call_roots`. The only register
-                // live after the call but not before it is the call's destination, which holds
-                // nothing the call reads and is written when the call returns.
-                // Past the registers that hold raw words, not `Value`s (a Wasm function's).
-                Some(masks) => {
-                    let raw = self.programs.raw_register_masks(frame.program, frame.function);
-                    masks.extend_live_except(frame.source_instruction_pc(), raw.as_deref(), &frame.registers, &mut roots)
-                }
-                None => roots.extend(frame.registers.iter().copied()),
-            }
-        }
-        roots.extend(external_roots);
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::MemoryPeak.on() {
-            let phase = format!("gc_{}_before", self.heap.collection_count() + 1);
-            self.report_memory_snapshot(&phase);
-        }
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        {
-            self.heap.record_vm_gc_phase(1, phase_started);
-            phase_started = std::time::Instant::now();
-        }
+        (owned_roots, external_roots)
+    }
+
+    fn prepare_shape_marks(&mut self) -> (usize, Vec<AtomicU64>, Vec<AtomicU64>) {
         let shape_count = self.shapes.len();
         let shape_word_count = shape_count.div_ceil(u64::BITS as usize);
         let marked_shape_bits = (0..shape_word_count)
@@ -777,19 +612,10 @@ impl Vm {
             };
             constructors.push(constructor);
         }
-        let constructors = &self.shape_constructors;
-        let owned_root_filter = OwnedRootFilter::new(&owned_roots);
-        let shape_trace = ParallelShapeTrace {
-            shapes: self.shapes.as_ptr(),
-            shape_count,
-            accessors: &self.shape_accessors,
-            marked_shapes: &marked_shape_bits,
-            marked_constructor_shapes: &marked_constructor_shape_bits,
-            constructors,
-            owned_roots: &owned_roots,
-            owned_root_filter: &owned_root_filter,
-            _shape_borrow: std::marker::PhantomData,
-        };
+        (shape_count, marked_shape_bits, marked_constructor_shape_bits)
+    }
+
+    fn append_incremental_roots(&self, shape_trace: &ParallelShapeTrace<'_>, owned_roots: &OwnedRoots, full: bool, rc: bool, repin: bool, shape_count: usize, roots: &mut Vec<Value>, pins: &mut Vec<Value>) {
         // A minor collection under counts (which re-marks the zero-count old records anything
         // uncounted names, `Heap::rc_pre_mark`) takes every edge the VM holds outside the heap
         // as a root; the edges of the shapes made since the last minor collection are pinned
@@ -799,13 +625,12 @@ impl Vm {
             let pinned = if repin { 0 } else { self.rc_pinned_shapes.min(shape_count) };
             for shape in 0..pinned {
                 if shape_lookup::is_owned_dictionary(&self.shapes[shape]) {
-                    shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, &mut roots);
+                    shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, roots);
                 }
             }
             for shape in pinned..shape_count {
-                shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, &mut pins);
+                shape_trace.append_shape_edges(GcTraceKind::Collection, shape as u32, false, pins);
             }
-            self.rc_pinned_shapes = shape_count;
         }
         if !full && rc {
             roots.extend(owned_roots.values().flatten().copied());
@@ -818,50 +643,10 @@ impl Vm {
             roots.extend(self.private_homes.iter().flat_map(|(key, home)| [key.environment, *home]));
             self.private_site_homes.for_each_value(|value| roots.push(value));
         }
-        if rc {
-            self.heap.rc_pin(&pins);
-            self.rc_pin_epoch = self.heap.rc_pin_epoch();
-        }
-        roots.append(&mut pins);
-        let parallel_trace =
-            |trace_kind: GcTraceKind, owner: Value, shape: u32, prototype: bool, roots: &mut Vec<Value>| {
-                shape_trace.append(trace_kind, owner, shape, prototype, roots);
-            };
-        // `ParallelShapeTrace::append`'s own early return, which markers then test inline.
-        let parallel_object_roots = crate::heap::ParallelObjectRootTrace {
-            trace: &parallel_trace,
-            seen_shapes: if owned_roots.is_empty() { &marked_constructor_shape_bits } else { &[] },
-        };
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(VM_PHASE_SHAPE_TRACE_SETUP, phase_started);
-        let closure_reads = ProgramClosureReads {
-            programs: &self.programs,
-            lexical_this: self.runtime_atoms.lexical_this,
-        };
-        let finalization_jobs = self.heap.collect_with_object_roots(
-            roots,
-            |trace_kind, owner, shape, prototype, roots| {
-                shape_trace.append(trace_kind, owner, shape, prototype, roots);
-            },
-            Some(&parallel_object_roots),
-            Some(&closure_reads),
-            full,
-        );
-        // The heap's collection counter advanced inside that call, the only path into it: every
-        // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
-        self.cache_epochs.bump_gc();
-        // Whether every startup root is old now, so the next minor collection may leave
-        // them out (`StartupIntrinsics::roots_old`).
-        if !self.startup_roots_old() {
-            let heap = &self.heap;
-            let old = self.startup_intrinsic_roots().all(|value| value.heap_reference().is_none() || heap.is_old(value));
-            self.startup_intrinsics.roots_old = old;
-        }
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        let after_collection_started = std::time::Instant::now();
-        let mut live_shapes = shape_trace.live_shapes();
-        // The startup snapshot reads its holders' sealed shapes, which no object may hold now.
-        live_shapes.extend(self.startup_intrinsics.sealed_shapes());
+    }
+
+
+    fn sweep_dead_tables(&mut self, full: bool) {
         // Heap weak fields are pruned during collection. Prune the VM-owned
         // weak function cache before any post-collection cleanup can allocate
         // into newly freed slots.
@@ -881,6 +666,9 @@ impl Vm {
             .retain(|key, _| heap.is_live(key.environment));
         self.private_site_homes.prune_dead(|value| heap.is_live(value));
         self.private_classes.prune_dead(|value| heap.is_live(value));
+    }
+
+    fn reclaim_collected_programs(&mut self, full: bool) {
         if full && self.programs.has_unchecked_reclaimable() {
             self.reclaim_unreferenced_programs();
         }
@@ -890,6 +678,9 @@ impl Vm {
         if full {
             self.heap.set_reclaimable_programs_after_full(self.programs.settled_reclaimable_bytes());
         }
+    }
+
+    fn compact_or_retain_method_caches(&mut self, full: bool, live_shapes: Vec<u32>) {
         // Do shape work immediately after sweep. In particular, dead method
         // cache handles must be pruned before any runtime cleanup can allocate
         // a new heap cell into a freed slot.
@@ -903,26 +694,9 @@ impl Vm {
         } else {
             self.retain_live_method_caches();
         }
-        self.prune_first_chunks();
-        let heap = &self.heap;
-        self.lane_stack.forget_dead_callees(|value| heap.is_live(value));
-        // A lane run this collection interrupts continues under the new epoch: what its
-        // stack resolved before names cells the sweep freed (`LaneStack::retire_after_collection`).
-        let generation_key = (self.cache_epochs.gc, self.realm.globals);
-        self.lane_stack.retire_after_collection(generation_key);
-        // A swept function's id may go to another record (`RealmNativeProofs`).
-        self.realm_native_proofs.forget();
-        crate::vm::engine_calls::retire_running_lane_context();
-        self.forget_dead_parked_lanes_and_hints();
-        self.realm.jobs.extend(
-            finalization_jobs
-                .into_iter()
-                .map(|(callback, held)| PendingJob::Call {
-                    callback,
-                    this: Value::UNDEFINED,
-                    args: vec![held],
-                }),
-        );
+    }
+
+    fn release_collection_garbage(&mut self) {
         self.descriptors
             .retain(|(object, _), _| self.heap.is_live(*object));
         let abandoned = self.heap.take_abandoned_contexts();
@@ -934,14 +708,6 @@ impl Vm {
         }
         self.prune_dead_promise_and_string_tables();
         (self.host_statics.after_collection)(&mut crate::CollectionContext::new(&mut *self.host, &mut self.heap));
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(VM_PHASE_AFTER_COLLECTION, after_collection_started);
-        self.collection_boundary(full);
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::MemoryPeak.on() {
-            let phase = format!("gc_{}_after", self.heap.collection_count());
-            self.report_memory_snapshot(&phase);
-        }
     }
 
 }

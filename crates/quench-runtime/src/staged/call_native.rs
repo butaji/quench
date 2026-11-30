@@ -73,7 +73,7 @@ pub fn step_in_place_call_of<S: Stage, B: InPlaceBody<S>>(stage: &mut S, body: &
 /// each tier derives its dispatch.
 // No equality: it holds function pointers, whose addresses name no function uniquely.
 /// The arguments a binary math function reads.
-const MATH_BINARY_ARITY: u16 = 2;
+pub(super) const MATH_BINARY_ARITY: u16 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub enum MathCall {

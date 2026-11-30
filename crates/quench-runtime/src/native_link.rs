@@ -11,6 +11,9 @@ pub use payload::{PayloadReduction, remove_offline_symbols};
 
 /// The little-endian 32-bit word of each symbol of `executable` whose name holds `marker`:
 /// statics the linker kept because the code it kept refers to them.
+/// Bytes in the little-endian word that each mark symbol names.
+const MARK_WORD_BYTES: usize = 4;
+
 pub fn marked_words(executable: &std::path::Path, marker: &str) -> Result<Vec<u32>, String> {
     use object::{Object, ObjectSection, ObjectSymbol};
     let bytes = std::fs::read(executable).map_err(|error| format!("{}: {error}", executable.display()))?;
@@ -21,8 +24,10 @@ pub fn marked_words(executable: &std::path::Path, marker: &str) -> Result<Vec<u3
         let section = file.section_by_index(index).map_err(|error| error.to_string())?;
         let data = section.data().map_err(|error| error.to_string())?;
         let offset = usize::try_from(symbol.address() - section.address()).map_err(|error| error.to_string())?;
-        let word = data.get(offset..offset + 4).ok_or_else(|| format!("mark {} lies outside its section", symbol.name().unwrap_or("?")))?;
-        words.push(u32::from_le_bytes([word[0], word[1], word[2], word[3]]));
+        let word = data.get(offset..offset + MARK_WORD_BYTES).ok_or_else(|| format!("mark {} lies outside its section", symbol.name().unwrap_or("?")))?;
+        let mut bytes = [0u8; MARK_WORD_BYTES];
+        bytes.copy_from_slice(word);
+        words.push(u32::from_le_bytes(bytes));
     }
     Ok(words)
 }

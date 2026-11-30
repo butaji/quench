@@ -6,6 +6,8 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
+mod job_window;
+use job_window::JobWindow;
 use super::generator_windows::{open_window_locals, cached_window_plan, store_window_plan};
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
 use quench_runtime::vm::dispatch_frame::{ExecutingProgram, LaneExit};
@@ -435,55 +437,6 @@ impl Vm {
         self.frames[frame].pc = pc;
         let raised = self.lane_completion.take_raised();
         JobEnd::Frames(self.run_frames_after_lane_exit(code, frame, pending, LaneExit { executing, raised }))
-    }
-}
-
-/// A job's activation over its frame's register file, ready to enter (`Vm::admit_job`): the
-/// frame the owner keeps, the window and the records of its function's view, where the frame
-/// resumes, what the lane is made for it and its first activation. The guest-stack guard lasts
-/// the run.
-struct JobWindow {
-    frame: *mut FrameRecord,
-    registers: *mut Value,
-    base: Ip,
-    pc: usize,
-    entry: PreparedEntry,
-    activation: Activation,
-    _stack: quench_runtime::stack::StackGuard,
-}
-
-impl JobWindow {
-    /// Enters the window in `cx`, the context made for it: the activation is the lane stack's
-    /// first, the frame's loops and scope chain resume as its own (`LaneStack::iterators`,
-    /// `LaneStack::with_objects`), and the lane
-    /// continues at the record of `pc`, where the frame resumes in its function's view.
-    fn enter(&self, cx: *mut LaneContext) -> Ip {
-        // SAFETY: the lane stack's limit admits its first activation, which resumes over the
-        // frame's registers, nothing else writing them.
-        unsafe {
-            (*cx).memory = MemoryView::script(cx);
-            let stack = &mut vm(cx).lane_stack;
-            stack.push_generator_activation(self.activation);
-            stack.restore_iterators(0, &mut (*self.frame).active_iterators);
-            stack.restore_with_objects(0, &mut *self.frame);
-            vm(cx).record_window_owner(&*(*cx).code, 0);
-            enter_suspended_in_lane(cx, &self.entry, self.registers, self.pc)
-        }
-    }
-
-    /// Enters the window as `enter` does, to raise `error` at the instruction the frame
-    /// suspended at, the one before its resume point: a handler of its function covering that
-    /// record catches the error, else the activation ends in its owner (`raised_exit_in_lane`).
-    /// The record the lane exits at.
-    fn enter_raising(&self, cx: *mut LaneContext, error: JsError) -> Ip {
-        self.enter(cx);
-        let suspended = self.pc.saturating_sub(1);
-        // SAFETY: the running lane's context.
-        let vm = unsafe { vm(cx) };
-        vm.lane_completion.raise(error);
-        vm.lane_raise_site = crate::compiled::raise_site(self.entry.function, suspended as u32);
-        // SAFETY: the suspended instruction's record lies in its function's view, which `base` starts.
-        raised_exit_in_lane(cx, unsafe { self.base.add(suspended) })
     }
 }
 

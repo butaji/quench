@@ -6,6 +6,8 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
+pub(crate) mod plans;
+pub(crate) use plans::window_plan;
 use quench_runtime::vm::activation::{FrameRecord, GeneratorRecord};
 
 #[quench_macros::ext(ActivationOps4)]
@@ -196,22 +198,6 @@ impl WindowPlan {
     }
 }
 
-/// The plan a windowed resume of `frame`, laid out with an environment window when
-/// `environment`, runs under: its record's own while it still holds, else derived anew (the
-/// caller stores it back on the record it resumes). `None`, before any effect, where the
-/// function has no view or environment layout.
-pub(crate) fn window_plan(vm: &mut Vm, code: &ResidualProgram, frame: &FrameRecord, environment: bool) -> Option<WindowPlan> {
-    let (program, function, env, captured) = (frame.program, frame.function, frame.env, frame.captured);
-    let key = (vm.heap_reads().collection_epoch(), vm.programs.context_epoch(), env, captured);
-    if let Some(plan) = frame.window_plan.filter(|plan| plan.holds(key)) {
-        return Some(plan);
-    }
-    let view = vm.view_any_in_lane(program, function)?;
-    let (parent, locals) = window_environments(vm, view, env, captured, environment)?;
-    let capture = vm.target_capture(code, program, parent);
-    Some(WindowPlan::new(key, view, parent, locals, capture, environment))
-}
-
 /// `window_plan` of a suspended `frame`, of the active program: its record's own while it
 /// holds, else the last one derived for its function under the same environment
 /// (`LaneStack::last_window_plan`), else laid out as its function's plan says
@@ -271,35 +257,6 @@ pub(crate) fn store_window_plan(frame: *mut FrameRecord, (plan, fresh): (WindowP
         // SAFETY: the owner keeps the frame boxed for the run.
         unsafe { (*frame).window_plan = Some(plan) };
     }
-}
-
-/// The environment a generator's closures and captures run under, and its window's locals when
-/// `environment` (`Vm::window_layout`) says the window carries them: the frame's
-/// `env` is its own environment once it made one (`captured`), whose parent the activation
-/// runs under, else the closure's. `None`, before any effect, where `view` has no environment
-/// window or the environment is no cell.
-pub(crate) fn window_environments(
-    vm: &Vm,
-    view: *const LaneView,
-    env: Value,
-    captured: bool,
-    environment: bool,
-) -> Option<(Value, Option<WindowLocals>)> {
-    let own = if captured {
-        let Some(quench_runtime::tier_surface::EnvironmentRecord { parent, slots, .. }) = vm.heap_reads().environment(env) else {
-            return None;
-        };
-        Some((*parent, std::ptr::from_ref(slots)))
-    } else {
-        None
-    };
-    let parent = own.map_or(env, |(parent, _)| parent);
-    if !environment {
-        return Some((parent, None));
-    }
-    // SAFETY: the program store keeps a derived view alive with its program.
-    let layout = unsafe { &*view }.environment_window?;
-    Some((parent, Some(WindowLocals { captured: layout.captured, own_slots: own.map(|(_, slots)| slots) })))
 }
 
 /// The activation of `generator`, a suspended generator the lane admits
