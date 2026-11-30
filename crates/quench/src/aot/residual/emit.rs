@@ -3,7 +3,7 @@
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
-use super::ops::{self, int_condition};
+use super::ops;
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
@@ -117,7 +117,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.define_element(&state, instruction)?;
                 return self.jump(pc, pc + 1);
             }
-            Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction),
+            Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
             Op::StoreEnvLocal => {
                 let kind = kinds::register(&state, instruction.register_a())?;
                 let held = self.read(usize::from(instruction.register_a()), &kind);
@@ -180,24 +180,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// A comparison jump: to its target where the comparison fails, else on.
-    fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
-        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        let operator = instruction.binary_operator_field();
-        let rank = ops::comparison(operator, &left_kind, &right_kind)?;
-        let holds = match (left, right) {
-            (Held::Number(..), Held::Number(..)) => self.relation(operator, ((instruction.operand_b(), left), (instruction.operand_c(), right)))?,
-            (Held::Pointer(a), Held::Pointer(c)) if rank == kinds::RANK_POINTER => self.b.ins().icmp(int_condition(operator), a, c),
-            _ => return Err("a comparison of values of different kinds".into()),
-        };
-        let (on, taken) = (self.b.create_block(), self.b.create_block());
-        self.b.ins().brif(holds, on, &[], taken, &[]);
-        self.b.switch_to_block(on);
-        self.jump(pc, pc + 1)?;
-        self.b.switch_to_block(taken);
-        self.jump(pc, instruction.jump_target() as usize)
-    }
-
     /// The one successor a two-way jump at `pc` has where the analysis reaches only it: its test is decided by
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).

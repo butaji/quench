@@ -74,6 +74,8 @@ struct Registers<'v> {
     after: &'v [Val],
     /// The variable of the function's object `this`, where it has one.
     this: Option<Variable>,
+    /// The machine's address type, `null`'s word (0).
+    pointer: ir::Type,
 }
 
 impl Homes for Registers<'_> {
@@ -81,6 +83,7 @@ impl Homes for Registers<'_> {
         let kind = self.before.get(usize::from(register));
         match kind {
             Some(Val::Argument) | None => Rep::Static,
+            Some(Val::Null) => Rep::Word,
             Some(kind) if kind.is_pointer() => Rep::Word,
             Some(Val::Boolean) => Rep::Byte,
             Some(kind) => match kind.rank() { Some(RANK_INT32) => Rep::Int32, Some(_) => Rep::Float64, None => Rep::Static },
@@ -88,7 +91,9 @@ impl Homes for Registers<'_> {
     }
     fn read(&mut self, builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)> {
         let slot = usize::from(operand.register_index()?);
-        let (value, rep) = rep_of(read_slot(builder, self.vars, slot, self.before.get(slot)?));
+        let kind = self.before.get(slot)?;
+        if *kind == Val::Null { return Some((builder.ins().iconst(self.pointer, 0), Rep::Word)) }
+        let (value, rep) = rep_of(read_slot(builder, self.vars, slot, kind));
         Some((value?, rep))
     }
     fn write(&mut self, builder: &mut FunctionBuilder<'_>, register: Register, value: ir::Value, rep: Rep) {
@@ -120,7 +125,7 @@ impl Emitter<'_, '_> {
         let plans = self.plans(pc, state, instruction)?;
         let after = self.after(pc)?;
         let this = self.kinds.this.is_pointer().then(|| self.vars.get(self.b, Key::This));
-        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after, this };
+        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after, this, pointer: self.module.pointer };
         let stepped = closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| "a register row that leaves residue on its facts")?;
         match stepped {
             None => Ok(false),

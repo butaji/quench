@@ -7,7 +7,7 @@ use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
-use quench_runtime::bytecode::{Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 
@@ -55,6 +55,7 @@ impl Emitter<'_, '_> {
         match instruction.op().staged() {
             Some(Decoder::Property) => {}
             Some(Decoder::Call) => return Ok(ClosedPlans { call: true, ..ClosedPlans::default() }),
+            Some(Decoder::Generic) => return Ok(ClosedPlans { generic: instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump, ..ClosedPlans::default() }),
             _ => return Ok(ClosedPlans::default()),
         }
         if instruction.op().immediate_role() == ImmediateRole::FieldLookup {

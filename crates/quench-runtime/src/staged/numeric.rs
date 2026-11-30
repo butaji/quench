@@ -125,6 +125,11 @@ pub trait NumericFrame<S: Stage>: Frame<S> + super::GlobalFrame<S> + super::Prop
     /// `ToNumeric`, `IncDec`). A frame that keeps declining answers `false`, and the row stays unresolved.
     #[inline(always)]
     fn general_operators(&self) -> bool { false }
+    /// What the Static facts of a comparison's two operands say (`compare::PairFact`): two numbers of
+    /// one domain, or two words compared by identity (addresses or `null`, booleans). `None` where the
+    /// frame holds no such facts and the decoded comparison or the words decide it.
+    #[cfg(not(stencil_build))]
+    fn static_operands(&mut self, _stage: &mut S, _operands: [Operand; 2]) -> Option<super::compare::PairFact> { None }
 
     /// Whether a store row its plan leaves takes the VM's store in place (`CallOut::StoreField`,
     /// `StoreElement`). A frame that keeps declining answers `false`, and the row stays unresolved.

@@ -168,8 +168,11 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
 fn outcome<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, comparison: Comparison,
     [left, right]: [Operand; 2], negate: bool) -> Option<S::Cond> {
     match comparison {
-        Comparison::Relation { relation, domain } =>
-            super::numeric::relation_holds(stage, frame, left, right, relation, domain),
+        Comparison::Relation { relation, domain } => {
+            #[cfg(not(stencil_build))]
+            let domain = match frame.static_operands(stage, [left, right]) { Some(PairFact::Number(fact)) => fact, _ => domain };
+            super::numeric::relation_holds(stage, frame, left, right, relation, domain)
+        }
         Comparison::Equality { strict, negated } => equality(stage, frame, [left, right], (strict, negated)),
         Comparison::Nullish { expected, strict, negated } => {
             let equal_edge = if negated == negate { Edge::Target } else { Edge::Following };
@@ -244,6 +247,10 @@ fn binary_decision<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
 #[inline(always)]
 fn equality<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, [left, right]: [Operand; 2],
     (strict, negated): (bool, bool)) -> Option<S::Cond> {
+    #[cfg(not(stencil_build))]
+    if let Some(fact) = frame.static_operands(stage, [left, right]) {
+        return statically_equal(stage, frame, [left, right], fact, negated);
+    }
     let words = [frame.operand_word(stage, left)?, frame.operand_word(stage, right)?];
     let (decided, equal) = super::generic::decide(stage, words, strict);
     let holds = if negated { stage.not(equal) } else { equal };
@@ -265,6 +272,28 @@ fn equality<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, [
         }
     };
     Some(stage.eq_imm(value, Value::TRUE.to_bits()))
+}
+
+/// What Static facts say of a comparison's two operands (`NumericFrame::static_operands`): two numbers of one
+/// domain, which a relation or an equality compares in it (rule 1, fact elimination: no tag is read), or two
+/// words of one type compared by identity (addresses and `null`, booleans). Operands of one such type compare
+/// the same loosely as strictly, so the facts decide both equalities.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PairFact { Number(Domain), Identity }
+
+/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn statically_equal<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, [left, right]: [Operand; 2],
+    fact: PairFact, negated: bool) -> Option<S::Cond> {
+    let relation = if negated { NumberRelation::NotEqual } else { NumberRelation::Equal };
+    match fact {
+        PairFact::Number(domain) => super::numeric::relation_holds(stage, frame, left, right, relation, domain),
+        PairFact::Identity => {
+            let equal = { let words = [frame.operand_word(stage, left)?, frame.operand_word(stage, right)?]; stage.eq(words[0], words[1]) };
+            Some(if negated { stage.not(equal) } else { equal })
+        }
+    }
 }
 
 /// Whether the tested operand is the one-encoding constant `expected` (not, for `negated`), by

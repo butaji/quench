@@ -5,7 +5,6 @@ use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::staged::{numeric, Domain, NegativeZero, NumberOperation, Overflow};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
-use quench_runtime::cranelift_codegen::ir::condcodes::IntCC;
 
 /// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so a
 /// truncated integer operation whose exact result stays within it computes as the wrapping int32 one.
@@ -296,13 +295,9 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
     }
 }
 
-/// Whether `function` reads its `this` (a `this` load, field read or field store).
+/// Whether `function` reads its `this`: the engine's one fact of it (`bytecode::activation_reads_this`).
 pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
-    cx.bodies.code(function).iter().any(|instruction| match instruction.op() {
-        Op::LoadThis | Op::SetThisField => true,
-        Op::GetField => matches!(instruction.field_lookup(), Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) if base == quench_runtime::bytecode::FieldBase::THIS),
-        _ => false,
-    })
+    quench_runtime::bytecode::activation_reads_this(cx.program, cx.program.function(function as usize))
 }
 
 /// Whether `console.log` writes `value` as a residual line keeps it.
@@ -310,22 +305,5 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
         Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Exact(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
-    }
-}
-
-/// Whether the operator code `operator` is `op`.
-pub(super) fn is_op(operator: u32, op: B) -> bool {
-    operator == op as u32
-}
-
-/// The integer condition code a comparison jump branches on for `operator`.
-pub(super) fn int_condition(operator: u32) -> IntCC {
-    match () {
-        _ if is_op(operator, B::LessThan) => IntCC::SignedLessThan,
-        _ if is_op(operator, B::LessEqualThan) => IntCC::SignedLessThanOrEqual,
-        _ if is_op(operator, B::GreaterThan) => IntCC::SignedGreaterThan,
-        _ if is_op(operator, B::GreaterEqualThan) => IntCC::SignedGreaterThanOrEqual,
-        _ if is_op(operator, B::StrictEquality) || is_op(operator, B::Equality) => IntCC::Equal,
-        _ => IntCC::NotEqual,
     }
 }

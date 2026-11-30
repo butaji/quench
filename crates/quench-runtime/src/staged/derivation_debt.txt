@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 861
+# total 858
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -487,7 +487,7 @@
 ../../quench/src/aot/residual/kinds.rs op:SetThisField 1
 ../../quench/src/aot/residual/kinds.rs op:StoreEnvLocal 1
 ../../quench/src/aot/residual/ops.rs op:Binary 1
-../../quench/src/aot/residual/ops.rs op:GetField 2
+../../quench/src/aot/residual/ops.rs op:GetField 1
 ../../quench/src/aot/residual/ops.rs op:GetIndex 1
 ../../quench/src/aot/residual/ops.rs op:IncDec 1
 ../../quench/src/aot/residual/ops.rs op:JumpBinaryFalse 1
@@ -495,10 +495,9 @@
 ../../quench/src/aot/residual/ops.rs op:LoadConst 2
 ../../quench/src/aot/residual/ops.rs op:LoadEnvLocal 1
 ../../quench/src/aot/residual/ops.rs op:LoadName 1
-../../quench/src/aot/residual/ops.rs op:LoadThis 2
+../../quench/src/aot/residual/ops.rs op:LoadThis 1
 ../../quench/src/aot/residual/ops.rs op:MakeArray 1
 ../../quench/src/aot/residual/ops.rs op:Move 1
-../../quench/src/aot/residual/ops.rs op:SetThisField 1
 ../../quench/src/aot/residual/ops.rs op:Unary 1
 ../../quench/src/aot/residual/union.rs op:GetField 1
 bytecode/validate.rs is:is_call_with_eval_flags 2

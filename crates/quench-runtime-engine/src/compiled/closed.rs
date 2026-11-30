@@ -51,9 +51,11 @@ pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
 
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
-/// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows).
+/// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
+/// whether the operands' facts decide a generic step's domain (`generic`: a comparison of two numbers or two
+/// objects' addresses).
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ClosedPlans { pub field: Option<FieldAt>, pub store: Option<StoreAt>, pub call: bool }
+pub struct ClosedPlans { pub field: Option<FieldAt>, pub store: Option<StoreAt>, pub call: bool, pub generic: bool }
 
 impl staged::property::PlanSource for ClosedPlans {
     fn field_plan(&self, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<staged::property::FieldPlan<'_>> {
@@ -103,10 +105,18 @@ struct ClosedFrame<'h, H: Homes> {
     plans: ClosedPlans,
     /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
     called: Option<staged::Invocation>,
+    /// The program's constants, which a constant operand names.
+    context: DecodeContext<'h>,
 }
 
 impl<H: Homes> ClosedFrame<'_, H> {
+    /// `operand`'s word and representation: a register's from its home, a constant's by its value.
     fn operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<(ir::Value, Rep)> {
+        if operand.kind() == Some(quench_runtime::bytecode::OperandKind::Constant) {
+            if let Some(constant) = self.context.constant_at.and_then(|at| at(usize::from(operand.payload()))) {
+                return Some(constant_word(stage, constant.value)).filter(|(_, rep)| *rep != Rep::Static);
+            }
+        }
         self.homes.read(stage.builder, operand)
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
@@ -203,6 +213,18 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    /// Two numbers compare in int32 where both are, else in binary64; two addresses (or `null`) or two
+    /// booleans by their words: all by the operands' Static representations.
+    fn static_operands(&mut self, stage: &mut Emit<'_, '_>, [left, right]: [Operand; 2]) -> Option<staged::compare::PairFact> {
+        use staged::compare::PairFact;
+        let (Some((_, left)), Some((_, right))) = (self.operand(stage, left), self.operand(stage, right)) else { return None };
+        match (left, right) {
+            (Rep::Int32, Rep::Int32) => Some(PairFact::Number(staged::Domain::Int32)),
+            (Rep::Int32 | Rep::Float64, Rep::Int32 | Rep::Float64) => Some(PairFact::Number(staged::Domain::Float64)),
+            (Rep::Word, Rep::Word) | (Rep::Byte, Rep::Byte) => Some(PairFact::Identity),
+            _ => None,
+        }
+    }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
     fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Int32<ir::Value>> {
@@ -226,6 +248,10 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
     }
     fn miss(&self) -> ir::Block { self.miss }
+    /// An operand's word is the word its representation holds (a register's or a constant's).
+    fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
+        self.operand(stage, operand).map(|(word, _)| word)
+    }
     fn int_fact(&self) -> Rep { Rep::Int32 }
     fn number_fact(&self) -> Rep { Rep::Float64 }
 }
@@ -236,7 +262,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<ir::Value, Residue> {
     let miss = builder.create_block();
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans: ClosedPlans::default(), called: None };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans: ClosedPlans::default(), called: None, context: DecodeContext::EMPTY };
     let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, operation);
     let residue = frame.residue;
     match step {
@@ -263,12 +289,13 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Flow) => true,
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
+        Some(Decoder::Generic) => plans.generic,
         _ => false,
     };
     let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };
     let miss = builder.create_block();
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context };
     let step = staged::step(&mut stage, &mut frame, operation);
     if frame.residue || has_predecessor(builder, miss) { return Err(Residue) }
     if let Some(site) = frame.called { return Ok(Some(Stepped::Call(site))) }
