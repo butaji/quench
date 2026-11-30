@@ -174,9 +174,7 @@ impl Vm {
         frame.locals.clear();
         if function.locals != 0 {
             frame.locals.extend_from_slice(local_arguments);
-            frame
-                .locals
-                .resize(usize::from(function.locals), Value::UNDEFINED);
+            frame.locals.resize(usize::from(function.locals), Value::UNDEFINED);
         }
         frame.prepare_wasm_registers(function, arguments);
         frame.place(id, program, env, Value::UNDEFINED, with_base);
@@ -317,10 +315,7 @@ impl Vm {
         match result? {
             FrameOutcome::Complete(value) => {
                 let outcome = if capture_constructor_this {
-                    FrameOutcome::ConstructComplete {
-                        value,
-                        this: frame.this,
-                    }
+                    FrameOutcome::ConstructComplete { value, this: frame.this }
                 } else {
                     FrameOutcome::Complete(value)
                 };
