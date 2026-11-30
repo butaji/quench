@@ -42,6 +42,10 @@ const ARENA_BYTES: usize = 1 << 30;
 /// Free blocks of at least this class (64 KiB) are returned one by one while another thread
 /// still holds a live block (a reset is impossible then); smaller ones stay, a few pages each.
 const PARTIAL_RELEASE_SHIFT: u32 = 16;
+/// log2 of the system page: `release_phase` returns the free blocks of a page or more.
+const PAGE_SHIFT: u32 = 12;
+/// Bits in one word of the free bitmaps.
+const WORD_BITS: usize = 64;
 
 const _: () = assert!(MAX_SMALL_BYTES.is_power_of_two() && MIN_SHIFT > MAX_SMALL_BYTES.trailing_zeros());
 // A block of a page or more starts on a page: every block starts at a multiple of its size.
@@ -70,7 +74,7 @@ const fn bits_base(class: usize) -> usize {
     let mut base = 0;
     let mut below = 0;
     while below < class {
-        base += (ARENA_BYTES >> (below as u32 + MIN_SHIFT)).div_ceil(64);
+        base += (ARENA_BYTES >> (below as u32 + MIN_SHIFT)).div_ceil(WORD_BITS);
         below += 1;
     }
     base
@@ -80,7 +84,7 @@ const FREE_WORDS: usize = bits_base(CLASSES);
 /// The word and bit of the block at `offset` of class `class` in `free_bits`.
 fn free_word(class: usize, offset: usize) -> (usize, u64) {
     let index = offset >> (class as u32 + MIN_SHIFT);
-    (bits_base(class) + index / 64, 1 << (index % 64))
+    (bits_base(class) + index / WORD_BITS, 1 << (index % WORD_BITS))
 }
 
 const fn class_bytes(class: usize) -> usize { 1 << (class as u32 + MIN_SHIFT) }
@@ -88,7 +92,7 @@ const fn class_bytes(class: usize) -> usize { 1 << (class as u32 + MIN_SHIFT) }
 impl Arena {
     /// The words of class `class`'s free bits that cover the used span.
     fn class_words(&self, class: usize) -> std::ops::Range<usize> {
-        bits_base(class)..bits_base(class) + (self.used >> (class as u32 + MIN_SHIFT)).div_ceil(64)
+        bits_base(class)..bits_base(class) + (self.used >> (class as u32 + MIN_SHIFT)).div_ceil(WORD_BITS)
     }
 
     fn is_free(&self, class: usize, offset: usize) -> bool {
@@ -106,7 +110,7 @@ impl Arena {
         let words = self.class_words(class);
         let first = words.start;
         let (word, bits) = words.map(|word| (word, self.free_bits[word])).find(|(_, bits)| *bits != 0)?;
-        let offset = ((word - first) * 64 + bits.trailing_zeros() as usize) << (class as u32 + MIN_SHIFT);
+        let offset = ((word - first) * WORD_BITS + bits.trailing_zeros() as usize) << (class as u32 + MIN_SHIFT);
         self.set_free(class, offset, false);
         Some(offset)
     }
@@ -128,8 +132,8 @@ impl Arena {
         let first = self.class_words(class).start;
         self.class_words(class).flat_map(move |word| {
             let bits = self.free_bits[word];
-            (0..64).filter(move |bit| bits & (1 << bit) != 0)
-                .map(move |bit| ((word - first) * 64 + bit) << (class as u32 + MIN_SHIFT))
+            (0..WORD_BITS).filter(move |bit| bits & (1 << bit) != 0)
+                .map(move |bit| ((word - first) * WORD_BITS + bit) << (class as u32 + MIN_SHIFT))
         })
     }
 }
@@ -256,7 +260,7 @@ pub fn release() {
 /// `release`, returning every free block of a page or more while blocks stay live: a phase
 /// that ends (`leave`) with a few of its blocks kept returns the rest of its pages.
 pub fn release_phase() {
-    release_from(12);
+    release_from(PAGE_SHIFT);
 }
 
 fn release_from(partial_release_shift: u32) {
