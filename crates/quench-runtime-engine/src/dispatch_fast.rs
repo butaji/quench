@@ -256,6 +256,12 @@ const HOLDER_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 2;
 /// (`Vm::own_constant_operands`), as `INHERITED_HINT` no object's exact shape.
 const OWN_CONSTANT_HINT: u32 = quench_runtime::vm::NO_FIELD_RECEIVER - 3;
 
+/// The bits a loop site's address spans: the record keeps its low 16 bits in `a`, the next in `b`,
+/// the next in `c`, and the rest must be zero (`set_loop_site`).
+const LOOP_SITE_B_SHIFT: u32 = 16;
+const LOOP_SITE_C_SHIFT: u32 = 32;
+const LOOP_SITE_HIGH_SHIFT: u32 = 48;
+
 #[quench_macros::ext(LaneInstructionOps1)]
 impl LaneInstruction {
     /// The own-field hint of a `GetField` or `SetField` record: an exact receiver shape and the
@@ -293,7 +299,7 @@ impl LaneInstruction {
     /// `a`, `b` and `c`, which a jump record leaves unused, so the operand keeps the jump's distance.
     #[inline(always)]
     fn loop_site(&self) -> &LoopSite {
-        let address = u64::from(self.a) | u64::from(self.b) << 16 | u64::from(self.c) << 32;
+        let address = u64::from(self.a) | u64::from(self.b) << LOOP_SITE_B_SHIFT | u64::from(self.c) << LOOP_SITE_C_SHIFT;
         // SAFETY: `install_loop_sites` writes the address of a live site of the view, which holds this record.
         unsafe { &*(address as usize as *const LoopSite) }
     }
@@ -302,12 +308,12 @@ impl LaneInstruction {
     /// bits, which the install then keeps from having sites.
     fn set_loop_site(&mut self, site: &LoopSite) -> bool {
         let address = site as *const LoopSite as usize as u64;
-        if address >> 48 != 0 {
+        if address >> LOOP_SITE_HIGH_SHIFT != 0 {
             return false;
         }
         self.a = address as u16;
-        self.b = (address >> 16) as u16;
-        self.c = (address >> 32) as u16;
+        self.b = (address >> LOOP_SITE_B_SHIFT) as u16;
+        self.c = (address >> LOOP_SITE_C_SHIFT) as u16;
         true
     }
 

@@ -3,6 +3,9 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+
+/// How much a refused re-ask's wait doubles per refusal under one epoch (`refuse_warming`).
+const REASK_GROWTH: u32 = 2;
 use crate::compiled::loop_model;
 
 use crate::compiled::tier_policy::MAX_ENTRY_BACKOFF;
@@ -151,7 +154,7 @@ impl super::LoopSite {
     pub(crate) fn refuse_warming(&self, own: &super::LaneView, warmup: u32) {
         let epoch = own.body_epoch();
         let same = self.refused_epoch.get() == epoch;
-        let span = if same { self.refused_span.get().saturating_mul(2).min(MAX_REASK_WAIT) } else { warmup.max(1) };
+        let span = if same { self.refused_span.get().saturating_mul(REASK_GROWTH).min(MAX_REASK_WAIT) } else { warmup.max(1) };
         self.refused_view.set(std::ptr::from_ref(own));
         self.refused_epoch.set(epoch);
         self.refused_span.set(span);

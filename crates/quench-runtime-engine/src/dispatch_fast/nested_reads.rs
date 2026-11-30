@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The bit a formed nested record's slot and base start at in its `mode` word (`nested_mode`).
+const NESTED_SLOT_SHIFT: u32 = 32;
+const NESTED_BASE_SHIFT: u32 = 48;
+
 /// The intrinsic geometry getter's value of `atom` on `base` (`Vm::typed_array_geometry_read`)
 /// for a geometry name (`AtomClass::VIRTUAL_FIELD`); `None` for any other read.
 #[inline(always)]
@@ -252,11 +256,11 @@ pub(super) unsafe fn requicken_nested(cx: *mut LaneContext, r: Registers, ip: Ip
 /// The `mode` word of a formed nested record: the intermediate object's layout id (bits 0..32) and its slot
 /// (32..48), and the site's base (48..64), which the formed row reads with no site or cache lookup.
 pub(super) const fn nested_mode(layout: u32, slot: u16, base: quench_runtime::bytecode::FieldBase) -> u64 {
-    layout as u64 | (slot as u64) << 32 | (base.0 as u64) << 48
+    layout as u64 | (slot as u64) << NESTED_SLOT_SHIFT | (base.0 as u64) << NESTED_BASE_SHIFT
 }
 
 /// The second hop and base `nested_mode` packed.
 #[inline(always)]
 pub(crate) const fn nested_mode_parts(mode: u64) -> (u32, u16, quench_runtime::bytecode::FieldBase) {
-    (mode as u32, (mode >> 32) as u16, quench_runtime::bytecode::FieldBase((mode >> 48) as u16))
+    (mode as u32, (mode >> NESTED_SLOT_SHIFT) as u16, quench_runtime::bytecode::FieldBase((mode >> NESTED_BASE_SHIFT) as u16))
 }

@@ -2,6 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The wide record of a superinstruction's second and fourth parts (`literal_value_in_lane`).
+const WIDE_SECOND: usize = 2;
+const WIDE_OBJECT: usize = 3;
+
 /// A capture of a root environment's global var or global lexical
 /// (`Vm::plain_projected_root_binding`), which a script's functions read for its top-level
 /// `var`s, and in an eval script's context its `let`s and `const`s: the capture's environment
@@ -318,7 +322,7 @@ pub(super) unsafe fn literal_value_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let parts = &code.superinstructions.get(i.imm() as usize)?.wide;
-    let [array, first, second, object] = [parts[0], parts[1], parts[2], parts[3]];
+    let [array, first, second, object] = [parts[0], parts[1], parts[WIDE_SECOND], parts[WIDE_OBJECT]];
     let start = array.constant_index();
     let elements = vm.programs.const_array(
         unsafe { (*cx).program },

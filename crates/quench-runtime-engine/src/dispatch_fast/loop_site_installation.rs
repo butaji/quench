@@ -2,6 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
+const MOVE_PAIR_SPAN: usize = 2;
+
 /// Whether a record holds an own-field hint (`LaneInstruction::field_hint`) in a `field`
 /// operand: every field read or store's of its receiver, and a global name access's or top-level
 /// `var` capture read's of the global object (`name_row`, `lane_load_root_var`).
@@ -48,8 +51,8 @@ pub(super) fn install_loop_sites<'live>(
     // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
     // chain can sit ahead of one.
     let fused_into = |pc: usize| {
-        let pair = pc >= 2
-            && records[pc - 2].handler == move_pair_jump_handler() as *const ();
+        let pair = pc >= MOVE_PAIR_SPAN
+            && records[pc - MOVE_PAIR_SPAN].handler == move_pair_jump_handler() as *const ();
         // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
         // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
         pair || table_entries.contains(pc)

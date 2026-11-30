@@ -2,6 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// Odd multiplier that spreads a callee's function index over the noted slots.
+const NOTED_SLOT_MIX: usize = 0x9E37;
+
 /// Whether a leaf of `form` runs with its receiver bound (`THIS_LEAF`, `CONTEXT_LEAF`).
 #[inline(always)]
 pub(super) const fn leaf_binds_this(form: LeafForm) -> bool {
@@ -11,7 +14,7 @@ pub(super) const fn leaf_binds_this(form: LeafForm) -> bool {
 /// The `LaneStack::noted` entry of a link address and callee function.
 #[inline(always)]
 pub(super) fn noted_slot(address: usize, function: u32) -> usize {
-    ((address >> 1) ^ (function as usize).wrapping_mul(0x9E37)) & (NOTED_SITE_CALLEES - 1)
+    ((address >> 1) ^ (function as usize).wrapping_mul(NOTED_SLOT_MIX)) & (NOTED_SITE_CALLEES - 1)
 }
 
 /// The script target index a call link names, with or without `PLAIN_LINK`.

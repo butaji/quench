@@ -2,6 +2,28 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// Own-field site numbers per storage form: the `this` and register sites of one form (`own_site`).
+const SITES_PER_FORM: u8 = 2;
+/// `OWN_FORMS` indices `own_form_index` names: an arena run of a plain hint (tagged or untagged),
+/// extras (tagged or untagged), packed inline values, a narrow run, and the hinted forms.
+const PLAIN_TAGGED_FORM_INDEX: usize = 6;
+const PLAIN_UNTAGGED_FORM_INDEX: usize = 1;
+const EXTRAS_TAGGED_FORM_INDEX: usize = 7;
+const EXTRAS_UNTAGGED_FORM_INDEX: usize = 2;
+const INLINE_FORM_INDEX: usize = 3;
+const HINTED_TAGGED_FORM_INDEX: usize = 8;
+const HINTED_UNTAGGED_FORM_INDEX: usize = 4;
+const NARROW_FORM_INDEX: usize = 5;
+/// Offsets past `OWN_FORMS` of the site indices `own_site_form` names beyond the table.
+const TAGGED_SLOTS_OFFSET: usize = 7;
+const UNFORMED_OFFSET: usize = 31;
+const EXTRAS_OFFSET: usize = 32;
+const EXTRAS_TAGGED_OFFSET: usize = 33;
+/// Hops of a nested read, each of two storage-form classes (`nested_hop_class`).
+const NESTED_HOP_CLASSES: usize = 2;
+/// Arguments of the two-argument Math call sites (`math_arity`).
+pub(super) const MATH_CALL2_ARITY: usize = 2;
+
 /// The value the primary own entry of site `site` reads in `object`, in whatever storage form
 /// the object keeps it: the site row (`primary_own_field_hit`) reads arena runs and packed
 /// values; an object whose values a collection narrowed (`NARROW_FORM`) is read through the
@@ -107,9 +129,9 @@ pub(crate) const fn store_formed_site(site: u8) -> bool {
 /// values'. Extras and narrow runs have none: their stores stay plain.
 pub(super) fn store_formed_handler<const OP: u16>(form: usize) -> Option<Handler> {
     match form {
-        1 | 6 => Some(if const { this_store_op(OP) } { generated_row!(OP, ACC_NONE, own_site(true, STORE_FLAT)) }
+        PLAIN_UNTAGGED_FORM_INDEX | PLAIN_TAGGED_FORM_INDEX => Some(if const { this_store_op(OP) } { generated_row!(OP, ACC_NONE, own_site(true, STORE_FLAT)) }
             else { generated_row!(OP, ACC_NONE, own_site(false, STORE_FLAT)) }),
-        3 => Some(if const { this_store_op(OP) } { generated_row!(OP, ACC_NONE, own_site(true, STORE_INLINE)) }
+        INLINE_FORM_INDEX => Some(if const { this_store_op(OP) } { generated_row!(OP, ACC_NONE, own_site(true, STORE_INLINE)) }
             else { generated_row!(OP, ACC_NONE, own_site(false, STORE_INLINE)) }),
         _ => None,
     }
@@ -126,7 +148,7 @@ pub(crate) fn requicken_store_form<const OP: u16>(script: *mut LaneContext, ip: 
 
 /// The site fact (`generated_row`'s `FLAG`) of an own-field read of `this` (else of a register) whose
 /// hint fixes form `OWN_FORMS[form]`. Zero is no site: the row reads it as unread.
-pub(super) const fn own_site(this: bool, form: usize) -> u8 { 1 + (form as u8) * 2 + this as u8 }
+pub(super) const fn own_site(this: bool, form: usize) -> u8 { 1 + (form as u8) * SITES_PER_FORM + this as u8 }
 
 /// Whether site `site` is a read through a prototype hint.
 pub(crate) const fn held_site(site: u8) -> bool {
@@ -169,8 +191,8 @@ pub(crate) const fn nested_hop_forms(site: u8) -> [Form; 2] {
 /// hint's form through `own_form_index`, which folds `FLOAT_SLOTS` at this requicken.
 pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
     match own_form_index(Some(layout)) {
-        6 => Some(0),
-        3 => Some(1),
+        PLAIN_TAGGED_FORM_INDEX => Some(0),
+        INLINE_FORM_INDEX => Some(1),
         _ => None,
     }
 }
@@ -178,7 +200,7 @@ pub(super) fn nested_hop_class(layout: u32) -> Option<usize> {
 /// The formed nested row of the classes `first` and `second` (`nested_hop_class`).
 pub(super) fn nested_formed_handler(first: usize, second: usize) -> Handler {
     macro_rules! row { ($site:expr) => { generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as Handler } }
-    [row!(NESTED_FLAT_FLAT), row!(NESTED_FLAT_INLINE), row!(NESTED_INLINE_FLAT), row!(NESTED_INLINE_INLINE)][first * 2 + second]
+    [row!(NESTED_FLAT_FLAT), row!(NESTED_FLAT_INLINE), row!(NESTED_INLINE_FLAT), row!(NESTED_INLINE_INLINE)][first * NESTED_HOP_CLASSES + second]
 }
 
 pub(crate) const fn general_site(site: u8) -> bool { site == GENERAL_THIS || site == GENERAL_REGISTER }
@@ -229,7 +251,7 @@ pub(crate) const fn math_site(site: u8) -> bool {
 
 /// The number of arguments the Math call of math site `site` passes.
 pub(crate) const fn math_arity(site: u8) -> usize {
-    if site == MATH_CALL_SITE { 1 } else { 2 }
+    if site == MATH_CALL_SITE { 1 } else { MATH_CALL2_ARITY }
 }
 
 /// Whether site `site` is a sinking read (`SINK_SITE`).
@@ -266,12 +288,12 @@ pub(crate) const fn cached_field_site(site: u8) -> bool {
     site == CACHED_FIELD_THIS || site == CACHED_FIELD_REGISTER
 }
 
-pub(crate) const fn returning_site(this: bool, leaf: u8) -> u8 { own_site(this, RETURNING_FORM) + 2 * leaf }
+pub(crate) const fn returning_site(this: bool, leaf: u8) -> u8 { own_site(this, RETURNING_FORM) + SITES_PER_FORM * leaf }
 
 pub(crate) const fn returning_field_site(site: u8) -> bool { site >= RETURNING_BASE }
 
 /// Saturating: a const branch for a site of another family still instantiates the call.
-pub(crate) const fn returning_leaf(site: u8) -> u8 { site.saturating_sub(RETURNING_BASE) / 2 }
+pub(crate) const fn returning_leaf(site: u8) -> u8 { site.saturating_sub(RETURNING_BASE) / SITES_PER_FORM }
 
 /// Whether `handler` is the returning own-field row of no leaf form, at `this` or a register
 /// (`returning_site`): the leaf call's reads recognise it as the own read it is.
@@ -303,12 +325,12 @@ pub(crate) const fn own_site_this(site: u8) -> bool { site.wrapping_sub(1) & 1 =
 
 /// The storage form own-field site `site` fixes (`OWN_FORMS`); `HINTED_FORM` for none.
 pub(crate) const fn own_site_form(site: u8) -> u32 {
-    let index = (site.wrapping_sub(1) / 2) as usize;
+    let index = (site.wrapping_sub(1) / SITES_PER_FORM) as usize;
     if index < OWN_FORMS.len() { OWN_FORMS[index] }
-    else if index == OWN_FORMS.len() + 7 { quench_runtime::staged::TAGGED_SLOTS }
-    else if index == OWN_FORMS.len() + 31 { 0 }
-    else if index == OWN_FORMS.len() + 32 { quench_runtime::value_vec::EXTRAS_FORM }
-    else if index == OWN_FORMS.len() + 33 { quench_runtime::value_vec::EXTRAS_FORM | quench_runtime::staged::TAGGED_SLOTS }
+    else if index == OWN_FORMS.len() + TAGGED_SLOTS_OFFSET { quench_runtime::staged::TAGGED_SLOTS }
+    else if index == OWN_FORMS.len() + UNFORMED_OFFSET { 0 }
+    else if index == OWN_FORMS.len() + EXTRAS_OFFSET { quench_runtime::value_vec::EXTRAS_FORM }
+    else if index == OWN_FORMS.len() + EXTRAS_TAGGED_OFFSET { quench_runtime::value_vec::EXTRAS_FORM | quench_runtime::staged::TAGGED_SLOTS }
     else if index == STORE_FLAT { 0 }
     else if index == STORE_INLINE { quench_runtime::value_vec::INLINE_FORM }
     else { HINTED_FORM }
@@ -319,11 +341,17 @@ pub(crate) const fn own_site_form(site: u8) -> u32 {
 pub(crate) const fn own_site_decodes(site: u8) -> bool {
     // A formed nested read's hops are flat runs of tagged words or packed values (`nested_hop_class`).
     if nested_site(site) && site != NESTED_SITE { return false; }
-    if held_site(site) || site == STRING_SITE || site == NUMBER_SITE || inherited_site(site) || own_constant_site(site) || length_site(site)
-        || host_read_site(site) || private_field_site(site) || cached_field_site(site) { return false; }
+    if reads_no_slot_word(site) { return false; }
     let form = own_site_form(site);
     form == HINTED_FORM || (form & quench_runtime::staged::TAGGED_SLOTS == 0 && form != quench_runtime::value_vec::INLINE_FORM
         && form != quench_runtime::value_vec::NARROW_FORM)
+}
+
+/// Whether own-field site `site` reads a word that holds no slot to decode: a held, string, number,
+/// inherited, constant, length, host, private or cached read.
+const fn reads_no_slot_word(site: u8) -> bool {
+    held_site(site) || site == STRING_SITE || site == NUMBER_SITE || inherited_site(site) || own_constant_site(site) || length_site(site)
+        || host_read_site(site) || private_field_site(site) || cached_field_site(site)
 }
 
 /// The value of slot word `word` an own-field read at a decoding site took: a fixed untagged form holds raw
@@ -342,15 +370,15 @@ pub(super) fn own_form_index(hint: Option<u32>) -> usize {
     // The hint is a layout id; its form bits are its entry's (`layouts::auxiliary`).
     match hint.map(quench_runtime::tier_surface::layouts::auxiliary) {
         None => 0,
-        Some(hint) if hint & NARROW_FORM != 0 => 5,
+        Some(hint) if hint & NARROW_FORM != 0 => NARROW_FORM_INDEX,
         Some(hint) => match (hint & (INLINE_FORM | EXTRAS_FORM), tagged) {
-            (0, true) => 6,
-            (0, false) => 1,
-            (EXTRAS_FORM, true) => 7,
-            (EXTRAS_FORM, false) => 2,
-            (INLINE_FORM, _) => 3,
-            (_, true) => 8,
-            (_, false) => 4,
+            (0, true) => PLAIN_TAGGED_FORM_INDEX,
+            (0, false) => PLAIN_UNTAGGED_FORM_INDEX,
+            (EXTRAS_FORM, true) => EXTRAS_TAGGED_FORM_INDEX,
+            (EXTRAS_FORM, false) => EXTRAS_UNTAGGED_FORM_INDEX,
+            (INLINE_FORM, _) => INLINE_FORM_INDEX,
+            (_, true) => HINTED_TAGGED_FORM_INDEX,
+            (_, false) => HINTED_UNTAGGED_FORM_INDEX,
         },
     }
 }
@@ -360,5 +388,5 @@ pub(super) fn own_form_index(hint: Option<u32>) -> usize {
 /// inline values, whose layout it then reads untested; `None` for the form of no particular hint.
 pub(super) fn own_formed_handler<const THIS: bool>(hint: Option<u32>) -> Handler {
     macro_rules! row { ($site:expr) => { generated_row!(FIELD_LEAF_READ, ACC_NONE, $site) as Handler } }
-    own_sites!(row)[own_form_index(hint) * 2 + usize::from(!THIS)]
+    own_sites!(row)[own_form_index(hint) * usize::from(SITES_PER_FORM) + usize::from(!THIS)]
 }

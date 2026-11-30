@@ -2,6 +2,11 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The liveness mask the record two past the call's `pc` reads (`call_awaited_marked_in_lane`).
+const MASK_AHEAD: usize = 2;
+/// The first opcode past the table's first 256, which only generated rows serve (`handler_for`).
+const FIRST_GENERATED_OP: u16 = 256;
+
 /// The handler serving opcode `OP` whose accumulator field is `ACC`, derived
 /// from the opcode's semantic family; `None` when the general path executes
 /// the opcode.
@@ -12,7 +17,7 @@ pub(super) const fn handler_for<const OP: u16, const BACKWARD: bool, const ACC: 
     };
     // Past the first 256 opcodes only generated rows run in the lane; the rest leave it, as
     // before the table covered them, and instantiate nothing.
-    if OP >= 256 && !admits_row(op) && !jumps_by_row(op) {
+    if OP >= FIRST_GENERATED_OP && !admits_row(op) && !jumps_by_row(op) {
         return None;
     }
     if jumps_by_row(op) {
@@ -240,7 +245,7 @@ pub(super) fn call_awaited_marked_in_lane<'live>(
     let feeds = awaited.register_b() == result
         && (awaited.result_register() == result
             || live()
-                .and_then(|masks| masks.get(pc + 2))
+                .and_then(|masks| masks.get(pc + MASK_AHEAD))
                 .is_some_and(|live| quench_runtime::compile::liveness::register_dead(live, usize::from(result))));
     if !feeds {
         return operand;

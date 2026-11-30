@@ -2,6 +2,12 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The argument copies the cross-plain handlers assume (`FIXED_ARGUMENT_COPIES`).
+const COPY_COUNT_ASSERTED: u16 = 4;
+/// The two- and three-argument cross-plain call rows (`cross_plain_handler`).
+const CROSS_PLAIN_ARGC_2: u16 = 2;
+const CROSS_PLAIN_ARGC_3: u16 = 3;
+
 /// Sets whether the lane run calls script functions (`LaneContext::script_calls`), which the
 /// lane's admission mirrors (`LaneStack::set_script_calls`).
 ///
@@ -174,7 +180,7 @@ pub(super) fn specialize_script_calls(records: &mut [LaneInstruction], undefined
         let plain = undefined.is_some_and(|register| u16::from(register) == record.c);
         let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
         let argc = ImmediateLayout::argument_count(record.imm());
-        const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+        const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
         record.handler = script_call_row(argc, plain, returns) as *const ();
     }
 }
@@ -252,12 +258,12 @@ pub(super) fn array_iteration_result_in_lane(vm: &mut Vm, iterator: Value) -> Op
 /// The `script_call_cross_plain_miss` instantiation of a window of `argc` values, at most
 /// `FIXED_ARGUMENT_COPIES`.
 pub(super) fn cross_plain_handler(argc: u16) -> Handler {
-    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
     match argc {
         0 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_0 as u16 }>(),
         1 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_1 as u16 }>(),
-        2 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_2 as u16 }>(),
-        3 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_3 as u16 }>(),
+        CROSS_PLAIN_ARGC_2 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_2 as u16 }>(),
+        CROSS_PLAIN_ARGC_3 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_3 as u16 }>(),
         _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_4 as u16 }>(),
     }
 }
