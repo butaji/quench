@@ -2152,17 +2152,8 @@ impl Vm {
         &mut self, record_id: u32, cache: FieldCache, value: Value,
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
-        if !LOGS && layout == crate::heap::PropertyStoreLayout::Preserve {
-            // The unlogged store the generated store row makes through a hint: one compare
-            // proves the exact shape and the arena form (`Object::formed_plain_start`), then
-            // the store gate; any other form takes the staged store. A refusal changes nothing,
-            // so an observed arena's store goes on to the flat store below.
-            // SAFETY: a direct object's live record; the exact shape covers the slot.
-            if cache.holder == NO_FIELD_HOLDER
-                && unsafe { crate::staged::store::concrete_own_store(&mut self.heap, record_id, cache.receiver, false, cache.slot, value) }
-            {
-                return true;
-            }
+        if !LOGS && layout == crate::heap::PropertyStoreLayout::Preserve && self.hinted_unlogged_store(record_id, cache, value) {
+            return true;
         }
         let receiver = self.heap.object_record_by_id(record_id);
         if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
@@ -2175,17 +2166,34 @@ impl Vm {
             return false;
         }
         if !logged {
-            // A plain arena run whose slot already holds the value's class: no join, no settling.
-            if receiver.plain_arena_start().is_some()
-                // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-                && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) } {
-                return true;
-            }
-            // SAFETY: this exact own-data shape proves the slot outside dictionary storage; the barrier admitted the store.
-            return unsafe { self.heap.record_property_set_unlogged(record_id, usize::from(cache.slot), value, layout) };
+            let plain_arena = receiver.plain_arena_start().is_some();
+            return self.store_unlogged_record_field(record_id, cache, value, layout, plain_arena);
         }
         // SAFETY: this exact own-data shape proves the slot outside dictionary storage.
         unsafe { self.heap.record_property_set_flat::<LOGS>(record_id, usize::from(cache.slot), value, layout) }
+    }
+
+    /// The unlogged store `store_record_field_entry` makes through a hint: one compare proves the
+    /// exact shape and the arena form (`Object::formed_plain_start`), then the store gate; any
+    /// other form takes the staged store. A refusal changes nothing, so an observed arena's store
+    /// goes on to the flat store.
+    fn hinted_unlogged_store(&mut self, record_id: u32, cache: FieldCache, value: Value) -> bool {
+        // SAFETY: a direct object's live record; the exact shape covers the slot.
+        cache.holder == NO_FIELD_HOLDER
+            && unsafe { crate::staged::store::concrete_own_store(&mut self.heap, record_id, cache.receiver, false, cache.slot, value) }
+    }
+
+    /// The store of `store_record_field_entry` whose barrier logs nothing: a plain arena run whose
+    /// slot already holds the value's class takes no join and no settling, and the rest is an
+    /// unlogged store of the slot.
+    fn store_unlogged_record_field(&mut self, record_id: u32, cache: FieldCache, value: Value, layout: crate::heap::PropertyStoreLayout, plain_arena: bool) -> bool {
+        if plain_arena
+            // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
+            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) } {
+            return true;
+        }
+        // SAFETY: this exact own-data shape proves the slot outside dictionary storage; the barrier admitted the store.
+        unsafe { self.heap.record_property_set_unlogged(record_id, usize::from(cache.slot), value, layout) }
     }
 
     /// A monomorphic store's copied entry, with the no-log/preserve-layout admission of
@@ -2988,29 +2996,42 @@ impl Vm {
             return None;
         }
         let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
-        if set.overflow.is_some() {
-            if !HASHED {
-                return None;
-            }
-            // The hashed entries: an own one for the receiver's shape, else one for its
-            // immediate prototype in an object record. A shape either holds the atom or not,
-            // so at most one of the two is recorded; a set of holders alone has no own one.
-            if set.holds_own
-                && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
-            {
-                // SAFETY: as for `cached_field_hit`.
-                let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
-                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
-            }
-            let holder = self.heap.record_prototype(receiver)?;
-            let entry = set.get(shape, holder.exact_shape())?;
-            debug_assert!(cached_holder_matches(holder, entry.holder));
-            // SAFETY: as for the inline holder entries below.
-            let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
-            return Some((value, PolymorphicHit::Holder(entry)));
+        let (value, hit, depth) = if set.overflow.is_some() {
+            self.hashed_polymorphic_hit::<HASHED>(receiver, set, shape)?
+        } else {
+            self.recorded_polymorphic_hit(receiver, set, shape)?
+        };
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
+        Some((value, hit))
+    }
+
+    /// The hashed entries of a site whose records overflowed (`polymorphic_field_entries_hit`),
+    /// probed where `HASHED`: an own one for the receiver's shape, else one for its immediate
+    /// prototype in an object record. A shape either holds the atom or not, so at most one of the
+    /// two is recorded; a set of holders alone has no own one. Returns the value, the entry that
+    /// answered, and the depth its hit counts at.
+    fn hashed_polymorphic_hit<const HASHED: bool>(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
+        if !HASHED {
+            return None;
         }
+        if set.holds_own
+            && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
+        {
+            // SAFETY: as for `cached_field_hit`.
+            let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
+            return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
+        }
+        let holder = self.heap.record_prototype(receiver)?;
+        let entry = set.get(shape, holder.exact_shape())?;
+        debug_assert!(cached_holder_matches(holder, entry.holder));
+        // SAFETY: as for the inline holder entries of `recorded_polymorphic_hit`.
+        let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
+        Some((value, PolymorphicHit::Holder(entry), 1))
+    }
+
+    /// The recorded entries of a site that did not overflow (`polymorphic_field_entries_hit`): the
+    /// first entry of the receiver's shape that answers, with the depth its hit counts at.
+    fn recorded_polymorphic_hit(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
         for entry in set.recorded() {
             if entry.receiver != shape {
                 continue;
@@ -3018,8 +3039,7 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
-                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
+                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
@@ -3029,8 +3049,7 @@ impl Vm {
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
-            return Some((value, PolymorphicHit::Holder(*entry)));
+            return Some((value, PolymorphicHit::Holder(*entry), 1));
         }
         None
     }
@@ -3589,13 +3608,7 @@ impl Vm {
         let getter = self.cached_field_getter(object, atom, site);
         #[cfg(feature = "profile-lane-exits")]
         if getter.is_none() {
-            super::lane_exits::record_detail(format!(
-                "field miss {} function={} shape_answers={} dictionary={}",
-                self.atom_name(atom),
-                self.heap.function(object).is_some(),
-                self.shape_property_lookup(object, atom).is_some(),
-                self.object_data(object).is_some_and(|data| self.shape_is_dictionary(data.shape())),
-            ));
+            self.record_field_miss_detail(object, atom);
         }
         #[cfg(feature = "profile-lane-exits")]
         self.record_field_probe_path(site, atom, if getter.is_some() { PROBE_GETTER_CALL } else { PROBE_GENERIC_LOOKUP });
@@ -3603,6 +3616,18 @@ impl Vm {
             Some(getter) => self.call_value(p, getter, object, &[]),
             None => self.get_property(p, object, atom),
         }
+    }
+
+    /// The diagnostic record of a field miss that found no getter (`QUENCH_TRACE`, lane exits).
+    #[cfg(feature = "profile-lane-exits")]
+    fn record_field_miss_detail(&self, object: Value, atom: Atom) {
+        super::lane_exits::record_detail(format!(
+            "field miss {} function={} shape_answers={} dictionary={}",
+            self.atom_name(atom),
+            self.heap.function(object).is_some(),
+            self.shape_property_lookup(object, atom).is_some(),
+            self.object_data(object).is_some_and(|data| self.shape_is_dictionary(data.shape())),
+        ));
     }
 
     /// Records the accessor a field read (a store, with `stores`) at `site` meets on `object` or a prototype of it,
@@ -3627,46 +3652,12 @@ impl Vm {
                 && !receiver.has_side_descriptors()
                 && self.slot_holds_accessor_part(receiver, slot, stores);
             if own_getter {
-                let Some(cell) = self.chain_cell(prototype, 0) else {
-                    return;
-                };
-                let slot_accessor = self.slot_accessor(receiver_shape, slot);
-                self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
-                self.record_accessor_entry(
-                    site,
-                    AccessorFieldCache {
-                        receiver: receiver_shape,
-                        layout: receiver_layout,
-                        prototype,
-                        holder: OWN_ACCESSOR,
-                        slot: slot as u16,
-                        slot_accessor,
-                        cell,
-                        next: NO_ACCESSOR_FIELD,
-                        getter: Value::UNDEFINED,
-                        answer: super::AccessorForward::None,
-                    },
-                );
+                self.record_own_accessor(site, object, atom, (receiver_shape, receiver_layout, prototype), slot);
             }
             return;
         }
-        let mut link = prototype;
-        let mut depth = 0u8;
-        let (holder, slot) = loop {
-            let Some(data) = self.heap.ordinary_object(link) else {
-                return;
-            };
-            if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
-                return;
-            }
-            let Some(next_depth) = depth.checked_add(1) else {
-                return;
-            };
-            depth = next_depth;
-            if let Some(slot) = self.shape_slot(data.shape(), atom) {
-                break (link, slot);
-            }
-            link = data.proto();
+        let Some((holder, slot, depth)) = self.accessor_holder_walk(atom, prototype) else {
+            return;
         };
         let Some(holder_object) = self.heap.ordinary_object(holder) else {
             return;
@@ -3698,6 +3689,52 @@ impl Vm {
                 answer: super::AccessorForward::None,
             },
         );
+    }
+
+    /// The entry of an own accessor at `slot` of the receiver `(shape, layout, prototype)` that
+    /// `record_accessor_field_cache` records for `site`, with its fact.
+    fn record_own_accessor(&mut self, site: usize, object: Value, atom: Atom, receiver: (u32, u32, Value), slot: usize) {
+        let (receiver_shape, receiver_layout, prototype) = receiver;
+        let Some(cell) = self.chain_cell(prototype, 0) else {
+            return;
+        };
+        let slot_accessor = self.slot_accessor(receiver_shape, slot);
+        self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
+        self.record_accessor_entry(
+            site,
+            AccessorFieldCache {
+                receiver: receiver_shape,
+                layout: receiver_layout,
+                prototype,
+                holder: OWN_ACCESSOR,
+                slot: slot as u16,
+                slot_accessor,
+                cell,
+                next: NO_ACCESSOR_FIELD,
+                getter: Value::UNDEFINED,
+                answer: super::AccessorForward::None,
+            },
+        );
+    }
+
+    /// The walk `record_accessor_field_cache` makes up the prototypes from `prototype` for `atom`:
+    /// the first ordinary prototype whose shape holds the name, with its slot and how many links
+    /// above the receiver it is. `None` where the walk meets an arguments object, a prototype
+    /// without an ordinary shape that answers the name, or more links than a `u8` counts.
+    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, usize, u8)> {
+        let mut link = prototype;
+        let mut depth = 0u8;
+        loop {
+            let data = self.heap.ordinary_object(link)?;
+            if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
+                return None;
+            }
+            depth = depth.checked_add(1)?;
+            if let Some(slot) = self.shape_slot(data.shape(), atom) {
+                return Some((link, slot, depth));
+            }
+            link = data.proto();
+        }
     }
 
     /// Records in the fact table the accessor an entry of `record_accessor_cache` proved:
