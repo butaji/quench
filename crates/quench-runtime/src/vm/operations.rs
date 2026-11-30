@@ -11,9 +11,6 @@ use number_operators::*;
 mod number_rows;
 pub use number_rows::*;
 
-mod native_dispatch_temporal;
-mod native_dispatch_builtins;
-mod native_dispatch_builtins_rest;
 mod native_calls;
 mod binary_operators;
 mod bigint_operations;
@@ -299,10 +296,6 @@ mod numeric_instruction_tests {
             ),
             None
         );
-    }
-
-    #[test]
-    fn arithmetic_bytecode_denotations_cover_the_remaining_operators() {
         assert_eq!(
             NumberArithmetic::from_js_instruction(Op::Binary, BinaryOperator::Subtraction as u32),
             Some(NumberArithmetic::Subtract)
@@ -631,7 +624,754 @@ impl Vm {
             Native::FinalizationRegistryInitialize => {
                 self.install_finalization_registry(p).map(|()| Value::UNDEFINED)
             }
-            _ => self.call_native_data(p, native, this, args),
+            Native::DataViewInitialize => self.install_data_view(p).map(|()| Value::UNDEFINED),
+            Native::TemporalInitialize
+            | Native::IntlNumberFormat
+            | Native::IntlNumberFormatSupportedLocalesOf
+            | Native::IntlDisplayNamesSupportedLocalesOf
+            | Native::IntlNumberFormatFormatGetter
+            | Native::IntlNumberFormatFormat
+            | Native::IntlNumberFormatFormatToParts
+            | Native::IntlNumberFormatFormatRange
+            | Native::IntlNumberFormatFormatRangeToParts
+            | Native::IntlNumberFormatResolvedOptions
+            | Native::IntlPluralRulesSupportedLocalesOf
+            | Native::IntlPluralRulesSelect
+            | Native::IntlPluralRulesSelectRange
+            | Native::IntlPluralRulesResolvedOptions
+            | Native::IntlGetCanonicalLocales
+            | Native::IntlSupportedValuesOf
+            | Native::IntlLocale
+            | Native::IntlLocaleToString
+            | Native::IntlLocaleMaximize
+            | Native::IntlLocaleMinimize
+            | Native::IntlLocaleGetCalendars
+            | Native::IntlLocaleGetCollations
+            | Native::IntlLocaleGetHourCycles
+            | Native::IntlLocaleGetNumberingSystems
+            | Native::IntlLocaleGetTimeZones
+            | Native::IntlLocaleGetTextInfo
+            | Native::IntlLocaleGetWeekInfo
+            | Native::IntlLocaleBaseNameGetter
+            | Native::IntlLocaleLanguageGetter
+            | Native::IntlLocaleScriptGetter
+            | Native::IntlLocaleRegionGetter
+            | Native::IntlLocaleVariantsGetter
+            | Native::IntlLocaleCalendarGetter
+            | Native::IntlLocaleCollationGetter
+            | Native::IntlLocaleHourCycleGetter
+            | Native::IntlLocaleCaseFirstGetter
+            | Native::IntlLocaleFirstDayOfWeekGetter
+            | Native::IntlLocaleNumberingSystemGetter
+            | Native::IntlLocaleNumericGetter
+            | Native::IntlRelativeTimeFormat
+            | Native::IntlRelativeTimeFormatResolvedOptions
+            | Native::IntlRelativeTimeFormatSupportedLocalesOf
+            | Native::IntlRelativeTimeFormatFormat
+            | Native::IntlRelativeTimeFormatFormatToParts
+            | Native::IntlSegmenterSupportedLocalesOf
+            | Native::IntlSegmenterSegment
+            | Native::IntlSegmenterResolvedOptions
+            | Native::IntlSegmenterSegmentsIterator
+            | Native::IntlSegmenterSegmentsContaining
+            | Native::IntlSegmenterIteratorNext
+            | Native::IntlCollator
+            | Native::IntlCollatorSupportedLocalesOf
+            | Native::IntlCollatorCompareGetter
+            | Native::IntlCollatorCompare
+            | Native::IntlCollatorResolvedOptions
+            | Native::IntlDateTimeFormat
+            | Native::IntlDisplayNamesOf
+            | Native::IntlDisplayNamesResolvedOptions
+            | Native::IntlDurationFormatSupportedLocalesOf
+            | Native::IntlDurationFormatFormatGetter
+            | Native::IntlDurationFormatFormat
+            | Native::IntlDurationFormatFormatToParts
+            | Native::IntlDurationFormatResolvedOptions
+            | Native::IntlListFormatFormatGetter
+            | Native::IntlListFormatFormat
+            | Native::IntlListFormatFormatToParts
+            | Native::IntlListFormatResolvedOptions
+            | Native::IntlListFormatSupportedLocalesOf
+            | Native::IntlDateTimeFormatFormatGetter
+            | Native::IntlDateTimeFormatFormat
+            | Native::IntlDateTimeFormatFormatToParts
+            | Native::IntlDateTimeFormatFormatRange
+            | Native::IntlDateTimeFormatFormatRangeToParts
+            | Native::IntlDateTimeFormatSupportedLocalesOf
+            | Native::IntlDateTimeFormatResolvedOptions
+            | Native::TemporalToLocaleString
+            | Native::TemporalDuration
+            | Native::TemporalDurationFrom
+            | Native::TemporalDurationCompare
+            | Native::TemporalDurationAdd
+            | Native::TemporalDurationSubtract
+            | Native::TemporalDurationWith
+            | Native::TemporalDurationAbs
+            | Native::TemporalDurationNegated
+            | Native::TemporalDurationTotal
+            | Native::TemporalDurationRound
+            | Native::TemporalDurationToString
+            | Native::TemporalDurationToJSON
+            | Native::TemporalDurationValueOf
+            | Native::TemporalDurationYearsGetter
+            | Native::TemporalDurationMonthsGetter
+            | Native::TemporalDurationWeeksGetter
+            | Native::TemporalDurationDaysGetter
+            | Native::TemporalDurationHoursGetter
+            | Native::TemporalDurationMinutesGetter
+            | Native::TemporalDurationSecondsGetter
+            | Native::TemporalDurationMillisecondsGetter
+            | Native::TemporalDurationMicrosecondsGetter
+            | Native::TemporalDurationNanosecondsGetter
+            | Native::TemporalDurationSignGetter
+            | Native::TemporalDurationBlankGetter
+            | Native::TemporalPlainDate
+            | Native::TemporalPlainDateFrom
+            | Native::TemporalPlainDateCompare
+            | Native::TemporalPlainDateCalendarIdGetter
+            | Native::TemporalPlainDateYearGetter
+            | Native::TemporalPlainDateMonthGetter
+            | Native::TemporalPlainDateMonthCodeGetter
+            | Native::TemporalPlainDateDayGetter
+            | Native::TemporalPlainDateEraGetter
+            | Native::TemporalPlainDateEraYearGetter
+            | Native::TemporalPlainDateDayOfWeekGetter
+            | Native::TemporalPlainDateDayOfYearGetter
+            | Native::TemporalPlainDateWeekOfYearGetter
+            | Native::TemporalPlainDateYearOfWeekGetter
+            | Native::TemporalPlainDateDaysInWeekGetter
+            | Native::TemporalPlainDateDaysInMonthGetter
+            | Native::TemporalPlainDateDaysInYearGetter
+            | Native::TemporalPlainDateMonthsInYearGetter
+            | Native::TemporalPlainDateInLeapYearGetter
+            | Native::TemporalPlainDateToString
+            | Native::TemporalPlainDateToJSON
+            | Native::TemporalPlainDateToLocaleString
+            | Native::TemporalPlainDateToPlainDateTime
+            | Native::TemporalPlainDateToPlainMonthDay
+            | Native::TemporalPlainDateToPlainYearMonth
+            | Native::TemporalPlainDateToZonedDateTime
+            | Native::TemporalPlainDateEquals
+            | Native::TemporalPlainDateWith
+            | Native::TemporalPlainDateWithCalendar
+            | Native::TemporalPlainDateValueOf
+            | Native::TemporalPlainDateAdd
+            | Native::TemporalPlainDateSubtract
+            | Native::TemporalPlainDateUntil
+            | Native::TemporalPlainDateSince
+            | Native::TemporalPlainDateTime
+            | Native::TemporalPlainDateTimeFrom
+            | Native::TemporalPlainDateTimeCompare
+            | Native::TemporalPlainDateTimeAdd
+            | Native::TemporalPlainDateTimeSubtract
+            | Native::TemporalPlainDateTimeRound
+            | Native::TemporalPlainDateTimeUntil
+            | Native::TemporalPlainDateTimeSince
+            | Native::TemporalPlainDateTimeToString
+            | Native::TemporalPlainDateTimeToJSON
+            | Native::TemporalPlainDateTimeToPlainDate
+            | Native::TemporalPlainDateTimeToPlainTime
+            | Native::TemporalPlainDateTimeValueOf
+            | Native::TemporalPlainDateTimeToZonedDateTime
+            | Native::TemporalPlainDateTimeWith
+            | Native::TemporalPlainDateTimeWithCalendar
+            | Native::TemporalPlainDateTimeWithPlainTime
+            | Native::TemporalPlainDateTimeCalendarIdGetter
+            | Native::TemporalPlainDateTimeYearGetter
+            | Native::TemporalPlainDateTimeMonthGetter
+            | Native::TemporalPlainDateTimeMonthCodeGetter
+            | Native::TemporalPlainDateTimeDayGetter
+            | Native::TemporalPlainDateTimeEraGetter
+            | Native::TemporalPlainDateTimeEraYearGetter
+            | Native::TemporalPlainDateTimeDayOfWeekGetter
+            | Native::TemporalPlainDateTimeDayOfYearGetter
+            | Native::TemporalPlainDateTimeWeekOfYearGetter
+            | Native::TemporalPlainDateTimeYearOfWeekGetter
+            | Native::TemporalPlainDateTimeDaysInWeekGetter
+            | Native::TemporalPlainDateTimeDaysInMonthGetter
+            | Native::TemporalPlainDateTimeDaysInYearGetter
+            | Native::TemporalPlainDateTimeMonthsInYearGetter
+            | Native::TemporalPlainDateTimeInLeapYearGetter
+            | Native::TemporalPlainDateTimeHourGetter
+            | Native::TemporalPlainDateTimeMinuteGetter
+            | Native::TemporalPlainDateTimeSecondGetter
+            | Native::TemporalPlainDateTimeMillisecondGetter
+            | Native::TemporalPlainDateTimeMicrosecondGetter
+            | Native::TemporalPlainDateTimeNanosecondGetter
+            | Native::TemporalPlainDateTimeEquals
+            | Native::TemporalPlainTime
+            | Native::TemporalPlainTimeFrom
+            | Native::TemporalPlainTimeCompare
+            | Native::TemporalPlainTimeAdd
+            | Native::TemporalPlainTimeSubtract
+            | Native::TemporalPlainTimeEquals
+            | Native::TemporalPlainTimeHourGetter
+            | Native::TemporalPlainTimeMinuteGetter
+            | Native::TemporalPlainTimeSecondGetter
+            | Native::TemporalPlainTimeMillisecondGetter
+            | Native::TemporalPlainTimeMicrosecondGetter
+            | Native::TemporalPlainTimeNanosecondGetter
+            | Native::TemporalPlainTimeValueOf
+            | Native::TemporalPlainTimeRound
+            | Native::TemporalPlainTimeUntil
+            | Native::TemporalPlainTimeSince
+            | Native::TemporalPlainTimeToString
+            | Native::TemporalPlainTimeToJSON
+            | Native::TemporalPlainTimeWith
+            | Native::TemporalPlainMonthDay
+            | Native::TemporalPlainMonthDayFrom
+            | Native::TemporalPlainMonthDayCompare
+            | Native::TemporalPlainMonthDayCalendarIdGetter
+            | Native::TemporalPlainMonthDayDayGetter
+            | Native::TemporalPlainMonthDayMonthCodeGetter
+            | Native::TemporalPlainMonthDayEquals
+            | Native::TemporalPlainMonthDayToPlainDate
+            | Native::TemporalPlainMonthDayWith
+            | Native::TemporalPlainMonthDayValueOf
+            | Native::TemporalPlainYearMonth
+            | Native::TemporalPlainYearMonthFrom
+            | Native::TemporalPlainYearMonthCompare
+            | Native::TemporalPlainYearMonthCalendarIdGetter
+            | Native::TemporalPlainYearMonthYearGetter
+            | Native::TemporalPlainYearMonthMonthGetter
+            | Native::TemporalPlainYearMonthMonthCodeGetter
+            | Native::TemporalPlainYearMonthEraGetter
+            | Native::TemporalPlainYearMonthEraYearGetter
+            | Native::TemporalPlainYearMonthReferenceISODayGetter
+            | Native::TemporalPlainYearMonthDaysInMonthGetter
+            | Native::TemporalPlainYearMonthDaysInYearGetter
+            | Native::TemporalPlainYearMonthMonthsInYearGetter
+            | Native::TemporalPlainYearMonthInLeapYearGetter
+            | Native::TemporalPlainYearMonthEquals
+            | Native::TemporalPlainYearMonthAdd
+            | Native::TemporalPlainYearMonthSubtract
+            | Native::TemporalPlainYearMonthUntil
+            | Native::TemporalPlainYearMonthSince
+            | Native::TemporalPlainYearMonthWith
+            | Native::TemporalPlainYearMonthValueOf
+            | Native::TemporalPlainYearMonthToPlainDate
+            | Native::TemporalZonedDateTime
+            | Native::TemporalZonedDateTimeFrom
+            | Native::TemporalZonedDateTimeCompare
+            | Native::TemporalZonedDateTimeEquals
+            | Native::TemporalZonedDateTimeWith
+            | Native::TemporalZonedDateTimeWithTimeZone
+            | Native::TemporalZonedDateTimeWithCalendar
+            | Native::TemporalZonedDateTimeWithPlainTime
+            | Native::TemporalZonedDateTimeToInstant
+            | Native::TemporalZonedDateTimeToPlainDate
+            | Native::TemporalZonedDateTimeToPlainDateTime
+            | Native::TemporalZonedDateTimeToPlainTime
+            | Native::TemporalZonedDateTimeValueOf
+            | Native::TemporalZonedDateTimeAdd
+            | Native::TemporalZonedDateTimeSubtract
+            | Native::TemporalZonedDateTimeGetTimeZoneTransition
+            | Native::TemporalZonedDateTimeStartOfDay
+            | Native::TemporalZonedDateTimeRound
+            | Native::TemporalZonedDateTimeUntil
+            | Native::TemporalZonedDateTimeSince
+            | Native::TemporalZonedDateTimeToString
+            | Native::TemporalZonedDateTimeToJSON
+            | Native::TemporalZonedDateTimeToLocaleString
+            | Native::TemporalZonedDateTimeEpochNanosecondsGetter
+            | Native::TemporalZonedDateTimeTimeZoneIdGetter
+            | Native::TemporalZonedDateTimeCalendarIdGetter
+            | Native::TemporalZonedDateTimeYearGetter
+            | Native::TemporalZonedDateTimeMonthGetter
+            | Native::TemporalZonedDateTimeMonthCodeGetter
+            | Native::TemporalZonedDateTimeDayGetter
+            | Native::TemporalZonedDateTimeHourGetter
+            | Native::TemporalZonedDateTimeMinuteGetter
+            | Native::TemporalZonedDateTimeSecondGetter
+            | Native::TemporalZonedDateTimeMillisecondGetter
+            | Native::TemporalZonedDateTimeMicrosecondGetter
+            | Native::TemporalZonedDateTimeNanosecondGetter
+            | Native::TemporalZonedDateTimeEraGetter
+            | Native::TemporalZonedDateTimeEraYearGetter
+            | Native::TemporalZonedDateTimeDayOfWeekGetter
+            | Native::TemporalZonedDateTimeDayOfYearGetter
+            | Native::TemporalZonedDateTimeWeekOfYearGetter
+            | Native::TemporalZonedDateTimeYearOfWeekGetter
+            | Native::TemporalZonedDateTimeDaysInWeekGetter
+            | Native::TemporalZonedDateTimeDaysInMonthGetter
+            | Native::TemporalZonedDateTimeDaysInYearGetter
+            | Native::TemporalZonedDateTimeMonthsInYearGetter
+            | Native::TemporalZonedDateTimeInLeapYearGetter
+            | Native::TemporalZonedDateTimeEpochMillisecondsGetter
+            | Native::TemporalZonedDateTimeHoursInDayGetter
+            | Native::TemporalZonedDateTimeOffsetGetter
+            | Native::TemporalZonedDateTimeOffsetNanosecondsGetter
+            | Native::TemporalInstant
+            | Native::TemporalInstantFrom
+            | Native::TemporalInstantCompare
+            | Native::TemporalInstantFromEpochMilliseconds
+            | Native::TemporalInstantFromEpochNanoseconds
+            | Native::TemporalInstantEpochNanosecondsGetter
+            | Native::TemporalInstantEpochMillisecondsGetter
+            | Native::TemporalInstantToString
+            | Native::TemporalInstantToJSON
+            | Native::TemporalInstantValueOf
+            | Native::TemporalInstantEquals
+            | Native::TemporalInstantAdd
+            | Native::TemporalInstantSubtract
+            | Native::TemporalInstantRound
+            | Native::TemporalInstantSince
+            | Native::TemporalInstantUntil
+            | Native::TemporalInstantToZonedDateTimeISO
+            | Native::TemporalNowInstant
+            | Native::TemporalNowPlainDateISO
+            | Native::TemporalNowPlainDateTimeISO
+            | Native::TemporalNowPlainTimeISO
+            | Native::TemporalNowTimeZoneId
+            | Native::TemporalNowZonedDateTimeISO => super::layer_hooks::intl_temporal_call(self, p, native, this, args),
+            Native::IsHTMLDDA => Ok(Value::NULL),
+            Native::Proxy => Err(self.type_error(p, "Proxy must be called with new".into())),
+            Native::DataView => Err(self.type_error(p, "DataView constructor requires new".into())),
+            Native::AbstractModuleSourceToStringTag => {
+                Ok(self.abstract_module_source_to_string_tag(this))
+            }
+            Native::WithEnter => {
+                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+                if value.is_null() || value.is_undefined() {
+                    return Err(self.type_error(p, "cannot convert nullish value to object".into()));
+                }
+                let object = self.box_object(value)?;
+                self.with_stack.push(object);
+                self.enter_with_scope();
+                Ok(Value::UNDEFINED)
+            }
+            Native::WithExit => {
+                self.with_stack.pop();
+                Ok(Value::UNDEFINED)
+            }
+            Native::Eval => self.eval_native(p, args),
+            Native::EvalScript => self.eval_script_native(p, args),
+            Native::CollectGarbage => {
+                self.collect_now(p);
+                Ok(Value::UNDEFINED)
+            }
+            Native::ProxyRevocable => self.proxy_revocable(p, args),
+            Native::ArrayBuffer | Native::SharedArrayBuffer => {
+                Err(self.type_error(p, "constructor requires new".into()))
+            }
+            #[cfg(feature = "wasm")]
+            Native::WasmHost => self.call_wasm_host(args),
+            #[cfg(not(feature = "wasm"))]
+            Native::WasmHost => Err(self.type_error(p, "WebAssembly is unavailable in this build".into())),
+            Native::HostFunction => self.call_host_function(this, args),
+            Native::Print => self.console_write(p, args, CapabilityId::WriteLine),
+            Native::PrintError => self.console_write(p, args, CapabilityId::WriteErr),
+            Native::Date => self.date_call(),
+            Native::IntlPluralRules => Err(self.type_error(p, "constructor requires new".into())),
+            Native::IntlSegmenter => Err(self.type_error(p, "constructor requires new".into())),
+            Native::IntlDisplayNames => Err(self.type_error(p, "constructor requires new".into())),
+            Native::IntlDurationFormat => {
+                Err(self.type_error(p, "constructor requires new".into()))
+            }
+            Native::IntlListFormat => Err(self.type_error(p, "constructor requires new".into())),
+            Native::DateNow => Ok(self.date_now()),
+            Native::DateGetTime
+            | Native::DateValueOf
+            | Native::DateGetTimezoneOffset
+            | Native::DateGetFullYear
+            | Native::DateGetMonth
+            | Native::DateGetDate
+            | Native::DateGetDay
+            | Native::DateGetHours
+            | Native::DateGetMinutes
+            | Native::DateGetSeconds
+            | Native::DateGetMilliseconds
+            | Native::DateGetUTCFullYear
+            | Native::DateGetUTCMonth
+            | Native::DateGetUTCDate
+            | Native::DateGetUTCDay
+            | Native::DateGetUTCHours
+            | Native::DateGetUTCMinutes
+            | Native::DateGetUTCSeconds
+            | Native::DateGetUTCMilliseconds
+            | Native::DateGetYear
+            | Native::DateSetTime
+            | Native::DateSetFullYear
+            | Native::DateSetMonth
+            | Native::DateSetUTCMonth
+            | Native::DateSetDate
+            | Native::DateSetUTCDate
+            | Native::DateSetUTCFullYear
+            | Native::DateSetHours
+            | Native::DateSetMinutes
+            | Native::DateSetSeconds
+            | Native::DateSetMilliseconds
+            | Native::DateSetUTCHours
+            | Native::DateSetUTCMinutes
+            | Native::DateSetUTCSeconds
+            | Native::DateSetUTCMilliseconds
+            | Native::DateSetYear
+            | Native::DateToString
+            | Native::DateToDateString
+            | Native::DateToTimeString
+            | Native::DateToUTCString
+            | Native::DateToLocaleString
+            | Native::DateToLocaleDateString
+            | Native::DateToLocaleTimeString
+            | Native::DateToISOString
+            | Native::DateToJSON
+            | Native::DateToPrimitive
+            | Native::DateToTemporalInstant => self.date_native(p, native, this, args),
+            Native::DateParse | Native::DateUTC => self.date_static_native(p, native, args),
+            Native::RegExpCompile => self.regexp_compile_native(p, this, args),
+            Native::RegExpExec => self.regexp_builtin_exec(p, this, args),
+            Native::RegExpTest => self.regexp_test(p, this, args),
+            Native::RegExpEscape => self.regexp_escape_native(p, args),
+            Native::RegExpSymbolMatch => self.regexp_symbol_match(p, this, args),
+            Native::RegExpSymbolSearch => self.regexp_symbol_search(p, this, args),
+            Native::RegExpSymbolReplace => self.regexp_symbol_replace(p, this, args),
+            Native::RegExpSymbolMatchAll => self.regexp_symbol_match_all(p, this, args),
+            Native::RegExpSymbolSplit => self.regexp_symbol_split(p, this, args),
+            Native::RegExpToString => self.regexp_to_string_native(p, this),
+            Native::RegExpSpecies => Ok(this),
+            Native::RegExpLegacyGetter => self.regexp_legacy_getter_native(p, this),
+            Native::RegExpLegacySetter => self.regexp_legacy_setter_native(p, this, args),
+            Native::RegExpGlobal
+            | Native::RegExpIgnoreCase
+            | Native::RegExpMultiline
+            | Native::RegExpDotAll
+            | Native::RegExpUnicode
+            | Native::RegExpUnicodeSets
+            | Native::RegExpSticky
+            | Native::RegExpHasIndices => self.regexp_flag_native(p, native, this),
+            Native::RegExpSource => self.regexp_slot_native(p, native, this),
+            Native::RegExpFlags => self.regexp_flags_native(p, this),
+            Native::ObjectPrototypeHasOwnProperty | Native::ObjectPrototypePropertyIsEnumerable => {
+                let key_value =
+                    self.to_property_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+                let receiver = self.box_object_or_type_error(p, this)?;
+                let found = match self.own_property_enumerable(p, receiver, key_value)? {
+                    Some(enumerable) => {
+                        native == Native::ObjectPrototypeHasOwnProperty || enumerable
+                    }
+                    None => false,
+                };
+                Ok(if found { Value::TRUE } else { Value::FALSE })
+            }
+            Native::ObjectPrototypeLookupGetter | Native::ObjectPrototypeLookupSetter => {
+                self.require_object_coercible(p, this)?;
+                let key =
+                    self.to_property_key(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+                let mut object = self.box_object(this)?;
+                loop {
+                    let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
+                    if !descriptor.is_undefined() {
+                        let field =
+                            self.intern_atom(if native == Native::ObjectPrototypeLookupGetter {
+                                "get"
+                            } else {
+                                "set"
+                            });
+                        return self.get_property(p, descriptor, field);
+                    }
+                    object = self.object_get_prototype_of(p, object)?;
+                    if object.is_null() {
+                        return Ok(Value::UNDEFINED);
+                    }
+                }
+            }
+            Native::ObjectPrototypeDefineGetter | Native::ObjectPrototypeDefineSetter => {
+                self.object_prototype_define_accessor(p, native, this, args)
+            }
+            Native::ObjectPrototypeToString => self.object_prototype_to_string(p, this),
+            Native::ObjectPrototypeProtoGetter => {
+                self.require_object_coercible(p, this)?;
+                let object = self.box_object(this)?;
+                self.object_get_prototype_of(p, object)
+            }
+            Native::ObjectPrototypeProtoSetter => {
+                self.require_object_coercible(p, this)?;
+                let proto = args.first().copied().unwrap_or(Value::UNDEFINED);
+                if self.is_object_like(this)
+                    && (proto.is_null() || self.object_data(proto).is_some())
+                {
+                    self.object_set_prototype_of(p, this, proto)?;
+                }
+                Ok(Value::UNDEFINED)
+            }
+            Native::ObjectPrototypeToLocaleString => {
+                self.object_prototype_to_locale_string(p, this)
+            }
+            Native::ObjectPrototypeValueOf => self.box_object(this).map_err(|_| {
+                self.type_error(
+                    p,
+                    "Object.prototype.valueOf called on null or undefined".into(),
+                )
+            }),
+            Native::ObjectPrototypeIsPrototypeOf => {
+                let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+                if self.object_data(target).is_none() {
+                    return Ok(Value::FALSE);
+                }
+                let prototype = self.box_object(this)?;
+                let mut current = target;
+                let mut found = false;
+                while self.is_object_like(current) {
+                    current = self.object_get_prototype_of(p, current)?;
+                    if current == prototype {
+                        found = true;
+                        break;
+                    }
+                    if current.is_null() {
+                        break;
+                    }
+                }
+                Ok(if found { Value::TRUE } else { Value::FALSE })
+            }
+            Native::ReflectGet
+            | Native::ReflectHas
+            | Native::ReflectApply
+            | Native::ReflectGetOwnPropertyDescriptor
+            | Native::ReflectDefineProperty
+            | Native::ReflectDeleteProperty
+            | Native::ReflectPreventExtensions
+            | Native::ReflectIsExtensible
+            | Native::ReflectSet
+            | Native::SuperSet
+            | Native::ObjectLiteralPrototype
+            | Native::ObjectLiteralCreate
+            | Native::ReflectOwnKeys
+            | Native::ReflectGetPrototypeOf
+            | Native::ReflectSetPrototypeOf
+            | Native::ReflectConstruct => self.call_reflect_native(p, native, args),
+            Native::JsonParse => self.json_parse(p, args),
+            Native::JsonStringify => self.json_stringify(p, args),
+            Native::JsonRawJson => self.json_raw_json(p, args),
+            Native::JsonIsRawJson => self.json_is_raw_json(args),
+            Native::GlobalIsNaN | Native::GlobalIsFinite => {
+                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+                let number = self.to_number(p, value)?;
+                Ok(Value::boolean(super::number::global_number_predicate(native, number).unwrap_or_default()))
+            }
+            // Each argument converted in order, then the one numeric body (`number::math_numbers`).
+            Native::MathLog | Native::MathPow => {
+                let a = args.first().copied().unwrap_or(Value::UNDEFINED);
+                let x = self.to_number(p, a)?;
+                let y = if native == Native::MathPow {
+                    self.to_number(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?
+                } else {
+                    f64::NAN
+                };
+                let result = super::number::math_numbers(native, &[x, y]).or_else(|| super::number::math_unary(native, x));
+                Ok(Value::number(result.unwrap_or(f64::NAN)))
+            }
+            Native::ArrayPush => self.array_push_native(p, this, args),
+            Native::ArrayIsArray => {
+                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+                Ok(if self.is_array(p, value)? {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                })
+            }
+            Native::ArrayPop => self.array_pop_native(p, this),
+            Native::ArraySlice => self.array_slice_native(p, this, args),
+            Native::ArrayIncludes => self.array_includes_native(p, this, args),
+            Native::ArrayJoin => self.array_join_native(p, this, args),
+            Native::ArrayConcat => self.array_concat_native(p, this, args),
+            Native::ArrayFlat => self.array_flatten_native(p, native, this, args),
+            Native::ArrayReverse => self.array_reverse_native(p, this),
+            Native::ArrayShift => self.array_shift_native(p, this),
+            Native::ArrayUnshift => self.array_unshift_native(p, this, args),
+            Native::ArraySplice => self.array_splice_native(p, this, args),
+            Native::ArrayFill => self.array_fill_native(p, this, args),
+            Native::ArrayAt
+            | Native::ArrayLastIndexOf
+            | Native::ArrayIndexOf
+            | Native::ArrayCopyWithin
+            | Native::ArrayWith
+            | Native::ArrayForEach
+            | Native::ArrayMap
+            | Native::ArrayFilter
+            | Native::ArraySome
+            | Native::ArrayEvery
+            | Native::ArrayFind
+            | Native::ArrayFindIndex
+            | Native::ArrayFindLast
+            | Native::ArrayFindLastIndex
+            | Native::ArrayGroup
+            | Native::ArrayGroupToMap
+            | Native::ArrayFlatMap
+            | Native::ArrayReduce
+            | Native::ArrayReduceRight => self.array_indexed_native(p, native, this, args),
+            Native::ArrayToReversed
+            | Native::ArrayToSpliced
+            | Native::ArraySort
+            | Native::ArrayToSorted
+            | Native::ArrayToString
+            | Native::ArrayToLocaleString
+            | Native::ArraySpecies => self.array_modern_native(p, native, this, args),
+            Native::ArrayKeys | Native::ArrayValues | Native::ArrayEntries => {
+                self.array_iterator_native(p, native, this)
+            }
+            Native::StringValues => self.string_iterator_native(p, this),
+            Native::ArrayBufferSlice => self.array_buffer_slice_native(p, this, args, false),
+            Native::SharedArrayBufferSlice => self.array_buffer_slice_native(p, this, args, true),
+            Native::ArrayBufferTransfer => {
+                self.array_buffer_transfer_native(p, this, args, true, false)
+            }
+            Native::ArrayBufferResize => self.array_buffer_resize_native(p, this, args),
+            Native::ArrayBufferTransferToFixedLength => {
+                self.array_buffer_transfer_native(p, this, args, false, false)
+            }
+            Native::ArrayBufferTransferToImmutable => {
+                self.array_buffer_transfer_native(p, this, args, false, true)
+            }
+            Native::ArrayBufferSliceToImmutable => {
+                self.array_buffer_slice_immutable_native(p, this, args)
+            }
+            Native::ArrayBufferByteLengthGetter
+            | Native::ArrayBufferDetachedGetter
+            | Native::ArrayBufferImmutableGetter
+            | Native::ArrayBufferMaxByteLengthGetter
+            | Native::ArrayBufferResizableGetter
+            | Native::SharedArrayBufferByteLengthGetter
+            | Native::SharedArrayBufferGrowableGetter
+            | Native::SharedArrayBufferMaxByteLengthGetter => {
+                self.array_buffer_getter_native(p, native, this)
+            }
+            Native::DetachArrayBuffer => self.detach_array_buffer_native(p, args),
+            Native::SharedArrayBufferGrow => self.shared_array_buffer_grow_native(p, this, args),
+            Native::ArrayFrom
+            | Native::ArrayFromAsync
+            | Native::ArrayOf
+            | Native::TypedArrayFrom
+            | Native::TypedArrayOf => self.array_modern_native(p, native, this, args),
+            Native::TypedArrayToStringTag => Ok(self.typed_array_to_string_tag_native(this)),
+            Native::TypedArrayBufferGetter
+            | Native::TypedArrayByteLengthGetter
+            | Native::TypedArrayByteOffsetGetter
+            | Native::TypedArrayLengthGetter => self.typed_array_getter_native(p, native, this),
+            Native::FunctionPrototype => Ok(Value::UNDEFINED),
+            Native::FunctionPrototypeHasInstance => {
+                let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+                Ok(if self.ordinary_has_instance(p, this, value)? {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                })
+            }
+            Native::FunctionCall => {
+                let receiver = args.first().copied().unwrap_or(Value::UNDEFINED);
+                self.call_value(p, this, receiver, args.get(1..).unwrap_or_default())
+            }
+            Native::FunctionApply => {
+                let receiver = args.first().copied().unwrap_or(Value::UNDEFINED);
+                let argument_array = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+                let arguments = self.call_argument_list(p, argument_array, true)?;
+                self.call_value(p, this, receiver, &arguments)
+            }
+            Native::FunctionBind => self.bind_function(p, this, args),
+            Native::FunctionBoundCall => self.call_bound_function(p, args),
+            Native::FunctionToString => {
+                if !self.is_function(this) {
+                    return Err(self.type_error(
+                        p,
+                        "Function.prototype.toString called on incompatible receiver".into(),
+                    ));
+                }
+                if let Some(source) = self.function_source_value(this) {
+                    return Ok(source);
+                }
+                Ok(self
+                    .heap
+                    .alloc_string("function () { [native code] }".into()))
+            }
+            Native::Number
+            | Native::NumberIsNaN
+            | Native::NumberIsFinite
+            | Native::NumberIsInteger
+            | Native::NumberIsSafeInteger => self.call_number_native(p, native, args),
+            Native::NumberFixed => self.number_format(p, this, args, native),
+            Native::NumberPrecision => self.number_format(p, this, args, native),
+            Native::String => {
+                let argument = self.string_constructor_argument(args);
+                let text = if let Some(description) = self.heap.symbol_data(argument) {
+                    JsString::from(format!("Symbol({})", description.as_deref().unwrap_or("")))
+                } else {
+                    self.coerce_js_string(p, argument)?
+                };
+                Ok(self.heap.alloc_string(text))
+            }
+            Native::Symbol => self.call_symbol_constructor(p, args),
+            Native::SymbolToString
+            | Native::SymbolToPrimitive
+            | Native::SymbolValueOf
+            | Native::SymbolDescriptionGetter => self.call_symbol_value_native(p, native, this),
+            Native::SymbolFor | Native::SymbolKeyFor => self.call_symbol_native(p, native, args),
+            Native::TemporalPlainMonthDayToString
+            | Native::TemporalPlainMonthDayToJSON
+            | Native::TemporalPlainMonthDayToLocaleString
+            | Native::TemporalPlainYearMonthToString
+            | Native::TemporalPlainYearMonthToJSON
+            | Native::TemporalPlainYearMonthToLocaleString => {
+                layer_hooks::intl_temporal_call(self, p, native, this, args)
+            }
+            Native::Object
+            | Native::Array
+            | Native::Map
+            | Native::Set
+            | Native::WeakMap
+            | Native::WeakSet
+            | Native::WeakRef
+            | Native::DisposableStack
+            | Native::AsyncDisposableStack => self.construct_native(p, native, args),
+            Native::RegExp => self.construct_regexp_native(p, args, None),
+            Native::ThrowTypeError => {
+                Err(self.type_error(p, "restricted arguments property".into()))
+            }
+            Native::FinalizationRegistry => {
+                Err(self.type_error(p, "Constructor FinalizationRegistry requires 'new'".into()))
+            }
+            Native::FunctionCaller => {
+                if self.function_caller_is_restricted(this) {
+                    Err(self.type_error(p, "restricted function caller access".into()))
+                } else {
+                    self.function_caller_value(this)
+                }
+            }
+            Native::CallSiteConstructor => self.call_site_constructor(p),
+            Native::ErrorToString => self.error_to_string(p, this),
+            Native::ErrorCaptureStackTrace => self.error_capture_stack_trace(p, args),
+            Native::ErrorIsError => Ok(
+                if self.error_is_error(args.first().copied().unwrap_or(Value::UNDEFINED)) {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                },
+            ),
+            Native::ErrorStackGetter => self.error_stack_getter(p, this),
+            Native::ErrorStackSetter => self.error_stack_setter(p, this, args),
+            Native::CallSiteGetFileName
+            | Native::CallSiteGetThis
+            | Native::CallSiteGetFunction
+            | Native::CallSiteGetFunctionName
+            | Native::CallSiteGetLineNumber
+            | Native::CallSiteGetColumnNumber
+            | Native::CallSiteGetTypeName
+            | Native::CallSiteGetMethodName
+            | Native::CallSiteIsEval
+            | Native::CallSiteGetEvalOrigin
+            | Native::CallSiteIsConstructor
+            | Native::CallSiteIsNative
+            | Native::CallSiteToString => self.call_site_native(p, native, this),
+            Native::ArrayBufferSpecies => Ok(this),
+            Native::NumberExponential => self.number_exponential(p, this, args),
+            native if native.is_error_constructor() => {
+                let callee = self
+                    .active_native_callable()
+                    .unwrap_or_else(|| self.native_value(native));
+                self.construct_value_with_new_target(p, callee, callee, args)
+            }
+            // Last among the guarded arms, so the named natives above dispatch by one jump.
+            native if native.is_host_control_native() => self.call_host(p, native, args),
+            _ => self.call_primitive_native(p, native, this, args),
         }
     }
 
