@@ -41,8 +41,6 @@ impl Vm {
         Ok(offset)
     }
 
-    /// Pin and describe the bytes an ArrayBuffer or view names (see
-    /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
     /// The address of an ArrayBuffer's storage, its accounting adjusted for any growth. A resizable
     /// buffer's address is its current bytes, which may move; any other is pinned.
     fn array_buffer_address(&mut self, value: Value, resizable: bool) -> usize {
@@ -112,6 +110,8 @@ impl Vm {
         }
     }
 
+    /// Pin and describe the bytes an ArrayBuffer or view names (see
+    /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
     pub(crate) fn embedding_buffer_storage(
         &mut self,
         root: RootId,
