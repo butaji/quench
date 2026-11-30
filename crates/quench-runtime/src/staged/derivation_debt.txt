@@ -422,11 +422,13 @@
 ../../quench-runtime-engine/src/dispatch_fast/int_kinds.rs Meaning:Move 1
 ../../quench-runtime-engine/src/dispatch_fast/int_steps.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/dispatch_fast/int_steps.rs Meaning:IncDec 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs Operation:CompareJump 10
-../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs Operation:Delete 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs Operation:Number 1
-../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs fn:lane_* 1
+../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs Operation:CompareJump 2
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/comparison_codes.rs Operation:CompareJump 1
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/protocol_rows.rs Operation:Number 1
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/row_handlers.rs Operation:CompareJump 7
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_ops.rs Operation:LoadCapture 1
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_rows.rs Operation:Delete 1
+../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_rows.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_stack_trace.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:CallThisMethod 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:SetThisField 1
