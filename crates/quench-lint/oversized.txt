@@ -3473,8 +3473,6 @@ inline_always_lines crates/quench-runtime/src/vm/operations/native_calls.rs::Vm:
 inline_always_lines crates/quench-runtime/src/vm/operations/native_calls.rs::Vm::call_native_rooting 46
 inline_always_lines crates/quench-runtime/src/vm/operations/equality_comparisons.rs::Vm::identity_equality 41
 inline_always_lines crates/quench-runtime/src/vm/promise/native_calls.rs::Vm::native_activation_within 46
-inline_always_lines crates/quench-runtime/src/vm/regexp/exec_results.rs::Vm::regexp_search 44
-inline_always_lines crates/quench-runtime/src/vm/regexp/steady.rs::Vm::regexp_exec_is_builtin 43
 inline_always_lines crates/quench-runtime/src/vm/string_cache.rs::Vm::string_of_parts 52
 inline_always_lines crates/quench-runtime/src/vm/typed_array_access.rs::Vm::typed_cached_element 42
 inline_always_step crates/quench-runtime/src/vm/dispatch_frame/interpreter_frame.rs::InterpreterFrame<'a>::step_row 1
