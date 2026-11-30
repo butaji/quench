@@ -7690,8 +7690,8 @@ impl Vm {
         // Lane bodies claim only bodies that can amortize an entry (`amortizes_entry`): a claim
         // costs a short call-free one its leaf calls. A function the numeric tier cannot take
         // is still theirs to claim.
-        let lane_claims = self.programs.js_jit_lane_methods_enabled()
-            && program.function_get(function as usize).is_some_and(|body| body_may_amortize_in_lane(self.programs.tiers(), body));
+        let demanded = self.view_any_in_lane(id, function).is_some_and(|view| unsafe { &*view }.demanded_in_lane());
+        let lane_claims = program.function_get(function as usize).is_some_and(|body| body_may_amortize_in_lane(self.programs.tiers(), body)) && (demanded || self.programs.js_jit_lane_methods_enabled());
         if quench_runtime::vm::tier_machine::js_tier_state(state.as_ref()) == quench_runtime::vm::tier_machine::TierState::Declined {
             return lane_claims;
         }

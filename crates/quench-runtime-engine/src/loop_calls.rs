@@ -24,6 +24,12 @@ pub(crate) fn direct_callees_ready(cx: *mut LaneContext, site: &LoopSite, inline
     ready
 }
 
+/// Whether a region admitted by its mode still waits for a callee's body (`direct_callees_ready`):
+/// the site keeps entering and asks again after the backoff, where a decision retires it.
+pub(crate) fn waits_for_callee(cx: *mut LaneContext, site: &LoopSite, region: &LoopRegion, admitted: bool) -> bool {
+    admitted && !direct_callees_ready(cx, site, region.inlining.is_some())
+}
+
 /// `direct_callees_ready`'s test: every callee a row of `site`'s loop would name holds its entry.
 fn callee_entries_published(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // SAFETY: the context's program outlives the lane run.
@@ -40,10 +46,10 @@ fn callee_entries_published(cx: *mut LaneContext, site: &LoopSite) -> bool {
             // SAFETY: a resolved target's view outlives its program.
             let Some(view) = (unsafe { target.view.as_ref() }) else { return true };
             if view.entry_published() || view.declined_in_lane() { return true }
-            // The region's rows will name it: its body is demanded now (`bind_region_callees`'s
-            // demand, made while waiting rather than by the compile that waits).
+            // The region's rows will name it: its body is demanded now, and its compile started. One
+            // start serves them all: a body already compiling only counts its poll down (`awaits_look`).
             view.note_caller(own);
-            view.demand_body();
+            if view.demand_body() { super::specialize_in_lane(cx, view, target.function, true, &[], None); }
             false
         })
     })

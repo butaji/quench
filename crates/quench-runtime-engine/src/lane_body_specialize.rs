@@ -10,8 +10,41 @@ fn mode_compiles_bodies() -> bool {
     crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Body, facts: Default::default() }).compiled().is_some()
 }
 
+/// The call-graph depth a demanded body's entries are found at (`LaneView::entries_ahead_in_lane`):
+/// its caller's loop, the body that caller's plan names, and two more forwarding hops.
+pub(crate) const DEMAND_DEPTH: u8 = 4;
+
 #[quench_macros::ext(LaneViewSpecializeOps)]
 impl LaneView {
+    /// Whether a native caller's plan names this view's body (`LaneView::demand_body`): that caller
+    /// pays the body's entry once per plan, so the body is worth compiling for it alone.
+    pub(crate) fn demanded_in_lane(&self) -> bool {
+        self.tier().history.get().demanded
+    }
+
+    /// The entries a body runs ahead: its own loops' iterations, or — for a body no frame enters,
+    /// whose own count cannot grow — the iterations of the plan that demanded it, through the views
+    /// that demanded it. `depth` bounds the walk along a call graph that may recurse.
+    pub(crate) fn entries_ahead_in_lane(&self, depth: u8) -> u64 {
+        // The loop iterations this view has taken, in the interpreter and in native runs alike:
+        // the native count is read only where no compile already holds the site's tier open.
+        let loops = self.loops.iter().map(|site| {
+            let native = site.tier.try_borrow().map_or(0, |tier| tier.iterations());
+            u64::from(site.taken.get()).saturating_add(native)
+        }).max().unwrap_or(0);
+        if loops > 0 || depth == 0 || !self.demanded_in_lane() { return loops }
+        self.tier().callers.borrow().iter().map(|caller| {
+            // SAFETY: a caller lies in the view that compiled a call of this function, which outlives it.
+            unsafe { &**caller }.entries_ahead_in_lane(depth - 1)
+        }).max().unwrap_or(0)
+    }
+
+    /// Whether the body weighs a compile at its `next` entry: a demanded body weighs every entry
+    /// (its caller's plan pays), any other at the warm-up's doublings (`attempts_at`).
+    fn weighs_compile(&self, next: u32) -> bool {
+        self.demanded_in_lane() || self.attempts_at(next)
+    }
+
     /// A mode with neither Cranelift function tiers nor `--b-jit`'s stencil bodies compiles no
     /// function body: the view's body is declined, once.
     fn declined_by_mode(&self) -> bool {
@@ -70,7 +103,7 @@ impl LaneView {
         if awaits_look(body) { return true; }
         let (outcome, entries, recompiles, stuck, looks) = match std::mem::replace(body, LaneBody::Declined) {
             // A looping caller's trips ask for the attempt at once: its entries may not advance (a single call).
-            LaneBody::Unspecialized { entries, recompiles, stuck } if looped || self.attempts_at(entries.saturating_add(1)) || self.recurrent(entries.saturating_add(1)) => {
+            LaneBody::Unspecialized { entries, recompiles, stuck } if looped || self.weighs_compile(entries.saturating_add(1)) || self.recurrent(entries.saturating_add(1)) => {
                 if !self.affords_compile() {
                     *body = LaneBody::Unspecialized { entries, recompiles, stuck };
                     return false;

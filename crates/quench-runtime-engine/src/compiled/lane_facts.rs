@@ -180,11 +180,43 @@ impl std::fmt::Write for Fnv {
     }
 }
 
+/// The bytecodes of the body `function` forwards its call to, where its entry is a
+/// `CallEntry::ForwardsRead` (`return this.task.run(p)`): the site's recorded callee's body.
+pub(crate) fn forwarded_body_length(vm: &super::Vm, program: &ResidualProgram, function: u32) -> u64 {
+    let Some(body) = program.function_get(function as usize) else { return 0 };
+    if crate::dispatch_fast::call_body_forms::body_entry(body, &program.constants) != quench_runtime::vm::engine_types::CallEntry::ForwardsRead { return 0 }
+    // SAFETY: the program's views outlive the lane run.
+    let Some(view) = vm.programs.views_in_lane(vm.active_program).and_then(|views| views.get(function as usize)).and_then(quench_runtime::vm::program_store::derived_lane_view) else { return 0 };
+    let Some(pc) = body.code.iter().position(|packed| quench_runtime::staged::calls(body.widened(*packed).op())) else { return 0 };
+    let Some(target) = crate::dispatch_fast::body_tier_in_lane::site_target(vm, view, pc) else { return 0 };
+    program.function_get(target.function as usize).map_or(0, |body| body.code.len() as u64)
+}
+
+/// The pick that admits `function`'s body, and the entries that price its level: a body a native
+/// caller's plan named is admitted (`Pick::Ultra`) — that plan priced its call when its own unit
+/// compiled, so the body is never weighed twice — and runs the iterations ahead of it
+/// (`LaneView::entries_ahead_in_lane`); any other body is weighed at the entries it has.
+pub(crate) fn body_pick(vm: &super::Vm, tiers: &Tiers, program: &ResidualProgram, function: u32, (entries, recursive): (u32, bool), ir: usize, caller: &crate::dispatch_fast::LaneView) -> (super::tier_model::Pick, u32) {
+    if !caller.demanded_in_lane() {
+        let forwarded = forwarded_body_length(vm, program, function);
+        return (pays_compile(tiers, program, function, (entries, recursive), ir, caller, true, false, forwarded), entries);
+    }
+    (super::tier_model::Pick::Ultra, entries.max(u32::try_from(caller.entries_ahead_in_lane(crate::dispatch_fast::body_tier_in_lane::specialize::DEMAND_DEPTH)).unwrap_or(u32::MAX)))
+}
+
+/// Whether a planned unit's entry is paid: the caller's plan named this body (`LaneView::demanded_in_lane`),
+/// so it pays the entry once per plan, or one entry of the unit amortizes it (`amortizes_entry`).
+pub(crate) fn entry_paid(tiers: &Tiers, unit: &lane_unit::Unit, function: u32, direct: &[DirectCallee], caller: &crate::dispatch_fast::LaneView) -> bool {
+    caller.demanded_in_lane() || amortizes_entry(tiers, unit, function, direct)
+}
+
 /// Whether the tier model admits compiling `function`'s body for the `entries` it has made
 /// (`tier_model::admits`), its plan charged too where `unplanned`: the gate every lane-body
 /// compile request passes.
-pub(crate) fn pays_compile(tiers: &Tiers, program: &ResidualProgram, function: u32, (entries, recursive): (u32, bool), ir: usize, caller: &crate::dispatch_fast::LaneView, unplanned: bool, diagnostics: bool) -> super::tier_model::Pick {
-    let length = program.function_get(function as usize).map_or(0, |body| body.code.len()) as u64;
+pub(crate) fn pays_compile(tiers: &Tiers, program: &ResidualProgram, function: u32, (entries, recursive): (u32, bool), ir: usize, caller: &crate::dispatch_fast::LaneView, unplanned: bool, diagnostics: bool, forwarded: u64) -> super::tier_model::Pick {
+    // A forwarding body's work per entry is the call it forwards, not its own records
+    // (`forwarded_body_length`): `return this.task.run(p)` is four records and one call.
+    let length = program.function_get(function as usize).map_or(0, |body| body.code.len()) as u64 + forwarded;
     let inlinable = usize::try_from(length).is_ok_and(|length| length <= tiers.lane_body.max_inlined_instructions);
     super::tier_model::decide(tiers, &super::tier_model::Observed { length, loop_work: caller.loop_work(), entries, region_runs: caller.region_runs(), ir, recursive, inlinable }, unplanned, diagnostics)
 }

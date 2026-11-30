@@ -232,10 +232,10 @@ impl LoopTier {
 
     /// Holds the compile `started`, while the facts its code names hold, and looks for its
     /// code at once.
-    fn start(&mut self, started: Option<crate::compiled::PendingOsrRegion>, vm: &mut Vm, site: &LoopSite) {
+    fn start(&mut self, started: Option<crate::compiled::PendingOsrRegion>, waits: bool, vm: &mut Vm, site: &LoopSite) {
         self.pending = started.filter(|pending| { let (mut facts, programs) = vm.fact_watch(); pending.watch(&mut facts, programs) }).map(|pending| Box::new(pending) as Box<dyn std::any::Any>);
         self.wait = 0;
-        if self.pending.is_none() {
+        if self.pending.is_none() && !waits {
             self.compilations = site.tiers.loops.max_compilations;
             self.promoting = false;
             // A declined or failed region retires the site now: later entries build no entry
@@ -350,12 +350,12 @@ pub(crate) fn loop_compile_in_lane(
         else { unit_region_calls(cx, machine, program, function) }).unwrap_or_default();
     // Stores run in place for the atoms no method cache names, while the VM and the program run specialized.
     let stores = program.as_deref().filter(|program| machine.specialized && program.specialized).map(|_| machine.method_cache_atoms.bits().clone());
-    let admitted = crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Region(policy), facts: Default::default() })
-        .compiled()
-        // A direct row proves its callee's entry once, when its code compiles (`admit_native`): a
-        // region compiled before the callee's body publishes never calls it natively, while one that
-        // inlines its calls needs no entry (`direct_callees_ready`).
-        .filter(|_| direct_callees_ready(cx, site, region.inlining.is_some()));
+    // A direct row proves its callee's entry once, when its code compiles (`admit_native`): a region
+    // compiled before the callee's body publishes never calls it natively, while one that inlines its
+    // calls needs no entry (`direct_callees_ready`). A callee still compiling is no decision against
+    // the region: the site keeps entering and asks again after the backoff.
+    let admitted = crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Region(policy), facts: Default::default() }).compiled();
+    let waits = waits_for_callee(cx, site, region, admitted.is_some());
     let started = program.as_deref().zip(admitted).and_then(|(program, admitted)| crate::compiled::start_osr_region(region, tier.views,
         &observation, machine.programs.tiers(), program, function, helpers,
         &mut |unit, table| machine.global_table(program, function, unit, table), (&tier.widened, stores.as_ref()), calls, base, admitted,
@@ -371,11 +371,11 @@ pub(crate) fn loop_compile_in_lane(
     machine.host.after_native_compilation();
     // BaseJIT declined the default mode's b-jit region: the site compiles again at once as a u-jit region, from the
     // u-jit region's own inputs (its online facts, its direct callees), never the b-jit region's.
-    if recompiles_ultra(region, tier, [base, started.is_none(), admitted.is_some()]) {
+    if recompiles_ultra(region, tier, [base, started.is_none(), !waits]) {
         drop(_mark);
         return ultra_compile_when_due(cx, r, site, region, tier, (number_arrays, int_entries), (typed_captures, int_captures));
     }
-    tier.start(started, machine, site);
+    tier.start(started, waits, machine, site);
 }
 
 /// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
@@ -604,7 +604,7 @@ pub(crate) fn loop_function_in_lane(cx: *mut LaneContext, code: &ResidualProgram
     Some((function_index, function, function.instructions().collect(), constants))
 }
 
-pub(crate) use super::loop_calls::{direct_callees_ready, method_call_region_in_lane};
+pub(crate) use super::loop_calls::{method_call_region_in_lane, waits_for_callee};
 
 /// The depth-zero capture slots the running function reads that hold typed arrays now (an observation
 /// the compiled loop's entry checks): a loop indexing such a capture views it as a typed array.

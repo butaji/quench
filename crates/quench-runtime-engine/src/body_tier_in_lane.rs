@@ -293,11 +293,14 @@ impl LaneView {
         let history = self.tier().history.get();
         // SAFETY: as `lane_body`; no lane body runs while a compile plans.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if history.short && !history.demanded && matches!(body, LaneBody::Declined) {
+        if !history.demanded {
             self.tier().history.set(LaneBodyHistory { demanded: true, ..history });
-            *body = LaneBody::Unspecialized { entries: 0, recompiles: 0, stuck: LaneLeaves::NONE };
-            self.reclaim_for_tier();
+            if matches!(body, LaneBody::Declined) {
+                *body = LaneBody::Unspecialized { entries: 0, recompiles: 0, stuck: LaneLeaves::NONE };
+            }
         }
+        // The body is the plan's, not the frame path's: `claim_for_tier` is what starts an activation
+        // at the tier prologue, and it stays off (a frame entry costs ~69 ns for a ~19 ns call).
         self.warming()
     }
 
@@ -461,6 +464,9 @@ pub(crate) fn site_targets<'a>(vm: &'a super::Vm, view: &LaneView, pc: usize) ->
 /// then calls their bodies by their entries (`compiled::DirectCallee`). A callee that only lacks a
 /// body is asked to warm toward one and is not waited for. The fact `admission::route_for_lane` reads.
 pub(crate) fn callees_compiling(vm: &super::Vm, view: &LaneView, body: Option<&quench_runtime::bytecode::Function>) -> bool {
+    // A body a native caller's plan demanded serves that plan's rows, not its own calls: an
+    // unpublished callee of it is run by the helper, so the body's first compile waits for nothing.
+    if view.demanded_in_lane() { return false }
     let Some(body) = body else { return false };
     let calls = |pending: fn(&LaneView) -> bool| body.code.iter().enumerate().any(|(pc, packed)| {
         crate::compiled::meaning_compiled::is_call(body.widened(*packed))

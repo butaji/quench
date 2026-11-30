@@ -785,7 +785,7 @@ impl LaneView {
     /// other body (declined, retired, or serving native callers only) runs its function in
     /// the lane; claiming again would take the prologue back to `tier_prologue_in_lane`.
     fn tier_unclaimed_in_lane(&self) -> bool {
-        self.warming() && self.start.get() != self.prologue.get().cast_const()
+        self.warming() && !self.demanded_in_lane() && self.start.get() != self.prologue.get().cast_const()
     }
 
     /// Starts activations at the tier prologue again, which `claim_for_tier` wrote.

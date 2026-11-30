@@ -364,7 +364,7 @@ use crate::compiled::tier_policy::{REPLAN_BUDGET_DIVISOR, LANE_BACKTRACKING_MAX_
 #[cfg(test)] #[path = "lane_compile/ahead.rs"] pub(crate) mod ahead;
 use super::admission::{refuse, Refusal};
 #[cfg_attr(not(feature = "jit"), allow(unused_imports))]
-use lane_facts::{unit_closed, bind_callees, Census, pays_compile, plan_key, amortizes_entry, each_once, entry_pc, numeric_callee, numeric_restartable, unit_direct_calls, unit_leaves};
+use lane_facts::{unit_closed, bind_callees, Census, plan_key, each_once, entry_pc, numeric_callee, numeric_restartable, unit_direct_calls, unit_leaves};
 
 /// The unit PCs a previous body left at, and whether it left at its entry. A leave at the first
 /// instruction is a wrong entry speculation: the next body drops its entry contract
@@ -577,9 +577,9 @@ impl Vm {
         let recursive = entry.is_none() && !cycle.is_empty();
         if let Some(entries) = observed && !optimize && !ahead && pick.is_none() {
             let ir = estimated;
-            pick = Some(pays_compile(tiers, program, function, (entries, recursive), ir, caller, true, false));
+            let (picked, priced) = super::lane_facts::body_pick(self, tiers, program, function, (entries, recursive), ir, caller); pick = Some(picked);
             if level == super::jit_backend::CompileLevel::Optimized {
-                level = super::admission::compile_level(tiers, program, function, entries, ir, caller);
+                level = super::admission::compile_level(tiers, program, function, priced, ir, caller);
             }
         }
         let looped_taken = ahead || looped.is_none_or(|(span, taken)| taken >= super::loop_model::body_taken(tiers, span, planned.unwrap_or_else(|| own_ir(span)), true));
@@ -615,7 +615,7 @@ impl Vm {
         let gate = |vm: &Self, unit: &lane_unit::Unit, fields: &dyn std::fmt::Debug, direct: &[DirectCallee]| {
             // Phase B during planning: the entry gate, on the planned unit (`LaneEntry`). Its amortization is read only where the gate reads it.
             let entry_facts = super::admission::UnitFacts { entry_none: entry.is_none(), called_by_bodies: called, recursive,
-                amortizes_entry: entry.is_some() || called || recursive || amortizes_entry(tiers, unit, function, direct), ..Default::default() };
+                amortizes_entry: entry.is_some() || called || recursive || super::lane_facts::entry_paid(tiers, unit, function, direct, caller), ..Default::default() };
             if super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::LaneEntry(plan_unit), facts: entry_facts }).compiled().is_none() {
                 *stopped.borrow_mut() = Some(Unstarted::Short); return false;
             }
@@ -644,7 +644,7 @@ impl Vm {
         // Phase B after planning: the install gate on the plan's unit (`LaneInstall`). The callees bind, and the
         // installed and admission checks run, only with that unit.
         let install_facts = super::admission::UnitFacts { entry_none: entry.is_none(), called_by_regions: caller.called_by_regions(), observed_none: observed.is_none(),
-            looped_none: looped.is_none(), recursive, amortizes_entry: entry.is_some() || recursive || amortizes_entry(tiers, &unit, function, &direct), ..Default::default() };
+            looped_none: looped.is_none(), recursive, amortizes_entry: entry.is_some() || recursive || super::lane_facts::entry_paid(tiers, &unit, function, &direct, caller), ..Default::default() };
         let Some(_install) = super::admission::specialize(super::admission::UnitRequest { kind: super::admission::UnitKind::LaneInstall(plan_unit), facts: install_facts }).compiled() else {
             refuse(self, Refusal::NotAmortized); return Err(Unstarted::Short);
         };
