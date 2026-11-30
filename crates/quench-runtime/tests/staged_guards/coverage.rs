@@ -1,4 +1,10 @@
 //! The coverage tests: which opcodes the staged layer decodes, and that tiers derive from it.
+
+mod layout;
+mod lane_handlers;
+mod stencil_rows;
+mod opcode_names;
+mod selector_aliases;
 /// Hand-written decodes of the object and narrow layouts outside `staged`, per native-tier
 /// file: each is a second home of a rule `staged` owns (AGENTS.md, manifesto 4). The counts
 /// only go down; a new decode belongs in `staged` as an operation every tier runs.
@@ -22,17 +28,6 @@ const LAYOUT_TOKENS: &[&str] = &[
     "proto_mask",
     "proto_record_base",
 ];
-
-#[test]
-fn staged_coverage_layout_decodes_outside_staged_only_shrink() {
-    for (file, source, allowed) in LAYOUT_DECODES {
-        let found: usize = LAYOUT_TOKENS.iter().map(|token| source.matches(token).count()).sum();
-        assert!(found <= *allowed,
-            "{file} decodes object or narrow layouts {found} times (allowed {allowed}): route the read through `staged`");
-        assert!(found >= *allowed,
-            "{file} now decodes layouts {found} times, below {allowed}: lower its allowance in LAYOUT_DECODES");
-    }
-}
 
 // ---------------------------------------------------------------------------------------------
 // One semantics, every tier derived (Futamura): the derivation debt.
@@ -291,16 +286,6 @@ fn lane_handlers_staged<'a>(bodies: &[(&'a str, &'a str)]) -> Vec<(&'a str, bool
         || bodies.iter().zip(&direct).any(|((callee, other), staged)| *staged && other != body && calls_function(body, callee)))).collect()
 }
 
-#[test]
-fn lane_handlers_run_their_step_directly_or_through_one_own_wrapper() {
-    let code = "fn wrap() { step_in_place_call_of(a, b) }\n\
-        fn lane_wrapped() { if wrap().is_none() { miss() } }\n\
-        fn lane_hand() { r.set(a, b) }\n";
-    let bodies = named_function_bodies(code);
-    let staged: Vec<bool> = lane_handlers_staged(&bodies).into_iter().map(|(_, staged)| staged).collect();
-    assert_eq!(staged, [true, true, false]);
-}
-
 /// The staged Wasm operators a stencil row runs as its opcode's step (`staged::wasm`,
 /// `wasm_float`, `wasm_memory`, `wasm_call`): the Wasm rows have no `step_*_of` family step.
 const STAGED_WASM_STEPS: &[&str] = &["integer_binary", "float_binary", "unary_operator", "load", "store", "call_entry"];
@@ -412,16 +397,6 @@ fn staged_stencil_functions() -> &'static std::collections::BTreeSet<String> {
     })
 }
 
-#[test]
-fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_staged() {
-    let code = "fn helper() { step_of::<1, _, _>(a, b, c) }\n\
-        fn row() { helper() }\n\
-        fn hand() { word_at(1) }\n\
-        fn mixed() { match k { 0 => row(), _ => hand() } }\n\
-        fn routed() { match k { 0 => row(), _ => helper() } }\n";
-    assert_eq!(stencil_functions_staged(code, &Default::default()), [true, true, false, false, true]);
-}
-
 /// Whether `body` calls the function `name` (`name(`, or `name::<..>(`), at an identifier boundary
 /// and not as a method.
 fn calls_function(body: &str, name: &str) -> bool {
@@ -473,23 +448,6 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
     debt
 }
 
-/// `Op::X` and `Class::X` count per file and name (`op:X`, `Class:X`), so a tier file that names an
-/// opcode or a family is debt like a lane handler; a path into `Op` that is no opcode (`Op::COUNT`)
-/// and a longer name ending in `Op::` (`WordOp::Add`) are not. The tree holds none today: these
-/// tokens are absent from `derivation_debt.txt`, so a first one fails.
-#[test]
-fn opcode_and_family_names_count_per_file() {
-    let words = vocabulary();
-    let op = words.opcodes.iter().next().unwrap();
-    let class = words.classes.iter().next().unwrap();
-    let code = format!("fn f() {{ a == Op::{op} || b == Op::{op} || c == Class::{class} || Op::COUNT == 0 || WordOp::{op} == d }}");
-    let mut debt = std::collections::BTreeMap::new();
-    count_decisions(&code, "tier.rs", &words, &mut debt);
-    assert_eq!(debt.get(&("tier.rs".to_owned(), format!("op:{op}"))), Some(&2));
-    assert_eq!(debt.get(&("tier.rs".to_owned(), format!("Class:{class}"))), Some(&1));
-    assert_eq!(debt.len(), 2, "{debt:?}");
-}
-
 const DEBT_FILE: &str = include_str!("../../src/staged/derivation_debt.txt");
 
 fn render_debt(debt: &std::collections::BTreeMap<(String, String), usize>) -> String {
@@ -500,99 +458,6 @@ fn render_debt(debt: &std::collections::BTreeMap<(String, String), usize>) -> St
         # total {total}\n");
     for ((file, token), count) in debt { out.push_str(&format!("{file} {token} {count}\n")); }
     out
-}
-
-/// Futamura's projections, enforced: every tier's meaning of an opcode is its staged row,
-/// specialized. The debt of hand-written decisions only shrinks, and a new one fails here.
-#[test]
-fn tiers_derive_opcode_meaning_from_the_interpreter() {
-    // `QUENCH_DEBT_WRITE=init` records the debt as it stands (the first baseline only).
-    if std::env::var("QUENCH_DEBT_WRITE").as_deref() == Ok("init") {
-        std::fs::write(src_root().join("staged/derivation_debt.txt"), render_debt(&derivation_debt())).unwrap();
-        return;
-    }
-    let allowed: std::collections::BTreeMap<(String, String), usize> = DEBT_FILE.lines()
-        .filter(|line| !line.starts_with('#') && !line.is_empty())
-        .map(|line| {
-            let mut fields = line.split(' ');
-            let (file, token, count) = (fields.next().unwrap(), fields.next().unwrap(), fields.next().unwrap());
-            ((file.to_owned(), token.to_owned()), count.parse().unwrap())
-        })
-        .collect();
-    let found = derivation_debt();
-    let grew: Vec<String> = found.iter().filter(|(key, count)| **count > allowed.get(*key).copied().unwrap_or(0))
-        .map(|((file, token), count)| format!("{file} {token}: {count} (allowed {})", allowed.get(&(file.clone(), token.clone())).copied().unwrap_or(0)))
-        .collect();
-    assert!(grew.is_empty(), "new hand-written opcode meaning; derive it from the opcode's staged row instead:\n{}", grew.join("\n"));
-    if found != allowed {
-        if std::env::var_os("QUENCH_DEBT_WRITE").is_some() {
-            std::fs::write(src_root().join("staged/derivation_debt.txt"), render_debt(&found)).unwrap();
-        } else {
-            panic!("derivation debt shrank ({} -> {}): rerun with QUENCH_DEBT_WRITE=1 to lower staged/derivation_debt.txt",
-                allowed.values().sum::<usize>(), found.values().sum::<usize>());
-        }
-    }
-}
-
-/// The encoders beside their decode arms (`Operation::encode_*`) write records the arm reads back as
-/// the same variant with the fields it keeps. Asserted here, not by the encoders' debug assertions,
-/// which this profile may compile out.
-#[test]
-fn staged_encoders_round_trip_through_their_decode_arms() {
-    use quench_runtime::staged::Operation;
-    type Row = Operation<u64, ()>;
-    for (a, b, c, imm) in [(0u16, 1u16, 0u16, 0u32), (3, 7, 2, 5), (9, 4, 1, 40)] {
-        let record = Row::encode_move(a, b);
-        assert!(matches!(Row::of(record), Some(Operation::Move { destination, source }) if destination == a && source == b), "move {a} {b}");
-        let record = Row::encode_jump(imm);
-        assert!(matches!(Row::of(record), Some(Operation::Jump)) && record.imm() == imm, "jump {imm}");
-        let record = Row::encode_get_field(a, b, c, imm);
-        assert!(matches!(Row::of(record), Some(Operation::GetField { destination, .. }) if destination == a), "get_field {a} {b} {c} {imm}: {:?}", Row::of(record).is_some());
-        for record in [Row::encode_set_field(a, b, c, imm), Row::encode_set_this_field(a, b, c, imm)] {
-            assert!(matches!(Row::of(record), Some(Operation::SetField { value, atom, site, .. })
-                if value == a && atom == record.atom_index() && site == record.cache_site_index()), "set_field {a} {b} {c} {imm}");
-        }
-        let record = Row::encode_load_capture(a, b, c, imm);
-        assert!(matches!(Row::of(record), Some(Operation::LoadCapture { destination, depth, slot, .. })
-            if destination == a && depth == record.capture_depth() && slot == record.capture_slot()), "load_capture {a} {imm}");
-        assert!(matches!(Row::of(Row::encode_call(a, b, c, imm)), Some(Operation::Call(_))), "call {a} {b} {c} {imm}");
-        assert!(matches!(Row::of(Row::encode_construct(a, b, c, imm)), Some(Operation::Call(_))), "construct {a} {b} {c} {imm}");
-    }
-    assert!(matches!(Row::of(Row::encode_nop()), Some(Operation::Nop)), "nop");
-    assert!(Row::is_call_index(Row::encode_call(0, 1, 0, 0).op() as u16));
-    assert!(!Row::is_call_index(Row::encode_nop().op() as u16));
-}
-
-/// Each row constant a tier selects a row by (`staged::*_ROW`) names the opcode whose decode arm
-/// its doc names: a record of that opcode decodes to that arm's variant. A constant naming another
-/// opcode fails here, so a selector is a checked name of its row, not a second home of the opcode.
-#[test]
-fn row_selectors_decode_to_their_rows() {
-    use quench_runtime::bytecode::{Op, WideInstruction};
-    use quench_runtime::staged::{self, Operation};
-    type Row = Operation<u64, ()>;
-    let record = |row: u16, a: u16, b: u16, c: u16, imm: u32| WideInstruction::new(Op::from_index(row as usize).unwrap(), a, b, c, imm);
-    let decoded = |row: u16, a: u16, b: u16, c: u16, imm: u32| Row::of(record(row, a, b, c, imm));
-    assert!(matches!(decoded(staged::forms::PLAIN_CALL_ROW, 3, 4, 5, 0), Some(Operation::Call(_))), "PLAIN_CALL_ROW");
-    // A method call names its site in the program's method-site table, so it decodes against one.
-    let sites = [quench_runtime::bytecode::MethodSite::plain(8, 3, 0, 2)];
-    let methods = staged::DecodeContext { constants: &[], constant_at: None, method_sites: &sites };
-    assert!(matches!(Row::decode(record(staged::METHOD_CALL_ROW, 3, 4, 5, 0), methods), Some(Operation::Call(_))), "METHOD_CALL_ROW");
-    assert!(matches!(decoded(staged::COMPARE_JUMP_ROW, 0, 1, 2, 0), Some(Operation::CompareJump { .. })), "COMPARE_JUMP_ROW");
-    assert!(matches!(decoded(staged::MOVE_ROW, 1, 2, 0, 0), Some(Operation::Move { destination: 1, source: 2 })), "MOVE_ROW");
-    assert!(matches!(decoded(Row::RETURN_ROW, 1, 0, 0, 0), Some(Operation::Return { source: 1 })), "RETURN_ROW");
-    assert!((0..8).any(|slot| matches!(decoded(staged::ARGUMENT_GET_ROW, 1, 2, 0, slot), Some(Operation::ArgumentGet { destination: 1, index: 2, .. }))), "ARGUMENT_GET_ROW");
-    // An element definition is a literal row: its decoder reads it under the tier's allocation proof.
-    assert!(matches!(Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, ()),
-        Some(Operation::DefineElement { array: 2, index: 3, value: 1 })), "DEFINE_ELEMENT_OP");
-    // A constant load reads its constant from the program's table, so it decodes against one.
-    let constants = [staged::Constant::untyped(quench_runtime::Value::UNDEFINED)];
-    let context = staged::DecodeContext { constants: &constants, constant_at: None, method_sites: &[] };
-    assert!(matches!(Row::decode(record(staged::LOAD_CONST_ROW, 1, 0, 0, 0), context), Some(Operation::LoadConst { destination: 1, .. })), "LOAD_CONST_ROW");
-    for (row, name) in [(staged::BINARY_ROW, "BINARY_ROW"), (staged::NUMERIC_ADD_ROW, "NUMERIC_ADD_ROW"), (staged::NUMERIC_MULTIPLY_ROW, "NUMERIC_MULTIPLY_ROW")] {
-        // The immediate names the operator, which a numeric-arithmetic row must hold as its own.
-        assert!((0..64).any(|operator| matches!(decoded(row, 1, 2, 3, operator), Some(Operation::Number(_)))), "{name}");
-    }
 }
 
 /// The staged single-opcode aliases (`staged::jumps`, `staged::calls`, ...) that `alias_selectors_name_one_row`
@@ -613,80 +478,3 @@ const CRATE_ALIAS_SELECTORS: &[&str] = &[
     "wasm_branch_table", "wasm_simd", "wasm_simd_shuffle", "wasm_memory_address", "wasm_memory_load", "wasm_memory_store",
     "wasm_f64_unary", "wasm_instance_binding", "wasm_fill_registers",
 ];
-
-#[test]
-fn crate_alias_selectors_name_one_row() {
-    let (names, failures) = quench_runtime::staged::alias_pins::crate_alias_failures();
-    let pinned: Vec<&str> = names.into_iter().filter(|name| !name.starts_with("wasm_array_new")).collect();
-    assert_eq!(pinned, CRATE_ALIAS_SELECTORS, "staged::alias_pins pins CRATE_ALIAS_SELECTORS, in order");
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn alias_selectors_name_one_row() {
-    use quench_runtime::bytecode::{MethodSite, Op, WideInstruction};
-    use quench_runtime::staged::{self, Constant, DecodeContext, Operation};
-    type Row = Operation<u64, ()>;
-    type Is = fn(&Row) -> bool;
-    let aliases: Vec<(&str, fn(Op) -> bool, Is)> = vec![
-        ("reads_named_field", staged::reads_named_field, |o| matches!(o, Operation::GetField { .. })),
-        ("reads_element", staged::reads_element, |o| matches!(o, Operation::ElementRead { .. } | Operation::ElementReadOperand { .. })),
-        ("writes_element", staged::writes_element, |o| matches!(o, Operation::ElementWrite { .. } | Operation::IndexWrite { .. })),
-        ("computes_binary", staged::computes_binary, |o| matches!(o, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. })),
-        ("computes_unary", staged::computes_unary, |o| matches!(o, Operation::Unary { .. } | Operation::Number(_) | Operation::LogicalNot { .. }
-            | Operation::TypeofTest { .. } | Operation::TypeofIndex { .. } | Operation::TypeofString { .. } | Operation::Void { .. })),
-        ("loads_constant", staged::loads_constant, |o| matches!(o, Operation::LoadConst { .. })),
-        ("converts_numeric", staged::converts_numeric, |o| matches!(o, Operation::Number(_))),
-        ("increments", staged::increments, |o| matches!(o, Operation::Number(_) | Operation::IncDecLocal { .. })),
-        ("calls", staged::calls, |o| matches!(o, Operation::Call(_))),
-        ("calls_array", staged::calls_array, |o| matches!(o, Operation::SpreadCall { .. })),
-        ("jumps", staged::jumps, |o| matches!(o, Operation::Jump)),
-        ("returns", staged::returns, |o| matches!(o, Operation::Return { .. })),
-        ("reads_capture", staged::reads_capture, |o| matches!(o, Operation::LoadCapture { .. })),
-        ("reads_name", staged::reads_name, |o| matches!(o, Operation::LoadName { .. })),
-        ("reads_environment_slot", staged::reads_environment_slot, |o| matches!(o, Operation::LoadEnvLocal { .. })),
-        ("defines_array_element", staged::defines_array_element, |o| matches!(o, Operation::DefineElement { .. })),
-        ("requires_object_coercible", staged::requires_object_coercible, |o| matches!(o, Operation::RequireObjectCoercible { .. })),
-        ("writes_this_field", staged::writes_this_field, |o| matches!(o, Operation::SetField { .. })),
-        ("makes_closure", staged::makes_closure, |o| matches!(o, Operation::Allocate { .. })),
-        ("clones_environment", staged::clones_environment, |o| matches!(o, Operation::CloneEnv { .. })),
-        ("stores_environment_slot", staged::stores_environment_slot, |o| matches!(o, Operation::StoreEnvLocal { .. })),
-        ("writes_environment_slot", staged::writes_environment_slot, |o| matches!(o, Operation::StoreEnvLocal { .. })),
-        ("writes_capture", staged::writes_capture, |o| matches!(o, Operation::StoreCapture { .. })),
-        ("jumps_when_false", staged::jumps_when_false, |o| matches!(o, Operation::JumpIf { taken: false, .. })),
-        ("does_nothing", staged::does_nothing, |o| matches!(o, Operation::Nop)),
-        ("stores_var_binding", staged::stores_var_binding, |o| matches!(o, Operation::Protocol { .. })),
-        ("loads_this", staged::loads_this, |o| matches!(o, Operation::LoadThis { .. })),
-        ("awaits", staged::awaits, |o| matches!(o, Operation::Suspend { .. })),
-        ("constructs", staged::constructs, |o| matches!(o, Operation::Call(_) | Operation::SuperCall { .. })),
-        ("selects_string_case", staged::selects_string_case, |o| matches!(o, Operation::StringCaseIndex { .. })),
-        ("requires_iterator_result", staged::requires_iterator_result, |o| matches!(o, Operation::RequireIteratorResult { .. })),
-        ("compare_jump", staged::compare_jump, |o| matches!(o, Operation::CompareJump { .. })),
-        ("binary", staged::binary, |o| matches!(o, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. })),
-        ("copies_register", staged::copies_register, |o| matches!(o, Operation::Move { .. })),
-        ("calls_method_site", staged::calls_method_site, |o| matches!(o, Operation::Call(_))),
-    ];
-    assert_eq!(aliases.iter().map(|(name, ..)| *name).collect::<Vec<_>>(), ALIAS_SELECTORS, "the test's aliases are ALIAS_SELECTORS, in order");
-    let constants = [Constant::untyped(quench_runtime::Value::UNDEFINED); 4];
-    let sites = [MethodSite::plain(8, 3, 0, 2); 4];
-    let contexts = [DecodeContext::EMPTY, DecodeContext { constants: &constants, constant_at: None, method_sites: &sites }];
-    let decodes = |op: Op, is: Is| {
-        (0..48u32).any(|imm| [(1u16, 2u16, 3u16), (0, 1, 0), (1, 0, 0)].iter().any(|&(a, b, c)| {
-            let record = WideInstruction::new(op, a, b, c, imm);
-            contexts.iter().any(|&context| Row::decode(record, context).is_some_and(|o| is(&o)))
-                || Row::decode_literal_with(record, None, ()).is_some_and(|o| is(&o))
-                || Row::decode_lane(record).is_some_and(|o| is(&o))
-                || Row::decode_load_name(record, ()).is_some_and(|o| is(&o))
-        }))
-    };
-    let mut failures = Vec::new();
-    for (name, alias, is) in &aliases {
-        let ops: Vec<Op> = (0..Op::COUNT).map(|index| Op::from_index(index).unwrap()).filter(|&op| alias(op)).collect();
-        match ops.as_slice() {
-            [op] if decodes(*op, *is) => {}
-            [op] => failures.push(format!("{name}: {} does not decode to the documented operation", Op::NAMES[*op as usize])),
-            _ => failures.push(format!("{name}: true for {} opcodes, not one", ops.len())),
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
