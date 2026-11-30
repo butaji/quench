@@ -1,15 +1,16 @@
 //! One residual function's Cranelift code (`lower`): a block per reached instruction, its
 //! registers as variables of the kind each holds there (`kinds`), and on every edge the
-//! widening its target's kinds ask for (an int32 that joins an int53, an integer that joins
-//! a Number).
-use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_INT53, RANK_NUMBER};
+//! widening its target's kinds ask for (an int32 that joins a Number).
+use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
-use super::ops::{self, float_condition, int_condition};
+use super::ops::{self, int_condition};
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::{Domain, NumberOperation, Overflow};
+use quench_runtime::vm::operations::NumberUnary;
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
 /// an argument's bytes and length (a null pointer for `undefined`).
@@ -105,14 +106,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
+        if let Some(only) = self.decided(pc, instruction) {
+            return self.jump(pc, only);
+        }
+        if self.step(pc, &state, instruction, returning)? {
+            return Ok(());
+        }
         let value = match instruction.op() {
-            Op::Return => {
-                let kind = kinds::register(&state, instruction.register_a())?;
-                let held = self.read(usize::from(instruction.register_a()), &kind);
-                return self.ret(held);
-            }
-            Op::Jump => return self.jump(pc, instruction.jump_target() as usize),
-            Op::JumpFalse | Op::JumpTrue => return self.branch(pc, &state, instruction),
             Op::DefineArrayElement => {
                 self.define_element(&state, instruction)?;
                 return self.jump(pc, pc + 1);
@@ -141,7 +141,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// Returns `held` from the function: `main` returns the exit status 0.
-    fn ret(&mut self, held: Held) -> Result<(), String> {
+    pub(super) fn ret(&mut self, held: Held) -> Result<(), String> {
         if self.kinds.region {
             let var = self.vars.get(self.b, Key::Mark);
             let mark = self.b.use_var(var);
@@ -190,9 +190,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// A comparison jump: to its target where the comparison fails, else on.
     fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        if let Some(only) = self.decided(pc, instruction) {
-            return self.jump(pc, only);
-        }
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
@@ -214,11 +211,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return self.jump(pc, instruction.jump_target() as usize);
         }
         let holds = match (left, right) {
-            (Held::Number(a, ra), Held::Number(c, rc)) => {
-                let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
-                self.compare(rank, operator, a, c)
-            }
-            (Held::Pointer(a), Held::Pointer(c)) => self.b.ins().icmp(int_condition(operator), a, c),
+            (Held::Number(..), Held::Number(..)) => self.relation(operator, ((instruction.operand_b(), left), (instruction.operand_c(), right)))?,
+            (Held::Pointer(a), Held::Pointer(c)) if rank == kinds::RANK_POINTER => self.b.ins().icmp(int_condition(operator), a, c),
             _ => return Err("a comparison of values of different kinds".into()),
         };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
@@ -233,6 +227,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
+            return None;
+        }
         let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
         let (on, taken) = (pc + 1, instruction.jump_target() as usize);
         match (reached(on), reached(taken)) {
@@ -256,32 +253,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
-    /// The condition of comparing `a` and `c`, both of rank `rank`: a float comparison for a
-    /// Number, an integer one otherwise.
-    fn compare(&mut self, rank: u8, operator: u32, a: ir::Value, c: ir::Value) -> ir::Value {
-        if rank == RANK_NUMBER {
-            self.b.ins().fcmp(float_condition(operator), a, c)
-        } else {
-            self.b.ins().icmp(int_condition(operator), a, c)
-        }
-    }
-
     /// `value` of rank `from` as rank `to` (never narrower).
     pub(super) fn widen(&mut self, value: ir::Value, from: u8, to: u8) -> ir::Value {
-        match (from, to) {
-            (a, b) if a == b => value,
-            (RANK_INT32, RANK_INT53) => self.b.ins().sextend(types::I64, value),
-            (_, _) => self.b.ins().fcvt_from_sint(types::F64, value),
-        }
-    }
-
-    /// ECMAScript's ToInt32 of `value` of rank `rank`.
-    pub(super) fn int32(&mut self, value: ir::Value, rank: u8) -> ir::Value {
-        match rank {
-            RANK_INT32 => value,
-            RANK_INT53 => self.b.ins().ireduce(types::I32, value),
-            _ => self.edge_call(Edge::ToInt32, &[value])[0],
-        }
+        super::register_emit::widen(self.b, value, from, to)
     }
 
     /// Calls the edge row `edge` with `arguments`: its results.
@@ -303,52 +277,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
-        match kind {
-            Val::Argument | Val::Line => {
-                let (bytes, length) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
-                Held::Bytes(self.b.use_var(bytes), self.b.use_var(length))
-            }
-            kind if kind.is_pointer() => {
-                let var = self.vars.get(self.b, Key::Pointer(slot));
-                Held::Pointer(self.b.use_var(var))
-            }
-            Val::Boolean => {
-                let var = self.vars.get(self.b, Key::Boolean(slot));
-                Held::Boolean(self.b.use_var(var))
-            }
-            kind => match kind.rank() {
-                Some(rank) => {
-                    let var = self.vars.get(self.b, Key::Numeric(slot, rank));
-                    Held::Number(self.b.use_var(var), rank)
-                }
-                None => Held::Known,
-            },
-        }
+        super::register_emit::read_slot(self.b, &mut self.vars, slot, kind)
     }
 
     pub(super) fn write(&mut self, slot: usize, kind: &Val, held: Held) {
-        match (kind, held) {
-            (Val::Argument | Val::Line, Held::Bytes(bytes, length)) => {
-                let (bytes_var, length_var) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
-                self.b.def_var(bytes_var, bytes);
-                self.b.def_var(length_var, length);
-            }
-            (kind, Held::Number(value, from)) => {
-                let Some(rank) = kind.rank() else { return };
-                let value = self.widen(value, from, rank);
-                let var = self.vars.get(self.b, Key::Numeric(slot, rank));
-                self.b.def_var(var, value);
-            }
-            (kind, Held::Pointer(value)) if kind.is_pointer() => {
-                let var = self.vars.get(self.b, Key::Pointer(slot));
-                self.b.def_var(var, value);
-            }
-            (Val::Boolean, Held::Boolean(value)) => {
-                let var = self.vars.get(self.b, Key::Boolean(slot));
-                self.b.def_var(var, value);
-            }
-            _ => {}
-        }
+        super::register_emit::write_slot(self.b, &mut self.vars, slot, kind, held)
     }
 
     /// An operand's code and kind: a register's variable, or a constant.
@@ -361,7 +294,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
         let number = ops::constant_number(&cx, operand);
         Ok((match (&kind, number) {
-            (Val::Int32, Some(number)) => Held::Number(self.b.ins().iconst(types::I32, i64::from(number as i32)), RANK_INT32),
+            (kind, Some(number)) if kind.rank() == Some(RANK_INT32) => Held::Number(self.b.ins().iconst(types::I32, i64::from(number as i32)), RANK_INT32),
             (Val::Number, Some(number)) => Held::Number(self.b.ins().f64const(number), RANK_NUMBER),
             (Val::Null, _) => self.null(),
             _ => Held::Known,
@@ -371,7 +304,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The value a non-call instruction defines.
     fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::LoadConst => self.load_const(instruction),
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
             Op::LoadCapture => self.load_capture(pc, state, instruction)?,
             Op::GetField => self.get_field(pc, state, instruction)?,
@@ -379,23 +311,15 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
             Op::StringConcat => { self.string_concat(pc, state, instruction)?; Held::Known }
-            Op::Move | Op::Await => self.copy(state, instruction)?,
+            Op::Await => {
+                let kind = kinds::register(state, instruction.register_b())?;
+                self.read(usize::from(instruction.register_b()), &kind)
+            }
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,
             Op::Binary => self.binary(pc, state, instruction)?,
             _ => Held::Known,
         })
-    }
-
-    /// The value of a constant: a number of its kind, or nothing for a value the build knows.
-    fn load_const(&mut self, instruction: WideInstruction) -> Held {
-        let program = self.module.program;
-        match (kinds::constant(program, instruction.constant_index()), program.constants.get(instruction.constant_index())) {
-            (Val::Int32, Some(quench_runtime::bytecode::Constant::Number(n))) => Held::Number(self.b.ins().iconst(types::I32, i64::from(*n as i32)), RANK_INT32),
-            (Val::Number, Some(quench_runtime::bytecode::Constant::Number(n))) => Held::Number(self.b.ins().f64const(*n), RANK_NUMBER),
-            (Val::Null, _) => self.null(),
-            _ => Held::Known,
-        }
     }
 
     /// The value of an environment local, which the frame holds past its registers.
@@ -405,26 +329,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(self.read(slot, &kind))
     }
 
-    /// The value of a register copy.
-    fn copy(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let kind = kinds::register(state, instruction.register_b())?;
-        Ok(self.read(usize::from(instruction.register_b()), &kind))
-    }
-
-    /// The value of `++` or `--`: a step of one in the rank of its kind (`ops::inc_dec`).
+    /// The value of `++` or `--`: the staged step of one (`NumberOperation::IncDec`) in the rank of
+    /// the kind it defines (`ops::inc_dec`); a step to a Number reads its operand as one.
     fn inc_dec(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let kind = kinds::register(state, instruction.register_b())?;
-        let Held::Number(value, rank) = self.read(usize::from(instruction.register_b()), &kind) else { return Err("an update of a non-number".into()) };
-        let step = if instruction.boolean_flag() == Some(true) { -1 } else { 1 };
+        let (source, destination) = (instruction.register_b(), instruction.result_register());
+        let kind = kinds::register(state, source)?;
+        let Held::Number(value, rank) = self.read(usize::from(source), &kind) else { return Err("an update of a non-number".into()) };
         let target = ops::inc_dec(state, instruction)?.rank().ok_or("an update of a non-number")?;
-        let value = self.widen(value, rank, target);
-        let next = if target == RANK_NUMBER {
-            let one = self.b.ins().f64const(step as f64);
-            self.b.ins().fadd(value, one)
-        } else {
-            self.b.ins().iadd_imm_s(value, step)
-        };
-        Ok(Held::Number(next, target))
+        let operand = Held::Number(self.widen(value, rank, target), target);
+        let operation = NumberOperation::IncDec { destination, source, decrement: instruction.boolean_flag() == Some(true), overflow: Overflow::Impossible };
+        self.number(operation, &[(Operand::register(source), operand)])
     }
 
     fn unary(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
@@ -433,8 +347,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(match held {
             Held::Bytes(bytes, length) => Held::Number(self.edge_call(Edge::StringNumber, &[bytes, length])[0], RANK_NUMBER),
             Held::Number(value, rank) if instruction.unary_operator() == U::UnaryNegation as u32 => {
-                let value = self.widen(value, rank, RANK_NUMBER);
-                Held::Number(self.b.ins().fneg(value), RANK_NUMBER)
+                let source = Operand::register(instruction.register_b());
+                let operation = NumberOperation::Unary { destination: instruction.result_register(), source, operation: NumberUnary::Negate, domain: Domain::Float64 };
+                self.number(operation, &[(source, Held::Number(value, rank))])?
             }
             held => held,
         })
@@ -446,7 +361,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         // A comparison of numbers is a boolean (`ops::binary`).
         if let (Held::Number(..), Held::Number(..), Ok(_)) = (left, right, ops::comparison(instruction.binary_operator(), &left_kind, &right_kind)) {
-            return Ok(self.compare_value(instruction.binary_operator(), left, right));
+            let condition = self.relation(instruction.binary_operator(), ((instruction.operand_b(), left), (instruction.operand_c(), right)))?;
+            return Ok(Held::Boolean(condition));
         }
         let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else {
             for (side, held) in [(0u8, left), (1u8, right)] {
@@ -456,8 +372,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let cx = self.context();
         let constants = [ops::constant_number(&cx, instruction.operand_b()), ops::constant_number(&cx, instruction.operand_c())];
-        let arith = ops::arith(instruction.binary_operator(), &left_kind, &right_kind, constants).ok_or("a binary operator")?;
-        Ok(self.arith(arith, (a, ra), (c, rc)))
+        let truncated = cx.bodies.truncated(cx.function, pc);
+        let (operation, _) = ops::number(instruction, (&left_kind, &right_kind), constants, truncated).ok_or("a binary operator")?;
+        self.number(operation, &[(instruction.operand_b(), Held::Number(a, ra)), (instruction.operand_c(), Held::Number(c, rc))])
     }
 
     /// A `StringConcat`: each register of the window in order, held where a `+`'s pieces are

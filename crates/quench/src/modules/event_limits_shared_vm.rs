@@ -1,6 +1,8 @@
 //! Node's shared listener limit and its emitter/target projections.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
+use crate::modules::js::{get, is_nullish, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
@@ -8,17 +10,6 @@ pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
 pub(crate) const ABORT_SIGNAL_MAX_LISTENERS: f64 = 0.0;
 
 
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
 // Keep strict JavaScript assignment errors in the runtime's property semantics.
 fn assign(
     context: &mut NativeContext<'_>,
@@ -31,11 +22,6 @@ fn assign(
     let undefined = context.undefined();
     context.call_rooted(operation, undefined, &[object, key, value])?;
     Ok(())
-}
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
 }
 fn validate(
     context: &mut NativeContext<'_>,
@@ -52,12 +38,9 @@ fn validate(
     };
     if number.is_nan() || number < 0.0 {
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
             "The value of \"{name}\" is out of range. It must be >= 0. Received {received}"
-        ))?;
-        let code = context.string_rooted("ERR_OUT_OF_RANGE");
-        set(context, error, "code", code)?;
-        return Err(context.throw(error));
+        )));
     }
     Ok(())
 }
@@ -169,7 +152,7 @@ pub(crate) fn global_get(
     let undefined = context.undefined();
     let target = args.first().copied().unwrap_or(undefined);
     let data = context.host_function_data()?;
-    if !nullish(context, target) {
+    if !is_nullish(context, target) {
         let method = get(context, target, "getMaxListeners")?;
         if context.is_callable_rooted(method)? {
             return emitter_max(context, data, target);
@@ -210,12 +193,12 @@ pub(crate) fn global_set(
         return Ok(undefined);
     }
     for target in args[1..].iter().copied() {
-        let constructor = if nullish(context, target) {
+        let constructor = if is_nullish(context, target) {
             undefined
         } else {
             get(context, target, "constructor")?
         };
-        let branded = if nullish(context, constructor) {
+        let branded = if is_nullish(context, constructor) {
             false
         } else {
             let key = get(context, data, "brandKey")?;

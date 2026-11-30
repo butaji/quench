@@ -11,10 +11,8 @@ use super::{
     slot_number, slot_truthy, with_state, Class, Slot, StreamHandle,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::stream_shared_vm::{
-    call_method, emit, get, is_nullish, is_undefined, next_tick, on, once, put, put_bool, put_number, truthy_member, Context,
-    Outcome,
-};
+use crate::modules::js::{call_method, get, is_null, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{emit, next_tick, on, once, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream's `kState.flags`.
@@ -790,7 +788,7 @@ pub(super) fn on_close(c: &mut Context<'_>, stream: RootId, code: u32, peer_rese
     let null = c.null();
     call_method(c, stream, "push", &[null])?;
     let flowing = get(c, stream, "readableFlowing")?;
-    if is_server(c, stream)? && !slot_truthy(c, stream, Slot::DidRead)? && crate::modules::stream_shared_vm::is_null(c, flowing) {
+    if is_server(c, stream)? && !slot_truthy(c, stream, Slot::DidRead)? && is_null(c, flowing) {
         call_method(c, stream, "resume", &[])?;
     } else {
         let zero = c.number(0.0);
@@ -889,7 +887,7 @@ fn maybe_destroy(c: &mut Context<'_>, stream: RootId, code: u32) -> Result<(), R
         && is_server(c, stream)?
         && !has_flag(c, stream, stream_flags::HAS_TRAILERS)?
         && !slot_truthy(c, stream, Slot::DidRead)?
-        && crate::modules::stream_shared_vm::is_null(c, flowing)
+        && is_null(c, flowing)
     {
         let close = closure(c, Member::CallStreamClose, &[stream])?;
         set_immediate(c, close, &[])?;

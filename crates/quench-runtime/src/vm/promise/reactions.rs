@@ -1,0 +1,374 @@
+//! Promise reactions: `then` and resolution in lanes, and `catch`, `try` and `finally`.
+
+use super::*;
+
+impl Vm {
+    pub(in crate::vm) fn promise_for_value(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Value, JsError> {
+        self.promise_resolve_for_constructor(p, self.intrinsic_promise_constructor(), value)
+    }
+
+    /// `Promise.prototype.then` of a receiver whose species steps provably answer the
+    /// intrinsic `%Promise%` without running guest code (`promise_species_intrinsic`), made
+    /// without a frame for the lane: the reaction promise and `perform_promise_then`, as
+    /// `promise_then`'s intrinsic arm makes them. `None` leaves any other receiver, an
+    /// impure species read, or a lifecycle-observing host, whose hooks run guest code, to
+    /// the general call.
+    pub fn promise_then_in_lane(
+        &mut self,
+        p: &ResidualProgram,
+        promise: Value,
+        on_fulfilled: Value,
+        on_rejected: Value,
+    ) -> Option<Value> {
+        if self.host.observes_promise_lifecycle()
+            || !self.is_promise(promise)
+            || !self.promise_species_intrinsic(promise)
+        {
+            return None;
+        }
+        // Nothing below runs guest code or collects, so the receiver and handlers stay
+        // live in the caller's registers, as `new_array_in_lane`'s arguments do.
+        let next = self.promise_object_with_parent(None).ok()?;
+        self.perform_promise_then(p, promise, on_fulfilled, on_rejected, next);
+        Some(next)
+    }
+
+    /// `Promise.resolve` of the intrinsic `%Promise%` receiver whose steps provably observe
+    /// nothing: a promise whose `constructor` reads as plain data to the receiver is
+    /// returned as is; any other value resolves a fresh promise as `promise_resolve_value`
+    /// resolves one, where its `then` also reads as plain data — fulfilled directly when
+    /// that `then` is not callable, else through the thenable job the general path would
+    /// enqueue. `None` leaves an impure read or a lifecycle-observing host to the general
+    /// call.
+    pub fn promise_resolve_in_lane(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        value: Value,
+    ) -> Option<Value> {
+        if self.host.observes_promise_lifecycle()
+            || receiver != self.intrinsic_promise_constructor()
+        {
+            return None;
+        }
+        if self.is_promise(value) {
+            return self.promise_constructor_is_intrinsic(value, receiver).then_some(value);
+        }
+        let then = self.plain_resolution_then(value)?;
+        let promise = self.promise_object_with_parent(None).ok()?;
+        self.resolve_fresh_promise_plainly(p, promise, value, then).then_some(promise)
+    }
+
+    /// The `then` `promise_resolve_value` would read from a resolution `value`, where the read
+    /// observes nothing: `undefined` for a non-object, else its plain-data `then`
+    /// (`plain_named_load`). `None` where the read could run guest code.
+    pub fn plain_resolution_then(&mut self, value: Value) -> Option<Value> {
+        if self.object_data(value).is_none() {
+            return Some(Value::UNDEFINED);
+        }
+        if let Some(then) = self.memoized_resolution_then(value) {
+            return Some(then);
+        }
+        let then_atom = self.runtime_atoms.then;
+        let then = self.plain_named_load(value, then_atom)?;
+        self.remember_resolution_then(value, then);
+        Some(then)
+    }
+
+    /// The `then` a resolution reads from promise `value` (`PromiseThenMemo`), where the memo
+    /// holds for it: one layout compare, an epoch compare and a cell's instead of the read.
+    #[inline(always)]
+    fn memoized_resolution_then(&self, value: Value) -> Option<Value> {
+        let memo = self.promise_then_memo.get()?;
+        let object = &self.heap.promise(value)?.object;
+        (object.layout_id() == memo.layout
+            && memo.intrinsic_epoch == crate::heap::intrinsic_epoch()
+            && memo.cell.holds()
+            && memo.realm == self.realm.globals)
+            .then_some(memo.then)
+    }
+
+    /// Remembers `then`, which a plain read of promise `value` found inherited as data
+    /// (`plain_named_load`): its prototype becomes a watched prototype whose value writes
+    /// advance the intrinsic epoch. Any other value, an own `then` or no prototype records
+    /// nothing.
+    #[cold]
+    #[inline(never)]
+    fn remember_resolution_then(&mut self, value: Value, then: Value) {
+        let key = PropertyKey::string(self.runtime_atoms.then);
+        let Some(record) = self.heap.promise(value) else { return };
+        let (layout, shape, prototype) = (record.object.layout_id(), record.object.shape(), record.object.proto());
+        // The read found `then` on the prototype itself: the receiver has none of its own.
+        if record.object.has_side_descriptors() || !self.is_function(then) || self.property_shape_slot(shape, key).is_some() {
+            return;
+        }
+        self.heap.mark_prototype(prototype);
+        let Some(holder) = self.heap.object(prototype) else { return };
+        if holder.has_side_descriptors() || holder.watched_subject().is_none() || self.property_shape_slot(holder.shape(), key).is_none() {
+            return;
+        }
+        if crate::heap::watch_prototype_values(holder.exact_shape()).is_none() {
+            return;
+        }
+        let Some(cell) = self.chain_cell(prototype, 1) else { return };
+        self.promise_then_memo.set(Some(PromiseThenMemo {
+            layout,
+            intrinsic_epoch: crate::heap::intrinsic_epoch(),
+            cell,
+            realm: self.realm.globals,
+            then,
+        }));
+    }
+
+    /// `promise_resolve_value` of a promise no one has observed yet, with the `then`
+    /// `plain_resolution_then` read from `value`, under a host that observes no promise
+    /// lifecycle: a callable `then` enqueues the thenable job, anything else fulfills the
+    /// promise, whose lack of reactions enqueues nothing. Neither runs guest code. `false`
+    /// when the promise is no promise record.
+    pub(in crate::vm) fn resolve_fresh_promise_plainly(
+        &mut self,
+        p: &ResidualProgram,
+        promise: Value,
+        value: Value,
+        then: Value,
+    ) -> bool {
+        debug_assert!(!self.host.observes_promise_lifecycle());
+        if self.is_function(then) {
+            let execution_context = self.host.capture_job_context(None);
+            self.realm.jobs.push_back(super::PendingJob::Thenable(ThenableJob {
+                realm: self.realm.globals,
+                then,
+                thenable: value,
+                promise,
+                execution_context: execution_context.into(),
+            }));
+            return true;
+        }
+        self.promise_settle(p, promise, PromiseState::Fulfilled, value).is_ok()
+    }
+
+    fn finally_handler_function(
+        &mut self,
+        handler: Value,
+        constructor: Value,
+        original_rejected: bool,
+    ) -> Value {
+        let function = self.native_with_env(Native::PromiseFinallyHandler, Value::UNDEFINED);
+        self.realm.promise.finally_handler_callbacks.insert(
+            function,
+            FinallyHandlerCallback {
+                handler,
+                constructor,
+                original_rejected,
+            },
+        );
+        function
+    }
+
+    fn finally_continuation_function(&mut self, original_rejected: bool, original: Value) -> Value {
+        let function =
+            self.native_with_env(Native::PromiseFinallyContinuationHandler, Value::UNDEFINED);
+        self.realm.promise.finally_continuation_callbacks.insert(
+            function,
+            FinallyContinuationCallback {
+                original_rejected,
+                original,
+            },
+        );
+        function
+    }
+
+    pub(in crate::vm) fn promise_finally_handler(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let function = self
+            .active_native_callable()
+            .ok_or_else(|| JsError("Promise finally handler without callback".into()))?;
+        let callback = *self
+            .realm
+            .promise
+            .finally_handler_callbacks
+            .get(&function)
+            .ok_or_else(|| JsError("stale Promise finally handler".into()))?;
+        let original = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let cleanup = self.call_value(p, callback.handler, Value::UNDEFINED, &[])?;
+        let promise = self.promise_resolve_for_constructor(p, callback.constructor, cleanup)?;
+        let then_atom = self.runtime_atoms.then;
+        let then = self.get_property(p, promise, then_atom)?;
+        if !self.is_function(then) {
+            return Err(self.type_error(p, "Promise cleanup then is not callable".into()));
+        }
+        let continuation = self.finally_continuation_function(callback.original_rejected, original);
+        self.call_value(p, then, promise, &[continuation])
+    }
+
+    pub(in crate::vm) fn promise_finally_continuation_handler(
+        &mut self,
+        _p: &ResidualProgram,
+        _args: &[Value],
+    ) -> Result<Value, JsError> {
+        let function = self
+            .active_native_callable()
+            .ok_or_else(|| JsError("Promise finally continuation without callback".into()))?;
+        let callback = *self
+            .realm
+            .promise
+            .finally_continuation_callbacks
+            .get(&function)
+            .ok_or_else(|| JsError("stale Promise finally continuation".into()))?;
+        if callback.original_rejected {
+            return Err(JsError::thrown(
+                callback.original,
+                "Promise was rejected before finally".into(),
+            ));
+        }
+        Ok(callback.original)
+    }
+
+    pub(in crate::vm) fn promise_catch(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if receiver.is_null() || receiver.is_undefined() {
+            return Err(
+                self.type_error(p, "Promise.prototype.catch called on nullish value".into())
+            );
+        }
+        let then_atom = self.runtime_atoms.then;
+        let then = self.get_property(p, receiver, then_atom)?;
+        if !self.is_function(then) {
+            return Err(self.type_error(p, "Promise.prototype.catch then is not callable".into()));
+        }
+        self.call_value(
+            p,
+            then,
+            receiver,
+            &[
+                Value::UNDEFINED,
+                args.first().copied().unwrap_or(Value::UNDEFINED),
+            ],
+        )
+    }
+
+    pub(in crate::vm) fn promise_try(
+        &mut self,
+        p: &ResidualProgram,
+        constructor: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if !self.is_constructable(constructor) {
+            return Err(self.type_error(p, "Promise.try receiver is not a constructor".into()));
+        }
+        let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
+        if !self.is_function(callback) {
+            return Err(self.type_error(p, "Promise.try callback is not callable".into()));
+        }
+        let callback_root = self.heap.root(callback);
+        let argument_roots = args
+            .iter()
+            .skip(1)
+            .map(|argument| self.heap.root(*argument))
+            .collect::<Vec<_>>();
+        let outcome = (|| {
+            let (promise, resolve, reject) = self.new_promise_capability(p, constructor)?;
+            let promise_root = self.heap.root(promise);
+            let resolve_root = self.heap.root(resolve);
+            let reject_root = self.heap.root(reject);
+            let callback = self.heap.root_value(callback_root).unwrap_or(callback);
+            let callback_args = argument_roots
+                .iter()
+                .map(|root| self.heap.root_value(*root).unwrap_or(Value::UNDEFINED))
+                .collect::<Vec<_>>();
+            let call_result = self.call_value(p, callback, Value::UNDEFINED, &callback_args);
+            let settlement = match call_result {
+                Ok(value) => {
+                    let value_root = self.heap.root(value);
+                    let resolve = self.heap.root_value(resolve_root).unwrap_or(resolve);
+                    let value = self.heap.root_value(value_root).unwrap_or(value);
+                    let result = self.call_value(p, resolve, Value::UNDEFINED, &[value]);
+                    self.heap.release_root(value_root);
+                    result
+                }
+                Err(error) => {
+                    let reason = error.thrown_value().unwrap_or(Value::UNDEFINED);
+                    let reason_root = self.heap.root(reason);
+                    let reject = self.heap.root_value(reject_root).unwrap_or(reject);
+                    let reason = self.heap.root_value(reason_root).unwrap_or(reason);
+                    let result = self.call_value(p, reject, Value::UNDEFINED, &[reason]);
+                    self.heap.release_root(reason_root);
+                    result
+                }
+            };
+            self.heap.release_root(promise_root);
+            self.heap.release_root(resolve_root);
+            self.heap.release_root(reject_root);
+            settlement?;
+            Ok(promise)
+        })();
+        self.heap.release_root(callback_root);
+        for root in argument_roots {
+            self.heap.release_root(root);
+        }
+        outcome
+    }
+
+    pub(in crate::vm) fn promise_finally(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if !self.is_object_like(receiver) {
+            return Err(self.type_error(p, "Promise.prototype.finally requires an object".into()));
+        }
+        let receiver = self.heap.root(receiver);
+        let handler = self
+            .heap
+            .root(args.first().copied().unwrap_or(Value::UNDEFINED));
+        let mut constructor_root = None;
+        let mut then_root = None;
+        let outcome = (|| {
+            let source = self.heap.root_value(receiver).unwrap();
+            let constructor = self.promise_species_constructor(p, source)?;
+            constructor_root = Some(self.heap.root(constructor));
+            let then_atom = self.runtime_atoms.then;
+            let source = self.heap.root_value(receiver).unwrap();
+            let then = self.get_property(p, source, then_atom)?;
+            if !self.is_function(then) {
+                return Err(
+                    self.type_error(p, "Promise.prototype.finally then is not callable".into())
+                );
+            }
+            then_root = Some(self.heap.root(then));
+            let handler_value = self.heap.root_value(handler).unwrap();
+            // Callbacks cannot escape before invocation. Register them only
+            // after lookup succeeds, so a throwing getter retains no handler.
+            let callbacks = if self.is_function(handler_value) {
+                [false, true].map(|rejected| {
+                    let handler = self.heap.root_value(handler).unwrap();
+                    let constructor = self.heap.root_value(constructor_root.unwrap()).unwrap();
+                    self.finally_handler_function(handler, constructor, rejected)
+                })
+            } else {
+                [handler_value, handler_value]
+            };
+            let source = self.heap.root_value(receiver).unwrap();
+            let then = self.heap.root_value(then_root.unwrap()).unwrap();
+            self.call_value(p, then, source, &callbacks)
+        })();
+        for root in [constructor_root, then_root].into_iter().flatten() {
+            self.heap.release_root(root);
+        }
+        self.heap.release_root(receiver);
+        self.heap.release_root(handler);
+        outcome
+    }
+}

@@ -1,0 +1,133 @@
+//! VM operations: equality comparisons.
+
+use super::*;
+
+impl Vm {
+    #[inline(always)]
+    pub fn binary_truthy(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<bool, JsError> {
+        if let Some(result) = self.number_comparison_truthy(op, left, right) {
+            return Ok(result);
+        }
+        let value = self.binary(p, op, left, right)?;
+        Ok(self.truthy(value))
+    }
+
+    /// `binary_truthy` for a comparison of two numbers, which runs no guest code; `None` for
+    /// any other operator or operand. The result is `number_relation`'s, profiled.
+    #[inline(always)]
+    pub(in crate::vm) fn number_comparison_truthy(
+        &mut self,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        let (holds, path) = number_relation(op, left, right)?;
+        self.record_binary_value_path(op, left, right, path);
+        Some(holds)
+    }
+
+    /// Shared numeric update after ToNumeric, used by bytecode and native hosts.
+    pub(in crate::vm) fn numeric_update(
+        &mut self,
+        p: &ResidualProgram,
+        input: Value,
+        decrement: bool,
+    ) -> Result<Value, JsError> {
+        let delta = if decrement { -1.0 } else { 1.0 };
+        if let Some(next) = self.bigint_increment(input, decrement) {
+            Ok(next)
+        } else if let Some(integer) = input.as_int() {
+            let next = if decrement {
+                integer.checked_sub(1)
+            } else {
+                integer.checked_add(1)
+            };
+            Ok(next
+                .map(Value::integer)
+                .unwrap_or_else(|| Value::number(f64::from(integer) + delta)))
+        } else {
+            Ok(Value::number(self.to_number(p, input)? + delta))
+        }
+    }
+
+    /// `identity_equality` decided from the operand words alone: identical non-Number
+    /// words, or a record object against another record object or a nullish value. A record
+    /// object is never `document.all` (`is_html_dda`), so loose and strict equality agree.
+    /// `None` leaves the operands to `identity_equality`.
+    #[inline(always)]
+    pub fn word_identity_equality(op: u32, left: Value, right: Value) -> Option<bool> {
+        let (_, negated) = equality_operator(op)?;
+        let record = |value: Value| {
+            value.direct_object_index().is_some() || value.direct_array_index().is_some()
+        };
+        let record_or_nullish =
+            |value: Value| record(value) || value.is_null() || value.is_undefined();
+        if left == right {
+            return left.as_number().is_none().then_some(!negated);
+        }
+        ((record(left) && record_or_nullish(right)) || (record(right) && record_or_nullish(left)))
+            .then_some(negated)
+    }
+
+    /// `==`, `!=`, `===` or `!==` when no conversion can decide it: a Number is strictly
+    /// equal only to a Number; equal bits are the same value; distinct strict operands are
+    /// equal only as strings or BigInts of equal contents, as are loose operands of one of
+    /// those types; a loose null or undefined equals only null, undefined and [[IsHTMLDDA]]
+    /// objects; two distinct objects are loosely unequal. `None` leaves two Numbers, which
+    /// Number comparison decides, and every comparison that may coerce to the full algorithm.
+    #[inline(always)]
+    pub fn identity_equality(&self, op: u32, left: Value, right: Value) -> Option<bool> {
+        let (strict, negated) = equality_operator(op)?;
+        match (left.as_number().is_some(), right.as_number().is_some()) {
+            // Number comparison decides two Numbers (NaN, signed zeros).
+            (true, true) => return None,
+            // A Number is strictly equal only to a Number; loose equality converts the other
+            // operand, which can run guest code.
+            (true, false) | (false, true) => return strict.then_some(negated),
+            (false, false) => {}
+        }
+        let equal = if left == right {
+            true
+        } else if strict {
+            // Distinct words are equal only as strings or BigInts of equal contents.
+            self.strict_equal(left, right)
+        } else {
+            let nullish = |value: Value| value.is_null() || value.is_undefined();
+            match (nullish(left), nullish(right)) {
+                (true, true) => true,
+                (true, false) => self.is_html_dda(right),
+                (false, true) => self.is_html_dda(left),
+                (false, false) => match (self.heap.get(left), self.heap.get(right)) {
+                    // Operands of one type compare as `===` does.
+                    _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => l == r,
+                    (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => left == right,
+                    _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => false,
+                    // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
+                    _ if self.is_object_like(left) && self.is_object_like(right) => false,
+                    _ => return None,
+                },
+            }
+        };
+        Some(equal != negated)
+    }
+
+    pub(in crate::vm) fn numeric(
+        &mut self,
+        p: &ResidualProgram,
+        op: u32,
+        left: Value,
+        right: Value,
+    ) -> Result<f64, JsError> {
+        let a = self.to_number(p, left)?;
+        let b = self.to_number(p, right)?;
+        let operator = numeric_binary_operator(op)
+            .ok_or_else(|| JsError(format!("unsupported binary operator {op}").into()))?;
+        Ok(numeric_number_result(operator, a, b))
+    }
+}

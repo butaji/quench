@@ -1,10 +1,11 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::api::{self, Flavor};
 use super::classes::{self, Root};
 use super::ops::Op;
-use crate::modules::stream_shared_vm::{arg, call_method, get, put, Context, Outcome};
+use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.
@@ -134,9 +135,7 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
                 _ => None,
             })
             .unwrap_or_default();
-        let error = c.error_rooted("file closed")?;
-        let code = c.string_rooted("EBADF");
-        put(c, error, "code", code)?;
+        let error = plain_coded(c, Plain::Error, "EBADF", "file closed")?;
         let syscall = c.string_rooted(syscall);
         put(c, error, "syscall", syscall)?;
         let promise = c.pending_promise_rooted()?;
@@ -180,7 +179,7 @@ fn close_handle(c: &mut Context<'_>, this: RootId) -> Outcome {
     c.set_property_rooted(this, key, closed, this)?;
     let outcome = crate::modules::stream_shared_vm::attempt(super::ops::close_descriptor(c, fd))?;
     let undefined = c.undefined();
-    let closer = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsHandleClosed"), "", &[this, promise])?;
+    let closer = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsHandleClosed"), "", &[this, promise])?;
     let rejected = c.boolean(outcome.is_err());
     let value = outcome.err().unwrap_or(undefined);
     super::streams::complete(c, closer, &[rejected, value])?;
@@ -189,7 +188,7 @@ fn close_handle(c: &mut Context<'_>, this: RootId) -> Outcome {
 
 /// The close `close` queued: settle, forget the pending close, and emit `'close'`.
 pub(crate) fn closed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [handle, promise] = crate::modules::stream_shared_vm::captures::<2>(c)?;
+    let [handle, promise] = crate::modules::js::captures::<2>(c)?;
     let closing = classes::root(c, Root::HandleClosing)?;
     let undefined = c.undefined();
     c.set_property_rooted(handle, closing, undefined, handle)?;
@@ -253,24 +252,24 @@ pub(crate) fn stream_operations(c: &mut Context<'_>, handle: RootId) -> Outcome 
         let operation = get(c, fs, name)?;
         put(c, operations, name, operation)?;
     }
-    let close = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClose"), "close", &[handle])?;
+    let close = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClose"), "close", &[handle])?;
     put(c, operations, "close", close)?;
     Ok(operations)
 }
 
 /// A handle stream's `close(fd, callback)`: `handle.close()`, then `callback(error)`.
 pub(crate) fn stream_close(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [handle] = crate::modules::stream_shared_vm::captures::<1>(c)?;
+    let [handle] = crate::modules::js::captures::<1>(c)?;
     let callback = arg(c, args, 1);
     let closing = close_handle(c, handle)?;
-    let done = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClosed"), "", &[callback])?;
-    let failed = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClosed"), "", &[callback])?;
+    let done = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClosed"), "", &[callback])?;
+    let failed = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsHandleStreamClosed"), "", &[callback])?;
     call_method(c, closing, "then", &[done, failed])?;
     Ok(c.undefined())
 }
 
 pub(crate) fn stream_closed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [callback] = crate::modules::stream_shared_vm::captures::<1>(c)?;
+    let [callback] = crate::modules::js::captures::<1>(c)?;
     let error = arg(c, args, 0);
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[error])

@@ -1,5 +1,6 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
-use super::{get, nullish, set};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
@@ -37,8 +38,8 @@ pub(super) fn abort_error(
     context.define_data_property_rooted(error, key, cause, true, false, true)?;
     let code = context.string_rooted("ABORT_ERR");
     let name = context.string_rooted("AbortError");
-    set(context, error, "code", code)?;
-    set(context, error, "name", name)?;
+    define(context,error, "code", code)?;
+    define(context,error, "name", name)?;
     Ok(error)
 }
 fn option_boolean(
@@ -132,7 +133,7 @@ pub(super) fn create(
                 _ => value,
             };
         }
-        set(context, saved, name, value)?;
+        define(context,saved, name, value)?;
     }
     for name in ["persistent", "recursive"] {
         let value = get(context, saved, name)?;
@@ -168,7 +169,7 @@ pub(super) fn create(
     let matcher = super::ignore_matcher(context, ignore)?;
     let encoding = get(context, saved, "encoding")?;
     let encoding = super::validate_encoding(context, encoding)?;
-    if !nullish(context, signal) {
+    if !is_nullish(context,signal) {
         let aborted = get(context, signal, "aborted")?;
         if context.truthy_rooted(aborted)? {
             let error = abort_error(context, signal)?;
@@ -177,11 +178,11 @@ pub(super) fn create(
     }
     let data = context.object_rooted()?;
     let queue = context.array_rooted(&[])?;
-    set(context, data, "queue", queue)?;
-    set(context, data, "options", saved)?;
-    set(context, data, "matcher", matcher)?;
+    define(context,data, "queue", queue)?;
+    define(context,data, "options", saved)?;
+    define(context,data, "matcher", matcher)?;
     let phase = context.string_rooted("watching");
-    set(context, data, "phase", phase)?;
+    define(context,data, "phase", phase)?;
     let callback = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsPromiseWatchEvent"),
         data,
@@ -189,13 +190,13 @@ pub(super) fn create(
     let persistent = get(context, saved, "persistent")?;
     let persistent = context.truthy_rooted(persistent)?;
     let handle = super::raw_watch(context, filename, persistent, encoding, callback)?;
-    set(context, data, "handle", handle)?;
-    if !nullish(context, signal) {
+    define(context,data, "handle", handle)?;
+    if !is_nullish(context,signal) {
         let cancel = context.host_function_with_data(
             crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
             data,
         )?;
-        set(context, data, "cancel", cancel)?;
+        define(context,data, "cancel", cancel)?;
         let add = get(context, signal, "addEventListener")?;
         let event = context.string_rooted("abort");
         let shared = context.host_as::<crate::host::NodeHost>().shared_state();
@@ -234,10 +235,10 @@ fn result(
 ) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     if let Some(item) = item {
-        set(context, result, "value", item)?;
+        define(context,result, "value", item)?;
     }
     let done = context.boolean(item.is_none());
-    set(context, result, "done", done)?;
+    define(context,result, "done", done)?;
     Ok(result)
 }
 fn take(
@@ -250,7 +251,7 @@ fn take(
     }
     let record = call(context, "shift", queue, &[])?;
     let error = get(context, record, "error")?;
-    if !nullish(context, error) {
+    if !is_nullish(context,error) {
         Ok(Some((true, error)))
     } else {
         let value = get(context, record, "value")?;
@@ -267,7 +268,7 @@ fn is_closed(context: &mut NativeContext<'_>, data: RootId) -> Result<bool, Root
 }
 fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedError> {
     let pending = get(context, data, "pending")?;
-    if nullish(context, pending) {
+    if is_nullish(context,pending) {
         return Ok(());
     }
     let outcome = if let Some(item) = take(context, data)? {
@@ -276,7 +277,7 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
         Some((false, result(context, None)?))
     } else {
         let signal = signal(context, data)?;
-        if !nullish(context, signal) {
+        if !is_nullish(context,signal) {
             let aborted = get(context, signal, "aborted")?;
             if context.truthy_rooted(aborted)? {
                 Some((true, abort_error(context, signal)?))
@@ -294,7 +295,7 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
             if rejected { "reject" } else { "resolve" },
         )?;
         let null = context.null();
-        set(context, data, "pending", null)?;
+        define(context,data, "pending", null)?;
         if rejected {
             let undefined = context.undefined();
             finish(context, undefined, &[data])?;
@@ -327,9 +328,9 @@ pub(crate) fn executor(
     let pending = context.object_rooted()?;
     let resolve = args.first().copied().unwrap_or_else(|| context.undefined());
     let reject = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    set(context, pending, "resolve", resolve)?;
-    set(context, pending, "reject", reject)?;
-    set(context, data, "pending", pending)?;
+    define(context,pending, "resolve", resolve)?;
+    define(context,pending, "reject", reject)?;
+    define(context,data, "pending", pending)?;
     settle(context, data)?;
     Ok(context.undefined())
 }
@@ -342,7 +343,7 @@ pub(crate) fn event(
     let kind = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let filename = args.get(2).copied().unwrap_or_else(|| context.undefined());
     let matcher = get(context, data, "matcher")?;
-    if !nullish(context, filename) && !nullish(context, matcher) {
+    if !is_nullish(context,filename) && !is_nullish(context,matcher) {
         let undefined = context.undefined();
         let ignored = context.call_rooted(matcher, undefined, &[filename])?;
         if context.truthy_rooted(ignored)? {
@@ -359,20 +360,17 @@ pub(crate) fn event(
     let record = context.object_rooted()?;
     if queue_length(context, queue)? < capacity {
         let value = context.null_object_rooted()?;
-        set(context, value, "eventType", kind)?;
-        set(context, value, "filename", filename)?;
-        set(context, record, "value", value)?;
+        define(context,value, "eventType", kind)?;
+        define(context,value, "filename", filename)?;
+        define(context,record, "value", value)?;
         call(context, "push", queue, &[record])?;
         settle(context, data)?;
     } else {
         let overflow = get(context, options, "overflow")?;
         if context.string_text(overflow)?.as_deref() == Some("error") {
             clear_queue(context, queue)?;
-            let error =
-                context.error_rooted(&format!("fs.watch() queued more than {capacity} events"))?;
-            let code = context.string_rooted("ERR_FS_WATCH_QUEUE_OVERFLOW");
-            set(context, error, "code", code)?;
-            set(context, record, "error", error)?;
+            let error = plain_coded(context, Plain::Error, "ERR_FS_WATCH_QUEUE_OVERFLOW", &format!("fs.watch() queued more than {capacity} events"))?;
+            define(context,record, "error", error)?;
             call(context, "push", queue, &[record])?;
             settle(context, data)?;
         } else {
@@ -404,11 +402,11 @@ pub(crate) fn finish(
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     if !is_closed(context, data)? {
         let phase = context.string_rooted("closed");
-        set(context, data, "phase", phase)?;
+        define(context,data, "phase", phase)?;
         let handle = get(context, data, "handle")?;
         super::handle_close(context, handle, &[handle])?;
         let signal = signal(context, data)?;
-        if !nullish(context, signal) {
+        if !is_nullish(context,signal) {
             let cancel = get(context, data, "cancel")?;
             let remove = get(context, signal, "removeEventListener")?;
             let event = context.string_rooted("abort");

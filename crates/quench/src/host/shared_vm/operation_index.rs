@@ -1,5 +1,5 @@
 //! The host-operation catalog's compile-time projections: name order, ABI hash, the
-//! operations that run beside activations, and name-to-identity resolution.
+//! bit set of operations that run beside activations, and name-to-identity resolution.
 
 use super::OPERATION_DESCRIPTORS;
 use quench_runtime::HostFunctionId;
@@ -46,15 +46,6 @@ pub(super) const fn operation_bits<const WORDS: usize>(policies: &[bool]) -> [u6
     words
 }
 
-pub(super) const fn operation_beside_activations(name: &str) -> bool {
-    let mut index = 0;
-    while index < BESIDE_ACTIVATIONS.len() {
-        if same_text(BESIDE_ACTIVATIONS[index], name) { return true; }
-        index += 1;
-    }
-    false
-}
-
 /// Resolve host-owned literal names at Rust binding time, before any VM exists.
 pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
     let mut position = 0;
@@ -67,48 +58,6 @@ pub(crate) const fn static_operation(name: &str) -> HostFunctionId {
     }
     panic!("unregistered Node operation")
 }
-
-/// The host operations that run beside a lane's frameless activations
-/// (`host_function_runs_beside_activations`).
-pub(super) const BESIDE_ACTIVATIONS: &[&str] = &[
-    "emitterListenerCount",
-    "emitterEmitListeners",
-    "bufferBindingByteLengthUtf8",
-    "bufferBindingAsciiSlice",
-    "bufferBindingBase64Slice",
-    "bufferBindingBase64urlSlice",
-    "bufferBindingHexSlice",
-    "bufferBindingLatin1Slice",
-    "bufferBindingUcs2Slice",
-    "bufferBindingUtf8Slice",
-    "bufferBindingUtf8Write",
-    "utilTypeCheck",
-    "nextTick",
-    "asyncResourceInit",
-    "asyncResourceEnterScope",
-    "asyncResourceExitScope",
-    "stringDecoderDecode",
-    "markAsUncloneable",
-    "byteStringEnd",
-    "headerFields",
-    // Socket, timer, decoder and listener bookkeeping a request or message makes several
-    // times (ws, undici, esbuild and Fastify package censuses): none reads the frame stack
-    // itself, and the guest code or errors any of them reaches take frames first
-    // (`Vm::materialize_deferred_lane`).
-    "netSocketAccountWrite",
-    "netSocketRead",
-    "netSocketWrite",
-    "netSocketReference",
-    "setImmediate",
-    "clearTimeout",
-    "textDecoderDecode",
-    "encodingUtf8",
-    "emitterOnce",
-    "emitterAddListener",
-    "emitterRemoveListener",
-    "primordialsCopy",
-    "childProcessReference",
-];
 
 /// The rows an operation declares in the binding table (`[row KIND(...)]`, `host_row!`), one
 /// constructor per `HostRow` kind, naming operations by their literal names.

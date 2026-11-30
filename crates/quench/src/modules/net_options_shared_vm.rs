@@ -1,5 +1,5 @@
 //! Native net option validation before any transport effect.
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::get;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::net::IpAddr;
 

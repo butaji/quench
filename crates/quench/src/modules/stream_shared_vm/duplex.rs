@@ -4,10 +4,8 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{
-    arg, call_method, captures, closure, define_methods, get, get_slot, intrinsic, is_nullish, next_tick,
-    number, on, put, put_bool, put_slot, Class, Context, Key, Outcome, Slot,
-};
+use super::{define_methods, get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Key, Slot};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome};
 use crate::host::shared_vm::marked_operation;
 use quench_runtime::{RootId, RootedError};
 
@@ -356,11 +354,7 @@ pub(crate) fn build_duplex_side(c: &mut Context<'_>, duplex: RootId) -> Outcome 
     let duplex_prototype = get(c, duplex, "prototype")?;
     c.set_prototype_rooted(prototype, duplex_prototype)?;
     c.set_prototype_rooted(constructor, duplex)?;
-    for (name, operation) in [("_read", marked_operation!("streamDuplexSideRead")), ("_write", marked_operation!("streamDuplexSideWrite")), ("_final", marked_operation!("streamDuplexSideFinal"))] {
-        let method = c.host_function_named(operation.id(), name)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, method, true, false, true)?;
-    }
+    methods(c, prototype, &[("_read", marked_operation!("streamDuplexSideRead")), ("_write", marked_operation!("streamDuplexSideWrite")), ("_final", marked_operation!("streamDuplexSideFinal"))])?;
     Ok(constructor)
 }
 

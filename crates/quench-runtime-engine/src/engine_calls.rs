@@ -14,7 +14,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_install_
 fn quench_engine_vm_bind_wasm_instance(this: &mut Vm, env: Value, program: ProgramId) -> Option<()> { <Vm as CompiledInstanceContextVm>::bind_wasm_instance(this, env, program) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_bind_wasm_instance = quench_engine_vm_bind_wasm_instance;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_run_compiled(this: &mut Vm, program: ProgramId, env: Value, id: u32, args: &[Value]) -> Option<Result<Value, JsError>> { <Vm as CompiledVm4>::run_compiled(this, program, env, id, args) }
+fn quench_engine_vm_run_compiled(this: &mut Vm, program: ProgramId, env: Value, id: u32, args: &[Value]) -> Option<Result<Value, JsError>> { <Vm as WasmOffersVm>::run_compiled(this, program, env, id, args) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_compiled = quench_engine_vm_run_compiled;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_materialize_deferred_lane(this: &mut Vm) -> () { <Vm as DispatchFastVm2>::materialize_deferred_lane(this) }
@@ -26,10 +26,10 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_wasm_ins
 fn quench_engine_vm_running_owner(this: &mut Vm) -> VarOwner { <Vm as DispatchFastWindowOwnerVm>::running_owner(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_running_owner = quench_engine_vm_running_owner;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_offer_compiled(this: &mut Vm, caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>> { <Vm as CompiledVm4>::offer_compiled(this, caller, id) }
+fn quench_engine_vm_offer_compiled(this: &mut Vm, caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>> { <Vm as WasmOffersVm>::offer_compiled(this, caller, id) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_offer_compiled = quench_engine_vm_offer_compiled;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_run_offered(this: &mut Vm, compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: quench_runtime::bytecode::RegisterWindow) -> Option<Result<Value, JsError>> { <Vm as CompiledVm4>::run_offered(this, compiled, caller, id, window) }
+fn quench_engine_vm_run_offered(this: &mut Vm, compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: quench_runtime::bytecode::RegisterWindow) -> Option<Result<Value, JsError>> { <Vm as WasmOffersVm>::run_offered(this, compiled, caller, id, window) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_offered = quench_engine_vm_run_offered;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_js_jit_compiled_call(this: &mut Vm, program: &ResidualProgram, arg1: (ProgramId, u32), returns: bool, arguments: &[Value]) -> Option<Value> { <Vm as CompiledVm4>::js_jit_compiled_call(this, program, arg1, returns, arguments) }
@@ -165,8 +165,8 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_enable_l
 #[unsafe(no_mangle)]
 fn quench_engine_vm_compile_wasm_eagerly(this: &mut Vm) -> () {
     use crate::compiled::admission::{specialize, UnitFacts, UnitKind, UnitRequest};
-    let facts = UnitFacts { wasm_first_entry: <Vm as CompiledVm4>::wasm_compile_at_first_entry(this), ..UnitFacts::default() };
-    if let Some(unit) = specialize(UnitRequest { kind: UnitKind::WasmEager, facts }).compiled() { <Vm as CompiledVm4>::compile_wasm_eagerly(this, unit) }
+    let facts = UnitFacts { wasm_first_entry: <Vm as WasmDriverVm>::wasm_compile_at_first_entry(this), ..UnitFacts::default() };
+    if let Some(unit) = specialize(UnitRequest { kind: UnitKind::WasmEager, facts }).compiled() { <Vm as WasmDriverVm>::compile_wasm_eagerly(this, unit) }
 }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_compile_wasm_eagerly = quench_engine_vm_compile_wasm_eagerly;
 #[unsafe(no_mangle)]

@@ -1,7 +1,8 @@
 //! `X509Certificate`.
 
 use super::errors::{self, CryptoError};
-use super::{arg, attach, define_methods, get, is_undefined, with_native, Class, Context, Members, Native, Outcome};
+use super::{attach, define_methods, with_native, Class, Members, Native};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use crate::modules::tls_shared_vm::certificate;
 use foreign_types::ForeignTypeRef;
 use openssl::hash::MessageDigest;

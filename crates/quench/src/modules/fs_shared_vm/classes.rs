@@ -1,7 +1,8 @@
 //! The constructors `fs` defines (`Stats`, `Dirent`, `Dir`, `FileHandle`, ...) and the
 //! intrinsics their instances use, built once per VM.
 
-use crate::modules::stream_shared_vm::{get, inherit, put, Context, Outcome};
+use crate::modules::stream_shared_vm::inherit;
+use crate::modules::js::{Context, Outcome, get, put};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// A root `fs` keeps for the VM's lifetime.
@@ -127,7 +128,7 @@ pub(crate) fn well_known_symbol(c: &mut Context<'_>, name: &str, fallback: &str)
         return Ok(known);
     }
     let key = c.string_rooted(fallback);
-    crate::modules::stream_shared_vm::call_method(c, symbol, "for", &[key])
+    crate::modules::js::call_method(c, symbol, "for", &[key])
 }
 
 fn stats_classes(c: &mut Context<'_>, values: &mut [Option<(RootId, RootId)>; Root::COUNT]) -> Result<(), RootedError> {

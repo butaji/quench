@@ -128,6 +128,33 @@ pub(super) fn parse_unit(
     Ok(parsed)
 }
 
+/// The largest increment of each unit: its coarser parent unit's length over its own length.
+const ROUNDING_LIMIT_PARENTS: [(i128, i128); 7] = [
+    (NANOSECONDS_PER_DAY, NANOSECONDS_PER_DAY),
+    (NANOSECONDS_PER_HOUR, NANOSECONDS_PER_DAY),
+    (NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_HOUR),
+    (NANOSECONDS_PER_SECOND, NANOSECONDS_PER_MINUTE),
+    (NANOSECONDS_PER_MILLISECOND, NANOSECONDS_PER_SECOND),
+    (NANOSECONDS_PER_MICROSECOND, NANOSECONDS_PER_MILLISECOND),
+    (1, NANOSECONDS_PER_MICROSECOND),
+];
+
+fn increment_limit(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    domain: RoundingDomain,
+    scale: i128,
+) -> Result<f64, JsError> {
+    match domain {
+        RoundingDomain::Instant => Ok((NANOSECONDS_PER_DAY / scale) as f64),
+        RoundingDomain::PlainDateTime | RoundingDomain::PlainTime => ROUNDING_LIMIT_PARENTS
+            .iter()
+            .find(|(unit_scale, _)| *unit_scale == scale)
+            .map(|(_, parent_scale)| (parent_scale / scale) as f64)
+            .ok_or_else(|| vm.range_error(p, "Invalid rounding unit".into())),
+    }
+}
+
 pub(super) fn validate_increment(
     vm: &mut Vm,
     p: &ResidualProgram,
@@ -136,16 +163,7 @@ pub(super) fn validate_increment(
     domain: RoundingDomain,
 ) -> Result<i128, JsError> {
     let increment = increment.unwrap_or(1.0);
-    let limit = match domain {
-        RoundingDomain::Instant => (NANOSECONDS_PER_DAY / scale) as f64,
-        RoundingDomain::PlainDateTime | RoundingDomain::PlainTime => match scale {
-            NANOSECONDS_PER_DAY => 1.0,
-            NANOSECONDS_PER_HOUR => 24.0,
-            NANOSECONDS_PER_MINUTE | NANOSECONDS_PER_SECOND => 60.0,
-            NANOSECONDS_PER_MILLISECOND | NANOSECONDS_PER_MICROSECOND | 1 => 1_000.0,
-            _ => return Err(vm.range_error(p, "Invalid rounding unit".into())),
-        },
-    };
+    let limit = increment_limit(vm, p, domain, scale)?;
     let increment = increment.trunc();
     let exclusive = !matches!(domain, RoundingDomain::Instant)
         && scale != NANOSECONDS_PER_DAY

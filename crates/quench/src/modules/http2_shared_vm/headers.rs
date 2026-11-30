@@ -5,7 +5,7 @@
 use super::faults::Fault;
 use super::hpack::Field;
 use super::{class, get_slot, latin1, latin1_string, Class, Slot};
-use crate::modules::stream_shared_vm::{call_method, get, is_null, is_undefined, put, Context, Outcome};
+use crate::modules::js::{call_method, get, is_null, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A flat header list holds each field as a name then a value.
@@ -413,7 +413,7 @@ pub(super) struct ResponseHead {
 
 fn send_date(c: &mut Context<'_>, options: RootId) -> Result<bool, RootedError> {
     let send_date = get(c, options, "sendDate")?;
-    Ok(crate::modules::stream_shared_vm::is_nullish(c, send_date) || c.truthy_rooted(send_date)?)
+    Ok(is_nullish(c, send_date) || c.truthy_rooted(send_date)?)
 }
 
 /// `prepareResponseHeadersObject(headers, options)`.
@@ -436,7 +436,7 @@ pub(super) fn response_object(c: &mut Context<'_>, given: RootId, options: RootI
     put(c, headers, STATUS, status_value)?;
     if send_date(c, options)? {
         let date = get(c, headers, DATE)?;
-        if crate::modules::stream_shared_vm::is_nullish(c, date) {
+        if is_nullish(c, date) {
             let date = c.string_rooted(&crate::modules::http_protocol::utc_date());
             put(c, headers, DATE, date)?;
         }

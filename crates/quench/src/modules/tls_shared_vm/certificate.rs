@@ -267,7 +267,7 @@ pub(crate) fn legacy(
     let key = context.string_rooted("subject");
     context.define_data_property_rooted(object, key, subject, true, true, true)?;
     let issuer = name_object(context, cert.issuer_name())?;
-    put(context, object, "issuer", issuer)?;
+    define(context, object, "issuer", issuer)?;
     if let Some(names) = cert.subject_alt_names() {
         let mut values = Vec::new();
         for name in names {
@@ -347,7 +347,7 @@ pub(crate) fn legacy(
             values.push(value);
         }
         let value = context.string_rooted(&values.join(", "));
-        put(context, object, "subjectaltname", value)?;
+        define(context, object, "subjectaltname", value)?;
     } else if unsafe {
         openssl_sys::X509_get_ext_by_NID(
             cert.as_ptr(),
@@ -359,7 +359,7 @@ pub(crate) fn legacy(
         // common name. Node's legacy projection uses this nonmatching sentinel
         // when OpenSSL cannot decode the extension's GeneralName choices.
         let value = context.string_rooted("DNS:");
-        put(context, object, "subjectaltname", value)?;
+        define(context, object, "subjectaltname", value)?;
     }
     if let Some(access) = cert.authority_info() {
         let info_access = context.object_rooted()?;
@@ -429,15 +429,15 @@ pub(crate) fn legacy(
             let key = context.string_rooted(&key);
             context.define_data_property_rooted(info_access, key, value, true, true, true)?;
         }
-        put(context, object, "infoAccess", info_access)?;
+        define(context, object, "infoAccess", info_access)?;
         let text = context.string_rooted(&display.join("\n"));
-        put(context, object, "infoaccess", text)?;
+        define(context, object, "infoaccess", text)?;
     }
     let ca = unsafe {
         openssl_sys::X509_get_extension_flags(cert.as_ptr()) & openssl_sys::EXFLAG_CA != 0
     };
     let value = context.boolean(ca);
-    put(context, object, "ca", value)?;
+    define(context, object, "ca", value)?;
     let key = cert
         .public_key()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
@@ -447,27 +447,27 @@ pub(crate) fn legacy(
             .to_hex_str()
             .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
         let value = context.string_rooted(&modulus);
-        put(context, object, "modulus", value)?;
+        define(context, object, "modulus", value)?;
         let value = context.number(f64::from(rsa.n().num_bits()));
-        put(context, object, "bits", value)?;
+        define(context, object, "bits", value)?;
         let exponent = rsa
             .e()
             .to_hex_str()
             .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
         let value = context.string_rooted(&format!("0x{}", exponent.trim_start_matches('0')));
-        put(context, object, "exponent", value)?;
+        define(context, object, "exponent", value)?;
         let bytes = key
             .public_key_to_der()
             .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
         let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-        put(context, object, "pubkey", value)?;
+        define(context, object, "pubkey", value)?;
     }
     for (name, text) in [
         ("valid_from", cert.not_before().to_string()),
         ("valid_to", cert.not_after().to_string()),
     ] {
         let value = context.string_rooted(&text);
-        put(context, object, name, value)?;
+        define(context, object, name, value)?;
     }
     for (name, digest) in [
         ("fingerprint", openssl::hash::MessageDigest::sha1()),
@@ -483,7 +483,7 @@ pub(crate) fn legacy(
             .collect::<Vec<_>>()
             .join(":");
         let value = context.string_rooted(&text);
-        put(context, object, name, value)?;
+        define(context, object, name, value)?;
     }
     let serial = cert
         .serial_number()
@@ -491,13 +491,13 @@ pub(crate) fn legacy(
         .and_then(|value| value.to_hex_str())
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = context.string_rooted(&serial);
-    put(context, object, "serialNumber", value)?;
+    define(context, object, "serialNumber", value)?;
     let bytes = cert
         .to_der()
         .map_err(|error| crate::modules::crypto_error_shared_vm::decorated(context, error))?;
     let value = crate::modules::buffer_shared_vm::from_bytes(context, &bytes)?;
-    put(context, object, "raw", value)?;
+    define(context, object, "raw", value)?;
     Ok(object)
 }
 
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::js::define;

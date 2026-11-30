@@ -7,7 +7,7 @@ use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{ConstructArguments, FieldLookup, Op, RegisterWindow, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData};
+use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 
 impl Emitter<'_, '_> {
     /// `null`: the address 0.
@@ -45,13 +45,13 @@ impl Emitter<'_, '_> {
 
     /// The address of field `atom` of the object `base` of kind `object` (one class, or a union whose
     /// classes keep it at one place), and the field's kind.
-    fn field_at(&mut self, base: ir::Value, object: &Val, atom: u32) -> Result<(ir::Value, Val), String> {
+    fn field_at(&mut self, base: ir::Value, object: &Val, atom: u32) -> Result<(ir::Value, usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
         let (offset, kind) = self.module.analysis.field_place(&classes, atom)?;
-        Ok((self.b.ins().iadd_imm_s(base, offset as i64), kind))
+        Ok((base, offset, kind))
     }
 
     /// A field store: `held`, of kind `value`, at its field of the object `this` or a register holds.
@@ -69,14 +69,14 @@ impl Emitter<'_, '_> {
             }
         };
         // A store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
-        let (address, field) = self.field_at(base, &target, instruction.atom_index())?;
+        let (record, offset, field) = self.field_at(base, &target, instruction.atom_index())?;
         let kind = kinds::register(state, instruction.register_a())?;
         let value = match (self.read(usize::from(instruction.register_a()), &kind), field.rank()) {
             (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
             (Held::Pointer(value), None) if field.is_pointer() => value,
             _ => return Err(format!("a store of {kind:?} to a field of {field:?}")),
         };
-        self.b.ins().store(MemFlagsData::trusted(), value, address, 0);
+        self.store_word(record, offset, &field, value)?;
         Ok(())
     }
 
@@ -96,8 +96,8 @@ impl Emitter<'_, '_> {
             });
         }
         let Held::Pointer(base) = held else { return Err("a field of no object".into()) };
-        let (address, field) = self.field_at(base, &kind, atom)?;
-        self.load_word(address, &field)
+        let (record, offset, field) = self.field_at(base, &kind, atom)?;
+        self.load_word(record, offset, &field)
     }
 
     /// A construction of a known function: an object of its class from the arena, which the

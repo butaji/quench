@@ -3,8 +3,8 @@ use super::crypto_hash_input_shared_vm as input;
 use super::keys::HANDLE;
 use super::host_members::leading;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError, ValueType};
-pub(super) type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 const STATE: &str = "state";
 const FINALIZED: &str = "finalized";
@@ -64,25 +64,6 @@ const CLASSES: [Class; 2] = [
 ];
 const FACTORIES: [(&str, MarkedOperation); 2] = [("createHash", marked_operation!("cryptoPublicCreateHash")), ("createHmac", marked_operation!("cryptoPublicCreateHmac"))];
 
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-pub(super) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    c.get_named_property_rooted(object, name)
-}
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-pub(super) fn undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-pub(super) fn nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
-}
-fn invoke(c: &mut Context<'_>, object: RootId, method: &str, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = get(c, object, method)?;
-    c.call_rooted(function, object, args)
-}
 fn crypto_error(c: &mut Context<'_>, code: &'static str, message: &str) -> Result<RootedError, RootedError> {
     let error = c.error_rooted(message)?;
     super::node_errors_shared_vm::decorate_error(c, error, code)?;
@@ -250,15 +231,15 @@ pub(crate) fn hash(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     }
     let length = input::output_length(c, options)?;
     let mut parameters = vec![algorithm, length];
-    if !copying && !nullish(c, options) {
+    if !copying && !is_nullish(c, options) {
         let [function_name, customization] = input::parameters(c, options)?;
-        if !undefined(c, function_name) || !undefined(c, customization) {
+        if !is_undefined(c, function_name) || !is_undefined(c, customization) {
             let missing = c.undefined();
             parameters.extend_from_slice(&[missing, missing, function_name, customization]);
         }
     }
     let handle = c.construct_rooted(native, native, &parameters)?;
-    let implicit_length = (!copying && undefined(c, length)).then_some(algorithm);
+    let implicit_length = (!copying && is_undefined(c, length)).then_some(algorithm);
     initialize_instance(c, data, this, handle, options, implicit_length)
 }
 pub(crate) fn hmac(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -270,13 +251,13 @@ pub(crate) fn hmac(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     let ([algorithm, key, options], _) = leading(c, args);
     input::validate_string(c, algorithm, "hmac")?;
     let encoding = if c.truthy_rooted(options)? { get(c, options, "encoding")? } else { c.undefined() };
-    if !nullish(c, encoding) {
+    if !is_nullish(c, encoding) {
         input::validate_string(c, encoding, "options.encoding")?;
     }
     let key = hmac_key(c, key, encoding)?;
     let native = get(c, data, NATIVE_HMAC)?;
     let handle = c.construct_rooted(native, native, &[])?;
-    invoke(c, handle, "init", &[algorithm, key])?;
+    call_method(c, handle, "init", &[algorithm, key])?;
     initialize_instance(c, data, this, handle, options, None)?;
     Ok(c.undefined())
 }
@@ -309,7 +290,7 @@ pub(crate) fn update(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Resu
         input::validate_data(c, input, "data")?;
     }
     let handle = native_handle(c, data, this)?;
-    let updated = invoke(c, handle, "update", &[input, encoding])?;
+    let updated = call_method(c, handle, "update", &[input, encoding])?;
     if !c.truthy_rooted(updated)? {
         return Err(crypto_error(c, HASH_UPDATE_FAILED, "Hash update failed")?);
     }
@@ -326,7 +307,7 @@ fn digest<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId
         }
         let empty = super::buffer_shared_vm::from_bytes(c, &[])?;
         if c.truthy_rooted(output)? && c.string_text(output)?.as_deref() != Some("buffer") {
-            return invoke(c, empty, "toString", &[output]);
+            return call_method(c, empty, "toString", &[output]);
         }
         return Ok(empty);
     }
@@ -337,7 +318,7 @@ fn digest<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId
         output
     };
     let handle = native_handle(c, data, this)?;
-    let result = invoke(c, handle, "digest", &[output])?;
+    let result = call_method(c, handle, "digest", &[output])?;
     finalize(c, state, finalized)?;
     Ok(result)
 }
@@ -351,7 +332,7 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     let data = c.host_function_data()?;
     let handle = native_handle(c, data, this)?;
     let ([chunk, encoding, callback], _) = leading(c, args);
-    let result = invoke(c, handle, "update", &[chunk, encoding])?;
+    let result = call_method(c, handle, "update", &[chunk, encoding])?;
     let undefined = c.undefined();
     if c.truthy_rooted(result)? {
         c.call_rooted(callback, undefined, &[])?;
@@ -363,8 +344,8 @@ pub(crate) fn transform(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
 fn flush<const IS_HMAC: bool>(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let handle = native_handle(c, data, this)?;
-    let bytes = invoke(c, handle, "digest", &[])?;
-    invoke(c, this, "push", &[bytes])?;
+    let bytes = call_method(c, handle, "digest", &[])?;
+    call_method(c, this, "push", &[bytes])?;
     if IS_HMAC {
         let (state, finalized) = state(c, data, this)?;
         finalize(c, state, finalized)?;
@@ -390,7 +371,7 @@ pub(crate) fn one_shot(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
     let options = input::one_shot_options(c, options)?;
     let encoding = input::output_encoding(c, options.encoding)?;
     let length = input::checked_output_length(c, options.length, "outputLength")?;
-    if undefined(c, length) {
+    if is_undefined(c, length) {
         warn_implicit_length(c, data, algorithm)?;
     }
     let native = get(c, data, ONE_SHOT_DIGEST)?;

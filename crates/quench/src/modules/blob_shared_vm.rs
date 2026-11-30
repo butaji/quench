@@ -6,14 +6,11 @@
 
 use crate::modules::blob_binding_shared_vm as binding;
 use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
-    self as web, arg, custom_inspect, deferred, get, install, is_nullish, is_undefined, literal, put, record,
-    rejected_with, throw, Brand, ClassMember, WebError,
+    self as web, custom_inspect, deferred, install, literal, record, rejected_with, throw, Brand, ClassMember, WebError,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use quench_runtime::{RootId, RootedError};
 
 members!(Member, "blobMembers", [
     BlobConstruct,
@@ -390,11 +387,11 @@ fn stream_step(c: &mut Context<'_>, read: RootId) -> Result<(), RootedError> {
     let views = c.array_like_values_rooted(views)?;
     let next = web::num(c, read, NEXT)? as usize;
     let Some(&view) = views.get(next) else {
-        call(c, controller, "close", &[])?;
+        call_method(c, controller, "close", &[])?;
         let request = get(c, controller, "byobRequest")?;
         if !is_nullish(c, request) {
             let zero = c.number(0.0);
-            call(c, request, "respond", &[zero])?;
+            call_method(c, request, "respond", &[zero])?;
         }
         let first = pulls.remove(0);
         set_pending_pulls(c, read, &pulls)?;
@@ -402,15 +399,10 @@ fn stream_step(c: &mut Context<'_>, read: RootId) -> Result<(), RootedError> {
     };
     web::put_num(c, read, NEXT, (next + 1) as f64)?;
     if c.view_bytes_rooted(view).is_some_and(|bytes| !bytes.is_empty()) {
-        call(c, controller, "enqueue", &[view])?;
+        call_method(c, controller, "enqueue", &[view])?;
     }
     let task = function(c, Member::StreamStep, "", &[read])?;
     c.queue_microtask_rooted(task, &[])
-}
-
-fn call(c: &mut Context<'_>, object: RootId, method: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, method)?;
-    c.call_rooted(function, object, args)
 }
 
 fn inspect_blob(c: &mut Context<'_>, this: RootId, args: &[RootId], file: bool) -> Outcome {

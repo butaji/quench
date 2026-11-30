@@ -4,10 +4,10 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
-#[path = "residual/arith_emit.rs"]
-mod arith_emit;
 #[path = "residual/capture_emit.rs"]
 mod capture_emit;
+#[path = "residual/number_emit.rs"]
+mod number_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 #[path = "residual/heap.rs"]
@@ -15,6 +15,7 @@ mod heap;
 #[path = "residual/heap_emit.rs"]
 mod heap_emit;
 mod object_emit;
+mod register_emit;
 mod bodies;
 /// The edge rows, arguments, faults and exit of the image the cache maps: built with it.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

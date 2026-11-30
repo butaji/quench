@@ -1,0 +1,235 @@
+//! Interpreter frames: frame environments.
+
+use super::*;
+
+impl Vm {
+    /// A frame from the pool, or a fresh one; its fields are set by activation.
+    pub(in crate::vm) fn pooled_frame(&mut self) -> Box<Frame> {
+        self.frame_pool.pop().unwrap_or_else(|| self.empty_frame())
+    }
+
+    pub fn promote_frame_environment(&mut self, frame: usize) -> Value {
+        if self.frames[frame].captured {
+            return self.frames[frame].env;
+        }
+        let state = &mut *self.frames[frame];
+        let (mut locals, bindings) = (std::mem::take(&mut state.locals), std::mem::take(&mut state.dynamic_bindings));
+        let (program, function, parent) = (state.program, state.function, state.env);
+        let (env, _) = self.promoted_environment(parent, program, function, &mut locals, bindings);
+        // A root's promoted environment is the one its written-once slots are read from (`root_environment`).
+        if function == super::super::ROOT_FUNCTION_ID {
+            self.programs.note_root_environment(program, env);
+        }
+        // The locals' buffer stays with the frame for its next activation.
+        let state = &mut *self.frames[frame];
+        state.locals = locals;
+        state.env = env;
+        state.captured = true;
+        env
+    }
+
+    /// The environment under `parent` an activation of `function` of `program` makes of its
+    /// `locals` when a closure first captures them, with its slot storage: it copies the slots it
+    /// captures out of the locals, which read as deleted from now on, and takes over the
+    /// activation's implicit `bindings`.
+    pub(in crate::vm) fn promoted_environment(
+        &mut self,
+        parent: Value,
+        program: ProgramId,
+        function: u32,
+        locals: &mut Vec<Value>,
+        bindings: Vec<(Atom, Value)>,
+    ) -> (Value, *const crate::heap::EnvironmentSlots) {
+        let code = self.programs.get(program);
+        let selective = code
+            .as_ref()
+            .and_then(|code| code.function_get(function as usize))
+            .and_then(|function| function.selective_capture_slots.as_deref());
+        let slots = captured_slots(locals, selective);
+        self.heap.alloc_environment(
+            parent,
+            function,
+            slots,
+            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                program: Some(program.raw()),
+                root_eval_scope: false,
+                binding_site_pc: None,
+                dynamic_bindings: bindings.into(),
+                with_objects: Box::default(),
+            }),
+        )
+    }
+
+    pub fn clone_frame_environment(
+        &mut self,
+        frame: usize,
+        fresh: &[u16],
+        reset: crate::bytecode::Resets<'_>,
+    ) -> Result<(), JsError> {
+        if !self.frames[frame].captured {
+            return Ok(());
+        }
+        let (source, program, function) = (self.frames[frame].env, self.frames[frame].program, self.frames[frame].function);
+        self.frames[frame].env = self.iteration_environment(source, program, function, fresh, reset)?;
+        Ok(())
+    }
+
+    /// The copy of `source`, the captured environment of an activation of `function` of
+    /// `program`, that a `CloneEnv` of a loop iteration makes: its `fresh` slots own their
+    /// current values, its `reset` slots own `undefined`, and every other slot stays shared
+    /// with the binding's owner, so closures of earlier iterations and the activation keep
+    /// seeing one binding (`EnvironmentSlots::iteration_copy`). A frame's and an environment
+    /// activation's window's clones (`clone_environment_of`) are this one copy.
+    pub fn iteration_environment(
+        &mut self,
+        source: Value,
+        program: ProgramId,
+        function: u32,
+        fresh: &[u16],
+        reset: crate::bytecode::Resets<'_>,
+    ) -> Result<Value, JsError> {
+        let slots = self
+            .heap
+            .clone_environment_slots(source, fresh, reset)
+            .ok_or_else(|| JsError("invalid environment clone slots".into()))?;
+        // A copy shares the activation's dynamic bindings with it: its implicit `this` and
+        // `new.target` and any a direct eval declares. A function whose names all resolve
+        // statically has no direct eval, so an activation holding none now never will, and
+        // its copies keep an unboxed scope of their own.
+        let never_binds_dynamically = self
+            .heap
+            .environment_bindings(source)
+            .is_some_and(Vec::is_empty)
+            && self.programs.residual(program).is_some_and(|p| {
+                p.function_get(function as usize).is_some_and(|function| {
+                    function.names_resolve_statically(p)
+                })
+            });
+        let owner = if never_binds_dynamically {
+            None
+        } else {
+            Some(
+                self.heap
+                    .environment_binding_owner(source)
+                    .ok_or_else(|| JsError("invalid environment clone owner".into()))?,
+            )
+        };
+        let Some(crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            scope,
+            ..
+        }) = self.heap.environment(source)
+        else {
+            return Err(JsError("invalid environment clone".into()));
+        };
+        let (parent, function) = (*parent, *function);
+        let scope_ref = crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+            program: scope.program(),
+            root_eval_scope: scope.root_eval_scope(),
+            binding_site_pc: scope.binding_site_pc(),
+            dynamic_bindings: owner.map_or_else(
+                || crate::heap::EnvironmentBindings::Owned(Vec::new()),
+                crate::heap::EnvironmentBindings::Shared,
+            ),
+            with_objects: scope.with_objects().into(),
+        });
+        Ok(self.heap.alloc_environment(parent, function, slots, scope_ref).0)
+    }
+
+    pub(in crate::vm) fn deactivate_frame(
+        &mut self,
+        frame: &mut Frame,
+        outcome: &Result<FrameOutcome, JsError>,
+    ) {
+        match outcome {
+            Ok(FrameOutcome::Suspend(..)) => {
+                // Without `with` scopes the activation entered, its (empty) list stays.
+                if self.with_stack.len() > frame.with_base {
+                    frame.with_objects = self.with_stack.split_off(frame.with_base);
+                }
+            }
+            _ => self.finish_frame_scopes(frame),
+        }
+    }
+
+    /// The retirement of a frame that returned `value` to its pending call of `completion`, which
+    /// the general loop's return and the lane's return of a VM frame
+    /// (`return_script_frame_in_lane`) both make: a generator's activation finishes its step,
+    /// stopped as `stop` says (returned where `None`), and its result is the call's value; any
+    /// other frame ends its scopes and goes back to the pool, its value unchanged. True where a
+    /// generator's step finished, which may have allocated.
+    pub fn retire_returned_frame(&mut self, completed: Box<Frame>, completion: &mut CallCompletion, value: Value,
+        stop: Option<super::super::generator::MaterializedStop>) -> (Value, bool) {
+        match completion.take_generator() {
+            Some(resume) => {
+                let stop = stop.unwrap_or(super::super::generator::MaterializedStop::Returned);
+                (self.finish_materialized_generator_step(completed, resume, value, stop), true)
+            }
+            None => {
+                self.finish_frame_scopes(&completed);
+                self.pool_frame(completed);
+                (value, false)
+            }
+        }
+    }
+
+    /// Drops the `with` scopes a finished (not suspended) activation entered.
+    #[inline(always)]
+    pub fn finish_frame_scopes(&mut self, frame: &Frame) {
+        self.with_stack.truncate(frame.with_base);
+    }
+
+    /// Return a Wasm frame the lane pushed to the pool.
+    #[inline(always)]
+    pub fn retire_wasm_frame(&mut self) {
+        let frame = self.frames.pop().expect("pending frame is active");
+        self.with_stack.truncate(frame.with_base);
+        self.pool_frame(frame);
+    }
+
+    pub fn pool_frame(&mut self, frame: impl Into<Box<Frame>>) {
+        let mut frame = frame.into();
+        Self::recycle_frame(&mut frame);
+        self.frame_pool.push(frame);
+    }
+
+    /// Empties a finished frame's appendable buffers and drops its callee for reuse, bounding
+    /// what the buffers retain. Every activation sets legacy argument reflection and
+    /// `fixed_this` itself.
+    #[inline]
+    pub(in crate::vm) fn recycle_frame(frame: &mut Frame) {
+        frame.context = CallContext::Internal;
+        frame.js_jit_interpreter_started = None;
+        frame.original_arguments.clear();
+        frame.with_objects.clear();
+        frame.dynamic_bindings.clear();
+        frame.active_iterators.clear();
+        let retained = frame
+            .original_arguments
+            .capacity()
+            .max(frame.locals.capacity())
+            .max(frame.registers.capacity())
+            .max(frame.dynamic_bindings.capacity());
+        if retained > RETAINED_FRAME_VALUES {
+            Self::shrink_frame_buffers(frame);
+        }
+    }
+
+    /// Bounds what a pooled frame's buffers retain after an unusually large activation.
+    #[cold]
+    #[inline(never)]
+    pub(super) fn shrink_frame_buffers(frame: &mut Frame) {
+        frame.original_arguments.shrink_to(RETAINED_FRAME_VALUES);
+        if frame.locals.capacity() > RETAINED_FRAME_VALUES {
+            frame.locals.clear();
+            frame.locals.shrink_to(RETAINED_FRAME_VALUES);
+        }
+        if frame.registers.capacity() > RETAINED_FRAME_VALUES {
+            frame.registers.clear();
+            frame.registers.shrink_to(RETAINED_FRAME_VALUES);
+        }
+        frame.initialized_registers = frame.initialized_registers.min(frame.registers.len());
+        frame.dynamic_bindings.shrink_to(RETAINED_FRAME_VALUES);
+    }
+}

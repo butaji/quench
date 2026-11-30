@@ -6,9 +6,9 @@
 //! its listener hook refs and starts it while it has 'message' listeners. A worker is an
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
-use super::{state, Context};
+use super::state;
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::stream_shared_vm::call_method;
+use crate::modules::js::{arg, call_method, get, put, Context};
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 
@@ -59,10 +59,6 @@ const MESSAGE_EVENT_TYPE: &str = "message";
 const BROADCAST_CLOSED: &str = "BroadcastChannel is closed.";
 const INVALID_STATE_ERROR: &str = "InvalidStateError";
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
 fn kind(c: &Context<'_>, value: RootId) -> ValueType {
     c.value_type_rooted(value).unwrap_or(ValueType::Undefined)
 }
@@ -76,12 +72,6 @@ fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
 }
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::util_shared_vm::named_get as get;
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-
 fn coded(c: &mut Context<'_>, type_error: bool, code: &'static str, message: &str) -> RootedError {
     let error = if type_error { c.type_error_rooted(message) } else { c.error_rooted(message) };
     let error = error.and_then(|error| {
@@ -364,8 +354,8 @@ fn split_transfers(c: &mut Context<'_>, items: Vec<RootId>) -> Result<Transfers,
 /// `port.postMessage(value, transferList)`.
 pub(crate) fn port_post_message(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
-    let value = argument(c, args, 0);
-    let list = argument(c, args, 1);
+    let value = arg(c, args, 0);
+    let list = arg(c, args, 1);
     let items = transfer_list(c, list, true)?;
     let transfers = split_transfers(c, items)?;
     super::post(c, id, value, transfers)?;
@@ -412,11 +402,11 @@ pub(crate) fn port_has_ref(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) 
 /// `setupPortReferencing`: a port with 'message' listeners is referenced and started; one
 /// whose last listener left is unreferenced.
 pub(crate) fn port_listener_hook(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let kind = argument(c, args, 0);
+    let kind = arg(c, args, 0);
     if c.string_text(kind)?.as_deref() != Some(MESSAGE_EVENT_TYPE) {
         return Ok(c.undefined());
     }
-    let size = argument(c, args, 1);
+    let size = arg(c, args, 1);
     let size = c.to_number(size)?;
     let Some(id) = port_id(c, receiver)?.or(broadcast_port(c, receiver)?) else {
         return Ok(c.undefined());
@@ -458,7 +448,7 @@ pub(crate) fn handler_get(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -
 pub(crate) fn handler_set(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let kind = c.host_function_data()?;
     let kind_text = c.to_string(kind)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let table = handlers(c, receiver)?;
     let holder = get(c, table, &kind_text)?;
     if !is_undefined(c, holder) {
@@ -490,9 +480,9 @@ pub(crate) fn channel_constructor(c: &mut Context<'_>, receiver: RootId, _: &[Ro
 
 /// `new MessageEvent(type, { data, origin, lastEventId, source, ports })`.
 pub(crate) fn message_event_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let kind = argument(c, args, 0);
+    let kind = arg(c, args, 0);
     events::event_constructor(c, receiver, &[kind])?;
-    let init = argument(c, args, 1);
+    let init = arg(c, args, 1);
     let fields = c.null_object_rooted()?;
     for name in MESSAGE_EVENT_FIELDS {
         let value = if c.is_object_rooted(init)? { get(c, init, name)? } else { c.undefined() };
@@ -548,7 +538,7 @@ pub(super) fn dispatch_close(c: &mut Context<'_>, port: RootId) -> Result<(), Ro
 
 /// `receiveMessageOnPort(port)`.
 pub(crate) fn receive_message_on_port(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let port = argument(c, args, 0);
+    let port = arg(c, args, 0);
     let Some(id) = port_id(c, port)? else {
         return Err(coded(c, true, "ERR_INVALID_ARG_TYPE", "The \"port\" argument must be a MessagePort instance"));
     };
@@ -791,11 +781,11 @@ pub(crate) fn worker_constructor(c: &mut Context<'_>, receiver: RootId, args: &[
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     c.call_rooted(emitter, receiver, &[])?;
     // Node reads the options' members without validating the options themselves.
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let options = if c.is_object_rooted(options)? { options } else { c.object_rooted()? };
     let is_eval = get(c, options, "eval")?;
     let is_eval = c.truthy_rooted(is_eval)?;
-    let filename = argument(c, args, 0);
+    let filename = arg(c, args, 0);
     let entry = worker_entry(c, filename, is_eval)?;
     let argv = string_list(c, options, "argv")?.unwrap_or_default();
     let exec_argv = string_list(c, options, "execArgv")?;
@@ -850,7 +840,7 @@ pub(crate) fn worker_forward(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     let data = c.host_function_data()?;
     let worker = get(c, data, "0")?;
     let event = get(c, data, "1")?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     call_method(c, worker, "emit", &[event, value])
 }
 
@@ -895,7 +885,7 @@ pub(crate) fn worker_terminate(c: &mut Context<'_>, receiver: RootId, args: &[Ro
         exit
     };
     super::terminate_worker(c, receiver)?;
-    let callback = argument(c, args, 0);
+    let callback = arg(c, args, 0);
     if c.is_callable_rooted(callback)? {
         let report = c.host_function_named_with_data(crate::host::shared_vm::operation!("workerTerminateCallback"), "", callback)?;
         call_method(c, exit, "then", &[report])?;
@@ -905,7 +895,7 @@ pub(crate) fn worker_terminate(c: &mut Context<'_>, receiver: RootId, args: &[Ro
 
 pub(crate) fn worker_resolve_exit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let promise = c.host_function_data()?;
-    let code = argument(c, args, 0);
+    let code = arg(c, args, 0);
     c.resolve_promise_rooted(promise, code)?;
     Ok(c.undefined())
 }
@@ -913,7 +903,7 @@ pub(crate) fn worker_resolve_exit(c: &mut Context<'_>, _: RootId, args: &[RootId
 pub(crate) fn worker_terminate_callback(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let callback = c.host_function_data()?;
     let null = c.null();
-    let code = argument(c, args, 0);
+    let code = arg(c, args, 0);
     let undefined = c.undefined();
     c.call_rooted(callback, undefined, &[null, code])
 }
@@ -964,8 +954,8 @@ pub(super) fn worker_event(c: &mut Context<'_>, worker: RootId, event: WorkerEve
 /// `setEnvironmentData(key, value)`: undefined removes the key.
 pub(crate) fn set_environment_data(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let map = member(c, member::ENVIRONMENT)?;
-    let key = argument(c, args, 0);
-    let value = argument(c, args, 1);
+    let key = arg(c, args, 0);
+    let value = arg(c, args, 1);
     if is_undefined(c, value) {
         call_method(c, map, "delete", &[key])?;
     } else {
@@ -976,7 +966,7 @@ pub(crate) fn set_environment_data(c: &mut Context<'_>, _: RootId, args: &[RootI
 
 pub(crate) fn get_environment_data(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let map = member(c, member::ENVIRONMENT)?;
-    let key = argument(c, args, 0);
+    let key = arg(c, args, 0);
     call_method(c, map, "get", &[key])
 }
 

@@ -1,22 +1,6 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
-
-use crate::modules::util_shared_vm::named_get as get;
-fn define(
-    c: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, true, true)
-        .map(|_| ())
-}
-fn nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value)
-        .is_some_and(|v| v.is_null() || v.is_undefined())
-}
+use crate::modules::js::{define, get, is_nullish, Context};
+use quench_runtime::{RootId, RootedError};
 fn undefined(c: &Context<'_>, value: RootId) -> bool {
     c.rooted_value(value).is_some_and(|v| v.is_undefined())
 }
@@ -232,7 +216,7 @@ fn type_error(
     super::net_options_shared_vm::validator_error(c, error, "ERR_INVALID_ARG_TYPE")
 }
 fn validate_object(c: &mut Context<'_>, value: RootId, name: &[u16]) -> Result<(), RootedError> {
-    if nullish(c, value) || !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
+    if is_nullish(c, value) || !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
         return Err(type_error(c, value, name, "object")?);
     }
     Ok(())
@@ -401,13 +385,13 @@ fn tokenize(
             let long = op.find_long(c, options, short)?;
             let mut value = c.undefined();
             let mut inline = None;
-            if op.string_type(c, options, long)? && !nullish(c, next) {
+            if op.string_type(c, options, long)? && !is_nullish(c, next) {
                 value = op.call(c, "arrayShift", remaining, &[])?;
                 inline = Some(false);
             }
             let token = option_token(c, long, arg, position, value, inline)?;
             op.push(c, tokens, token)?;
-            if !nullish(c, value) {
+            if !is_nullish(c, value) {
                 index += 1.0;
             }
             continue;
@@ -463,13 +447,13 @@ fn tokenize(
             let long = op.slice(c, arg, 2, None)?;
             let mut value = c.undefined();
             let mut inline = None;
-            if op.string_type(c, options, long)? && !nullish(c, next) {
+            if op.string_type(c, options, long)? && !is_nullish(c, next) {
                 value = op.call(c, "arrayShift", remaining, &[])?;
                 inline = Some(false);
             }
             let token = option_token(c, long, arg, position, value, inline)?;
             op.push(c, tokens, token)?;
-            if !nullish(c, value) {
+            if !is_nullish(c, value) {
                 index += 1.0;
             }
             continue;
@@ -703,7 +687,7 @@ fn check_usage(
     }
     if text_is(c, kind, "boolean")? {
         let value = get(c, token, "value")?;
-        if !nullish(c, value) {
+        if !is_nullish(c, value) {
             let message = affix(c, "Option '", label, "' does not take an argument")?;
             return Err(parse_error(
                 c,
@@ -720,7 +704,7 @@ fn check_ambiguous(c: &mut Context<'_>, op: Operations, token: RootId) -> Result
         return Ok(());
     }
     let value = get(c, token, "value")?;
-    if nullish(c, value) || !length_above(c, value, 1.0)? {
+    if is_nullish(c, value) || !length_above(c, value, 1.0)? {
         return Ok(());
     }
     let first = op.char_at(c, value, 0)?;
@@ -773,7 +757,7 @@ fn store_option(
         c.assign_named_property_rooted(token, "name", name)?;
         value = c.boolean(false);
     }
-    let value = if nullish(c, value) {
+    let value = if is_nullish(c, value) {
         c.boolean(true)
     } else {
         value
@@ -801,7 +785,7 @@ fn config_value(
     fallback: RootId,
 ) -> Result<RootId, RootedError> {
     let value = op.named(c, config, name)?;
-    Ok(if nullish(c, value) { fallback } else { value })
+    Ok(if is_nullish(c, value) { fallback } else { value })
 }
 fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError> {
     let process = c
@@ -828,7 +812,7 @@ pub(crate) fn parse(
         config = c.null_object_rooted()?;
     }
     let args = op.named(c, config, "args")?;
-    let args = if nullish(c, args) {
+    let args = if is_nullish(c, args) {
         main_args(c, op)?
     } else {
         args
@@ -842,7 +826,7 @@ pub(crate) fn parse(
     let tokens_requested = config_value(c, op, config, "tokens", no)?;
     let allow_negative = config_value(c, op, config, "allowNegative", no)?;
     let options = op.named(c, config, "options")?;
-    let options = if nullish(c, options) {
+    let options = if is_nullish(c, options) {
         c.null_object_rooted()?
     } else {
         options

@@ -4,10 +4,8 @@
 use std::cell::Cell;
 use std::io::Write;
 
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, is_undefined, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The name a warning takes without a `type`.
 const DEFAULT_TYPE: &str = "Warning";
@@ -41,14 +39,8 @@ pub(crate) fn emit_experimental(c: &mut Context<'_>, feature: &'static str) -> R
     Ok(())
 }
 
-use crate::modules::util_shared_vm::named_get as get;
-
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
 }
 
 /// Ahead of a warning that follows a release of the compiler's pages; nothing to build.

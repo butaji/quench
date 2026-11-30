@@ -263,6 +263,7 @@ pub mod primitive_bench;
 pub mod primitives;
 pub mod program_store;
 pub mod promise;
+mod module_graph;
 pub mod host_frames;
 pub mod promise_aggregate;
 pub mod promise_async;

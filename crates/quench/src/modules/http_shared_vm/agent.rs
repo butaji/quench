@@ -3,10 +3,8 @@
 //! sockets between them.
 
 use super::{captured, class, current, function, get_slot, put_slot, throw_coded, Class, ErrorClass, Slot};
-use crate::modules::stream_shared_vm::{
-    arg, call_method, emit, get, is_nullish, is_undefined, number, on, once, put, put_bool, put_number,
-    remove_listener, truthy_member, Context, Outcome,
-};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{emit, number, on, once, put_bool, put_number, remove_listener, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
 crate::modules::host_members::members!(Member, "httpAgent", [
@@ -415,7 +413,7 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
     let host_name = c.string_rooted("host");
     let host_header = call_method(c, request, "getHeader", &[host_name])?;
     let name = if c.truthy_rooted(host_header)? {
-        if !crate::modules::stream_shared_vm::is_string(c, host_header) {
+        if !is_string(c, host_header) {
             return Err(match crate::modules::util_shared_vm::argument_type_error(c, host_header, "options.headers.host", "string") {
                 Ok(error) | Err(error) => error,
             });
@@ -442,7 +440,7 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
 
 fn add_request(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
     let (request, mut options) = (arg(c, args, 0), arg(c, args, 1));
-    if crate::modules::stream_shared_vm::is_string(c, options) {
+    if is_string(c, options) {
         let legacy = c.null_object_rooted()?;
         put(c, legacy, "host", options)?;
         let port = arg(c, args, 2);

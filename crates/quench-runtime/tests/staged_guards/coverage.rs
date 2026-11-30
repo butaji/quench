@@ -55,7 +55,7 @@ fn staged_coverage_layout_decodes_outside_staged_only_shrink() {
 /// whole source, the engine crate that holds the lane and compiled tiers, and the b-jit crate. The
 /// scan covers each tree whole, so a tier in any file of them is debt; a directory list would miss
 /// a tier that a crate split moved out of it.
-const DEBT_ROOTS: &[&str] = &["", "../../quench-runtime-engine/src", "../../quench-bjit/src", "../../quench-bjit/stencils"];
+const DEBT_ROOTS: &[&str] = &["", "../../quench-runtime-engine/src", "../../quench-bjit/src", "../../quench-bjit/stencils", "../../quench/src/aot"];
 
 /// Directories of this crate's source the scan leaves out: `staged/` holds the rows, `bytecode/` is
 /// the catalog that defines the vocabulary, and `compile/` emits opcodes.
@@ -198,6 +198,10 @@ struct Vocabulary {
     predicates: std::collections::BTreeSet<String>,
     classes: std::collections::BTreeSet<String>,
     denotations: std::collections::BTreeSet<String>,
+    /// The staged rows' variants (`staged::Operation`) and meanings (`staged::meaning::Meaning`): a
+    /// tier that matches one and writes its own code for it is a hand-written arm of that row.
+    operations: std::collections::BTreeSet<String>,
+    meanings: std::collections::BTreeSet<String>,
 }
 
 fn vocabulary() -> Vocabulary {
@@ -212,6 +216,8 @@ fn vocabulary() -> Vocabulary {
         predicates,
         classes: enum_variants(&read("bytecode/op_catalog.rs"), "Class").into_iter().filter(|v| v != "Other").collect(),
         denotations: enum_variants(&read("bytecode/denotation.rs"), "JsDenotation").into_iter().collect(),
+        operations: enum_variants(&read("staged/operation.rs"), "Operation<W, P>").into_iter().collect(),
+        meanings: enum_variants(&read("staged/meaning.rs"), "Meaning").into_iter().collect(),
     }
 }
 
@@ -243,7 +249,7 @@ fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut std::c
         let name = ident_at(code, at + 1);
         if words.predicates.contains(name) && code[at + 1 + name.len()..].starts_with('(') { add(format!("is:{name}")); }
     }
-    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations)] {
+    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations), ("Operation::", &words.operations), ("Meaning::", &words.meanings)] {
         for (at, _) in code.match_indices(tag) {
             if code[..at].ends_with(ident_char) { continue; }
             let name = ident_at(code, at + tag.len());
@@ -272,7 +278,7 @@ fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut std::c
     // A row may run its step through a function of its own file (a numeric row's `number`, an add
     // row's `add_row`): see `stencil_functions_staged`.
     if file.contains("quench-bjit/stencils/") && file.ends_with("_rows.rs") {
-        let staged = stencil_functions_staged(code);
+        let staged = stencil_functions_staged(code, staged_stencil_functions());
         for runs in staged { if !runs { add("fn:stencil_hand".to_owned()); } }
     }
 }
@@ -366,9 +372,13 @@ fn named_function_bodies(code: &str) -> Vec<(&str, &str)> {
 /// own file. A function that calls one such function runs that step; a dispatcher (one that calls
 /// more than one function of the file) runs staged steps only where every function it calls does, so
 /// one staged route does not clear a router that also reaches a hand-written row.
-fn stencil_functions_staged(code: &str) -> Vec<bool> {
+/// A call of a function another stencils file defines and stages (`staged_stencil_functions`) is that
+/// staged step too: a row that runs its step through a shared wrapper of another file is no shortcut.
+fn stencil_functions_staged(code: &str, elsewhere: &std::collections::BTreeSet<String>) -> Vec<bool> {
     let functions = named_function_bodies(code);
-    let direct: Vec<bool> = functions.iter().map(|(_, body)| body.contains("staged::") || runs_staged_step(body)).collect();
+    let own = |name: &str| functions.iter().any(|(function, _)| *function == name);
+    let direct: Vec<bool> = functions.iter().map(|(_, body)| body.contains("staged::") || runs_staged_step(body)
+        || elsewhere.iter().any(|name| !own(name) && calls_function(body, name))).collect();
     let callees: Vec<Vec<usize>> = functions.iter().map(|(_, body)| (0..functions.len())
         .filter(|&callee| functions[callee].1 != *body && calls_function(body, functions[callee].0)).collect()).collect();
     let mut staged = direct.clone();
@@ -383,6 +393,25 @@ fn stencil_functions_staged(code: &str) -> Vec<bool> {
     staged
 }
 
+/// The functions of the b-jit's stencils files that run a staged step within their own file
+/// (`stencil_functions_staged` with nothing outside it), read once.
+fn staged_stencil_functions() -> &'static std::collections::BTreeSet<String> {
+    static STAGED: std::sync::OnceLock<std::collections::BTreeSet<String>> = std::sync::OnceLock::new();
+    STAGED.get_or_init(|| {
+        let none = std::collections::BTreeSet::new();
+        let directory = src_root().join("../../quench-bjit/stencils");
+        let mut staged = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let Ok(code) = std::fs::read_to_string(entry.path()) else { continue };
+            let functions = named_function_bodies(&code);
+            for ((name, _), runs) in functions.iter().zip(stencil_functions_staged(&code, &none)) {
+                if runs { staged.insert((*name).to_owned()); }
+            }
+        }
+        staged
+    })
+}
+
 #[test]
 fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_staged() {
     let code = "fn helper() { step_of::<1, _, _>(a, b, c) }\n\
@@ -390,7 +419,7 @@ fn stencil_rows_reach_their_step_through_own_helpers_only_when_every_route_is_st
         fn hand() { word_at(1) }\n\
         fn mixed() { match k { 0 => row(), _ => hand() } }\n\
         fn routed() { match k { 0 => row(), _ => helper() } }\n";
-    assert_eq!(stencil_functions_staged(code), [true, true, false, false, true]);
+    assert_eq!(stencil_functions_staged(code, &Default::default()), [true, true, false, false, true]);
 }
 
 /// Whether `body` calls the function `name` (`name(`, or `name::<..>(`), at an identifier boundary

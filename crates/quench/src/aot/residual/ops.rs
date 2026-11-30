@@ -1,64 +1,47 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Piece, Val, RANK_INT32};
+use super::kinds::{constant, operand, register, Context, Piece, Val, INT32_BITS, RANK_INT32};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use quench_runtime::staged::{numeric, Domain, NegativeZero, NumberOperation, Overflow};
+use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
+use quench_runtime::cranelift_codegen::ir::condcodes::IntCC;
 
-/// The bits of a shift count an int32 shift reads: the count is taken modulo 32.
-const SHIFT_COUNT_MASK: i64 = 31;
-/// The operators an int32 computes bitwise.
-const BITWISE: &[B] = &[B::ShiftLeft, B::ShiftRight, B::BitwiseOR, B::BitwiseXOR, B::BitwiseAnd];
-/// The operators an int53 computes: a sum or difference of int32s.
-const INTEGER: &[B] = &[B::Addition, B::Subtraction];
-/// The operators a binary64 computes.
-const FLOAT: &[B] = &[B::Addition, B::Subtraction, B::Multiplication, B::Division];
-
-/// How a numeric binary operator computes: on int32s (bitwise), on int53s (a sum or
-/// difference of int32s), or on binary64s.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Arith {
-    Bitwise(u32),
-    /// `>>>` by a constant count of 1 to 31, whose result is an int32.
-    UnsignedShiftNarrow,
-    /// `>>>` by any other count: an unsigned 32-bit result.
-    UnsignedShift,
-    /// An integer `+`, `-` or `*` on int64s, its result of at most this many magnitude bits.
-    Integer(u32, u8),
-    Float(u32),
-}
-
-/// Whether the operator code `operator` is one of `operators`.
-fn is_one_of(operator: u32, operators: &[B]) -> bool {
-    operators.iter().any(|op| *op as u32 == operator)
-}
-
-/// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so an
-/// integer operator whose result stays within it computes exactly on int64s.
+/// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so a
+/// truncated integer operation whose exact result stays within it computes as the wrapping int32 one.
 pub(super) const EXACT_BITS: u8 = 53;
 
-/// The arithmetic of `operator` over numeric kinds `left` and `right`, with each operand's constant
-/// where it has one (the right one a shift's count); `None` for an operator residual images do not keep.
-pub(super) fn arith(operator: u32, left: &Val, right: &Val, constants: [Option<f64>; 2]) -> Option<Arith> {
-    left.rank().zip(right.rank())?;
-    let integer = integer_bits(operator, (left, right), constants);
-    Some(match integer {
-        _ if is_one_of(operator, BITWISE) => Arith::Bitwise(operator),
-        _ if operator == B::ShiftRightZeroFill as u32 => unsigned_shift(constants[1]),
-        Some(bits) => Arith::Integer(operator, bits),
-        None if is_one_of(operator, FLOAT) => Arith::Float(operator),
-        None => return None,
-    })
+/// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
+/// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
+/// defines. `truncated`: every use of its value applies ToInt32 (`aot_facts::truncated`). `None` for
+/// an operation whose row would leave on these facts (a remainder, a zero-fill shift by a count that
+/// may be zero), which residual images do not keep.
+pub(super) fn number(instruction: WideInstruction, kinds: (&Val, &Val), constants: [Option<f64>; 2], truncated: bool) -> Option<(NumberOperation, Val)> {
+    kinds.0.rank().zip(kinds.1.rank())?;
+    let decoded = numeric::binary_operation(instruction.binary_operator(), instruction.result_register(), instruction.operand_b(), instruction.operand_c())?;
+    match decoded {
+        NumberOperation::Arithmetic { destination, left, right, operation, .. } => {
+            let integral = |domain, overflow, zero| NumberOperation::Arithmetic { destination, left, right, operation, domain, overflow, zero };
+            // A product of an int32 and a positive constant is never -0; a truncated one's sign is never read.
+            let zero = if truncated || constants.iter().flatten().all(|constant| *constant > 0.0) { NegativeZero::Ignore } else { NegativeZero::Exit };
+            Some(match integer_bits(operation, kinds, constants) {
+                Some(bits) if bits < INT32_BITS => (integral(Domain::Int32, Overflow::Impossible, zero), Val::Exact(bits)),
+                Some(bits) if truncated => (integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore), Val::Wrapped(bits)),
+                _ => (decoded, Val::Number),
+            })
+        }
+        NumberOperation::Bitwise { operation, .. } => bitwise(operation, constants).map(|kind| (decoded, kind)),
+        _ => None,
+    }
 }
 
-/// The magnitude bits of an integer `+`, `-` or `*` of `left` and `right` (`Val::magnitude`, a
-/// constant's own), where they stay within `EXACT_BITS`. A product needs a nonzero constant side,
-/// so it is never -0.
-fn integer_bits(operator: u32, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<u8> {
+/// The magnitude bits of an integer `+`, `-` or `*` of two kinds (`Val::magnitude`, a constant's own),
+/// where they stay within `EXACT_BITS`. A product needs a constant side, so it stays linear.
+fn integer_bits(operation: NumberArithmetic, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<u8> {
     let (a, b) = (magnitude(left, constants[0])?, magnitude(right, constants[1])?);
-    let bits = match () {
-        _ if is_one_of(operator, INTEGER) => a.max(b) + 1,
-        _ if operator == B::Multiplication as u32 && constants.iter().flatten().any(|constant| *constant != 0.0) => a + b,
+    let bits = match operation {
+        NumberArithmetic::Add | NumberArithmetic::Subtract => a.max(b) + 1,
+        NumberArithmetic::Multiply if constants.iter().any(Option::is_some) => a + b,
         _ => return None,
     };
     (bits <= EXACT_BITS).then_some(bits)
@@ -73,21 +56,22 @@ fn magnitude(kind: &Val, constant: Option<f64>) -> Option<u8> {
     }
 }
 
-/// The arithmetic of `>>>`: a constant count that is a whole number of 1 to 31 keeps an int32.
-fn unsigned_shift(count: Option<f64>) -> Arith {
-    match count {
-        Some(count) if (count as i64 & SHIFT_COUNT_MASK) != 0 && count == count.trunc() => Arith::UnsignedShiftNarrow,
-        _ => Arith::UnsignedShift,
-    }
-}
-
-/// The kind an arithmetic leaves.
-pub(super) fn arith_kind(arith: Arith) -> Val {
-    match arith {
-        Arith::Bitwise(_) | Arith::UnsignedShiftNarrow => Val::Int32,
-        Arith::Integer(_, bits) => Val::exact(bits),
-        Arith::UnsignedShift | Arith::Float(_) => Val::Number,
-    }
+/// The kind a bitwise operation defines: an int32 in `0..=k` for a mask by a constant `k` of
+/// `0..=i32::MAX` on either side (`x & k`), else an int32. A zero-fill shift is an int32 only by
+/// a constant count of 1 to 31, where the row's test of a zero count folds away (`None` otherwise).
+fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val> {
+    let whole = |constant: &f64| *constant == constant.trunc();
+    Some(match operation {
+        NumberBitwise::And => match constants[1].or(constants[0]) {
+            Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => Val::Masked(mask as u32),
+            _ => Val::Int32,
+        },
+        NumberBitwise::ShiftRightUnsigned => match constants[1] {
+            Some(count) if whole(&count) && (1.0..f64::from(u32::BITS)).contains(&count) => Val::Int32,
+            _ => return None,
+        },
+        _ => Val::Int32,
+    })
 }
 
 /// The rank a comparison of two runtime texts branches at: not a numeric width, the edge row.
@@ -124,7 +108,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
 /// settles with is the value it was given.
 fn await_value(value: Val) -> Result<Val, String> {
     match value {
-        Val::Undefined | Val::Null | Val::Int32 | Val::Bounded | Val::Int53 | Val::Number | Val::Text(_)
+        Val::Undefined | Val::Null | Val::Int32 | Val::Bounded | Val::Wrapped(_) | Val::Number | Val::Text(_)
         | Val::Boolean | Val::Closure(_) | Val::Process | Val::Console | Val::Log | Val::Argv | Val::Argument | Val::Line => Ok(value),
         other => Err(format!("await of {other:?}, which may be a thenable")),
     }
@@ -224,7 +208,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     match (operand(cx, state, instruction.operand_b())?, operand(cx, state, instruction.operand_c())?) {
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
-        (Val::Array(function, pc), Val::Int32) => {
+        (Val::Array(function, pc), Val::Int32 | Val::Exact(_)) => {
             let index = static_index(cx, instruction.operand_c()).ok_or("an element at an index the build does not know")?;
             Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset))
         }
@@ -268,11 +252,16 @@ pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruct
     state
 }
 
+/// The kind `++` or `--` defines: an int32 where a branch bounds an increment (`Val::Bounded`) or
+/// the operand's magnitude keeps the step inside int32 (`Val::Exact`), else a Number.
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     Ok(match register(state, instruction.register_b())? {
         Val::Bounded if instruction.boolean_flag() == Some(false) => Val::Int32,
-        Val::Int32 | Val::Int53 | Val::Exact(_) | Val::Bounded | Val::Masked(_) if instruction.boolean_flag().is_some() => Val::Int53,
-        Val::Number if instruction.boolean_flag().is_some() => Val::Number,
+        kind @ (Val::Exact(_) | Val::Masked(_)) if instruction.boolean_flag().is_some() => match kind.magnitude() {
+            Some(bits) if bits + 1 < INT32_BITS => Val::Exact(bits + 1),
+            _ => Val::Number,
+        },
+        Val::Int32 | Val::Bounded | Val::Number if instruction.boolean_flag().is_some() => Val::Number,
         Val::Unset => Val::Unset,
         other => return Err(format!("an update of {other:?}")),
     })
@@ -301,8 +290,8 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
             return Ok(Val::Boolean);
         }
         let constants = [constant_number(cx, instruction.operand_b()), constant_number(cx, instruction.operand_c())];
-        let arith = arith(operator, &left, &right, constants).ok_or_else(|| format!("binary operator {operator}"))?;
-        return Ok(masked(cx, instruction, arith).unwrap_or(arith_kind(arith)));
+        let truncated = cx.bodies.truncated(cx.function, pc);
+        return number(instruction, (&left, &right), constants, truncated).map(|(_, kind)| kind).ok_or_else(|| format!("binary operator {operator}"));
     }
     if operator != B::Addition as u32 {
         return Err(format!("binary operator {operator} of {left:?} and {right:?}"));
@@ -326,23 +315,13 @@ fn string_concat(pc: usize, instruction: WideInstruction, state: &[Val]) -> Resu
     }
     Ok(Val::Concat(pieces.into()))
 }
-
-/// The kind of `x & k` for a constant `k` of `0..=i32::MAX` on either side: an int32 in `0..=k`.
-fn masked(cx: &Context<'_>, instruction: WideInstruction, arith: Arith) -> Option<Val> {
-    if arith != Arith::Bitwise(B::BitwiseAnd as u32) {
-        return None;
-    }
-    let mask = constant_number(cx, instruction.operand_c()).or_else(|| constant_number(cx, instruction.operand_b()))?;
-    (mask >= 0.0 && mask <= f64::from(i32::MAX) && mask == mask.trunc()).then(|| Val::Masked(mask as u32))
-}
-
 /// The parts `value`, the `+` at `pc`'s operand `side` (0 left, 1 right), adds to its string.
 fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
     Ok(match value {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument | Val::Line =>
+        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Wrapped(_) | Val::Exact(_) | Val::Argument | Val::Line =>
             vec![Piece::Value { pc: pc as u32, side, kind: value }],
         other => return Err(format!("a string of {other:?}")),
     })
@@ -409,7 +388,7 @@ pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_)
+        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Wrapped(_) | Val::Exact(_)
         | Val::Argument | Val::Line | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
@@ -418,18 +397,6 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
 /// Whether the operator code `operator` is `op`.
 pub(super) fn is_op(operator: u32, op: B) -> bool {
     operator == op as u32
-}
-
-/// The float condition code a comparison jump branches on for `operator`.
-pub(super) fn float_condition(operator: u32) -> FloatCC {
-    match () {
-        _ if is_op(operator, B::LessThan) => FloatCC::LessThan,
-        _ if is_op(operator, B::LessEqualThan) => FloatCC::LessThanOrEqual,
-        _ if is_op(operator, B::GreaterThan) => FloatCC::GreaterThan,
-        _ if is_op(operator, B::GreaterEqualThan) => FloatCC::GreaterThanOrEqual,
-        _ if is_op(operator, B::StrictEquality) || is_op(operator, B::Equality) => FloatCC::Equal,
-        _ => FloatCC::NotEqual,
-    }
 }
 
 /// The integer condition code a comparison jump branches on for `operator`.

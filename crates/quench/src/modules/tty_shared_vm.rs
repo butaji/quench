@@ -2,7 +2,8 @@
 //! duplex streams over a terminal descriptor, with their window size, color depth and
 //! cursor helpers.
 
-use super::stream_shared_vm::{arg, call_method, captures, get, inherit, is_undefined, put, put_bool, Context, Outcome};
+use super::stream_shared_vm::{inherit, put_bool};
+use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 
 const MODULE_CACHE: &str = "\0builtin:tty";

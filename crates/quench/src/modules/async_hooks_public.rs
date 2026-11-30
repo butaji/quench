@@ -2,8 +2,8 @@
 use super::async_hooks_shared_vm as engine;
 use super::host_members::leading;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-pub(super) type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, call_method, get, put, Context};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The function data's private keys of an instance's fields.
 const PRIVATE_FIELDS: [&str; 4] = ["localId", "defaultValue", "name", "scopeState"];
@@ -94,19 +94,6 @@ const ENGINE_FUNCTIONS: [(&str, MarkedOperation); 4] = [
     ("\0quench:async_hooks:getDefaultTriggerAsyncId", marked_operation!("asyncGetDefaultTrigger")),
 ];
 
-pub(super) fn arg(c: &mut Context<'_>, args: &[RootId], n: usize) -> RootId {
-    args.get(n).copied().unwrap_or_else(|| c.undefined())
-}
-pub(super) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    c.get_named_property_rooted(object, name)
-}
-pub(super) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-pub(super) fn call(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Result<RootId, RootedError> {
-    let method = get(c, object, name)?;
-    c.call_rooted(method, object, args)
-}
 pub(super) fn private(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
@@ -246,7 +233,7 @@ fn install_providers(c: &mut Context<'_>, module: RootId) -> Result<(), RootedEr
     }
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;
-    call(c, object, "freeze", &[providers])?;
+    call_method(c, object, "freeze", &[providers])?;
     put(c, module, "asyncWrapProviders", providers)
 }
 
@@ -258,7 +245,7 @@ pub(crate) fn resource(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Re
         let data = c.host_function_data()?;
         let registry = get(c, data, "finalizer")?;
         let id = get(c, this, engine::ASYNC_ID)?;
-        call(c, registry, "register", &[this, id, this])?;
+        call_method(c, registry, "register", &[this, id, this])?;
     }
     Ok(this)
 }
@@ -279,7 +266,7 @@ pub(crate) fn resource_trigger(c: &mut Context<'_>, this: RootId, _: &[RootId]) 
 pub(crate) fn resource_destroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
     let registry = get(c, data, "finalizer")?;
-    call(c, registry, "unregister", &[this])?;
+    call_method(c, registry, "unregister", &[this])?;
     engine::emit_destroy(c, this, &[])
 }
 pub(crate) fn resource_finalize(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -313,7 +300,7 @@ pub(crate) fn bound_dynamic(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     let function = get(c, data, "function")?;
     let mut parameters = vec![function, this];
     parameters.extend_from_slice(args);
-    call(c, resource, "runInAsyncScope", &parameters)
+    call_method(c, resource, "runInAsyncScope", &parameters)
 }
 pub(crate) fn bound_fixed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let data = c.host_function_data()?;
@@ -336,7 +323,7 @@ pub(crate) fn resource_static_bind(c: &mut Context<'_>, _: RootId, args: &[RootI
     let data = c.host_function_data()?;
     let constructor = get(c, data, "AsyncResource")?;
     let resource = c.construct_rooted(constructor, constructor, &[kind])?;
-    call(c, resource, "bind", &[function, receiver])
+    call_method(c, resource, "bind", &[function, receiver])
 }
 pub(crate) fn hook(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     new_only(c, "AsyncHook")?;

@@ -5,132 +5,19 @@ mod in_place;
 mod whitespace;
 pub(super) use whitespace::is_ecma_whitespace_character;
 
+mod call_target_resolution;
+mod pure_string_methods;
+mod string_text_units;
+
 /// The longest `repeat` result made by one copy of ASCII text (`Native::StringRepeat`).
 const REPEAT_COPY_MAX_UNITS: usize = 4096;
 
 impl Vm {
-    #[quench_macros::test_visible]
-    pub(super) fn call_target(&self, callee: Value) -> Result<CallTarget, JsError> {
-        match self.heap.function(callee) {
-            Some(FunctionRecord {
-                kind: FunctionKind::User(program, id),
-                env,
-                ..
-            }) => Ok(CallTarget::User(*program, *id, *env)),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(native),
-                ..
-            }) => Ok(CallTarget::Native(*native)),
-            // A call-only closure enters its function of the running program, whose code alone
-            // names its binding (`Value::known_closure`).
-            None => match callee.as_known_closure() {
-                Some((id, env)) => Ok(CallTarget::User(self.active_program, id, env)),
-                None => self.non_callable_target(callee, self.heap.get(callee)),
-            },
-        }
-    }
-
-    /// The user function `callee` names when it belongs to the current realm: the one
-    /// target an in-loop frame push can enter without switching realm or program state.
-    #[inline(always)]
-    pub fn same_realm_user_target(
-        &self,
-        callee: Value,
-    ) -> Option<(super::ProgramId, u32, Value)> {
-        match self.heap.function(callee) {
-            Some(record) if self.record_realm(record) == self.realm.globals => match record.kind {
-                FunctionKind::User(program, id) => Some((program, id, record.env)),
-                FunctionKind::Native(_) => None,
-            },
-            Some(_) => None,
-            // A call-only closure of the running program (`Value::known_closure`).
-            None => callee.as_known_closure().map(|(id, env)| (self.active_program, id, env)),
-        }
-    }
-
-    /// `same_realm_user_target`, and whether its body is numeric (`DispatchClass::Numeric`).
-    #[inline(always)] pub fn same_realm_script_target(
-        &self,
-        callee: Value,
-    ) -> Option<(super::ProgramId, u32, Value, bool)> {
-        self.same_realm_user_target(callee).map(|(program, id, env)| (program, id, env, self.numeric_body(program, id)))
-    }
 
     /// Whether function `id` of `program` has a numeric body (`DispatchClass::Numeric`).
     #[inline(always)] pub fn numeric_body(&self, program: super::ProgramId, id: u32) -> bool {
         self.programs.residual(program).and_then(|code| code.function_get(id as usize).map(|body| body.dispatch))
             == Some(crate::bytecode::DispatchClass::Numeric)
-    }
-
-    pub(super) fn non_callable_target(
-        &self,
-        _callee: Value,
-        _cell: Option<&Cell>,
-    ) -> Result<CallTarget, JsError> {
-        Err(JsError(super::call_printer::NOT_CALLABLE_MESSAGE.into()))
-    }
-
-    /// A call of `callee` that `Native::is_pure_string_method` admits for `receiver` and
-    /// `args`, answered without the general call path. `None` leaves the call to it: a call
-    /// outside the method's admission, or one that fails, which the general path repeats
-    /// to raise the same error, since the attempt had no observable effect.
-    ///
-    /// Inlined into each caller, so a caller with a constant native folds the admission and
-    /// the body choice to that one body.
-    #[inline(always)]
-    pub fn pure_string_method_call(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        receiver: Value,
-        args: &[Value],
-    ) -> Option<Value> {
-        if !self.pure_string_admitted(native, receiver, args) {
-            return None;
-        }
-        if let Some(value) = self.pure_string_in_place(native, receiver, args) {
-            return Some(value);
-        }
-        // The general body, which tries the same in-place body first, skips it this once.
-        self.declined_fast = Some(native);
-        self.pure_string_general(p, native, receiver, args)
-    }
-
-    /// The admission of `pure_string_method_call`: a pure String method on a string receiver,
-    /// with no object-like argument.
-    #[inline(always)]
-    fn pure_string_admitted(&self, native: Native, receiver: Value, args: &[Value]) -> bool {
-        native.is_pure_string_method()
-            && self.heap.is_string(receiver)
-            && !args.iter().any(|argument| self.is_object_like(*argument))
-    }
-
-    /// The one in-place body that serves `native` among the pure String methods, or `None`
-    /// where that body leaves the call to `pure_string_general`. Each native belongs to one
-    /// body only, so no other body is tried.
-    #[inline(always)]
-    fn pure_string_in_place(&mut self, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
-        match native {
-            Native::StringIndexOf | Native::StringLastIndexOf | Native::StringIncludes | Native::StringStartsWith
-            | Native::StringEndsWith =>
-                self.string_search_in_place(native, receiver, args),
-            Native::StringSlice | Native::StringSubstring | Native::StringSubstr =>
-                self.substring_in_place(native, receiver, args),
-            Native::StringSplit => self.split_in_place(native, receiver, args),
-            Native::StringToUpperCase | Native::StringToLowerCase | Native::StringTrim | Native::StringTrimStart
-            | Native::StringTrimEnd | Native::StringPadStart | Native::StringPadEnd | Native::StringRepeat =>
-                self.ascii_text_method(native, receiver, args),
-            _ => None,
-        }
-    }
-
-    /// A pure String method's general call: `call_primitive_native`, whose result is the
-    /// call's value. A string method reads its receiver as text, which it may make on demand.
-    #[inline(never)]
-    fn pure_string_general(&mut self, p: &ResidualProgram, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
-        let result = self.call_primitive_native(p, native, receiver, args).ok();
-        self.heap.charge_materialized_text();
-        result
     }
 
     pub fn call_primitive_native(
@@ -506,88 +393,4 @@ impl Vm {
         }
     }
 
-    /// The receiver string, sharing its units rather than copying them.
-    fn string_receiver_text(&self, value: Value) -> Result<super::wtf16::JsString, JsError> {
-        match self.heap.get(value) {
-            _ if let Some(text) = self.heap.string(value)  => Ok(text.clone()),
-            _ => Err(JsError("string method receiver is not a string".into())),
-        }
-    }
-
-    /// The string value of `text`'s units `range`, sharing long ASCII storage.
-    pub(super) fn string_substring(
-        &mut self,
-        text: &super::wtf16::JsString,
-        range: std::ops::Range<usize>,
-    ) -> Result<Value, JsError> {
-        Ok(self.heap.alloc_string(text.substring(range)))
-    }
-
-    /// The general body of `indexOf`, `lastIndexOf`, `includes`, `startsWith` and `endsWith`: the
-    /// receiver's text, the RegExp check of `includes`, `startsWith` and `endsWith`, the search's
-    /// ToString and the position's ToNumber run in that order, each possibly running guest code.
-    /// The search itself is `staged::string_search::search` from the clamped position, as the in-place
-    /// body makes it.
-    fn string_search_general(&mut self, p: &ResidualProgram, native: Native, this: Value, args: &[Value]) -> Result<Value, JsError> {
-        let Some(receiver) = self.heap.string(this).cloned() else {
-            return Err(JsError("string method receiver is not a string".into()));
-        };
-        let search_value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let is_regexp_checked = matches!(native, Native::StringIncludes | Native::StringStartsWith | Native::StringEndsWith);
-        if is_regexp_checked && self.regexp_is_regexp(p, search_value)? {
-            return Err(self.type_error(p, "search string cannot be a RegExp".into()));
-        }
-        let search = self.coerce_js_string(p, search_value)?;
-        let length = receiver.units().len();
-        let number = match args.get(1).copied() {
-            Some(value) if !value.is_undefined() => self.to_number(p, value)?,
-            _ => crate::staged::string_search::search_default(native, length),
-        };
-        let position = crate::staged::string_search::clamped_position(native, number, length);
-        Ok(crate::staged::string_search::search(native, receiver.units(), search.units(), position))
-    }
-
-    /// `String.fromCharCode` of Numbers, whose ToNumber runs no guest code; `None` when any
-    /// argument is another value.
-    #[expect(clippy::wrong_self_convention, reason = "named for `String.fromCharCode`; allocates its result on the VM heap")]
-    pub fn from_char_code_numbers(&mut self, args: &[Value]) -> Option<Value> {
-        // One code unit, as `fromCharCode(byte)` in a decode loop: its string with no list.
-        if let [value] = args {
-            let unit = crate::staged::strings::from_char_code_unit(value.as_number()?);
-            if let Some(value) = self.heap.latin1_unit_string(unit) {
-                return Some(value);
-            }
-            return self.string_from_units(&[unit]).ok();
-        }
-        let units = args
-            .iter()
-            .map(|value| value.as_number().map(crate::staged::strings::from_char_code_unit))
-            .collect::<Option<smallvec::SmallVec<[u16; 32]>>>()?;
-        self.string_from_units(&units).ok()
-    }
-
-    pub(super) fn string_from_units(&mut self, units: &[u16]) -> Result<Value, JsError> {
-        if let &[unit] = units
-            && let Some(value) = self.ascii_unit_string(unit)
-        {
-            return Ok(value);
-        }
-        Ok(self
-            .heap
-            .alloc_string(super::wtf16::JsString::from_units(units)))
-    }
-
-    /// The string of the one code unit `unit`, when it is ASCII (`Heap::ascii_unit_strings`).
-    pub(super) fn ascii_unit_string(&mut self, unit: u16) -> Option<Value> {
-        let byte = u8::try_from(unit).ok().filter(u8::is_ascii)?;
-        Some(self.ascii_byte_string(byte))
-    }
-
-    /// The string of the one ASCII byte `byte`.
-    pub(super) fn ascii_byte_string(&mut self, byte: u8) -> Value {
-        // The byte's shared string once made (`Heap::alloc_unit_run`), with no string built
-        // to find it.
-        self.heap.alloc_unit_run(super::wtf16::Units::Ascii(&[byte]))
-    }
 }
-

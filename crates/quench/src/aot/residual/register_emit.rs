@@ -1,0 +1,148 @@
+//! The registers of a residual function (`emit`) as the closed frame's homes (`engine::closed::Homes`):
+//! each register lives in the variable of its kind (`lower::Key`), in the representation the kind names.
+//! Moves, constants, jumps and returns are the staged rows run over these homes (`closed::step`); the
+//! residual keeps only where each register lives and realizes the control a row ends in.
+use super::emit::{Emitter, Held};
+use super::kinds::{Val, RANK_INT32, RANK_NUMBER};
+use super::lower::{Key, Variables};
+use quench_layers::engine::closed::{self, Flow, Homes, Rep, Stepped};
+use quench_runtime::bytecode::{Constant, Operand, Register, WideInstruction};
+use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
+use quench_runtime::cranelift_frontend::FunctionBuilder;
+use quench_runtime::staged::DecodeContext;
+
+/// `held`'s word and the representation it is in.
+pub(super) fn rep_of(held: Held) -> (Option<ir::Value>, Rep) {
+    match held {
+        Held::Number(value, RANK_INT32) => (Some(value), Rep::Int32),
+        Held::Number(value, _) => (Some(value), Rep::Float64),
+        Held::Pointer(value) => (Some(value), Rep::Word),
+        Held::Boolean(value) => (Some(value), Rep::Byte),
+        Held::Known | Held::Bytes(..) => (None, Rep::Static),
+    }
+}
+
+/// The value `value` of representation `rep` as the residual holds it.
+pub(super) fn held_of(value: ir::Value, rep: Rep) -> Held {
+    match rep {
+        Rep::Int32 => Held::Number(value, RANK_INT32),
+        Rep::Float64 => Held::Number(value, RANK_NUMBER),
+        Rep::Word => Held::Pointer(value),
+        Rep::Byte => Held::Boolean(value),
+        Rep::Static => Held::Known,
+    }
+}
+
+/// `value` of rank `from` as rank `to` (never narrower).
+pub(super) fn widen(b: &mut FunctionBuilder<'_>, value: ir::Value, from: u8, to: u8) -> ir::Value {
+    if from == to { value } else { b.ins().fcvt_from_sint(types::F64, value) }
+}
+
+/// The value register or local `slot` of kind `kind` holds.
+pub(super) fn read_slot(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val) -> Held {
+    let mut use_key = |key| { let var = vars.get(b, key); b.use_var(var) };
+    match kind {
+        Val::Argument => Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot))),
+        kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
+        Val::Boolean => Held::Boolean(use_key(Key::Boolean(slot))),
+        kind => kind.rank().map_or(Held::Known, |rank| Held::Number(use_key(Key::Numeric(slot, rank)), rank)),
+    }
+}
+
+/// Defines register or local `slot` of kind `kind` as `held`, widened to the kind's rank.
+pub(super) fn write_slot(b: &mut FunctionBuilder<'_>, vars: &mut Variables, slot: usize, kind: &Val, held: Held) {
+    let mut def = |b: &mut FunctionBuilder<'_>, key, value| { let var = vars.get(b, key); b.def_var(var, value) };
+    match (kind, held) {
+        (Val::Argument, Held::Bytes(bytes, length)) => {
+            def(b, Key::Bytes(slot), bytes);
+            def(b, Key::Length(slot), length);
+        }
+        (kind, Held::Number(value, from)) => if let Some(rank) = kind.rank() {
+            let value = widen(b, value, from, rank);
+            def(b, Key::Numeric(slot, rank), value);
+        },
+        (kind, Held::Pointer(value)) if kind.is_pointer() => def(b, Key::Pointer(slot), value),
+        (Val::Boolean, Held::Boolean(value)) => def(b, Key::Boolean(slot), value),
+        _ => {}
+    }
+}
+
+/// The registers as homes: read in the kinds before the step, written in the kinds after it.
+struct Registers<'v> {
+    vars: &'v mut Variables,
+    before: &'v [Val],
+    after: &'v [Val],
+}
+
+impl Homes for Registers<'_> {
+    fn fact(&self, register: Register) -> Rep {
+        let kind = self.before.get(usize::from(register));
+        match kind {
+            Some(Val::Argument) | None => Rep::Static,
+            Some(kind) if kind.is_pointer() => Rep::Word,
+            Some(Val::Boolean) => Rep::Byte,
+            Some(kind) => match kind.rank() { Some(RANK_INT32) => Rep::Int32, Some(_) => Rep::Float64, None => Rep::Static },
+        }
+    }
+    fn read(&mut self, builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)> {
+        let slot = usize::from(operand.register_index()?);
+        let (value, rep) = rep_of(read_slot(builder, self.vars, slot, self.before.get(slot)?));
+        Some((value?, rep))
+    }
+    fn write(&mut self, builder: &mut FunctionBuilder<'_>, register: Register, value: ir::Value, rep: Rep) {
+        let slot = usize::from(register);
+        if let Some(kind) = self.after.get(slot) { write_slot(builder, self.vars, slot, kind, held_of(value, rep)) }
+    }
+    fn copy(&mut self, builder: &mut FunctionBuilder<'_>, destination: Register, source: Register) -> Option<ir::Value> {
+        let (from, to) = (usize::from(source), usize::from(destination));
+        let held = read_slot(builder, self.vars, from, self.before.get(from)?);
+        write_slot(builder, self.vars, to, self.after.get(to)?, held);
+        rep_of(held).0
+    }
+}
+
+impl Emitter<'_, '_> {
+    /// Runs the instruction at `pc` by its staged row over the registers (`closed::step`) and goes where
+    /// it ends: `false` where no closed row is the instruction's (the caller lowers it).
+    pub(super) fn step(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, returning: bool) -> Result<bool, String> {
+        let program = self.module.program;
+        let constant_at = |index: usize| match program.constants.get(index)? {
+            Constant::Number(number) => Some(quench_runtime::staged::Constant::untyped(quench_runtime::Value::number(*number))),
+            Constant::Null => Some(quench_runtime::staged::Constant::untyped(quench_runtime::Value::NULL)),
+            _ => None,
+        };
+        let context = DecodeContext { constants: &[], constant_at: Some(&constant_at), method_sites: &[] };
+        let after = self.after(pc)?;
+        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after };
+        let stepped = closed::step(self.b, &mut homes, instruction, context).map_err(|_| "a register row that leaves residue on its facts")?;
+        match stepped {
+            None => Ok(false),
+            Some(Stepped::Value) if returning => self.returned(&after, instruction.result_register()).map(|()| true),
+            Some(Stepped::Value) => self.jump(pc, pc + 1).map(|()| true),
+            Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
+        }
+    }
+
+    /// Realizes the control a row ended in at `pc`.
+    fn flow(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, flow: Flow) -> Result<(), String> {
+        match flow {
+            Flow::Jump => self.jump(pc, instruction.jump_target() as usize),
+            Flow::Return(register) => self.returned(state, register),
+            Flow::Branch(condition) => {
+                let (on, taken) = (self.b.create_block(), self.b.create_block());
+                closed::branch(self.b, condition, taken, on);
+                self.b.switch_to_block(on);
+                self.jump(pc, pc + 1)?;
+                self.b.switch_to_block(taken);
+                self.jump(pc, instruction.jump_target() as usize)
+            }
+        }
+    }
+
+    /// Returns what `register` holds in the kinds `state`.
+    fn returned(&mut self, state: &[Val], register: Register) -> Result<(), String> {
+        let kind = super::kinds::register(state, register)?;
+        let held = self.read(usize::from(register), &kind);
+        self.ret(held)
+    }
+}

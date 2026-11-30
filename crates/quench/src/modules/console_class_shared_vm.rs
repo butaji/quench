@@ -5,9 +5,8 @@
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
 use super::console_format_shared_vm::{self as format, Options};
 use super::console_shared_vm::Stream;
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define_method, get, put, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The cache key of the private symbol naming a console's slot.
 const SLOT_KEY: &str = "\0node/console/slot";
@@ -96,21 +95,6 @@ const PROTOTYPE_KEYS: [(&str, &str, Method, f64); 19] = [
     ("dirxml", "log", Method::Log, 0.0),
     ("groupCollapsed", "group", Method::Group, 0.0),
 ];
-
-use crate::modules::util_shared_vm::named_get as get;
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-
-fn hidden(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.define_named_data_property_rooted(object, name, value, true, false, true)?;
-    Ok(())
-}
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
@@ -287,9 +271,9 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             write_text(c, console, stream, &text)?;
         }
         Method::Dir => {
-            let value = argument(c, args, 0);
+            let value = arg(c, args, 0);
             let mut options = Options { custom_inspect: false, ..Options::default() };
-            let given = argument(c, args, 1);
+            let given = arg(c, args, 1);
             if c.is_object_rooted(given)? {
                 let depth = get(c, given, "depth")?;
                 match c.rooted_value(depth) {
@@ -354,7 +338,7 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             run(c, console, Method::Warn, &[stack])?;
         }
         Method::Assert => {
-            let expression = argument(c, args, 0);
+            let expression = arg(c, args, 0);
             if !c.truthy_rooted(expression)? {
                 let mut rest = args.get(1..).unwrap_or_default().to_vec();
                 let head = match rest.first() {
@@ -437,8 +421,8 @@ fn run(c: &mut Context<'_>, console: RootId, method: Method, args: &[RootId]) ->
             put(c, state, INDENT, shallower)?;
         }
         Method::Table => {
-            let data = argument(c, args, 0);
-            let properties = argument(c, args, 1);
+            let data = arg(c, args, 0);
+            let properties = arg(c, args, 1);
             if !c.rooted_value(properties).is_some_and(|value| value.is_undefined()) && !c.is_array_rooted(properties)? {
                 return Err(super::util_shared_vm::argument_type_error(c, properties, "properties", "Array")?);
             }
@@ -534,7 +518,7 @@ pub(crate) fn create_task(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
 }
 
 pub(crate) fn task_run(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     let undefined = c.undefined();
     c.call_rooted(function, undefined, &[])
 }
@@ -584,11 +568,11 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
         let class = class(c)?;
         return c.construct_rooted(class, class, args);
     }
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let by_position = !c.truthy_rooted(options)? || writable(c, options)?;
     let undefined = c.undefined();
     let (stdout, stderr, ignore, indentation) = if by_position {
-        (options, argument(c, args, 1), argument(c, args, 2), undefined)
+        (options, arg(c, args, 1), arg(c, args, 2), undefined)
     } else {
         let stdout = get(c, options, "stdout")?;
         let stderr = get(c, options, "stderr")?;
@@ -614,18 +598,18 @@ pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]
         let function = method_function(c, name, method, Some(receiver))?;
         put(c, receiver, name, function)?;
     }
-    hidden(c, receiver, "_stdout", stdout)?;
-    hidden(c, receiver, "_stderr", stderr)?;
+    define_method(c, receiver, "_stdout", stdout)?;
+    define_method(c, receiver, "_stderr", stderr)?;
     for name in ["_stdoutErrorHandler", "_stderrErrorHandler"] {
         let handler = c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), "")?;
-        hidden(c, receiver, name, handler)?;
+        define_method(c, receiver, name, handler)?;
     }
     let ignore = c.boolean(ignore_errors);
-    hidden(c, receiver, "_ignoreErrors", ignore)?;
+    define_method(c, receiver, "_ignoreErrors", ignore)?;
     let global = c.global_root()?;
     let map = get(c, global, "Map")?;
     let times = c.construct_rooted(map, map, &[])?;
-    hidden(c, receiver, "_times", times)?;
+    define_method(c, receiver, "_times", times)?;
     attach_state(c, receiver, ignore_errors, indentation)?;
     Ok(undefined)
 }

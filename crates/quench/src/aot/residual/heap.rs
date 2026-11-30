@@ -7,8 +7,8 @@ use super::kinds::{operand, register, Call, Context, FunctionKinds, Val};
 use oxc_ast::ast::BinaryOperator as B;
 use quench_runtime::bytecode::{ConstructArguments, Op, WideInstruction};
 
-/// The bytes of an object field: a word, whatever its kind.
-pub(super) const FIELD_BYTES: usize = 8;
+/// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
+pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
 
 /// The bytes past address 0 that no mapping holds (the first page): a read of a null object's
 /// field there faults, so a maybe-null object's field read needs no test.

@@ -1,0 +1,307 @@
+use super::digits::uses_comma_decimal;
+
+/// The power of ten a thousand is.
+const THOUSAND_MAGNITUDE: i32 = 3;
+/// The power of ten a lakh is.
+const LAKH_MAGNITUDE: i32 = 5;
+/// The power of ten a ten-thousand is.
+const TEN_THOUSAND_MAGNITUDE: i32 = 4;
+/// The power of ten a million is.
+const MILLION_MAGNITUDE: i32 = 6;
+/// The power of ten a hundred million is.
+const HUNDRED_MILLION_MAGNITUDE: i32 = 8;
+/// The power of ten a billion is.
+const BILLION_MAGNITUDE: i32 = 9;
+
+/// The magnitudes compact notation abbreviates, largest first, by locale family.
+const INDIAN_COMPACT_SCALES: &[i32] = &[LAKH_MAGNITUDE, THOUSAND_MAGNITUDE];
+const EAST_ASIAN_COMPACT_SCALES: &[i32] = &[HUNDRED_MILLION_MAGNITUDE, TEN_THOUSAND_MAGNITUDE];
+const KOREAN_COMPACT_SCALES: &[i32] = &[
+    HUNDRED_MILLION_MAGNITUDE,
+    TEN_THOUSAND_MAGNITUDE,
+    THOUSAND_MAGNITUDE,
+];
+const GERMAN_LONG_COMPACT_SCALES: &[i32] = &[MILLION_MAGNITUDE, THOUSAND_MAGNITUDE];
+const GERMAN_COMPACT_SCALES: &[i32] = &[MILLION_MAGNITUDE];
+const DEFAULT_COMPACT_SCALES: &[i32] = &[BILLION_MAGNITUDE, MILLION_MAGNITUDE, THOUSAND_MAGNITUDE];
+
+pub(crate) fn valid_number_unit(unit: &str) -> bool {
+    let (numerator, denominator) = unit
+        .split_once("-per-")
+        .map_or((unit, None), |(numerator, denominator)| {
+            (numerator, Some(denominator))
+        });
+    quench_intl::UNITS.contains(&numerator)
+        && denominator.is_none_or(|value| quench_intl::UNITS.contains(&value))
+}
+
+fn compact_scales(locale: &str, display: &str) -> &'static [i32] {
+    if locale.starts_with("en-IN") {
+        INDIAN_COMPACT_SCALES
+    } else if locale.starts_with("ja") || locale.starts_with("zh") {
+        EAST_ASIAN_COMPACT_SCALES
+    } else if locale.starts_with("ko") {
+        KOREAN_COMPACT_SCALES
+    } else if locale.starts_with("de") {
+        if display == "long" {
+            GERMAN_LONG_COMPACT_SCALES
+        } else {
+            GERMAN_COMPACT_SCALES
+        }
+    } else {
+        DEFAULT_COMPACT_SCALES
+    }
+}
+
+pub(crate) fn compact_scale(value: f64, locale: &str, display: &str) -> i32 {
+    if value == 0.0 || !value.is_finite() {
+        return 0;
+    }
+    let magnitude = value.log10().floor() as i32;
+    compact_scales(locale, display)
+        .iter()
+        .copied()
+        .find(|scale| magnitude >= *scale)
+        .unwrap_or(0)
+}
+
+pub(crate) fn compact_suffix(magnitude: i32, locale: &str, display: &str) -> &'static str {
+    if locale.starts_with("ja") || locale.starts_with("zh") {
+        return east_asian_compact_suffix(magnitude, locale.starts_with("zh-TW"));
+    }
+    if locale.starts_with("ko") {
+        return korean_compact_suffix(magnitude);
+    }
+    if locale.starts_with("de") {
+        return german_compact_suffix(magnitude, display);
+    }
+    english_compact_suffix(magnitude, display, locale.starts_with("en-IN"))
+}
+
+fn east_asian_compact_suffix(magnitude: i32, traditional: bool) -> &'static str {
+    match (magnitude, traditional) {
+        (HUNDRED_MILLION_MAGNITUDE, _) => "億",
+        (TEN_THOUSAND_MAGNITUDE, true) => "萬",
+        (TEN_THOUSAND_MAGNITUDE, false) => "万",
+        _ => "",
+    }
+}
+
+fn korean_compact_suffix(magnitude: i32) -> &'static str {
+    match magnitude {
+        HUNDRED_MILLION_MAGNITUDE => "억",
+        TEN_THOUSAND_MAGNITUDE => "만",
+        THOUSAND_MAGNITUDE => "천",
+        _ => "",
+    }
+}
+
+fn german_compact_suffix(magnitude: i32, display: &str) -> &'static str {
+    match (magnitude, display) {
+        (MILLION_MAGNITUDE, "long") => " Millionen",
+        (THOUSAND_MAGNITUDE, "long") => " Tausend",
+        (MILLION_MAGNITUDE, _) => " Mio.",
+        _ => "",
+    }
+}
+
+fn english_compact_suffix(magnitude: i32, display: &str, indian: bool) -> &'static str {
+    match (magnitude, display, indian) {
+        (BILLION_MAGNITUDE, "long", _) => " billion",
+        (MILLION_MAGNITUDE, "long", _) => " million",
+        (THOUSAND_MAGNITUDE, "long", _) => " thousand",
+        (BILLION_MAGNITUDE, _, _) => "B",
+        (MILLION_MAGNITUDE, _, _) => "M",
+        (LAKH_MAGNITUDE, _, true) => "L",
+        (THOUSAND_MAGNITUDE, _, _) => "K",
+        _ => "",
+    }
+}
+
+pub(crate) fn number_currency_symbol(currency: &str, display: &str, locale: &str) -> String {
+    if display == "code" || display == "name" {
+        return currency.to_owned();
+    }
+    if (locale.starts_with("ko") || locale.starts_with("zh")) && currency == "USD" {
+        return "US$".into();
+    }
+    currency_glyph(currency).to_owned()
+}
+
+fn currency_glyph(currency: &str) -> &str {
+    match currency {
+        "USD" => "$",
+        "EUR" => "€",
+        "JPY" | "CNY" => "¥",
+        "GBP" => "£",
+        "INR" => "₹",
+        "RUB" => "₽",
+        "KRW" => "₩",
+        other => other,
+    }
+}
+
+pub(crate) fn shared_prefix_before_number(first: &str, second: &str) -> String {
+    let first_end = first
+        .find(|character: char| character.is_numeric())
+        .unwrap_or(first.len());
+    let second_end = second
+        .find(|character: char| character.is_numeric())
+        .unwrap_or(second.len());
+    first[..first_end]
+        .chars()
+        .zip(second[..second_end].chars())
+        .take_while(|(left, right)| left == right)
+        .map(|(character, _)| character)
+        .collect()
+}
+
+pub(crate) fn shared_currency_suffix(first: &str, second: &str, currency: &str) -> String {
+    if !first.ends_with(currency) || !second.ends_with(currency) {
+        return String::new();
+    }
+    let first_prefix = first.strip_suffix(currency).unwrap_or(first);
+    let second_prefix = second.strip_suffix(currency).unwrap_or(second);
+    if first_prefix.ends_with('\u{a0}') && second_prefix.ends_with('\u{a0}') {
+        format!("\u{a0}{currency}")
+    } else {
+        currency.to_owned()
+    }
+}
+
+pub(crate) fn format_number_currency(
+    text: &str,
+    currency: Option<&str>,
+    display: &str,
+    locale: &str,
+    currency_sign: &str,
+) -> String {
+    let (sign, value) = text.strip_prefix('-').map_or_else(
+        || {
+            text.strip_prefix('+')
+                .map_or(("", text), |rest| ("+", rest))
+        },
+        |rest| ("-", rest),
+    );
+    let plain_decimal_locale = uses_comma_decimal(locale);
+    let value = value.to_owned();
+    let symbol = number_currency_symbol(currency.unwrap_or("USD"), display, locale);
+    let formatted = if plain_decimal_locale {
+        format!("{value}\u{a0}{symbol}")
+    } else {
+        format!("{symbol}{value}")
+    };
+    if sign == "-" && currency_sign == "accounting" && !locale.starts_with("de") {
+        format!("({formatted})")
+    } else {
+        format!("{sign}{formatted}")
+    }
+}
+
+/// English labels of a measure unit: the long form (singular, plural), the short form
+/// (singular, plural) and the narrow form.
+pub(crate) struct UnitLabel {
+    unit: &'static str,
+    long: [&'static str; 2],
+    short: [&'static str; 2],
+    narrow: &'static str,
+}
+
+/// The units `Intl.NumberFormat` and `Intl.DurationFormat` label, by singular unit name.
+pub(crate) const UNIT_LABELS: &[UnitLabel] = &[
+    UnitLabel { unit: "year", long: ["year", "years"], short: ["yr", "yr"], narrow: "y" },
+    UnitLabel { unit: "month", long: ["month", "months"], short: ["mo", "mo"], narrow: "m" },
+    UnitLabel { unit: "week", long: ["week", "weeks"], short: ["wk", "wk"], narrow: "w" },
+    UnitLabel { unit: "day", long: ["day", "days"], short: ["day", "days"], narrow: "d" },
+    UnitLabel { unit: "hour", long: ["hour", "hours"], short: ["hr", "hr"], narrow: "h" },
+    UnitLabel { unit: "minute", long: ["minute", "minutes"], short: ["min", "min"], narrow: "m" },
+    UnitLabel { unit: "second", long: ["second", "seconds"], short: ["sec", "sec"], narrow: "s" },
+    UnitLabel { unit: "millisecond", long: ["millisecond", "milliseconds"], short: ["ms", "ms"], narrow: "ms" },
+    UnitLabel { unit: "microsecond", long: ["microsecond", "microseconds"], short: ["μs", "μs"], narrow: "μs" },
+    UnitLabel { unit: "nanosecond", long: ["nanosecond", "nanoseconds"], short: ["ns", "ns"], narrow: "ns" },
+    UnitLabel {
+        unit: "kilometer-per-hour",
+        long: ["kilometers per hour", "kilometers per hour"],
+        short: ["km/h", "km/h"],
+        narrow: "km/h",
+    },
+];
+
+/// The English label of `unit` in `display` style, if the unit has one.
+pub(crate) fn unit_label(unit: &str, display: &str, singular: bool) -> Option<&'static str> {
+    let label = UNIT_LABELS.iter().find(|label| label.unit == unit)?;
+    let number = usize::from(!singular);
+    Some(match display {
+        "long" => label.long[number],
+        "narrow" => label.narrow,
+        _ => label.short[number],
+    })
+}
+
+fn format_number_unit(unit: &str, display: &str, value: f64) -> String {
+    unit_label(unit, display, value.abs() == 1.0).unwrap_or(unit).into()
+}
+
+pub(crate) fn format_number_unit_locale(text: &str, unit: &str, display: &str, locale: &str) -> String {
+    if unit == "percent" {
+        return format!("{text}%");
+    }
+    if unit == "kilometer-per-hour" {
+        let (prefix, suffix) = kilometer_per_hour_affixes(display, locale);
+        return format!("{prefix}{text}{suffix}");
+    }
+    let number = text
+        .trim_start_matches(['-', '+'])
+        .trim_end_matches(|character: char| {
+            !character.is_ascii_digit() && character != '.' && character != ','
+        });
+    let value = number.parse::<f64>().unwrap_or_default();
+    let label = format_number_unit(unit, display, value);
+    if display == "narrow" {
+        format!("{text}{label}")
+    } else {
+        format!("{text} {label}")
+    }
+}
+
+/// The prefix and suffix a kilometers-per-hour figure takes in `locale` and `display`.
+fn kilometer_per_hour_affixes(display: &str, locale: &str) -> (&'static str, &'static str) {
+    kilometer_per_hour_localized(display, locale)
+        .unwrap_or_else(|| kilometer_per_hour_english(display))
+}
+
+fn kilometer_per_hour_localized(display: &str, locale: &str) -> Option<(&'static str, &'static str)> {
+    if locale.starts_with("ja") && display == "long" {
+        return Some(("時速 ", " キロメートル"));
+    }
+    if locale.starts_with("zh-TW") {
+        return Some(match display {
+            "long" => ("每小時 ", " 公里"),
+            "narrow" => ("", "公里/小時"),
+            _ => ("", " 公里/小時"),
+        });
+    }
+    if locale.starts_with("ko") {
+        return Some(if display == "long" {
+            ("시속 ", "킬로미터")
+        } else {
+            ("", "km/h")
+        });
+    }
+    if locale.starts_with("de") {
+        return Some(if display == "long" {
+            ("", " Kilometer pro Stunde")
+        } else {
+            ("", " km/h")
+        });
+    }
+    None
+}
+
+fn kilometer_per_hour_english(display: &str) -> (&'static str, &'static str) {
+    match display {
+        "long" => ("", " kilometers per hour"),
+        "narrow" => ("", "km/h"),
+        _ => ("", " km/h"),
+    }
+}

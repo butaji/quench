@@ -1,8 +1,9 @@
 //! `console.log`'s line in a residual image (`emit`): each value written by the support
 //! object's line rows (`replay_support/edges.rs`), as the engine would print it.
 use super::emit::{Emitter, Held};
-use super::kinds::{Piece, Val, RANK_INT53, RANK_NUMBER};
+use super::kinds::{Piece, Val, RANK_INT32};
 use super::lower::{Edge, Key};
+use quench_runtime::cranelift_codegen::ir::InstBuilder;
 
 /// Writes the value `kind` of frame slot `slot` to the line.
 pub(super) fn print(emitter: &mut Emitter<'_, '_>, slot: usize, kind: &Val) -> Result<(), String> {
@@ -38,14 +39,14 @@ fn piece(emitter: &mut Emitter<'_, '_>, piece: &Piece) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes a number (an integer kind) or an argument's bytes.
+/// Writes a number (an int32 kind) or an argument's bytes.
 fn write(emitter: &mut Emitter<'_, '_>, held: Held) -> Result<(), String> {
     match held {
         Held::Bytes(bytes, length) => {
             emitter.edge_call(Edge::LineText, &[bytes, length]);
         }
-        Held::Number(value, rank) if rank < RANK_NUMBER => {
-            let value = emitter.widen(value, rank, RANK_INT53);
+        Held::Number(value, RANK_INT32) => {
+            let value = emitter.b.ins().sextend(quench_runtime::cranelift_codegen::ir::types::I64, value);
             emitter.edge_call(Edge::LineInteger, &[value]);
         }
         _ => return Err("console.log of a value residual images do not print".into()),

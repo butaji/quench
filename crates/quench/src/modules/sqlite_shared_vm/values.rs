@@ -3,7 +3,7 @@
 use super::statement::Prepared;
 use super::{throw, with_state, Failure};
 use crate::modules::node_errors_shared_vm::{decorate_error, decorate_range_error};
-use crate::modules::stream_shared_vm::{put, Context, Outcome};
+use crate::modules::js::{put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::num::NonZero;
 use turso_core::{LimboError, Numeric, Statement, Value};

@@ -18,11 +18,8 @@ pub(crate) mod transform;
 pub(crate) mod writable;
 
 use crate::modules::host_members::{self, Members};
-use quench_runtime::{DescriptorFields, NativeContext, PromiseSnapshot, RootId, RootedError};
-
-pub(crate) type Context<'a> = NativeContext<'a>;
-pub(crate) type Outcome = Result<RootId, RootedError>;
-type Done = Result<(), RootedError>;
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
+use quench_runtime::{DescriptorFields, PromiseSnapshot, RootId, RootedError};
 
 /// The `builtin_cache` key of the realm's streams intrinsics.
 const INTRINSICS: &str = "\0webstreams:intrinsics";
@@ -165,21 +162,6 @@ pub(crate) const BRAND: &str = "brand";
 
 // ---- Values and records
 
-pub(crate) fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
-pub(crate) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-pub(crate) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
-    c.assign_named_property_rooted(object, name, value)
-}
-
 pub(crate) fn flag(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
     let value = get(c, object, name)?;
     c.truthy_rooted(value)
@@ -198,14 +180,6 @@ pub(crate) fn num(c: &mut Context<'_>, object: RootId, name: &str) -> Result<f64
 pub(crate) fn put_num(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Done {
     let value = c.number(value);
     put(c, object, name, value)
-}
-
-pub(crate) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-pub(crate) fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
 }
 
 pub(crate) fn same(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool, RootedError> {
@@ -236,7 +210,8 @@ pub(crate) fn done_result(c: &mut Context<'_>, value: RootId) -> Outcome {
 
 /// A queue of values: a record heading a singly linked list of `{ value, next }` cells.
 pub(crate) mod list {
-    use super::{get, is_undefined, num, put, put_num, record, Context, Done, Outcome};
+    use super::{num, put_num, record};
+    use crate::modules::js::{get, is_undefined, put, Context, Done, Outcome};
     use quench_runtime::{RootId, RootedError};
 
     const HEAD: &str = "head";

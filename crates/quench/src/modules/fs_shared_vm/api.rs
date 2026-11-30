@@ -3,7 +3,8 @@
 //! function is one host function whose data names its operation and face.
 
 use super::ops::Op;
-use crate::modules::stream_shared_vm::{arg, attempt, Context, Outcome};
+use crate::modules::stream_shared_vm::attempt;
+use crate::modules::js::{Context, Outcome, arg};
 use quench_runtime::{RootId, RootedError};
 
 /// How a public function delivers an operation's reply.
@@ -153,13 +154,13 @@ fn guarded(c: &mut Context<'_>, deliver: RootId, signal: Option<RootId>, settles
         return Ok(deliver);
     };
     let settles = c.boolean(settles);
-    crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsAbortGuard"), "", &[deliver, signal, settles])
+    crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsAbortGuard"), "", &[deliver, signal, settles])
 }
 
 /// The delivery `guarded` wraps.
 pub(crate) fn abort_guard(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let [deliver, signal, settles] = crate::modules::stream_shared_vm::captures::<3>(c)?;
-    let aborted = crate::modules::stream_shared_vm::get(c, signal, "aborted")?;
+    let [deliver, signal, settles] = crate::modules::js::captures::<3>(c)?;
+    let aborted = crate::modules::js::get(c, signal, "aborted")?;
     let undefined = c.undefined();
     if !c.truthy_rooted(aborted)? {
         return c.call_rooted(deliver, undefined, args);
@@ -200,7 +201,7 @@ fn split_callback<'a>(c: &mut Context<'_>, op: Op, args: &'a [RootId]) -> Result
     }
     let callback = arg(c, args, declared);
     // `fs.close(fd)` closes without a callback.
-    if op == Op::Close && crate::modules::stream_shared_vm::is_undefined(c, callback) {
+    if op == Op::Close && crate::modules::js::is_undefined(c, callback) {
         return Ok((&args[..args.len().min(declared)], None));
     }
     let callback = super::args::function(c, callback, "cb")?;
@@ -246,8 +247,8 @@ fn project_promise(c: &mut Context<'_>, reply: Reply) -> Outcome {
             let (count_name, data_name) = kind.names();
             let result = c.null_object_rooted()?;
             let count = c.number(count as f64);
-            crate::modules::stream_shared_vm::put(c, result, count_name, count)?;
-            crate::modules::stream_shared_vm::put(c, result, data_name, data)?;
+            crate::modules::js::put(c, result, count_name, count)?;
+            crate::modules::js::put(c, result, data_name, data)?;
             Ok(result)
         }
     }

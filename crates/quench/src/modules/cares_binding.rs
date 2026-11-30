@@ -1,6 +1,7 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::NodeHost;
-use quench_runtime::{NativeContext, RootId, RootedError, Value};
+use crate::modules::js::{define, Context};
+use quench_runtime::{RootId, RootedError, Value};
 use std::sync::mpsc;
 #[path = "dns_backend.rs"]
 mod backend;
@@ -8,7 +9,6 @@ mod backend;
 mod service_backend;
 #[path = "dns_uv_error.rs"]
 mod uv_error;
-type Context<'a> = NativeContext<'a>;
 const DNS_ORDER_VERBATIM: i32 = 0;
 const DNS_ORDER_IPV4_FIRST: i32 = 1;
 const DNS_ORDER_IPV6_FIRST: i32 = 2;
@@ -24,24 +24,19 @@ pub(crate) struct Pending {
 #[derive(Default)]
 pub(crate) struct State { array_factory: Option<RootId>, pending: Vec<Pending> }
 impl State { pub(crate) fn has_work(&self) -> bool { !self.pending.is_empty() } }
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, true, true)
-        .map(|_| ())
-}
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
     c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    put(c, object, "GetAddrInfoReqWrap", request)?;
+    define(c, object, "GetAddrInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
-    put(c, object, "getaddrinfo", operation)?;
+    define(c, object, "getaddrinfo", operation)?;
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    put(c, object, "GetNameInfoReqWrap", request)?;
+    define(c, object, "GetNameInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetNameInfo"))?;
-    put(c, object, "getnameinfo", operation)?;
+    define(c, object, "getnameinfo", operation)?;
     for (name, number) in [
         ("AF_INET", libc::AF_INET),
         ("AF_INET6", libc::AF_INET6),
@@ -54,7 +49,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("DNS_ORDER_IPV6_FIRST", DNS_ORDER_IPV6_FIRST),
     ] {
         let value = c.number(number as f64);
-        put(c, object, name, value)?;
+        define(c, object, name, value)?;
     }
     super::dns_shared_vm::install_channel(c, object)?;
     Ok(object)

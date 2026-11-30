@@ -131,6 +131,8 @@ pub(crate) mod ic_read;
 pub mod object;
 pub mod narrow;
 pub mod store;
+#[cfg(not(stencil_build))]
+pub mod sealed;
 #[cfg(feature = "test-support")]
 pub mod slot_store;
 #[cfg(not(feature = "test-support"))]

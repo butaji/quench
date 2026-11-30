@@ -1,6 +1,6 @@
 //! Node's coded error prototypes and shared private brand.
 
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::get;
 use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
 
 const INVALID_ARGUMENT_TYPE: &str = "ERR_INVALID_ARG_TYPE";
@@ -383,4 +383,44 @@ pub(crate) fn brand(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     Ok(context.boolean(true))
+}
+
+/// The constructor a plain coded error is made with.
+#[derive(Clone, Copy)]
+pub(crate) enum Plain {
+    Error,
+    TypeError,
+    RangeError,
+    SyntaxError,
+}
+
+/// An error of `class` saying `message` whose own enumerable `code` is `code`, the shape
+/// `Object.assign(new class(message), { code })` makes; further fields may follow.
+pub(crate) fn plain_coded(context: &mut NativeContext<'_>, class: Plain, code: &str, message: &str) -> Result<RootId, RootedError> {
+    let error = match class {
+        Plain::Error => context.error_rooted(message),
+        Plain::TypeError => context.type_error_rooted(message),
+        Plain::RangeError => context.range_error_rooted(message),
+        Plain::SyntaxError => context.syntax_error_rooted(message),
+    }?;
+    let code = context.string_rooted(code);
+    crate::modules::js::define(context, error, "code", code)?;
+    Ok(error)
+}
+
+/// `plain_coded`, thrown.
+pub(crate) fn throw_plain_coded(context: &mut NativeContext<'_>, class: Plain, code: &str, message: &str) -> RootedError {
+    match plain_coded(context, class, code, message) {
+        Ok(error) => context.throw(error),
+        Err(failure) => failure,
+    }
+}
+
+/// Gives `error` its own enumerable `code` and throws it.
+pub(crate) fn throw_with_code(context: &mut NativeContext<'_>, error: RootId, code: &str) -> RootedError {
+    let code = context.string_rooted(code);
+    match crate::modules::js::define(context, error, "code", code) {
+        Ok(()) => context.throw(error),
+        Err(failure) => failure,
+    }
 }

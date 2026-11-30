@@ -1,0 +1,312 @@
+//! error objects: stack property.
+
+use super::*;
+
+impl Vm {
+    pub(in crate::vm) fn error_stack_getter(
+        &mut self,
+        program: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<Value, JsError> {
+        let records = match self.object_data(receiver).and_then(Object::stack_data) {
+            Some(StackData::Formatted(value)) => return Ok(value.clone()),
+            Some(StackData::Captured { records, .. }) => records.clone(),
+            _ => return Ok(Value::UNDEFINED),
+        };
+
+        let receiver_root = self.heap.root(receiver);
+        let mut roots = Vec::with_capacity(2);
+        let outcome = (|| {
+            let formatter =
+                match self.realm.intrinsics.error_intrinsics[&self.realm.globals].host_formatter {
+                    Some(formatter) => Some(formatter),
+                    None => match self.host.error_stack_formatter() {
+                        Some(root) => Some(self.heap.root_value(root).ok_or_else(|| {
+                            self.type_error(program, "Host stack formatter root expired".into())
+                        })?),
+                        None => None,
+                    },
+                };
+            if let Some(formatter) = formatter {
+                let formatter_root = self.heap.root(formatter);
+                let global_root = self.heap.root(self.realm.globals);
+                let result = (|| {
+                    let sites = self.error_call_site_array(&records)?;
+                    let sites_root = self.heap.root(sites);
+                    let formatter = self.heap.root_value(formatter_root).unwrap();
+                    let global = self.heap.root_value(global_root).unwrap();
+                    let target = self.heap.root_value(receiver_root).unwrap();
+                    let sites = self.heap.root_value(sites_root).unwrap();
+                    let result = self.call_value(
+                        program,
+                        formatter,
+                        Value::UNDEFINED,
+                        &[global, target, sites],
+                    );
+                    self.heap.release_root(sites_root);
+                    result
+                })();
+                self.heap.release_root(global_root);
+                self.heap.release_root(formatter_root);
+                return result;
+            }
+
+            let constructor =
+                self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+            roots.push(self.heap.root(constructor));
+            let prepare_atom = self.intern_atom("prepareStackTrace");
+            let prepare = self.get_property(program, constructor, prepare_atom)?;
+            roots.push(self.heap.root(prepare));
+            
+            (|| {
+                if self.is_function(prepare) {
+                    let sites = self.error_call_site_array(&records)?;
+                    let sites_root = self.heap.root(sites);
+                    let target = self.heap.root_value(receiver_root).unwrap();
+                    let constructor = self.heap.root_value(roots[0]).unwrap();
+                    let prepare = self.heap.root_value(roots[1]).unwrap();
+                    let sites = self.heap.root_value(sites_root).unwrap();
+                    let result = self.call_value(program, prepare, constructor, &[target, sites]);
+                    self.heap.release_root(sites_root);
+                    result
+                } else {
+                    self.error_default_stack(program, receiver_root, &records)
+                }
+            })()
+        })();
+        if let Ok(value) = outcome {
+            let target = self.heap.root_value(receiver_root).unwrap();
+            if let Some(object) = self.object_data_mut(target) {
+                object.set_stack_data(StackData::Formatted(value));
+            }
+        }
+        for root in roots {
+            self.heap.release_root(root);
+        }
+        self.heap.release_root(receiver_root);
+        outcome
+    }
+
+    pub(super) fn error_default_stack(
+        &mut self,
+        program: &ResidualProgram,
+        receiver: RootId,
+        records: &[CallSiteRecord],
+    ) -> Result<Value, JsError> {
+        let target = self.heap.root_value(receiver).unwrap();
+        let header = self.error_to_string(program, target)?;
+        let header = self.coerce_js_string(program, header)?;
+        let mut stack = super::super::wtf16::JsStringBuilder::default();
+        stack.append(&header);
+        let prefix = JsString::from_str("\n    at ");
+        for record in records {
+            stack.append(&prefix);
+            stack.append(&self.format_call_site(program, record)?);
+        }
+        let stack = self.string_build_result(program, stack.finish())?;
+        Ok(self.heap.alloc_string(stack))
+    }
+
+    pub(in crate::vm) fn error_capture_stack_trace(
+        &mut self,
+        program: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let target = args.first().copied().unwrap_or(Value::UNDEFINED);
+        if !self.is_object_like(target) {
+            return Err(self.type_error(program, "invalid_argument".into()));
+        }
+        let data = self.captured_stack_data(args.get(1).copied().unwrap_or(Value::UNDEFINED));
+        let target_root = self.heap.root(target);
+        let result = (|| {
+            let target = self.heap.root_value(target_root).unwrap();
+            if self.object_data(target).is_none() {
+                return Err(self.type_error(
+                    program,
+                    "Error.captureStackTrace target must be an object".into(),
+                ));
+            }
+            self.install_error_stack(program, target, data)?;
+            Ok(Value::UNDEFINED)
+        })();
+        self.heap.release_root(target_root);
+        result
+    }
+
+    /// The stack a constructed error whose `stack` accessor is already defined
+    /// (`define_error_stack_property`) captures: its call sites, trimmed through
+    /// `constructor_opt`, without defining the accessor again.
+    pub(super) fn capture_constructed_error_stack(&mut self, error: Value, constructor_opt: Value) {
+        let data = self.captured_stack_data(constructor_opt);
+        self.object_data_mut(error)
+            .expect("a constructed error is an object")
+            .set_stack_data(data);
+    }
+
+    pub(super) fn define_error_stack_property(
+        &mut self,
+        program: &ResidualProgram,
+        target: Value,
+    ) -> Result<(), JsError> {
+        let intrinsics = self.realm.intrinsics.error_intrinsics[&self.realm.globals];
+        let getter = intrinsics.stack_getter;
+        let setter = intrinsics.stack_setter;
+        let atom = self.intern_atom("stack");
+        let key = self.atom_string(atom);
+        self.define_property_or_throw(
+            program,
+            target,
+            key,
+            PropertyDescriptorRecord {
+                value: None,
+                writable: None,
+                enumerable: Some(false),
+                configurable: Some(true),
+                getter: Some(getter),
+                setter: Some(setter),
+            },
+        )?;
+        Ok(())
+    }
+
+    pub(in crate::vm) fn install_error_stack(
+        &mut self,
+        program: &ResidualProgram,
+        target: Value,
+        data: StackData,
+    ) -> Result<(), JsError> {
+        self.define_error_stack_property(program, target)?;
+        self.object_data_mut(target)
+            .expect("stack target remains object-like")
+            .set_stack_data(data);
+        Ok(())
+    }
+
+    pub(super) fn error_stack_trace_limit(&mut self) -> Option<usize> {
+        let mut constructor =
+            self.realm.intrinsics.error_intrinsics[&self.realm.globals].constructor;
+        let atom = self.intern_atom("stackTraceLimit");
+        loop {
+            if self
+                .property_attributes(constructor, PropertyKey::string(atom))
+                .is_some_and(|attributes| attributes.accessor)
+            {
+                return None;
+            }
+            if let Some(value) = self.own_property(constructor, atom) {
+                let number = value.as_number()?;
+                return Some(if number.is_nan() || number <= 0.0 {
+                    0
+                } else if !number.is_finite() {
+                    usize::MAX
+                } else {
+                    number.floor().min(usize::MAX as f64) as usize
+                });
+            }
+            constructor = self.object_data(constructor)?.proto();
+        }
+    }
+
+    pub(in crate::vm) fn error_stack_setter(
+        &mut self,
+        _program: &ResidualProgram,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let value = args.first().copied().unwrap_or(Value::UNDEFINED);
+        if let Some(object) = self.object_data_mut(receiver)
+            && matches!(
+                object.stack_data(),
+                Some(StackData::Captured { .. } | StackData::Formatted(_))
+            ) {
+                object.set_stack_data(StackData::Formatted(value));
+            }
+        Ok(Value::UNDEFINED)
+    }
+
+    pub(super) fn install_error_stack_api(
+        &mut self,
+        program: &ResidualProgram,
+        constructor: Value,
+    ) -> Result<(), JsError> {
+        let global = self
+            .heap
+            .function(constructor)
+            .map_or(self.realm.globals, |function| self.record_realm(function));
+        let (stack_getter, stack_setter) = if constructor == self.native_value(Native::Error) {
+            (
+                self.native_value(Native::ErrorStackGetter),
+                self.native_value(Native::ErrorStackSetter),
+            )
+        } else {
+            (
+                self.native_with_realm(Native::ErrorStackGetter, global, global),
+                self.native_with_realm(Native::ErrorStackSetter, global, global),
+            )
+        };
+        self.set_builtin_function_name(stack_getter, "")?;
+        self.set_builtin_function_name(stack_setter, "")?;
+        let call_site_constructor =
+            if global == self.realm.globals && constructor == self.native_value(Native::Error) {
+                self.native_value(Native::CallSiteConstructor)
+            } else {
+                self.native_with_realm(Native::CallSiteConstructor, Value::NULL, global)
+            };
+        self.set_builtin_function_name(call_site_constructor, "CallSite")?;
+        let call_site_prototype = self.heap.alloc_object(Self::empty_object(
+            self.realm_object_prototype(global),
+        ));
+        self.set_named_constant(
+            program,
+            call_site_constructor,
+            "prototype",
+            call_site_prototype,
+        )?;
+        self.set_builtin_value_named(call_site_prototype, "constructor", call_site_constructor)?;
+        for &(name, native) in CALL_SITE_METHODS {
+            let function = if constructor == self.native_value(Native::Error) {
+                self.native_value(native)
+            } else {
+                self.native_with_realm(native, Value::NULL, global)
+            };
+            self.set_builtin_function_name(function, name)?;
+            let key = self.intern_atom(name);
+            self.set_property_with_attributes(
+                call_site_prototype,
+                key,
+                function,
+                PropertyAttributes {
+                    writable: false,
+                    enumerable: false,
+                    configurable: false,
+                    accessor: false,
+                    getter: None,
+                    setter: None,
+                },
+            )?;
+        }
+        self.realm.intrinsics.error_intrinsics.insert(
+            global,
+            ErrorRealmIntrinsics {
+                host_formatter: None,
+                constructor,
+                stack_getter,
+                stack_setter,
+                call_site_constructor,
+                call_site_prototype,
+            },
+        );
+        self.set_builtin_named(
+            program,
+            constructor,
+            "captureStackTrace",
+            Native::ErrorCaptureStackTrace,
+        )?;
+        self.set_builtin_value_named(
+            constructor,
+            "stackTraceLimit",
+            Value::number(DEFAULT_STACK_TRACE_LIMIT as f64),
+        )?;
+        self.set_builtin_value_named(constructor, "prepareStackTrace", Value::UNDEFINED)
+    }
+}

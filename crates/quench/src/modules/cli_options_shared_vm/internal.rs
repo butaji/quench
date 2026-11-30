@@ -2,10 +2,9 @@
 //! refresh boundary of the upstream JS module over the same native projections.
 use super::{embedder_options, flags, info, values};
 use crate::host::shared_vm::{marked_operation, operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
 type Projection = fn(&mut Context<'_>, RootId, &[RootId]) -> Outcome;
 
 struct Export {

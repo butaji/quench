@@ -1,0 +1,205 @@
+//! Wasm compile plans: a function's derived facts, the program analysis context, regions and memory arguments.
+
+use super::*;
+
+/// A function's derived compilation facts.
+pub(crate) struct Plan {
+    pub(super) params: Vec<quench_runtime::WasmType>,
+    pub(super) result: Option<quench_runtime::WasmType>,
+    /// Per instruction, `None` when unreachable, else the denotation's operand
+    /// fact: `c` for vector memory accesses (effective address), `b` otherwise
+    /// (a moved value's kind, a global's binding, an import reference). The
+    /// full register states exist only while planning.
+    pub(super) operands: Vec<Option<Slot>>,
+    /// Per instruction, the second binding slot of a table copy or segment init
+    /// (`TableOp::bindings`), `None` where the step names none.
+    pub(super) seconds: Vec<Option<Slot>>,
+    /// Per instruction, the registers its state holds as references: the ones a call there holds
+    /// in the native roots (`wasm_roots`). Only a register that is a reference on every path is
+    /// listed, so a number's bits never are.
+    pub(super) references: Vec<Vec<u16>>,
+    /// Per instruction, the operand registers of an allocating GC step (`allocating_reads`) with
+    /// their kinds, which the allocation callout converts; empty elsewhere.
+    pub(super) gc_reads: Vec<Vec<(u16, Kind)>>,
+    /// The frame's registers: a local is the register past them (`local_register`).
+    pub(super) registers: u16,
+    /// Per instruction, the catch a raise there enters (`wasm_catch::catch_frame`).
+    pub(super) catches: Vec<Option<wasm_catch::Catch>>,
+}
+
+impl Plan {
+    /// The plan as its callers see it: only the function being compiled
+    /// holds its per-instruction facts.
+    pub(super) fn interface(&self) -> Self {
+        Self {
+            params: self.params.clone(),
+            result: self.result,
+            operands: Vec::new(),
+            seconds: Vec::new(),
+            references: Vec::new(),
+            gc_reads: Vec::new(),
+            registers: self.registers,
+            catches: Vec::new(),
+        }
+    }
+
+    pub(super) fn reachable(&self, pc: usize) -> bool {
+        self.operands[pc].is_some()
+    }
+
+    /// The selected operand fact of reachable instruction `pc`.
+    pub(super) fn operand(&self, pc: usize) -> Slot {
+        self.operands[pc].expect("reachable")
+    }
+}
+
+pub(super) fn successors(function: &Function, pc: usize, instruction: WideInstruction) -> Vec<usize> {
+    let mut successors = Vec::with_capacity(2);
+    quench_runtime::bytecode::for_each_instruction_successor(pc, instruction, |successor| {
+        if successor < function.code.len() {
+            successors.push(successor);
+        }
+    });
+    successors
+}
+
+/// The analysis context shared by every function of a program.
+pub(super) struct Analysis<'a> {
+    pub(super) vm: &'a Vm,
+    pub(super) program: ProgramId,
+    pub(super) code: &'a ResidualProgram,
+    pub(super) env: Value,
+    /// Whether imported calls may compile: a callee may grow memory, which
+    /// moves an unguarded memory's bytes.
+    pub(super) callouts: bool,
+    /// `unreachable` is enabled only for a bounded, explicitly selected root
+    /// experiment until its compile-time memory cost is measured.
+    pub(super) experimental_root_compilation: bool,
+    /// A root-only function may call out only while callouts are safe for its
+    /// current memory view. A VM callee can grow unguarded memory.
+    pub(super) root_only: bool,
+    /// Rejection reasons exist only for explicit diagnostic runs.
+    pub(super) compile_rejections: Option<&'a std::cell::RefCell<Vec<Option<String>>>>,
+    /// Whether bodies unroll their innermost loops (`program_unrolls`), decided once the
+    /// plans have read every record and before any body is built.
+    pub(super) unrolls: bool,
+    /// The defined functions that may grow the memory (`wasm_growth`); empty until the module's
+    /// memory is known, and a function past its bound is taken to grow it.
+    pub(super) grows_memory: quench_runtime::bitset::BitSet,
+    /// The module's binding types by environment slot where the plan has no instance (an image's), which
+    /// the plan then reads in place of `env`'s cells (`binding`).
+    pub(super) declared: Option<&'a [quench_runtime::WasmBindingType]>,
+}
+
+impl<'a> Analysis<'a> {
+    /// The plan of program `program` (`code`) over the instance environment `env`: callouts compile, no
+    /// root experiment, no diagnostics, no unrolling, growth unknown, bindings read from `env`.
+    pub(super) fn new(vm: &'a Vm, program: ProgramId, code: &'a ResidualProgram, env: Value) -> Self {
+        Self {
+            vm, program, code, env, callouts: true, experimental_root_compilation: false, root_only: false,
+            compile_rejections: None, unrolls: false, grows_memory: quench_runtime::bitset::BitSet::default(), declared: None,
+        }
+    }
+}
+
+/// Checks the lane fields of `instruction` fit, only a return leaves the frame, and the memory
+/// register is read only by the steps that name a memory.
+pub(super) fn admitted(
+    function: &Function,
+    instruction: WideInstruction,
+    step: Step,
+    memory_register: Option<u16>,
+) -> Option<()> {
+    let fits = crate::dispatch_fast::fields_fit_in_lane(instruction, function);
+    let leaves = instruction.returns_from_frame() && !step.returns();
+    let reads = memory_register
+        .is_some_and(|register| !step.reads_memory() && reads_register(instruction, register, step));
+    (fits && !leaves && !reads).then_some(())
+}
+
+/// Whether `instruction` reads `register` through a field `step` does not leave unread.
+fn reads_register(instruction: WideInstruction, register: u16, step: Step) -> bool {
+    let op = instruction.op();
+    quench_runtime::bytecode::InstructionField::ALL.iter().any(|field| {
+        op.field_layout(*field).reads_register()
+            && instruction.field_value(*field) == register
+            && !step.leaves_unread(*field)
+    })
+}
+
+/// Disjoint state compiled code accesses: an access to one never aliases an
+/// access to another, so loads of one survive stores to the other.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Region {
+    /// The instance's linear memory.
+    LinearMemory,
+    /// Global values, which live in heap cells.
+    Globals,
+}
+
+impl Region {
+    pub(super) const ALL: [Self; 2] = [Self::LinearMemory, Self::Globals];
+    pub(super) const COUNT: usize = Self::ALL.len();
+}
+
+/// Flags of a load of context state fixed for the whole call (the stack
+/// limit, the callout, global addresses): it may be reused and hoisted.
+pub(super) fn invariant() -> MemFlagsData {
+    MemFlagsData::trusted().with_readonly().with_can_move()
+}
+
+/// The memory facts a compiled call passes after the context: the base
+/// unless the program fixes it as a constant, and the length unless the
+/// guard bounds accesses. One program's functions share them.
+#[derive(Clone, Copy)]
+pub(super) struct MemoryArguments {
+    pub(super) base: bool,
+    pub(super) length: bool,
+}
+
+impl MemoryArguments {
+    #[inline]
+    pub(super) fn of(fixed_base: Option<i32>, guarded: bool) -> Self {
+        Self {
+            base: fixed_base.is_none(),
+            length: !guarded,
+        }
+    }
+
+    /// The passed ones of `base` and `length`, in parameter order.
+    pub(super) fn select(self, base: ir::Value, length: ir::Value) -> impl Iterator<Item = ir::Value> {
+        [self.base.then_some(base), self.length.then_some(length)]
+            .into_iter()
+            .flatten()
+    }
+
+    pub(super) fn count(self) -> usize {
+        usize::from(self.base) + usize::from(self.length)
+    }
+}
+
+/// The calling convention of compiled Wasm bodies and of the calls between them. `Tail` makes a
+/// flagged call a true tail call (`return_call` / `return_call_indirect`, which Cranelift allows
+/// only between functions of one convention that supports tail calls). The entry trampoline
+/// (`build_entry`) keeps the default convention and calls its body with this one; the callouts
+/// into the VM keep the default, as they call Rust. With `unwind_info` on (the u-jit's setting),
+/// `Tail` saves the SystemV callee-saved registers, so a SystemV caller of a body is unaffected.
+pub(super) const BODY_CALL_CONV: cranelift_codegen::isa::CallConv = cranelift_codegen::isa::CallConv::Tail;
+
+/// The internal signature of a compiled function: the context, the memory
+/// arguments, then the Wasm parameters.
+pub(super) fn internal_signature(
+    memory: MemoryArguments,
+    plan_params: &[quench_runtime::WasmType],
+    result: Option<quench_runtime::WasmType>,
+    call_conv: cranelift_codegen::isa::CallConv,
+) -> Signature {
+    let params = (0..1 + memory.count())
+        .map(|_| types::I64)
+        .chain(plan_params.iter().map(|ty| Kind::of(*ty).expect("planned").ir()))
+        .collect::<Vec<_>>();
+    let returns = std::iter::once(types::I64)
+        .chain(result.map(|ty| Kind::of(ty).expect("planned").ir()))
+        .collect::<Vec<_>>();
+    call_signature::typed_signature(call_conv, &params, &returns)
+}

@@ -21,10 +21,13 @@ mod host;
 mod numbers;
 mod scope;
 mod solve;
+mod truncation;
 mod types;
 mod value;
 #[cfg(test)]
 mod tests;
+
+pub use truncation::truncated;
 
 use std::collections::BTreeMap;
 

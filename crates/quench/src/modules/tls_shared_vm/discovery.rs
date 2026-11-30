@@ -1,4 +1,5 @@
 //! Cipher discovery follows the active OpenSSL provider and Node TLS policy.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use foreign_types::ForeignType;
 use openssl::ssl::{Ssl, SslContextBuilder, SslMethod};
 use std::collections::BTreeSet;
@@ -219,9 +220,7 @@ fn set_default_ca_certificates(
         let parsed = match openssl::x509::X509::stack_from_pem(&bytes) {
             Ok(parsed) if !parsed.is_empty() => parsed,
             Ok(_) | Err(_) if certificates.is_empty() => {
-                return Err(super::operation_error(
-                    context,
-                    "No valid certificates found in the provided array",
+                return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "No valid certificates found in the provided array",
                 ));
             }
             Err(error) => {

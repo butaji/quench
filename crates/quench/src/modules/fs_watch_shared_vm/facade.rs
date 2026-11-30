@@ -2,7 +2,7 @@
 //! `FSWatcher`) and the adapters that route their methods to the host operations, which
 //! take the receiver as their first argument.
 
-use crate::modules::stream_shared_vm::{arg, get, put, Context, Outcome};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The values a function's data array holds.
@@ -161,7 +161,7 @@ fn state_key(c: &mut Context<'_>) -> Outcome {
 pub(crate) fn construct_recursive_watcher(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     initialize_emitter(c, this, &[])?;
     let options = arg(c, args, 0);
-    let options = if crate::modules::stream_shared_vm::is_undefined(c, options) { c.object_rooted()? } else { options };
+    let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
     let undefined = c.undefined();
     let state = super::recursive::initialize(c, undefined, &[options])?;
     let key = state_key(c)?;

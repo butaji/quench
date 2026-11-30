@@ -14,7 +14,8 @@ mod state;
 pub(crate) use state::State;
 pub(crate) use crate::modules::host_members::{accessors, captured, constructor, current, function, members, methods};
 
-use crate::modules::stream_shared_vm::{call_method, get, Context, Outcome};
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::js::{call_method, get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The private symbols the classes key their state with, by Node's names.
@@ -245,9 +246,7 @@ pub(crate) fn format(c: &mut Context<'_>, template: &str, values: &[RootId]) -> 
 
 /// Node's `ConnResetException(message)`: an `Error` with code `ECONNRESET`.
 pub(crate) fn connection_reset(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = c.error_rooted(message)?;
-    let code = c.string_rooted("ECONNRESET");
-    c.assign_named_property_rooted(error, "code", code)?;
+    let error = plain_coded(c, Plain::Error, "ECONNRESET", message)?;
     Ok(error)
 }
 
@@ -423,7 +422,7 @@ pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         }
         Module::ReadStop => {
             let socket = at(0);
-            if !crate::modules::stream_shared_vm::is_nullish(c, socket) {
+            if !crate::modules::js::is_nullish(c, socket) {
                 call_method(c, socket, "pause", &[])?;
             }
             Ok(c.undefined())
@@ -442,7 +441,7 @@ pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
         }
         Module::FreeParser => {
             let (parser, request, socket) = (at(0), at(1), at(2));
-            let request = if crate::modules::stream_shared_vm::is_nullish(c, request) { None } else { Some(request) };
+            let request = if crate::modules::js::is_nullish(c, request) { None } else { Some(request) };
             parsing::free(c, parser, request, socket)?;
             Ok(c.undefined())
         }

@@ -2,14 +2,13 @@
 
 use super::typescript_files::TypeScriptFile;
 use crate::host::EntryGoal;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{get, Context};
+use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 
 /// The global key of the host's builtin `require`, which host code and bootstrap scripts
 /// reach builtins and Node library modules through.
 pub(crate) const BOOTSTRAP_REQUIRE: &str = "\0quench:require";
-
-type Context<'a> = NativeContext<'a>;
 
 // Node's public CommonJS wrapper; this is guest compilation input, not an API shim.
 pub(crate) const WRAPPER_PREFIX: &str = "(function (exports, require, module, __filename, __dirname) { ";
@@ -3711,8 +3710,6 @@ fn transition_child(
         _ => Ok(()),
     }
 }
-
-use crate::modules::util_shared_vm::named_get as get;
 
 fn set(
     context: &mut Context<'_>,

@@ -1,8 +1,9 @@
 //! Native key slot ownership for the configured Node key classes.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::crypto_secret_material::Material;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-type Context<'a> = NativeContext<'a>;
 // Node crypto_keys.cc's native key type and slot tuple ABI.
 const KEY_TYPE_SECRET: f64 = super::crypto_key_layout::Kind::Secret as u32 as f64;
 const KEY_TYPE_PUBLIC: f64 = super::crypto_key_layout::Kind::Public as u32 as f64;
@@ -10,12 +11,6 @@ const KEY_TYPE_PRIVATE: f64 = super::crypto_key_layout::Kind::Private as u32 as 
 const KEY_SLOT_COUNT: usize = 2;
 const CRYPTO_KEY_SLOT_COUNT: usize = 7;
 const CACHE: &str = "\0builtin:crypto/native-key-slots";
-use crate::modules::util_shared_vm::named_get as get;
-fn set(c: &mut Context<'_>, o: RootId, n: &str, v: RootId) -> Result<(), RootedError> {
-    let k = c.string_rooted(n);
-    c.define_data_property_rooted(o, k, v, true, true, true)?;
-    Ok(())
-}
 fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
         Ok(e) => c.throw(e),
@@ -24,15 +19,6 @@ fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
 }
 // NativeKeyObject::GetSlots and NativeCryptoKey::GetSlots reject unbranded
 // receivers before the source classes access their private lazy caches.
-fn invalid_this(c: &mut Context<'_>, kind: &str) -> RootedError {
-    let result = (|| {
-        let error = c.type_error_rooted(&format!("Value of \"this\" must be of type {kind}"))?;
-        let code = c.string_rooted("ERR_INVALID_THIS");
-        set(c, error, "code", code)?;
-        Ok::<_, RootedError>(c.throw(error))
-    })();
-    result.unwrap_or_else(|error| error)
-}
 fn function(
     c: &mut Context<'_>,
     state: RootId,
@@ -85,7 +71,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     };
     for name in ["handles", "keys", "cryptoKeys"] {
         let map = c.construct_rooted(wm, wm, &[])?;
-        set(c, state, name, map)?;
+        define(c, state, name, map)?;
     }
     let map = get(c, state, "handles")?;
     let prototype = c.prototype_rooted(map)?;
@@ -93,7 +79,7 @@ fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         Some(value) => value,
         None => get(c, map, "set")?,
     };
-    set(c, state, "set", setter)?;
+    define(c, state, "set", setter)?;
     let root = c.retain(state)?;
     c.host_as::<crate::host::NodeHost>()
         .shared_state()
@@ -164,7 +150,7 @@ fn key_slots(c: &mut Context<'_>, state: RootId, key: RootId) -> Result<RootId, 
         let handle = c.construct_rooted(handle_ctor, handle_ctor, &[])?;
         let record = lookup(c, state, "handles", handle)?;
         let kind = c.number(kind);
-        set(c, record, "type", kind)?;
+        define(c, record, "type", kind)?;
         if secret {
             let bytes = c
                 .bytes_prefix_rooted(bytes, usize::MAX)
@@ -175,7 +161,7 @@ fn key_slots(c: &mut Context<'_>, state: RootId, key: RootId) -> Result<RootId, 
                 Arc::new(Material::new(bytes)),
             )?;
         } else {
-            set(c, record, "bytes", bytes)?;
+            define(c, record, "bytes", bytes)?;
         }
 
         let slots = c.array_rooted(&[kind, handle])?;
@@ -202,9 +188,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("getCryptoKeySlots", "cryptoSlots", false),
     ] {
         let f = function(c, state, op, ctor)?;
-        set(c, module, name, f)?;
+        define(c, module, name, f)?;
         if name == "KeyObjectHandle" {
-            set(c, state, "handleConstructor", f)?;
+            define(c, state, "handleConstructor", f)?;
             let proto = get(c, f, "prototype")?;
             for name in [
                 "init",
@@ -224,15 +210,15 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 "checkEcKeyData",
             ] {
                 let method = function(c, state, name, false)?;
-                set(c, proto, name, method)?;
+                define(c, proto, name, method)?;
             }
         }
     }
     for &(name, n) in super::crypto_key_layout::CONSTANTS {
         let value = c.number(f64::from(n));
-        set(c, module, name, value)?;
+        define(c, module, name, value)?;
     }
-    set(c, state, "binding", module)?;
+    define(c, state, "binding", module)?;
     Ok(module)
 }
 pub(crate) fn operation(
@@ -260,10 +246,10 @@ pub(crate) fn operation(
             )?;
             let classes = c.call_rooted(arg, missing, &[base])?;
             if op == "keyClass" {
-                set(c, state, "keyObjectClasses", classes)?;
+                define(c, state, "keyObjectClasses", classes)?;
             } else {
                 let internal = get(c, classes, "1")?;
-                set(c, state, "internalCryptoKeyConstructor", internal)?;
+                define(c, state, "internalCryptoKeyConstructor", internal)?;
             }
             Ok(classes)
         }
@@ -282,7 +268,7 @@ pub(crate) fn operation(
             if kind != KEY_TYPE_SECRET {
                 let kind = super::crypto_asymmetric_shared_vm::initialize(c, receiver, args)?;
                 let kind = c.number(f64::from(kind));
-                set(c, value, "type", kind)?;
+                define(c, value, "type", kind)?;
                 let format = args.get(2).copied().unwrap_or(missing);
                 return if c.to_number(format)? == 2.0 {
                     Ok(kind)
@@ -297,8 +283,8 @@ pub(crate) fn operation(
                     .bytes_prefix_rooted(bytes, usize::MAX)
                     .ok_or_else(|| fail(c, "Key material must be a byte view"))?;
                 let bytes = c.uint8_array_rooted(&bytes)?;
-                set(c, value, "bytes", bytes)?;
-                set(c, value, "type", arg)?;
+                define(c, value, "bytes", bytes)?;
+                define(c, value, "type", arg)?;
                 return Ok(c.boolean(true));
             }
             let bytes = args.get(1).copied().unwrap_or(missing);
@@ -324,7 +310,7 @@ pub(crate) fn operation(
                 receiver,
                 Arc::new(Material::new(bytes)),
             )?;
-            set(c, value, "type", arg)?;
+            define(c, value, "type", arg)?;
             Ok(c.undefined())
         }
 
@@ -426,14 +412,9 @@ pub(crate) fn operation(
                 }
                 c.array_rooted(&values)
             } else {
-                Err(invalid_this(
-                    c,
-                    if op == "keySlots" {
-                        "KeyObject"
-                    } else {
-                        "CryptoKey"
-                    },
-                ))
+                let kind = if op == "keySlots" { "KeyObject" } else { "CryptoKey" };
+                let message = format!("Value of \"this\" must be of type {kind}");
+                Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", &message))
             }
         }
         #[cfg(quench_openssl_provider)]
@@ -454,11 +435,11 @@ pub(crate) fn operation(
             {
                 let bytes = secret_bytes(c, receiver)?;
                 let kty = c.string_rooted("oct");
-                set(c, arg, "kty", kty)?;
+                define(c, arg, "kty", kty)?;
                 let mut text = super::buffer_codec::base64_encode(&bytes, false, true);
                 let encoded = c.string_rooted(&text);
                 super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-                set(c, arg, "k", encoded)?;
+                define(c, arg, "k", encoded)?;
                 Ok(arg)
             }
         }
@@ -592,7 +573,7 @@ pub(crate) fn generated_secret(
     let record = lookup(c, state, "handles", handle)?;
     super::crypto_key_material_shared_vm::register_secret(c, handle, Arc::new(bytes))?;
     let kind = c.number(KEY_TYPE_SECRET);
-    set(c, record, "type", kind)?;
+    define(c, record, "type", kind)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;
         if !c.is_callable_rooted(constructor)? {
@@ -642,7 +623,7 @@ pub(crate) fn generated_asymmetric(
             KEY_TYPE_PUBLIC
         },
     );
-    set(c, record, "type", kind)?;
+    define(c, record, "type", kind)?;
     super::crypto_asymmetric_shared_vm::register(c, handle, key)?;
     if let Some((algorithm, usages, extractable)) = crypto {
         let constructor = get(c, state, "internalCryptoKeyConstructor")?;

@@ -1,10 +1,8 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{define, functions, get, Context};
+use quench_runtime::{RootId, RootedError};
 
-use crate::modules::util_shared_vm::named_get as get;
-use crate::modules::util_shared_vm::named_put as put;
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(
         c,
@@ -22,7 +20,7 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let length = c.number(HRTIME_WORDS as f64);
         let buffer = c.construct_rooted(constructor, constructor, &[length])?;
         let module = c.object_rooted()?;
-        put(c, module, "hrtimeBuffer", buffer)?;
+        define(c, module, "hrtimeBuffer", buffer)?;
         for (name, operation) in [
             ("hrtime", crate::host::shared_vm::operation!("processMetricsHrtime")),
             ("hrtimeBigInt", crate::host::shared_vm::operation!("processMetricsHrtimeBigInt")),
@@ -32,34 +30,34 @@ fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 name,
                 buffer,
             )?;
-            put(c, module, name, function)?;
+            define(c, module, name, function)?;
         }
-        for (name, operation) in [
-            ("cpuUsage", crate::host::shared_vm::operation!("processMetricsCpu")),
-            ("threadCpuUsage", crate::host::shared_vm::operation!("processMetricsThreadCpu")),
-            ("resourceUsage", crate::host::shared_vm::operation!("processMetricsResources")),
-            ("rss", crate::host::shared_vm::operation!("processMetricsRss")),
-            ("memoryUsage", crate::host::shared_vm::operation!("processMetricsMemoryUsage")),
-        ] {
-            let function =
-                c.host_function_named(operation, name)?;
-            put(c, module, name, function)?;
-        }
+        functions(
+            c,
+            module,
+            &[
+                ("cpuUsage", crate::host::shared_vm::operation!("processMetricsCpu")),
+                ("threadCpuUsage", crate::host::shared_vm::operation!("processMetricsThreadCpu")),
+                ("resourceUsage", crate::host::shared_vm::operation!("processMetricsResources")),
+                ("rss", crate::host::shared_vm::operation!("processMetricsRss")),
+                ("memoryUsage", crate::host::shared_vm::operation!("processMetricsMemoryUsage")),
+            ],
+        )?;
         #[cfg(unix)]
         {
             let function = c.host_function_named(crate::host::shared_vm::operation!("processExecve"), "execve")?;
-            put(c, module, "execve", function)?;
+            define(c, module, "execve", function)?;
         }
         let patch_process_object = c.host_function_named(
             crate::host::shared_vm::operation!("processMetricsPatchProcessObject"),
             "patchProcessObject",
         )?;
-        put(c, module, "patchProcessObject", patch_process_object)?;
-        for (name, operation) in [("cwd", crate::host::shared_vm::operation!("processCwd")), ("umask", crate::host::shared_vm::operation!("processRawUmask"))] {
-            let function =
-                c.host_function_named(operation, name)?;
-            put(c, module, name, function)?;
-        }
+        define(c, module, "patchProcessObject", patch_process_object)?;
+        functions(
+            c,
+            module,
+            &[("cwd", crate::host::shared_vm::operation!("processCwd")), ("umask", crate::host::shared_vm::operation!("processRawUmask"))],
+        )?;
         Ok(module)
     })
 }
@@ -313,7 +311,7 @@ fn record(c: &mut Context<'_>, fields: &[&str], values: &[f64]) -> Result<RootId
     let result = c.object_rooted()?;
     for (name, value) in fields.iter().zip(values) {
         let value = c.number(*value);
-        put(c, result, name, value)?;
+        define(c, result, name, value)?;
     }
     Ok(result)
 }
@@ -434,13 +432,10 @@ pub(crate) fn public_execve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 
 /// Defines Node's wrapped process methods on `process`.
 pub(crate) fn define_methods(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    for (name, operation) in WRAPPED_METHODS {
-        let function = c.host_function_named(operation.id(), name)?;
-        put(c, process, name, function)?;
-    }
+    functions(c, process, &WRAPPED_METHODS)?;
     let memory_usage = get(c, process, "memoryUsage")?;
     let rss = c.host_function_named(crate::host::shared_vm::operation!("processMetricsRss"), "rss")?;
-    put(c, memory_usage, "rss", rss)
+    define(c, memory_usage, "rss", rss)
 }
 
 /// The process methods Node's `wrapProcessMethods` makes over the native binding.

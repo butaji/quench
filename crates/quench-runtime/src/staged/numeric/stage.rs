@@ -22,6 +22,12 @@ pub trait NumericStage: Stage {
     /// `operation` of two int32 words: the wrapped result and whether it overflowed.
     fn int_arithmetic(&mut self, operation: NumberArithmetic,
         left: Self::Word, right: Self::Word) -> (Self::Word, Self::Cond);
+    /// `operation` of two int32 words as its wrapped result alone, for a row whose overflow mode reads no
+    /// overflow (`Overflow::Wrap`, `Overflow::Impossible`): a stage that emits code computes no flag nobody reads.
+    #[inline(always)]
+    fn int_wrapping(&mut self, operation: NumberArithmetic, left: Self::Word, right: Self::Word) -> Self::Word {
+        self.int_arithmetic(operation, left, right).0
+    }
     /// The binary64 remainder of two binary64 words, keeping the dividend's sign.
     fn float_remainder(&mut self, left: Self::Word, right: Self::Word) -> Self::Word;
     /// The remainder of two binary64 words by the exact integer remainder where both are integral, at most

@@ -3,10 +3,8 @@
 
 use super::errors::{self, StreamError};
 use super::utils::{self, is_iterable, is_node_stream, is_readable_node_stream};
-use super::{
-    arg, await_then, call_method, captures, closure, get, intrinsic, is_nullish, next_tick,
-    number, on, once, put, put_bool, put_number, remove_listener, Class, Context, Outcome, Slot,
-};
+use super::{await_then, intrinsic, next_tick, number, on, once, put_bool, put_number, remove_listener, Class, Slot};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// `pipeline(...streams, callback)`.

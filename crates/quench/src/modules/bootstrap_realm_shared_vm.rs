@@ -1,9 +1,8 @@
 //! `internal/bootstrap/realm` under `--expose-internals`: Node's `BuiltinModule` queries
 //! over the public builtin list (`module_shared_vm::BUILTIN_MODULES`), and `internalBinding`.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 
 const SCHEME: &str = "node:";
 

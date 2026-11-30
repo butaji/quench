@@ -4,13 +4,11 @@
 //! The binding (`contextify_shared_vm`) owns compiled code and contexts; this layer validates
 //! Node's options and maps them onto the binding's positional arguments.
 use super::contextify_shared_vm as contextify;
-use super::event_constructor_shared_vm::get;
 use super::util_shared_vm::{
     argument_type_error, argument_type_error_with_expected, argument_value_error, validate_boolean, validate_string,
 };
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, methods, Context};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
 const DEFAULT_FUNCTION_FILENAME: &str = "";
@@ -33,10 +31,6 @@ const MEASURE_MODES: [&str; 2] = ["summary", "detailed"];
 const MEASURE_EXECUTIONS: [&str; 2] = ["default", "eager"];
 const EAGER_EXECUTION: &str = "eager";
 const DETAILED_MODE: &str = "detailed";
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
 
 fn kind(c: &Context<'_>, value: RootId) -> ValueType {
     c.value_type_rooted(value).unwrap_or(ValueType::Undefined)
@@ -145,15 +139,11 @@ fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         // A class's prototype binding is fixed.
         let key = c.string_rooted("prototype");
         c.define_data_property_rooted(class, key, prototype, false, false, false)?;
-        for (name, operation) in [
+        methods(c, prototype, &[
             ("runInThisContext", crate::host::shared_vm::operation!("vmScriptRunInThisContext")),
             ("runInContext", crate::host::shared_vm::operation!("vmScriptRunInContext")),
             ("runInNewContext", crate::host::shared_vm::operation!("vmScriptRunInNewContext")),
-        ] {
-            let method = c.host_function_named(operation, name)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(prototype, key, method, true, false, true)?;
-        }
+        ])?;
         Ok(class)
     })
 }
@@ -175,10 +165,10 @@ pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
         let error = c.type_error_rooted("Class constructor Script cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
-    let code = argument(c, args, 0);
+    let code = arg(c, args, 0);
     // ToString of a string is itself: its text, megabytes for a data script, is not copied.
     let code = if c.string_utf8_length(code)?.is_some() { code } else { let text = c.to_string(code)?; c.decoded_string_rooted(&text) };
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let options = script_options(c, options)?;
     let default_filename = c.string_rooted(DEFAULT_FILENAME);
     let filename = option_or(c, options, "filename", default_filename)?;
@@ -223,7 +213,7 @@ fn run_arguments(c: &mut Context<'_>, context: RootId, options: RootId) -> Resul
 
 /// `script.runInThisContext(options)`.
 pub(crate) fn script_run_in_this_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let null = c.null();
     let arguments = run_arguments(c, null, options)?;
     contextify::run_in_context(c, receiver, &arguments)
@@ -231,8 +221,8 @@ pub(crate) fn script_run_in_this_context(c: &mut Context<'_>, receiver: RootId, 
 
 /// `script.runInContext(contextifiedObject, options)`.
 pub(crate) fn script_run_in_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let context = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let context = arg(c, args, 0);
+    let options = arg(c, args, 1);
     contextify::context_record(c, context)?;
     let arguments = run_arguments(c, context, options)?;
     contextify::run_in_context(c, receiver, &arguments)
@@ -240,8 +230,8 @@ pub(crate) fn script_run_in_context(c: &mut Context<'_>, receiver: RootId, args:
 
 /// `script.runInNewContext(contextObject, options)`.
 pub(crate) fn script_run_in_new_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let sandbox = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let sandbox = arg(c, args, 0);
+    let options = arg(c, args, 1);
     let context = new_context(c, sandbox, options)?;
     script_run_in_context(c, receiver, &[context, options])
 }
@@ -327,12 +317,12 @@ fn make_context(c: &mut Context<'_>, sandbox: RootId, options: ContextOptions) -
 
 /// `vm.createContext(contextObject = {}, options = {})`.
 pub(crate) fn create_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let sandbox = argument(c, args, 0);
+    let sandbox = arg(c, args, 0);
     let sandbox = if is_undefined(c, sandbox) { c.object_rooted()? } else { sandbox };
     if let Some(context) = existing_context(c, sandbox)? {
         return Ok(context);
     }
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let options = options_object(c, options)?;
     let name = option(c, options, "name")?;
     let name = if is_undefined(c, name) {
@@ -382,7 +372,7 @@ fn new_context(c: &mut Context<'_>, sandbox: RootId, options: RootId) -> Result<
 
 /// `vm.isContext(object)`.
 pub(crate) fn is_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let object = argument(c, args, 0);
+    let object = arg(c, args, 0);
     validate_context_object(c, object)?;
     contextify::is_context(c, receiver, args)
 }
@@ -394,8 +384,8 @@ fn new_script(c: &mut Context<'_>, code: RootId, options: RootId) -> Result<Root
 
 /// `vm.createScript(code, options)`.
 pub(crate) fn create_script(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let code = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let code = arg(c, args, 0);
+    let options = arg(c, args, 1);
     new_script(c, code, options)
 }
 
@@ -406,8 +396,8 @@ fn run_options(c: &mut Context<'_>, options: RootId) -> RootId {
 
 /// `vm.runInThisContext(code, options)`.
 pub(crate) fn run_in_this_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let code = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let code = arg(c, args, 0);
+    let options = arg(c, args, 1);
     let script = new_script(c, code, options)?;
     let options = run_options(c, options);
     script_run_in_this_context(c, script, &[options])
@@ -415,9 +405,9 @@ pub(crate) fn run_in_this_context(c: &mut Context<'_>, _: RootId, args: &[RootId
 
 /// `vm.runInContext(code, contextifiedObject, options)`.
 pub(crate) fn run_in_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let code = argument(c, args, 0);
-    let context = argument(c, args, 1);
-    let options = argument(c, args, 2);
+    let code = arg(c, args, 0);
+    let context = arg(c, args, 1);
+    let options = arg(c, args, 2);
     contextify::context_record(c, context)?;
     let script = new_script(c, code, options)?;
     let options = run_options(c, options);
@@ -426,9 +416,9 @@ pub(crate) fn run_in_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
 
 /// `vm.runInNewContext(code, contextObject, options)`.
 pub(crate) fn run_in_new_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let code = argument(c, args, 0);
-    let sandbox = argument(c, args, 1);
-    let options = argument(c, args, 2);
+    let code = arg(c, args, 0);
+    let sandbox = arg(c, args, 1);
+    let options = arg(c, args, 2);
     let context = new_context(c, sandbox, options)?;
     let script = new_script(c, code, options)?;
     let options = run_options(c, options);
@@ -437,9 +427,9 @@ pub(crate) fn run_in_new_context(c: &mut Context<'_>, _: RootId, args: &[RootId]
 
 /// `vm.compileFunction(code, params, options)`.
 pub(crate) fn compile_function(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let code = argument(c, args, 0);
+    let code = arg(c, args, 0);
     validate_string(c, code, "code")?;
-    let params = argument(c, args, 1);
+    let params = arg(c, args, 1);
     let params = if is_undefined(c, params) { c.array_rooted(&[])? } else { params };
     if !c.is_array_rooted(params)? {
         return Err(argument_type_error(c, params, "params", "Array")?);
@@ -447,7 +437,7 @@ pub(crate) fn compile_function(c: &mut Context<'_>, receiver: RootId, args: &[Ro
     for (index, param) in c.array_like_values_rooted(params)?.into_iter().enumerate() {
         validate_string(c, param, &format!("params[{index}]"))?;
     }
-    let options = argument(c, args, 2);
+    let options = arg(c, args, 2);
     let options = options_object(c, options)?;
     let default_filename = c.string_rooted(DEFAULT_FUNCTION_FILENAME);
     let filename = option_or(c, options, "filename", default_filename)?;
@@ -499,7 +489,7 @@ pub(crate) fn compile_function(c: &mut Context<'_>, receiver: RootId, args: &[Ro
 /// resolves at once; a default one waits for a collection Quench does not report.
 pub(crate) fn measure_memory(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     super::v8_shared_vm::warn_experimental_once(c, "\0warned:vm.measureMemory", MEASURE_MEMORY_WARNING)?;
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let options = options_object(c, options)?;
     let default_mode = c.string_rooted(MEASURE_MODES[0]);
     let mode = option_or(c, options, "mode", default_mode)?;

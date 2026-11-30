@@ -2,9 +2,8 @@
 //! lines a recoverable syntax error buffers) in its context and writes the result with
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{call_method, define_method, get, is_nullish, set, Context};
+use quench_runtime::{RootId, RootedError};
 
 use crate::modules::keys::DEFAULT_PROMPT;
 /// The prompt while lines are buffered (Node's `...` with its trailing space).
@@ -48,25 +47,6 @@ const PROTOTYPE_METHODS: [(&str, MarkedOperation); 10] = [
     ("defineCommand", marked_operation!("replDefineCommand")),
 ];
 
-use crate::modules::util_shared_vm::named_get as get;
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
-
-fn hidden(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
-    Ok(())
-}
-
-fn call(c: &mut Context<'_>, object: RootId, method: &str, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = get(c, object, method)?;
-    c.call_rooted(function, object, args)
-}
-
 fn function(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name: &str, data: RootId) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation, name, data)
 }
@@ -74,17 +54,13 @@ fn function(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name
 fn write(c: &mut Context<'_>, server: RootId, text: &str) -> Result<(), RootedError> {
     let output = get(c, server, "output")?;
     let text = c.string_rooted(text);
-    call(c, output, "write", &[text])?;
+    call_method(c, output, "write", &[text])?;
     Ok(())
 }
 
 fn has_own(c: &mut Context<'_>, object: RootId, key: RootId) -> Result<bool, RootedError> {
     let descriptor = c.own_property_descriptor_rooted(object, key)?;
     Ok(!c.rooted_value(descriptor).is_some_and(|value| value.is_undefined()))
-}
-
-fn nullish(c: &mut Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
 }
 
 fn interface_constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -113,19 +89,19 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let undefined = c.undefined();
     let start = function(c, crate::host::shared_vm::operation!("replStart"), "start", undefined)?;
-    put(c, module, "start", start)?;
+    set(c, module, "start", start)?;
     let writer = writer(c)?;
-    put(c, module, "writer", writer)?;
+    set(c, module, "writer", writer)?;
     let server = server_class(c)?;
-    put(c, module, "REPLServer", server)?;
+    set(c, module, "REPLServer", server)?;
     for (name, description) in [("REPL_MODE_SLOPPY", "repl-sloppy"), ("REPL_MODE_STRICT", "repl-strict")] {
         let symbol = c.symbol_rooted(Some(description));
-        put(c, module, name, symbol)?;
+        set(c, module, name, symbol)?;
     }
     let recoverable = recoverable_class(c)?;
-    put(c, module, "Recoverable", recoverable)?;
+    set(c, module, "Recoverable", recoverable)?;
     let valid = function(c, crate::host::shared_vm::operation!("replIsValidSyntax"), "isValidSyntax", undefined)?;
-    put(c, module, "isValidSyntax", valid)?;
+    set(c, module, "isValidSyntax", valid)?;
     remember(c, MODULE_CACHE, module)
 }
 
@@ -139,15 +115,15 @@ fn writer(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let options = c.object_rooted()?;
     assign(c, options, defaults)?;
     let yes = c.boolean(true);
-    put(c, options, "showProxy", yes)?;
-    put(c, writer, "options", options)?;
+    set(c, options, "showProxy", yes)?;
+    set(c, writer, "options", options)?;
     Ok(writer)
 }
 
 fn assign(c: &mut Context<'_>, target: RootId, source: RootId) -> Result<(), RootedError> {
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;
-    call(c, object, "assign", &[target, source])?;
+    call_method(c, object, "assign", &[target, source])?;
     Ok(())
 }
 
@@ -161,7 +137,7 @@ pub(crate) fn writer_call(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
 fn inspect(c: &mut Context<'_>, value: Option<RootId>, options: RootId) -> Result<RootId, RootedError> {
     let value = value.unwrap_or_else(|| c.undefined());
     let util = crate::host::shared_vm::commonjs::util_module(c)?;
-    call(c, util, "inspect", &[value, options])
+    call_method(c, util, "inspect", &[value, options])
 }
 
 /// A server's writer when it uses `repl.writer` with colours: the same options, coloured.
@@ -183,7 +159,7 @@ fn recoverable_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 pub(crate) fn recoverable(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let error = args.first().copied().unwrap_or_else(|| c.undefined());
-    put(c, this, "err", error)?;
+    set(c, this, "err", error)?;
     Ok(this)
 }
 
@@ -207,7 +183,7 @@ fn server_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     for (name, operation) in PROTOTYPE_METHODS {
         let method = function(c, operation.id(), name, undefined)?;
-        hidden(c, prototype, name, method)?;
+        define_method(c, prototype, name, method)?;
     }
     remember(c, SERVER_CACHE, constructor)
 }
@@ -243,7 +219,7 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     } else {
         for (index, name) in [(2, "eval"), (3, "useGlobal"), (4, "ignoreUndefined"), (5, "replMode")] {
             let value = argument(index);
-            put(c, options, name, value)?;
+            set(c, options, name, value)?;
         }
         (argument(1), first)
     };
@@ -256,28 +232,28 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
         let stdin = get(c, stream, "stdin")?;
         let stdout = get(c, stream, "stdout")?;
         if c.truthy_rooted(stdin)? && c.truthy_rooted(stdout)? {
-            put(c, options, "input", stdin)?;
-            put(c, options, "output", stdout)?;
+            set(c, options, "input", stdin)?;
+            set(c, options, "output", stdout)?;
         } else {
-            put(c, options, "input", stream)?;
-            put(c, options, "output", stream)?;
+            set(c, options, "input", stream)?;
+            set(c, options, "output", stream)?;
         }
     }
     let output = option(c, options, "output")?;
     let terminal = option(c, options, "terminal")?;
-    let terminal = if nullish(c, terminal) { get(c, output, "isTTY")? } else { terminal };
+    let terminal = if is_nullish(c, terminal) { get(c, output, "isTTY")? } else { terminal };
     let terminal = c.truthy_rooted(terminal)?;
     let use_colors = option(c, options, "useColors")?;
-    let use_colors = if nullish(c, use_colors) { terminal } else { c.truthy_rooted(use_colors)? };
-    let prompt = if nullish(c, prompt) { c.string_rooted(DEFAULT_PROMPT) } else { prompt };
+    let use_colors = if is_nullish(c, use_colors) { terminal } else { c.truthy_rooted(use_colors)? };
+    let prompt = if is_nullish(c, prompt) { c.string_rooted(DEFAULT_PROMPT) } else { prompt };
     let interface_options = c.object_rooted()?;
     for name in ["input", "output", "completer", "historySize"] {
         let value = option(c, options, name)?;
-        put(c, interface_options, name, value)?;
+        set(c, interface_options, name, value)?;
     }
     let terminal_value = c.boolean(terminal);
-    put(c, interface_options, "terminal", terminal_value)?;
-    put(c, interface_options, "prompt", prompt)?;
+    set(c, interface_options, "terminal", terminal_value)?;
+    set(c, interface_options, "prompt", prompt)?;
     let interface = interface_constructor(c)?;
     let target = c.new_target_rooted().unwrap_or_else(|| match cache(c, SERVER_CACHE) {
         Some(constructor) => constructor,
@@ -285,10 +261,10 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     });
     let server = c.construct_rooted(interface, target, &[interface_options])?;
     let use_colors = c.boolean(use_colors);
-    put(c, server, "useColors", use_colors)?;
+    set(c, server, "useColors", use_colors)?;
     for name in ["useGlobal", "ignoreUndefined", "replMode", "breakEvalOnSigint"] {
         let value = option(c, options, name)?;
-        let value = if name == "replMode" && nullish(c, value) {
+        let value = if name == "replMode" && is_nullish(c, value) {
             let module = module(c)?;
             get(c, module, "REPL_MODE_SLOPPY")?
         } else if name == "replMode" {
@@ -297,18 +273,18 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
             let flag = c.truthy_rooted(value)?;
             c.boolean(flag)
         };
-        put(c, server, name, value)?;
+        set(c, server, name, value)?;
     }
     let no = c.boolean(false);
     for name in ["underscoreAssigned", "underscoreErrAssigned", "editorMode"] {
-        put(c, server, name, no)?;
+        set(c, server, name, no)?;
     }
     for name in ["last", "lastError"] {
-        put(c, server, name, undefined)?;
+        set(c, server, name, undefined)?;
     }
     let evaluate = option(c, options, "eval")?;
     let evaluate = if c.is_callable_rooted(evaluate)? { evaluate } else { function(c, crate::host::shared_vm::operation!("replDefaultEval"), "defaultEval", undefined)? };
-    put(c, server, "eval", evaluate)?;
+    set(c, server, "eval", evaluate)?;
     let requested_writer = option(c, options, "writer")?;
     let module = module(c)?;
     let default_writer = get(c, module, "writer")?;
@@ -318,19 +294,19 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
         let colored = c.object_rooted()?;
         assign(c, colored, defaults)?;
         let yes = c.boolean(true);
-        put(c, colored, "colors", yes)?;
+        set(c, colored, "colors", yes)?;
         let writer = function(c, crate::host::shared_vm::operation!("replColoredWriter"), "writer", colored)?;
-        put(c, writer, "options", colored)?;
+        set(c, writer, "options", colored)?;
         writer
     } else {
         writer
     };
-    put(c, server, "writer", writer)?;
+    set(c, server, "writer", writer)?;
     let commands = c.null_object_rooted()?;
-    put(c, server, "commands", commands)?;
-    hidden(c, server, INITIAL_PROMPT, prompt)?;
+    set(c, server, "commands", commands)?;
+    define_method(c, server, INITIAL_PROMPT, prompt)?;
     let lines = c.array_rooted(&[])?;
-    put(c, server, "lines", lines)?;
+    set(c, server, "lines", lines)?;
     let empty = c.string_rooted("");
     crate::modules::private_slots::write(c, server, BUFFERED, empty)?;
     reset_context(c, server, &[])?;
@@ -338,7 +314,7 @@ pub(crate) fn construct(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     for (event, operation) in [("line", marked_operation!("replLine")), ("close", marked_operation!("replEmitExit"))] {
         let listener = function(c, operation.id(), "", server)?;
         let event = c.string_rooted(event);
-        call(c, server, "on", &[event, listener])?;
+        call_method(c, server, "on", &[event, listener])?;
     }
     display_prompt(c, server, &[])?;
     Ok(server)
@@ -352,11 +328,11 @@ fn define_default_commands(c: &mut Context<'_>, server: RootId) -> Result<(), Ro
         let help = if name == "clear" && use_global { CLEAR_ALIAS_HELP } else { help };
         let command = c.object_rooted()?;
         let help = c.string_rooted(help);
-        put(c, command, "help", help)?;
+        set(c, command, "help", help)?;
         let undefined = c.undefined();
         let action = function(c, operation.id(), "action", undefined)?;
-        put(c, command, "action", action)?;
-        put(c, commands, name, command)?;
+        set(c, command, "action", action)?;
+        set(c, commands, name, command)?;
     }
     Ok(())
 }
@@ -364,7 +340,7 @@ fn define_default_commands(c: &mut Context<'_>, server: RootId) -> Result<(), Ro
 pub(crate) fn emit_exit(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let server = c.host_function_data()?;
     let event = c.string_rooted("exit");
-    call(c, server, "emit", &[event])?;
+    call_method(c, server, "emit", &[event])?;
     Ok(c.undefined())
 }
 
@@ -446,9 +422,9 @@ pub(crate) fn finish(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<
     let undefined = c.undefined();
     let lines = get(c, server, "lines")?;
     let line_value = c.string_rooted(&line);
-    call(c, lines, "push", &[line_value])?;
+    call_method(c, lines, "push", &[line_value])?;
     let source = format!("{}{line}\n", buffered(c, server)?);
-    if let Some(error) = args.first().copied().filter(|error| !nullish(c, *error)) {
+    if let Some(error) = args.first().copied().filter(|error| !is_nullish(c, *error)) {
         if is_recoverable(c, error)? {
             set_buffered(c, server, &source)?;
             display_prompt(c, server, &[])?;
@@ -467,7 +443,7 @@ pub(crate) fn finish(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<
         if !c.truthy_rooted(ignore)? || !c.rooted_value(*result).is_some_and(|value| value.is_undefined()) {
             let assigned = get(c, server, "underscoreAssigned")?;
             if !c.truthy_rooted(assigned)? {
-                put(c, server, "last", *result)?;
+                set(c, server, "last", *result)?;
             }
             let writer = get(c, server, "writer")?;
             let text = c.call_rooted(writer, server, &[*result])?;
@@ -498,7 +474,7 @@ fn report_error(c: &mut Context<'_>, server: RootId, shown: RootId, source: Opti
     }
     let assigned = get(c, server, "underscoreErrAssigned")?;
     if !c.truthy_rooted(assigned)? {
-        put(c, server, "lastError", shown)?;
+        set(c, server, "lastError", shown)?;
     }
     let writer = get(c, server, "writer")?;
     let text = c.call_rooted(writer, server, &[shown])?;
@@ -612,9 +588,9 @@ pub(crate) fn default_eval(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let vm = crate::host::shared_vm::commonjs::vm_module(c)?;
     let script_class = get(c, vm, "Script")?;
     let options = c.object_rooted()?;
-    put(c, options, "filename", file)?;
+    set(c, options, "filename", file)?;
     let yes = c.boolean(true);
-    put(c, options, "displayErrors", yes)?;
+    set(c, options, "displayErrors", yes)?;
     let mut candidates = Vec::new();
     if wrapped {
         candidates.push(format!("({trimmed})\n"));
@@ -639,9 +615,9 @@ pub(crate) fn default_eval(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         (Some(script), _) => {
             let use_global = get(c, this, "useGlobal")?;
             let result = if c.truthy_rooted(use_global)? {
-                call(c, script, "runInThisContext", &[options])
+                call_method(c, script, "runInThisContext", &[options])
             } else {
-                call(c, script, "runInContext", &[context, options])
+                call_method(c, script, "runInContext", &[context, options])
             };
             match result {
                 Ok(value) => (null, value),
@@ -699,13 +675,13 @@ pub(crate) fn display_prompt(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let set_prompt = get(c, prototype, "setPrompt")?;
     c.call_rooted(set_prompt, this, &[prompt])?;
     let preserve = args.first().copied().unwrap_or_else(|| c.undefined());
-    call(c, this, "prompt", &[preserve])?;
+    call_method(c, this, "prompt", &[preserve])?;
     Ok(c.undefined())
 }
 
 pub(crate) fn set_prompt(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let prompt = args.first().copied().unwrap_or_else(|| c.undefined());
-    hidden(c, this, INITIAL_PROMPT, prompt)?;
+    define_method(c, this, INITIAL_PROMPT, prompt)?;
     let interface = interface_constructor(c)?;
     let prototype = get(c, interface, "prototype")?;
     let set_prompt = get(c, prototype, "setPrompt")?;
@@ -756,7 +732,7 @@ pub(crate) fn define_command(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let command = args.get(1).copied().unwrap_or(undefined);
     let command = if c.is_callable_rooted(command)? {
         let object = c.object_rooted()?;
-        put(c, object, "action", command)?;
+        set(c, object, "action", command)?;
         object
     } else {
         let action = if c.is_object_rooted(command)? { get(c, command, "action")? } else { undefined };
@@ -766,7 +742,7 @@ pub(crate) fn define_command(c: &mut Context<'_>, this: RootId, args: &[RootId])
         command
     };
     let commands = get(c, this, "commands")?;
-    put(c, commands, &keyword, command)?;
+    set(c, commands, &keyword, command)?;
     Ok(undefined)
 }
 
@@ -779,7 +755,7 @@ pub(crate) fn create_context(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
         global
     } else {
         let vm = crate::host::shared_vm::commonjs::vm_module(c)?;
-        let context = call(c, vm, "createContext", &[])?;
+        let context = call_method(c, vm, "createContext", &[])?;
         let names = c.own_keys_rooted(global)?;
         for name in names {
             if c.string_text(name)?.is_some_and(|name| name == "console" || name == "global") {
@@ -797,14 +773,14 @@ pub(crate) fn create_context(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
                 c.define_property_descriptor_rooted(context, name, descriptor)?;
             }
         }
-        hidden(c, context, "global", context)?;
+        define_method(c, context, "global", context)?;
         let console = crate::host::shared_vm::commonjs::console_module(c)?;
         let console_class = get(c, console, "Console")?;
         let output = get(c, this, "output")?;
         let console = c.construct_rooted(console_class, console_class, &[output])?;
-        hidden(c, context, "console", console)?;
+        define_method(c, context, "console", console)?;
         let require = repl_require(c)?;
-        hidden(c, context, "require", require)?;
+        define_method(c, context, "require", require)?;
         context
     };
     builtin_accessors(c, context)?;
@@ -815,10 +791,10 @@ pub(crate) fn create_context(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
         let descriptor = c.object_rooted()?;
         let get_function = function(c, getter.id(), &format!("get {name}"), this)?;
         let set_function = function(c, setter.id(), &format!("set {name}"), this)?;
-        put(c, descriptor, "get", get_function)?;
-        put(c, descriptor, "set", set_function)?;
+        set(c, descriptor, "get", get_function)?;
+        set(c, descriptor, "set", set_function)?;
         let yes = c.boolean(true);
-        put(c, descriptor, "configurable", yes)?;
+        set(c, descriptor, "configurable", yes)?;
         let key = c.string_rooted(name);
         c.define_property_descriptor_rooted(context, key, descriptor)?;
     }
@@ -840,10 +816,10 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
         let descriptor = c.object_rooted()?;
         let getter = function(c, crate::host::shared_vm::operation!("replBuiltinGet"), "get", data)?;
         let setter = function(c, crate::host::shared_vm::operation!("replBuiltinSet"), "set", data)?;
-        put(c, descriptor, "get", getter)?;
-        put(c, descriptor, "set", setter)?;
+        set(c, descriptor, "get", getter)?;
+        set(c, descriptor, "set", setter)?;
         let yes = c.boolean(true);
-        put(c, descriptor, "configurable", yes)?;
+        set(c, descriptor, "configurable", yes)?;
         c.define_property_descriptor_rooted(context, key, descriptor)?;
     }
     Ok(())
@@ -871,7 +847,7 @@ fn repl_require(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = crate::host::shared_vm::commonjs::module_module(c)?;
     let path = std::env::current_dir().unwrap_or_default().join(REPL_MODULE);
     let path = c.string_rooted(&path.to_string_lossy());
-    call(c, module, "createRequire", &[path])
+    call_method(c, module, "createRequire", &[path])
 }
 
 pub(crate) fn builtin_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -888,11 +864,11 @@ fn underscore_get(c: &mut Context<'_>, field: &str) -> Result<RootId, RootedErro
 fn underscore_set(c: &mut Context<'_>, args: &[RootId], flag: &str, field: &str, warning: &str) -> Result<RootId, RootedError> {
     let server = c.host_function_data()?;
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
-    put(c, server, field, value)?;
+    set(c, server, field, value)?;
     let assigned = get(c, server, flag)?;
     if !c.truthy_rooted(assigned)? {
         let yes = c.boolean(true);
-        put(c, server, flag, yes)?;
+        set(c, server, flag, yes)?;
         write(c, server, warning)?;
     }
     Ok(c.undefined())
@@ -917,13 +893,13 @@ pub(crate) fn underscore_set_error(c: &mut Context<'_>, _: RootId, args: &[RootI
 /// `resetContext()`: a fresh context, `_` unassigned, and the `reset` event.
 pub(crate) fn reset_context(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let context = create_context(c, this, &[])?;
-    put(c, this, "context", context)?;
+    set(c, this, "context", context)?;
     let no = c.boolean(false);
-    put(c, this, "underscoreAssigned", no)?;
+    set(c, this, "underscoreAssigned", no)?;
     let lines = c.array_rooted(&[])?;
-    put(c, this, "lines", lines)?;
+    set(c, this, "lines", lines)?;
     let event = c.string_rooted("reset");
-    call(c, this, "emit", &[event, context])?;
+    call_method(c, this, "emit", &[event, context])?;
     Ok(c.undefined())
 }
 
@@ -943,7 +919,7 @@ pub(crate) fn command_clear(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
 }
 
 pub(crate) fn command_exit(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    call(c, this, "close", &[])
+    call_method(c, this, "close", &[])
 }
 
 pub(crate) fn command_help(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
@@ -976,7 +952,7 @@ pub(crate) fn command_save(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     };
     let lines = get(c, this, "lines")?;
     let separator = c.string_rooted("\n");
-    let text = call(c, lines, "join", &[separator])?;
+    let text = call_method(c, lines, "join", &[separator])?;
     let text = c.to_string(text)?;
     let message = match std::fs::write(&file, text) {
         Ok(()) => format!("Session saved to: {file}\n"),
@@ -1020,15 +996,15 @@ pub(crate) fn start_interactive(c: &mut Context<'_>) -> Result<(), RootedError> 
     let process = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process missing"))?;
     let stdout = get(c, process, "stdout")?;
     let welcome = c.string_rooted(&welcome);
-    call(c, stdout, "write", &[welcome])?;
+    call_method(c, stdout, "write", &[welcome])?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
-    put(c, options, "useGlobal", yes)?;
+    set(c, options, "useGlobal", yes)?;
     let undefined = c.undefined();
     let server = start(c, undefined, &[options])?;
     let exit = get(c, process, "exit")?;
-    let leave = call(c, exit, "bind", &[process])?;
+    let leave = call_method(c, exit, "bind", &[process])?;
     let event = c.string_rooted("exit");
-    call(c, server, "on", &[event, leave])?;
+    call_method(c, server, "on", &[event, leave])?;
     Ok(())
 }

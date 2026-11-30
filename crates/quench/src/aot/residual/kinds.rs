@@ -17,9 +17,6 @@ pub(super) enum Val {
     Int32,
     /// An int32 a branch proved below another int32 (`i < n`), so a step up stays an int32.
     Bounded,
-    /// A Number that is an integer of at most 53 bits: a sum of two int32s, or a counter
-    /// stepped by one from an int32, which would need 2^53 steps to leave the range.
-    Int53,
     Number,
     Text(Rc<str>),
     Closure(u32),
@@ -44,9 +41,13 @@ pub(super) enum Val {
     /// An array literal built at (function, pc): a pointer to its fixed count of words
     /// (`heap::Facts::arrays`).
     Array(u32, u32),
-    /// An integer of at most this many magnitude bits (|x| <= 2^bits, under `ops::EXACT_BITS`), held
-    /// as an int64: a sum, difference or product by a constant of narrower integers (`ops::arith`).
+    /// An int32 of at most this many magnitude bits (|x| <= 2^bits, under `INT32_BITS`): a sum,
+    /// difference or product by a constant of narrower integers, which no overflow reaches (`ops::number`).
     Exact(u8),
+    /// The int32 residue (modulo 2^32) of an integer of at most this many magnitude bits (at most
+    /// `ops::EXACT_BITS`, so its binary64 is exact): an integer operation whose every use applies ToInt32
+    /// (`aot_facts::truncated`), computed wrapping. No other instruction reads it.
+    Wrapped(u8),
     /// An int32 a mask by a constant proves in `0..=k` (`x & k`): an index that reads an array
     /// literal of more than `k` elements needs no bounds test.
     Masked(u32),
@@ -101,27 +102,47 @@ pub(super) enum Piece {
 /// The rank of an int32 kind: the narrowest numeric kind.
 pub(super) const RANK_INT32: u8 = 0;
 /// The magnitude bits of an int32: |x| <= 2^31.
-const INT32_BITS: u8 = 31;
-/// The rank of an int53 kind, between an int32 and a Number.
-pub(super) const RANK_INT53: u8 = 1;
+pub(super) const INT32_BITS: u8 = 31;
 /// The rank of a Number kind: the widest numeric kind, a binary64.
 pub(super) const RANK_NUMBER: u8 = 2;
 /// The rank a comparison of addresses compares at: past every numeric kind.
 pub(super) const RANK_POINTER: u8 = 3;
 
+/// The join of two int32-ranked kinds: a residue where either is one, an exact int32 of the wider
+/// magnitude where both are narrow, else an int32.
+fn integers(left: &Val, right: &Val) -> Val {
+    let bits = left.magnitude().max(right.magnitude()).unwrap_or(INT32_BITS);
+    match (left, right) {
+        (Val::Wrapped(_), _) | (_, Val::Wrapped(_)) => Val::Wrapped(bits.max(INT32_BITS)),
+        (Val::Exact(_) | Val::Masked(_), Val::Exact(_) | Val::Masked(_)) if bits < INT32_BITS => Val::Exact(bits),
+        _ => Val::Int32,
+    }
+}
+
+/// The join of two strings built of the same pieces: each value piece of the join of its kinds
+/// (one `+` operand reached with a constant's kind on one path and a wider one on another).
+fn concat(a: &[Piece], b: &[Piece]) -> Val {
+    let joined: Option<Vec<Piece>> = a.iter().zip(b).map(|pair| match pair {
+        (Piece::Text(x), Piece::Text(y)) if x == y => Some(Piece::Text(x.clone())),
+        (Piece::Value { pc, side, kind: x }, Piece::Value { pc: other_pc, side: other_side, kind: y }) if pc == other_pc && side == other_side =>
+            Some(Piece::Value { pc: *pc, side: *side, kind: x.join(y) }).filter(|piece| !matches!(piece, Piece::Value { kind: Val::Top, .. })),
+        _ => None,
+    }).collect();
+    joined.map_or(Val::Top, |pieces| Val::Concat(pieces.into()))
+}
+
 impl Val {
     /// The numeric kinds, in widening order.
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
-            Self::Int32 | Self::Bounded | Self::Masked(_) => Some(RANK_INT32),
-            Self::Int53 | Self::Exact(_) => Some(RANK_INT53),
+            Self::Int32 | Self::Bounded | Self::Masked(_) | Self::Exact(_) | Self::Wrapped(_) => Some(RANK_INT32),
             Self::Number => Some(RANK_NUMBER),
             _ => None,
         }
     }
 
     pub(super) fn of_rank(rank: u8) -> Self {
-        [Self::Int32, Self::Int53, Self::Number][usize::from(rank)].clone()
+        if rank == RANK_INT32 { Self::Int32 } else { Self::Number }
     }
 
     /// Whether the code holds it as a pointer: an object, or `null`.
@@ -142,15 +163,9 @@ impl Val {
         match self {
             Self::Int32 | Self::Bounded => Some(INT32_BITS),
             Self::Masked(mask) => Some((u32::BITS - mask.leading_zeros()) as u8),
-            Self::Exact(bits) => Some(*bits),
-            Self::Int53 => Some(super::ops::EXACT_BITS),
+            Self::Exact(bits) | Self::Wrapped(bits) => Some(*bits),
             _ => None,
         }
-    }
-
-    /// The integer kind of at most `bits` magnitude bits.
-    pub(super) fn exact(bits: u8) -> Self {
-        if bits >= super::ops::EXACT_BITS { Self::Int53 } else { Self::Exact(bits) }
     }
 
     /// The classes a non-null object kind may be of.
@@ -169,8 +184,8 @@ impl Val {
             (Self::Null, object) | (object, Self::Null) if object.class().is_some() => Self::Ref(object.class().unwrap_or_default()),
             (left, right) if left.class().is_some() && left.class() == right.class() => Self::Ref(left.class().unwrap_or_default()),
             (Self::Masked(a), Self::Masked(b)) => Self::Masked(*a.max(b)),
-            (left, right) if left.rank().max(right.rank()) == Some(RANK_INT53) && left.magnitude().is_some() && right.magnitude().is_some() =>
-                Self::exact(left.magnitude().max(right.magnitude()).unwrap_or(super::ops::EXACT_BITS)),
+            (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
+            (left, right) if left.rank() == Some(RANK_INT32) && right.rank() == Some(RANK_INT32) => integers(left, right),
             (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
                 (Some(a), Some(b), ..) => super::union::union(a, b),
                 (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
@@ -467,13 +482,19 @@ pub(super) fn operand(cx: &Context<'_>, state: &[Val], operand: Operand) -> Resu
 /// The value of the program's constant `index`.
 pub(super) fn constant(program: &ResidualProgram, index: usize) -> Val {
     match program.constants.get(index) {
-        Some(Constant::Number(number)) if is_int32(*number) => Val::Int32,
+        Some(Constant::Number(number)) if is_int32(*number) => integer(*number),
         Some(Constant::Number(_)) => Val::Number,
         Some(Constant::String(text)) => Val::Text(text.clone()),
         Some(Constant::Undefined) => Val::Undefined,
         Some(Constant::Null) => Val::Null,
         _ => Val::Top,
     }
+}
+
+/// The kind of the int32 constant `number`: an exact int32 of its magnitude, where narrower than any int32.
+fn integer(number: f64) -> Val {
+    let bits = number.abs().log2().ceil().max(0.0) as u8;
+    if bits < INT32_BITS { Val::Exact(bits) } else { Val::Int32 }
 }
 
 /// Whether `number` is an int32 (and not -0).

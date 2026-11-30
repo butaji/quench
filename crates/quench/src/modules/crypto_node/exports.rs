@@ -1,5 +1,6 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
-use super::{call_method, cipher, dh, get, keys, put, sign, state, web, x509, Class, Context, Intrinsics, Outcome};
+use crate::modules::js::{call_method, get, put, Context, Outcome};
+use super::{cipher, dh, keys, sign, state, web, x509, Class, Intrinsics};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 

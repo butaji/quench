@@ -1,10 +1,11 @@
 //! `internalBinding('zlib')` (src/node_zlib.cc): compression handles lib/zlib.js drives.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use super::zlib_constants::Mode;
 use crate::host::NodeHost;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-type Context<'a> = NativeContext<'a>;
 const CACHE: &str = "\0binding:zlib/native";
 #[derive(Default)]
 pub(crate) struct State {
@@ -26,8 +27,6 @@ struct Completed {
     result: Result<Step, Failure>,
     output: Vec<u8>,
 }
-use crate::modules::util_shared_vm::named_get as get;
-use crate::modules::util_shared_vm::named_put as put;
 fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
         Ok(e) => c.throw(e),
@@ -84,8 +83,8 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let set = get(c, proto, "set")?;
         let map = c.construct_rooted(weak, weak, &[])?;
         let api = c.null_object_rooted()?;
-        put(c, api, "handles", map)?;
-        put(c, api, "set", set)?;
+        define(c, api, "handles", map)?;
+        define(c, api, "set", set)?;
         let result = c.object_rooted()?;
         let constructors = [
             ("Zlib", crate::host::shared_vm::marked_operation!("Zlib")),
@@ -111,14 +110,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     name,
                     api,
                 )?;
-                put(c, proto, name, f)?;
+                define(c, proto, name, f)?;
             }
-            put(c, result, name, ctor)?;
+            define(c, result, name, ctor)?;
         }
         let crc32 = c.host_function_named(crate::host::shared_vm::operation!("zlibNativeCrc32"), "crc32")?;
-        put(c, result, "crc32", crc32)?;
+        define(c, result, "crc32", crc32)?;
         let version = c.string_rooted(&super::zlib_native_codec::version());
-        put(c, result, "ZLIB_VERSION", version)?;
+        define(c, result, "ZLIB_VERSION", version)?;
 
         Ok(result)
     })?;
@@ -229,10 +228,7 @@ pub(crate) fn initialize(
             } else {
                 "Initialization failed"
             };
-            let exception = c.error_rooted(init_message)?;
-            let code = c.string_rooted("ERR_ZLIB_INITIALIZATION_FAILED");
-            put(c, exception, "code", code)?;
-            return Err(c.throw(exception));
+            return Err(throw_plain_coded(c, Plain::Error, "ERR_ZLIB_INITIALIZATION_FAILED", init_message));
         }
     };
     let data = payload(c, api, handle)?;
@@ -242,8 +238,8 @@ pub(crate) fn initialize(
     let callback = *args
         .get(callback_index)
         .ok_or_else(|| RootedError::host("compression callback missing"))?;
-    put(c, data, "state", state)?;
-    put(c, data, "callback", callback)?;
+    define(c, data, "state", state)?;
+    define(c, data, "callback", callback)?;
     shared.borrow_mut().zlib_native.entries[i].phase = Phase::Ready(engine);
     Ok(c.undefined())
 }
@@ -254,10 +250,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         return Ok(None);
     };
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
-        let error = c.type_error_rooted("pledgedSrcSize must be a number")?;
-        let code = c.string_rooted("ERR_INVALID_ARG_TYPE");
-        put(c, error, "code", code)?;
-        return Err(c.throw(error));
+        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "pledgedSrcSize must be a number"));
     };
     let message =
         if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_JS_INTEGER {
@@ -267,10 +260,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         } else {
             return Ok(Some(number as u64));
         };
-    let error = c.range_error_rooted(message)?;
-    let code = c.string_rooted("ERR_OUT_OF_RANGE");
-    put(c, error, "code", code)?;
-    Err(c.throw(error))
+    Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", message))
 }
 fn dictionary_bytes(
     c: &mut Context<'_>,
@@ -283,10 +273,7 @@ fn dictionary_bytes(
     if let Some(bytes) = c.view_bytes_rooted(value) {
         return Ok(Some(bytes));
     }
-    let error = c.type_error_rooted("dictionary must be an ArrayBufferView if provided")?;
-    let code = c.string_rooted("ERR_INVALID_ARG_TYPE");
-    put(c, error, "code", code)?;
-    Err(c.throw(error))
+    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "dictionary must be an ArrayBufferView if provided"))
 }
 fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, RootedError> {
     let params = args
@@ -599,8 +586,8 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     let entry = shared.borrow_mut().zlib_native.entries.remove(i);
     c.release_host_weak_root(entry.identity);
     let undefined = c.undefined();
-    put(c, data, "state", undefined)?;
-    put(c, data, "callback", undefined)?;
+    define(c, data, "state", undefined)?;
+    define(c, data, "callback", undefined)?;
     Ok(())
 }
 pub(crate) fn close(

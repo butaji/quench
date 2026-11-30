@@ -1,0 +1,335 @@
+//! Lane views: a function's compiled lane records, their tiers, hints and retirement.
+
+use super::*;
+
+/// A function's lane view: one record per instruction, and the one register
+/// its direct memory accesses go through. Accesses through any other
+/// register, and lane instructions other than the binding load that would
+/// write this one, take the general path, so the memory view tracks the
+/// register exactly.
+pub struct LaneView {
+    /// The function this view was derived for (`derive_lane_view`), which a body's runs report
+    /// (`fallback_sites::body_ended`): the lane's running function is the activation's, not the
+    /// body's, so a diagnostic that reads it names the wrong function.
+    pub function: u32,
+    /// A record's handler may change while the lane runs (`requicken`); its other fields do not.
+    pub records: Records,
+    /// Per instruction, whether the general loop enters the lane there: the
+    /// straight-line lane run from it is long enough to repay the lane's
+    /// entry cost, and its record does not read the accumulator. Kept apart
+    /// from the records, which only the lane reads.
+    pub entries: Box<[u64]>,
+    /// The thresholds its VM's tier controllers read, as the VM held them when the view was derived.
+    pub tiers: &'static Tiers,
+    pub memory_register: Option<u16>,
+    /// How a lane call activates the function without a frame; `None`
+    /// when its activation needs a frame (locals outside registers).
+    pub activation: Option<ActivationShape>,
+    /// Whether its records may read a field through the activation's `this` (a `this` site), so a
+    /// row of it may trust `this` (`dispatch_fast::note_lane_this`); conservative.
+    pub this_rows: bool,
+    /// The facts of its body a frameless call target records (`TargetBody`), found on its
+    /// first resolution: every closure of the function shares them.
+    pub target_body: std::cell::OnceCell<TargetBody>,
+    pub _string_case_filters: Box<[StringCaseFilter]>,
+    /// The window of an environment activation, when its local and closure records also run
+    /// in one (`specialize_environment_window`).
+    pub environment_window: Option<EnvironmentWindow>,
+    /// Whether the straight-line lane run from the function's first instruction reaches its
+    /// `Return` (`entry_run_returns`): a call from a native runs it whole in the lane
+    /// (`Vm::run_frame_from_lane`), whatever the run's length, since that call enters no
+    /// general loop the lane would save.
+    pub returns_from_entry: bool,
+    /// The loops whose backward jumps run `loop_jump_row` (`loop_jump_miss` on a miss). The view owns them for the
+    /// records that point into them, which are their only readers.
+    pub loops: Box<[LoopSite]>,
+    /// The backward jumps' PCs, ascending, each with the index in `loops` of the first loop
+    /// it closes: a leave finds its loop by a binary search over the few loops, where a table
+    /// over every instruction cost 4 bytes per instruction of every view.
+    pub loop_at_backedge: Box<[(u32, u32)]>,
+    /// The vector regions whose first records point into them (`vector_region`): only
+    /// those records read them.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub vector_regions: Box<[VectorRegion]>,
+    /// The loop kernels whose test records name them (`loop_kernel`).
+    pub _loop_kernels: Box<[Box<dyn std::any::Any>]>,
+    /// The record an activation starts at (`LaneView::start`): its first, or `prologue`
+    /// while the JavaScript tier may claim the function (`LaneView::claim_for_tier`).
+    pub start: std::cell::Cell<Ip>,
+    /// The tier prologue (`tier_prologue_in_lane`), outside the records so the function's PCs
+    /// stay its records'; written when the tier may claim the function.
+    pub prologue: std::cell::UnsafeCell<LaneInstruction>,
+    /// The prologue's direct run of the compiled body, once the tier compiled it
+    /// (`Vm::direct_tier_entry`).
+    pub tier_direct: std::cell::Cell<Option<DirectTierEntry>>,
+    /// The lane-body tier's state of this function (`LaneTier`), made when the tier first
+    /// looks at it: a view the tier never touches (every view under `--no-jit`, most views
+    /// otherwise) keeps one word instead of about 540 bytes.
+    pub tier: std::cell::OnceCell<Box<LaneTier>>,
+    /// What native callers read to enter its body (`EntryCell`); the one entry word
+    /// of the function, published and withdrawn with its body.
+    pub entry: EntryCell,
+    /// Per record, the register whose value it reads as the carried accumulator
+    /// (`NO_ACCUMULATOR` where it reads none): a lane body that leaves at it resumes
+    /// with that register carried, as falling through from its producer would.
+    pub accumulator_registers: Box<[u16]>,
+    pub plain_backward_jump_sites: usize,
+    pub osr_rejections: Option<Box<[(RegionRejection, usize)]>>,
+    /// The `GetField`, `SetField` and `LoadCapture` records past its sites' loop headers, whose own-field hints a shape compaction clears.
+    pub field_records: Box<[u32]>,
+    /// The by-name records past its sites' loop headers, whose global-object hints (`name_row`, `global_name_store`) a shape
+    /// compaction clears, and a change of the global lexical names they answer past (`LaneView::clear_name_hints`).
+    pub name_records: Box<[u32]>,
+    /// The operator records whose proven form reads a `Kind::Speculative` register, each with that proven handler and its
+    /// checked form: what `retire_int_speculation` restores once an update overflowed one.
+    pub int_speculating: Box<[(u32, *const (), *const ())]>,
+    /// The held back edges' `IncDec` records whose counter the kinds prove, with it and whether it is speculative (`int_steps`).
+    pub proven_counters: Box<[(u32, u16, bool)]>,
+    /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
+    pub speculative_registers: Box<[u16]>,
+}
+
+impl LaneView {
+
+    /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
+    /// make, and the lane takes the record on there (`ExecutionMode::NativeOnly` has nothing else to run it with). The
+    /// derived set keeps only the records a straight-line run from a jump target repays, which an image body need not be.
+    pub fn admit_every_record(&mut self) {
+        self.entries.fill(u64::MAX);
+    }
+
+    /// Its lane-body tier state, made on first use.
+    #[inline]
+    pub fn tier(&self) -> &LaneTier {
+        self.tier.get_or_init(Box::default)
+    }
+
+    /// The name of its body's state, for the diagnostics report (`LaneBodyStats::report`).
+    #[inline]
+    pub fn body_state_in_lane(&self) -> &'static str {
+        // SAFETY: as `lane_body`.
+        match unsafe { &*self.tier().tier_lane.get() } {
+            LaneBody::Unspecialized { .. } => "unspecialized",
+            LaneBody::Compiling { .. } => "compiling",
+            LaneBody::Specialized { .. } => "specialized",
+            LaneBody::Declined => "declined",
+        }
+    }
+
+    /// Its body's state, the entries it counted, and whether the tier claimed its prologue and
+    /// is still warming, for the diagnostics report of a view that never compiled
+    /// (`QUENCH_LANE_STATE`).
+    #[inline]
+    pub fn body_detail_in_lane(&self) -> (&'static str, Option<u32>, bool, bool) {
+        // SAFETY: as `lane_body`.
+        let entries = match unsafe { &*self.tier().tier_lane.get() } {
+            LaneBody::Unspecialized { entries, .. } => Some(*entries),
+            _ => None,
+        };
+        (self.body_state_in_lane(), entries, self.start.get() == self.prologue.get().cast_const(), self.warming())
+    }
+
+    /// Clears the global-object hints of its by-name loads and stores: a global
+    /// lexical name was declared (`Vm::note_global_lexical_names`).
+    #[inline]
+    pub fn clear_name_hints(&self) {
+        self.clear_hints(&self.name_records);
+    }
+
+    /// Gives every operator record that reads a speculative int32 register its checked form
+    /// (`int_kinds`): an update overflowed such a register, so it may hold a double from now on.
+    /// A record whose handler changed since (`operator_row` widened it) already runs a checked one;
+    /// a loop header's handler is held by its site.
+    pub fn retire_int_speculation(&self) {
+        for &(pc, proven, checked) in &self.int_speculating {
+            let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);
+            // SAFETY: the lane runs on the view's thread, and no reference to a handler field is
+            // live while the VM's increment runs.
+            unsafe {
+                if (*record).handler == proven {
+                    (*record).handler = checked;
+                }
+            }
+            for site in &self.loops {
+                if site.header == pc && site.header_handler.get() == proven {
+                    site.header_handler.set(checked);
+                }
+            }
+        }
+    }
+
+    /// Gives every record whose handler `map` names another that one, the loop headers' held
+    /// handlers too: a retired speculation's rows take their checked forms.
+    pub fn rewrite_handlers(&self, map: &impl Fn(*const ()) -> Option<*const ()>) {
+        for cell in self.records.cells.iter() {
+            let record = std::cell::UnsafeCell::raw_get(cell);
+            // SAFETY: the lane runs on the view's thread, and no reference to a handler field is live.
+            unsafe {
+                if let Some(checked) = map((*record).handler) { (*record).handler = checked; }
+            }
+        }
+        for site in &self.loops {
+            if let Some(checked) = map(site.header_handler.get()) { site.header_handler.set(checked); }
+        }
+    }
+
+    /// Starts activations at the first record again, once the tier declines the function.
+    #[inline]
+    pub fn release_from_tier(&self) {
+        self.start.set(self.records());
+    }
+
+    /// OSR tier coverage and outcomes, for opt-in JIT diagnostics.
+    pub fn osr_diagnostics(&self) -> OsrDiagnostics {
+        let mut sites = self.loops.iter().map(|site| {
+            let call_boundary_pcs = site.active_region().map_or_else(
+                || site.call_boundary_pcs.to_vec(),
+                LoopRegion::call_boundary_pcs,
+            );
+            let deferred_call = !call_boundary_pcs.is_empty();
+            OsrSiteDiagnostics {
+                header_pc: site.header,
+                backedge_pc: site.backedge,
+                status: if site.promotion_only {
+                    OsrSiteStatus::PromotionOnly
+                } else if site.analysis_failure.is_some_and(|failure| failure.is_call_boundary()) {
+                    OsrSiteStatus::CallBoundary
+                } else if site.analysis_failure.is_some() {
+                    OsrSiteStatus::Rejected
+                } else {
+                    OsrSiteStatus::Admitted
+                },
+                failure: site.analysis_failure,
+                call_boundary_pcs,
+                admitted: site.is_admitted(),
+                deferred_call,
+                tier_threshold_reached: site.is_hot(),
+                lane_backedge_count: site.lane_backedge_count.get(),
+                analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
+                compile_attempts: site.compile_attempts.get(),
+                compile_successes: site.compile_successes.get(),
+                native_entry_attempts: site.native_entry_attempts.get(),
+                native_region_runs: site.native_region_runs.get(),
+                entry_guard_misses: site.entry_guard_misses.get(),
+                exits: site.native_exits.get(),
+                widenings: site.widenings.get(),
+                declines: std::array::from_fn(|index| site.declines[index].get()),
+            }
+        }).collect::<Vec<_>>();
+        sites.sort_unstable_by_key(|site| (site.header_pc, site.backedge_pc));
+        OsrDiagnostics {
+            plain_backward_jump_sites: self.plain_backward_jump_sites,
+            admitted_sites: self.loops.iter().filter(|site| site.is_admitted()).count(),
+            promotion_only_sites: self.loops.iter().filter(|site| site.promotion_only).count(),
+            compile_attempts: self.loops.iter().map(|site| site.compile_attempts.get()).sum(),
+            compile_successes: self.loops.iter().map(|site| site.compile_successes.get()).sum(),
+            currently_compiled_sites: self.loops.iter().filter(|site| site.tier.borrow().is_published()).count(),
+            native_entry_attempts: self.loops.iter().map(|site| site.native_entry_attempts.get()).sum(),
+            native_region_runs: self.loops.iter().map(|site| site.native_region_runs.get()).sum(),
+            entry_guard_misses: self.loops.iter().map(|site| site.entry_guard_misses.get()).sum(),
+            tier_ups: self.loops.iter().map(|site| site.tier_ups.get()).sum(),
+            body_runs: self.loops.iter().map(|site| site.body_runs.get()).sum(),
+            exits: self.loops.iter().map(|site| site.native_exits.get()).sum(),
+            widenings: self.loops.iter().map(|site| site.widenings.get()).sum(),
+            declines: std::array::from_fn(|index| self.loops.iter().map(|site| site.declines[index].get()).sum()),
+            analysis_rejections: self
+                .osr_rejections
+                .as_deref()
+                .unwrap_or_default()
+                .to_vec(),
+            sites,
+        }
+    }
+}
+
+impl LaneView {
+
+    /// Whether it has no body yet and counts entries toward one, its first or a next.
+    #[inline]
+    pub fn warming(&self) -> bool {
+        // SAFETY: as `lane_body`.
+        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. }) || self.compiling()
+    }
+
+    #[inline]
+
+    pub fn clear_hints(&self, pcs: &[u32]) {
+        for &pc in pcs {
+            let record = std::cell::UnsafeCell::raw_get(&self.records[pc as usize]);
+            // SAFETY: each listed record's operand is `field`, and it is no loop's header
+            // (`holds_field_hint`); its handler reads the hint whole, between runs that write it.
+            unsafe {
+                (*record).operand.field.shape = crate::vm::NO_FIELD_RECEIVER;
+                (*record).call_link.set(NO_CALL_LINK);
+            }
+        }
+    }
+
+    #[inline] pub fn records(&self) -> Ip {
+        self.records.base()
+    }
+}
+
+impl LaneView {
+
+    /// Replaces the specialized `body` with `next`: its entry's handler runs no more, its entry
+    /// cell takes the stub, and its code waits for the callers that still name it.
+    pub fn retire_body(&self, body: &mut LaneBody, next: LaneBody) {
+        let body_state = body.tier_state();
+        let LaneBody::Specialized { tier_prologue, .. } = body else { unreachable!() };
+        self.credit_runs();
+        let event = if matches!(next, LaneBody::Declined) { TierEvent::Decline } else { TierEvent::Demote };
+        // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
+        unsafe { (*self.prologue.get()).handler = *tier_prologue };
+        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else { unreachable!() };
+        super::tier_machine::withdraw(&self.entry, body_state, event);
+        self.tier().retired.borrow_mut().push(method);
+    }
+
+    /// Whether a loop region called it while it had no body (`note_native_caller`).
+    #[inline]
+    pub fn called_by_regions(&self) -> bool { self.tier().history.get().region_called }
+
+    /// Whether a body compiled a call of this function (`note_caller`): native callers want its
+    /// body whatever its length, which only the lane's own entries ask to amortize.
+    #[inline]
+    pub fn called_by_bodies(&self) -> bool { !self.tier().callers.borrow().is_empty() || self.tier().history.get().demanded }
+
+    /// A specialized body that went at a lifecycle edge warms again from the start, keeping
+    /// where it and its predecessors left, and its recompiles, as its successor's feedback: a call site's behavior
+    /// outlives the shape ids the edge renumbered. One no run of which completed counts as
+    /// wasted (`LaneBodyHistory`).
+    pub fn drop_body(&self, body: &mut LaneBody) {
+        let LaneBody::Specialized { leaves_at, stuck, recompiles, .. } = body else { return };
+        let (stuck, recompiles) = (stuck.union(leaves_at.get()), *recompiles);
+        self.credit_runs();
+        let history = self.tier().history.get();
+        self.tier().history.set(LaneBodyHistory {
+            lifetimes: history.lifetimes.saturating_add(1),
+            ..history
+        });
+        super::tier_machine::withdraw(&self.entry, body.tier_state(), TierEvent::Demote);
+        *body = LaneBody::Unspecialized { entries: 0, recompiles, stuck };
+    }
+}
+
+impl LaneView {
+    /// Books its current body's runs to its history (`LaneBodyHistory::runs`) as the body goes.
+    #[inline]
+    pub fn credit_runs(&self) {
+        let (completions, leaves) = self.entry.evidence();
+        let history = self.tier().history.get();
+        let runs = u32::try_from(completions.saturating_add(leaves)).unwrap_or(u32::MAX);
+        self.tier().history.set(LaneBodyHistory { runs: history.runs.saturating_add(runs), ..history });
+    }
+}
+
+impl LaneView {
+
+    /// Whether its body's code is compiling (`LaneBody::Compiling`).
+    #[inline]
+    pub fn compiling(&self) -> bool {
+        // SAFETY: as `lane_body`.
+        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Compiling { .. })
+    }
+}

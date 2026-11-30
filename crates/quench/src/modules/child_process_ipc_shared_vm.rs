@@ -1,6 +1,8 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -405,17 +407,6 @@ fn channel(state: &mut SharedNodeState, owner: u64) -> Option<&mut IpcChannel> {
     }
 }
 
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
-
 pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let key = context.string_rooted("JSON");
@@ -524,7 +515,7 @@ pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootI
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
-    let emitter = super::event_constructor_shared_vm::get(context, emitter_api, "emitterCtor")?;
+    let emitter = get(context, emitter_api, "emitterCtor")?;
     let control = context.construct_rooted(emitter, emitter, &[])?;
     for (name, operation, refed) in [
         ("ref", marked_operation!("ipcReference"), true),
@@ -562,8 +553,8 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
     };
     let (Some(process), true) = (process, open) else { return Ok(()) };
     install(context, PROCESS_OWNER, process)?;
-    let control = super::event_constructor_shared_vm::get(context, process, "channel")?;
-    let on = super::event_constructor_shared_vm::get(context, process, "on")?;
+    let control = get(context, process, "channel")?;
+    let on = get(context, process, "on")?;
     for (event, name, add) in [("newListener", "onNewListener", true), ("removeListener", "onRemoveListener", false)] {
         let event = context.string_rooted(event);
         let add = context.boolean(add);
@@ -621,9 +612,7 @@ fn coded_error(
     code: &str,
     message: &str,
 ) -> Result<RootId, RootedError> {
-    let error = context.error_rooted(message)?;
-    let value = context.string_rooted(code);
-    set(context, error, "code", value)?;
+    let error = plain_coded(context, Plain::Error, code, message)?;
     Ok(error)
 }
 
@@ -672,10 +661,7 @@ pub(crate) fn send(
         .rooted_value(message)
         .ok_or_else(|| RootedError::host("IPC message is missing"))?;
     if value.is_undefined() {
-        let error = context.type_error_rooted("The \"message\" argument must be specified")?;
-        let code = context.string_rooted("ERR_MISSING_ARGS");
-        set(context, error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_MISSING_ARGS", "The \"message\" argument must be specified"));
     }
     if !(value.as_number().is_some()
         || value.as_bool().is_some()
@@ -1352,14 +1338,14 @@ pub(crate) fn listener_reference(
         .is_some_and(|name| matches!(name.as_str(), "message" | "disconnect"))
     {
         let data = context.host_function_data()?;
-        let control = super::event_constructor_shared_vm::get(context, data, "0")?;
-        let add = super::event_constructor_shared_vm::get(context, data, "1")?;
+        let control = get(context, data, "0")?;
+        let add = get(context, data, "1")?;
         let name = if context.truthy_rooted(add)? {
             "refCounted"
         } else {
             "unrefCounted"
         };
-        let method = super::event_constructor_shared_vm::get(context, control, name)?;
+        let method = get(context, control, name)?;
         context.call_rooted(method, control, &[])?;
     }
     Ok(context.undefined())

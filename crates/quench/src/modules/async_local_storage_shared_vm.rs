@@ -82,7 +82,7 @@ pub(crate) fn run_storage(
     let previous = local_store(&shared.borrow().async_hooks, store_context, local_id);
     let previous = match previous {
         Some(previous) => previous,
-        None => super::event_constructor_shared_vm::get(context, receiver, "defaultValue")?,
+        None => crate::modules::js::get(context, receiver, "defaultValue")?,
     };
     let previous = context.retain(previous)?;
     let store = context.retain(store)?;

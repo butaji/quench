@@ -1,0 +1,114 @@
+//! Heap and collector tests: symbols and strings.
+
+use super::*;
+
+#[test]
+fn symbol_records_live_while_named_and_free_their_descriptions() {
+    for_each_promotion_age(|heap, _age| {
+        let kept = heap.alloc_symbol(SymbolData::public(Some("kept".to_owned())));
+        let dead = heap.alloc_symbol(SymbolData::public(Some("dead".to_owned())));
+        assert!(heap.is_symbol(kept) && heap.is_symbol(dead));
+        assert!(!heap.is_symbol(Value::heap(0)), "a legacy cell is never a symbol record");
+        collect_minor(heap, [kept]);
+        assert!(heap.is_live(kept) && !heap.is_live(dead));
+        heap.collect([kept]);
+        assert!(heap.is_live(kept) && !heap.is_live(dead));
+        assert_eq!(heap.symbol_data(kept).and_then(|symbol| symbol.description.as_deref()), Some("kept"));
+        assert!(heap.symbol_data(dead).is_none());
+    });
+}
+
+#[test]
+fn strong_root_keeps_cell_alive_until_release() {
+    let mut heap = Heap::new();
+    let kept = heap.alloc(Cell::Error("kept".into()));
+    let dead = heap.alloc(Cell::Error("dead".into()));
+    let root = heap.root(kept);
+
+    heap.collect([]);
+    assert!(heap.is_live(kept));
+    assert!(!heap.is_live(dead));
+
+    assert!(heap.release_root(root));
+    heap.collect([]);
+    assert!(!heap.is_live(kept));
+}
+
+#[test]
+fn a_rope_flattened_and_freed_between_collections_leaves_the_payload_ledger_balanced() {
+    use crate::vm::wtf16::JsString;
+    let mut heap = Heap::new();
+    let kept = heap.alloc_string(JsString::from_str(&"k".repeat(4096)));
+    collect_minor(&mut heap, [kept]);
+    let before = heap.payload_bytes;
+    assert!(before > 0);
+    // Halves longer than a rope leaf join as a rope, which owns no units until read.
+    let half = JsString::from_str(&"a".repeat(1024));
+    let mut rope = half.clone();
+    rope.push_js_string(&half);
+    let value = heap.alloc_string(rope.clone());
+    assert_eq!(heap.string(value).map(JsString::flat_unit_bytes), Some(0));
+    assert_eq!(rope.units().len(), 2048);
+    drop(rope);
+    // The freed rope releases the units it flattened, which the ledger now holds.
+    collect_minor(&mut heap, [kept]);
+    assert_eq!(heap.payload_bytes, before);
+}
+
+#[test]
+fn a_full_collection_sweeping_strings_on_a_worker_matches_the_serial_sweep() {
+    use crate::vm::wtf16::{JsString, Parts};
+    let run = |on_worker: bool| {
+        let mut heap = Heap::new();
+        if on_worker {
+            heap.force_parallel_mark_for_test();
+        }
+        // Text shared with this frame: every dead heap copy and slice drops a clone of its `Rc`.
+        let shared = JsString::from_str(&"s".repeat(200));
+        let wide = JsString::from_units(&[0x3b1, 0x3b2, 0x3b3, 0x3b4]);
+        let (mut kept, mut dead) = (Vec::new(), Vec::new());
+        for i in 0..300_usize {
+            let mut rope = JsString::from_str(&"r".repeat(1024));
+            rope.push_js_string(&shared);
+            let strings = [
+                JsString::from_str("ab"),
+                JsString::from_str(&"x".repeat(40 + i % 7)),
+                shared.clone(),
+                shared.substring(3..150),
+                wide.clone(),
+                rope,
+            ];
+            for (position, string) in strings.into_iter().enumerate() {
+                let value = heap.alloc_string(string);
+                if (i + position) % 2 == 0 { kept.push(value) } else { dead.push(value) }
+            }
+            // Parts are ASCII strings (`Vm::string_of_parts`).
+            let mut parts = Parts::EMPTY;
+            let (first, second) = (heap.alloc_string(JsString::from_str("part one")), heap.alloc_string(JsString::from_str(&"p".repeat(64))));
+            kept.extend([first, second]);
+            let Some(HeapReference::StringRecord(first)) = first.heap_reference() else { unreachable!() };
+            let Some(HeapReference::StringRecord(second)) = second.heap_reference() else { unreachable!() };
+            assert!(parts.push_text(first) && parts.push_text(second) && parts.push_number(i as f64));
+            let value = heap.alloc_parts_string(parts);
+            if i % 3 == 0 { kept.push(value) } else { dead.push(value) }
+        }
+        for (atom, &value) in dead.iter().chain(&kept).enumerate() {
+            heap.record_string_atom(value, atom as u32);
+        }
+        let texts: Vec<String> = kept
+            .iter()
+            .map(|&value| heap.string(value).map_or_else(String::new, JsString::to_host_owned))
+            .collect();
+        heap.collect_with_object_roots(kept.iter().copied(), |_, _, _, _, _| {}, None, None, true);
+        assert!(kept.iter().all(|&value| heap.is_live(value)));
+        assert!(dead.iter().all(|&value| !heap.is_live(value)));
+        assert!(dead.iter().all(|&value| heap.string_atom(value).is_none()), "a dead string's atom is forgotten");
+        assert!(kept.iter().all(|&value| heap.string_atom(value).is_some()));
+        for (&value, text) in kept.iter().zip(&texts) {
+            assert_eq!(&heap.string(value).map_or_else(String::new, JsString::to_host_owned), text);
+        }
+        assert_eq!(shared.to_host_owned(), "s".repeat(200));
+        (heap.string_records.live_count(), heap.payload_bytes)
+    };
+    assert_eq!(run(true), run(false));
+}

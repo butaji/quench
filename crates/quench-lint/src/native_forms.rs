@@ -34,15 +34,16 @@ use crate::shape::{Measures, is_test};
 const CATALOG: &str = "bytecode/op_catalog.rs";
 /// The file of the `opcodes!` table.
 const TABLE: &str = "quench-runtime/src/bytecode.rs";
-const LANE_LOWERING: &str = "vm/compiled/lane_region";
-/// Where the JIT builds native code by hand: the directory of its files, and the file beside it.
-const JIT_DIRECTORY: &str = "vm/compiled/";
-const JIT_ROOT: &str = "vm/compiled.rs";
+const LANE_LOWERING: &str = "quench-runtime-engine/src/compiled/lane_region";
+/// Where a tier builds native code: the JIT's directory and the file beside it, and the residual
+/// (AOT) compiler's directory and its module root.
+const JIT_DIRECTORIES: &[&str] = &["quench-runtime-engine/src/compiled/", "quench/src/aot/residual/"];
+const JIT_ROOTS: &[&str] = &["quench-runtime-engine/src/compiled.rs", "quench/src/aot/residual.rs"];
 /// The Machine primitive backend, the sanctioned home of the instruction builder.
-const MACHINE_HOME: &str = "vm/compiled/emit_machine/";
+const MACHINE_HOME: &str = "quench-runtime-engine/src/compiled/emit_machine/";
 /// The decoder of the allocation rows the lane lowers (`lane_region/allocations.rs`).
 const ALLOCATION: &str = "staged/allocation.rs";
-const REFUSALS: &str = "vm/lane_body_stats.rs";
+const REFUSALS: &str = "quench-runtime-engine/src/lane_body_stats.rs";
 /// The method of the instruction builder.
 const INSTRUCTION_BUILDER: &str = "ins";
 /// Families that need no native form: the catalog's catch-all and the Wasm lane's own.
@@ -131,7 +132,7 @@ impl Facts {
 /// The instructions a JIT file builds by hand (`native_ir <file>`), outside test modules and
 /// test paths.
 fn hand_built(file: &str, path: &PathBuf, measures: &mut Measures) {
-    let jit = file.contains(JIT_DIRECTORY) || file.ends_with(JIT_ROOT);
+    let jit = JIT_DIRECTORIES.iter().any(|directory| file.contains(directory)) || JIT_ROOTS.iter().any(|root| file.ends_with(root));
     if !jit || file.contains(MACHINE_HOME) || crate::in_test_path(file) { return; }
     let Some(syntax) = fs::read_to_string(path).ok().and_then(|source| syn::parse_file(&source).ok()) else { return };
     let mut built = Built(0);

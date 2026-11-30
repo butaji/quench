@@ -3,7 +3,8 @@
 
 use super::errors::{self, CryptoError};
 use super::keys::{asymmetric_key, key_error, Key, KeyUse};
-use super::{arg, attach, construct_if_called, define_methods, get, is_undefined, with_native, Class, Context, Members, Native, Outcome};
+use super::{attach, construct_if_called, define_methods, with_native, Class, Members, Native};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
 use crate::modules::crypto_asymmetric_operations::{self as operations, RsaOperation, RsaOptions, SignatureOptions};
 use crate::modules::crypto_digest::Digest;

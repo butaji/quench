@@ -1,10 +1,9 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
-use super::event_target_shared_vm::{api, argument, attach_slot, get, put, receiver_slot, require_new};
+use super::event_target_shared_vm::{api, attach_slot, receiver_slot, require_new};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, is_nullish, put, Context};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The event group's members naming the private slots: an emitter's resource, a resource's
 /// emitter.
@@ -89,11 +88,11 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
 /// `options.name` does (required of the class itself), else the subclass's name.
 pub(crate) fn initialize(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     require_new(c, CLASS)?;
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let (options, name) = if c.string_text(options)?.is_some() {
         (c.undefined(), options)
     } else {
-        let name = if super::event_target_shared_vm::is_nullish(c, options) { c.undefined() } else { get(c, options, "name")? };
+        let name = if is_nullish(c, options) { c.undefined() } else { get(c, options, "name")? };
         let data = api(c)?;
         let class = get(c, data, "asyncEmitterClass")?;
         let target = c.new_target_rooted().unwrap_or(class);
@@ -114,7 +113,7 @@ pub(crate) fn initialize(c: &mut Context<'_>, receiver: RootId, args: &[RootId])
 
 /// `new EventEmitterReferencingAsyncResource(emitter, type, options)`.
 pub(crate) fn initialize_referencing(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let emitter = argument(c, args, 0);
+    let emitter = arg(c, args, 0);
     super::async_hooks_module_shared_vm::resource_constructor(c, receiver, args.get(1..).unwrap_or_default())?;
     attach_slot(c, receiver, EMITTER_SLOT, emitter)?;
     Ok(c.undefined())

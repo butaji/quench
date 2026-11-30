@@ -1,22 +1,23 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
-use super::util_module_shared_vm::{argument, get, process, put, type_of, Context};
+use super::util_module_shared_vm::{process, type_of};
+use crate::modules::js::{arg, define, get, Context};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// `util.debuglog(set, cb)`: a logger enabled by `NODE_DEBUG`.
 pub(crate) fn debuglog(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let set = argument(c, args, 0);
-    let callback = argument(c, args, 1);
+    let set = arg(c, args, 0);
+    let callback = arg(c, args, 1);
     let state = c.null_object_rooted()?;
-    put(c, state, "set", set)?;
-    put(c, state, "callback", callback)?;
+    define(c, state, "set", set)?;
+    define(c, state, "callback", callback)?;
     let logger = c.host_function_named_with_data(crate::host::shared_vm::operation!("utilDebugLogger"), "logger", state)?;
     let getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("utilDebugEnabled"), "get", state)?;
     let descriptor = c.null_object_rooted()?;
-    put(c, descriptor, "get", getter)?;
+    define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
-    put(c, descriptor, "enumerable", yes)?;
-    put(c, descriptor, "configurable", yes)?;
+    define(c, descriptor, "enumerable", yes)?;
+    define(c, descriptor, "configurable", yes)?;
     let key = c.string_rooted("enabled");
     c.define_property_descriptor_rooted(logger, key, descriptor)?;
     Ok(logger)
@@ -63,12 +64,12 @@ pub(crate) fn debug_logger(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> R
         } else {
             c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
         };
-        put(c, implementations, &set, implementation)?;
+        define(c, implementations, &set, implementation)?;
     }
     let initialized = get(c, state, "initialized")?;
     if !c.truthy_rooted(initialized)? {
         let yes = c.boolean(true);
-        put(c, state, "initialized", yes)?;
+        define(c, state, "initialized", yes)?;
         let callback = get(c, state, "callback")?;
         if c.is_callable_rooted(callback)? {
             let undefined = c.undefined();
@@ -92,7 +93,7 @@ pub(crate) fn debug_write(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
     let colors = super::util_style_shared_vm::should_colorize(c, stderr)?;
     let options = c.object_rooted()?;
     let colors_root = c.boolean(colors);
-    put(c, options, "colors", colors_root)?;
+    define(c, options, "colors", colors_root)?;
     let message = inspect::format_with_options(c, Some(options), args)?;
     let pid = get(c, process, "pid")?;
     let pid = inspect::format_with_options(c, Some(options), &[pid])?;

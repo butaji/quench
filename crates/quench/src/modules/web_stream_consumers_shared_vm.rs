@@ -4,11 +4,9 @@
 //! machine: one step per `next()` result, the iterator closed when a chunk fails.
 
 use crate::modules::host_members::{captured, current, members};
-use crate::modules::webstreams_shared_vm::{arg, deferred, get, is_nullish, literal, put, record, resolved, upon};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, get, is_nullish, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{deferred, literal, record, resolved, upon};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 members!(Member, "streamConsumers", [
     ArrayBuffer,
