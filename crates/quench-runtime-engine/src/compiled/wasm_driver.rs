@@ -186,154 +186,7 @@ impl Vm {
         id: u32,
         args: CompiledArgs<'_>,
     ) -> Option<Result<Value, JsError>> {
-        let result = (|| {
-            let function = compiled.function(id as usize)?;
-            let (record, (base, length)) = self.publish_wasm_instance(&compiled, env, program)?;
-            let raw = self.compiled_raw_args(args, &function.params)?;
-            let marker = 0u8;
-            let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
-            let mut import_callouts = 0u64;
-            let mut known_callouts = 0u64;
-            let mut reference_callouts = 0u64;
-            let mut emscripten_memcpy_fast_path_hits = 0u64;
-            let (
-                import_callouts_ptr,
-                known_callouts_ptr,
-                reference_callouts_ptr,
-                emscripten_memcpy_fast_path_hits_ptr,
-            ): (*mut u64, *mut u64, *mut u64, *mut u64) = if compiled.diagnostics.is_some() {
-                (
-                    &mut import_callouts as *mut u64,
-                    &mut known_callouts as *mut u64,
-                    &mut reference_callouts as *mut u64,
-                    &mut emscripten_memcpy_fast_path_hits as *mut u64,
-                )
-            } else {
-                (
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            };
-            let poll = self.execution_interrupt.poll_page();
-            let mut context = CallContext {
-                head: CallContextFields {
-                    stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-                    interrupt: self.execution_interrupt.attention_flag(),
-                    table: std::ptr::null(),
-                    vm: (self as *mut Self).cast(),
-                    env,
-                    entry_stack: 0,
-                    guard_start: 0,
-                    guard_end: 0,
-                    globals: std::ptr::null(),
-                    table_words: std::ptr::null(),
-                    callout: import_callout as Callout as usize,
-                    call_reference: reference_callout as ReferenceCallout as usize,
-                    compiled: std::ptr::null(),
-                    program,
-                    import_callouts: import_callouts_ptr,
-                    known_callouts: known_callouts_ptr,
-                    reference_callouts: reference_callouts_ptr,
-                    memory: Value::UNDEFINED,
-                    memory_length: 0,
-                    raised: None,
-                    call_reference_diagnostic: 0,
-                    reference_call_sites: std::ptr::null(),
-                    reference_call_site_count: 0,
-                    poll_start: poll.map_or(0, |(start, _)| start),
-                    poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
-                    emscripten_memcpy_fast_path_hits: emscripten_memcpy_fast_path_hits_ptr,
-                    import_callout_counts: std::ptr::null(),
-                    import_callout_count: 0,
-                    adapter_payload: std::ptr::null_mut(),
-                },
-                interrupt_owner: std::ptr::null(),
-                instance: std::ptr::null(),
-                native_roots: &mut *self.native_roots,
-                memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
-                wasm_gc_records: self.heap_reads().wasm_gc_record_base().map_or(0, |base| base as usize),
-            };
-            // SAFETY: the record belongs to the environment the call runs in.
-            context.enter(unsafe { &*record });
-            let mut out = 0u64;
-            let native_entry_should_sample = compiled.note_native_entry(id as usize);
-            let native_entry_sample_started =
-                native_entry_should_sample.then(std::time::Instant::now);
-            // SAFETY: the entry is compiled code for this function's
-            // signature; the context, arguments and result outlive the call,
-            // and the memory view stays valid because compiled code never
-            // grows memory.
-            let status = unsafe {
-                enter_wasm(
-                    &mut context,
-                    base,
-                    length,
-                    raw.as_ptr(),
-                    &mut out,
-                    function.entry,
-                )
-            };
-            if let Some(started) = native_entry_sample_started {
-                compiled.finish_native_entry_sample(id as usize, started);
-            }
-            if let Some(stats) = &compiled.diagnostics {
-                stats.compiled_to_vm_callouts.set(
-                    stats
-                        .compiled_to_vm_callouts
-                        .get()
-                        .saturating_add(import_callouts)
-                        .saturating_add(known_callouts)
-                        .saturating_add(reference_callouts),
-                );
-                stats.compiled_import_callouts.set(
-                    stats
-                        .compiled_import_callouts
-                        .get()
-                        .saturating_add(import_callouts),
-                );
-                stats.compiled_known_callouts.set(
-                    stats
-                        .compiled_known_callouts
-                        .get()
-                        .saturating_add(known_callouts),
-                );
-                stats.compiled_reference_callouts.set(
-                    stats
-                        .compiled_reference_callouts
-                        .get()
-                        .saturating_add(reference_callouts),
-                );
-                stats.emscripten_memcpy_fast_path_hits.set(
-                    stats
-                        .emscripten_memcpy_fast_path_hits
-                        .get()
-                        .saturating_add(emscripten_memcpy_fast_path_hits),
-                );
-            }
-            if i64::from(status) == TERMINATED_STATUS {
-                return Some(Err(JsError::execution_terminated()));
-            }
-            if i64::from(status) == RAISED_STATUS {
-                return match context.raised.take()? {
-                    Raised::Error(error) => Some(Err(error)),
-                    Raised::Panic(panic) => std::panic::resume_unwind(panic),
-                };
-            }
-            if status != 0 {
-                let trap = TRAPS[status as usize - 1];
-                return Some(Err(JsError::wasm_trap_error(trap)));
-            }
-            Some(Ok(match function.result {
-                Some(ty) => match Kind::of(ty)? {
-                    Kind::I32 => Value::integer(out as u32 as i32),
-                    Kind::I64 => self.encode_bits64(out),
-                    Kind::Reference => Value::from_bits(out),
-                },
-                None => self.programs.constant(program, VOID_RESULT_CONSTANT)?,
-            }))
-        })();
+        let result = self.run_offered_entry(&compiled, program, env, id, args);
         if let Some(stats) = &compiled.diagnostics
             && result.is_none()
             && let Some(fallbacks) = stats.interpreter_fallback_entries.get(id as usize)
@@ -341,5 +194,196 @@ impl Vm {
             fallbacks.set(fallbacks.get().saturating_add(1));
         }
         result
+    }
+
+    /// The run of `run_offered_in`, which leaves the call to the interpreter where it is `None`.
+    fn run_offered_entry(
+        &mut self,
+        compiled: &Rc<CompiledProgram>,
+        program: ProgramId,
+        env: Value,
+        id: u32,
+        args: CompiledArgs<'_>,
+    ) -> Option<Result<Value, JsError>> {
+        let function = compiled.function(id as usize)?;
+        let (record, (base, length)) = self.publish_wasm_instance(compiled, env, program)?;
+        let raw = self.compiled_raw_args(args, &function.params)?;
+        let marker = 0u8;
+        let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
+        let mut counts = OfferedCounts::default();
+        let mut context = self.offered_context(env, program, stack_pointer, &mut counts, compiled.diagnostics.is_some());
+        // SAFETY: the record belongs to the environment the call runs in.
+        context.enter(unsafe { &*record });
+        let mut out = 0u64;
+        let native_entry_should_sample = compiled.note_native_entry(id as usize);
+        let native_entry_sample_started =
+            native_entry_should_sample.then(std::time::Instant::now);
+        // SAFETY: the entry is compiled code for this function's
+        // signature; the context, arguments and result outlive the call,
+        // and the memory view stays valid because compiled code never
+        // grows memory.
+        let status = unsafe {
+            enter_wasm(
+                &mut context,
+                base,
+                length,
+                raw.as_ptr(),
+                &mut out,
+                function.entry,
+            )
+        };
+        if let Some(started) = native_entry_sample_started {
+            compiled.finish_native_entry_sample(id as usize, started);
+        }
+        if let Some(stats) = &compiled.diagnostics {
+            counts.record(stats);
+        }
+        if i64::from(status) == TERMINATED_STATUS {
+            return Some(Err(JsError::execution_terminated()));
+        }
+        if i64::from(status) == RAISED_STATUS {
+            return match context.raised.take()? {
+                Raised::Error(error) => Some(Err(error)),
+                Raised::Panic(panic) => std::panic::resume_unwind(panic),
+            };
+        }
+        if status != 0 {
+            let trap = TRAPS[status as usize - 1];
+            return Some(Err(JsError::wasm_trap_error(trap)));
+        }
+        Some(Ok(self.offered_value(function.result, program, out)?))
+    }
+
+    /// The call context of one offered run, whose callout counts compiled code bumps through
+    /// raw pointers into `counts` where `diagnostics` keeps them.
+    fn offered_context(
+        &mut self,
+        env: Value,
+        program: ProgramId,
+        stack_pointer: usize,
+        counts: &mut OfferedCounts,
+        diagnostics: bool,
+    ) -> CallContext {
+        let (import_callouts_ptr, known_callouts_ptr, reference_callouts_ptr, emscripten_memcpy_fast_path_hits_ptr) =
+            counts.pointers(diagnostics);
+        let poll = self.execution_interrupt.poll_page();
+        CallContext {
+            head: CallContextFields {
+                stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
+                interrupt: self.execution_interrupt.attention_flag(),
+                table: std::ptr::null(),
+                vm: (self as *mut Self).cast(),
+                env,
+                entry_stack: 0,
+                guard_start: 0,
+                guard_end: 0,
+                globals: std::ptr::null(),
+                table_words: std::ptr::null(),
+                callout: import_callout as Callout as usize,
+                call_reference: reference_callout as ReferenceCallout as usize,
+                compiled: std::ptr::null(),
+                program,
+                import_callouts: import_callouts_ptr,
+                known_callouts: known_callouts_ptr,
+                reference_callouts: reference_callouts_ptr,
+                memory: Value::UNDEFINED,
+                memory_length: 0,
+                raised: None,
+                call_reference_diagnostic: 0,
+                reference_call_sites: std::ptr::null(),
+                reference_call_site_count: 0,
+                poll_start: poll.map_or(0, |(start, _)| start),
+                poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
+                emscripten_memcpy_fast_path_hits: emscripten_memcpy_fast_path_hits_ptr,
+                import_callout_counts: std::ptr::null(),
+                import_callout_count: 0,
+                adapter_payload: std::ptr::null_mut(),
+            },
+            interrupt_owner: std::ptr::null(),
+            instance: std::ptr::null(),
+            native_roots: &mut *self.native_roots,
+            memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
+            wasm_gc_records: self.heap_reads().wasm_gc_record_base().map_or(0, |base| base as usize),
+        }
+    }
+
+    /// The value an offered run returns from its entry's `out` register, of the entry's `result` type.
+    fn offered_value(&mut self, result: Option<quench_runtime::WasmType>, program: ProgramId, out: u64) -> Option<Value> {
+        match result {
+            Some(ty) => match Kind::of(ty)? {
+                Kind::I32 => Some(Value::integer(out as u32 as i32)),
+                Kind::I64 => Some(self.encode_bits64(out)),
+                Kind::Reference => Some(Value::from_bits(out)),
+            },
+            None => self.programs.constant(program, VOID_RESULT_CONSTANT),
+        }
+    }
+}
+
+/// The callout counts of one offered run, which compiled code bumps through raw pointers (null
+/// where the program keeps no diagnostics).
+#[derive(Default)]
+struct OfferedCounts {
+    import: u64,
+    known: u64,
+    reference: u64,
+    emscripten_memcpy_fast_path_hits: u64,
+}
+
+impl OfferedCounts {
+    /// Pointers to the counts for compiled code to bump, in the order of the call context's
+    /// `import_callouts`, `known_callouts`, `reference_callouts` and `emscripten_memcpy_fast_path_hits`.
+    fn pointers(&mut self, diagnostics: bool) -> (*mut u64, *mut u64, *mut u64, *mut u64) {
+        if diagnostics {
+            (
+                &mut self.import as *mut u64,
+                &mut self.known as *mut u64,
+                &mut self.reference as *mut u64,
+                &mut self.emscripten_memcpy_fast_path_hits as *mut u64,
+            )
+        } else {
+            (
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        }
+    }
+
+    /// Adds the counts to the diagnostics of the program they ran in.
+    fn record(&self, stats: &quench_runtime::vm::engine_types::WasmJitDiagnostics) {
+        stats.compiled_to_vm_callouts.set(
+            stats
+                .compiled_to_vm_callouts
+                .get()
+                .saturating_add(self.import)
+                .saturating_add(self.known)
+                .saturating_add(self.reference),
+        );
+        stats.compiled_import_callouts.set(
+            stats
+                .compiled_import_callouts
+                .get()
+                .saturating_add(self.import),
+        );
+        stats.compiled_known_callouts.set(
+            stats
+                .compiled_known_callouts
+                .get()
+                .saturating_add(self.known),
+        );
+        stats.compiled_reference_callouts.set(
+            stats
+                .compiled_reference_callouts
+                .get()
+                .saturating_add(self.reference),
+        );
+        stats.emscripten_memcpy_fast_path_hits.set(
+            stats
+                .emscripten_memcpy_fast_path_hits
+                .get()
+                .saturating_add(self.emscripten_memcpy_fast_path_hits),
+        );
     }
 }

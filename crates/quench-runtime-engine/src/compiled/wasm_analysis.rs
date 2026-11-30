@@ -158,6 +158,49 @@ impl Analysis<'_> {
             .map(|_| std::time::Instant::now());
         let memory_before = plan_started.and_then(|_| jit_memory_snapshot());
         let function = &self.code.function(index);
+        let (params, result, parameter_base) = self.checked_signature(index, function)?;
+        let memory_register = crate::dispatch_fast::memory_register(function);
+        let instructions: Vec<WideInstruction> = function
+            .code
+            .iter()
+            .map(|packed| function.widened(*packed))
+            .collect();
+        let entry = Self::entry_state(function, &params, parameter_base)?;
+        let (states, catches, bound) = self.settle_states(
+            index,
+            function,
+            &instructions,
+            callable,
+            (memory_register, memory_slot),
+            result,
+            entry,
+        )?;
+        let operands = Self::operand_facts(&states, &instructions, function, bound);
+        let seconds = Self::second_binding_facts(&states, &instructions, function);
+        let references = Self::reference_registers(&states);
+        let gc_reads = Self::gc_read_kinds(&states, &instructions, function);
+        if let Some(started) = plan_started {
+            plan_report::report(index, started, memory_before, instructions.len(), usize::from(function.registers), &states);
+        }
+        Some(Plan {
+            params,
+            result,
+            operands,
+            seconds,
+            references,
+            gc_reads,
+            registers: function.registers,
+            catches,
+        })
+    }
+
+    /// The signature a plan admits for function `index`, with its parameter register base; a
+    /// function outside it is rejected with its reason.
+    fn checked_signature(
+        &self,
+        index: usize,
+        function: &Function,
+    ) -> Option<(Vec<quench_runtime::WasmType>, Option<quench_runtime::WasmType>, usize)> {
         let Some(signature) = self.signature(index as u32) else {
             self.reject(index, || "missing-signature".into());
             return None;
@@ -186,17 +229,15 @@ impl Analysis<'_> {
             self.reject(index, || "missing-parameter-register-base".into());
             return None;
         };
-        let registers = usize::from(function.registers);
-        if parameter_base + params.len() > registers {
+        if parameter_base + params.len() > usize::from(function.registers) {
             self.reject(index, || "parameters-outside-register-window".into());
             return None;
         }
-        let memory_register = crate::dispatch_fast::memory_register(function);
-        let instructions: Vec<WideInstruction> = function
-            .code
-            .iter()
-            .map(|packed| function.widened(*packed))
-            .collect();
+        Some((params, result, parameter_base))
+    }
+
+    /// The state at entry: each parameter's kind in its register.
+    fn entry_state(function: &Function, params: &[quench_runtime::WasmType], parameter_base: usize) -> Option<AnalysisState> {
         let mut entry = AnalysisState::new();
         for (offset, ty) in params.iter().enumerate() {
             entry.set(
@@ -205,6 +246,21 @@ impl Analysis<'_> {
                 Slot::Value(Kind::of(*ty)?),
             )?;
         }
+        Some(entry)
+    }
+
+    /// The register state at each instruction once the worklist settles from `entry`, with the
+    /// function's catch frame; `None` where the function is rejected.
+    fn settle_states(
+        &self,
+        index: usize,
+        function: &Function,
+        instructions: &[WideInstruction],
+        callable: &quench_runtime::bitset::BitSet,
+        memory: (Option<u16>, &mut Option<u32>),
+        result: Option<quench_runtime::WasmType>,
+        entry: AnalysisState,
+    ) -> Option<(Vec<Option<AnalysisState>>, Vec<Option<wasm_catch::Catch>>, u16)> {
         let mut states: Vec<Option<AnalysisState>> = vec![None; instructions.len()];
         states[0] = Some(entry);
         let mut work = vec![0usize];
@@ -229,7 +285,7 @@ impl Analysis<'_> {
                     instruction,
                     &mut state,
                     callable,
-                    (memory_register, memory_slot),
+                    (memory.0, &mut *memory.1),
                     result,
                 )
                 .is_none()
@@ -255,26 +311,48 @@ impl Analysis<'_> {
                 }
             }
         }
-        let operands = states
+        Some((states, catches, bound))
+    }
+
+    /// Per instruction, the operand fact of its reachable state (`Plan::operands`).
+    fn operand_facts(
+        states: &[Option<AnalysisState>],
+        instructions: &[WideInstruction],
+        function: &Function,
+        bound: u16,
+    ) -> Vec<Option<Slot>> {
+        states
             .iter()
-            .zip(&instructions)
+            .zip(instructions)
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
                 let operand = Step::of(instruction.op(), instruction.imm())
                     .map_or(instruction.b(), |step| step.operand(*instruction, function.registers));
                 Some(state.get(operand, bound).unwrap_or(Slot::Conflict))
             })
-            .collect();
-        let seconds: Vec<Option<Slot>> = states
+            .collect()
+    }
+
+    /// Per instruction, the second binding fact of a table copy or segment init (`Plan::seconds`).
+    fn second_binding_facts(
+        states: &[Option<AnalysisState>],
+        instructions: &[WideInstruction],
+        function: &Function,
+    ) -> Vec<Option<Slot>> {
+        states
             .iter()
-            .zip(&instructions)
+            .zip(instructions)
             .map(|(state, instruction)| {
                 let state = state.as_ref()?;
                 let register = Step::of(instruction.op(), instruction.imm())?.second_binding(*instruction)?;
                 state.get(register, function.registers)
             })
-            .collect();
-        let references: Vec<Vec<u16>> = states
+            .collect()
+    }
+
+    /// Per instruction, the registers its state holds as references (`Plan::references`).
+    fn reference_registers(states: &[Option<AnalysisState>]) -> Vec<Vec<u16>> {
+        states
             .iter()
             .map(|state| {
                 state.as_ref().map_or_else(Vec::new, |state| {
@@ -286,10 +364,18 @@ impl Analysis<'_> {
                         .collect()
                 })
             })
-            .collect();
-        let gc_reads: Vec<Vec<(u16, Kind)>> = states
+            .collect()
+    }
+
+    /// Per instruction, the kinds of the registers its allocating reads take (`Plan::gc_reads`).
+    fn gc_read_kinds(
+        states: &[Option<AnalysisState>],
+        instructions: &[WideInstruction],
+        function: &Function,
+    ) -> Vec<Vec<(u16, Kind)>> {
+        states
             .iter()
-            .zip(&instructions)
+            .zip(instructions)
             .map(|(state, instruction)| {
                 let (Some(state), Some(reads)) = (state.as_ref(), allocating_reads(*instruction).or_else(|| wasm_exception_stage::reads(*instruction))) else {
                     return Vec::new();
@@ -305,20 +391,7 @@ impl Analysis<'_> {
                     .collect::<Option<Vec<_>>>()
                     .unwrap_or_default()
             })
-            .collect();
-        if let Some(started) = plan_started {
-            plan_report::report(index, started, memory_before, instructions.len(), registers, &states);
-        }
-        Some(Plan {
-            params,
-            result,
-            operands,
-            seconds,
-            references,
-            gc_reads,
-            registers: function.registers,
-            catches,
-        })
+            .collect()
     }
 
     /// Check `instruction` has a compiled denotation in `state`, and apply its
