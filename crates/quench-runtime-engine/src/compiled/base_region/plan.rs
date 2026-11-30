@@ -183,22 +183,31 @@ fn site_holes(decoded: &Decoded, heap: Heap, base: u64, [dst_hole, a_hole, _]: [
     let folded = decoded.folded.map_or(0, Folded::word);
     let object = dst_hole | a_hole << numeric::site_bits::SITE_OBJECT_AT;
     Some(padded_holes(match heap {
-        Heap::IcGet | Heap::IcKnownGet => { let ic = decoded.ic.unwrap_or_default(); [object, upper, ic & u64::from(u32::MAX), ic >> u32::BITS, 0] }
-        Heap::IcSet { .. } | Heap::IcKnownSet { admitted: false, .. } => { let ic = decoded.ic.unwrap_or_default(); [base, a_hole, u64::from(decoded.atom.unwrap_or_default()), ic & u64::from(u32::MAX), ic >> u32::BITS] }
-        // An admitted store takes no atom test, so its shape is hole 2 (`slot_store::proved_known_store`) and the offset hole 3.
-        Heap::IcKnownSet { admitted: true, .. } => { let ic = decoded.ic.unwrap_or_default(); [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0] }
-        // The flat rows read no shape: the offset follows the atom where the store tests it (`IcKnownSetFlat`), else leads.
-        Heap::IcKnownGetFlat => { let ic = decoded.ic.unwrap_or_default(); [object, upper, 0, ic >> u32::BITS, 0] }
-        Heap::IcKnownSetFlat { admitted: false, .. } => { let ic = decoded.ic.unwrap_or_default(); [base, a_hole, u64::from(decoded.atom.unwrap_or_default()), ic >> u32::BITS, 0] }
-        Heap::IcKnownSetFlat { admitted: true, .. } => { let ic = decoded.ic.unwrap_or_default(); [base, a_hole, ic >> u32::BITS, 0, 0] }
         Heap::SiteStore => [base, a_hole, decoded.hole, decoded.admitted_tags(), 0],
         Heap::ThisStore => [0, a_hole, decoded.hole, decoded.admitted_tags(), 0],
         Heap::ThisSite | Heap::ThisChain => [dst_hole, upper, decoded.hole, 0, 0],
         Heap::Site | Heap::SiteChain => [object, upper, decoded.hole, 0, 0],
         Heap::Held => [object, folded, decoded.hole, 0, 0],
         Heap::ThisHeld => [dst_hole, folded, decoded.hole, 0, 0],
-        _ => return None,
+        _ => ic_site_holes(decoded, heap, [base, a_hole, object, upper])?,
     }))
+}
+
+/// The holes of an inline-cache site row (`Heap::IcGet` and the other `Ic` rows): the receiver and offset holes, the
+/// atom and the cache entry's words, as the row reads them. `holes` is `[base, a_hole, object, upper]`.
+fn ic_site_holes(decoded: &Decoded, heap: Heap, [base, a_hole, object, upper]: [u64; 4]) -> Option<[u64; HOLES]> {
+    let ic = decoded.ic.unwrap_or_default();
+    Some(match heap {
+        Heap::IcGet | Heap::IcKnownGet => [object, upper, ic & u64::from(u32::MAX), ic >> u32::BITS, 0],
+        Heap::IcSet { .. } | Heap::IcKnownSet { admitted: false, .. } => [base, a_hole, u64::from(decoded.atom.unwrap_or_default()), ic & u64::from(u32::MAX), ic >> u32::BITS],
+        // An admitted store takes no atom test, so its shape is hole 2 (`slot_store::proved_known_store`) and the offset hole 3.
+        Heap::IcKnownSet { admitted: true, .. } => [base, a_hole, ic & u64::from(u32::MAX), ic >> u32::BITS, 0],
+        // The flat rows read no shape: the offset follows the atom where the store tests it (`IcKnownSetFlat`), else leads.
+        Heap::IcKnownGetFlat => [object, upper, 0, ic >> u32::BITS, 0],
+        Heap::IcKnownSetFlat { admitted: false, .. } => [base, a_hole, u64::from(decoded.atom.unwrap_or_default()), ic >> u32::BITS, 0],
+        Heap::IcKnownSetFlat { admitted: true, .. } => [base, a_hole, ic >> u32::BITS, 0, 0],
+        _ => return None,
+    })
 }
 
 /// The hole values of a heap row of `decoded`, given its holes of destination, first and second operand.
@@ -281,26 +290,35 @@ fn ic_plan(decoded: &Decoded, homes: &Homes, heap: Heap, pc: u32, [(dst, dst_hol
     // proof leaves unless it is a direct object. The destination is a frame slot (`repr::keep_typed_reads`).
     let delivered = (heap == Heap::Site && decoded.typed.is_some_and(|dependency| dependency.ty == quench_runtime::typed_ir::Type::DIRECT_OBJECT_FAMILY))
         .then(|| proof_row(dst_hole, pc)).transpose()?;
-    let int = decoded.slot.is_some_and(|ty| ty.is_subtype(quench_runtime::typed_ir::Type::INT32));
-    let ic = match (heap, decoded.proven, decoded.flat) {
-        (Heap::Site, false, _) => Heap::IcGet,
-        (Heap::Site, true, false) => Heap::IcKnownGet,
-        (Heap::Site, true, true) => Heap::IcKnownGetFlat,
-        (_, false, _) => Heap::IcSet { int },
-        (_, true, false) => Heap::IcKnownSet { int, admitted: decoded.admitted },
-        (_, true, true) => Heap::IcKnownSetFlat { int, admitted: decoded.admitted },
-    };
-    // A known get whose slot the fact store proved a Number (`Decoded::typed`, kept by `repr::keep_typed_reads`)
-    // takes the row variant that delivers to its pinned double untested: its entry flag cleared. An object slot
-    // has no such variant: its destination is a direct object by the dependency alone (`proofs::typed_object`).
-    let untested = ic == Heap::IcKnownGet && decoded.typed.is_some_and(|dependency| dependency.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)) && matches!(dst, Place::PinF(_));
-    let row = HeapRow { heap: ic, dst, a, b: Place::Mem, entry: !untested };
+    let ic = ic_heap(decoded, heap);
+    let row = HeapRow { heap: ic, dst, a, b: Place::Mem, entry: !untested_get(decoded, ic, dst) };
     let holes = heap_holes(decoded, homes, ic, false, [dst_hole, a_hole, 0]);
     let mut fast = Planned::single(base_rows::stencil(row)?, holes, Some(pc + 1), None);
     fast.exits = vec![Exit::Ahead(1)];
     site.post.extend(proof);
     site.post.extend(delivered);
     Ok(super::steps::behind(fast, site))
+}
+
+/// The inline-cache row a site's heap row takes (`Heap::IcGet` and the other `Ic` rows), by whether the site is a get or a set,
+/// its shape is proven, its slot is flat, and whether its slot holds an int32.
+fn ic_heap(decoded: &Decoded, heap: Heap) -> Heap {
+    let int = decoded.slot.is_some_and(|ty| ty.is_subtype(quench_runtime::typed_ir::Type::INT32));
+    match (heap, decoded.proven, decoded.flat) {
+        (Heap::Site, false, _) => Heap::IcGet,
+        (Heap::Site, true, false) => Heap::IcKnownGet,
+        (Heap::Site, true, true) => Heap::IcKnownGetFlat,
+        (_, false, _) => Heap::IcSet { int },
+        (_, true, false) => Heap::IcKnownSet { int, admitted: decoded.admitted },
+        (_, true, true) => Heap::IcKnownSetFlat { int, admitted: decoded.admitted },
+    }
+}
+
+/// Whether a known get of `ic` into `dst` takes the row variant that delivers to its pinned double untested (its entry flag
+/// cleared): a get whose slot the fact store proved a Number (`Decoded::typed`, kept by `repr::keep_typed_reads`). An object
+/// slot has no such variant: its destination is a direct object by the dependency alone (`proofs::typed_object`).
+fn untested_get(decoded: &Decoded, ic: Heap, dst: Place) -> bool {
+    ic == Heap::IcKnownGet && decoded.typed.is_some_and(|dependency| dependency.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)) && matches!(dst, Place::PinF(_))
 }
 
 /// The row that leaves at the next instruction unless the object register at frame offset `receiver` is
@@ -386,27 +404,43 @@ fn planned_row(decoded: &Decoded, layout: &Layout, pc: u32, (general, variant): 
     let (a, a_hole) = operand(homes, decoded.a);
     let (b, b_hole) = operand(homes, decoded.b);
     let (dst, dst_hole) = operand(homes, decoded.dst.map(Source::Register));
-    // A double row reads an int32 constant as the double it converts to: a constant word, which no code folds.
-    let double = |place, hole: u64| if place == Place::Imm { (Place::Const, f64::from(hole as u32 as i32).to_bits()) } else { (place, hole) };
-    let floats = [dst, a, b].iter().any(|place| matches!(place, Place::PinF(_))) && decoded.heap.is_none();
-    let ((a, a_hole), (b, b_hole)) = if floats { (double(a, a_hole), double(b, b_hole)) } else { ((a, a_hole), (b, b_hole)) };
+    let ((a, a_hole), (b, b_hole)) = double_operands(decoded, dst, (a, a_hole), (b, b_hole));
     if let Some(heap) = decoded.heap {
-        // A store whose operand's type its slot's observation does not admit is the VM's own.
-        if let Some(step) = decoded.declines(a) {
-            return plan_step(&Decoded::step(step, None), layout, pc, helpers);
-        }
-        let planned = heap_plan(decoded, homes, heap, pc, [(dst, dst_hole), (a, a_hole), (b, b_hole)])?;
-        return Ok(if decoded.recheck { planned.after(vec![stores_guard(pc)?]) } else { planned });
+        return heap_row(decoded, layout, pc, helpers, heap, [(dst, dst_hole), (a, a_hole), (b, b_hole)]);
     }
     // A frame slot the int32 proof holds reads as the int32 its low bits hold, with no tag test (`proven_int_operands`).
     // A kind whose library holds no MemInt row for that operand keeps the tested read.
-    let proven_a = if a == Place::Mem && decoded.int_a { Place::MemInt } else { a };
-    let proven_b = if b == Place::Mem && decoded.int_b { Place::MemInt } else { b };
+    let proven_a = proven_int_place(a, decoded.int_a);
+    let proven_b = proven_int_place(b, decoded.int_b);
     if (proven_a, proven_b) != (a, b)
         && let Ok(planned) = number_plan(decoded, layout, pc, (general, variant, helpers), [(dst, dst_hole), (proven_a, a_hole), (proven_b, b_hole)]) {
         return Ok(planned);
     }
     number_plan(decoded, layout, pc, (general, variant, helpers), [(dst, dst_hole), (a, a_hole), (b, b_hole)])
+}
+
+/// The operands of a number row. A double row reads an int32 constant as the double it converts to: a constant word, which no
+/// code folds. Applies where a register operand is a pinned double and the row is no heap row.
+fn double_operands(decoded: &Decoded, dst: Place, (a, a_hole): (Place, u64), (b, b_hole): (Place, u64)) -> ((Place, u64), (Place, u64)) {
+    let double = |place, hole: u64| if place == Place::Imm { (Place::Const, f64::from(hole as u32 as i32).to_bits()) } else { (place, hole) };
+    let floats = [dst, a, b].iter().any(|place| matches!(place, Place::PinF(_))) && decoded.heap.is_none();
+    if floats { (double(a, a_hole), double(b, b_hole)) } else { ((a, a_hole), (b, b_hole)) }
+}
+
+/// A frame slot the int32 proof holds (`proven`) reads as the int32 its low bits hold, with no tag test: its `MemInt` place.
+fn proven_int_place(place: Place, proven: bool) -> Place {
+    if place == Place::Mem && proven { Place::MemInt } else { place }
+}
+
+/// The row of a heap instruction: the VM's own step where the stored operand's type its slot does not admit, else the heap
+/// row's plan, with the store guard behind it where the proofs re-admit the store (`Decoded::recheck`).
+fn heap_row(decoded: &Decoded, layout: &Layout, pc: u32, helpers: LaneHelpers, heap: Heap, [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3]) -> Result<Planned, String> {
+    // A store whose operand's type its slot's observation does not admit is the VM's own.
+    if let Some(step) = decoded.declines(a) {
+        return plan_step(&Decoded::step(step, None), layout, pc, helpers);
+    }
+    let planned = heap_plan(decoded, &layout.homes, heap, pc, [(dst, dst_hole), (a, a_hole), (b, b_hole)])?;
+    Ok(if decoded.recheck { planned.after(vec![stores_guard(pc)?]) } else { planned })
 }
 
 /// The run's stores test before a store the proofs re-admit (`Decoded::recheck`), a mid-body guard: a miss leaves at the
@@ -423,23 +457,29 @@ fn number_plan(decoded: &Decoded, layout: &Layout, pc: u32, (general, variant, h
     let ((kind, [dst, a, b]), holes_in) = folded(kind, [(dst, dst_hole), (a, a_hole), (b, b_hole)]);
     let [dst_hole, a_hole, b_hole] = holes_in;
     let (row, stencil) = chosen_row(kind, [dst, a, b], variant, general)?;
-    let interrupt = std::mem::offset_of!(super::super::CallContext, head.interrupt) as u64;
     let exits = polls || !matches!(kind, Kind::Jump | Kind::Move) || holds_number(dst);
+    // A commutative row whose operands the stencil serves in the other order carries their holes swapped.
+    let swapped = numeric::library::commutes(row.kind as u8) && numeric::library::canonical(row.code()).2 != row.code().2;
+    let (a_hole, b_hole) = if swapped { (b_hole, a_hole) } else { (a_hole, b_hole) };
+    let holes = number_holes(decoded, polls, [dst_hole, a_hole, b_hole]);
+    let planned = Planned { node: Some(Node::Number(numeric::library::canonical(row.code()))), ..Planned::single(stencil, holes, decoded.target, exits.then_some(pc)) };
+    if decoded.generic && variant == Variant::Concat && decoded.kind == Kind::Add {
+        return concat_run(decoded, layout, pc, planned, helpers);
+    }
+    Ok(planned)
+}
+
+/// The holes of a number row: a poll's interrupt, counter and attention words where `polls`, else the operands' holes and the
+/// case slot's maximum.
+fn number_holes(decoded: &Decoded, polls: bool, [dst_hole, a_hole, b_hole]: [u64; 3]) -> [u64; HOLES] {
+    let interrupt = std::mem::offset_of!(super::super::CallContext, head.interrupt) as u64;
     // A poll row also names where the run's backward-edge counter lives (`jump_row`).
     let counter = [std::mem::offset_of!(super::super::CallContext, head.adapter_payload) as u64, std::mem::offset_of!(super::super::JsStepDispatch, head.loop_entry) as u64];
     // A poll reads the process-wide attention byte first (hole 3), so its common case is one byte load.
     let attention = quench_runtime::execution_interrupt::attention_address();
     // A case slot's maximum rides in hole 3 (`Decoded::hole`); no other numeric row names a fourth hole.
     let bound = if decoded.kind == Kind::IntCase { decoded.hole } else { 0 };
-    // A commutative row whose operands the stencil serves in the other order carries their holes swapped.
-    let swapped = numeric::library::commutes(row.kind as u8) && numeric::library::canonical(row.code()).2 != row.code().2;
-    let (a_hole, b_hole) = if swapped { (b_hole, a_hole) } else { (a_hole, b_hole) };
-    let holes = padded_holes(if polls { [interrupt, counter[0], counter[1], attention] } else { [dst_hole, a_hole, b_hole, bound] });
-    let planned = Planned { node: Some(Node::Number(numeric::library::canonical(row.code()))), ..Planned::single(stencil, holes, decoded.target, exits.then_some(pc)) };
-    if decoded.generic && variant == Variant::Concat && decoded.kind == Kind::Add {
-        return concat_run(decoded, layout, pc, planned, helpers);
-    }
-    Ok(planned)
+    padded_holes(if polls { [interrupt, counter[0], counter[1], attention] } else { [dst_hole, a_hole, b_hole, bound] })
 }
 
 /// The run of a string `+` site (`Variant::Concat`) at `pc`: the numeric row `fast` is the fast arm, which takes Number
