@@ -786,7 +786,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
     #[inline]
     unsafe fn realloc(&self, block: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let owned = owns(block);
-        if !owned && !ENABLED.load(Ordering::Relaxed) && !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed) {
+        if !owned && !ENABLED.load(Ordering::Relaxed) && outside_dump(block) {
             // SAFETY: the system allocator's block, and it serves every request.
             return unsafe { System.realloc(block, layout, new_size) };
         }
@@ -796,7 +796,7 @@ unsafe impl GlobalAlloc for QuenchAlloc {
         if owned && Self::small_class(layout) == Self::small_class(new_layout) {
             return block;
         }
-        if !owned && !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed) && Self::system_keeps(block, new_layout) {
+        if !owned && outside_dump(block) && Self::system_keeps(block, new_layout) {
             // SAFETY: both sides are the system allocator's.
             return unsafe { System.realloc(block, layout, new_size) };
         }
@@ -810,6 +810,12 @@ unsafe impl GlobalAlloc for QuenchAlloc {
             new_block
         }
     }
+}
+
+/// Whether `block` is outside the dump arena and no dump is running: the system allocator's
+/// block, as far as `realloc` is concerned.
+fn outside_dump(block: *mut u8) -> bool {
+    !owns_dump(block) && !dump::DUMPING.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]
