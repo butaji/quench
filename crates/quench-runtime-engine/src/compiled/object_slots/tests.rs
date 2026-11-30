@@ -11,9 +11,7 @@ fn direct_field_plans_reject_dictionary_and_missing_receiver_shapes() {
 }
 
 #[cfg(feature = "jit")]
-#[test]
-fn checked_table_admits_once_without_admitting_receiver_handles() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+fn checked_table_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 3]);
     signature.returns.push(AbiParam::new(types::I64));
@@ -37,6 +35,14 @@ fn checked_table_admits_once_without_admitting_receiver_handles() {
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    native
+}
+
+#[cfg(feature = "jit")]
+#[test]
+fn checked_table_admits_once_without_admitting_receiver_handles() {
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let native = checked_table_function(&*isa);
     let guards = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
         .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Brif).count();
     // A receiver's family alone: a direct object's id names a record of the reservation.
