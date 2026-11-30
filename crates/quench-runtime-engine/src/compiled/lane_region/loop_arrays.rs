@@ -82,13 +82,7 @@ pub(crate) fn loop_arrays(unit: &super::super::lane_unit::Unit, loops: &[(usize,
         let written: BTreeSet<Register> = body.iter().flat_map(|candidate| writes(*candidate)).collect();
         let first = arrays.len();
         for (pc, instruction) in (header..).zip(body) {
-            let (base, stores) = match instruction.op() {
-                _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) => (instruction.operand_b().register_index(), false),
-                _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. })) => (Some(instruction.register_b()), true),
-                _ if super::native_calls::appends(intrinsics, pc) => (Some(instruction.register_c()), true),
-                _ if super::native_calls::searches(intrinsics, pc) => (Some(instruction.register_c()), false),
-                _ => continue,
-            };
+            let Some((base, stores)) = array_access(intrinsics, pc, *instruction) else { continue };
             // The kind the array held at entry is keyed by the instruction's operand register and,
             // where the access reads a copy, by the register it resolves to.
             let resolved = base.and_then(|base| array_source(unit, leaders, &written, (|at| captured(header, at), &held),
@@ -99,28 +93,48 @@ pub(crate) fn loop_arrays(unit: &super::super::lane_unit::Unit, loops: &[(usize,
                 ArraySource::Register(register) => base.filter(|base| !written.contains(base)).and_then(kind_of).or_else(|| kind_of(register)),
                 ArraySource::Capture(_) | ArraySource::Field(_) => None,
             };
-            // A double region stores raw doubles: a typed capture's raw NaN could carry a hole's
-            // bits (`heap::DOUBLE_LEN`), so its elements are read boxed, NaN canonical.
-            if views == ElementViews::Double && matches!(source, ArraySource::Capture(_)) { continue; }
-            // An append's array is a dense register's: the view of any other kind leaves the append to its helper.
-            if super::native_calls::appends(intrinsics, pc) && (views != ElementViews::Dense || matches!(source, ArraySource::Capture(_))) { continue; }
-            // A search's array is a dense register's too: its scan reads the words a dense view holds.
-            if super::native_calls::searches(intrinsics, pc) && (views != ElementViews::Dense || matches!(source, ArraySource::Capture(_))) { continue; }
+            if !view_admits(views, intrinsics, pc, source) { continue; }
             match arrays[first..].iter_mut().find(|array: &&mut LoopArray| array.source == source) {
                 Some(array) => array.writable |= stores,
-                None => {
-                    // The kind the array held at entry is the arm its accesses keep; an array the
-                    // observation saw no kind for takes the region's view.
-                    let views = match source {
-                        ArraySource::Capture(_) => ElementViews::Typed(None),
-                        ArraySource::Register(_) | ArraySource::Field(_) => kind.map_or(views, |kind| ElementViews::Typed(Some(kind))),
-                    };
-                    arrays.push(LoopArray { header, back, source, views, writable: stores });
-                }
+                None => admit_array(&mut arrays, (header, back), (source, kind), (views, stores)),
             }
         }
     }
     arrays.iter().copied().filter(|inner| !enclosed(&arrays, inner, &lowered)).collect()
+}
+
+/// The base register an instruction of a loop accesses as an array, and whether it stores it: an element read or write,
+/// or an append or search of an intrinsic. `None` where the instruction accesses no array.
+fn array_access(intrinsics: &super::native_calls::Intrinsics, pc: usize, instruction: WideInstruction) -> Option<(Option<Register>, bool)> {
+    match instruction.op() {
+        _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) => Some((instruction.operand_b().register_index(), false)),
+        _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. })) => Some((Some(instruction.register_b()), true)),
+        _ if super::native_calls::appends(intrinsics, pc) => Some((Some(instruction.register_c()), true)),
+        _ if super::native_calls::searches(intrinsics, pc) => Some((Some(instruction.register_c()), false)),
+        _ => None,
+    }
+}
+
+/// Whether the access at `pc` to `source` admits the region's `views`: a double region reads boxed elements of no capture
+/// (its raw NaN could carry a hole's bits, `heap::DOUBLE_LEN`), and an append's or search's array is a dense register's
+/// (the view of any other kind leaves it to its helper; a search's scan reads the words a dense view holds).
+fn view_admits(views: ElementViews, intrinsics: &super::native_calls::Intrinsics, pc: usize, source: ArraySource) -> bool {
+    let capture = matches!(source, ArraySource::Capture(_));
+    if views == ElementViews::Double && capture { return false; }
+    if super::native_calls::appends(intrinsics, pc) && (views != ElementViews::Dense || capture) { return false; }
+    if super::native_calls::searches(intrinsics, pc) && (views != ElementViews::Dense || capture) { return false; }
+    true
+}
+
+/// Admits a new hoisted array of `source` into `arrays` for the loop `(header, back)`. The kind the array held at entry is
+/// the arm its accesses keep; an array the observation saw no kind for takes the region's `views`.
+fn admit_array(arrays: &mut Vec<LoopArray>, (header, back): (usize, usize), (source, kind): (ArraySource, Option<quench_runtime::tier_surface::TypedArrayKind>),
+    (views, stores): (ElementViews, bool)) {
+    let views = match source {
+        ArraySource::Capture(_) => ElementViews::Typed(None),
+        ArraySource::Register(_) | ArraySource::Field(_) => kind.map_or(views, |kind| ElementViews::Typed(Some(kind))),
+    };
+    arrays.push(LoopArray { header, back, source, views, writable: stores });
 }
 
 /// Whether a loop of `arrays` that is `lowered` and encloses `inner`'s proves its source too.
