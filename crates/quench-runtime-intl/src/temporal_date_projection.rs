@@ -5,11 +5,17 @@ use crate::intl_prelude::*;
 
 use crate::temporal_date_parse::DEFAULT_REFERENCE_ISO_YEAR;
 
+mod conversions;
+mod parse;
+mod to_string;
 mod plain_month_day;
 mod plain_year_month;
 use plain_month_day::TemporalPlainMonthDayVm;
 use plain_year_month::TemporalPlainYearMonthVm;
 use plain_year_month::from::TemporalPlainYearMonthFromVm;
+pub(super) use conversions::{to_plain_month_day, to_plain_year_month, to_zoned_date_time};
+pub(super) use to_string::native;
+use parse::*;
 const DEFAULT_REFERENCE_ISO_DAY: u32 = 1;
 const MIN_SUPPORTED_ISO_MONTH: i32 = 4;
 const MAX_SUPPORTED_ISO_MONTH: i32 = 9;
@@ -81,6 +87,35 @@ const PLAIN_YEAR_MONTH_METHODS: &[(&str, Native)] = &[
     ("toPlainDate", Native::TemporalPlainYearMonthToPlainDate),
 ];
 
+const CALENDAR_PROJECTIONS: [(
+    &str,
+    Native,
+    Native,
+    Native,
+    &[(&str, Native)],
+    &[(&str, Native)],
+    bool,
+); 2] = [
+    (
+        "PlainMonthDay",
+        Native::TemporalPlainMonthDay,
+        Native::TemporalPlainMonthDayFrom,
+        Native::TemporalPlainMonthDayCompare,
+        PLAIN_MONTH_DAY_GETTERS,
+        PLAIN_MONTH_DAY_METHODS,
+        true,
+    ),
+    (
+        "PlainYearMonth",
+        Native::TemporalPlainYearMonth,
+        Native::TemporalPlainYearMonthFrom,
+        Native::TemporalPlainYearMonthCompare,
+        PLAIN_YEAR_MONTH_GETTERS,
+        PLAIN_YEAR_MONTH_METHODS,
+        false,
+    ),
+];
+
 #[quench_macros::ext(TemporalDateProjectionVm)]
 impl Vm {
     pub(super) fn install_temporal_calendar_projections(
@@ -88,26 +123,7 @@ impl Vm {
         p: &ResidualProgram,
         temporal: Value,
     ) -> Result<(), JsError> {
-        for (name, native, from, compare, getters, methods, is_month_day) in [
-            (
-                "PlainMonthDay",
-                Native::TemporalPlainMonthDay,
-                Native::TemporalPlainMonthDayFrom,
-                Native::TemporalPlainMonthDayCompare,
-                PLAIN_MONTH_DAY_GETTERS,
-                PLAIN_MONTH_DAY_METHODS,
-                true,
-            ),
-            (
-                "PlainYearMonth",
-                Native::TemporalPlainYearMonth,
-                Native::TemporalPlainYearMonthFrom,
-                Native::TemporalPlainYearMonthCompare,
-                PLAIN_YEAR_MONTH_GETTERS,
-                PLAIN_YEAR_MONTH_METHODS,
-                false,
-            ),
-        ] {
+        for (name, native, from, compare, getters, methods, is_month_day) in CALENDAR_PROJECTIONS {
             let constructor = self.native_with_realm(native, temporal, self.realm.globals);
             self.set_builtin_function_name(constructor, name)?;
             let prototype = self.object();
@@ -116,63 +132,85 @@ impl Vm {
             } else {
                 self.temporal_plain_year_month_proto = prototype;
             }
-            self.set_builtin_value_named(constructor, "prototype", prototype)?;
-            let prototype_atom = self.prototype_atom();
-            self.set_property_attributes(
-                constructor,
-                PropertyKey::string(prototype_atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-            self.set_builtin_value_named(prototype, "constructor", constructor)?;
+            self.link_projection_prototype(constructor, prototype)?;
             self.set_builtin_named(p, constructor, "from", from)?;
             self.set_builtin_named(p, constructor, "compare", compare)?;
-            for (property, getter) in getters {
-                let getter_value = self.native_value(*getter);
-                self.set_builtin_function_name(getter_value, &format!("get {property}"))?;
-                let atom = self.intern_atom(property);
-                self.set_property_with_attributes(
-                    prototype,
-                    atom,
-                    Value::UNDEFINED,
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: true,
-                        getter: Some(getter_value),
-                        setter: None,
-                    },
-                )?;
-            }
+            self.install_projection_getters(prototype, getters)?;
             for (method, native) in methods {
                 self.set_builtin_named(p, prototype, method, *native)?;
             }
-            if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) {
-                let tag = self
-                    .allocate_string(format!("Temporal.{name}").into());
-                self.set_symbol_property(prototype, symbol, tag)?;
-                self.set_property_attributes(
-                    prototype,
-                    PropertyKey::symbol(symbol),
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-            }
+            self.set_projection_tag(prototype, name)?;
             self.set_builtin_value_named(temporal, name, constructor)?;
         }
+        Ok(())
+    }
+
+    fn link_projection_prototype(
+        &mut self,
+        constructor: Value,
+        prototype: Value,
+    ) -> Result<(), JsError> {
+        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        let prototype_atom = self.prototype_atom();
+        self.set_property_attributes(
+            constructor,
+            PropertyKey::string(prototype_atom),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+        self.set_builtin_value_named(prototype, "constructor", constructor)
+    }
+
+    fn install_projection_getters(
+        &mut self,
+        prototype: Value,
+        getters: &[(&str, Native)],
+    ) -> Result<(), JsError> {
+        for (property, getter) in getters {
+            let getter_value = self.native_value(*getter);
+            self.set_builtin_function_name(getter_value, &format!("get {property}"))?;
+            let atom = self.intern_atom(property);
+            self.set_property_with_attributes(
+                prototype,
+                atom,
+                Value::UNDEFINED,
+                PropertyAttributes {
+                    writable: false,
+                    enumerable: false,
+                    configurable: true,
+                    accessor: true,
+                    getter: Some(getter_value),
+                    setter: None,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn set_projection_tag(&mut self, prototype: Value, name: &str) -> Result<(), JsError> {
+        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
+            return Ok(());
+        };
+        let tag = self.allocate_string(format!("Temporal.{name}").into());
+        self.set_symbol_property(prototype, symbol, tag)?;
+        self.set_property_attributes(
+            prototype,
+            PropertyKey::symbol(symbol),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
         Ok(())
     }
 
@@ -233,40 +271,8 @@ impl Vm {
         ) {
             return self.temporal_calendar_projection_compare(p, native, args);
         }
-        match self.heap_reads().get(this) {
-            Some(Cell::TemporalPlainMonthDay {
-                month,
-                day,
-                calendar,
-                reference_iso_year,
-                ..
-            }) if is_plain_month_day_native(native) => {
-                let (month, day, calendar, reference_iso_year) =
-                    (*month, *day, calendar.to_string(), *reference_iso_year);
-                return self.temporal_plain_month_day_native(
-                    p,
-                    native,
-                    args,
-                    (month, day, calendar, reference_iso_year),
-                );
-            }
-            Some(Cell::TemporalPlainYearMonth {
-                year,
-                month,
-                calendar,
-                reference_iso_day,
-                ..
-            }) if is_plain_year_month_native(native) => {
-                let (year, month, calendar, reference_iso_day) =
-                    (*year, *month, calendar.to_string(), *reference_iso_day);
-                return self.temporal_plain_year_month_native(
-                    p,
-                    native,
-                    args,
-                    (year, month, calendar, reference_iso_day),
-                );
-            }
-            _ => {}
+        if let Some(result) = self.temporal_calendar_projection_receiver(p, native, this, args) {
+            return result;
         }
         if matches!(
             native,
@@ -278,6 +284,46 @@ impl Vm {
             p,
             "Temporal calendar method called on incompatible receiver".into(),
         ))
+    }
+
+    fn temporal_calendar_projection_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
+        match self.heap_reads().get(this) {
+            Some(Cell::TemporalPlainMonthDay {
+                month,
+                day,
+                calendar,
+                reference_iso_year,
+                ..
+            }) if is_plain_month_day_native(native) => {
+                Some(self.temporal_plain_month_day_native(
+                    p,
+                    native,
+                    args,
+                    (*month, *day, calendar.to_string(), *reference_iso_year),
+                ))
+            }
+            Some(Cell::TemporalPlainYearMonth {
+                year,
+                month,
+                calendar,
+                reference_iso_day,
+                ..
+            }) if is_plain_year_month_native(native) => {
+                Some(self.temporal_plain_year_month_native(
+                    p,
+                    native,
+                    args,
+                    (*year, *month, calendar.to_string(), *reference_iso_day),
+                ))
+            }
+            _ => None,
+        }
     }
 
     fn temporal_calendar_projection_compare(
@@ -412,401 +458,4 @@ impl Vm {
             _ => Err(self.type_error(p, "Invalid calendar".into())),
         }
     }
-}
-
-fn is_plain_month_day_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainMonthDayCalendarIdGetter
-            | Native::TemporalPlainMonthDayDayGetter
-            | Native::TemporalPlainMonthDayMonthCodeGetter
-            | Native::TemporalPlainMonthDayEquals
-            | Native::TemporalPlainMonthDayToPlainDate
-            | Native::TemporalPlainMonthDayWith
-            | Native::TemporalPlainMonthDayValueOf
-    )
-}
-
-fn is_plain_year_month_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainYearMonthCalendarIdGetter
-            | Native::TemporalPlainYearMonthYearGetter
-            | Native::TemporalPlainYearMonthMonthGetter
-            | Native::TemporalPlainYearMonthMonthCodeGetter
-            | Native::TemporalPlainYearMonthEraGetter
-            | Native::TemporalPlainYearMonthEraYearGetter
-            | Native::TemporalPlainYearMonthReferenceISODayGetter
-            | Native::TemporalPlainYearMonthDaysInMonthGetter
-            | Native::TemporalPlainYearMonthDaysInYearGetter
-            | Native::TemporalPlainYearMonthMonthsInYearGetter
-            | Native::TemporalPlainYearMonthInLeapYearGetter
-            | Native::TemporalPlainYearMonthEquals
-            | Native::TemporalPlainYearMonthAdd
-            | Native::TemporalPlainYearMonthSubtract
-            | Native::TemporalPlainYearMonthUntil
-            | Native::TemporalPlainYearMonthSince
-            | Native::TemporalPlainYearMonthWith
-            | Native::TemporalPlainYearMonthValueOf
-            | Native::TemporalPlainYearMonthToPlainDate
-    )
-}
-
-fn parse_plain_month_day_string(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    text: &str,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
-    if text.contains(['\u{2212}', 'Z', 'z']) || text.starts_with("-000000") {
-        return Err(vm.range_error(p, "Invalid PlainMonthDay".into()));
-    }
-    if let Some(date) = temporal_date_parse::parse_plain_month_day_string(text) {
-        return Ok(date);
-    }
-    let (local, _, _) = crate::temporal_zoned_date_time::parse_iso_zoned_base(text)
-        .ok_or_else(|| vm.range_error(p, "Invalid PlainMonthDay".into()))?;
-    use chrono::Datelike;
-    let date = checked_iso_date(local.year(), local.month() as i32, local.day() as i32)
-        .ok_or_else(|| vm.range_error(p, "Invalid PlainMonthDay".into()))?;
-    let calendar = temporal_date_parse::parse_calendar_identifier(text)
-        .ok_or_else(|| vm.range_error(p, "Invalid calendar".into()))?;
-    Ok((date, calendar))
-}
-
-fn parse_plain_year_month_string(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    text: &str,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
-    if let Some(date) = temporal_date_parse::parse_plain_date_string(text) {
-        validate_plain_year_month_calendar_string(vm, p, text, &date.1)?;
-        return Ok(date);
-    }
-    if let Some((padded, year, month)) = normalize_year_month_date(text) {
-        if let Some(date) = temporal_date_parse::parse_plain_date_string(&padded) {
-            validate_plain_year_month_calendar_string(vm, p, text, &date.1)?;
-            return Ok(date);
-        }
-        if !text.contains(['Z', 'z'])
-            && let Some((local, _, _)) = crate::temporal_zoned_date_time::parse_iso_zoned_base(text)
-        {
-            use chrono::Datelike;
-            let date = checked_iso_date(local.year(), local.month() as i32, 1)
-                .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?;
-            let calendar = temporal_date_parse::parse_calendar_identifier(text)
-                .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?;
-            validate_plain_year_month_calendar_string(vm, p, text, &calendar)?;
-            return Ok((date, calendar));
-        }
-        if !text.contains(['Z', 'z'])
-            && let Ok(parsed) = parse_plain_year_month_boundary(vm, p, text, year, month) {
-                validate_plain_year_month_calendar_string(vm, p, text, &parsed.1)?;
-                return Ok(parsed);
-            }
-    }
-    Err(vm.range_error(p, "Invalid PlainYearMonth".into()))
-}
-
-fn validate_plain_year_month_calendar_string(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    text: &str,
-    calendar: &str,
-) -> Result<(), JsError> {
-    let base = text.split('[').next().unwrap_or(text);
-    if calendar != "iso8601" && !base.contains(['T', 't', ' ']) && base.len() <= BARE_YEAR_MONTH_LENGTH {
-        return Err(vm.range_error(p, "Invalid PlainYearMonth".into()));
-    }
-    Ok(())
-}
-
-fn normalize_year_month_date(text: &str) -> Option<(String, i32, u32)> {
-    let annotation = text.find('[').unwrap_or(text.len());
-    let (base, suffix) = text.split_at(annotation);
-    let time_start = base.find(['T', 't', ' ']).unwrap_or(base.len());
-    let (date, time) = base.split_at(time_start);
-    let (year, month) = year_month_components(date)?;
-    let time = normalize_iso_time(time)?;
-    Some((
-        format!("{year}-{month}-01{time}{suffix}"),
-        year.parse().ok()?,
-        month.parse().ok()?,
-    ))
-}
-
-fn normalize_iso_time(time: &str) -> Option<String> {
-    if time.is_empty() {
-        return Some(String::new());
-    }
-    let (designator, clock_and_offset) = time.split_at(1);
-    let offset_start = clock_and_offset
-        .find(['+', '-'])
-        .map(|index| index + 1)
-        .unwrap_or(time.len());
-    let (clock, offset) = time[1..].split_at(offset_start - 1);
-    let fraction_start = clock.find(['.', ',']).unwrap_or(clock.len());
-    let (clock, fraction) = clock.split_at(fraction_start);
-    let clock = match clock.len() {
-        BASIC_ISO_TIME_MINUTES_LENGTH => {
-            format!("{}:{}", &clock[..2], &clock[2..])
-        }
-        BASIC_ISO_TIME_SECONDS_LENGTH => {
-            format!("{}:{}:{}", &clock[..2], &clock[2..4], &clock[4..])
-        }
-        _ => clock.to_owned(),
-    };
-    let offset = normalize_iso_offset(offset)?;
-    Some(format!("{designator}{clock}{fraction}{offset}"))
-}
-
-fn normalize_iso_offset(offset: &str) -> Option<String> {
-    if offset.is_empty() {
-        return Some(String::new());
-    }
-    let (sign, digits) = offset.split_at(1);
-    match digits.len() {
-        BASIC_ISO_TIME_MINUTES_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
-            Some(format!("{sign}{}:{}", &digits[..2], &digits[2..]))
-        }
-        BASIC_ISO_TIME_SECONDS_LENGTH if digits.bytes().all(|byte| byte.is_ascii_digit()) => Some(format!(
-            "{sign}{}:{}:{}",
-            &digits[..2],
-            &digits[2..4],
-            &digits[4..]
-        )),
-        _ => Some(offset.to_owned()),
-    }
-}
-
-fn year_month_components(date: &str) -> Option<(&str, &str)> {
-    if date.bytes().all(|byte| byte.is_ascii_digit()) {
-        return compact_year_month_components(date, BASIC_ISO_YEAR_LENGTH);
-    }
-    if date.starts_with(['+', '-']) && date[1..].bytes().all(|byte| byte.is_ascii_digit()) {
-        return compact_year_month_components(date, EXTENDED_ISO_YEAR_LENGTH);
-    }
-    let fields = date.split('-').collect::<Vec<_>>();
-    match fields.as_slice() {
-        ["", year, month] if valid_iso_month(month) => Some((&date[..year.len() + 1], *month)),
-        ["", year, month, day] if valid_iso_month(month) && valid_iso_day(day) => {
-            Some((&date[..year.len() + 1], *month))
-        }
-        [year, month] if valid_iso_month(month) => Some((*year, *month)),
-        [year, month, day] if valid_iso_month(month) && valid_iso_day(day) => Some((*year, *month)),
-        _ => None,
-    }
-}
-
-fn valid_iso_month(value: &str) -> bool {
-    value.len() == ISO_MONTH_CODE_DIGITS && value.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn valid_iso_day(value: &str) -> bool {
-    valid_iso_month(value)
-}
-
-/// The year and month of a compact `YYYYMM[DD]` or `±YYYYYYMM[DD]` date whose year is `year_length`
-/// characters: the month is the two digits after the year, and an optional day follows.
-fn compact_year_month_components(date: &str, year_length: usize) -> Option<(&str, &str)> {
-    let month_end = year_length + ISO_MONTH_CODE_DIGITS;
-    (date.len() == month_end || date.len() == month_end + ISO_MONTH_CODE_DIGITS)
-        .then(|| (&date[..year_length], &date[year_length..month_end]))
-}
-
-fn parse_plain_year_month_boundary(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    text: &str,
-    year: i32,
-    month: u32,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
-    let lower_edge = year == crate::temporal_date::MIN_ISO_YEAR && month as i32 == MIN_SUPPORTED_ISO_MONTH;
-    let upper_edge = year == crate::temporal_date::MAX_ISO_YEAR && month as i32 == MAX_SUPPORTED_ISO_MONTH;
-    if !lower_edge && !upper_edge {
-        return Err(vm.range_error(p, "Invalid PlainYearMonth".into()));
-    }
-    let calendar = if !text.contains('[') {
-        "iso8601".to_owned()
-    } else {
-        temporal_date_parse::parse_calendar_identifier(text)
-            .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?
-    };
-    Ok((
-        crate::temporal_date::IsoDate {
-            year,
-            month,
-            day: DEFAULT_REFERENCE_ISO_DAY,
-        },
-        calendar,
-    ))
-}
-
-pub(super) fn to_plain_month_day(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    this: Value,
-) -> Result<Value, JsError> {
-    let (year, month, day, calendar) = vm.temporal_plain_date_slots(p, this)?;
-    let constructor = vm.native_value(Native::TemporalPlainMonthDay);
-    vm.make_plain_month_day_from_iso_date(p, constructor, (year, month, day), calendar, true)
-}
-
-pub(super) fn to_plain_year_month(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    this: Value,
-) -> Result<Value, JsError> {
-    let (year, month, day, calendar) = vm.temporal_plain_date_slots(p, this)?;
-    let reference_iso_day = quench_intl::calendar_fields_from_iso(year, month, day, &calendar)
-        .and_then(|fields| {
-            quench_intl::calendar_year_month_reference_date(
-                fields.year,
-                fields.month,
-                &calendar,
-                false,
-            )
-        })
-        .map_or(DEFAULT_REFERENCE_ISO_DAY, |(_, _, day)| day);
-    Ok(vm.allocate_cell(Cell::TemporalPlainYearMonth {
-        object: Box::new(Vm::empty_object(vm.temporal_plain_year_month_proto)),
-        year,
-        month,
-        calendar: Box::new(calendar),
-        reference_iso_day,
-    }))
-}
-
-pub(super) fn to_zoned_date_time(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    this: Value,
-    args: &[Value],
-) -> Result<Value, JsError> {
-    let (year, month, day, calendar) = vm.temporal_plain_date_slots(p, this)?;
-    let item = args.first().copied().unwrap_or(Value::UNDEFINED);
-    let (time_zone_value, time_value) = if vm.is_object_like(item) {
-        let time_zone_atom = vm.intern_atom("timeZone");
-        let time_zone = vm.get_property(p, item, time_zone_atom)?;
-        if time_zone.is_undefined() {
-            return Err(vm.type_error(p, "Invalid time zone".into()));
-        }
-        let plain_time_atom = vm.intern_atom("plainTime");
-        let plain_time = vm.get_property(p, item, plain_time_atom)?;
-        (time_zone, plain_time)
-    } else {
-        (item, Value::UNDEFINED)
-    };
-    if time_zone_value.is_undefined() {
-        return Err(vm.type_error(p, "Invalid time zone".into()));
-    }
-    let time_zone = vm.temporal_timezone_id(p, time_zone_value)?;
-    let time = if time_value.is_undefined() {
-        [0; TIME_OF_DAY_FIELD_COUNT]
-    } else {
-        crate::temporal_plain_date_time_conversion::to_time(vm, p, time_value)?
-    };
-    let [hour, minute, second, millisecond, microsecond, nanosecond] = time;
-    let mut to_unsigned =
-        |field| u32::try_from(field).map_err(|_| vm.range_error(p, "Invalid PlainTime".into()));
-    let time = [
-        to_unsigned(hour)?,
-        to_unsigned(minute)?,
-        to_unsigned(second)?,
-        to_unsigned(millisecond)?,
-        to_unsigned(microsecond)?,
-        to_unsigned(nanosecond)?,
-    ];
-    if time_value.is_undefined() {
-        let epoch_nanoseconds = crate::temporal_zoned_date_time::timezone_start_of_day_epoch(
-            crate::temporal_date::IsoDate { year, month, day },
-            &time_zone,
-        )
-        .ok_or_else(|| vm.range_error(p, "Invalid ZonedDateTime".into()))?;
-        let temporal_atom = vm.intern_atom("Temporal");
-        let temporal = vm.get_property(p, vm.realm.globals, temporal_atom)?;
-        let constructor_atom = vm.intern_atom("ZonedDateTime");
-        let constructor = vm.get_property(p, temporal, constructor_atom)?;
-        return vm.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            crate::temporal_zoned_date_time::ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone,
-                calendar,
-            },
-        );
-    }
-    vm.make_zoned_date_time_from_local(
-        p,
-        crate::temporal_date::IsoDate { year, month, day },
-        time,
-        calendar,
-        time_zone,
-        "compatible",
-    )
-}
-
-pub(super) fn native(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    native: Native,
-    this: Value,
-    args: &[Value],
-) -> Result<Value, JsError> {
-    if matches!(
-        native,
-        Native::TemporalPlainMonthDayToLocaleString | Native::TemporalPlainYearMonthToLocaleString
-    ) {
-        return vm.temporal_to_locale_string(p, this, args);
-    }
-    let options = match native {
-        Native::TemporalPlainMonthDayToString | Native::TemporalPlainYearMonthToString => {
-            args.first().copied().unwrap_or(Value::UNDEFINED)
-        }
-        _ => Value::UNDEFINED,
-    };
-    if let Some(Cell::TemporalPlainMonthDay {
-        month,
-        day,
-        calendar,
-        reference_iso_year,
-        ..
-    }) = vm.heap_reads().get(this)
-    {
-        let (month, day, calendar, year) =
-            (*month, *day, calendar.to_string(), *reference_iso_year);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        let text = if calendar == "iso8601" && !text.contains('[') {
-            format!("{month:02}-{day:02}")
-        } else {
-            text
-        };
-        return Ok(vm.allocate_string(text.into()));
-    }
-    if let Some(Cell::TemporalPlainYearMonth {
-        year,
-        month,
-        calendar,
-        reference_iso_day,
-        ..
-    }) = vm.heap_reads().get(this)
-    {
-        let (year, month, calendar, day) =
-            (*year, *month, calendar.to_string(), *reference_iso_day);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        let (date, annotation) = text.split_once('[').unwrap_or((&text, ""));
-        let month_end = if annotation.is_empty() && calendar == "iso8601" {
-            date.rfind('-').unwrap_or(date.len())
-        } else {
-            date.len()
-        };
-        let date = &date[..month_end];
-        let text = if annotation.is_empty() {
-            date.to_owned()
-        } else {
-            format!("{date}[{annotation}")
-        };
-        return Ok(vm.allocate_string(text.into()));
-    }
-    Err(vm.type_error(p, "Invalid Temporal calendar object".into()))
 }
