@@ -6,10 +6,10 @@ use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops::{self, int_condition};
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
-use quench_runtime::staged::{Domain, NumberOperation, Overflow};
+use quench_runtime::staged::{Arguments, Callee, Domain, Invocation, NumberOperation, Overflow, Receiver};
 use quench_runtime::vm::operations::NumberUnary;
 
 /// A value as the code holds it: nothing for a value the build knows, a number of a rank, or
@@ -124,8 +124,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(self.registers + instruction.local_slot(), &kind, held);
                 return self.jump(pc, pc + 1);
             }
-            Op::Call => self.call(pc, &state, instruction)?,
-            Op::Construct => self.construct(pc, &state, instruction)?,
             _ => self.value(pc, &state, instruction)?,
         };
         if returning {
@@ -348,9 +346,19 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
-    fn call(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let window = instruction.call_window();
-        match kinds::register(state, instruction.register_b())? {
+    /// The call of `site`, which its row decoded (`closed::Stepped::Call`): a construction of a known
+    /// class, the host's log edge, a closed function, or a dispatch over a method's union of targets.
+    pub(super) fn called(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, site: Invocation) -> Result<Held, String> {
+        let (Callee::Register(callee), Arguments::Window { first, count }) = (site.callee, site.arguments) else {
+            return Err(format!("a call of {:?}", site.callee));
+        };
+        let window = RegisterWindow { base: first, count };
+        let receiver = match site.receiver {
+            Receiver::Allocated => return self.construct(pc, state, callee, window),
+            Receiver::Register(receiver) => receiver,
+            receiver => return Err(format!("a call with receiver {receiver:?}")),
+        };
+        match kinds::register(state, callee)? {
             Val::Log => {
                 for at in 0..window.count {
                     if at > 0 {
@@ -363,7 +371,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
-            Val::Closure(function) => self.call_method(state, function, instruction.register_c(), window),
+            Val::Closure(function) => self.call_method(state, function, receiver, window),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             callee => Err(format!("a call of {callee:?}")),
         }

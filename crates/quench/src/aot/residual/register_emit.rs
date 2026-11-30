@@ -127,6 +127,13 @@ impl Emitter<'_, '_> {
             Some(Stepped::Value) if returning => self.returned(&after, instruction.result_register()).map(|()| true),
             Some(Stepped::Value) => self.jump(pc, pc + 1).map(|()| true),
             Some(Stepped::Control(flow)) => self.flow(pc, state, instruction, flow).map(|()| true),
+            Some(Stepped::Call(site)) => {
+                let held = self.called(pc, state, instruction, site)?;
+                if returning { return self.ret(held).map(|()| true) }
+                let result = usize::from(site.result);
+                self.write(result, &after[result], held);
+                self.jump(pc, pc + 1).map(|()| true)
+            }
         }
     }
 

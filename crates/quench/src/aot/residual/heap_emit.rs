@@ -7,7 +7,7 @@ use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
-use quench_runtime::bytecode::{ConstructArguments, Decoder, FieldLookup, ImmediateRole, RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{Decoder, FieldLookup, ImmediateRole, Register, RegisterWindow, WideInstruction};
 use quench_runtime::staged::sealed;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 
@@ -52,11 +52,15 @@ impl Emitter<'_, '_> {
     /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
     /// named read's place or the value the build holds for it, a named store's place or nothing to do.
     pub(super) fn plans(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
-        if instruction.op().staged() != Some(Decoder::Property) { return Ok(ClosedPlans::default()) }
-        if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
-            return Ok(ClosedPlans { field: Some(self.field_read(pc, state, instruction)?), store: None });
+        match instruction.op().staged() {
+            Some(Decoder::Property) => {}
+            Some(Decoder::Call) => return Ok(ClosedPlans { call: true, ..ClosedPlans::default() }),
+            _ => return Ok(ClosedPlans::default()),
         }
-        Ok(ClosedPlans { field: None, store: Some(self.field_store(state, instruction)?) })
+        if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
+            return Ok(ClosedPlans { field: Some(self.field_read(pc, state, instruction)?), ..ClosedPlans::default() });
+        }
+        Ok(ClosedPlans { store: Some(self.field_store(state, instruction)?), ..ClosedPlans::default() })
     }
 
     /// Where a named read of an object's field is: its place, or a method or prototype the build knows
@@ -93,9 +97,8 @@ impl Emitter<'_, '_> {
 
     /// A construction of a known function: an object of its class from the arena, which the
     /// function then fills as its `this`.
-    pub(super) fn construct(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let Val::Closure(class) = kinds::register(state, instruction.register_b())? else { return Err("a construction of no known function".into()) };
-        let ConstructArguments::Registers(window) = instruction.construct_arguments() else { return Err("a construction with spread arguments".into()) };
+    pub(super) fn construct(&mut self, pc: usize, state: &[Val], class: Register, window: RegisterWindow) -> Result<Held, String> {
+        let Val::Closure(class) = kinds::register(state, class)? else { return Err("a construction of no known function".into()) };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
         self.call_function(state, class, Some(object), window)?;
