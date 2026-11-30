@@ -531,7 +531,6 @@ complexity crates/quench-runtime/src/heap/cell/snapshot.rs::Cell::write_snapshot
 complexity crates/quench-runtime/src/heap/environment_trace.rs::Heap::trace_environment_edge 35
 complexity crates/quench-runtime/src/heap/memory_profile.rs::cell_bytes 17
 complexity crates/quench-runtime/src/heap/memory_stats.rs::Heap::memory_composition 44
-complexity crates/quench-runtime/src/heap/pacing.rs::GenerationalPacing::plan 13
 complexity crates/quench-runtime/src/heap/parallel_mark.rs::ParallelMarkView<'heap>::mark_value 15
 complexity crates/quench-runtime/src/heap/tests/shape_readers.rs::named_property_publication_retires_readers_for_every_record_family 12
 complexity crates/quench-runtime/src/native_link/link.rs::NativeSupport::from_cargo_report 21
@@ -939,16 +938,16 @@ file-lines crates/quench-runtime/src/vm/date.rs 779
 file-lines crates/quench-runtime/src/vm/date/legacy_parse.rs 511
 file-lines crates/quench-runtime/src/vm/dispatch_frame.rs 1207
 file-lines crates/quench-runtime/src/vm/disposal.rs 987
-file-lines crates/quench-runtime/src/vm/gc.rs 950
+file-lines crates/quench-runtime/src/vm/gc.rs 716
 file-lines crates/quench-runtime/src/vm/json.rs 1696
 file-lines crates/quench-runtime/src/vm/number.rs 549
-file-lines crates/quench-runtime/src/vm/object.rs 4869
+file-lines crates/quench-runtime/src/vm/object.rs 4809
 file-lines crates/quench-runtime/src/vm/operations.rs 1505
 file-lines crates/quench-runtime/src/vm/primitive_bench.rs 651
 file-lines crates/quench-runtime/src/vm/program_store.rs 1413
 file-lines crates/quench-runtime/src/vm/regexp.rs 769
 file-lines crates/quench-runtime/src/vm/relational.rs 626
-file-lines crates/quench-runtime/src/vm/snapshot.rs 796
+file-lines crates/quench-runtime/src/vm/snapshot.rs 585
 file-lines crates/quench-runtime/src/vm/value_serializer.rs 578
 file-lines crates/quench-runtime/src/vm/wtf16.rs 1114
 file-lines crates/quench-runtime/src/wasm.rs 1979
@@ -2025,7 +2024,6 @@ function-lines crates/quench-runtime/src/heap/memory_profile.rs::MemoryProfile::
 function-lines crates/quench-runtime/src/heap/memory_profile.rs::MemoryProfile::report_object_lifetimes 58
 function-lines crates/quench-runtime/src/heap/memory_profile.rs::cell_bytes 49
 function-lines crates/quench-runtime/src/heap/memory_stats.rs::Heap::memory_composition 266
-function-lines crates/quench-runtime/src/heap/pacing.rs::GenerationalPacing::plan 65
 function-lines crates/quench-runtime/src/heap/parallel_mark.rs::ParallelMarkView<'heap>::mark_value 109
 function-lines crates/quench-runtime/src/heap/snapshot.rs::Heap::read_snapshot 51
 function-lines crates/quench-runtime/src/heap/tests/memory_census.rs::memory_census_counts_array_allocations_once_across_storage_and_collection 45
@@ -2085,7 +2083,6 @@ function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_bra
 function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_branches.rs::predicated_integer_comparisons_preserve_canonical_results 53
 function-lines crates/quench-runtime/src/vm/lane_exits.rs::report 67
 function-lines crates/quench-runtime/src/vm/name_atom_memo/primitive_bench.rs::query_pair 65
-function-lines crates/quench-runtime/src/vm/object.rs::tests::native_only_field_probes_use_semantic_specialization_permission 59
 function-lines crates/quench-runtime/src/vm/object_tests/prototype_chains.rs::direct_object_field_cache_probes_megamorphic_prototype_holders 50
 function-lines crates/quench-runtime/src/vm/object_tests/prototype_chains.rs::direct_object_field_cache_probes_nonordinary_prototype_holder 43
 function-lines crates/quench-runtime/src/vm/object_tests.rs::field_cache_entries 53
@@ -3238,7 +3235,6 @@ magic crates/quench-runtime/src/heap/cell/snapshot.rs::read_call_site 1
 magic crates/quench-runtime/src/heap/cell/snapshot.rs::read_stack_data 1
 magic crates/quench-runtime/src/heap/cell/snapshot.rs::write_call_site 1
 magic crates/quench-runtime/src/heap/cell/snapshot.rs::write_stack_data 1
-magic crates/quench-runtime/src/heap/pacing.rs::GenerationalPacing::plan 1
 magic crates/quench-runtime/src/heap/pacing/aging.rs::Aging::after_minor 1
 magic crates/quench-runtime/src/heap/parallel_mark.rs::ParallelRound<'scope>::visit 1
 magic crates/quench-runtime/src/heap/slots.rs::reservation::Reservation::new 1
@@ -3286,7 +3282,6 @@ magic crates/quench-runtime/src/vm/lane_exits.rs::report 2
 magic crates/quench-runtime/src/vm/number.rs::PreciseSumState::add 4
 magic crates/quench-runtime/src/vm/number.rs::format_scientific_exponential 5
 magic crates/quench-runtime/src/vm/object.rs::FieldCacheSet::with_pair 1
-magic crates/quench-runtime/src/vm/object.rs::shape_trace::report 1
 magic crates/quench-runtime/src/vm/object_static.rs::array_index 1
 magic crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::read_snapshot 2
 magic crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::write_snapshot 2
