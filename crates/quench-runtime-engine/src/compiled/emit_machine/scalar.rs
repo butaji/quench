@@ -189,17 +189,37 @@ pub(crate) fn known_integer(builder: &FunctionBuilder<'_>, value: ir::Value) -> 
 /// An integer relation between two known constants, decided while lowering: specialization
 /// leaves no comparison it can answer (a cell index against a known count, a known tag).
 fn decided(relation: Relation, (a_unsigned, a_signed): (u64, i64), (b_unsigned, b_signed): (u64, i64)) -> Option<bool> {
+    match relation {
+        Relation::Equal => Some(a_unsigned == b_unsigned),
+        Relation::NotEqual => Some(a_unsigned != b_unsigned),
+        Relation::SignedLess | Relation::SignedLessEqual | Relation::SignedGreater | Relation::SignedGreaterEqual => {
+            decided_signed(relation, a_signed, b_signed)
+        }
+        Relation::UnsignedLess | Relation::UnsignedLessEqual | Relation::UnsignedGreater | Relation::UnsignedGreaterEqual => {
+            decided_unsigned(relation, a_unsigned, b_unsigned)
+        }
+        _ => None,
+    }
+}
+
+/// The signed ordering `relation` decides, on the operands' signed values.
+fn decided_signed(relation: Relation, a: i64, b: i64) -> Option<bool> {
     Some(match relation {
-        Relation::Equal => a_unsigned == b_unsigned,
-        Relation::NotEqual => a_unsigned != b_unsigned,
-        Relation::SignedLess => a_signed < b_signed,
-        Relation::SignedLessEqual => a_signed <= b_signed,
-        Relation::SignedGreater => a_signed > b_signed,
-        Relation::SignedGreaterEqual => a_signed >= b_signed,
-        Relation::UnsignedLess => a_unsigned < b_unsigned,
-        Relation::UnsignedLessEqual => a_unsigned <= b_unsigned,
-        Relation::UnsignedGreater => a_unsigned > b_unsigned,
-        Relation::UnsignedGreaterEqual => a_unsigned >= b_unsigned,
+        Relation::SignedLess => a < b,
+        Relation::SignedLessEqual => a <= b,
+        Relation::SignedGreater => a > b,
+        Relation::SignedGreaterEqual => a >= b,
+        _ => return None,
+    })
+}
+
+/// The unsigned ordering `relation` decides, on the operands' unsigned values.
+fn decided_unsigned(relation: Relation, a: u64, b: u64) -> Option<bool> {
+    Some(match relation {
+        Relation::UnsignedLess => a < b,
+        Relation::UnsignedLessEqual => a <= b,
+        Relation::UnsignedGreater => a > b,
+        Relation::UnsignedGreaterEqual => a >= b,
         _ => return None,
     })
 }

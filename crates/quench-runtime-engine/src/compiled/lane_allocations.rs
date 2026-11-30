@@ -6,6 +6,9 @@
 use crate::ext_traits::*;
 use super::{JsStepDispatch, ResidualProgram, Value, Vm};
 
+/// The most arguments a native call passes, after its receiver.
+const MAX_NATIVE_CALL_ARGUMENTS: u64 = 2;
+
 /// A lane body's empty object literal, as the lane's own (the `MakeObject` row, `Allocation::Empty`);
 /// `DELETED` where a collection is due, which the body leaves for. The allocation may move
 /// the property arena, whose base and length the dispatch reads again.
@@ -62,8 +65,8 @@ pub(crate) unsafe extern "C" fn scalar_native_in_lane(vm: u64, residual: u64, pa
     // A call an in-place native's loop makes (`native_calls::IN_PLACE_CALL`) passes its receiver and up to two arguments.
     let in_place = argc & super::lane_region::IN_PLACE_CALL != 0;
     let argc = argc & !super::lane_region::IN_PLACE_CALL;
-    let admitted = if in_place { crate::dispatch_fast::in_place_in_loop(native) && argc <= 2 }
-        else { quench_runtime::vm::global_facts::scalar_native(native) && (1..=2).contains(&argc) };
+    let admitted = if in_place { crate::dispatch_fast::in_place_in_loop(native) && argc <= MAX_NATIVE_CALL_ARGUMENTS }
+        else { quench_runtime::vm::global_facts::scalar_native(native) && (1..=MAX_NATIVE_CALL_ARGUMENTS).contains(&argc) };
     if !admitted || vm.collection_due() {
         return Value::DELETED.to_bits();
     }
