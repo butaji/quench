@@ -3,6 +3,7 @@ use crate::intl_prelude::*;
 const LIST_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-list-format-locale";
 const LIST_FORMAT_TYPE_SLOT: &str = "\0quench:intl-list-format-type";
 const LIST_FORMAT_STYLE_SLOT: &str = "\0quench:intl-list-format-style";
+const LIST_PAIR_LENGTH: usize = 2;
 
 struct ListPart {
     kind: &'static str,
@@ -38,6 +39,16 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.ListFormat")?;
+        self.install_list_format_methods(global, prototype, constructor)?;
+        self.set_builtin_value_named(intl, "ListFormat", constructor)
+    }
+
+    fn install_list_format_methods(
+        &mut self,
+        global: Value,
+        prototype: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         let format = self.native_with_realm(Native::IntlListFormatFormat, global, global);
         self.set_builtin_function_name(format, "format")?;
         self.set_builtin_value_named(prototype, "format", format)?;
@@ -52,8 +63,7 @@ impl Vm {
         let supported =
             self.native_with_realm(Native::IntlListFormatSupportedLocalesOf, global, global);
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)?;
-        self.set_builtin_value_named(intl, "ListFormat", constructor)
+        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
 
     pub(super) fn intl_list_format_construct(
@@ -124,14 +134,7 @@ impl Vm {
             );
         }
         if native == Native::IntlListFormatResolvedOptions {
-            let locale = self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
-            let kind = self.list_format_slot(p, this, LIST_FORMAT_TYPE_SLOT)?;
-            let style = self.list_format_slot(p, this, LIST_FORMAT_STYLE_SLOT)?;
-            let result = self.object();
-            self.set_intl_string_property(result, "locale", &locale)?;
-            self.set_intl_string_property(result, "type", &kind)?;
-            self.set_intl_string_property(result, "style", &style)?;
-            return Ok(result);
+            return self.list_format_resolved_options(p, this);
         }
         self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
         let parts = self.list_format_parts(p, this, args.first().copied())?;
@@ -142,6 +145,21 @@ impl Vm {
                 .collect::<Vec<_>>();
             return Ok(self.allocate_string(JsString::from_units(&text)));
         }
+        self.list_format_parts_array(parts)
+    }
+
+    fn list_format_resolved_options(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+        let locale = self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
+        let kind = self.list_format_slot(p, this, LIST_FORMAT_TYPE_SLOT)?;
+        let style = self.list_format_slot(p, this, LIST_FORMAT_STYLE_SLOT)?;
+        let result = self.object();
+        self.set_intl_string_property(result, "locale", &locale)?;
+        self.set_intl_string_property(result, "type", &kind)?;
+        self.set_intl_string_property(result, "style", &style)?;
+        Ok(result)
+    }
+
+    fn list_format_parts_array(&mut self, parts: Vec<ListPart>) -> Result<Value, JsError> {
         let mut values = Vec::with_capacity(parts.len());
         for part in parts {
             let object = self.allocate_object(Self::empty_object(
@@ -238,13 +256,32 @@ pub(super) fn list_separator(
     style: &str,
 ) -> &'static str {
     if style == "narrow" {
-        return if kind == "unit" { " " } else { ", " };
+        return narrow_list_separator(kind);
     }
     let spanish = locale.starts_with("es");
     if kind == "unit" && !spanish {
         return ", ";
     }
-    let word = if style == "short" && !spanish && kind == "conjunction" {
+    let word = list_word(kind, style, spanish);
+    if length == LIST_PAIR_LENGTH {
+        return word;
+    }
+    if index + 1 != length {
+        return ", ";
+    }
+    final_list_separator(kind, style, spanish, word)
+}
+
+fn narrow_list_separator(kind: &str) -> &'static str {
+    if kind == "unit" {
+        " "
+    } else {
+        ", "
+    }
+}
+
+fn list_word(kind: &str, style: &str, spanish: bool) -> &'static str {
+    if style == "short" && !spanish && kind == "conjunction" {
         " & "
     } else if kind == "disjunction" {
         if spanish { " o " } else { " or " }
@@ -252,13 +289,10 @@ pub(super) fn list_separator(
         " y "
     } else {
         " and "
-    };
-    if length == 2 {
-        return word;
     }
-    if index + 1 != length {
-        return ", ";
-    }
+}
+
+fn final_list_separator(kind: &str, style: &str, spanish: bool, word: &'static str) -> &'static str {
     if kind == "unit" && spanish && style == "short" {
         return ", ";
     }
