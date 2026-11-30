@@ -50,6 +50,15 @@ pub(crate) fn define_method(c: &mut Context<'_>, object: RootId, name: &str, val
     c.define_named_data_property_rooted(object, name, value, true, false, true).map(drop)
 }
 
+/// `target.emit(event, ...args)`, through the target's own `emit`.
+pub(crate) fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Done {
+    let event = c.string_rooted(event);
+    let mut arguments = Vec::with_capacity(args.len() + 1);
+    arguments.push(event);
+    arguments.extend_from_slice(args);
+    call_method(c, target, "emit", &arguments).map(drop)
+}
+
 /// `object[name](...args)`.
 pub(crate) fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
     let method = get(c, object, name)?;

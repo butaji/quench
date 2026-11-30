@@ -2,7 +2,7 @@
 //! private state names its handle and its bind and connect phases. Sends and connects made
 //! before the socket is bound wait in its queue until it is listening.
 
-use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, methods, put, Context, Outcome};
+use crate::modules::js::{arg, call_method, emit, get, is_nullish, is_undefined, methods, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A socket's bind phase.
@@ -107,14 +107,6 @@ const BUFFER_SIZE_OPTIONS: [&str; 2] = ["recvBufferSize", "sendBufferSize"];
 
 fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
-}
-
-fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Result<(), RootedError> {
-    let event = c.string_rooted(event);
-    let mut arguments = vec![event];
-    arguments.extend_from_slice(args);
-    call_method(c, target, "emit", &arguments)?;
-    Ok(())
 }
 
 fn closure(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, captures: &[RootId]) -> Outcome {

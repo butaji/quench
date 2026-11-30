@@ -1,7 +1,10 @@
 //! Node's `util.inspect`, `util.format` and `util.formatWithOptions` (lib/internal/util/inspect.js)
 //! in Rust. One formatter serves the `util` module, the console and every coded error that
 //! inspects a received value.
+mod shape;
+
 use crate::modules::js::{get, Context};
+use shape::{classify_iterable, classify_plain, Body, Opened, Probe, ITERABLE_OPENS, PLAIN_OPENS};
 use quench_runtime::{BuiltinBrand, BuiltinData, DescriptorFields, PromiseSnapshot, RootId, RootedError, ValueType};
 
 /// `kMinLineWidth`: strings at most this long are never split into lines.
@@ -679,6 +682,27 @@ impl Inspector {
         let mut proto_props = (self.options.show_hidden && !self.options.depth_exceeded(recurse_times)).then(Vec::new);
         let constructor = self.constructor_name(c, value, recurse_times, &mut proto_props)?;
         let proto_props = proto_props.filter(|props| !props.is_empty());
+        let tag = self.shown_tag(c, value)?;
+        let probe = Probe {
+            value, recurse_times, typed_array, constructor: constructor.as_deref(), tag: &tag, has_proto_props: proto_props.is_some(),
+        };
+        let opened = match classify_iterable(c, value, probe.constructor)? {
+            Some(shape) => ITERABLE_OPENS[shape as usize](self, c, &probe, shape)?,
+            None => {
+                let keys = self.keys(c, value)?;
+                let shape = classify_plain(c, value, probe.constructor)?;
+                PLAIN_OPENS[shape as usize](self, c, &probe, shape, keys)?
+            }
+        };
+        match opened {
+            Opened::Done(text) => Ok(text),
+            Opened::Body(body) => self.format_body(c, &probe, body, proto_props),
+        }
+    }
+
+    /// The value's `Symbol.toStringTag` as `formatRaw` prints it: empty where absent, or where
+    /// the property itself is printed (enumerable, or any with `showHidden`).
+    fn shown_tag(&self, c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         let tag_key = primordial(c, "toStringTag")?;
         let tag_value = c.get_property_rooted(value, tag_key)?;
         let mut tag = c.string_text(tag_value)?.unwrap_or_default();
@@ -691,186 +715,20 @@ impl Inspector {
                 tag.clear();
             }
         }
-        let constructor = constructor.as_deref();
-        let shape = match classify_iterable(c, value, constructor)? {
-            Some(shape) => shape,
-            None => {
-                let keys = self.keys(c, value)?;
-                let shape = classify_plain(c, value, constructor)?;
-                return self.format_plain(c, value, recurse_times, typed_array, shape, keys, constructor, &tag, proto_props);
-            }
-        };
-        let bare = |keys: &Vec<RootId>| keys.is_empty() && proto_props.is_none();
-        let (keys, formatter, braces, extras) = match shape {
-            IterableShape::Array => {
-                let length = array_length(c, value)?;
-                let prefix = if constructor != Some("Array") || !tag.is_empty() {
-                    prefix(constructor, &tag, "Array", &format!("({length})"))
-                } else {
-                    String::new()
-                };
-                let keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
-                if length == 0 && bare(&keys) {
-                    return Ok(format!("{prefix}[]"));
-                }
-                (keys, Formatter::Array, (format!("{prefix}["), "]".to_owned()), Extras::Array)
-            }
-            IterableShape::Set | IterableShape::Map => {
-                let (name, formatter) = match c.builtin_data_rooted(value)? {
-                    Some(BuiltinData::Set(entries)) => ("Set", Formatter::Set(entries)),
-                    Some(BuiltinData::Map(entries)) => ("Map", Formatter::Map(entries)),
-                    _ if shape == IterableShape::Set => ("Set", Formatter::Set(Vec::new())),
-                    _ => ("Map", Formatter::Map(Vec::new())),
-                };
-                let size = match &formatter {
-                    Formatter::Set(entries) => entries.len(),
-                    Formatter::Map(entries) => entries.len(),
-                    _ => 0,
-                };
-                let prefix = prefix(constructor, &tag, name, &format!("({size})"));
-                let keys = self.keys(c, value)?;
-                if size == 0 && bare(&keys) {
-                    return Ok(format!("{prefix}{{}}"));
-                }
-                (keys, formatter, (format!("{prefix}{{"), "}".to_owned()), Extras::Object)
-            }
-            IterableShape::TypedArray => {
-                let keys = c.own_non_index_keys_rooted(value, !self.options.show_hidden)?;
-                let length = c.buffer_storage_rooted(value)?.map(|storage| storage.length).unwrap_or_default();
-                let fallback = if constructor.is_none() { typed_array_name(c, value)? } else { "" };
-                let prefix = prefix(constructor, &tag, fallback, &format!("({length})"));
-                if length == 0 && keys.is_empty() && !self.options.show_hidden {
-                    return Ok(format!("{prefix}[]"));
-                }
-                (keys, Formatter::TypedArray { length }, (format!("{prefix}["), "]".to_owned()), Extras::Array)
-            }
-            IterableShape::MapIterator | IterableShape::SetIterator => {
-                let keys = self.keys(c, value)?;
-                let kind = if shape == IterableShape::MapIterator { "Map" } else { "Set" };
-                (keys, Formatter::Iterator, iterator_braces(kind, &tag), Extras::Object)
-            }
-        };
-        self.format_body(c, value, recurse_times, String::new(), formatter, braces, extras, keys, constructor, &tag, proto_props)
-    }
-
-    /// `formatRaw` for a value without an iteration protocol of its own: the base text and
-    /// braces its shape (`classify_plain`) prints, around its own `keys`.
-    #[allow(clippy::too_many_arguments)]
-    fn format_plain(
-        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, typed_array: bool, shape: ValueShape,
-        mut keys: Vec<RootId>, constructor: Option<&str>, tag: &str, proto_props: Option<Vec<String>>,
-    ) -> Result<String, RootedError> {
-        let bare = |keys: &Vec<RootId>| keys.is_empty() && proto_props.is_none();
-        let open = |fallback: &str| (format!("{}{{", prefix(constructor, tag, fallback, "")), "}".to_owned());
-        let mut base = String::new();
-        let mut formatter = Formatter::None;
-        let mut braces = ("{".to_owned(), "}".to_owned());
-        match shape {
-            ValueShape::Function => {
-                base = function_base(c, value, constructor, tag)?;
-                if bare(&keys) {
-                    return self.stylize(c, &base, "special");
-                }
-            }
-            ValueShape::Object => {
-                if c.has_builtin_brand_rooted(value, BuiltinBrand::ArgumentsObject)? {
-                    "[Arguments] {".clone_into(&mut braces.0);
-                } else if !tag.is_empty() {
-                    braces = open("Object");
-                }
-                if bare(&keys) {
-                    return Ok(format!("{}}}", braces.0));
-                }
-            }
-            ValueShape::RegExp => {
-                let text = call_primordial(c, "regexpToString", value, &[])?;
-                base = prefixed(constructor, tag, "RegExp", c.to_string(text)?);
-                if bare(&keys) || self.options.depth_exceeded(recurse_times) {
-                    return self.stylize(c, &base, "regexp");
-                }
-            }
-            ValueShape::Date => {
-                let valid = match c.builtin_data_rooted(value)? {
-                    Some(BuiltinData::Primitive { value: time, .. }) => number_of(c, time).is_some_and(|time| !time.is_nan()),
-                    _ => false,
-                };
-                let text = call_primordial(c, if valid { "dateToISOString" } else { "dateToString" }, value, &[])?;
-                base = prefixed(constructor, tag, "Date", c.to_string(text)?);
-                if bare(&keys) {
-                    return self.stylize(c, &base, "date");
-                }
-            }
-            ValueShape::Error => {
-                base = self.format_error(c, value, constructor, tag, &mut keys)?;
-                if bare(&keys) {
-                    return Ok(base);
-                }
-            }
-            ValueShape::ArrayBuffer => {
-                let shared = c.has_builtin_brand_rooted(value, BuiltinBrand::SharedArrayBuffer)?;
-                let prefix = prefix(constructor, tag, if shared { "SharedArrayBuffer" } else { "ArrayBuffer" }, "");
-                if !typed_array {
-                    formatter = Formatter::ArrayBuffer;
-                } else if bare(&keys) {
-                    let length = get(c, value, "byteLength")?;
-                    let (length, _) = primitive_text(c, length, false)?;
-                    let length = self.stylize(c, &length, "number")?;
-                    return Ok(format!("{prefix}{{ byteLength: {length} }}"));
-                }
-                braces.0 = format!("{prefix}{{");
-                let key = c.string_rooted("byteLength");
-                keys.insert(0, key);
-            }
-            ValueShape::DataView => {
-                braces = open("DataView");
-                let mut front = ["byteLength", "byteOffset", "buffer"].map(|name| c.string_rooted(name)).to_vec();
-                front.append(&mut keys);
-                keys = front;
-            }
-            ValueShape::Promise => {
-                braces = open("Promise");
-                formatter = Formatter::Promise;
-            }
-            ValueShape::WeakSet | ValueShape::WeakMap => {
-                let map = shape == ValueShape::WeakMap;
-                braces = open(if map { "WeakMap" } else { "WeakSet" });
-                formatter = Formatter::WeakCollection { map };
-            }
-            ValueShape::Module => braces = open("Module"),
-            ValueShape::Boxed => {
-                base = self.boxed_base(c, value, &mut keys, constructor, tag)?;
-                if bare(&keys) {
-                    return Ok(base);
-                }
-            }
-            ValueShape::Other => {
-                if bare(&keys) {
-                    if let Some(address) = c.external_address_rooted(value) {
-                        return self.stylize(c, &format!("[External: {address:x}]"), "special");
-                    }
-                    return Ok(format!("{}{{}}", prefix(constructor, tag, "Object", "")));
-                }
-                braces = open("Object");
-            }
-        }
-        self.format_body(c, value, recurse_times, base, formatter, braces, Extras::Object, keys, constructor, tag, proto_props)
+        Ok(tag)
     }
 
     /// The part of `formatRaw` every shape shares: the depth cut, the entries and properties,
     /// the circular reference marker, sorting and the reduction to one string.
-    #[allow(clippy::too_many_arguments)]
-    fn format_body(
-        &mut self, c: &mut Context<'_>, value: RootId, recurse_times: usize, mut base: String, formatter: Formatter,
-        mut braces: (String, String), extras: Extras, keys: Vec<RootId>, constructor: Option<&str>, tag: &str,
-        proto_props: Option<Vec<String>>,
-    ) -> Result<String, RootedError> {
-        if self.options.depth_exceeded(recurse_times) {
-            let name = prefix(constructor, &tag, "Object", "");
+    fn format_body(&mut self, c: &mut Context<'_>, probe: &Probe<'_>, body: Body, proto_props: Option<Vec<String>>) -> Result<String, RootedError> {
+        if self.options.depth_exceeded(probe.recurse_times) {
+            let name = prefix(probe.constructor, probe.tag, "Object", "");
             let name = &name[..name.len() - 1];
-            let name = if constructor.is_some() { format!("[{name}]") } else { name.to_owned() };
+            let name = if probe.constructor.is_some() { format!("[{name}]") } else { name.to_owned() };
             return self.stylize(c, &name, "special");
         }
-        let recurse_times = recurse_times + 1;
+        let Body { mut base, formatter, mut braces, extras, keys } = body;
+        let (value, recurse_times) = (probe.value, probe.recurse_times + 1);
         self.seen.push(value);
         self.current_depth = recurse_times;
         let mut output = self.format_entries(c, value, recurse_times, &formatter, &mut braces)?;
@@ -878,25 +736,9 @@ impl Inspector {
             output.push(self.format_property(c, value, recurse_times, key, extras)?);
         }
         output.extend(proto_props.into_iter().flatten());
-        if let Some(index) = self.circular_index(c, value)? {
-            let reference = self.stylize(c, &format!("<ref *{index}>"), "special")?;
-            if self.options.compact != Compact::Single {
-                base = if base.is_empty() { reference } else { format!("{reference} {base}") };
-            } else {
-                braces.0 = format!("{reference} {}", braces.0);
-            }
-        }
+        self.mark_circular(c, value, &mut base, &mut braces)?;
         self.seen.pop();
-        if !matches!(self.options.sorted, Sorted::No) {
-            if extras == Extras::Object {
-                sort_output(c, &mut output, self.options.sorted)?;
-            } else if keys.len() > 1 {
-                let start = output.len() - keys.len();
-                let mut tail = output.split_off(start);
-                sort_output(c, &mut tail, self.options.sorted)?;
-                output.append(&mut tail);
-            }
-        }
+        self.sort_properties(c, &mut output, extras, keys.len())?;
         let numeric = match formatter {
             Formatter::Array | Formatter::TypedArray { .. } => Some(all_numeric(c, value, output.len())?),
             _ => None,
@@ -908,6 +750,36 @@ impl Inspector {
             self.options.depth = Some(-1.0);
         }
         Ok(result)
+    }
+
+    /// `<ref *N>` before the base text, or before the opening brace on a single line, where
+    /// the value is referenced from inside itself.
+    fn mark_circular(&mut self, c: &mut Context<'_>, value: RootId, base: &mut String, braces: &mut (String, String)) -> Result<(), RootedError> {
+        if let Some(index) = self.circular_index(c, value)? {
+            let reference = self.stylize(c, &format!("<ref *{index}>"), "special")?;
+            if self.options.compact != Compact::Single {
+                *base = if base.is_empty() { reference } else { format!("{reference} {base}") };
+            } else {
+                braces.0 = format!("{reference} {}", braces.0);
+            }
+        }
+        Ok(())
+    }
+
+    /// `sorted`: all of an object's entries, or the `keys` properties after an array's or
+    /// collection's elements.
+    fn sort_properties(&self, c: &mut Context<'_>, output: &mut Vec<String>, extras: Extras, keys: usize) -> Result<(), RootedError> {
+        if matches!(self.options.sorted, Sorted::No) {
+            return Ok(());
+        }
+        if extras == Extras::Object {
+            sort_output(c, output, self.options.sorted)?;
+        } else if keys > 1 {
+            let mut tail = output.split_off(output.len() - keys);
+            sort_output(c, &mut tail, self.options.sorted)?;
+            output.append(&mut tail);
+        }
+        Ok(())
     }
 
     /// `getConstructorName`: the first constructor on the chain the value is an instance of,
@@ -1586,107 +1458,6 @@ fn array_index(text: &str) -> Option<f64> {
 }
 
 /// `getPrefix`.
-/// What `formatRaw` prints a value with an iteration protocol of its own as: its branch in
-/// Node's chain, decided by probing the value's brands before any output is built
-/// (`classify_iterable`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum IterableShape {
-    Array,
-    Set,
-    Map,
-    TypedArray,
-    MapIterator,
-    SetIterator,
-}
-
-/// What `formatRaw` prints any other value as (`classify_plain`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum ValueShape {
-    Function,
-    Object,
-    RegExp,
-    Date,
-    Error,
-    ArrayBuffer,
-    DataView,
-    Promise,
-    WeakSet,
-    WeakMap,
-    Module,
-    Boxed,
-    Other,
-}
-
-/// The iterable shapes after `Array`, in Node's order.
-const ITERABLE_BRANDS: [(BuiltinBrand, IterableShape); 5] = [
-    (BuiltinBrand::Set, IterableShape::Set),
-    (BuiltinBrand::Map, IterableShape::Map),
-    (BuiltinBrand::TypedArray, IterableShape::TypedArray),
-    (BuiltinBrand::MapIterator, IterableShape::MapIterator),
-    (BuiltinBrand::SetIterator, IterableShape::SetIterator),
-];
-/// The plain shapes Node tests before `isError`, in its order.
-const PLAIN_BRANDS_BEFORE_ERROR: [(BuiltinBrand, ValueShape); 2] =
-    [(BuiltinBrand::RegExp, ValueShape::RegExp), (BuiltinBrand::Date, ValueShape::Date)];
-/// The plain shapes Node tests after `isError`, in its order.
-const PLAIN_BRANDS_AFTER_ERROR: [(BuiltinBrand, ValueShape); 7] = [
-    (BuiltinBrand::AnyArrayBuffer, ValueShape::ArrayBuffer),
-    (BuiltinBrand::DataView, ValueShape::DataView),
-    (BuiltinBrand::Promise, ValueShape::Promise),
-    (BuiltinBrand::WeakSet, ValueShape::WeakSet),
-    (BuiltinBrand::WeakMap, ValueShape::WeakMap),
-    (BuiltinBrand::ModuleNamespaceObject, ValueShape::Module),
-    (BuiltinBrand::BoxedPrimitive, ValueShape::Boxed),
-];
-
-/// The first of `table`'s brands `value` carries.
-fn branded<S: Copy>(c: &mut Context<'_>, value: RootId, table: &[(BuiltinBrand, S)]) -> Result<Option<S>, RootedError> {
-    for &(brand, shape) in table {
-        if c.has_builtin_brand_rooted(value, brand)? {
-            return Ok(Some(shape));
-        }
-    }
-    Ok(None)
-}
-
-/// The shape of a value `formatRaw` formats by its iteration
-/// protocol (a null-prototype value or one with `Symbol.iterator`), or `None`. Runs before
-/// the value's keys are read, as Node's probes do.
-fn classify_iterable(c: &mut Context<'_>, value: RootId, constructor: Option<&str>) -> Result<Option<IterableShape>, RootedError> {
-    let iterator = primordial(c, "iterator")?;
-    if constructor.is_some() && !c.has_property_rooted(value, iterator)? {
-        return Ok(None);
-    }
-    if c.is_array_rooted(value)? {
-        return Ok(Some(IterableShape::Array));
-    }
-    branded(c, value, &ITERABLE_BRANDS)
-}
-
-/// The shape of any other value. Runs after its keys are
-/// read, since `isError` can reach guest code (a proxy's `getPrototypeOf`).
-fn classify_plain(c: &mut Context<'_>, value: RootId, constructor: Option<&str>) -> Result<ValueShape, RootedError> {
-    if type_of(c, value) == ValueType::Function {
-        return Ok(ValueShape::Function);
-    }
-    if constructor == Some("Object") {
-        return Ok(ValueShape::Object);
-    }
-    if let Some(shape) = branded(c, value, &PLAIN_BRANDS_BEFORE_ERROR)? {
-        return Ok(shape);
-    }
-    if is_error(c, value)? {
-        return Ok(ValueShape::Error);
-    }
-    Ok(branded(c, value, &PLAIN_BRANDS_AFTER_ERROR)?.unwrap_or(ValueShape::Other))
-}
-
-/// `text` behind the prefix a constructor or tag adds where it differs from `fallback`'s own.
-fn prefixed(constructor: Option<&str>, tag: &str, fallback: &str, text: String) -> String {
-    let prefix = prefix(constructor, tag, fallback, "");
-    if prefix.len() == fallback.len() + 1 && prefix.starts_with(fallback) { text } else { format!("{prefix}{text}") }
-}
-
 fn prefix(constructor: Option<&str>, tag: &str, fallback: &str, size: &str) -> String {
     match constructor {
         None if !tag.is_empty() && fallback != tag => format!("[{fallback}{size}: null prototype] [{tag}] "),

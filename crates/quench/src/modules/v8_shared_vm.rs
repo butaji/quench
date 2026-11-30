@@ -746,14 +746,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     function(c, module, "setHeapSnapshotNearHeapLimit", crate::host::shared_vm::marked_operation!("v8SetHeapSnapshotNearHeapLimit"))?;
     let profiler = c.host_constructor_named(crate::host::shared_vm::operation!("v8GcProfiler"), "GCProfiler")?;
     let prototype = get(c, profiler, "prototype")?;
-    methods(
-        c,
-        prototype,
-        &[
-            ("start", crate::host::shared_vm::operation!("v8GcProfilerStart")),
-            ("stop", crate::host::shared_vm::operation!("v8GcProfilerStop")),
-        ],
-    )?;
+    let start = crate::host::shared_vm::operation!("v8GcProfilerStart");
+    methods(c, prototype, &[("start", start), ("stop", crate::host::shared_vm::operation!("v8GcProfilerStop"))])?;
     put(c, module, "GCProfiler", profiler)?;
     function(c, module, "isStringOneByteRepresentation", crate::host::shared_vm::marked_operation!("v8IsStringOneByteRepresentation"))?;
     Ok(module)

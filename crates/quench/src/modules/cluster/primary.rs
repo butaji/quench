@@ -5,7 +5,7 @@ use super::{
     assign, function, next_tick, number, process, route, send, text, with_state, Pending,
     SharedServer, SCHED_NONE, SCHED_RR,
 };
-use crate::modules::js::{call_method, get, set, Context};
+use crate::modules::js::{call_method, emit, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
 pub(super) const WORKER_METHODS: [(&str, MarkedOperation); 2] = [
@@ -147,14 +147,6 @@ fn worker(c: &mut Context<'_>) -> Result<(u32, RootId), RootedError> {
     let worker = c.host_function_data()?;
     let id = get(c, worker, "id")?;
     Ok((number(c, id).unwrap_or_default() as u32, worker))
-}
-
-fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Result<(), RootedError> {
-    let event = c.string_rooted(event);
-    let mut arguments = vec![event];
-    arguments.extend_from_slice(args);
-    call_method(c, target, "emit", &arguments)?;
-    Ok(())
 }
 
 /// A worker's `message`, re-emitted on the cluster with the worker first.
