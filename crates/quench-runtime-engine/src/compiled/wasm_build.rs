@@ -23,189 +23,26 @@ impl<'a> Analysis<'a> {
         diagnostics_enabled: bool,
     ) -> Option<ir::Function> {
         let function = &self.code.function(index);
-        let call_conv = isa.default_call_conv();
         let memory = MemoryArguments::of(fixed_base, guarded);
         let mut func = ir::Function::with_name_signature(
             UserFuncName::User(function_name(index)),
             internal_signature(memory, &plan.params, plan.result, BODY_CALL_CONV),
         );
-        use quench_runtime::staged::machine::{Lane, Relation};
         let mut builder_context = quench_runtime::vm::jit_backend::builder::take_context();
         let mut builder = FunctionBuilder::new(&mut func, &mut builder_context);
-        let entry = builder.create_block();
-        builder.append_block_params_for_function_params(entry);
-        builder.switch_to_block(entry);
-        builder.seal_block(entry);
-        let parameters = builder.block_params(entry).to_vec();
-        let context = parameters[0];
-        let mut passed = parameters[1..].iter().copied();
-        // A constant base folds into each access's addressing mode and
-        // frees the register a parameter would occupy.
-        let base = match fixed_base {
-            Some(fixed) => object_slots::emit(&mut builder).raw_const(quench_runtime::staged::machine::Lane::I64, i64::from(fixed)),
-            None => passed.next().expect("a passed base"),
-        };
-        let length = memory
-            .length
-            .then(|| passed.next().expect("a passed length"));
+        let (parameters, base, length) = enter_body(&mut builder, memory, fixed_base);
+        let regions = alias_regions(&mut builder);
         let grows = index >= self.grows_memory.len() || self.grows_memory.contains(index);
-        let wasm_parameters = &parameters[1 + memory.count()..];
-        let regions = Region::ALL.map(|region| {
-            builder.func.dfg.alias_regions.insert(ir::AliasRegionData {
-                user_id: region as u32,
-                description: format!("{region:?}").into(),
-            })
+        let (instructions, selectors, unrolled) = body_instructions(function, plan, self.unrolls);
+        let mut emitter = body_emitter(BodyEmitterParts {
+            analysis: self, builder, context: parameters[0], guarded, regions, plan, plans, reference_site_ids,
+            diagnostics_enabled, base, length, grows, memory, call_conv: isa.default_call_conv(),
+            instructions: &instructions, selectors, unrolled,
         });
-        let instructions: Vec<WideInstruction> = function
-            .code
-            .iter()
-            .map(|packed| function.widened(*packed))
-            .collect();
-        let mut selectors: Vec<u16> = instructions
-            .iter()
-            .enumerate()
-            .filter(|(pc, instruction)| {
-                plan.reachable(*pc) && matches!(
-                    Step::of(instruction.op(), instruction.imm()),
-                    Some(Step::Flow(Flow::Table))
-                )
-            })
-            .map(|(_, instruction)| instruction.a())
-            .collect();
-        selectors.sort_unstable();
-        selectors.dedup();
-        let mut emitter = Emitter {
-            guarded,
-            regions,
-            analysis: self,
-            body: Body::new(builder, context, poll_address(&self.vm.execution_interrupt), Int32Extension::Zero),
-            plan,
-            blocks: vec![None; function.code.len()],
-            reference_site_ids,
-            diagnostics_enabled,
-            base,
-            length,
-            grows,
-            memory,
-            trap_blocks: [None; TRAPS.len()],
-            callees: vec![None; plans.len()],
-            callout_signature: None,
-            plans,
-            call_conv,
-            instructions: &instructions,
-            selectors,
-            known: Vec::new(),
-            threads: Vec::new(),
-            pending: Vec::new(),
-            redirect: None,
-            threading: true,
-            unrolled: if self.unrolls {
-                unrollable_loops(&instructions, plan)
-            } else {
-                vec![None; instructions.len()]
-            },
-            backedge: None,
-            pending_copies: Vec::new(),
-            vectors: Vec::new(),
-            simd_words: None,
-            indirect: None,
-            checked_row: None,
-            roots: &[],
-            pc: 0,
-        };
-        // Registers start at i32 zero, as an activation's register file does, where an entry may
-        // read them before writing (`entry_fill`), and the locals. Any other register is written
-        // before a read on every path, so it needs no zero.
-        let zeroed = crate::dispatch_fast::entry_fill(self.code, function);
-        for register in (0..zeroed).chain(function.registers..function.registers.saturating_add(function.locals)) {
-            emitter.write_constant(register, Kind::I32, 0);
-            emitter.write_constant(register, Kind::I64, 0);
-        }
-        let parameter_base = function.parameter_registers.expect("planned");
-        for (offset, ty) in plan.params.iter().enumerate() {
-            let kind = Kind::of(*ty).expect("planned");
-            emitter.write(
-                parameter_base + offset as u16,
-                kind,
-                wasm_parameters[offset],
-            );
-        }
-        // Each activation that calls checks the stack it may still use and polls for an
-        // interrupt: unbounded depth and unbounded time both need a call (or a back edge, which
-        // polls itself). A leaf (`is_leaf`) runs bounded on one small frame, under the margin its
-        // caller's check left, so it enters with neither.
-        let leaf = is_leaf(&instructions, plan, function.registers);
-        if !leaf {
-            let stack_pointer = emitter.stack_pointer();
-            let limit = emitter.raw_load(Lane::I64, invariant(), context, CONTEXT_STACK_LIMIT);
-            let exhausted = emitter.raw_compare(Relation::UnsignedLess, stack_pointer, limit);
-            emitter.trap_if(exhausted, quench_runtime::WasmTrap::CallStackExhausted);
-        }
-        emitter.known.clear();
-        emitter.jump(0, !leaf);
-        // Every jump target starts a block, created before emission so a
-        // backward jump finds its target's block already placed.
-        for (pc, instruction) in instructions.iter().copied().enumerate() {
-            if !plan.reachable(pc) {
-                continue;
-            }
-            let targets = match instruction.op().control_flow_layout() {
-                ControlFlowLayout::BranchTable => {
-                    quench_runtime::bytecode::branch_table_entries(pc, instruction)
-                        .map(|entry| instructions[entry].jump_target() as usize)
-                        .collect()
-                }
-                ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
-                    vec![instruction.jump_target() as usize, pc + 1]
-                }
-                _ => vec![],
-            };
-            for target in targets {
-                if target < instructions.len() && plan.reachable(target) {
-                    emitter.block(target);
-                }
-            }
-            if let Some(catch) = plan.catches[pc] { emitter.block(catch.target); }
-        }
-        let mut open = false;
-        for (pc, instruction) in instructions.iter().copied().enumerate() {
-            if !plan.reachable(pc) {
-                open = false;
-                continue;
-            }
-            let is_leader = emitter.blocks[pc].is_some() || !open;
-            if is_leader {
-                emitter.known.clear();
-                let block = emitter.block(pc);
-                if open {
-                    emitter.goto(block, &[]);
-                }
-                emitter.body.core.builder.switch_to_block(block);
-            }
-            open = emitter.latch(function, pc, instruction);
-            // Copies of an unrolled body follow its latch in the layout, so a loop that runs a few
-            // iterations stays in one stretch of code.
-            for (block, unrolled, latch, next) in std::mem::take(&mut emitter.pending_copies) {
-                emitter.emit_unrolled_copy(function, block, unrolled, latch, next);
-            }
-            // A later jump may target the next instruction; give it a block
-            // now so falling into it stays explicit.
-            if open && emitter.blocks.get(pc + 1).is_some_and(Option::is_some) {
-                let next = emitter.block(pc + 1);
-                emitter.goto(next, &[]);
-                open = false;
-            }
-        }
-        if open {
+        if emit_body(&mut emitter, self.code, parameters[0], function, plan, &instructions, &parameters[1 + memory.count()..]) {
             return None;
         }
-        emitter.threading = false;
-        for (block, thread) in std::mem::take(&mut emitter.pending) {
-            emitter.emit_thread(function, block, &thread);
-        }
-        emitter.finish_traps();
-        emitter.body.core.builder.seal_all_blocks();
-        emitter.body.into_builder().finalize(isa.frontend_config());
+        finish_body(emitter, function, isa);
         quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
         #[cfg(test)]
         BUILT_BODIES.with(|built| built.borrow_mut().push((index, func.display().to_string())));
@@ -246,6 +83,247 @@ impl<'a> Analysis<'a> {
         quench_runtime::vm::jit_backend::builder::keep_context(builder_context);
         func
     }
+}
+
+/// Enters the body's entry block: returns its parameters, with the base and the length (when the
+/// memory's length is passed) as the body's arguments.
+fn enter_body(builder: &mut FunctionBuilder<'_>, memory: MemoryArguments, fixed_base: Option<i32>) -> (Vec<ir::Value>, ir::Value, Option<ir::Value>) {
+    use quench_runtime::staged::machine::Lane;
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    builder.seal_block(entry);
+    let parameters = builder.block_params(entry).to_vec();
+    let mut passed = parameters[1..].iter().copied();
+    // A constant base folds into each access's addressing mode and
+    // frees the register a parameter would occupy.
+    let base = match fixed_base {
+        Some(fixed) => object_slots::emit(builder).raw_const(Lane::I64, i64::from(fixed)),
+        None => passed.next().expect("a passed base"),
+    };
+    let length = memory
+        .length
+        .then(|| passed.next().expect("a passed length"));
+    (parameters, base, length)
+}
+
+/// The alias region of each `Region` in this function.
+fn alias_regions(builder: &mut FunctionBuilder<'_>) -> [ir::AliasRegion; Region::COUNT] {
+    Region::ALL.map(|region| {
+        builder.func.dfg.alias_regions.insert(ir::AliasRegionData {
+            user_id: region as u32,
+            description: format!("{region:?}").into(),
+        })
+    })
+}
+
+/// The parts that an emitter of one function's body is built from.
+struct BodyEmitterParts<'a, 'b> {
+    analysis: &'a Analysis<'a>,
+    builder: FunctionBuilder<'b>,
+    context: ir::Value,
+    guarded: bool,
+    regions: [ir::AliasRegion; Region::COUNT],
+    plan: &'a Plan,
+    plans: &'a [Option<Plan>],
+    reference_site_ids: &'a [(usize, usize)],
+    diagnostics_enabled: bool,
+    base: ir::Value,
+    length: Option<ir::Value>,
+    grows: bool,
+    memory: MemoryArguments,
+    call_conv: cranelift_codegen::isa::CallConv,
+    instructions: &'a [WideInstruction],
+    selectors: Vec<u16>,
+    unrolled: Vec<Option<UnrolledLoop>>,
+}
+
+/// The emitter of one function's body, over the builder it takes over.
+fn body_emitter<'a, 'b>(parts: BodyEmitterParts<'a, 'b>) -> Emitter<'a, 'b> {
+    let BodyEmitterParts { analysis, builder, context, guarded, regions, plan, plans, reference_site_ids,
+        diagnostics_enabled, base, length, grows, memory, call_conv, instructions, selectors, unrolled } = parts;
+    Emitter {
+        guarded, regions, analysis,
+        body: Body::new(builder, context, poll_address(&analysis.vm.execution_interrupt), Int32Extension::Zero),
+        plan, blocks: vec![None; instructions.len()], reference_site_ids, diagnostics_enabled,
+        base, length, grows, memory,
+        trap_blocks: [None; TRAPS.len()], callees: vec![None; plans.len()], callout_signature: None,
+        plans, call_conv, instructions, selectors,
+        known: Vec::new(), threads: Vec::new(), pending: Vec::new(), redirect: None, threading: true, unrolled,
+        backedge: None, pending_copies: Vec::new(), vectors: Vec::new(), simd_words: None, indirect: None,
+        checked_row: None, roots: &[], pc: 0,
+    }
+}
+
+/// The instructions of a function's body widened, with its branch-table selectors and the loops to
+/// unroll (when the body unrolls them).
+fn body_instructions(function: &Function, plan: &Plan, unrolls: bool) -> (Vec<WideInstruction>, Vec<u16>, Vec<Option<UnrolledLoop>>) {
+    let instructions: Vec<WideInstruction> = function
+        .code
+        .iter()
+        .map(|packed| function.widened(*packed))
+        .collect();
+    let selectors = table_selectors(&instructions, plan);
+    let unrolled = if unrolls {
+        unrollable_loops(&instructions, plan)
+    } else {
+        vec![None; instructions.len()]
+    };
+    (instructions, selectors, unrolled)
+}
+
+/// Emits the body's parameters, its stack check, its entry jump and blocks, and every reachable
+/// instruction. Returns whether the function falls off its end, which no body may do.
+fn emit_body(
+    emitter: &mut Emitter<'_, '_>,
+    code: &ResidualProgram,
+    context: ir::Value,
+    function: &Function,
+    plan: &Plan,
+    instructions: &[WideInstruction],
+    wasm_parameters: &[ir::Value],
+) -> bool {
+    zero_registers(emitter, code, function);
+    write_parameters(emitter, function, plan, wasm_parameters);
+    // Each activation that calls checks the stack it may still use and polls for an
+    // interrupt: unbounded depth and unbounded time both need a call (or a back edge, which
+    // polls itself). A leaf (`is_leaf`) runs bounded on one small frame, under the margin its
+    // caller's check left, so it enters with neither.
+    let leaf = is_leaf(instructions, plan, function.registers);
+    if !leaf {
+        stack_check(emitter, context);
+    }
+    emitter.known.clear();
+    emitter.jump(0, !leaf);
+    create_jump_blocks(emitter, plan, instructions);
+    emit_instructions(emitter, function, plan, instructions)
+}
+
+/// The registers some branch table dispatches on, sorted and without repeats.
+fn table_selectors(instructions: &[WideInstruction], plan: &Plan) -> Vec<u16> {
+    let mut selectors: Vec<u16> = instructions
+        .iter()
+        .enumerate()
+        .filter(|(pc, instruction)| {
+            plan.reachable(*pc) && matches!(
+                Step::of(instruction.op(), instruction.imm()),
+                Some(Step::Flow(Flow::Table))
+            )
+        })
+        .map(|(_, instruction)| instruction.a())
+        .collect();
+    selectors.sort_unstable();
+    selectors.dedup();
+    selectors
+}
+
+/// Writes the i32 and i64 zeros of the registers an entry may read before writing, and the locals.
+fn zero_registers(emitter: &mut Emitter<'_, '_>, code: &ResidualProgram, function: &Function) {
+    // Registers start at i32 zero, as an activation's register file does, where an entry may
+    // read them before writing (`entry_fill`), and the locals. Any other register is written
+    // before a read on every path, so it needs no zero.
+    let zeroed = crate::dispatch_fast::entry_fill(code, function);
+    for register in (0..zeroed).chain(function.registers..function.registers.saturating_add(function.locals)) {
+        emitter.write_constant(register, Kind::I32, 0);
+        emitter.write_constant(register, Kind::I64, 0);
+    }
+}
+
+/// Writes the parameters, from the function's entry values, into their registers.
+fn write_parameters(emitter: &mut Emitter<'_, '_>, function: &Function, plan: &Plan, wasm_parameters: &[ir::Value]) {
+    let parameter_base = function.parameter_registers.expect("planned");
+    for (offset, ty) in plan.params.iter().enumerate() {
+        let kind = Kind::of(*ty).expect("planned");
+        emitter.write(
+            parameter_base + offset as u16,
+            kind,
+            wasm_parameters[offset],
+        );
+    }
+}
+
+/// Checks the stack an activation that calls may still use, trapping when it is exhausted.
+fn stack_check(emitter: &mut Emitter<'_, '_>, context: ir::Value) {
+    use quench_runtime::staged::machine::{Lane, Relation};
+    let stack_pointer = emitter.stack_pointer();
+    let limit = emitter.raw_load(Lane::I64, invariant(), context, CONTEXT_STACK_LIMIT);
+    let exhausted = emitter.raw_compare(Relation::UnsignedLess, stack_pointer, limit);
+    emitter.trap_if(exhausted, quench_runtime::WasmTrap::CallStackExhausted);
+}
+
+/// Creates the block of every reachable jump target, and of every catch, before emission so a
+/// backward jump finds its target's block already placed.
+fn create_jump_blocks(emitter: &mut Emitter<'_, '_>, plan: &Plan, instructions: &[WideInstruction]) {
+    // Every jump target starts a block, created before emission so a
+    // backward jump finds its target's block already placed.
+    for (pc, instruction) in instructions.iter().copied().enumerate() {
+        if !plan.reachable(pc) {
+            continue;
+        }
+        let targets = match instruction.op().control_flow_layout() {
+            ControlFlowLayout::BranchTable => {
+                quench_runtime::bytecode::branch_table_entries(pc, instruction)
+                    .map(|entry| instructions[entry].jump_target() as usize)
+                    .collect()
+            }
+            ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
+                vec![instruction.jump_target() as usize, pc + 1]
+            }
+            _ => vec![],
+        };
+        for target in targets {
+            if target < instructions.len() && plan.reachable(target) {
+                emitter.block(target);
+            }
+        }
+        if let Some(catch) = plan.catches[pc] { emitter.block(catch.target); }
+    }
+}
+
+/// Emits every reachable instruction in order, starting a block at each leader. Returns whether the
+/// last emitted instruction left its block open, which is a function that falls off its end.
+fn emit_instructions(emitter: &mut Emitter<'_, '_>, function: &Function, plan: &Plan, instructions: &[WideInstruction]) -> bool {
+    let mut open = false;
+    for (pc, instruction) in instructions.iter().copied().enumerate() {
+        if !plan.reachable(pc) {
+            open = false;
+            continue;
+        }
+        let is_leader = emitter.blocks[pc].is_some() || !open;
+        if is_leader {
+            emitter.known.clear();
+            let block = emitter.block(pc);
+            if open {
+                emitter.goto(block, &[]);
+            }
+            emitter.body.core.builder.switch_to_block(block);
+        }
+        open = emitter.latch(function, pc, instruction);
+        // Copies of an unrolled body follow its latch in the layout, so a loop that runs a few
+        // iterations stays in one stretch of code.
+        for (block, unrolled, latch, next) in std::mem::take(&mut emitter.pending_copies) {
+            emitter.emit_unrolled_copy(function, block, unrolled, latch, next);
+        }
+        // A later jump may target the next instruction; give it a block
+        // now so falling into it stays explicit.
+        if open && emitter.blocks.get(pc + 1).is_some_and(Option::is_some) {
+            let next = emitter.block(pc + 1);
+            emitter.goto(next, &[]);
+            open = false;
+        }
+    }
+    open
+}
+
+/// Emits the threaded copies, the traps and the function's seal and finalization.
+fn finish_body(mut emitter: Emitter<'_, '_>, function: &Function, isa: &dyn cranelift_codegen::isa::TargetIsa) {
+    emitter.threading = false;
+    for (block, thread) in std::mem::take(&mut emitter.pending) {
+        emitter.emit_thread(function, block, &thread);
+    }
+    emitter.finish_traps();
+    emitter.body.core.builder.seal_all_blocks();
+    emitter.body.into_builder().finalize(isa.frontend_config());
 }
 
 /// The entry's body: calls the function `index` through the table with the context, the memory
