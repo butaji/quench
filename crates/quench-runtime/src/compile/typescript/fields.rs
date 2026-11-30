@@ -59,41 +59,70 @@ fn layout(class: &Class<'_>) -> Option<Vec<Box<str>>> {
     if class.heritage.is_some() || class.declare || !class.decorators.is_empty() {
         return None;
     }
-    let decorated = class.body.body.iter().any(|element| match element {
+    if class.body.body.iter().any(is_decorated_member) {
+        return None;
+    }
+    let mut names: Vec<Box<str>> = Vec::new();
+    for element in &class.body.body {
+        match instance_member(element) {
+            FieldMember::Skip => {}
+            FieldMember::Name(name) => {
+                if !names.iter().any(|known| &**known == name) {
+                    names.push(Box::from(name));
+                }
+            }
+            FieldMember::End => break,
+        }
+    }
+    (!names.is_empty()).then_some(names)
+}
+
+/// What a class member means for the instance layout.
+enum FieldMember<'p> {
+    /// Takes no instance slot.
+    Skip,
+    /// An instance field with this name.
+    Name(&'p str),
+    /// A member the layout cannot follow: the fields before it are all there is.
+    End,
+}
+
+/// The layout role of a class member: a property's name, or the end of the fields it can follow.
+fn instance_member<'p>(element: &'p ClassElement<'_>) -> FieldMember<'p> {
+    match element {
+        ClassElement::PropertyDefinition(property) => property_member(property),
+        ClassElement::AccessorProperty(accessor) => {
+            if accessor.r#static || accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty {
+                FieldMember::Skip
+            } else {
+                FieldMember::End
+            }
+        }
+        ClassElement::MethodDefinition(_) | ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => FieldMember::Skip,
+    }
+}
+
+/// The layout role of a property definition.
+fn property_member<'p>(property: &'p PropertyDefinition<'_>) -> FieldMember<'p> {
+    if property.r#static || property.declare || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
+        return FieldMember::Skip;
+    }
+    let PropertyKey::StaticIdentifier(identifier) = &property.key else { return FieldMember::End };
+    if property.computed || property.value.is_some() || identifier.name.as_str() == "__proto__" {
+        return FieldMember::End;
+    }
+    FieldMember::Name(identifier.name.as_str())
+}
+
+/// Whether a class member carries a decorator, itself or on one of a method's parameters.
+fn is_decorated_member(element: &ClassElement<'_>) -> bool {
+    match element {
         ClassElement::PropertyDefinition(property) => !property.decorators.is_empty(),
         ClassElement::AccessorProperty(accessor) => !accessor.decorators.is_empty(),
         ClassElement::MethodDefinition(method) => !method.decorators.is_empty()
             || method.value.params.items.iter().any(|parameter| !parameter.decorators.is_empty()),
         _ => false,
-    });
-    if decorated {
-        return None;
     }
-    let mut names: Vec<Box<str>> = Vec::new();
-    for element in &class.body.body {
-        match element {
-            ClassElement::PropertyDefinition(property) => {
-                if property.r#static || property.declare || property.r#type == PropertyDefinitionType::TSAbstractPropertyDefinition {
-                    continue;
-                }
-                let PropertyKey::StaticIdentifier(identifier) = &property.key else { break };
-                if property.computed || property.value.is_some() || identifier.name.as_str() == "__proto__" {
-                    break;
-                }
-                if !names.iter().any(|name| &**name == identifier.name.as_str()) {
-                    names.push(Box::from(identifier.name.as_str()));
-                }
-            }
-            ClassElement::AccessorProperty(accessor) => {
-                if accessor.r#static || accessor.r#type == AccessorPropertyType::TSAbstractAccessorProperty {
-                    continue;
-                }
-                break;
-            }
-            ClassElement::MethodDefinition(_) | ClassElement::StaticBlock(_) | ClassElement::TSIndexSignature(_) => {}
-        }
-    }
-    (!names.is_empty()).then_some(names)
 }
 
 impl Collect<'_> {
