@@ -160,21 +160,9 @@ impl Analysis<'_> {
         let function = &self.code.function(index);
         let (params, result, parameter_base) = self.checked_signature(index, function)?;
         let memory_register = crate::dispatch_fast::memory_register(function);
-        let instructions: Vec<WideInstruction> = function
-            .code
-            .iter()
-            .map(|packed| function.widened(*packed))
-            .collect();
+        let instructions = Self::widened_instructions(function);
         let entry = Self::entry_state(function, &params, parameter_base)?;
-        let (states, catches, bound) = self.settle_states(
-            index,
-            function,
-            &instructions,
-            callable,
-            (memory_register, memory_slot),
-            result,
-            entry,
-        )?;
+        let (states, catches, bound) = self.settle_states(index, function, &instructions, callable, (memory_register, memory_slot), result, entry)?;
         let operands = Self::operand_facts(&states, &instructions, function, bound);
         let seconds = Self::second_binding_facts(&states, &instructions, function);
         let references = Self::reference_registers(&states);
@@ -194,13 +182,14 @@ impl Analysis<'_> {
         })
     }
 
+    /// The function's instructions, widened, in order.
+    fn widened_instructions(function: &Function) -> Vec<WideInstruction> {
+        function.code.iter().map(|packed| function.widened(*packed)).collect()
+    }
+
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
-    fn checked_signature(
-        &self,
-        index: usize,
-        function: &Function,
-    ) -> Option<(Vec<quench_runtime::WasmType>, Option<quench_runtime::WasmType>, usize)> {
+    fn checked_signature(&self, index: usize, function: &Function) -> Option<(Vec<quench_runtime::WasmType>, Option<quench_runtime::WasmType>, usize)> {
         let Some(signature) = self.signature(index as u32) else {
             self.reject(index, || "missing-signature".into());
             return None;
@@ -270,48 +259,63 @@ impl Analysis<'_> {
             let mut state = states[pc]
                 .clone()
                 .expect("queued instructions have a state");
-            if let Some(callee) = Step::of(instruction.op(), instruction.imm())
-                .and_then(|step| step.callee(instruction))
-                && !callable.contains(callee)
-                && !self.experimental_root_compilation
-            {
-                self.reject(index, || format!("uncompiled-callee:{callee}@{pc}"));
-                return None;
-            }
+            self.check_callee(index, pc, instruction, callable)?;
             wasm_catch::raise_edge(&mut states, &mut work, catches[pc], &state, bound)?;
             if self
-                .transfer(
-                    function,
-                    instruction,
-                    &mut state,
-                    callable,
-                    (memory.0, &mut *memory.1),
-                    result,
-                )
+                .transfer(function, instruction, &mut state, callable, (memory.0, &mut *memory.1), result)
                 .is_none()
             {
                 let op = instruction.op();
                 self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
                 return None;
             }
-            for successor in successors(function, pc, instruction) {
-                if successor >= instructions.len() {
-                    self.reject(index, || format!("invalid-successor:{successor}@{pc}"));
-                    return None;
-                }
-                let changed = match &mut states[successor] {
-                    Some(existing) => existing.join_from(&state),
-                    target @ None => {
-                        *target = Some(state.clone());
-                        true
-                    }
-                };
-                if changed {
-                    work.push(successor);
-                }
-            }
+            self.join_successors(index, function, pc, instruction, &state, &mut states, &mut work)?;
         }
         Some((states, catches, bound))
+    }
+
+    /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
+    fn check_callee(&self, index: usize, pc: usize, instruction: WideInstruction, callable: &quench_runtime::bitset::BitSet) -> Option<()> {
+        if let Some(callee) = Step::of(instruction.op(), instruction.imm())
+            .and_then(|step| step.callee(instruction))
+            && !callable.contains(callee)
+            && !self.experimental_root_compilation
+        {
+            self.reject(index, || format!("uncompiled-callee:{callee}@{pc}"));
+            return None;
+        }
+        Some(())
+    }
+
+    /// Joins `state` into each successor of the instruction at `pc`, queueing those it changes;
+    /// a successor out of range rejects the function.
+    fn join_successors(
+        &self,
+        index: usize,
+        function: &Function,
+        pc: usize,
+        instruction: WideInstruction,
+        state: &AnalysisState,
+        states: &mut [Option<AnalysisState>],
+        work: &mut Vec<usize>,
+    ) -> Option<()> {
+        for successor in successors(function, pc, instruction) {
+            if successor >= states.len() {
+                self.reject(index, || format!("invalid-successor:{successor}@{pc}"));
+                return None;
+            }
+            let changed = match &mut states[successor] {
+                Some(existing) => existing.join_from(state),
+                target @ None => {
+                    *target = Some(state.clone());
+                    true
+                }
+            };
+            if changed {
+                work.push(successor);
+            }
+        }
+        Some(())
     }
 
     /// Per instruction, the operand fact of its reachable state (`Plan::operands`).
@@ -393,7 +397,6 @@ impl Analysis<'_> {
             })
             .collect()
     }
-
     /// Check `instruction` has a compiled denotation in `state`, and apply its
     /// register writes. `memory` is the function's memory register and the slot it binds.
     fn transfer(

@@ -216,28 +216,22 @@ impl Vm {
         context.enter(unsafe { &*record });
         let mut out = 0u64;
         let native_entry_should_sample = compiled.note_native_entry(id as usize);
-        let native_entry_sample_started =
-            native_entry_should_sample.then(std::time::Instant::now);
-        // SAFETY: the entry is compiled code for this function's
-        // signature; the context, arguments and result outlive the call,
-        // and the memory view stays valid because compiled code never
-        // grows memory.
-        let status = unsafe {
-            enter_wasm(
-                &mut context,
-                base,
-                length,
-                raw.as_ptr(),
-                &mut out,
-                function.entry,
-            )
-        };
+        let native_entry_sample_started = native_entry_should_sample.then(std::time::Instant::now);
+        // SAFETY: the entry is compiled code for this function's signature; the context, arguments and result outlive the call,
+        // and the memory view stays valid because compiled code never grows memory.
+        let status = unsafe { enter_wasm(&mut context, base, length, raw.as_ptr(), &mut out, function.entry) };
         if let Some(started) = native_entry_sample_started {
             compiled.finish_native_entry_sample(id as usize, started);
         }
         if let Some(stats) = &compiled.diagnostics {
             counts.record(stats);
         }
+        self.offered_outcome(status, &mut context, function.result, program, out)
+    }
+
+    /// The outcome of an offered entry that returned `status`: a termination, a raised error or
+    /// panic, a trap, or else its `out` value.
+    fn offered_outcome(&mut self, status: u32, context: &mut CallContext, result: Option<quench_runtime::WasmType>, program: ProgramId, out: u64) -> Option<Result<Value, JsError>> {
         if i64::from(status) == TERMINATED_STATUS {
             return Some(Err(JsError::execution_terminated()));
         }
@@ -251,59 +245,59 @@ impl Vm {
             let trap = TRAPS[status as usize - 1];
             return Some(Err(JsError::wasm_trap_error(trap)));
         }
-        Some(Ok(self.offered_value(function.result, program, out)?))
+        Some(Ok(self.offered_value(result, program, out)?))
     }
 
     /// The call context of one offered run, whose callout counts compiled code bumps through
     /// raw pointers into `counts` where `diagnostics` keeps them.
-    fn offered_context(
-        &mut self,
-        env: Value,
-        program: ProgramId,
-        stack_pointer: usize,
-        counts: &mut OfferedCounts,
-        diagnostics: bool,
-    ) -> CallContext {
-        let (import_callouts_ptr, known_callouts_ptr, reference_callouts_ptr, emscripten_memcpy_fast_path_hits_ptr) =
-            counts.pointers(diagnostics);
-        let poll = self.execution_interrupt.poll_page();
+    fn offered_context(&mut self, env: Value, program: ProgramId, stack_pointer: usize, counts: &mut OfferedCounts, diagnostics: bool) -> CallContext {
+        let pointers = counts.pointers(diagnostics);
+        let head = self.offered_head(env, program, stack_pointer, pointers);
         CallContext {
-            head: CallContextFields {
-                stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
-                interrupt: self.execution_interrupt.attention_flag(),
-                table: std::ptr::null(),
-                vm: (self as *mut Self).cast(),
-                env,
-                entry_stack: 0,
-                guard_start: 0,
-                guard_end: 0,
-                globals: std::ptr::null(),
-                table_words: std::ptr::null(),
-                callout: import_callout as Callout as usize,
-                call_reference: reference_callout as ReferenceCallout as usize,
-                compiled: std::ptr::null(),
-                program,
-                import_callouts: import_callouts_ptr,
-                known_callouts: known_callouts_ptr,
-                reference_callouts: reference_callouts_ptr,
-                memory: Value::UNDEFINED,
-                memory_length: 0,
-                raised: None,
-                call_reference_diagnostic: 0,
-                reference_call_sites: std::ptr::null(),
-                reference_call_site_count: 0,
-                poll_start: poll.map_or(0, |(start, _)| start),
-                poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
-                emscripten_memcpy_fast_path_hits: emscripten_memcpy_fast_path_hits_ptr,
-                import_callout_counts: std::ptr::null(),
-                import_callout_count: 0,
-                adapter_payload: std::ptr::null_mut(),
-            },
+            head,
             interrupt_owner: std::ptr::null(),
             instance: std::ptr::null(),
             native_roots: &mut *self.native_roots,
             memory_grow: wasm_memory_stage::memory_grow_callout as *const () as usize,
             wasm_gc_records: self.heap_reads().wasm_gc_record_base().map_or(0, |base| base as usize),
+        }
+    }
+
+    /// The ABI prefix of an offered run's call context (`CallContextFields`), its callout counts
+    /// given by `pointers`.
+    fn offered_head(&mut self, env: Value, program: ProgramId, stack_pointer: usize, pointers: (*mut u64, *mut u64, *mut u64, *mut u64)) -> CallContextFields {
+        let (import_callouts_ptr, known_callouts_ptr, reference_callouts_ptr, emscripten_memcpy_fast_path_hits_ptr) = pointers;
+        let poll = self.execution_interrupt.poll_page();
+        CallContextFields {
+            stack_limit: stack_pointer.saturating_sub(COMPILED_STACK_BUDGET),
+            interrupt: self.execution_interrupt.attention_flag(),
+            table: std::ptr::null(),
+            vm: (self as *mut Self).cast(),
+            env,
+            entry_stack: 0,
+            guard_start: 0,
+            guard_end: 0,
+            globals: std::ptr::null(),
+            table_words: std::ptr::null(),
+            callout: import_callout as Callout as usize,
+            call_reference: reference_callout as ReferenceCallout as usize,
+            compiled: std::ptr::null(),
+            program,
+            import_callouts: import_callouts_ptr,
+            known_callouts: known_callouts_ptr,
+            reference_callouts: reference_callouts_ptr,
+            memory: Value::UNDEFINED,
+            memory_length: 0,
+            raised: None,
+            call_reference_diagnostic: 0,
+            reference_call_sites: std::ptr::null(),
+            reference_call_site_count: 0,
+            poll_start: poll.map_or(0, |(start, _)| start),
+            poll_end: poll.map_or(0, |(start, bytes)| start + bytes),
+            emscripten_memcpy_fast_path_hits: emscripten_memcpy_fast_path_hits_ptr,
+            import_callout_counts: std::ptr::null(),
+            import_callout_count: 0,
+            adapter_payload: std::ptr::null_mut(),
         }
     }
 
