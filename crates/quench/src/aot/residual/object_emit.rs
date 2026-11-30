@@ -8,7 +8,7 @@ use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_layers::engine::closed::{ClosedPlans, ElementAt, ElementWrite};
+use quench_layers::engine::closed::{ClosedPlans, ElementAt, ElementWrite, Rep};
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 use quench_runtime::staged::{sealed, Allocation};
 
@@ -21,7 +21,7 @@ const WORD_ALIGN_SHIFT: u8 = 3;
 
 impl Emitter<'_, '_> {
     /// `process.argv[index]`: the edge row's bytes and length.
-    pub(super) fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+    fn argument(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let (Held::Number(index, rank), _) = self.operand(state, instruction.operand_c())? else { return Err("an argument index that is no number".into()) };
         let index = self.widen(index, rank, RANK_NUMBER);
         let pointer = self.module.pointer;
@@ -110,9 +110,9 @@ impl Emitter<'_, '_> {
     }
 
     /// The plan of an indexed read of an array literal at the index the build fixes (`ops::static_index`): the
-    /// variable it stays in, or its sealed word. Any other read has none (`index`).
-    pub(super) fn element_plan(&mut self, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
-        let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return Ok(ClosedPlans::default()) };
+    /// variable it stays in, or its sealed word; an argument of `process.argv` is the host's (`argument_plan`).
+    pub(super) fn element_plan(&mut self, at: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return self.argument_plan(at, state, instruction) };
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
             // A key whose range is masked into the literal reads the union of the elements it reaches.
             let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Ok(ClosedPlans::default()) };
@@ -131,9 +131,15 @@ impl Emitter<'_, '_> {
         Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() })
     }
 
-    /// `GetIndex` its plan leaves: an argument of `process.argv`.
-    pub(super) fn index(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        self.argument(state, instruction)
+    /// The plan of an indexed read of `process.argv`: the host reads the argument at the edge into the
+    /// result's words (its bytes and length), and the row defines the Static value it is to the build.
+    fn argument_plan(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        let held = self.argument(state, instruction)?;
+        let result = usize::from(instruction.result_register());
+        let kind = self.after(pc)?.get(result).cloned().ok_or("an argument read past the frame")?;
+        self.write(result, &kind, held);
+        let placeholder = self.b.ins().iconst(self.module.pointer, 0);
+        Ok(ClosedPlans { element_read: Some(ElementAt::Known(placeholder, Rep::Static)), ..ClosedPlans::default() })
     }
 
     /// A call of a known closure, the receiver register `receiver` its `this`: an object's address

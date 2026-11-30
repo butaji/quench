@@ -168,11 +168,7 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
 fn outcome<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, comparison: Comparison,
     [left, right]: [Operand; 2], negate: bool) -> Option<S::Cond> {
     match comparison {
-        Comparison::Relation { relation, domain } => {
-            #[cfg(not(stencil_build))]
-            let domain = match frame.static_operands(stage, [left, right]) { Some(PairFact::Number(fact)) => fact, _ => domain };
-            super::numeric::relation_holds(stage, frame, left, right, relation, domain)
-        }
+        Comparison::Relation { relation, domain } => super::numeric::relation_holds(stage, frame, left, right, relation, domain),
         Comparison::Equality { strict, negated } => equality(stage, frame, [left, right], (strict, negated)),
         Comparison::Nullish { expected, strict, negated } => {
             let equal_edge = if negated == negate { Edge::Target } else { Edge::Following };

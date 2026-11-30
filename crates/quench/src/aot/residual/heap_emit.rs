@@ -55,12 +55,19 @@ impl Emitter<'_, '_> {
         match instruction.op().staged() {
             Some(Decoder::Property) => {}
             Some(Decoder::Call) => return Ok(ClosedPlans { call: true, ..ClosedPlans::default() }),
-            Some(Decoder::Generic) => return Ok(ClosedPlans { generic: instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump,
-                number: self.number_plan(pc, state, instruction), ..ClosedPlans::default() }),
+            Some(Decoder::Generic) => {
+                let number = self.number_plan(pc, state, instruction);
+                if number.is_none() {
+                    if let Some(concat) = self.concat_plan(pc, state, instruction)? { return Ok(concat) }
+                }
+                // A comparison's facts decide its domain whether it branches or is a value (a boolean).
+                let generic = instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump || (number.is_none() && self.compares(state, instruction));
+                return Ok(ClosedPlans { generic, number, ..ClosedPlans::default() });
+            }
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
             Some(Decoder::Names) => return Ok(ClosedPlans { environment: true, ..ClosedPlans::default() }),
             Some(Decoder::Literal) => return self.literal_plan(pc, state, instruction),
-            Some(Decoder::Element) => return self.element_plan(state, instruction),
+            Some(Decoder::Element) => return self.element_plan(pc, state, instruction),
             _ => return Ok(ClosedPlans::default()),
         }
         if instruction.op().immediate_role() == ImmediateRole::FieldLookup {

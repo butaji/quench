@@ -5,7 +5,7 @@ use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_layers::engine::closed::ClosedPlans;
+use quench_layers::engine::closed::{ClosedPlans, Rep};
 use quench_runtime::bytecode::{ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
@@ -137,7 +137,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let emitted = self.b.func.dfg.num_insts();
         let value = match instruction.op() {
             Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
-            _ => self.value(pc, &state, instruction)?,
+            _ => self.value(instruction)?,
         };
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
         match (value, self.b.func.dfg.num_insts() == emitted) {
@@ -263,12 +263,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// The value a non-call instruction defines.
-    fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+    fn value(&mut self, instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
-            Op::Unary => self.unary(state, instruction)?,
-            Op::Binary => self.binary(pc, state, instruction)?,
             // A Number row its kinds did not plan (an update of a non-number) has no hand form.
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => return Err("a Number row of no numbers".into()),
             _ => Held::Known,
@@ -278,8 +275,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The Number row a value instruction decodes to (`Operation::decode`: `++`/`--`, `+x`, `-x`) as the kinds
     /// at `pc` specialize it (rule 1): its domain is its result's rank (`ops::inc_dec`, `ops::unary` define
     /// it), so an update that stays int32 cannot overflow and one whose result is binary64 steps binary64.
-    pub(super) fn value_plan(&self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+    pub(super) fn value_plan(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
         let Some(decoded) = Operation::<u64, ()>::number_of(instruction) else { return Ok(ClosedPlans::default()) };
+        // `+` of a host string (an argument) is the host's conversion at the edge, the row's general arm.
+        if let (Val::Argument, NumberOperation::Unary { destination, source, operation, .. }) = (kinds::register(state, instruction.register_b())?, decoded) {
+            let Held::Bytes(bytes, length) = self.read(usize::from(instruction.register_b()), &Val::Argument) else { return Err("an argument without its bytes".into()) };
+            let number = self.edge_call(Edge::StringNumber, &[bytes, length])[0];
+            // The int32 domain's row reaches the general arm past its binary64 one (`float` declines the int32 read).
+            return Ok(ClosedPlans { number: Some(NumberOperation::Unary { destination, source, operation, domain: Domain::Int32 }), float: true,
+                host: Some((number, Rep::Float64)), ..ClosedPlans::default() });
+        }
         let source = kinds::register(state, instruction.register_b())?.rank();
         let result = self.after(pc)?.get(usize::from(instruction.result_register())).and_then(Val::rank);
         let (Some(source), Some(result)) = (source, result) else { return Ok(ClosedPlans::default()) };
@@ -293,29 +298,24 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(ClosedPlans { number: Some(number), float: !int, ..ClosedPlans::default() })
     }
 
-    /// `+x` of a string the build holds as bytes: the host's conversion edge.
-    fn unary(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let kind = kinds::register(state, instruction.register_b())?;
-        Ok(match self.read(usize::from(instruction.register_b()), &kind) {
-            Held::Bytes(bytes, length) => Held::Number(self.edge_call(Edge::StringNumber, &[bytes, length])[0], RANK_NUMBER),
-            held => held,
-        })
+    /// Whether a binary operator compares two values its kinds hold as numbers or addresses (`ops::comparison`).
+    pub(super) fn compares(&self, state: &[Val], instruction: WideInstruction) -> bool {
+        let cx = self.context();
+        let (Ok(left), Ok(right)) = (kinds::operand(&cx, state, instruction.operand_b()), kinds::operand(&cx, state, instruction.operand_c())) else { return false };
+        left != Val::Unset && right != Val::Unset && ops::comparison(instruction.binary_operator(), &left, &right).is_ok()
     }
 
-    /// A numeric binary operator's value, or the operands a string `+` captures (`Key::Piece`).
-    fn binary(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let (left, left_kind) = self.operand(state, instruction.operand_b())?;
-        let (right, right_kind) = self.operand(state, instruction.operand_c())?;
-        // A comparison of numbers is a boolean (`ops::binary`).
-        if let (Held::Number(..), Held::Number(..), Ok(_)) = (left, right, ops::comparison(instruction.binary_operator(), &left_kind, &right_kind)) {
-            let condition = self.relation(instruction.binary_operator(), ((instruction.operand_b(), left), (instruction.operand_c(), right)))?;
-            return Ok(Held::Boolean(condition));
-        }
-        if let (Held::Number(..), Held::Number(..)) = (left, right) { return Err("a binary operator".into()) }
-        for (side, held) in [(0u8, left), (1u8, right)] {
+    /// The plan of a `+` whose value is a concatenation the build holds as Static pieces (`Val::Concat`): each
+    /// operand's value captured as its piece, and the row's general arm defining the Static value.
+    pub(super) fn concat_plan(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Option<ClosedPlans>, String> {
+        let result = self.after(pc)?.get(usize::from(instruction.result_register())).cloned();
+        if !matches!(result, Some(Val::Concat(_))) { return Ok(None) }
+        for (side, operand) in [(0u8, instruction.operand_b()), (1u8, instruction.operand_c())] {
+            let (held, _) = self.operand(state, operand)?;
             self.capture(pc as u32, side, held);
         }
-        Ok(Held::Known)
+        let placeholder = self.b.ins().iconst(self.module.pointer, 0);
+        Ok(Some(ClosedPlans { number: Operation::<u64, ()>::number_of(instruction), float: true, host: Some((placeholder, Rep::Static)), ..ClosedPlans::default() }))
     }
 
     /// The Number operation a numeric `Binary` at `pc` is on its operands' kinds (`ops::number`, which the

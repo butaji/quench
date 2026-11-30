@@ -93,6 +93,10 @@ pub struct ClosedPlans {
     pub element_read: Option<ElementAt>,
     /// The element a literal's definition writes (`Frame::define_element`).
     pub element_write: Option<ElementWrite>,
+    /// The value of the VM step a row leaves to its frame (`CallOut::Unary`, `Binary`, `LoadElement`), which
+    /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
+    /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
+    pub host: Option<(ir::Value, Rep)>,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -230,7 +234,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn vm_step(&mut self, stage: &mut Emit<'_, '_>, call: staged::CallOut, _result: Option<Register>) -> Option<(ir::Value, Rep)> {
         match call {
             staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => self.homes.local_load(stage.builder, slot),
-            _ => None,
+            _ => self.plans.host,
         }
     }
     fn environment_copy(&mut self, stage: &mut Emit<'_, '_>, slot: u16, source: Register) -> Option<()> {
@@ -335,6 +339,8 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn miss(&self) -> ir::Block { self.miss }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation { self.plans.number.unwrap_or(decoded) }
+    /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
+    fn general_operators(&self) -> bool { self.plans.host.is_some() }
     /// An operand's word is the word its representation holds (a register's or a constant's).
     fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
         self.operand(stage, operand).map(|(word, _)| word)
