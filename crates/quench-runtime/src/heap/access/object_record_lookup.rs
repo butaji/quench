@@ -115,29 +115,19 @@ impl Heap {
         }
         if let Some(record_id) = value.direct_function_index() {
             // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.function_records.get_live_mut_storing(record_id, stored, &self.properties) }.object,
-            );
+            return Some(&mut unsafe { self.function_records.get_live_mut_storing(record_id, stored, &self.properties) }.object);
         }
         if let Some(record_id) = value.direct_promise_index() {
             // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.promise_records.get_live_mut_storing(record_id, stored, &self.properties) }.object,
-            );
+            return Some(&mut unsafe { self.promise_records.get_live_mut_storing(record_id, stored, &self.properties) }.object);
         }
         if let Some(record_id) = value.direct_iterator_index() {
             // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.iterator_records.get_live_mut_storing(record_id, stored, &self.properties) }
-                    .object,
-            );
+            return Some(&mut unsafe { self.iterator_records.get_live_mut_storing(record_id, stored, &self.properties) }.object);
         }
         if let Some(record_id) = value.direct_collection_index() {
             // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
-            return Some(
-                &mut unsafe { self.collection_records.get_live_mut_storing(record_id, stored, &self.properties) }
-                    .object,
-            );
+            return Some(&mut unsafe { self.collection_records.get_live_mut_storing(record_id, stored, &self.properties) }.object);
         }
         self.get_mut_storing(value, stored)?.object_mut()
     }

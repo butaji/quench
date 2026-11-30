@@ -235,6 +235,15 @@ fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()
     Ok(())
 }
 
+/// An object's element facts: a byte of known flags.
+fn read_element_facts(reader: &mut Reader<'_>) -> SnapshotResult<ElementFacts> {
+    let element_facts = reader.u8()?;
+    if element_facts & !ElementFacts::ALL != 0 {
+        return Err(SnapshotError("invalid snapshot element facts".into()));
+    }
+    Ok(ElementFacts(element_facts))
+}
+
 fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     let prototype_lookup = prototype_lookup::read(reader)?;
     let inline = reader.values()?;
@@ -245,11 +254,7 @@ fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     let arguments_map = if reader.bool()? { Some(reader.u16s()?) } else { None };
     let brand = ObjectBrand::from_u8(reader.u8()?).ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
-    let element_facts = reader.u8()?;
-    if element_facts & !ElementFacts::ALL != 0 {
-        return Err(SnapshotError("invalid snapshot element facts".into()));
-    }
-    let element_facts = ElementFacts(element_facts);
+    let element_facts = read_element_facts(reader)?;
     let boxed_primitive = reader.option_value()?;
     let function_realm = if reader.bool()? { Some(reader.value()?) } else { None };
     let structured_serialization = structured_serialization::read(reader)?;

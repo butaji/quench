@@ -547,29 +547,35 @@ impl Heap {
         bytes
     }
 
+    /// The dynamic bytes `memory_stats` reports: the records, the property arena, the values held
+    /// outside the heap and the sparse elements.
+    fn dynamic_bytes(&self) -> usize {
+        self.properties.memory_bytes()
+        + self.object_records.allocated_bytes()
+        + self.array_records.allocated_bytes()
+        + self.function_records.allocated_bytes()
+        + self.promise_records.allocated_bytes()
+        + self.await_records.allocated_bytes()
+        + self.iterator_records.allocated_bytes()
+        + self.collection_records.allocated_bytes()
+        + self.string_records.allocated_bytes()
+        + self.small_string_bytes()
+        + self.v128_records.allocated_bytes()
+        + self.symbol_records.allocated_bytes()
+        + self.wasm_gc_records.allocated_bytes()
+        + self.live_value_payload_bytes()
+        + self
+            .sparse_arrays
+            .iter()
+            .flat_map(|arrays| arrays.values())
+            .map(|elements| {
+                elements.values.capacity() * (size_of::<usize>() + size_of::<Value>())
+            })
+            .sum::<usize>()
+    }
+
     pub fn memory_stats(&self) -> (usize, usize, usize, usize, usize, usize, usize) {
-        let dynamic = self.properties.memory_bytes()
-            + self.object_records.allocated_bytes()
-            + self.array_records.allocated_bytes()
-            + self.function_records.allocated_bytes()
-            + self.promise_records.allocated_bytes()
-            + self.await_records.allocated_bytes()
-            + self.iterator_records.allocated_bytes()
-            + self.collection_records.allocated_bytes()
-            + self.string_records.allocated_bytes()
-            + self.small_string_bytes()
-            + self.v128_records.allocated_bytes()
-            + self.symbol_records.allocated_bytes()
-            + self.wasm_gc_records.allocated_bytes()
-            + self.live_value_payload_bytes()
-            + self
-                .sparse_arrays
-                .iter()
-                .flat_map(|arrays| arrays.values())
-                .map(|elements| {
-                    elements.values.capacity() * (size_of::<usize>() + size_of::<Value>())
-                })
-                .sum::<usize>();
+        let dynamic = self.dynamic_bytes();
         let property = self.properties.stats();
         (
             self.slots.len()
