@@ -108,15 +108,15 @@ impl Vm {
         let fields = zoned_date_time_fields(value.epoch_nanoseconds, &value.time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let args = [
-            Value::number(f64::from(fields[0])),
-            Value::number(f64::from(fields[1])),
-            Value::number(f64::from(fields[2])),
-            Value::number(f64::from(fields[3])),
-            Value::number(f64::from(fields[4])),
-            Value::number(f64::from(fields[5])),
-            Value::number(f64::from(fields[6])),
-            Value::number(f64::from(fields[7])),
-            Value::number(f64::from(fields[8])),
+            Value::number(f64::from(fields[ZONED_FIELD_YEAR])),
+            Value::number(f64::from(fields[ZONED_FIELD_MONTH])),
+            Value::number(f64::from(fields[ZONED_FIELD_DAY])),
+            Value::number(f64::from(fields[ZONED_FIELD_HOUR])),
+            Value::number(f64::from(fields[ZONED_FIELD_MINUTE])),
+            Value::number(f64::from(fields[ZONED_FIELD_SECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_MILLISECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_MICROSECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_NANOSECOND])),
             self.allocate_string(value.calendar.clone().into()),
         ];
         self.temporal_plain_date_time_construct(p, &args, constructor)
@@ -146,7 +146,7 @@ impl Vm {
         ) * quantum;
         let sign = rounded.signum();
         let mut remainder = rounded.unsigned_abs() as i128;
-        let mut time = [0_i128; 6];
+        let mut time = [0_i128; ZONED_TIME_FIELD_COUNT];
         let scales = crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
         for (index, scale) in scales.into_iter().enumerate() {
             time[index] = remainder / scale;
@@ -163,7 +163,7 @@ impl Vm {
                 / scales[first_unit];
             time[..first_unit].fill(0);
         }
-        let mut fields = [0.0; 10];
+        let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
         for (index, value) in time.into_iter().enumerate() {
             fields[index + crate::temporal_date_arithmetic::DURATION_HOURS_FIELD] =
                 (value * sign) as f64;

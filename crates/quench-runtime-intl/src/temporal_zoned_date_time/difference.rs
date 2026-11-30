@@ -43,7 +43,7 @@ impl Vm {
             return Err(self.range_error(p, "ZonedDateTime time zones do not match".into()));
         }
         if left.epoch_nanoseconds == other.epoch_nanoseconds {
-            return self.make_temporal_duration(p, [0.0; 10]);
+            return self.make_temporal_duration(p, [0.0; TEMPORAL_DURATION_FIELDS]);
         }
         self.zoned_date_time_calendar_difference(p, native, &left, &other, &options)
     }
@@ -203,7 +203,7 @@ impl Vm {
             day: ed as u32,
         };
         if start_date == end_date {
-            return Ok(([0.0; 10], start.epoch_nanoseconds));
+            return Ok(([0.0; TEMPORAL_DURATION_FIELDS], start.epoch_nanoseconds));
         }
         let direction = (target.epoch_nanoseconds - start.epoch_nanoseconds).signum();
         let wall_direction = i128::from(end_time.cmp(&start_time) as i8);
@@ -258,7 +258,7 @@ impl Vm {
                 "day" => (0, 0, 0, days),
                 _ => unreachable!("validated calendar difference unit"),
             };
-            let mut fields = [0.0; 10];
+            let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
             for (field, value) in
                 fields
                     .iter_mut()

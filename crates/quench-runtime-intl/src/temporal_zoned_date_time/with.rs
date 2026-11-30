@@ -84,9 +84,9 @@ impl Vm {
             let resolved = self.make_zoned_date_time_from_local(
                 p,
                 crate::temporal_date::IsoDate {
-                    year: fields[0],
-                    month: fields[1] as u32,
-                    day: fields[2] as u32,
+                    year: fields[ZONED_FIELD_YEAR],
+                    month: fields[ZONED_FIELD_MONTH] as u32,
+                    day: fields[ZONED_FIELD_DAY] as u32,
                 },
                 time.map(|field| field as u32),
                 calendar.clone(),

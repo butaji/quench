@@ -71,6 +71,7 @@ const SMALLEST_UNITS: [&str; 5] = [
     "nanosecond",
 ];
 use crate::temporal_instant_difference::ROUNDING_MODES;
+use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 use crate::temporal_instant_format::CALENDAR_NAME_OPTIONS;
 const OFFSET_DISPLAY_OPTIONS: [&str; 2] = ["auto", "never"];
 const TIME_ZONE_NAME_OPTIONS: [&str; 3] = ["auto", "never", "critical"];
@@ -260,6 +261,17 @@ const ZONED_WITH_FIELD_NAMES: [&str; 13] = [
 const ZONED_TIME_FIELD_COUNT: usize = 6;
 
 /// The time fields of a ZonedDateTime.with, in the order of ZONED_DATE_TIME_TIME_FIELD_LIMITS.
+/// Positions of the calendar and clock fields in a ZonedDateTime field array.
+const ZONED_FIELD_YEAR: usize = 0;
+const ZONED_FIELD_MONTH: usize = 1;
+const ZONED_FIELD_DAY: usize = 2;
+const ZONED_FIELD_HOUR: usize = 3;
+const ZONED_FIELD_MINUTE: usize = 4;
+const ZONED_FIELD_SECOND: usize = 5;
+const ZONED_FIELD_MILLISECOND: usize = 6;
+const ZONED_FIELD_MICROSECOND: usize = 7;
+const ZONED_FIELD_NANOSECOND: usize = 8;
+
 const ZONED_WITH_TIME_FIELD_NAMES: [&str; ZONED_TIME_FIELD_COUNT] = [
     "hour",
     "minute",

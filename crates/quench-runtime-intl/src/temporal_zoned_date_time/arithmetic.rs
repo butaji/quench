@@ -26,15 +26,15 @@ impl Vm {
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
         let date_time_args = [
-            Value::number(f64::from(fields[0])),
-            Value::number(f64::from(fields[1])),
-            Value::number(f64::from(fields[2])),
-            Value::number(f64::from(fields[3])),
-            Value::number(f64::from(fields[4])),
-            Value::number(f64::from(fields[5])),
-            Value::number(f64::from(fields[6])),
-            Value::number(f64::from(fields[7])),
-            Value::number(f64::from(fields[8])),
+            Value::number(f64::from(fields[ZONED_FIELD_YEAR])),
+            Value::number(f64::from(fields[ZONED_FIELD_MONTH])),
+            Value::number(f64::from(fields[ZONED_FIELD_DAY])),
+            Value::number(f64::from(fields[ZONED_FIELD_HOUR])),
+            Value::number(f64::from(fields[ZONED_FIELD_MINUTE])),
+            Value::number(f64::from(fields[ZONED_FIELD_SECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_MILLISECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_MICROSECOND])),
+            Value::number(f64::from(fields[ZONED_FIELD_NANOSECOND])),
             self.allocate_string(calendar.clone().into()),
         ];
         let local_date_time =

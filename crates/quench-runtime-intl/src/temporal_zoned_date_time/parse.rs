@@ -1,5 +1,13 @@
 use super::*;
 
+/// The colon count of an extended offset with seconds (`+hh:mm:ss`), and the digit counts of a
+/// basic offset with minutes (`+hhmm`) and with seconds (`+hhmmss`).
+const EXTENDED_OFFSET_SECONDS_COLONS: usize = 2;
+const BASIC_OFFSET_MINUTES_LENGTH: usize = 4;
+const BASIC_OFFSET_SECONDS_LENGTH: usize = 6;
+/// The UTC offset text that a `Z` designator stands for.
+const UTC_OFFSET_TEXT: &str = "+00:00";
+
 pub(super) fn parse_zoned_date_time_string(text: &str) -> Option<ParsedZonedDateTimeString> {
     let (base, annotation_text) = text.split_once('[')?;
     let mut rest = annotation_text;
@@ -62,7 +70,7 @@ pub(crate) fn parse_relative_date_details(
     }
     let date = local.date;
     crate::temporal_date::checked_iso_date(date.year, date.month as i32, date.day as i32)?;
-    let mut time = [0; 6];
+    let mut time = [0; ZONED_TIME_FIELD_COUNT];
     for (target, field) in time.iter_mut().zip(local.time) {
         *target = i32::try_from(field).ok()?;
     }
@@ -240,80 +248,15 @@ pub(crate) fn parse_iso_instant_epoch_nanoseconds(value: &str) -> Option<i128> {
 
 pub(super) fn parse_iso_zoned_base_fields(value: &str) -> Option<IsoZonedDateTimeBase> {
     let Some((date, time)) = value.split_once(['T', 't', ' ']) else {
-        if value.ends_with(['Z', 'z']) {
-            return None;
-        }
-        return Some(IsoZonedDateTimeBase {
-            date: parse_iso_zoned_date_fields(value)?,
-            time: [0; 6],
-            date_only: true,
-            offset_nanoseconds: None,
-            offset_minute_precision: false,
-            time_zone_offset_syntax: true,
-            z_designator: false,
-            leap_second: false,
-        });
+        return date_only_base_fields(value);
     };
     if date == "-000000" || date.starts_with("-000000-") {
         return None;
     }
     let date = parse_iso_zoned_date_fields(date)?;
-    let (time, offset_text, z_designator) = if let Some(time) = time.strip_suffix(['Z', 'z']) {
-        (time, Some("+00:00"), true)
-    } else if let Some(index) = time.get(1..)?.find(['+', '-']).map(|index| index + 1) {
-        (&time[..index], Some(&time[index..]), false)
-    } else {
-        (time, None, false)
-    };
-    let (clock, fraction) = time
-        .split_once(['.', ','])
-        .map_or((time, None), |(clock, fraction)| (clock, Some(fraction)));
-    if fraction.is_some_and(|fraction| {
-        fraction.is_empty()
-            || fraction.len() > MAX_FRACTION_DIGITS
-            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
-    }) {
-        return None;
-    }
-    let fields = if clock.contains(':') {
-        let parts = clock.split(':').collect::<Vec<_>>();
-        match parts.as_slice() {
-            [hour, minute] if fraction.is_none() => {
-                [parse_two_digits(hour)?, parse_two_digits(minute)?, 0]
-            }
-            [hour, minute, second] => [
-                parse_two_digits(hour)?,
-                parse_two_digits(minute)?,
-                parse_two_digits(second)?,
-            ],
-            _ => return None,
-        }
-    } else {
-        let bytes = clock.as_bytes();
-        let valid_length = clock.len() == ISO_TIME_FIELD_DIGITS
-            || clock.len() == ISO_TIME_FIELD_DIGITS * 2
-            || clock.len() == ISO_TIME_FIELD_DIGITS * 3;
-        if !bytes.iter().all(u8::is_ascii_digit)
-            || !valid_length
-            || fraction.is_some() && clock.len() != ISO_TIME_FIELD_DIGITS * 3
-        {
-            return None;
-        }
-        [
-            clock.get(..ISO_TIME_FIELD_DIGITS)?.parse().ok()?,
-            clock
-                .get(ISO_TIME_FIELD_DIGITS..ISO_TIME_FIELD_DIGITS * 2)
-                .filter(|_| clock.len() >= ISO_TIME_FIELD_DIGITS * 2)
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0),
-            clock
-                .get(ISO_TIME_FIELD_DIGITS * 2..ISO_TIME_FIELD_DIGITS * 3)
-                .filter(|_| clock.len() == ISO_TIME_FIELD_DIGITS * 3)
-                .and_then(|value| value.parse().ok())
-                .unwrap_or(0),
-        ]
-    };
-    let [hour, minute, second] = fields;
+    let (time, offset_text, z_designator) = split_time_and_offset(time)?;
+    let (clock, fraction) = split_clock_and_fraction(time)?;
+    let [hour, minute, second] = parse_clock_fields(clock, fraction)?;
     if hour > ISO_HOUR_LIMIT || minute > ISO_MINUTE_LIMIT || second > ISO_LEAP_SECOND {
         return None;
     }
@@ -340,6 +283,102 @@ pub(super) fn parse_iso_zoned_base_fields(value: &str) -> Option<IsoZonedDateTim
         z_designator,
         leap_second,
     })
+}
+
+/// A date-only ISO string: a ZonedDateTime without a time, which is not a `Z` designator.
+fn date_only_base_fields(value: &str) -> Option<IsoZonedDateTimeBase> {
+    if value.ends_with(['Z', 'z']) {
+        return None;
+    }
+    Some(IsoZonedDateTimeBase {
+        date: parse_iso_zoned_date_fields(value)?,
+        time: [0; ZONED_TIME_FIELD_COUNT],
+        date_only: true,
+        offset_nanoseconds: None,
+        offset_minute_precision: false,
+        time_zone_offset_syntax: true,
+        z_designator: false,
+        leap_second: false,
+    })
+}
+
+/// Splits the time part from its trailing offset, returning the offset text and whether the
+/// time was marked with a `Z` designator.
+fn split_time_and_offset(time: &str) -> Option<(&str, Option<&str>, bool)> {
+    if let Some(time) = time.strip_suffix(['Z', 'z']) {
+        Some((time, Some(UTC_OFFSET_TEXT), true))
+    } else if let Some(index) = time.get(1..)?.find(['+', '-']).map(|index| index + 1) {
+        Some((&time[..index], Some(&time[index..]), false))
+    } else {
+        Some((time, None, false))
+    }
+}
+
+/// Splits a clock from its fraction, rejecting an empty, over-long, or non-digit fraction.
+fn split_clock_and_fraction(time: &str) -> Option<(&str, Option<&str>)> {
+    let (clock, fraction) = time
+        .split_once(['.', ','])
+        .map_or((time, None), |(clock, fraction)| (clock, Some(fraction)));
+    if fraction.is_some_and(|fraction| {
+        fraction.is_empty()
+            || fraction.len() > MAX_FRACTION_DIGITS
+            || !fraction.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
+    Some((clock, fraction))
+}
+
+/// The hour, minute, and second of a clock in either the extended `hh:mm[:ss]` or the basic
+/// `hh[mm[ss]]` form.
+fn parse_clock_fields(clock: &str, fraction: Option<&str>) -> Option<[u32; 3]> {
+    if clock.contains(':') {
+        parse_extended_clock_fields(clock, fraction)
+    } else {
+        parse_basic_clock_fields(clock, fraction)
+    }
+}
+
+fn parse_extended_clock_fields(clock: &str, fraction: Option<&str>) -> Option<[u32; 3]> {
+    let parts = clock.split(':').collect::<Vec<_>>();
+    match parts.as_slice() {
+        [hour, minute] if fraction.is_none() => {
+            Some([parse_two_digits(hour)?, parse_two_digits(minute)?, 0])
+        }
+        [hour, minute, second] => Some([
+            parse_two_digits(hour)?,
+            parse_two_digits(minute)?,
+            parse_two_digits(second)?,
+        ]),
+        _ => None,
+    }
+}
+
+fn parse_basic_clock_fields(clock: &str, fraction: Option<&str>) -> Option<[u32; 3]> {
+    let hour_end = ISO_TIME_FIELD_DIGITS;
+    let minute_end = hour_end + ISO_TIME_FIELD_DIGITS;
+    let second_end = minute_end + ISO_TIME_FIELD_DIGITS;
+    let valid_length =
+        clock.len() == hour_end || clock.len() == minute_end || clock.len() == second_end;
+    if !clock.bytes().all(|byte| byte.is_ascii_digit())
+        || !valid_length
+        || fraction.is_some() && clock.len() != second_end
+    {
+        return None;
+    }
+    Some([
+        clock.get(..hour_end)?.parse().ok()?,
+        clock
+            .get(hour_end..minute_end)
+            .filter(|_| clock.len() >= minute_end)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+        clock
+            .get(minute_end..second_end)
+            .filter(|_| clock.len() == second_end)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0),
+    ])
 }
 
 pub(super) fn parse_iso_zoned_date_fields(value: &str) -> Option<crate::temporal_date::IsoDate> {
@@ -429,7 +468,8 @@ pub(super) fn offset_has_seconds(value: &str) -> bool {
         .split_once(['.', ','])
         .map_or(value, |(clock, _)| clock);
     let unsigned = clock.strip_prefix(['+', '-']).unwrap_or(clock);
-    unsigned.matches(':').count() == 2 || unsigned.len() == 6
+    unsigned.matches(':').count() == EXTENDED_OFFSET_SECONDS_COLONS
+        || unsigned.len() == BASIC_OFFSET_SECONDS_LENGTH
 }
 
 pub(super) fn offset_has_minutes(value: &str) -> bool {
@@ -437,5 +477,5 @@ pub(super) fn offset_has_minutes(value: &str) -> bool {
         .split_once(['.', ','])
         .map_or(value, |(clock, _)| clock);
     let unsigned = clock.strip_prefix(['+', '-']).unwrap_or(clock);
-    unsigned.contains(':') || unsigned.len() >= 4
+    unsigned.contains(':') || unsigned.len() >= BASIC_OFFSET_MINUTES_LENGTH
 }

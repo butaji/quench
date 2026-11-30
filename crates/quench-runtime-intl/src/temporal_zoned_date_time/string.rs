@@ -26,9 +26,9 @@ impl Vm {
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let offset = timezone_offset_nanoseconds(&time_zone, epoch)
             .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
-        let fractional = fields[6] * NANOSECONDS_PER_MILLISECOND as i32
-            + fields[7] * NANOSECONDS_PER_MICROSECOND as i32
-            + fields[8];
+        let fractional = fields[ZONED_FIELD_MILLISECOND] * NANOSECONDS_PER_MILLISECOND as i32
+            + fields[ZONED_FIELD_MICROSECOND] * NANOSECONDS_PER_MICROSECOND as i32
+            + fields[ZONED_FIELD_NANOSECOND];
         let fraction = if let Some(unit) = options.smallest_unit.as_deref() {
             match unit {
                 "hour" | "minute" | "second" => String::new(),
@@ -55,9 +55,9 @@ impl Vm {
         };
         let result = format!(
             "{}-{:02}-{:02}T{time}{offset}{zone_annotation}{calendar_annotation}",
-            format_iso_year(fields[0]),
-            fields[1],
-            fields[2],
+            format_iso_year(fields[ZONED_FIELD_YEAR]),
+            fields[ZONED_FIELD_MONTH],
+            fields[ZONED_FIELD_DAY],
         );
         Ok(self.allocate_string(result.into()))
     }

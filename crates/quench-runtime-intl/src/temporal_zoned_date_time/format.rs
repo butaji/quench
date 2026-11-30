@@ -9,11 +9,11 @@ pub(super) fn format_fraction(nanoseconds: i32, digits: usize) -> String {
 }
 
 pub(super) fn format_zoned_time(fields: &[i32; 9], fraction: &str, smallest_unit: Option<&str>) -> String {
-    let hour = format!("{:02}", fields[3]);
+    let hour = format!("{:02}", fields[ZONED_FIELD_HOUR]);
     match smallest_unit {
         Some("hour") => hour,
-        Some("minute") => format!("{hour}:{:02}", fields[4]),
-        _ => format!("{hour}:{:02}:{:02}{fraction}", fields[4], fields[5]),
+        Some("minute") => format!("{hour}:{:02}", fields[ZONED_FIELD_MINUTE]),
+        _ => format!("{hour}:{:02}:{:02}{fraction}", fields[ZONED_FIELD_MINUTE], fields[ZONED_FIELD_SECOND]),
     }
 }
 

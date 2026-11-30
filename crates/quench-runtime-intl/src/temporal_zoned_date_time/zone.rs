@@ -1,5 +1,8 @@
 use super::*;
 
+/// The divisor that halves a transition search bracket.
+const BISECTION_DIVISOR: i128 = 2;
+
 pub(crate) fn timezone_offset_nanoseconds(zone: &str, epoch: i128) -> Option<i128> {
     if let Some(offset) = fixed_time_zone_offset_nanoseconds(zone) {
         return Some(offset);
@@ -100,7 +103,7 @@ pub(crate) fn timezone_start_of_day_epoch(
     time_zone: &str,
 ) -> Option<i128> {
     if let Some(offset) = fixed_time_zone_offset_nanoseconds(time_zone) {
-        return local_epoch_from_iso_fields(date, [0; 6]).checked_sub(offset);
+        return local_epoch_from_iso_fields(date, [0; ZONED_TIME_FIELD_COUNT]).checked_sub(offset);
     }
     let zone = time_zone.parse::<chrono_tz::Tz>().ok()?;
     let date = chrono::NaiveDate::from_ymd_opt(date.year, date.month, date.day)?;
@@ -273,21 +276,11 @@ pub(super) fn find_time_zone_transition(time_zone: &str, epoch: i128, direction:
             .single()
             .map(|date| date.offset().fix().local_minus_utc())
     };
-    let current_offset = offset_at(epoch)?;
-    let base_offset = if direction == "previous" {
-        let previous_instant = epoch.checked_sub(NANOSECOND)?;
-        let previous_offset = offset_at(previous_instant)?;
-        if previous_offset != current_offset {
-            previous_offset
-        } else {
-            current_offset
-        }
-    } else {
-        current_offset
-    };
+    let base_offset = transition_base_offset(&offset_at, epoch, direction)?;
+    let next = direction == "next";
     let mut previous = epoch;
     for _ in 0..TIME_ZONE_TRANSITION_SEARCH_LIMIT {
-        let candidate = if direction == "next" {
+        let candidate = if next {
             previous.checked_add(NANOSECONDS_PER_DAY)?
         } else {
             previous.checked_sub(NANOSECONDS_PER_DAY)?
@@ -296,43 +289,64 @@ pub(super) fn find_time_zone_transition(time_zone: &str, epoch: i128, direction:
             return None;
         }
         if offset_at(candidate)? != base_offset {
-            let (mut low, mut high) = if direction == "next" {
-                (previous, candidate)
-            } else {
-                (candidate, previous)
-            };
-            if direction == "next" {
-                while high - low > NANOSECOND {
-                    let middle = low + (high - low) / 2;
-                    if offset_at(middle)? == base_offset {
-                        low = middle;
-                    } else {
-                        high = middle;
-                    }
-                }
-                return Some(high);
-            }
-            while high - low > NANOSECOND {
-                let middle = low + (high - low) / 2;
-                if offset_at(middle)? == base_offset {
-                    high = middle;
-                } else {
-                    low = middle;
-                }
-            }
-            return Some(high);
+            return bisect_offset_change(&offset_at, previous, candidate, base_offset, next);
         }
         previous = candidate;
     }
     None
 }
 
+/// The offset that a transition search compares against: the offset at `epoch`, or, searching
+/// backwards, the offset just before `epoch` when that differs from it.
+fn transition_base_offset(
+    offset_at: &impl Fn(i128) -> Option<i32>,
+    epoch: i128,
+    direction: &str,
+) -> Option<i32> {
+    let current_offset = offset_at(epoch)?;
+    if direction != "previous" {
+        return Some(current_offset);
+    }
+    let previous_offset = offset_at(epoch.checked_sub(NANOSECOND)?)?;
+    Some(if previous_offset != current_offset {
+        previous_offset
+    } else {
+        current_offset
+    })
+}
+
+/// Narrows the bracket `[previous, candidate]` (ordered by search direction) to the first
+/// instant whose offset leaves `base_offset` in the search direction.
+fn bisect_offset_change(
+    offset_at: &impl Fn(i128) -> Option<i32>,
+    previous: i128,
+    candidate: i128,
+    base_offset: i32,
+    next: bool,
+) -> Option<i128> {
+    let (mut low, mut high) = if next {
+        (previous, candidate)
+    } else {
+        (candidate, previous)
+    };
+    while high - low > NANOSECOND {
+        let middle = low + (high - low) / BISECTION_DIVISOR;
+        let matches_base = offset_at(middle)? == base_offset;
+        if matches_base == next {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    Some(high)
+}
+
 pub(super) fn zoned_date_time_day_bounds(epoch_nanoseconds: i128, time_zone: &str) -> Option<(i128, i128)> {
     let fields = zoned_date_time_fields(epoch_nanoseconds, time_zone)?;
     let date = chrono::NaiveDate::from_ymd_opt(
-        fields[0],
-        u32::try_from(fields[1]).ok()?,
-        u32::try_from(fields[2]).ok()?,
+        fields[ZONED_FIELD_YEAR],
+        u32::try_from(fields[ZONED_FIELD_MONTH]).ok()?,
+        u32::try_from(fields[ZONED_FIELD_DAY]).ok()?,
     )?;
     let start = timezone_start_of_day_epoch(
         crate::temporal_date::IsoDate {

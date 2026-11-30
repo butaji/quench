@@ -1,5 +1,8 @@
 use super::*;
 
+/// The position of the calendar argument of `new Temporal.ZonedDateTime`.
+const CALENDAR_ARG_INDEX: usize = 2;
+
 #[quench_macros::ext(TemporalZonedDateTimeConstructVm)]
 impl Vm {
     pub(super) fn temporal_instant_to_zoned_date_time_iso(
@@ -121,7 +124,7 @@ impl Vm {
             }
         }
         let timezone = self.temporal_timezone_id(p, timezone_value)?;
-        let calendar_value = args.get(2).copied().unwrap_or(Value::UNDEFINED);
+        let calendar_value = args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED);
         let calendar = if calendar_value.is_undefined() {
             "iso8601".to_owned()
         } else if self.heap_reads().is_string(calendar_value) {
