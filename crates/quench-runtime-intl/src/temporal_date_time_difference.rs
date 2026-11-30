@@ -3,8 +3,22 @@ use crate::intl_prelude::*;
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
+const MAX_HOUR_INCREMENT: f64 = 24.0;
+const MAX_MINUTE_INCREMENT: f64 = 60.0;
+const MAX_SECOND_INCREMENT: f64 = 60.0;
+const MAX_SUBSECOND_INCREMENT: f64 = 1_000.0;
+const TIME_UNIT_COUNT: usize = 6;
 
+use crate::temporal_date_arithmetic::{
+    DAYS_PER_WEEK, DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, DURATION_MONTHS_FIELD,
+    DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
+    TIME_UNIT_NANOSECOND_SCALES,
+};
 use crate::temporal_date_difference::MONTHS_PER_YEAR;
+
+mod calendar;
+
+use self::calendar::TemporalDateTimeCalendarVm;
 const UNITS: [&str; 10] = [
     "year",
     "month",
@@ -42,6 +56,9 @@ pub(super) enum DifferenceDomain {
     ZonedDateTime,
 }
 
+/// A date and its wall-clock time, as `[hour, minute, second, millisecond, microsecond, nanosecond]`.
+type DateTime = (IsoDate, [u32; 6]);
+
 #[quench_macros::ext(TemporalDateTimeDifferenceVm)]
 impl Vm {
     pub(super) fn temporal_plain_date_time_difference(
@@ -51,6 +68,70 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
+        let (left, right, calendar) = self.plain_date_time_pair(p, this, args)?;
+        let options =
+            self.difference_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        if !matches!(calendar.as_str(), "iso8601" | "gregory")
+            && matches!(options.largest, "year" | "month")
+            && left.1 == right.1
+            && options.smallest == "nanosecond"
+            && options.increment == 1
+            && options.rounding_mode == "trunc"
+        {
+            return self.calendar_date_time_difference(
+                p,
+                native,
+                (left, right),
+                &calendar,
+                options.largest,
+            );
+        }
+        self.balance_date_time_difference(p, native, left, right, &options)
+    }
+
+    /// The difference of two date-times, balanced into time or calendar units.
+    fn balance_date_time_difference(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        left: DateTime,
+        right: DateTime,
+        options: &DifferenceOptions,
+    ) -> Result<Value, JsError> {
+        let direction = if native == Native::TemporalPlainDateTimeSince {
+            -1_i128
+        } else {
+            1_i128
+        };
+        let left_total = datetime_nanos(left.0, left.1);
+        let right_total = datetime_nanos(right.0, right.1);
+        let signed_total = (right_total - left_total) * direction;
+        let sign = signed_total.signum();
+        let receiver_is_end = left_total >= right_total;
+        let mut fields = [0.0; DURATION_RECORD_FIELDS];
+        if options.largest_rank() >= unit_rank("hour") {
+            self.balance_time_difference(signed_total, options, &mut fields)?;
+        } else {
+            self.balance_calendar_difference(
+                p,
+                left,
+                right,
+                sign,
+                receiver_is_end,
+                options,
+                &mut fields,
+            )?;
+        }
+        self.make_temporal_duration(p, fields)
+    }
+
+    /// The two date-times a difference is taken between, and the calendar they share.
+    fn plain_date_time_pair(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<(DateTime, DateTime, String), JsError> {
         let constructor = self.temporal_plain_date_time_constructor(p)?;
         let other = self.temporal_plain_date_time_from(
             p,
@@ -63,63 +144,40 @@ impl Vm {
         if left_calendar != right_calendar {
             return Err(self.range_error(p, "Calendar mismatch".into()));
         }
-        let options =
-            self.difference_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        if !matches!(left_calendar.as_str(), "iso8601" | "gregory")
-            && matches!(options.largest, "year" | "month")
-            && left_time == right_time
-            && options.smallest == "nanosecond"
-            && options.increment == 1
-            && options.rounding_mode == "trunc"
-        {
-            let largest_unit = if options.largest == "year" {
-                quench_intl::CalendarDifferenceUnit::Years
-            } else {
-                quench_intl::CalendarDifferenceUnit::Months
-            };
-            let difference = quench_intl::calendar_date_difference(
-                (left_date.year, left_date.month, left_date.day),
-                (right_date.year, right_date.month, right_date.day),
-                &left_calendar,
-                largest_unit,
-                if native == Native::TemporalPlainDateTimeSince {
-                    quench_intl::CalendarDifferenceDirection::Since
-                } else {
-                    quench_intl::CalendarDifferenceDirection::Until
-                },
-            )
-            .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime difference".into()))?;
-            let mut fields = [0.0; 10];
-            fields[crate::temporal_date_arithmetic::DURATION_YEARS_FIELD] = difference.0 as f64;
-            fields[crate::temporal_date_arithmetic::DURATION_MONTHS_FIELD] = difference.1 as f64;
-            fields[crate::temporal_date_arithmetic::DURATION_WEEKS_FIELD] = difference.2 as f64;
-            fields[crate::temporal_date_arithmetic::DURATION_DAYS_FIELD] = difference.3 as f64;
-            return self.make_temporal_duration(p, fields);
-        }
-        let direction = if native == Native::TemporalPlainDateTimeSince {
-            -1_i128
+        Ok(((left_date, left_time), (right_date, right_time), left_calendar))
+    }
+
+    /// A whole-month or whole-year difference of two dates in a non-ISO calendar.
+    fn calendar_date_time_difference(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        (left, right): (DateTime, DateTime),
+        calendar: &str,
+        largest: &str,
+    ) -> Result<Value, JsError> {
+        let largest_unit = if largest == "year" {
+            quench_intl::CalendarDifferenceUnit::Years
         } else {
-            1_i128
+            quench_intl::CalendarDifferenceUnit::Months
         };
-        let left_total = datetime_nanos(left_date, left_time);
-        let right_total = datetime_nanos(right_date, right_time);
-        let signed_total = (right_total - left_total) * direction;
-        let sign = signed_total.signum();
-        let receiver_is_end = left_total >= right_total;
-        let mut fields = [0.0; 10];
-        if options.largest_rank() >= unit_rank("hour") {
-            self.balance_time_difference(signed_total, &options, &mut fields)?;
-        } else {
-            self.balance_calendar_difference(
-                p,
-                (left_date, left_time),
-                (right_date, right_time),
-                sign,
-                receiver_is_end,
-                &options,
-                &mut fields,
-            )?;
-        }
+        let difference = quench_intl::calendar_date_difference(
+            (left.0.year, left.0.month, left.0.day),
+            (right.0.year, right.0.month, right.0.day),
+            calendar,
+            largest_unit,
+            if native == Native::TemporalPlainDateTimeSince {
+                quench_intl::CalendarDifferenceDirection::Since
+            } else {
+                quench_intl::CalendarDifferenceDirection::Until
+            },
+        )
+        .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime difference".into()))?;
+        let mut fields = [0.0; DURATION_RECORD_FIELDS];
+        fields[DURATION_YEARS_FIELD] = difference.0 as f64;
+        fields[DURATION_MONTHS_FIELD] = difference.1 as f64;
+        fields[DURATION_WEEKS_FIELD] = difference.2 as f64;
+        fields[DURATION_DAYS_FIELD] = difference.3 as f64;
         self.make_temporal_duration(p, fields)
     }
 
@@ -135,20 +193,8 @@ impl Vm {
             return Err(self.type_error(p, "Invalid options".into()));
         }
         let largest = self.difference_unit_option(p, value, "largestUnit", true)?;
-        let increment_atom = self.intern_atom("roundingIncrement");
-        let increment_value = self.get_property(p, value, increment_atom)?;
-        let increment = if increment_value.is_undefined() {
-            1.0
-        } else {
-            self.to_number(p, increment_value)?.trunc()
-        };
-        let mode_atom = self.intern_atom("roundingMode");
-        let mode_value = self.get_property(p, value, mode_atom)?;
-        let rounding_mode = if mode_value.is_undefined() {
-            "trunc".to_owned()
-        } else {
-            self.to_string(p, mode_value)?
-        };
+        let increment = self.difference_increment_option(p, value)?;
+        let rounding_mode = self.difference_rounding_mode_option(p, value)?;
         if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
             return Err(self.range_error(p, "Invalid roundingMode".into()));
         }
@@ -171,6 +217,32 @@ impl Vm {
             increment: increment as i128,
             rounding_mode,
         })
+    }
+
+    fn difference_increment_option(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<f64, JsError> {
+        let increment_atom = self.intern_atom("roundingIncrement");
+        let increment_value = self.get_property(p, value, increment_atom)?;
+        if increment_value.is_undefined() {
+            return Ok(1.0);
+        }
+        Ok(self.to_number(p, increment_value)?.trunc())
+    }
+
+    fn difference_rounding_mode_option(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
+        let mode_atom = self.intern_atom("roundingMode");
+        let mode_value = self.get_property(p, value, mode_atom)?;
+        if mode_value.is_undefined() {
+            return Ok("trunc".to_owned());
+        }
+        self.to_string(p, mode_value)
     }
 
     fn difference_unit_option(
@@ -202,7 +274,7 @@ impl Vm {
         &mut self,
         total: i128,
         options: &DifferenceOptions,
-        fields: &mut [f64; 10],
+        fields: &mut [f64; DURATION_RECORD_FIELDS],
     ) -> Result<(), JsError> {
         let quantum = unit_nanos(options.smallest) * options.increment;
         let rounded =
@@ -210,11 +282,8 @@ impl Vm {
                 * quantum;
         let sign = rounded.signum();
         let mut remainder = rounded.unsigned_abs() as i128;
-        let mut values = [0_i128; 6];
-        for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-            .into_iter()
-            .enumerate()
-        {
+        let mut values = [0_i128; TIME_UNIT_COUNT];
+        for (index, scale) in TIME_UNIT_NANOSECOND_SCALES.into_iter().enumerate() {
             values[index] = remainder / scale;
             remainder %= scale;
         }
@@ -222,266 +291,14 @@ impl Vm {
         if first_unit > 0 {
             values[first_unit] += values[..first_unit]
                 .iter()
-                .zip(
-                    crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-                        .iter()
-                        .take(first_unit),
-                )
+                .zip(TIME_UNIT_NANOSECOND_SCALES.iter().take(first_unit))
                 .map(|(value, scale)| value.saturating_mul(*scale))
                 .sum::<i128>()
-                / crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES[first_unit];
+                / TIME_UNIT_NANOSECOND_SCALES[first_unit];
             values[..first_unit].fill(0);
         }
         for (index, value) in values.into_iter().enumerate() {
-            fields[index + 4] = (value * sign) as f64;
-        }
-        Ok(())
-    }
-
-    fn balance_calendar_difference(
-        &mut self,
-        p: &ResidualProgram,
-        left: (IsoDate, [u32; 6]),
-        right: (IsoDate, [u32; 6]),
-        sign: i128,
-        receiver_is_end: bool,
-        options: &DifferenceOptions,
-        fields: &mut [f64; 10],
-    ) -> Result<(), JsError> {
-        let (start, end) = if datetime_nanos(left.0, left.1) <= datetime_nanos(right.0, right.1) {
-            (left, right)
-        } else {
-            (right, left)
-        };
-        let (receiver, target) = if receiver_is_end {
-            (end, start)
-        } else {
-            (start, end)
-        };
-        let mut days =
-            temporal_date::days_from_iso_date(end.0) - temporal_date::days_from_iso_date(start.0);
-        let mut time = if receiver_is_end {
-            time_nanos(receiver.1) - time_nanos(target.1)
-        } else {
-            time_nanos(target.1) - time_nanos(receiver.1)
-        };
-        if time < 0 {
-            days -= 1;
-            time += crate::temporal_date_arithmetic::NANOS_PER_DAY;
-        }
-        let largest = options.largest;
-        let mut months = 0_i128;
-        let mut years = 0_i128;
-        if matches!(largest, "year" | "month") {
-            months = i128::from(end.0.year - start.0.year) * MONTHS_PER_YEAR
-                + i128::from(end.0.month as i32 - start.0.month as i32);
-            let receiver_anchor = if receiver_is_end {
-                shift_months_clamped(receiver.0, -months)
-            } else {
-                shift_months_clamped(receiver.0, months)
-            };
-            let anchor_from_receiver = receiver_anchor.is_some();
-            let anchor = receiver_anchor
-                .or_else(|| shift_months_clamped(start.0, months))
-                .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-            let anchor_calendar = (
-                anchor.year,
-                anchor.month,
-                receiver.0.day,
-                time_nanos(receiver.1),
-            );
-            let target_calendar = (
-                target.0.year,
-                target.0.month,
-                target.0.day,
-                time_nanos(target.1),
-            );
-            if (anchor_from_receiver && receiver_is_end && anchor_calendar < target_calendar)
-                || (anchor_from_receiver && !receiver_is_end && anchor_calendar > target_calendar)
-                || (!anchor_from_receiver
-                    && datetime_nanos(anchor, start.1) > datetime_nanos(end.0, end.1))
-            {
-                months -= 1;
-            }
-            let anchor = if anchor_from_receiver && receiver_is_end {
-                shift_months_clamped(receiver.0, -months)
-            } else if anchor_from_receiver {
-                shift_months_clamped(receiver.0, months)
-            } else {
-                shift_months_clamped(start.0, months)
-            }
-            .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-            days = if receiver_is_end {
-                temporal_date::days_from_iso_date(anchor)
-                    - temporal_date::days_from_iso_date(target.0)
-            } else {
-                temporal_date::days_from_iso_date(target.0)
-                    - temporal_date::days_from_iso_date(anchor)
-            };
-            time = if receiver_is_end {
-                time_nanos(receiver.1) - time_nanos(target.1)
-            } else {
-                time_nanos(target.1) - time_nanos(receiver.1)
-            };
-            if time < 0 {
-                days -= 1;
-                time += crate::temporal_date_arithmetic::NANOS_PER_DAY;
-            }
-            if largest == "year" {
-                years = months.div_euclid(MONTHS_PER_YEAR);
-                months = months.rem_euclid(MONTHS_PER_YEAR);
-            }
-        }
-        let mut weeks = 0_i128;
-        if largest == "week" {
-            let days_per_week = i64::try_from(crate::temporal_date_arithmetic::DAYS_PER_WEEK)
-                .expect("days per week fits i64");
-            weeks = i128::from(days / days_per_week);
-            days %= days_per_week;
-        }
-        let nanos_per_day = crate::temporal_date_arithmetic::NANOS_PER_DAY;
-        let subday = time_nanos(end.1) - time_nanos(start.1);
-        let receiver_unit_direction = if receiver_is_end {
-            -MONTHS_PER_YEAR.signum()
-        } else {
-            MONTHS_PER_YEAR.signum()
-        };
-        let rounded_calendar_unit = match options.smallest {
-            "year" => {
-                let receiver_year_shift = receiver_unit_direction * MONTHS_PER_YEAR;
-                let year_anchor = shift_months_clamped(receiver.0, receiver_year_shift * years)
-                    .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-                let year_boundary =
-                    shift_months_clamped(year_anchor, receiver_unit_direction * MONTHS_PER_YEAR)
-                        .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-                let year_nanos = datetime_nanos(year_boundary, receiver.1)
-                    .abs_diff(datetime_nanos(year_anchor, receiver.1))
-                    .try_into()
-                    .unwrap_or(i128::MAX);
-                let remainder = datetime_nanos(target.0, target.1)
-                    .abs_diff(datetime_nanos(year_anchor, receiver.1))
-                    .try_into()
-                    .unwrap_or(i128::MAX);
-                Some((years * year_nanos + remainder, year_nanos))
-            }
-            "month" => {
-                let total_months = years * MONTHS_PER_YEAR + months;
-                let receiver_month_shift = receiver_unit_direction;
-                let month_anchor =
-                    shift_months_clamped(receiver.0, receiver_month_shift * total_months)
-                        .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-                let month_boundary = shift_months_clamped(month_anchor, receiver_month_shift)
-                    .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-                let month_nanos = datetime_nanos(month_boundary, receiver.1)
-                    .abs_diff(datetime_nanos(month_anchor, receiver.1))
-                    .try_into()
-                    .unwrap_or(i128::MAX);
-                let remainder = datetime_nanos(target.0, target.1)
-                    .abs_diff(datetime_nanos(month_anchor, receiver.1))
-                    .try_into()
-                    .unwrap_or(i128::MAX);
-                Some((total_months * month_nanos + remainder, month_nanos))
-            }
-            "week" => {
-                if days == 0 && time == 0 {
-                    None
-                } else {
-                    let days_per_week = crate::temporal_date_arithmetic::DAYS_PER_WEEK;
-                    Some((
-                        (weeks * days_per_week + i128::from(days)) * nanos_per_day + subday,
-                        days_per_week * nanos_per_day,
-                    ))
-                }
-            }
-            _ => None,
-        };
-        if let Some((value, unit_nanos)) = rounded_calendar_unit {
-            let rounded = quench_temporal::round_temporal_nanoseconds(
-                value * sign,
-                unit_nanos * options.increment,
-                &options.rounding_mode,
-            )
-            .abs()
-                * options.increment;
-            years = 0;
-            months = 0;
-            weeks = 0;
-            days = 0;
-            time = 0;
-            match options.smallest {
-                "year" => years = rounded,
-                "month" if largest == "month" => months = rounded,
-                "month" => {
-                    years = rounded.div_euclid(MONTHS_PER_YEAR);
-                    months = rounded.rem_euclid(MONTHS_PER_YEAR);
-                }
-                "week" if largest == "week" => weeks = rounded,
-                "week" => {
-                    days = i64::try_from(rounded * crate::temporal_date_arithmetic::DAYS_PER_WEEK)
-                        .map_err(|_| self.range_error(p, "Invalid PlainDateTime".into()))?;
-                }
-                _ => {}
-            }
-        }
-        if largest == "year" && !matches!(options.smallest, "year" | "month" | "week" | "day") {
-            let anchor = shift_months_clamped(start.0, years * MONTHS_PER_YEAR)
-                .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
-            let year_days = i128::from(temporal_date::iso_days_in_year(anchor.year));
-            let residual_days = temporal_date::days_from_iso_date(end.0)
-                - temporal_date::days_from_iso_date(anchor);
-            let residual = i128::from(residual_days) * nanos_per_day + subday;
-            let quantum = unit_nanos(options.smallest) * options.increment;
-            let rounded_residual = quench_temporal::round_temporal_nanoseconds(
-                residual * sign,
-                quantum,
-                &options.rounding_mode,
-            )
-            .abs()
-                * quantum;
-            if rounded_residual >= year_days * nanos_per_day {
-                years += 1;
-                months = 0;
-                weeks = 0;
-                days = 0;
-                time = 0;
-            }
-        }
-        if options.smallest == "day" {
-            let day = crate::temporal_date_arithmetic::NANOS_PER_DAY;
-            let quantity = days as f64 + time as f64 / day as f64;
-            let rounded = quench_temporal::round_temporal_nanoseconds(
-                (quantity * day as f64) as i128 * sign,
-                day * options.increment,
-                &options.rounding_mode,
-            )
-            .abs();
-            days = i64::try_from(rounded * options.increment)
-                .map_err(|_| self.range_error(p, "Invalid PlainDateTime".into()))?;
-            time = 0;
-        } else {
-            let quantum = unit_nanos(options.smallest) * options.increment;
-            time = quench_temporal::round_temporal_nanoseconds(
-                time * sign,
-                quantum,
-                &options.rounding_mode,
-            ) * quantum;
-            time = time.abs();
-            if time >= crate::temporal_date_arithmetic::NANOS_PER_DAY {
-                days += 1;
-                time -= crate::temporal_date_arithmetic::NANOS_PER_DAY;
-            }
-        }
-        fields[0] = (years * sign) as f64;
-        fields[1] = (months * sign) as f64;
-        fields[2] = (weeks * sign) as f64;
-        fields[3] = (i128::from(days) * sign) as f64;
-        let mut remainder = time;
-        for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-            .into_iter()
-            .enumerate()
-        {
-            fields[index + 4] = (remainder / scale * sign) as f64;
-            remainder %= scale;
+            fields[DURATION_HOURS_FIELD + index] = (value * sign) as f64;
         }
         Ok(())
     }
@@ -505,10 +322,11 @@ pub(super) fn difference_increment_is_valid(
             };
             return increment <= maximum;
         }
-        "month" => 12.0,
-        "hour" => 24.0,
-        "minute" | "second" => 60.0,
-        _ => 1_000.0,
+        "month" => MONTHS_PER_YEAR as f64,
+        "hour" => MAX_HOUR_INCREMENT,
+        "minute" => MAX_MINUTE_INCREMENT,
+        "second" => MAX_SECOND_INCREMENT,
+        _ => MAX_SUBSECOND_INCREMENT,
     };
     increment < maximum && maximum % increment == 0.0
 }
@@ -539,10 +357,9 @@ fn unit_rank(unit: &str) -> usize {
 
 fn unit_nanos(unit: &str) -> i128 {
     match unit {
-        "day" => crate::temporal_date_arithmetic::NANOS_PER_DAY,
+        "day" => NANOS_PER_DAY,
         "hour" | "minute" | "second" | "millisecond" | "microsecond" | "nanosecond" => {
-            crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-                [unit_rank(unit) - unit_rank("hour")]
+            TIME_UNIT_NANOSECOND_SCALES[unit_rank(unit) - unit_rank("hour")]
         }
         _ => 1,
     }
@@ -550,15 +367,13 @@ fn unit_nanos(unit: &str) -> i128 {
 
 fn time_nanos(time: [u32; 6]) -> i128 {
     time.iter()
-        .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
+        .zip(TIME_UNIT_NANOSECOND_SCALES)
         .map(|(value, scale)| i128::from(*value) * scale)
         .sum()
 }
 
 fn datetime_nanos(date: IsoDate, time: [u32; 6]) -> i128 {
-    i128::from(temporal_date::days_from_iso_date(date))
-        * crate::temporal_date_arithmetic::NANOS_PER_DAY
-        + time_nanos(time)
+    i128::from(temporal_date::days_from_iso_date(date)) * NANOS_PER_DAY + time_nanos(time)
 }
 
 fn shift_months_clamped(date: IsoDate, months: i128) -> Option<IsoDate> {

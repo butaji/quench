@@ -1,4 +1,7 @@
 use crate::intl_prelude::*;
+mod annotations;
+pub(super) use annotations::validate_annotations;
+use crate::temporal_date_parse::{ISO_DAY_DIGITS, ISO_MONTH_DIGITS, ISO_YEAR_DIGITS};
 const MAX_ISO_TIME_ZONE_OFFSET_DIGITS: usize = 5;
 
 pub(super) const MIN_PLAIN_DATE_TIME_DATE: (i32, u32, u32) = (-271_821, 4, 19);
@@ -13,9 +16,24 @@ pub(super) const TIME_FIELDS: [&str; 6] = [
 pub(super) const TIME_FIELDS_BEFORE_MONTH: usize = 4;
 pub(super) const TIME_LIMITS: [i32; 6] = [23, 999, 999, 59, 999, 59];
 const DEFAULT_DATE_PREFIX: &str = "1970-01-01T";
-use crate::temporal_date_parse::ISO_YEAR_DIGITS;
-use crate::temporal_date_parse::ISO_MONTH_DIGITS;
 const FRACTIONAL_SECOND_DIGITS: usize = 9;
+const TIME_FIELD_COUNT: usize = 6;
+const LOCAL_TIME_FIELDS_OFFSET: usize = 3;
+const MAX_MONTH: u32 = 12;
+const MAX_DAY: u32 = 31;
+const COMPACT_MONTH_DAY_LEN: usize = ISO_MONTH_DIGITS + ISO_DAY_DIGITS;
+const COMPACT_YEAR_MONTH_LEN: usize = ISO_YEAR_DIGITS + ISO_MONTH_DIGITS;
+const DATE_HYPHEN_COUNT: usize = 2;
+const NANOSECONDS_PER_MILLISECOND: i32 = 1_000_000;
+const NANOSECONDS_PER_MICROSECOND: i32 = 1_000;
+const MICROSECONDS_PER_MILLISECOND: i32 = 1_000;
+const TIME_COMPONENT_DIGITS: usize = 2;
+const HOUR_MINUTE_DIGITS: usize = 2 * TIME_COMPONENT_DIGITS;
+const HOUR_MINUTE_SECOND_DIGITS: usize = 3 * TIME_COMPONENT_DIGITS;
+const DAY_ARGUMENT_INDEX: usize = 2;
+const TIME_ARGUMENT_START: usize = 3;
+const CALENDAR_ARGUMENT_INDEX: usize = TIME_ARGUMENT_START + TIME_FIELD_COUNT;
+const PLAIN_DATE_TIME_ARGUMENT_COUNT: usize = CALENDAR_ARGUMENT_INDEX + 1;
 
 pub(super) fn convert(
     vm: &mut Vm,
@@ -34,7 +52,7 @@ pub(super) fn to_time(
     vm: &mut Vm,
     p: &ResidualProgram,
     value: Value,
-) -> Result<[i32; 6], JsError> {
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     to_time_with_options(vm, p, value, Value::UNDEFINED)
 }
 
@@ -43,9 +61,9 @@ pub(super) fn to_time_with_options(
     p: &ResidualProgram,
     value: Value,
     options: Value,
-) -> Result<[i32; 6], JsError> {
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     if value.is_undefined() {
-        return Ok([0; 6]);
+        return Ok([0; TIME_FIELD_COUNT]);
     }
     if let Some(Cell::TemporalPlainDateTime { .. }) = vm.heap_reads().get(value) {
         validate_overflow_options_type(vm, p, options)?;
@@ -59,12 +77,7 @@ pub(super) fn to_time_with_options(
     if let Some(Cell::TemporalZonedDateTime { instant, .. }) = vm.heap_reads().get(value) {
         let (epoch_nanoseconds, time_zone) =
             (instant.epoch_nanoseconds, instant.time_zone.clone());
-        validate_overflow_options_type(vm, p, options)?;
-        let local =
-            crate::temporal_zoned_date_time::zoned_date_time_fields(epoch_nanoseconds, &time_zone)
-                .ok_or_else(|| vm.range_error(p, "Invalid time".into()))?;
-        let _ = vm.plain_date_overflow(p, options)?;
-        return Ok([local[3], local[4], local[5], local[6], local[7], local[8]]);
+        return zoned_date_time_time(vm, p, epoch_nanoseconds, &time_zone, options);
     }
     if vm.is_string(value) {
         let time = parse_time_string(vm, p, value)?;
@@ -83,6 +96,21 @@ pub(super) fn to_time_with_options(
     )
 }
 
+/// The wall-clock time of a zoned date-time's instant, in its own time zone.
+fn zoned_date_time_time(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    epoch_nanoseconds: i128,
+    time_zone: &str,
+    options: Value,
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
+    validate_overflow_options_type(vm, p, options)?;
+    let local = crate::temporal_zoned_date_time::zoned_date_time_fields(epoch_nanoseconds, time_zone)
+        .ok_or_else(|| vm.range_error(p, "Invalid time".into()))?;
+    let _ = vm.plain_date_overflow(p, options)?;
+    Ok(std::array::from_fn(|index| local[LOCAL_TIME_FIELDS_OFFSET + index]))
+}
+
 fn validate_overflow_options_type(
     vm: &mut Vm,
     p: &ResidualProgram,
@@ -99,10 +127,10 @@ pub(super) fn to_date_time(
     p: &ResidualProgram,
     value: Value,
     options: Value,
-) -> Result<[i32; 6], JsError> {
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     if matches!(vm.heap_reads().get(value), Some(Cell::TemporalPlainDate { .. })) {
         let _ = vm.plain_date_overflow(p, options)?;
-        return Ok([0; 6]);
+        return Ok([0; TIME_FIELD_COUNT]);
     }
     if !vm.is_object_like(value)
         || matches!(
@@ -123,8 +151,8 @@ fn read_time_bag(
     bag: Value,
     require_any: bool,
     options: Option<Value>,
-) -> Result<[i32; 6], JsError> {
-    let mut fields = [None; 6];
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
+    let mut fields = [None; TIME_FIELD_COUNT];
     for (index, name) in TIME_FIELDS.iter().enumerate() {
         let key = vm.intern_atom(name);
         let value = vm.get_property(p, bag, key)?;
@@ -139,6 +167,21 @@ fn read_time_bag(
         Some(options) => vm.plain_date_overflow(p, options)?,
         None => true,
     };
+    let time = clamp_time_fields(fields, constrain)?;
+    if constrain {
+        Ok(time)
+    } else {
+        vm.validate_plain_date_time_time(p, &time)?;
+        Ok(time)
+    }
+}
+
+/// The bag's time fields in `[hour, minute, second, ...]` order, clamped to their limits
+/// when `constrain` is set; an absent field reads as zero.
+fn clamp_time_fields(
+    fields: [Option<i32>; TIME_FIELD_COUNT],
+    constrain: bool,
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     let bag_fields = fields
         .into_iter()
         .enumerate()
@@ -154,20 +197,14 @@ fn read_time_bag(
         .try_into()
         .map_err(|_| JsError("invalid time field width".into()))?;
     let [hour, microsecond, millisecond, minute, nanosecond, second] = bag_fields;
-    let time = [hour, minute, second, millisecond, microsecond, nanosecond];
-    if constrain {
-        Ok(time)
-    } else {
-        vm.validate_plain_date_time_time(p, &time)?;
-        Ok(time)
-    }
+    Ok([hour, minute, second, millisecond, microsecond, nanosecond])
 }
 
 pub(super) fn parse_time_string(
     vm: &mut Vm,
     p: &ResidualProgram,
     value: Value,
-) -> Result<[i32; 6], JsError> {
+) -> Result<[i32; TIME_FIELD_COUNT], JsError> {
     let text = vm.to_string(p, value)?;
     validate_annotations(vm, p, &text)?;
     let undecorated = text.split('[').next().unwrap_or(&text);
@@ -178,6 +215,30 @@ pub(super) fn parse_time_string(
     if base.contains('−') {
         return Err(vm.range_error(p, "Invalid time string".into()));
     }
+    let normalized = normalized_time_text(base);
+    let time = time_after_designator(&normalized);
+    if has_misplaced_sign(time) {
+        return Err(vm.range_error(p, "Invalid time string".into()));
+    }
+    let time = time.strip_prefix(['T', 't']).unwrap_or(time);
+    let time = clock_time_without_offset(vm, p, time)?;
+    let source = format!("{DEFAULT_DATE_PREFIX}{time}");
+    let (local, _, _) = crate::temporal_zoned_date_time::parse_iso_zoned_base(&source)
+        .ok_or_else(|| vm.range_error(p, "Invalid time string".into()))?;
+    use chrono::Timelike;
+    Ok([
+        local.hour() as i32,
+        local.minute() as i32,
+        local.second() as i32,
+        local.nanosecond() as i32 / NANOSECONDS_PER_MILLISECOND,
+        local.nanosecond() as i32 / NANOSECONDS_PER_MICROSECOND % MICROSECONDS_PER_MILLISECOND,
+        local.nanosecond() as i32 % NANOSECONDS_PER_MICROSECOND,
+    ])
+}
+
+/// The time text with its shorthand spelled out: a table of fixed spellings, then a
+/// compact `HHMM[SS]` form. Text matching neither is returned unchanged.
+fn normalized_time_text(base: &str) -> String {
     let normalized = normalize_unambiguous_time(base).or_else(|| {
         base.strip_prefix(['T', 't'])
             .and_then(normalize_disambiguated_time)
@@ -185,34 +246,39 @@ pub(super) fn parse_time_string(
     let time = normalized
         .map(str::to_owned)
         .unwrap_or_else(|| base.to_owned());
-    let compact_normalized = time
+    let compact = time
         .strip_prefix(['T', 't'])
         .map(normalize_compact_time)
         .unwrap_or_default();
-    let time = if compact_normalized.is_empty() {
-        time.as_str()
-    } else {
-        compact_normalized.as_str()
-    };
-    let time = time
+    if compact.is_empty() { time } else { compact }
+}
+
+/// The text after the last `T` or space, where a time begins in a date-time string.
+fn time_after_designator(text: &str) -> &str {
+    let time = text
         .rsplit_once(['T', 't'])
-        .map_or(time, |(_, suffix)| suffix);
-    let time = time.rsplit_once(' ').map_or(time, |(_, suffix)| suffix);
-    if time.contains(['-', '+']) && !time.starts_with(['T', 't'])
-        && time.matches('-').count() >= 2 && !time.contains(['T', 't', ' ']) {
-            return Err(vm.range_error(p, "Invalid time string".into()));
-        }
-    let time = time.strip_prefix(['T', 't']).unwrap_or(time);
+        .map_or(text, |(_, suffix)| suffix);
+    time.rsplit_once(' ').map_or(time, |(_, suffix)| suffix)
+}
+
+/// A signed time that carries a date's hyphens and no designator.
+fn has_misplaced_sign(time: &str) -> bool {
+    time.contains(['-', '+'])
+        && !time.starts_with(['T', 't'])
+        && time.matches('-').count() >= DATE_HYPHEN_COUNT
+        && !time.contains(['T', 't', ' '])
+}
+
+/// The time before any offset, which must be unambiguous and within range.
+fn clock_time_without_offset<'a>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    time: &'a str,
+) -> Result<&'a str, JsError> {
     if is_ambiguous_time(time) {
         return Err(vm.range_error(p, "Ambiguous PlainTime string".into()));
     }
-    if time.rfind(['.', ',']).is_some_and(|index| {
-        time[index + 1..]
-            .bytes()
-            .take_while(u8::is_ascii_digit)
-            .count()
-            > FRACTIONAL_SECOND_DIGITS
-    }) {
+    if has_excess_fraction_digits(time) {
         return Err(vm.range_error(p, "Invalid time string".into()));
     }
     if !time_offset_is_valid(time) {
@@ -225,45 +291,57 @@ pub(super) fn parse_time_string(
     if is_ambiguous_time(time) {
         return Err(vm.range_error(p, "Ambiguous PlainTime string".into()));
     }
-    let source = format!("{DEFAULT_DATE_PREFIX}{time}");
-    let (local, _, _) = crate::temporal_zoned_date_time::parse_iso_zoned_base(&source)
-        .ok_or_else(|| vm.range_error(p, "Invalid time string".into()))?;
-    use chrono::Timelike;
-    Ok([
-        local.hour() as i32,
-        local.minute() as i32,
-        local.second() as i32,
-        local.nanosecond() as i32 / 1_000_000,
-        local.nanosecond() as i32 / 1_000 % 1_000,
-        local.nanosecond() as i32 % 1_000,
-    ])
+    Ok(time)
+}
+
+fn has_excess_fraction_digits(time: &str) -> bool {
+    time.rfind(['.', ',']).is_some_and(|index| {
+        time[index + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count()
+            > FRACTIONAL_SECOND_DIGITS
+    })
+}
+
+fn is_ascii_digits(value: &str) -> bool {
+    value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn is_month_number(digits: &str) -> bool {
+    (1..=MAX_MONTH).contains(&digits.parse::<u32>().unwrap_or_default())
+}
+
+fn is_year_month_ambiguous(year: &str, month: &str) -> bool {
+    year.len() == ISO_YEAR_DIGITS
+        && month.len() == ISO_MONTH_DIGITS
+        && is_ascii_digits(year)
+        && is_ascii_digits(month)
+        && is_month_number(month)
+}
+
+fn is_month_day_ambiguous(month: &str, day: &str) -> bool {
+    month.len() == ISO_MONTH_DIGITS
+        && day.len() == ISO_DAY_DIGITS
+        && is_ascii_digits(month)
+        && is_ascii_digits(day)
+        && is_month_number(month)
 }
 
 fn is_ambiguous_time(text: &str) -> bool {
     let text = text.split('[').next().unwrap_or(text);
-    let ascii_digits = |value: &str| value.bytes().all(|byte| byte.is_ascii_digit());
-    if let Some((year, month)) = text.split_once('-')
-        && year.len() == ISO_YEAR_DIGITS
-            && month.len() == ISO_MONTH_DIGITS
-            && ascii_digits(year)
-            && ascii_digits(month)
-            && (1..=12).contains(&month.parse::<u32>().unwrap_or_default())
-        {
-            return true;
-        }
-    if let Some((month, day)) = text.split_once('-') {
-        return month.len() == 2
-            && day.len() == 2
-            && ascii_digits(month)
-            && ascii_digits(day)
-            && (1..=12).contains(&month.parse::<u32>().unwrap_or_default());
+    if let Some((left, right)) = text.split_once('-') {
+        return is_year_month_ambiguous(left, right) || is_month_day_ambiguous(left, right);
     }
     match text.len() {
-        4 if ascii_digits(text) => {
-            (1..=12).contains(&text[..2].parse::<u32>().unwrap_or_default())
-                && (1..=31).contains(&text[2..].parse::<u32>().unwrap_or_default())
+        COMPACT_MONTH_DAY_LEN if is_ascii_digits(text) => {
+            let (month, day) = text.split_at(ISO_MONTH_DIGITS);
+            is_month_number(month)
+                && (1..=MAX_DAY).contains(&day.parse::<u32>().unwrap_or_default())
         }
-        6 if ascii_digits(text) => (1..=12).contains(&text[4..].parse::<u32>().unwrap_or_default()),
+        COMPACT_YEAR_MONTH_LEN if is_ascii_digits(text) => {
+            is_month_number(&text[ISO_YEAR_DIGITS..])
+        }
         _ => false,
     }
 }
@@ -307,18 +385,18 @@ fn time_offset_is_valid(time: &str) -> bool {
 fn normalize_compact_time(time: &str) -> String {
     let fraction_index = time.find(['.', ',']).unwrap_or(time.len());
     let digits = &time[..fraction_index];
-    if !digits.bytes().all(|byte| byte.is_ascii_digit()) || digits.len() < 4 {
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) || digits.len() < HOUR_MINUTE_DIGITS {
         return String::new();
     }
-    let seconds = if digits.len() >= 6 {
-        &digits[4..6]
+    let seconds = if digits.len() >= HOUR_MINUTE_SECOND_DIGITS {
+        &digits[HOUR_MINUTE_DIGITS..HOUR_MINUTE_SECOND_DIGITS]
     } else {
         "00"
     };
     format!(
         "{}:{}:{}{}",
-        &digits[..2],
-        &digits[2..4],
+        &digits[..TIME_COMPONENT_DIGITS],
+        &digits[TIME_COMPONENT_DIGITS..HOUR_MINUTE_DIGITS],
         seconds,
         &time[fraction_index..]
     )
@@ -336,74 +414,13 @@ fn normalize_disambiguated_time(text: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn validate_annotations(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    text: &str,
-) -> Result<(), JsError> {
-    if !iso_annotations_are_valid(text) {
-        return Err(vm.range_error(p, "Invalid time annotation".into()));
-    }
-    Ok(())
-}
-
-fn iso_annotations_are_valid(text: &str) -> bool {
-    let Some((_, mut rest)) = text.split_once('[') else {
-        return true;
-    };
-    let (mut calendars, mut critical_calendar, mut zones) = (0, false, 0);
-    while let Some((annotation, tail)) = rest.split_once(']') {
-        if annotation.is_empty() {
-            return false;
-        }
-        let (critical, body) = annotation
-            .strip_prefix('!')
-            .map_or((false, annotation), |body| (true, body));
-        if body.is_empty() {
-            return false;
-        }
-        if let Some((key, value)) = body.split_once('=') {
-            if key.is_empty()
-                || value.is_empty()
-                || key.bytes().any(|byte| byte.is_ascii_uppercase())
-            {
-                return false;
-            }
-            if key == "u-ca" {
-                calendars += 1;
-                critical_calendar |= critical;
-            } else if critical {
-                return false;
-            }
-        } else if body.starts_with(['+', '-']) {
-            let compact = body.replace(':', "");
-            if compact.split_once('.').is_some()
-                || compact.chars().count() > MAX_ISO_TIME_ZONE_OFFSET_DIGITS
-            {
-                return false;
-            }
-            zones += 1;
-        } else if body.eq_ignore_ascii_case("utc") || body.contains('/') {
-            zones += 1;
-        }
-        if tail.is_empty() {
-            return zones <= 1 && (calendars <= 1 || !critical_calendar);
-        }
-        let Some(next) = tail.strip_prefix('[') else {
-            return false;
-        };
-        rest = next;
-    }
-    false
-}
-
 pub(super) fn validate_bounds(
     vm: &mut Vm,
     p: &ResidualProgram,
     year: i32,
     month: u32,
     day: u32,
-    time: [i32; 6],
+    time: [i32; TIME_FIELD_COUNT],
 ) -> Result<(), JsError> {
     if !is_within_bounds((year, month, day), time) {
         return Err(vm.range_error(p, "Invalid PlainDateTime".into()));
@@ -411,7 +428,7 @@ pub(super) fn validate_bounds(
     Ok(())
 }
 
-pub(super) fn is_within_bounds(date: (i32, u32, u32), time: [i32; 6]) -> bool {
+pub(super) fn is_within_bounds(date: (i32, u32, u32), time: [i32; TIME_FIELD_COUNT]) -> bool {
     date != MIN_PLAIN_DATE_TIME_DATE || time.iter().any(|part| *part != 0)
 }
 
@@ -422,19 +439,22 @@ fn construct(
     month: u32,
     day: u32,
     calendar: String,
-    time: [i32; 6],
+    time: [i32; TIME_FIELD_COUNT],
 ) -> Result<Value, JsError> {
     let temporal_atom = vm.intern_atom("Temporal");
     let temporal = vm.get_property(p, vm.realm.globals, temporal_atom)?;
     let constructor_atom = vm.intern_atom("PlainDateTime");
     let constructor = vm.get_property(p, temporal, constructor_atom)?;
-    let mut args = [Value::UNDEFINED; 10];
+    let mut args = [Value::UNDEFINED; PLAIN_DATE_TIME_ARGUMENT_COUNT];
     args[0] = Value::number(f64::from(year));
     args[1] = Value::number(f64::from(month));
-    args[2] = Value::number(f64::from(day));
-    for (argument, part) in args[3..9].iter_mut().zip(time) {
+    args[DAY_ARGUMENT_INDEX] = Value::number(f64::from(day));
+    for (argument, part) in args[TIME_ARGUMENT_START..CALENDAR_ARGUMENT_INDEX]
+        .iter_mut()
+        .zip(time)
+    {
         *argument = Value::number(f64::from(part));
     }
-    args[9] = vm.allocate_string(calendar.into());
+    args[CALENDAR_ARGUMENT_INDEX] = vm.allocate_string(calendar.into());
     vm.temporal_plain_date_time_construct(p, &args, constructor)
 }

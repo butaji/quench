@@ -84,6 +84,17 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_instant_round;
     pub use crate::temporal_plain_date_time_conversion;
     pub use crate::temporal_plain_time;
+    pub use crate::temporal_date::fields::TemporalDateFieldsVm;
+    pub use crate::temporal_date::from::TemporalDateFromVm;
+    pub use crate::temporal_date::getters::TemporalDateGettersVm;
+    pub use crate::temporal_date::install::TemporalDateInstallVm;
+    pub use crate::temporal_date::native::TemporalDateNativeVm;
+    pub use crate::temporal_date::with::TemporalDateWithVm;
+    pub use crate::temporal_date_time::arithmetic::TemporalDateTimeArithmeticVm;
+    pub use crate::temporal_date_time::fields::TemporalDateTimeFieldsVm;
+    pub use crate::temporal_date_time::from::TemporalDateTimeFromVm;
+    pub use crate::temporal_date_time::install::TemporalDateTimeInstallVm;
+    pub use crate::temporal_date_time::native::TemporalDateTimeNativeVm;
     pub use crate::temporal_plain_time::TemporalPlainTimeVm;
     pub use crate::temporal_zoned_date_time;
     pub use crate::temporal_zoned_date_time::TemporalZonedDateTimeVm;
