@@ -8,7 +8,9 @@ use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
 use quench_runtime::bytecode::{Op, RegisterWindow, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData};
+use quench_layers::engine::closed;
+use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
+use quench_runtime::staged::sealed;
 
 /// Bytes of the stack slot an argument's length is read from: the length is a 64-bit count.
 const LENGTH_SLOT_BYTES: u32 = 8;
@@ -75,23 +77,23 @@ impl Emitter<'_, '_> {
     }
 
     /// The address of element `index` of the array literal at `site`, and the element's kind.
-    fn element_at(&mut self, array: ir::Value, site: (u32, u32), index: usize) -> Result<(ir::Value, Val), String> {
+    fn element_at(&self, site: (u32, u32), index: usize) -> Result<(usize, Val), String> {
         let kind = self.module.analysis.facts.element(site, index).cloned().ok_or("an element no definition wrote")?;
-        Ok((self.b.ins().iadd_imm_s(array, (index * FIELD_BYTES) as i64), kind))
+        Ok((index * FIELD_BYTES, kind))
     }
 
     /// A `DefineArrayElement`: one store at its fixed index.
     pub(super) fn define_element(&mut self, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
         let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else { return Err("an element of no array".into()) };
         let Held::Pointer(array) = self.read(usize::from(instruction.register_b()), &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
-        let (address, element) = self.element_at(array, (function, pc), instruction.imm() as usize)?;
+        let (offset, element) = self.element_at((function, pc), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
         let value = match (self.read(usize::from(instruction.register_a()), &kind), element.rank()) {
             (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
             (Held::Pointer(value), None) if element.is_pointer() => value,
             _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
         };
-        self.b.ins().store(MemFlagsData::trusted(), value, address, 0);
+        self.store_word(array, offset, &element, value)?;
         if let Some(key) = self.element_key((function, pc), instruction.imm() as usize, &element) {
             let var = self.vars.get(self.b, key);
             self.b.def_var(var, value);
@@ -133,24 +135,26 @@ impl Emitter<'_, '_> {
             let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
             return self.masked_element(array, index, &element, state);
         };
-        let (address, element) = self.element_at(array, (function, pc), index)?;
+        let (offset, element) = self.element_at((function, pc), index)?;
         if let Some(key) = self.element_key((function, pc), index, &element) {
             let var = self.vars.get(self.b, key);
             let value = self.b.use_var(var);
             return Ok(match element.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) });
         }
-        self.load_word(address, &element)
+        self.load_word(array, offset, &element)
     }
 
-    /// The word at `address` as a value of `kind`.
-    pub(super) fn load_word(&mut self, address: ir::Value, kind: &Val) -> Result<Held, String> {
-        let ty = match kind.rank() {
-            Some(rank) => super::lower::rank_type(rank),
-            None if kind.is_pointer() => self.module.pointer,
-            None => return Err(format!("a read of a word of {kind:?}")),
-        };
-        let value = self.b.ins().load(ty, MemFlagsData::trusted(), address, 0);
+    /// The word at byte `offset` of the sealed record or array at `record`, as a value of `kind`
+    /// (`staged::sealed::read` at its place).
+    pub(super) fn load_word(&mut self, record: ir::Value, offset: usize, kind: &Val) -> Result<Held, String> {
+        let value = closed::field_read(self.b, record, place(offset, kind)?);
         Ok(match kind.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) })
+    }
+
+    /// Writes `value`, of `kind`, to the word at byte `offset` of `record` (`staged::sealed::write`).
+    pub(super) fn store_word(&mut self, record: ir::Value, offset: usize, kind: &Val, value: ir::Value) -> Result<(), String> {
+        closed::field_write(self.b, record, place(offset, kind)?, value);
+        Ok(())
     }
 
     /// A call of a known closure, the receiver register `receiver` its `this`: an object's address
@@ -162,4 +166,15 @@ impl Emitter<'_, '_> {
         };
         self.call_function(state, function, this, window)
     }
+}
+
+/// The place of a word of `kind` at byte `offset`: the representation its kind names.
+pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> {
+    let held = match kind.rank() {
+        Some(kinds::RANK_INT32) => sealed::Held::Int32,
+        Some(_) => sealed::Held::Float64,
+        None if kind.is_pointer() => sealed::Held::Word,
+        None => return Err(format!("a word of {kind:?}")),
+    };
+    Ok(sealed::Place { offset: offset as i32, held })
 }

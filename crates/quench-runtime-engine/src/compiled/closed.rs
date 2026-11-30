@@ -119,3 +119,23 @@ fn has_predecessor(builder: &FunctionBuilder<'_>, block: ir::Block) -> bool {
             .iter().any(|call| call.block(&builder.func.dfg.value_lists) == block)
     }))
 }
+
+/// The Emit stage over `builder` for a row that needs no frame: a sealed record's place, read or written.
+fn stage<'a, 'b>(builder: &'a mut FunctionBuilder<'b>) -> Emit<'a, 'b> {
+    Emit { builder, property_values: None, gate: None, payload: None }
+}
+
+/// The field at `place` of the sealed record `record` (`staged::sealed::read`).
+pub fn field_read(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place) -> ir::Value {
+    staged::sealed::read(&mut stage(builder), record, place)
+}
+
+/// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
+pub fn field_write(builder: &mut FunctionBuilder<'_>, record: ir::Value, place: staged::sealed::Place, value: ir::Value) {
+    staged::sealed::write(&mut stage(builder), record, place, value)
+}
+
+/// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).
+pub fn element(builder: &mut FunctionBuilder<'_>, base: ir::Value, index: ir::Value) -> ir::Value {
+    staged::sealed::element(&mut stage(builder), base, index)
+}
