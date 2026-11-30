@@ -1,0 +1,281 @@
+//! Object symbol-keyed property: symbol set.
+
+use super::*;
+
+impl Vm {
+    /// Whether `[[Set]]` of `key` on an object without it that inherits from `prototype` would
+    /// meet an accessor or a read-only property, or a prototype whose lookup is not its shape's.
+    pub(super) fn chain_intercepts_set(&self, mut prototype: Value, key: PropertyKey) -> bool {
+        while !prototype.is_null() {
+            let Some(data) = self.heap.object_record(prototype) else {
+                return true;
+            };
+            if data.has_side_descriptors() {
+                return true;
+            }
+            if let Some(slot) = self.property_shape_slot(data.shape(), key) {
+                return self.slot_attributes(data, slot).is_none_or(|attributes| attributes.accessor || !attributes.writable);
+            }
+            prototype = data.proto();
+        }
+        false
+    }
+
+    pub fn set_symbol_property(
+        &mut self,
+        object: Value,
+        key: Value,
+        value: Value,
+    ) -> Result<(), JsError> {
+        self.set_shape_property(object, PropertyKey::symbol(key), value)
+    }
+
+    /// `[[Set]]` of a symbol key on its own receiver along a chain of non-Proxy objects, where
+    /// every step is a shape fact: an own data property is written, and an absent key is added
+    /// once the chain is proved to hold it as neither an accessor nor read-only
+    /// (`symbol_write_proofs`). `None` leaves an accessor, a Proxy, a non-extensible receiver
+    /// or a primitive to the general path, which runs no guest code before reaching one.
+    pub(in crate::vm) fn set_plain_symbol_property(&mut self, object: Value, key: Value, value: Value) -> Option<bool> {
+        let symbol = PropertyKey::symbol(key);
+        if self.proxy_parts(object).is_some() {
+            return None;
+        }
+        let data = self.object_data(object)?;
+        if !data.is_extensible() {
+            return None;
+        }
+        let (shape, proto) = (data.shape(), data.proto());
+        if let Some(slot) = self.property_shape_slot(shape, symbol) {
+            let attributes = self.slot_attributes(data, slot)?;
+            if attributes.accessor {
+                return None;
+            }
+            if attributes.writable {
+                self.heap.property_set(object, slot, value);
+            }
+            return Some(attributes.writable);
+        }
+        if self.symbol_write_proofs.proof_cell(proto, key).is_none() {
+            let guard = self.add_prototype_guard(object, symbol)?;
+            // Marking a link that was no prototype yet changes no layout, so the guard holds
+            // under the cell made after it.
+            if let Some(cell) = self.chain_cell(proto, guard.depth) {
+                self.symbol_write_proofs.record(proto, key, cell);
+            }
+        }
+        self.create_shape_data_property(object, symbol, value, DEFAULT_DATA_ATTRIBUTES).ok()?;
+        Some(true)
+    }
+
+    /// `object[key] = value` for a symbol `key` that `set_plain_symbol_property` completes as
+    /// a successful write; `false` leaves any other store, unobserved, to the general path.
+    pub(in crate::vm) fn try_plain_symbol_set(&mut self, object: Value, key: Value, value: Value) -> bool {
+        matches!(self.heap.symbol_data(key), Some(symbol) if symbol.kind != crate::heap::SymbolKind::HostPrivate)
+            && self.set_plain_symbol_property(object, key, value) == Some(true)
+    }
+
+    /// `object[key] = value` for a host-private symbol `key` on a non-Proxy object, as
+    /// `set_symbol_property_with_receiver` completes it for its own receiver: an own writable
+    /// data property takes the value, and an absent one is defined, not enumerable, on an
+    /// extensible object. `false` leaves any other store, unobserved, to the general path.
+    pub fn try_host_private_symbol_set(&mut self, object: Value, key: Value, value: Value) -> bool {
+        if !self.is_host_private_symbol(key) || self.proxy_parts(object).is_some() {
+            return false;
+        }
+        let Some(data) = self.object_data(object) else {
+            return false;
+        };
+        let symbol = PropertyKey::symbol(key);
+        if let Some(slot) = self.property_shape_slot(data.shape(), symbol) {
+            let writable = self
+                .slot_attributes(data, slot)
+                .is_some_and(|attributes| !attributes.accessor && attributes.writable);
+            if writable {
+                self.heap.property_set(object, slot, value);
+            }
+            return writable;
+        }
+        data.is_extensible()
+            && self
+                .create_shape_data_property(object, symbol, value, HOST_PRIVATE_DATA_ATTRIBUTES)
+                .is_ok()
+    }
+
+    /// `try_plain_symbol_set` at lane site `site` by the step the site recorded for the
+    /// receiver's shape (`record_site_symbol_set`): the same store, or the same add, that
+    /// `set_plain_symbol_property` makes for an extensible receiver of that shape and, for an
+    /// add, prototype. `false` for any other write.
+    #[inline(always)]
+    pub fn site_symbol_set(&mut self, site: usize, object: Value, key: Value, value: Value) -> bool {
+        use super::super::symbol_write_proof::SymbolWriteStep;
+        let Some(data) = self.heap.ordinary_object(object) else {
+            return false;
+        };
+        if !data.is_extensible() {
+            return false;
+        }
+        match self.symbol_write_proofs.site_step(site, data.shape(), key) {
+            Some(SymbolWriteStep::Replace(slot)) => self.heap.property_set(object, slot as usize, value),
+            Some(SymbolWriteStep::Add { prototype, target }) if data.proto() == prototype => {
+                self.heap.property_add(object, value, target);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `try_plain_symbol_set` at lane site `site`, recording the step it made for
+    /// `site_symbol_set`: a store to a writable own data slot, or the add a write proof
+    /// admitted, on an extensible receiver whose shapes are not dictionaries.
+    pub fn try_site_symbol_set(&mut self, site: usize, object: Value, key: Value, value: Value) -> bool {
+        use super::super::symbol_write_proof::SymbolWriteStep;
+        let before = self.heap.ordinary_object(object).map(Object::shape);
+        if !self.try_plain_symbol_set(object, key, value) {
+            return false;
+        }
+        let (Some(before), Some(data)) = (before, self.heap.ordinary_object(object)) else {
+            return true;
+        };
+        let (after, prototype) = (data.shape(), data.proto());
+        if !data.is_extensible() || self.shape_is_dictionary(before) || self.shape_is_dictionary(after) {
+            return true;
+        }
+        let (step, cell) = if after == before {
+            let Some(slot) = self.property_shape_slot(before, PropertyKey::symbol(key)) else {
+                return true;
+            };
+            let writable = self
+                .slot_attributes(data, slot)
+                .is_some_and(|attributes| !attributes.accessor && attributes.writable);
+            if !writable {
+                return true;
+            }
+            // An own slot reads no prototype: the cell of no chain.
+            let Some(cell) = self.chain_cell(prototype, 0) else {
+                return true;
+            };
+            (SymbolWriteStep::Replace(slot as u32), cell)
+        } else if let Some(cell) = self.symbol_write_proofs.proof_cell(prototype, key) {
+            (SymbolWriteStep::Add { prototype, target: after }, cell)
+        } else {
+            return true;
+        };
+        self.symbol_write_proofs.record_site_step(site, before, key, cell, step);
+        true
+    }
+
+    pub(in crate::vm) fn set_symbol_property_with_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+        value: Value,
+        receiver: Value,
+    ) -> Result<bool, JsError> {
+        if self.is_wasm_gc_object(target) {
+            return Err(self.wasm_gc_opaque_error(p));
+        }
+        if self.is_host_private_symbol(key) {
+            if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) { return Ok(false); }
+            let own = self.ordinary_own_property(p, target, key)?;
+            if let Some((_, attributes)) = own {
+                if attributes.accessor {
+                    if let Some(setter) = attributes.setter.filter(|value| !value.is_undefined()) {
+                        self.call_value(p, setter, receiver, &[value])?;
+                        return Ok(true);
+                    }
+                    return Ok(false);
+                }
+                if !attributes.writable { return Ok(false); }
+            }
+            if !self.is_object_like(receiver) || matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) { return Ok(false); }
+            let descriptor = if self.symbol_property(receiver, key).is_some() {
+                super::super::object_descriptors::PropertyDescriptorRecord::value(value)
+            } else {
+                let mut descriptor = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+                descriptor.enumerable = Some(false);
+                descriptor
+            };
+            return self.define_own_property_record(p, receiver, key, descriptor);
+        }
+        if target == receiver
+            && let Some(succeeded) = self.set_plain_symbol_property(target, key, value)
+        {
+            return Ok(succeeded);
+        }
+        let target_root = self.heap.root(target);
+        let key_root = self.heap.root(key);
+        let value_root = self.heap.root(value);
+        let receiver_root = self.heap.root(receiver);
+        let outcome = (|| {
+            let mut current = target;
+            loop {
+                if let Some((target, handler)) = self.proxy_parts(current) {
+                    return self.proxy_set(
+                        p,
+                        target,
+                        handler,
+                        self.heap.root_value(receiver_root).unwrap(),
+                        PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
+                        self.heap.root_value(value_root).unwrap(),
+                    );
+                }
+                // A symbol key on a non-Proxy object: the own property's value and
+                // attributes, without the descriptor object `[[GetOwnProperty]]` would build.
+                if let Some((_, attributes)) = self.ordinary_own_property(p, current, key)? {
+                    if attributes.accessor {
+                        let Some(setter) =
+                            attributes.setter.filter(|setter| !setter.is_undefined())
+                        else {
+                            return Ok(false);
+                        };
+                        self.call_value(
+                            p,
+                            setter,
+                            self.heap.root_value(receiver_root).unwrap(),
+                            &[self.heap.root_value(value_root).unwrap()],
+                        )?;
+                        return Ok(true);
+                    }
+                    if !attributes.writable {
+                        return Ok(false);
+                    }
+                    break;
+                }
+                current = self.object_get_prototype_of(p, current)?;
+                if current.is_null() {
+                    break;
+                }
+            }
+
+            if !self.is_object_like(receiver) {
+                return Ok(false);
+            }
+            if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+                return self.set_receiver_proxy_data_property(
+                    p,
+                    self.heap.root_value(receiver_root).unwrap(),
+                    PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
+                    self.heap.root_value(value_root).unwrap(),
+                );
+            }
+            if let Some(attributes) = self.property_attributes(receiver, PropertyKey::symbol(key)) {
+                if attributes.accessor || !attributes.writable {
+                    return Ok(false);
+                }
+            } else if self.symbol_property(receiver, key).is_none()
+                && !self
+                    .object_data(receiver)
+                    .is_some_and(Object::is_extensible)
+            {
+                return Ok(false);
+            }
+            self.set_symbol_property(receiver, key, value)?;
+            Ok(true)
+        })();
+        for root in [target_root, key_root, value_root, receiver_root] {
+            self.heap.release_root(root);
+        }
+        outcome
+    }
+}
