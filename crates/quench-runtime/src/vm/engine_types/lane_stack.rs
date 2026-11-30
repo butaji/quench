@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The generator slots kept by `LaneStack::last_generator`.
+const LAST_GENERATOR_SLOTS: usize = 2;
+
 /// Activations a lane runs without VM frames, innermost last, over the
 /// bottom VM frame of the lane run. They exist only while the lane runs:
 /// every exit makes them VM frames with pending calls, exactly as frame
@@ -166,7 +169,7 @@ pub struct LaneStack {
     /// collection epoch it was found in (`Vm::generator_record_mut`): a step, and a delegate's
     /// step alternating with its delegating generator's, finds them without a heap lookup. A
     /// collection, the only way a generator's cell is freed and its index reused, retires them.
-    pub last_generator: [(Value, u64, *mut crate::vm::activation::GeneratorRecord); 2],
+    pub last_generator: [(Value, u64, *mut crate::vm::activation::GeneratorRecord); LAST_GENERATOR_SLOTS],
 }
 
 /// A lane stack a nested run parked (`Vm::nested_lane_run`) with the receiver and environment of
@@ -239,7 +242,7 @@ impl Default for LaneStack {
             boundary_frames: None,
             wasm_export: None,
             last_window_plan: [None; SHARED_PLANS],
-            last_generator: [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); 2],
+            last_generator: [(Value::UNDEFINED, u64::MAX, std::ptr::null_mut()); LAST_GENERATOR_SLOTS],
         }
     }
 }

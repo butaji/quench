@@ -6,6 +6,9 @@ use crate::staged::call_native::{MathCall, concrete_math_call};
 use num_bigint::{BigInt, Sign};
 use smallvec::SmallVec;
 
+const FIXED_TEXT_MAX_DIGITS: usize = 20;
+const BINARY_MATH_ARGUMENTS: usize = 2;
+
 const MINIMUM_SUBNORMAL_BIT_PATTERN: u64 = 1;
 const MINIMUM_POSITIVE_SUBNORMAL: f64 = f64::from_bits(MINIMUM_SUBNORMAL_BIT_PATTERN);
 const NUMBER_RADIX_PREFIX_LENGTH: usize = 2;
@@ -110,7 +113,7 @@ const POWERS_OF_TEN: [u128; 21] = {
 /// stack buffer (`write_fixed_u64`); any other text is built by `fixed_text_wide`.
 pub(super) fn with_fixed_text<T>(number: f64, digits: usize, use_text: impl FnOnce(&[u8]) -> T) -> T {
     // A zero rounds to 0 at any `digits`, but its text is `digits + 1` places: only `digits` at most 20 fits the buffer.
-    if let Some(rounded) = fixed_rounded(number, digits).filter(|_| digits <= 20).and_then(|value| u64::try_from(value).ok()) {
+    if let Some(rounded) = fixed_rounded(number, digits).filter(|_| digits <= FIXED_TEXT_MAX_DIGITS).and_then(|value| u64::try_from(value).ok()) {
         let mut buffer = [0u8; FIXED_INLINE_LEN];
         let length = write_fixed_u64(number < 0.0, rounded, digits, &mut buffer);
         return use_text(&buffer[..length]);
@@ -201,7 +204,7 @@ fn fixed_rounded(number: f64, digits: usize) -> Option<u128> {
 /// `fixed_rounded` does not hold.
 fn fixed_rounded_exact(number: f64, digits: usize) -> BigInt {
     let (significand, exponent) = crate::float_layout::binary64_parts(number);
-    let scaled = BigInt::from(significand) * BigInt::from(10_u8).pow(digits as u32);
+    let scaled = BigInt::from(significand) * BigInt::from(crate::units::DECIMAL_RADIX).pow(digits as u32);
     if exponent >= 0 {
         return scaled << exponent as usize;
     }
@@ -384,7 +387,7 @@ pub fn math_numbers(native: Native, values: &[f64]) -> Option<f64> {
             float_extreme(maximum, result, number)
         })),
         call @ (MathCall::Binary(_) | MathCall::Imul) => {
-            let args: SmallVec<[Value; 2]> = values.iter().take(2).map(|&number| Value::number(number)).collect();
+            let args: SmallVec<[Value; 2]> = values.iter().take(BINARY_MATH_ARGUMENTS).map(|&number| Value::number(number)).collect();
             concrete_math_call(call, &args)?.as_number()
         }
         MathCall::Unary(_) | MathCall::LeadingZeros | MathCall::Libm(_) => None,

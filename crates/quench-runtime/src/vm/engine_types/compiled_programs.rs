@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The quote marks around a JSON string: `json_string` adds one at each end.
+const JSON_STRING_QUOTES: usize = 2;
+
 /// A program's compiled functions, sharing one code mapping and one call table.
 pub struct CompiledProgram {
     pub _code: CodeMemory,
@@ -356,7 +359,7 @@ pub struct Views {
 }
 
 pub fn json_string(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
+    let mut escaped = String::with_capacity(value.len() + JSON_STRING_QUOTES);
     escaped.push('"');
     for character in value.chars() {
         match character {

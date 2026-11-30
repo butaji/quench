@@ -8,6 +8,9 @@ use crate::heap::{PromotionAge, WeakHandle};
 use rustc_hash::FxHashMap;
 use residual::{EncodedResidual, Residual};
 
+/// The spacing of the context epochs each store starts from, so no two stores share one.
+const CONTEXT_EPOCH_STRIDE: u64 = 1 << 40;
+
 pub mod lane_publication;
 mod chunks;
 mod eval_cache;
@@ -882,7 +885,7 @@ impl Default for ProgramStore {
             // a store a snapshot or reset replaced never matches its successor's.
             context_epoch: {
                 static STORES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-                STORES.fetch_add(1 << 40, std::sync::atomic::Ordering::Relaxed)
+                STORES.fetch_add(CONTEXT_EPOCH_STRIDE, std::sync::atomic::Ordering::Relaxed)
             },
             global_eval_programs: FxHashMap::default(),
             direct_eval_programs: FxHashMap::default(),

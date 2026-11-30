@@ -16,7 +16,7 @@ impl Vm {
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
         let start = args.get(1).map(|value| self.heap.root(*value));
         let end = args
-            .get(2)
+            .get(END_ARGUMENT_INDEX)
             .filter(|value| !value.is_undefined())
             .map(|value| self.heap.root(*value));
         let outcome = (|| {

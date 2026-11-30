@@ -2,6 +2,8 @@
 
 use super::*;
 
+const FIXED_NOTATION_MIN_EXPONENT: i32 = -6;
+
 impl Vm {
     pub(in crate::vm) fn number_receiver_value(
         &mut self,
@@ -57,7 +59,7 @@ impl Vm {
                     } else {
                         number.abs().log10().floor() as i32
                     };
-                    if magnitude >= digits as i32 || magnitude < -6 {
+                    if magnitude >= digits as i32 || magnitude < FIXED_NOTATION_MIN_EXPONENT {
                         format_scientific(number, digits - 1)
                     } else {
                         format!(

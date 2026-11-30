@@ -74,6 +74,11 @@ pub struct Activation {
 /// Where the kind's tag lies in an activation.
 pub const KIND_OFFSET: usize = std::mem::offset_of!(Activation, kind);
 
+/// The argument count of the pair copy in `copy_arguments`.
+const PAIR_ARGUMENTS: u16 = 2;
+/// The argument count of the triple copy in `copy_arguments`.
+const TRIPLE_ARGUMENTS: u16 = PAIR_ARGUMENTS + 1;
+
 /// Copies the `count` values at `source` to `destination`: a window of at most
 /// `FIXED_ARGUMENT_COPIES` values as one move of its size, which needs no loop.
 ///
@@ -87,21 +92,21 @@ pub unsafe fn copy_arguments(destination: *mut Value, source: *const Value, coun
         // SAFETY: the caller's contract, for `N` values.
         unsafe { destination.cast::<[Value; N]>().write_unaligned(source.cast::<[Value; N]>().read_unaligned()) }
     }
-    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == TRIPLE_ARGUMENTS + 1);
     // SAFETY: the function's contract.
     unsafe {
         // Compares, not a table, so the common windows of a value or two take a branch each.
-        if count <= 2 {
-            if count == 2 {
-                copy::<2>(destination, source);
+        if count <= PAIR_ARGUMENTS {
+            if count == PAIR_ARGUMENTS {
+                copy::<{ PAIR_ARGUMENTS as usize }>(destination, source);
             } else if count == 1 {
                 copy::<1>(destination, source);
             }
         } else if count <= FIXED_ARGUMENT_COPIES {
             if count == FIXED_ARGUMENT_COPIES {
-                copy::<4>(destination, source);
+                copy::<{ FIXED_ARGUMENT_COPIES as usize }>(destination, source);
             } else {
-                copy::<3>(destination, source);
+                copy::<{ TRIPLE_ARGUMENTS as usize }>(destination, source);
             }
         } else {
             std::ptr::copy_nonoverlapping(source, destination, usize::from(count));

@@ -1,5 +1,10 @@
 use super::*;
 
+/// The index of the third argument, the optional end of a range.
+const END_ARGUMENT_INDEX: usize = 2;
+/// The width of a swapped pair in `reverse`.
+const REVERSE_SWAP_WIDTH: usize = 2;
+
 mod geometry;
 mod installation;
 mod bulk_operations;
@@ -127,7 +132,7 @@ impl Vm {
         }
         match native {
             Native::Uint8ArrayReverse => {
-                for index in 0..length / 2 {
+                for index in 0..length / REVERSE_SWAP_WIDTH {
                     let other = length - index - 1;
                     let left = self
                         .typed_array_get(this, index)
@@ -144,7 +149,7 @@ impl Vm {
             Native::Uint8ArrayCopyWithin => {
                 let target = self.typed_array_relative_index(p, args.first(), length)?;
                 let start = self.typed_array_relative_index(p, args.get(1), length)?;
-                let end_arg = args.get(2).filter(|value| !value.is_undefined());
+                let end_arg = args.get(END_ARGUMENT_INDEX).filter(|value| !value.is_undefined());
                 let end = match end_arg {
                     Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
                     None => length,
