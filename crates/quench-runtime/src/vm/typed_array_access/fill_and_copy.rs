@@ -87,31 +87,7 @@ impl Vm {
         if source_kind == target_kind {
             let target_offset = target_offset + target_start * target_kind.width();
             let byte_length = length * source_kind.width();
-            if self.array_buffers_share_data_block(source_buffer, target_buffer) {
-                let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
-                    unreachable!("typed copy backing buffer was validated");
-                };
-                // Set snapshots overlapping source bytes, unlike slice's forward copy.
-                if let Some(backing) = bytes.shared_backing() {
-                    // Growth can leave source and target with different visible prefixes
-                    // of the same data block. The source range was checked on its view.
-                    backing.copy_from(&backing, source_offset..source_offset + byte_length,
-                        target_offset..target_offset + byte_length);
-                } else {
-                    bytes.make_mut()
-                        .copy_within(source_offset..source_offset + byte_length, target_offset);
-                }
-            } else {
-                let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source_buffer) else {
-                    unreachable!("typed copy source backing buffer was validated");
-                };
-                let source_bytes = bytes.read()[source_offset..source_offset + byte_length].to_vec();
-                let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
-                    unreachable!("typed copy target backing buffer was validated");
-                };
-                bytes.make_mut()[target_offset..target_offset + byte_length]
-                    .copy_from_slice(&source_bytes);
-            }
+            self.copy_same_kind_bytes(source_buffer, target_buffer, source_offset, target_offset, byte_length);
             return Ok(());
         }
         if !source_kind.is_bigint()
@@ -119,6 +95,59 @@ impl Vm {
         {
             return Ok(());
         }
+        self.copy_converted_elements(p, source, target, target_start, length, target_kind, source_buffer, target_buffer)
+    }
+
+    /// Copies `byte_length` bytes between two buffers of the same element kind, a snapshot of
+    /// overlapping source bytes when they share a data block.
+    fn copy_same_kind_bytes(
+        &mut self,
+        source_buffer: Value,
+        target_buffer: Value,
+        source_offset: usize,
+        target_offset: usize,
+        byte_length: usize,
+    ) {
+        if self.array_buffers_share_data_block(source_buffer, target_buffer) {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
+                unreachable!("typed copy backing buffer was validated");
+            };
+            // Set snapshots overlapping source bytes, unlike slice's forward copy.
+            if let Some(backing) = bytes.shared_backing() {
+                // Growth can leave source and target with different visible prefixes
+                // of the same data block. The source range was checked on its view.
+                backing.copy_from(&backing, source_offset..source_offset + byte_length,
+                    target_offset..target_offset + byte_length);
+            } else {
+                bytes.make_mut()
+                    .copy_within(source_offset..source_offset + byte_length, target_offset);
+            }
+        } else {
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(source_buffer) else {
+                unreachable!("typed copy source backing buffer was validated");
+            };
+            let source_bytes = bytes.read()[source_offset..source_offset + byte_length].to_vec();
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(target_buffer) else {
+                unreachable!("typed copy target backing buffer was validated");
+            };
+            bytes.make_mut()[target_offset..target_offset + byte_length]
+                .copy_from_slice(&source_bytes);
+        }
+    }
+
+    /// Copies `length` elements from `source` into `target` at `target_start`, converting each one
+    /// to the target's kind (snapshotting them first when the buffers share a data block).
+    fn copy_converted_elements(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        target: Value,
+        target_start: usize,
+        length: usize,
+        target_kind: TypedArrayKind,
+        source_buffer: Value,
+        target_buffer: Value,
+    ) -> Result<(), JsError> {
         let snapshot = if self.array_buffers_share_data_block(source_buffer,target_buffer) {
             let mut values = Vec::with_capacity(length);
             for index in 0..length {
@@ -139,7 +168,7 @@ impl Vm {
                 &converted
             };
             self.typed_array_write_element(target, target_start + index, value);
-        }
+    }
         Ok(())
     }
 }
