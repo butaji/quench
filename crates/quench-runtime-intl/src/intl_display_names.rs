@@ -64,8 +64,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDisplayNames, global, global);
-        let prototype = self
-            .allocate_object(Self::empty_object(object_prototype));
+        let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .intl_display_names_constructors
@@ -198,11 +197,8 @@ impl Vm {
             return Err(self.range_error(p, "invalid code".into()));
         }
         let fallback = self.display_names_slot(p, this, DISPLAY_NAMES_FALLBACK_SLOT)?;
-        Ok(
-            display_name_value(&code, &kind, locale, &fallback).map_or(Value::UNDEFINED, |name| {
-                self.allocate_string(name.into())
-            }),
-        )
+        Ok(display_name_value(&code, &kind, locale, &fallback)
+            .map_or(Value::UNDEFINED, |name| self.allocate_string(name.into())))
     }
 
     fn display_names_resolved_options(
@@ -238,7 +234,7 @@ impl Vm {
     }
 }
 
-fn immutable_data_attributes() -> PropertyAttributes {
+pub(crate) fn immutable_data_attributes() -> PropertyAttributes {
     PropertyAttributes {
         writable: false,
         enumerable: false,
@@ -268,7 +264,8 @@ fn valid_region_code(code: &str) -> bool {
 
 fn valid_calendar_code(code: &str) -> bool {
     code.split('-').all(|part| {
-        CALENDAR_LENGTHS.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        CALENDAR_LENGTHS.contains(&part.len())
+            && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
     })
 }
 
@@ -314,7 +311,8 @@ fn valid_language_code(code: &str) -> bool {
 }
 
 fn valid_language_subtag(language: &str) -> bool {
-    (SHORT_LANGUAGE_LENGTHS.contains(&language.len()) || LONG_SUBTAG_LENGTHS.contains(&language.len()))
+    (SHORT_LANGUAGE_LENGTHS.contains(&language.len())
+        || LONG_SUBTAG_LENGTHS.contains(&language.len()))
         && language.bytes().all(|byte| byte.is_ascii_alphabetic())
 }
 
@@ -342,7 +340,8 @@ fn is_variant_subtag(part: &str) -> bool {
     let digit_led = part.len() == VARIANT_DIGIT_LENGTH
         && part.as_bytes().first().is_some_and(u8::is_ascii_digit)
         && part[1..].bytes().all(|byte| byte.is_ascii_alphanumeric());
-    (LONG_SUBTAG_LENGTHS.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    (LONG_SUBTAG_LENGTHS.contains(&part.len())
+        && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         || digit_led
 }
 

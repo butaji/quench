@@ -1,3 +1,4 @@
+use crate::intl_display_names::immutable_data_attributes;
 use crate::intl_prelude::*;
 
 const LIST_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-list-format-locale";
@@ -19,8 +20,7 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlListFormat, global, global);
-        let prototype = self
-            .allocate_object(Self::empty_object(object_prototype));
+        let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .intl_list_format_constructors
@@ -35,7 +35,7 @@ impl Vm {
         self.set_property_attributes(
             constructor,
             PropertyKey::string(prototype_atom),
-            list_format_immutable_attributes(),
+            immutable_data_attributes(),
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.ListFormat")?;
@@ -148,7 +148,11 @@ impl Vm {
         self.list_format_parts_array(parts)
     }
 
-    fn list_format_resolved_options(&mut self, p: &ResidualProgram, this: Value) -> Result<Value, JsError> {
+    fn list_format_resolved_options(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
         let locale = self.list_format_slot(p, this, LIST_FORMAT_LOCALE_SLOT)?;
         let kind = self.list_format_slot(p, this, LIST_FORMAT_TYPE_SLOT)?;
         let style = self.list_format_slot(p, this, LIST_FORMAT_STYLE_SLOT)?;
@@ -171,10 +175,12 @@ impl Vm {
             self.set_property(object, atom, value)?;
             values.push(object);
         }
-        Ok(self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
+        Ok(
+            self.allocate_array(quench_runtime::library_surface::ArrayObject::new(
                 Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
                 values,
-            )))
+            )),
+        )
     }
 
     fn list_format_parts(
@@ -216,17 +222,6 @@ impl Vm {
     ) -> Result<String, JsError> {
         self.hidden_string(object, slot)
             .ok_or_else(|| self.type_error(p, "not a ListFormat object".into()))
-    }
-}
-
-fn list_format_immutable_attributes() -> PropertyAttributes {
-    PropertyAttributes {
-        writable: false,
-        enumerable: false,
-        configurable: false,
-        accessor: false,
-        getter: None,
-        setter: None,
     }
 }
 
@@ -273,11 +268,7 @@ pub(super) fn list_separator(
 }
 
 fn narrow_list_separator(kind: &str) -> &'static str {
-    if kind == "unit" {
-        " "
-    } else {
-        ", "
-    }
+    if kind == "unit" { " " } else { ", " }
 }
 
 fn list_word(kind: &str, style: &str, spanish: bool) -> &'static str {
@@ -292,7 +283,12 @@ fn list_word(kind: &str, style: &str, spanish: bool) -> &'static str {
     }
 }
 
-fn final_list_separator(kind: &str, style: &str, spanish: bool, word: &'static str) -> &'static str {
+fn final_list_separator(
+    kind: &str,
+    style: &str,
+    spanish: bool,
+    word: &'static str,
+) -> &'static str {
     if kind == "unit" && spanish && style == "short" {
         return ", ";
     }
