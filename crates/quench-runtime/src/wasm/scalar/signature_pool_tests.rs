@@ -35,7 +35,6 @@ fn accepts_uses_pool_identity_only_as_a_sufficient_fast_path() {
         &declarations,
     )
     .unwrap();
-
     assert!(same_pool.accepts(0, &same_pool, 0, true));
     assert!(!same_pool.accepts(0, &same_pool, 1, false));
     assert!(same_pool.accepts(0, &structurally_equal_other_pool, 0, false));
@@ -44,6 +43,13 @@ fn accepts_uses_pool_identity_only_as_a_sufficient_fast_path() {
 
 #[test]
 fn equal_function_facts_share_one_signature_and_unused_types_do_not_become_functions() {
+    equal_function_facts_share_one_signature();
+    let (declarations, declared) = reference_declarations_accept_only_their_own_shape();
+    projected_imports_share_one_declared_type(&declarations, &declared);
+}
+
+/// Equal embedded signatures share one entry, and an unused type adds no function.
+fn equal_function_facts_share_one_signature() {
     let signature = WasmSignature {
         params: vec![WasmType::I32],
         results: vec![WasmType::I32],
@@ -77,6 +83,10 @@ fn equal_function_facts_share_one_signature_and_unused_types_do_not_become_funct
     assert_eq!(pool.function_count(), 2);
     assert!(pool.get(2).is_none());
     assert!(pool.type_signature(u32::MAX).is_none());
+}
+
+/// A reference-typed declaration matches only the signature it names, and embedded and declared signatures accept each other.
+fn reference_declarations_accept_only_their_own_shape() -> (super::super::WasmTypes, WasmSignatures) {
     let reference_signature = WasmSignature {
         params: vec![WasmType::FUNCREF],
         results: vec![],
@@ -108,6 +118,11 @@ fn equal_function_facts_share_one_signature_and_unused_types_do_not_become_funct
     .unwrap();
     assert!(declared.accepts(0, &embedded, 0, false));
     assert!(embedded.accepts(0, &declared, 0, false));
+    (declarations, declared)
+}
+
+/// Projected function imports of one declared type share one type index and reference type.
+fn projected_imports_share_one_declared_type(declarations: &super::super::WasmTypes, declared: &WasmSignatures) {
     let imports: Vec<_> = [false, true]
         .into_iter()
         .enumerate()
@@ -136,6 +151,12 @@ fn equal_function_facts_share_one_signature_and_unused_types_do_not_become_funct
         projected.function_type_index(1),
         projected.function_type_index(2)
     );
+    projected_function_references_are_declared(&projected, declared);
+}
+
+/// The projected functions of the imports are typed as declared functions, and the embedded declared signature
+/// accepts no unrelated signature.
+fn projected_function_references_are_declared(projected: &WasmSignatures, declared: &WasmSignatures) {
     for (function, exact) in [false, true, true].into_iter().enumerate() {
         assert_eq!(
             projected.function_reference_type(function),
