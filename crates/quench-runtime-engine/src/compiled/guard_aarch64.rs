@@ -132,6 +132,8 @@ pub(crate) unsafe fn resume_fault(info: *mut libc::siginfo_t, raw_context: *mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static FORWARDED: AtomicUsize = AtomicUsize::new(0);
 
     #[unsafe(naked)]
     unsafe extern "C" fn clobber_and_poll(_: *mut CallContext, _: u64, _: u64, _: *const u64, _: *mut u64) -> u32 {
@@ -154,14 +156,12 @@ mod tests {
         assert_eq!(bytes, unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize);
         interrupt.request_termination();
         for guard in [false, true] {
-            let mut context = CallContext::native_adapter(std::ptr::null_mut(), interrupt.attention_flag(),
-                (!guard).then_some((page, bytes)));
+            let mut context = CallContext::native_adapter(std::ptr::null_mut(), interrupt.attention_flag(), (!guard).then_some((page, bytes)));
             if guard { context.guard_start = page; context.guard_end = page + bytes; }
             let outer = ACTIVE_CONTEXT.with(|active| active.replace(&mut context));
             let mut integers = std::array::from_fn::<_, 10, _>(|i| 0x1234_5678_9abc_0000_u64 + i as u64);
             let mut vectors = std::array::from_fn::<_, 8, _>(|i| 1.25_f64 + i as f64);
-            let expected_integers = integers;
-            let expected_vectors = vectors;
+            let (expected_integers, expected_vectors) = (integers, vectors);
             let status: u64;
             // SAFETY: the trampoline owns the saved ABI frame, the page is protected,
             // and the active context supplies the matching recovery reservation.
@@ -227,8 +227,30 @@ mod tests {
             assert!(status.success(), "signal-forwarding child: {status}");
             return;
         }
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static FORWARDED: AtomicUsize = AtomicUsize::new(0);
+        install_forwarding_predecessors();
+        let first = OnceLock::new();
+        let invalid = OnceLock::new();
+        assert!(crate::compiled::install_guard_signals(&[(libc::SIGUSR2, &first), (-1, &invalid)],
+            fault as *const () as usize, libc::SA_SIGINFO).is_none());
+        assert_eq!(unsafe { libc::raise(libc::SIGUSR2) }, 0, "partial install must restore its previous handler");
+        support().unwrap();
+        for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGSEGV] {
+            assert_eq!(unsafe { libc::raise(signal) }, 0);
+        }
+        assert_eq!(FORWARDED.load(Ordering::Relaxed), 4);
+        let predecessor = install_observer();
+        fault_recovery_preserves_all_callee_saved_words_and_vectors();
+        nested_fault_returns_to_its_nearest_native_entry();
+        assert_eq!(unsafe { libc::raise(libc::SIGSEGV) }, 0);
+        assert_eq!(FORWARDED.load(Ordering::Relaxed), 5);
+        assert_eq!(unsafe { libc::sigaction(libc::SIGSEGV, &predecessor, std::ptr::null_mut()) }, 0);
+        fault_recovery_preserves_all_callee_saved_words_and_vectors();
+        assert_eq!(unsafe { libc::raise(libc::SIGSEGV) }, 0);
+        assert_eq!(FORWARDED.load(Ordering::Relaxed), 6);
+    }
+
+    /// Installs the test's predecessor handlers for SIGSEGV, SIGBUS and SIGUSR2: each one counts a forwarded signal.
+    fn install_forwarding_predecessors() {
         extern "C" fn previous(_: i32) { FORWARDED.fetch_add(1, Ordering::Relaxed); }
         extern "C" fn previous_info(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
             assert_eq!(signal, libc::SIGSEGV);
@@ -248,16 +270,10 @@ mod tests {
                 assert_eq!(libc::sigaction(signal, &action, std::ptr::null_mut()), 0);
             }
         }
-        let first = OnceLock::new();
-        let invalid = OnceLock::new();
-        assert!(crate::compiled::install_guard_signals(&[(libc::SIGUSR2, &first), (-1, &invalid)],
-            fault as *const () as usize, libc::SA_SIGINFO).is_none());
-        assert_eq!(unsafe { libc::raise(libc::SIGUSR2) }, 0, "partial install must restore its previous handler");
-        support().unwrap();
-        for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGSEGV] {
-            assert_eq!(unsafe { libc::raise(signal) }, 0);
-        }
-        assert_eq!(FORWARDED.load(Ordering::Relaxed), 4);
+    }
+
+    /// Installs the observer over SIGSEGV, as the Node observer does, and returns the native predecessor it replaces.
+    fn install_observer() -> libc::sigaction {
         extern "C" fn observer(signal: i32, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
             if unsafe { quench_runtime::vm::NativeFaultHandler::resume(signal, info, context) } { return; }
             FORWARDED.fetch_add(1, Ordering::Relaxed);
@@ -273,13 +289,7 @@ mod tests {
             libc::sigemptyset(&mut action.sa_mask);
             assert_eq!(libc::sigaction(libc::SIGSEGV, &action, &mut predecessor), 0);
         }
-        fault_recovery_preserves_all_callee_saved_words_and_vectors();
-        nested_fault_returns_to_its_nearest_native_entry();
-        assert_eq!(unsafe { libc::raise(libc::SIGSEGV) }, 0);
-        assert_eq!(FORWARDED.load(Ordering::Relaxed), 5);
-        assert_eq!(unsafe { libc::sigaction(libc::SIGSEGV, &predecessor, std::ptr::null_mut()) }, 0);
-        fault_recovery_preserves_all_callee_saved_words_and_vectors();
-        assert_eq!(unsafe { libc::raise(libc::SIGSEGV) }, 0);
-        assert_eq!(FORWARDED.load(Ordering::Relaxed), 6);
+        predecessor
     }
+
 }
