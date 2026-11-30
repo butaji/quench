@@ -61,13 +61,13 @@ const FUNCTIONS: usize = 200;
 /// A measurement more than this many percent over its ceiling fails.
 const OVER_PERCENT: u64 = 2;
 /// The percent scale the bands are judged on.
-const PERCENT: u64 = 100;
+const HUNDRED_PERCENT: u64 = 100;
 /// A measurement more than this many percent under its ceiling fails, so the ceiling is lowered.
 const UNDER_PERCENT: u64 = 10;
 /// Bytes in a kilobyte, the unit of touched text.
 const BYTES_PER_KB: u64 = 1024;
 /// The radix of the hexadecimal sizes `nm` prints.
-const HEX_RADIX: u32 = 16;
+const NM_SIZE_RADIX: u32 = 16;
 /// The median of `V8_RUNS` peaks, by index in the sorted runs.
 const V8_MEDIAN_INDEX: usize = V8_RUNS / 2;
 /// Exit status of a `--measure-rss` child whose command cannot be run (the shell's 127).
@@ -101,9 +101,9 @@ enum Judgement {
 /// Judges `measured` against `ceiling` with integer arithmetic, so the limits are exact.
 fn judge(measured: u64, ceiling: Option<u64>) -> Judgement {
     let Some(ceiling) = ceiling else { return Judgement::Unrecorded };
-    if measured * PERCENT > ceiling * (PERCENT + OVER_PERCENT) {
+    if measured * HUNDRED_PERCENT > ceiling * (HUNDRED_PERCENT + OVER_PERCENT) {
         Judgement::Over
-    } else if measured * PERCENT < ceiling * (PERCENT - UNDER_PERCENT) {
+    } else if measured * HUNDRED_PERCENT < ceiling * (HUNDRED_PERCENT - UNDER_PERCENT) {
         Judgement::Under
     } else {
         Judgement::Within
@@ -131,7 +131,7 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
         let name = label(key);
         match (judge(value, ceiling), ceiling) {
             (Judgement::Over, Some(ceiling)) => {
-                let percent = (value as f64 - ceiling as f64) / ceiling as f64 * PERCENT as f64;
+                let percent = (value as f64 - ceiling as f64) / ceiling as f64 * HUNDRED_PERCENT as f64;
                 failures.push(format!("{name}: {value} is {percent:.1}% over its ceiling {ceiling} (limit {OVER_PERCENT}%)"));
             }
             (Judgement::Under, Some(_)) if !write => failures.push(format!("{name}: {value} is more than {UNDER_PERCENT}% under its ceiling; lower the ceiling to {value}")),
@@ -279,7 +279,7 @@ fn function_sizes(config: &Config, host: &Path) -> Result<BTreeMap<String, u64>,
     for line in listing.stdout.lines() {
         if let [_, size, kind, name] = line.split_whitespace().collect::<Vec<_>>()[..]
             && matches!(kind, "t" | "T" | "w" | "W")
-            && let Ok(size) = u64::from_str_radix(size, HEX_RADIX)
+            && let Ok(size) = u64::from_str_radix(size, NM_SIZE_RADIX)
         {
             *sizes.entry(name.to_owned()).or_insert(0) += size;
         }

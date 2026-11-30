@@ -27,7 +27,7 @@ const SAME_FRACTION: f64 = 0.001;
 const TENTHS: f64 = 10.0;
 /// The columns of a floor row after the op's name: its records, then the b-jit and default ceilings.
 const B_JIT_COLUMN: usize = 2;
-const DEFAULT_COLUMN: usize = 3;
+const DEFAULT_JIT_COLUMN: usize = 3;
 
 fn tolerance(ceiling: f64) -> f64 {
     SAME_COUNT.max(ceiling * SAME_FRACTION)
@@ -44,7 +44,7 @@ pub fn parse(text: &str) -> BTreeMap<String, Floor> {
     let rows = text.lines().filter(|line| !line.starts_with('#')).map(|line| line.split_whitespace().collect::<Vec<_>>());
     rows.filter_map(|fields| {
         let number = |index: usize| fields.get(index).and_then(|field| field.parse::<f64>().ok());
-        Some(((*fields.first()?).to_owned(), Floor { records: number(1), jit: [number(B_JIT_COLUMN), number(DEFAULT_COLUMN)] }))
+        Some(((*fields.first()?).to_owned(), Floor { records: number(1), jit: [number(B_JIT_COLUMN), number(DEFAULT_JIT_COLUMN)] }))
     })
     .collect()
 }

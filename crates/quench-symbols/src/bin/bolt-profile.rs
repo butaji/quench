@@ -52,7 +52,7 @@ const LATE_SAMPLE_COUNT: u64 = 1;
 const HEX_RADIX: u32 = 16;
 
 /// The exit status of a usage error.
-const USAGE_ERROR_EXIT: u8 = 2;
+const USAGE_EXIT_STATUS: u8 = 2;
 
 /// A code symbol of the binary.
 struct Symbol {
@@ -373,7 +373,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, rest @ ..] = args.as_slice() else {
         eprintln!("usage: bolt-profile <binary> <out-dir> [--order FILE] [--dense PATTERN]... <callgrind.out>... [--late <callgrind.out>...]");
-        return ExitCode::from(USAGE_ERROR_EXIT);
+        return ExitCode::from(USAGE_EXIT_STATUS);
     };
     let mut order = None;
     let mut branches = false;
@@ -394,7 +394,7 @@ fn main() -> ExitCode {
     }
     if branches && !late.is_empty() {
         eprintln!("--late takes basic samples; it does not combine with --branches");
-        return ExitCode::from(USAGE_ERROR_EXIT);
+        return ExitCode::from(USAGE_EXIT_STATUS);
     }
     match run(binary, out, order.as_deref(), &dense, branches, &profiles, &late) {
         Ok(()) => ExitCode::SUCCESS,

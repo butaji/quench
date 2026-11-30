@@ -113,7 +113,7 @@ const CEILING_COLUMN: usize = 3;
 /// Fields of a recorded split line: op, share, handler.
 const SPLIT_FIELDS: usize = 3;
 /// The scale a ratcheted ceiling rounds up to: one decimal place.
-const TENTHS: f64 = 10.0;
+const CEILING_SCALE: f64 = 10.0;
 /// Bytes in the `::` that separates a callgrind symbol's path segments.
 const PATH_SEPARATOR_LEN: usize = 2;
 /// Handlers each op's row of the report names.
@@ -322,7 +322,7 @@ fn ratchet(config: &Config, measured: &[Measured], rows: &mut BTreeMap<String, R
     let mut grown = Vec::new();
     for (name, count, split, _) in measured {
         let Some(row) = rows.get_mut(name) else { grown.push(format!("{name}: no budget row in {BUDGETS}")); continue };
-        let floor = (count * TENTHS).ceil() / TENTHS;
+        let floor = (count * CEILING_SCALE).ceil() / CEILING_SCALE;
         match row.ceiling {
             Some(ceiling) if *count > ceiling + tolerance(ceiling) => grown.push(format!("{name}: {count:.1} Ir/iter, ceiling {ceiling}; {} -> {}", grown_handlers(split, recorded.get(name)), ir_floor::owner(&most_grown(split, recorded.get(name))))),
             // Only a run of every op lowers a ceiling: an op measured alone can run other handler
