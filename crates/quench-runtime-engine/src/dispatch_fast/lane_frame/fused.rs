@@ -375,4 +375,5 @@ const EQUALITY_JUMPS: [[Handler; 12]; 2] = [
 
 #[path = "fused/passes.rs"]
 mod passes;
+#[cfg(feature = "jit")]
 pub(crate) use passes::{fuse_chains, fuse_rows};

@@ -149,6 +149,7 @@ impl Vm {
     ) -> Result<super::super::program_store::ProgramId, JsError> {
         #[cfg(not(feature = "jit"))]
         {
+            let _ = (kind, parameters, source);
             return Err(self.type_error(program, "dynamic source compilation requires the jit feature".into()));
         }
         #[cfg(feature = "jit")]

@@ -347,7 +347,7 @@ fn solve((program, bodies): (&ResidualProgram, &super::bodies::Bodies), index: u
     states[0] = Some(entry);
     while let Some(pc) = work.pop() {
         let mut state = states[pc].clone().ok_or("an unreached instruction was queued")?;
-        match transfer(&cx, pc, code[pc], &mut state, out)? {
+        match transfer(&cx, pc, code[pc], &mut state, out).map_err(|reason| format!("{reason} (function {index} pc {pc})"))? {
             Some(value) => returns = returns.join(&value),
             None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
         }
