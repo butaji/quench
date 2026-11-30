@@ -7,6 +7,28 @@ unsafe extern "C" {
     fn isatty(fd: i32) -> i32;
     fn getenv(name: *const u8) -> *const u8;
     fn signal(signal: i32, handler: usize) -> usize;
+    fn sigaction(signal: i32, action: *const SignalAction, old: *mut SignalAction) -> i32;
+    fn sbrk(increment: isize) -> usize;
+    fn _exit(status: i32) -> !;
+}
+
+/// Ends the process with `status`.
+pub(super) fn exit(status: i32) -> ! {
+    // SAFETY: `_exit` reads only the status.
+    unsafe { _exit(status) }
+}
+
+/// Whether `grow` extends one region: `sbrk` may hand out memory past another allocator's.
+pub(super) const CONTIGUOUS: bool = false;
+
+/// Moves the program break to `end`, `0` asking where it is: the break then.
+pub(super) fn grow(end: usize) -> usize {
+    // SAFETY: `sbrk` moves only the break.
+    unsafe {
+        let now = sbrk(0);
+        if end > now { sbrk((end - now) as isize); }
+        sbrk(0)
+    }
 }
 
 /// `SIGPIPE` and `SIG_IGN`.
@@ -15,6 +37,26 @@ const SIG_IGN: usize = 1;
 
 /// The longest variable name `variable` reads, with its NUL: every name the support reads is shorter.
 const LONGEST_NAME: usize = 32;
+
+/// `SIGSEGV`, the flag that hands a handler the fault's `siginfo_t`, and the C library's
+/// `struct sigaction` (a handler, a 1024-bit mask, the flags and a restorer).
+const SIGSEGV: i32 = 11;
+const SA_SIGINFO: i32 = 4;
+const SIGNAL_MASK_WORDS: usize = 16;
+#[repr(C)]
+struct SignalAction {
+    handler: usize,
+    mask: [u64; SIGNAL_MASK_WORDS],
+    flags: i32,
+    restorer: usize,
+}
+
+/// Runs `handler` on a fault (`SIG_DFL` for the default), given the fault's `siginfo_t`.
+pub(super) fn on_fault(handler: usize) {
+    let action = SignalAction { handler, mask: [0; SIGNAL_MASK_WORDS], flags: SA_SIGINFO, restorer: 0 };
+    // SAFETY: the C library reads `action` and writes no old action.
+    unsafe { sigaction(SIGSEGV, &raw const action, core::ptr::null_mut()) };
+}
 
 pub(super) fn ignore_sigpipe() {
     // SAFETY: installs the ignoring disposition, which runs no code.

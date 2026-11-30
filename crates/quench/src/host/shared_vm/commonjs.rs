@@ -293,6 +293,44 @@ thread_local! {
         Default::default();
 }
 
+/// A `package.json`'s `"type"` value, the last one given as `JSON.parse` keeps it; every other
+/// key is skipped unbuilt (no map of the whole manifest).
+struct PackageTypeField(Option<serde_json::Value>);
+
+impl<'de> serde::Deserialize<'de> for PackageTypeField {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = PackageTypeField;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a package.json object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<PackageTypeField, A::Error> {
+                let mut declared = None;
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match key.as_ref() {
+                        "type" => declared = Some(map.next_value::<serde_json::Value>()?),
+                        _ => { map.next_value::<serde::de::IgnoredAny>()?; }
+                    }
+                }
+                Ok(PackageTypeField(declared))
+            }
+            // Any other JSON value declares no type, as `.get("type")` of it finds none.
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<PackageTypeField, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(PackageTypeField(None))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+            fn visit_bool<E>(self, _: bool) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+            fn visit_i64<E>(self, _: i64) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+            fn visit_u64<E>(self, _: u64) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+            fn visit_f64<E>(self, _: f64) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+            fn visit_unit<E>(self) -> Result<PackageTypeField, E> { Ok(PackageTypeField(None)) }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
 fn package_type(package: std::path::PathBuf) -> PackageType {
     if let Some(known) = PACKAGE_TYPES.with(|types| types.borrow().get(package.as_os_str()).cloned()) {
         return known;
@@ -303,10 +341,9 @@ fn package_type(package: std::path::PathBuf) -> PackageType {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(format!("{}: {error}", package.display())),
         };
-        let package_json: serde_json::Value =
-            serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
-                .map_err(|_| format!("Invalid package config {}.", package.display()))?;
-        match package_json.get("type") {
+        let PackageTypeField(declared) = serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
+            .map_err(|_| format!("Invalid package config {}.", package.display()))?;
+        match declared.as_ref() {
             Some(serde_json::Value::String(kind)) if kind == "module" => Ok(Some(Some(quench_runtime::SourceKind::Module))),
             Some(serde_json::Value::String(kind)) if kind == "commonjs" => Ok(Some(Some(quench_runtime::SourceKind::Script))),
             Some(serde_json::Value::String(_)) | None => Ok(Some(None)),

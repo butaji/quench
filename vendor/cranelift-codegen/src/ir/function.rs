@@ -3,7 +3,7 @@
 //! The `Function` struct defined in this module owns all of its basic blocks and
 //! instructions.
 
-use crate::HashMap;
+use crate::FxHashMap as HashMap;
 use crate::entity::{PrimaryMap, SecondaryMap};
 use crate::ir::DebugTags;
 use crate::ir::{

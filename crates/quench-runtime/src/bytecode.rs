@@ -4855,6 +4855,7 @@ mod validate;
 mod operands;
 pub use operands::{ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, RegisterWindow, REGISTER_MASK, SET_THIS_REGISTER};
 mod this_reads;
+pub mod unfold;
 #[allow(unused_imports)]
 pub use this_reads::activation_reads_this;
 mod written_once;

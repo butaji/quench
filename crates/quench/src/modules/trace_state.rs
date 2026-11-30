@@ -236,6 +236,10 @@ impl TraceState {
     pub(crate) fn open_environment(&mut self, argv: &[String], exec_argv: &[String]) {
         let id = self as *const Self as usize as u64;
         self.environment_id = Some(id);
+        // The event's arguments are built only for a recording category (a disabled one drops them).
+        if !self.category_enabled("node,node.environment") {
+            return;
+        }
         self.record(
             "node,node.environment",
             "Environment",

@@ -1994,6 +1994,12 @@ pub(crate) fn lower(
             frames: unit.frames.clone(), markers: unit.markers.clone(), caller_registers: unit.caller_registers,
             registers: unit.registers, end: unit.end });
     let unit = residual.as_ref().unwrap_or(unit);
+    if quench_runtime::trace::Channel::Jones.on() {
+        let (rows, trips) = super::static_loops::static_rows(program, unit, coverage.entry());
+        let ops = |pcs: &[usize]| pcs.iter().map(|&pc| format!("{pc}:{:?}", unit.instructions[pc].op())).collect::<Vec<_>>().join(",");
+        eprintln!("QUENCH_JONES tier=u-jit function={function_id} entry={} static_rows={} static_trips={} rows=[{}] trips=[{}]",
+            coverage.entry(), rows.len(), trips.len(), ops(&rows), ops(&trips));
+    }
     let naming = super::NamingSymbols::enter(helpers);
     crate::dispatch_fast::lane_body_stats::lowering_function(function_id);
     let function = program.function_get(function_id as usize)?;

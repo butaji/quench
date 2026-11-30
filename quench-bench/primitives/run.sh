@@ -67,11 +67,13 @@ job() { # fixture engine N kind(cg|time)
     node) cmd=(node "$DIR/$f.js" "$n") ;;
     bun-nojit) cmd=(env BUN_JSC_useJIT=0 bun "$DIR/$f.js" "$n") ;;
     bun) cmd=(bun "$DIR/$f.js" "$n") ;;
-    # Each Quench run gets its own empty cache, so no run reuses what a concurrent one wrote (exact Ir is the gate).
-    # A startup fixture (OPS_PER_ITER=0) measures the start as shipped instead: the mode's own cache and the
-    # startup image beside the binary, both warmed before the jobs (`warm_start`).
+    # Each callgrind run gets its own empty cache, so no run reuses what a concurrent one wrote (exact Ir is the gate).
+    # Timed runs measure as shipped: the mode's own compile cache per fixture, which the first run fills and later
+    # runs reuse (best of WALL_RUNS is a warm run, as a repeated `quench script.js` is). A startup fixture
+    # (OPS_PER_ITER=0) also has the startup image beside the binary, warmed before the jobs (`warm_start`).
     *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$Q" "${flag[@]}" "$DIR/$f.js" "$n")
-       if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e"); else envs=(XDG_CACHE_HOME="$(mktemp -d)"); fi ;;
+       if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e");
+       elif [ "$k" = cg ]; then envs=(XDG_CACHE_HOME="$(mktemp -d)"); else envs=(XDG_CACHE_HOME="$W/xdg-$e-$f"); fi ;;
   esac
   if [ "$k" = cg ]; then
     # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A

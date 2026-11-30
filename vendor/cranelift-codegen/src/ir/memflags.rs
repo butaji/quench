@@ -1,7 +1,7 @@
 //! Memory operation flags.
 
 use super::TrapCode;
-use crate::HashMap;
+use crate::FxHashMap as HashMap;
 use crate::entity::{self, PrimaryMap};
 pub use crate::machinst::MachMemFlags;
 use alloc::borrow::Cow;
@@ -435,7 +435,7 @@ impl MemFlagsSet {
     pub fn new() -> Self {
         Self {
             mem_flags: PrimaryMap::new(),
-            dedupe_map: HashMap::new(),
+            dedupe_map: HashMap::default(),
         }
     }
 
@@ -512,7 +512,7 @@ impl AliasRegionSet {
     pub fn new() -> Self {
         Self {
             alias_regions: PrimaryMap::new(),
-            dedupe_map: HashMap::new(),
+            dedupe_map: HashMap::default(),
         }
     }
 

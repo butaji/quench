@@ -210,19 +210,24 @@ fn main() {
         return;
     };
     let mut instances = instances(&listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), shards::call_weight(row), Family::Call)));
-    // The fixed rows' shard first, then each family's rows split on their own, so no shard mixes two families.
-    let mut parts: Vec<(Family, &[(String, usize, Family)])> = vec![(Family::Fixed, &[][..])];
+    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
+    // The fixed rows' shard first, then each family's rows cut into codegen units and the units into shards on their
+    // own, so no unit or shard mixes two families.
+    let mut parts: Vec<(Family, Vec<&[Instance]>)> = vec![(Family::Fixed, vec![])];
     for family in [Family::Js, Family::Wasm, Family::Regexp, Family::Call] {
         let start = instances.iter().position(|row| row.2 == family);
         let Some(start) = start else { continue };
         let end = instances.iter().rposition(|row| row.2 == family).unwrap() + 1;
         assert!(instances[start..end].iter().all(|row| row.2 == family), "the {family:?} rows are contiguous");
-        parts.extend(shards::split(&instances[start..end], |(_, weight, _)| *weight).into_iter().map(|part| (family, part)));
+        let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
+        parts.extend(shards::split(&units, |(_, (weight, _), _)| *weight).into_iter().map(|part| (family, part)));
     }
-    // A call shard's rows go to its call rows file (`call_rows.rs` includes it), every other shard's to its instances.
+    // A call shard's rows go to its call rows file (`call_rows.rs` includes it), every other shard's to its instances;
+    // each codegen unit is a module of its own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
     for (shard, (family, part)) in parts.iter().enumerate() {
-        let rows = part.iter().map(|(row, _, _)| row.as_str()).collect::<String>();
+        let rows = part.iter().enumerate().map(|(unit, rows)| {
+            format!("mod unit_{unit} {{\nuse super::*;\n{}}}\n", rows.iter().map(|(row, _, _)| row.as_str()).collect::<String>())
+        }).collect::<String>();
         let (calls, generated) = if *family == Family::Call { (rows, String::new()) } else { (String::new(), rows) };
         fs::write(instance_file(&out, shard), generated).unwrap();
         fs::write(call_rows_file(&out, shard), calls).unwrap();
@@ -244,7 +249,7 @@ fn main() {
     let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
     let inputs_file = out.join("inputs.key");
     INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
-    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, _))| shard_job(&out, shard, *family, *cpu)).collect::<Vec<_>>()).collect();
+    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, part))| shard_job(&out, shard, *family, *cpu, part.iter().flat_map(|unit| unit.iter()).map(|(_, (weight, _), _)| weight).sum())).collect::<Vec<_>>()).collect();
     let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
     // `rows.rs` builds the Wasm entry and leave routines on every target but Apple AArch64, so each listed routine is a row there.
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
@@ -267,35 +272,56 @@ fn main() {
     fs::write(&inputs_file, &inputs).unwrap();
 }
 
-/// One macro invocation per generated row, the unit `shards::split` distributes, with its
-/// compile weight (`shards::NUMBER_WEIGHT` and the weights beside it).
+/// A generated row: its macro invocation, its compile and unit weights (`shards::NUMBER_WEIGHT`, `shards::UNIT_NUMBER`
+/// and the weights beside them), and its family.
+type Instance = (String, (usize, usize), Family);
+
+/// One macro invocation per generated row, the unit `shards::units` cuts, with its
+/// compile and unit weights.
 /// The base tier's numeric, heap and supernode rows are x86-64's only; every other target builds the Wasm rows alone,
 /// and its base tier falls back as a `--b-jit` without one does.
-fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, usize, Family)> {
+fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
     // The base tier's rows are built for both hosted targets (an AOT image stencils them).
-    let base: Vec<(String, usize)> = if matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-        let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), shards::NUMBER_WEIGHT));
+    let base: Vec<(String, (usize, usize))> = if matches!(arch, Arch::X86_64 | Arch::Aarch64) {
+        let number_weight = |kind: u8| match kind {
+            _ if library::is_bitwise(kind) => shards::BITWISE_WEIGHT,
+            _ if library::is_compare(kind) || kind == library::BIT_TEST => shards::COMPARE_WEIGHT,
+            _ => shards::NUMBER_WEIGHT,
+        };
+        let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), (number_weight(c.0), shards::UNIT_NUMBER)));
         let heap_weight = |kind: u8| match kind {
+            library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
+            library::IC_SET_ROW | library::IC_SET_INT_ROW => shards::IC_SET_WEIGHT,
+            library::SITE_STORE_ROW | library::THIS_STORE_ROW => shards::SITE_STORE_WEIGHT,
             library::INDEX_ROW | library::STORE_ROW => shards::INDEX_WEIGHT,
             library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
             | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::ELEMENT_WEIGHT,
             _ => shards::HEAP_WEIGHT,
         };
-        let heaps = library::heap_library().into_iter().map(|c| (format!("heap_row!({}, {}, {}, {}, {}, {});\n", library::heap_name(c), c.0, c.1, c.2, c.3, c.4), heap_weight(c.0)));
+        let heap_unit = |kind: u8| match kind {
+            library::INDEX_ROW | library::STORE_ROW => shards::UNIT_INDEX,
+            library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
+            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::UNIT_ELEMENT,
+            _ => shards::UNIT_HEAP,
+        };
+        let heaps = library::heap_library().into_iter().map(|c| (format!("heap_row!({}, {}, {}, {}, {}, {});\n", library::heap_name(c), c.0, c.1, c.2, c.3, c.4), (heap_weight(c.0), heap_unit(c.0))));
         // A supernode inlines each of its rows, so it weighs what they weigh together.
         let node_weight = |node: &supernode_rules::Node| match node {
-            supernode_rules::Node::Number(_) => shards::NUMBER_WEIGHT,
-            supernode_rules::Node::Heap(code) => heap_weight(code.0),
+            supernode_rules::Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
+            supernode_rules::Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
         };
-        let supers = supernodes::instances(listed).into_iter().map(|nodes| (format!("supernode_row!({}, {});\n", supernode_rules::name(&nodes), supernode_rules::macro_args(&nodes)), nodes.iter().map(node_weight).sum()));
+        let supers = supernodes::instances(listed).into_iter().map(|nodes| {
+            let weights = nodes.iter().map(node_weight).fold((0, 0), |(weight, unit), (w, u)| (weight + w, unit + u));
+            (format!("supernode_row!({}, {});\n", supernode_rules::name(&nodes), supernode_rules::macro_args(&nodes)), weights)
+        });
         numbers.chain(heaps).chain(supers).collect()
     } else {
         Vec::new()
     };
-    let wasm = wasm_library::wasm_library().into_iter().map(|c| (format!("wasm_row!({}, {}, {}, {}, {});\n", wasm_library::wasm_name(c), c.0, c.1, c.2, c.3), shards::NUMBER_WEIGHT, Family::Wasm));
+    let wasm = wasm_library::wasm_library().into_iter().map(|c| (format!("wasm_row!({}, {}, {}, {}, {});\n", wasm_library::wasm_name(c), c.0, c.1, c.2, c.3), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Wasm));
     // The regexp rows and their routines are x86-64's only; elsewhere a hot regexp keeps the u-jit.
-    let regexp: Vec<(String, usize, Family)> = if arch == Arch::X86_64 {
-        regexp_layout::regexp_library().into_iter().map(|c| (format!("regexp_row!({}, {}, {}, {});\n", regexp_layout::regexp_name(c), c.0, c.1, c.2), shards::NUMBER_WEIGHT, Family::Regexp)).collect()
+    let regexp: Vec<Instance> = if arch == Arch::X86_64 {
+        regexp_layout::regexp_library().into_iter().map(|c| (format!("regexp_row!({}, {}, {}, {});\n", regexp_layout::regexp_name(c), c.0, c.1, c.2), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Regexp)).collect()
     } else {
         Vec::new()
     };
@@ -343,6 +369,8 @@ struct Shard {
     family: Family,
     args: Vec<String>,
     envs: [(&'static str, PathBuf); 2],
+    /// Its rows' compile weight together (`shards::SHARD_WEIGHT`): the heaviest shards start first.
+    weight: usize,
     /// `OUT_DIR/rows_<cpu>_<shard>`: the stem of its IR, its key and its rustc's peak memory.
     stem: PathBuf,
 }
@@ -363,7 +391,7 @@ impl Shard {
         while at < self.args.len() {
             let arg = &self.args[at];
             let value = self.args.get(at + 1).map(String::as_str).unwrap_or_default();
-            if arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes=")) {
+            if arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes=") || value.starts_with("codegen-units=")) {
                 at += 2;
             } else {
                 if !arg.starts_with("--emit") {
@@ -455,7 +483,7 @@ fn base_args() -> Vec<String> {
     args
 }
 
-fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>) -> Shard {
+fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>, weight: usize) -> Shard {
     let name = cpu.unwrap_or("native");
     let mut args = base_args();
     if let Some(cpu) = cpu {
@@ -467,7 +495,7 @@ fn shard_job(out: &Path, shard: usize, family: Family, cpu: Option<&'static str>
     // or 16, and with `-Z inline-mir=yes`), so 116 of 303 sampled rows came out changed and 61 kept relocations
     // that are not holes. A shard is reused whole, by its key, or compiled whole.
     let envs = [(INSTANCES_VAR, instance_file(out, shard)), (CALL_ROWS_VAR, call_rows_file(out, shard))];
-    Shard { cpu, family, args, envs, stem: out.join(format!("rows_{name}_{shard}")) }
+    Shard { cpu, family, args, envs, weight, stem: out.join(format!("rows_{name}_{shard}")) }
 }
 
 /// Environment variable that builds the V3 library in a profile other than `release` (any non-empty value).
@@ -521,10 +549,11 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
     // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
     let parallelism = env::var("QUENCH_STENCIL_WORKERS").ok().and_then(|jobs| jobs.parse().ok())
         .unwrap_or_else(|| thread::available_parallelism().map_or(1, std::num::NonZero::get).min(memory_workers()));
-    // The shards likely to compile first (no object under the key of their last run), then the likely cached ones,
-    // whose rows the workers then read and check beside the last compiles rather than ahead of them.
+    // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
+    // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
+    // check beside the last compiles rather than ahead of them.
     let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| jobs[shard].was_built());
+    order.sort_by_key(|&shard| (jobs[shard].was_built(), std::cmp::Reverse(jobs[shard].weight)));
     let next = AtomicUsize::new(0);
     let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
         let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
@@ -533,8 +562,8 @@ fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRo
                     let mut done = Vec::new();
                     loop {
                         let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else { return done };
-                        let object = compile(jobs[shard], shard);
-                        done.push(stencil_rows(arch, read(&fs::read(&object).unwrap())));
+                        let object = fs::read(compile(jobs[shard], shard)).unwrap();
+                        done.push(stencil_rows(arch, shards::unpack(&object).into_iter().flat_map(read).collect()));
                     }
                 })
             })
@@ -565,6 +594,8 @@ fn compile(job: &Shard, shard: usize) -> PathBuf {
     }
     fs::create_dir_all(object.parent().unwrap()).unwrap();
     let building = object.with_extension("part");
+    // rustc's output: one object per codegen unit (`stencil-rustc-flags.txt`), packed into the shard's object.
+    let units = object.with_extension("units");
     let shared = shared_cache().map(|dir| dir.join(format!("{key}.o")));
     if let Some(shared) = shared.as_ref().filter(|path| path.is_file())
         && fs::copy(shared, &building).is_ok()
@@ -578,7 +609,9 @@ fn compile(job: &Shard, shard: usize) -> PathBuf {
     let need = fs::read_to_string(&peak_file).ok().and_then(|peak| peak.trim().parse::<u64>().ok()).map_or(SHARD_MEMORY, |peak| peak + peak / 8);
     let peak = AtomicU64::new(0);
     let run = || {
-        let child = shard_command().args(&job.args).arg("-o").arg(&building).arg(SOURCE)
+        let _ = fs::remove_dir_all(&units);
+        fs::create_dir_all(&units).unwrap();
+        let child = shard_command().args(&job.args).arg("--out-dir").arg(&units).arg(SOURCE)
             .envs(job.envs.iter().map(|(name, path)| (*name, path))).stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::inherit()).spawn().expect("run rustc");
         let pid = child.id();
@@ -620,6 +653,11 @@ fn compile(job: &Shard, shard: usize) -> PathBuf {
     }
     assert!(output.status.success(), "rustc failed on {SOURCE} (shard {shard}): {}", output.status);
     let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
+    let mut objects: Vec<PathBuf> = fs::read_dir(&units).unwrap().flatten().map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "o")).collect();
+    objects.sort();
+    fs::write(&building, shards::pack(&objects.iter().map(|path| fs::read(path).unwrap()).collect::<Vec<_>>())).unwrap();
+    let _ = fs::remove_dir_all(&units);
     fs::rename(&building, &object).unwrap();
     if let Some(shared) = &shared {
         publish(&object, out, shared);

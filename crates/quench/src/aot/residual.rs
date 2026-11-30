@@ -4,12 +4,31 @@
 //! that calls the support object's edge rows where a value crosses the edge, and it links
 //! with that support object alone (`strict::link_object`). A program outside the forms the
 //! analysis keeps falls back to the engine image, and the report names why.
+#[path = "residual/arith_emit.rs"]
+mod arith_emit;
 #[path = "residual/emit.rs"]
 mod emit;
+#[path = "residual/heap.rs"]
+mod heap;
+#[path = "residual/heap_emit.rs"]
+mod heap_emit;
+mod object_emit;
+mod bodies;
+/// The edge rows, arguments, faults and exit of the image the cache maps: built with it.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "residual/host.rs"]
+mod host;
 #[path = "residual/kinds.rs"]
 mod kinds;
 #[path = "residual/lower.rs"]
 mod lower;
+/// The residual cache maps a file pinned at `IMAGE_BASE` with `MAP_FIXED_NOREPLACE`, a name this
+/// target's C library keeps only where its headers do (`aot::image_dump` declares the constant
+/// locally for the same reason), and the image is x86-64 code: elsewhere `run` says `None` and
+/// the engine runs the program.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "residual/memory.rs"]
+mod memory;
 #[path = "residual/ops.rs"]
 mod ops;
 #[path = "residual/print.rs"]
@@ -38,6 +57,7 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
             Ok(true)
         }
         Err(reason) => {
+            if quench_runtime::trace::Channel::AotLanes.on() { eprintln!("QUENCH_RESIDUAL declined: {reason}"); }
             report["residual"] = json!({"status": "engine", "reason": reason});
             Ok(false)
         }
@@ -48,12 +68,32 @@ fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
     if !SUPPORT_READS_ARGUMENTS {
         return Err("this target's support object reads no process arguments".into());
     }
-    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
-    let name = entry.display().to_string();
-    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
-    let program = quench_runtime::Engine::specialize(&wrapped, &name)
-        .map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))?;
+    let program = specialized(entry)?;
     let analysis = kinds::analyze(&program)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     lower::object(&program, &analysis, &path.display().to_string(), &quench_runtime::vm::jit_backend::NativeTarget::default())
+}
+
+/// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
+fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
+    let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
+    specialized_source(&source, &entry.display().to_string())
+}
+
+/// `source`, the text of the script `name`, specialized as a CommonJS module.
+fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
+    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
+    quench_runtime::Engine::specialize(&wrapped, name).map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+}
+
+/// Runs the script `entry` in this process as its residual program (`memory::run`, where this
+/// build has the cache): its exit status, or `None` where the engine runs it.
+pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    return memory::run(entry, arguments);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        let _ = (entry, arguments);
+        None
+    }
 }

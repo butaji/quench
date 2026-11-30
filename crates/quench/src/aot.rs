@@ -20,6 +20,7 @@ mod strict;
 mod replay;
 mod residual;
 mod standalone;
+pub(crate) use residual::run as run_residual;
 pub(crate) mod image_dump;
 pub use compiler::{ImageHost, SourceManifest, CompiledSource, CompiledSources, DeferredSourceSyntaxError};
 pub use quench_runtime::native_link::NativeImageInputs;

@@ -12,6 +12,8 @@
 //! family's modules are compiled, so its sources (and its cache key in `build.rs`) are its family's alone.
 #![no_std]
 #![feature(explicit_tail_calls, rust_preserve_none_cc, core_float_math, stmt_expr_attributes)]
+// `rustc_attrs`: `rustc_no_mir_inline` on a helper the flags would otherwise inline in MIR (wasm/conversion.rs).
+#![feature(rustc_attrs)]
 #![allow(incomplete_features, non_upper_case_globals, unused_imports)]
 extern crate core as std;
 

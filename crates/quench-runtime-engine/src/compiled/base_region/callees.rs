@@ -31,6 +31,9 @@ pub(crate) struct InlineBody {
     /// The Number constants the callee's instructions name, by pool index: its rows fold them as the
     /// caller's rows fold the caller's (the caller's region holds only its own).
     numbers: std::collections::BTreeMap<usize, f64>,
+    /// The other immediate constants its loads name (`null`, `undefined`, booleans: no heap reference), which a load writes as
+    /// they are.
+    values: std::collections::BTreeMap<usize, quench_runtime::value::Value>,
 }
 
 impl InlineBody {
@@ -43,7 +46,10 @@ impl InlineBody {
         let numbers = code.iter().flat_map(|instruction| named_constants(*instruction))
             .filter_map(|index| Some((index, constants.get(index)?.as_number()?)))
             .collect();
-        Some(Self { code, registers: function.registers, homes, live: live?.clone(), numbers })
+        let values = code.iter().flat_map(|instruction| named_constants(*instruction))
+            .filter_map(|index| { let value = *constants.get(index)?; (value.is_null() || value.is_undefined() || value.as_bool().is_some()).then_some((index, value)) })
+            .collect();
+        Some(Self { code, registers: function.registers, homes, live: live?.clone(), numbers, values })
     }
 }
 
@@ -255,7 +261,7 @@ impl Callees {
         let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
         let (callee, body) = (&self.owned[at], self.bodies[at].as_ref()?);
         let numbers = |index: usize| body.numbers.get(&index).copied().or_else(|| region.number_constant(index));
-        let inlinable = Callee { function: callee.target.function, identity: callee.callee, code: &body.code, registers: body.registers, homes: &body.homes, numbers: &numbers, live: &body.live, stable: self.stable[shape.call_pc as usize].and_then(Held::global), captures: (callee.capture_values.addr(), callee.capture_len) };
+        let inlinable = Callee { function: callee.target.function, identity: callee.callee, code: &body.code, registers: body.registers, homes: &body.homes, numbers: &numbers, values: &body.values, live: &body.live, stable: self.stable[shape.call_pc as usize].and_then(Held::global), captures: (callee.capture_values.addr(), callee.capture_len) };
         let mut trial = context.clone();
         let site = InlineSite::plan(shape, targets[shape.call_pc as usize].first()?, &inlinable, &mut trial)
             .inspect_err(|why| super::note(|_, rejects| *rejects.entry(format!("inline refused: {why:?}")).or_default() += 1))

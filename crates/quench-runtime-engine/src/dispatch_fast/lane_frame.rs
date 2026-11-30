@@ -2966,8 +2966,10 @@ const _: () = assert!(quench_runtime::staged::MODE_DEAD_FIRST | quench_runtime::
 macro_rules! target_run {
     (@held none) => { None };
     (@held $held:ident) => { Some($held) };
-    // A rare comparison or operand form: a lone jump's run (`inline`) keeps the record's switch; a pair's (`dispatch`) runs the record's row.
-    (@rare inline, $($_:tt)*) => { {} }; (@rare dispatch, $cx:ident, $r:ident, $at:ident, $c:ident) => { { std::hint::cold_path(); next!($cx, $r, $at, $c) } };
+    // A comparison with no shared test (a nullish or Boolean test, a loose equality): the record's own row, which its first
+    // run moved to the instance fixing its comparison (`row_jump`'s `FLAG_UNREAD` arm), rather than the generic switch.
+    (@rare inline, $cx:ident, $r:ident, $at:ident, $c:ident) => { next!($cx, $r, $at, $c) };
+    (@rare dispatch, $cx:ident, $r:ident, $at:ident, $c:ident) => { { std::hint::cold_path(); next!($cx, $r, $at, $c) } };
     ($cx:ident, $r:ident, $ip:ident, $carried:ident, $prefix:ident, $copy:ident, $test:ident) => { target_run!($cx, $r, $ip, $carried, $prefix, $copy, $test, 0, none, inline) };
     // `$cmp`, where not 0, is the test's comparison and operand form fixed at install
     // (`target_comparison`): the arm runs that test alone, with no switch on the record's operator.

@@ -46,6 +46,10 @@ macro_rules! scalar_conversions {
 impl ScalarConversionOperator {
     /// The integers a trapping float-to-integer conversion may produce; `None` for every other
     /// conversion, which cannot trap.
+    // Out of line in MIR in the stencil crate, where every function is MIR-inlinable
+    // (`-Z cross-crate-inline-threshold=always` in quench-bjit's stencil-rustc-flags.txt): inlined there,
+    // it moved six Wasm conversion rows' code off what LLVM makes of the call (4 longer by 6 bytes).
+    #[cfg_attr(stencil_build, rustc_no_mir_inline)]
     pub(crate) fn truncation(self) -> Option<Truncation> {
         self.float_to_integer().filter(|&(_, saturating)| !saturating).map(|(truncation, _)| truncation)
     }

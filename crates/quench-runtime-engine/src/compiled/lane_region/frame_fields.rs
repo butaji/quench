@@ -316,17 +316,20 @@ impl<'a, 'b, 'c> PropertyFrame<Emit<'b, 'c>> for EmitFrame<'a> {
         miss: ir::Block) -> Option<ir::Value> {
         let entry = self.entry();
         let bound = entry.and_then(|entry| entry.fields.iter().find_map(|(known, binding)| (*known == site).then_some(*binding)));
-        let (Some(entry), Some(binding)) = (entry, bound) else {
-            return self.field_get_host(stage, object, atom, site, miss);
+        // A site the entry bound no slot for (an inlined callee's read) reads the site's cache entry inline, as the stencil
+        // tier's site row does, with the VM's read behind it: no helper call on the hit.
+        let header = match (entry, bound) {
+            (Some(entry), Some(_)) => self.proof_key(owner).map(|key| self.object_header(stage.builder, entry, key, true, miss)),
+            _ => None,
         };
-        let header = self.proof_key(owner).map(|key| self.object_header(stage.builder, entry, key, true, miss));
+        let binding = bound;
         let builder = &mut *stage.builder;
         let (slow, done, packed) = (builder.create_block(), builder.create_block(), builder.create_block());
         builder.set_cold_block(slow);
         let packed_address = builder.append_block_param(packed, types::I64);
         let result = builder.append_block_param(done, types::I64);
         let (address, _) = emit_js_cached_field_slot(builder, self.payload, object,
-            site, true, slow, Some(binding), header, Some(packed));
+            site, true, slow, binding, header, Some(packed));
         let value = emit(builder).load_u64(Region::ObjectSlots.mutable(), address, 0);
         emit(builder).jump(done, &[value]);
         builder.switch_to_block(packed);

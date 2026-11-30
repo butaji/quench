@@ -1834,6 +1834,16 @@ impl Vm {
     /// Every holderless exact shape and slot the site's caches prove, for generated code to
     /// read by a shape switch: the primary entry, or a polymorphic site's own entries while
     /// they stay inline (`tier_policy::POLYMORPHISM`); none for a megamorphic site.
+    /// The own-slot load of `atom` on the object `object` holds now: its exact shape and the slot that shape
+    /// gives the name, as a cache entry would record it. An edge fact, read from the live value where a region
+    /// is entered (the entry then guards that shape once), not from what a cache observed; `None` for a
+    /// non-object, or a name the shape does not hold as its own.
+    pub fn native_field_load_of(&self, object: Value, atom: Atom) -> Option<crate::vm::engine_types::NativeFieldLoad> {
+        let shape = self.heap.object_record(object)?.shape();
+        let slot = u16::try_from(self.shape_slot(shape, atom)?).ok()?;
+        self.native_field_entry(FieldCache { receiver: shape, holder: NO_FIELD_HOLDER, slot, holder_id: NO_FIELD_HOLDER_LAYOUT })
+    }
+
     pub fn native_field_load_descriptors(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         self.native_field_descriptors(site, false)
     }

@@ -8,6 +8,7 @@ use core::arch::{asm, naked_asm};
 mod call {
     pub(super) const WRITE: usize = 1;
     pub(super) const READLINKAT: usize = 267;
+    pub(super) const BRK: usize = 12;
     pub(super) const IOCTL: usize = 16;
     pub(super) const RT_SIGACTION: usize = 13;
     pub(super) const EXIT_GROUP: usize = 231;
@@ -16,6 +17,7 @@ mod call {
 mod call {
     pub(super) const WRITE: usize = 64;
     pub(super) const READLINKAT: usize = 78;
+    pub(super) const BRK: usize = 214;
     pub(super) const IOCTL: usize = 29;
     pub(super) const RT_SIGACTION: usize = 134;
     pub(super) const EXIT_GROUP: usize = 94;
@@ -112,6 +114,23 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
     usize::try_from(length).unwrap_or(0)
 }
 
+/// Whether `grow` extends one region: the program break moves, so memory past a mark stays
+/// next to it and a release may reuse it.
+pub(super) const CONTIGUOUS: bool = true;
+
+/// Ends the process with `status`.
+pub(super) fn exit(status: i32) -> ! {
+    // SAFETY: `exit_group` reads only the status and does not return.
+    unsafe { syscall(call::EXIT_GROUP, status as usize, 0, 0, 0) };
+    loop {}
+}
+
+/// Moves the program break to `end`, `0` asking where it is: the break then.
+pub(super) fn grow(end: usize) -> usize {
+    // SAFETY: `brk` reads only the address, and maps or unmaps only the heap past the program's data.
+    unsafe { syscall(call::BRK, end, 0, 0, 0) as usize }
+}
+
 /// `SIGPIPE`, `SIG_IGN` and the size of the kernel's signal set.
 const SIGPIPE: usize = 13;
 const SIG_IGN: usize = 1;
@@ -124,6 +143,40 @@ struct SignalAction {
     flags: usize,
     restorer: usize,
     mask: u64,
+}
+
+/// `SIGSEGV`, and the flag that hands a handler the fault's `siginfo_t`.
+const SIGSEGV: usize = 11;
+const SA_SIGINFO: usize = 4;
+
+/// The flag that names the handler's return path; x86-64 delivers no handler without one.
+#[cfg(target_arch = "x86_64")]
+const SA_RESTORER: usize = 0x0400_0000;
+
+// The return path of a handler: `rt_sigreturn` (15), which restores the interrupted context.
+#[cfg(target_arch = "x86_64")]
+core::arch::global_asm!(".globl quench_signal_return", "quench_signal_return:", "mov eax, 15", "syscall");
+#[cfg(target_arch = "x86_64")]
+unsafe extern "C" {
+    fn quench_signal_return();
+}
+
+/// The flags and return path a handler given its `siginfo_t` is installed with.
+#[cfg(target_arch = "x86_64")]
+fn info_handler() -> (usize, usize) {
+    (SA_SIGINFO | SA_RESTORER, quench_signal_return as *const () as usize)
+}
+#[cfg(target_arch = "aarch64")]
+fn info_handler() -> (usize, usize) {
+    (SA_SIGINFO, 0)
+}
+
+/// Runs `handler` on a fault (`SIG_DFL` for the default), given the fault's `siginfo_t`.
+pub(super) fn on_fault(handler: usize) {
+    let (flags, restorer) = info_handler();
+    let action = SignalAction { handler, flags, restorer, mask: 0 };
+    // SAFETY: the kernel reads `action` and writes no old action.
+    unsafe { syscall(call::RT_SIGACTION, SIGSEGV, (&raw const action) as usize, 0, SIGNAL_SET_BYTES) };
 }
 
 pub(super) fn ignore_sigpipe() {

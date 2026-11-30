@@ -82,6 +82,13 @@ pub(crate) struct CacheEntry {
 }
 
 impl CacheEntry {
+    /// The entry's file, which a reader that maps it itself opens (`aot::residual::memory`,
+    /// built where this target's C library names `MAP_FIXED_NOREPLACE`).
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
     /// The entry's bytes, mapped from its file: a program decoded from them reads each
     /// function's record on its first call, so the pages of records never called stay out of
     /// memory. Entries are replaced by rename, never written in place, so the mapped file

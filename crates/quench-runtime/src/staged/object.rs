@@ -297,7 +297,7 @@ fn instance_answer<S: Stage>(stage: &mut S, records: S::Word, value: S::Word, ta
         let id = super::value::direct_object_id(stage, value);
         let record = object_record_at(stage, records, id);
         let (decided, holds) = stage.walk_prototypes(records, record, target, INSTANCEOF_WALK_LINKS);
-        let [fails, holding, undecided] = [WALK_FAILS, WALK_HOLDS, WALK_UNDECIDED].map(|answer| stage.constant(answer));
+        let (fails, holding, undecided) = (stage.constant(WALK_FAILS), stage.constant(WALK_HOLDS), stage.constant(WALK_UNDECIDED));
         let answer = stage.select(holds, holding, fails);
         stage.select(decided, answer, undecided)
     }, #[inline(always)] |stage| {
@@ -306,7 +306,7 @@ fn instance_answer<S: Stage>(stage: &mut S, records: S::Word, value: S::Word, ta
         let immediate = stage.not(heap);
         let string = super::value::is_direct_string(stage, value);
         let primitive = stage.any(immediate, string);
-        let [fails, undecided] = [WALK_FAILS, WALK_UNDECIDED].map(|answer| stage.constant(answer));
+        let (fails, undecided) = (stage.constant(WALK_FAILS), stage.constant(WALK_UNDECIDED));
         stage.select(primitive, fails, undecided)
     })
 }
@@ -611,18 +611,15 @@ fn flat_read_at<S: Stage>(stage: &mut S, base: S::Word, index: S::Word, rep: Rep
     }
 }
 
-/// Packed value `index` (0 or 1, a run-time word): its half of the payload word, decoded.
+/// Packed value `index` (0 or 1, a run-time word): its half of the payload word, loaded alone, decoded.
 #[inline(always)]
 fn packed_read_at<S: Stage>(stage: &mut S, packed: Packed<S::Word>, index: S::Word, rep: Representation) -> S::Word {
     const _: () = assert!(OBJECT.inline_property_count == 2, "a packed index selects one of two halves");
     debug_assert!(rep != Representation::Float64, "a packed slot holds a narrow value, never a raw double");
-    let payload = match packed {
-        Packed::Record(record) => stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32),
-    };
-    let upper = stage.shr_imm(payload, u64::from(u32::BITS));
-    let second = stage.ne_imm(index, 0u32);
-    let half = stage.select(second, upper, payload);
-    let narrow = stage.and_imm(half, u64::from(u32::MAX));
+    let Packed::Record(record) = packed;
+    let offset = stage.mul_imm(index, HALF_BYTES);
+    let address = stage.add(record, offset);
+    let narrow = stage.load_u32(Region::Payload.mutable(), address, OBJECT.payload_offset as i32);
     decode_narrow(stage, narrow)
 }
 
@@ -665,12 +662,16 @@ fn flat_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, rep: Representat
 #[inline(always)]
 fn packed_read<S: Stage>(stage: &mut S, packed: Packed<S::Word>, slot: u16, _rep: Representation) -> S::Word {
     debug_assert!(usize::from(slot) < OBJECT.inline_property_count);
-    let payload = match packed {
-        Packed::Record(record) => stage.load_u64(Region::Payload.mutable(), record, OBJECT.payload_offset as i32),
-    };
+    let Packed::Record(record) = packed;
+    // The slot's own half, not the payload word shifted: a store to the other half (`p.val = …`
+    // before `p = p.link`) then forwards to no load of it, where a word load overlapping that
+    // recent narrow store waits for it to retire.
     let shift = stage.site(u64::from(slot) * u64::from(u32::BITS));
-    let half = stage.shr_imm(payload, shift);
-    let narrow = stage.and_imm(half, u64::from(u32::MAX));
+    let zero = stage.constant(0);
+    let bits = stage.add_imm(zero, shift);
+    let offset = stage.shr_imm(bits, u64::from(u8::BITS.trailing_zeros()));
+    let address = stage.add(record, offset);
+    let narrow = stage.load_u32(Region::Payload.mutable(), address, OBJECT.payload_offset as i32);
     decode_narrow(stage, narrow)
 }
 

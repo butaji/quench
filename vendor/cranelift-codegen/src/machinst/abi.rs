@@ -1708,9 +1708,16 @@ impl<M: ABIMachineSpec> Callee<M> {
                                     dst.to_reg()
                                 }
                                 _ => {
-                                    // No move needed, regalloc2 will emit it using the constraint
-                                    // added by the RetPair.
-                                    from_reg
+                                    // QUENCH: a copy, so the return register's constraint binds
+                                    // only the copy and not the value's whole live range (a
+                                    // loop's carried sum, which the allocator would otherwise
+                                    // split inside the loop); a copy that lands in the return
+                                    // register already emits nothing (`VCode::emit`).
+                                    let dst = writable_value_regs(vregs.alloc_with_deferred_error(ty))
+                                        .only_reg()
+                                        .unwrap();
+                                    ret.push(M::gen_move(dst, from_reg, ty));
+                                    dst.to_reg()
                                 }
                             };
                             reg_pairs.push(RetPair {

@@ -12,6 +12,8 @@
 #   G1 fixed-work richards no-jit Ir per run (callgrind, 6 runs minus 2, /4) may not rise more than 5% over
 #      tools/gate-baseline.txt (richards_nojit_ir_per_run); load-time Ir (the 2-run total) is printed beside it.
 #   G8 an AOT compile (the image link) over 300 s fails the build gate.
+#   G10 per-row stencil sizes (tools/stencil-size-gate.py): no b-jit stencil row's hot path or code may grow
+#      over tools/stencil-rows.baseline, the rows no benchmark runs (typed array stores) included.
 #   G9 the comparison table (tools/bench-board.py: no-jit, default, AOT vs Node, Bun, C on score and peak RSS).
 #   G7 score order interpreter < default < AOT on richards, median of RUNS harness runs each,
 #      with the run count and build type printed. Fixed-work Ir (tools/nojit-richards.sh) decides
@@ -51,6 +53,11 @@ if ! cargo build -q --profile "$PROFILE" -p quench > "$WORK/build.log" 2>&1; the
   fail "build of quench ($BUILD), see $WORK/build.log"; echo "VERDICT: BLOCKED"; exit 1
 fi
 Q="$REPO/target/$PROFILE/quench"
+
+# G10: per-row stencil sizes of the build under test.
+STENCILS=$(ls -td "$REPO"/target/"$PROFILE"/build/quench-stencils-*/out 2>/dev/null | head -1)
+if [ -n "$STENCILS" ] && G10=$(python3 -B tools/stencil-size-gate.py "$STENCILS"); then pass "G10 ${G10#PASS }"
+else fail "G10 ${G10:-no stencil table under target/$PROFILE}"; fi
 V="$REPO/quench-bench/js-engine-benchmark/v8-v7"
 [ -f "$V/richards.js" ] || git submodule update --init --depth 1 quench-bench/js-engine-benchmark
 echo 'console.log(1+1)' > "$WORK/one.js"

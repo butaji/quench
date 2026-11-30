@@ -1057,13 +1057,20 @@ impl<I: VCodeInst> VCode<I> {
 
                             log::trace!("emitting: {:?}", self.insts[iix.index()]);
 
-                            // Emit the instruction!
-                            do_emit(
-                                &self.insts[iix.index()],
-                                &mut disasm,
-                                &mut buffer,
-                                &mut state,
-                            );
+                            // Emit the instruction! QUENCH: a move whose source and
+                            // destination got one register (a return value's copy,
+                            // `gen_copy_regs_to_retval`) is a no-op, and emits nothing.
+                            let self_move = self.insts[iix.index()]
+                                .is_move()
+                                .is_some_and(|(dst, src)| dst.to_reg() == src);
+                            if !self_move {
+                                do_emit(
+                                    &self.insts[iix.index()],
+                                    &mut disasm,
+                                    &mut buffer,
+                                    &mut state,
+                                );
+                            }
 
                             if debug_tag_pos == MachDebugTagPos::Post {
                                 place_debug_tags(&self, debug_tag_pos, &mut buffer);
@@ -1833,18 +1840,18 @@ impl<I: VCodeInst> VRegAllocator<I> {
 #[derive(Default)]
 pub struct VCodeConstants {
     constants: PrimaryMap<VCodeConstant, VCodeConstantData>,
-    pool_uses: HashMap<Constant, VCodeConstant>,
-    well_known_uses: HashMap<*const [u8], VCodeConstant>,
-    u64s: HashMap<[u8; 8], VCodeConstant>,
+    pool_uses: crate::FxHashMap<Constant, VCodeConstant>,
+    well_known_uses: crate::FxHashMap<*const [u8], VCodeConstant>,
+    u64s: crate::FxHashMap<[u8; 8], VCodeConstant>,
 }
 impl VCodeConstants {
     /// Initialize the structure with the expected number of constants.
     pub fn with_capacity(expected_num_constants: usize) -> Self {
         Self {
             constants: PrimaryMap::with_capacity(expected_num_constants),
-            pool_uses: HashMap::with_capacity(expected_num_constants),
-            well_known_uses: HashMap::new(),
-            u64s: HashMap::new(),
+            pool_uses: crate::FxHashMap::with_capacity_and_hasher(expected_num_constants, Default::default()),
+            well_known_uses: crate::FxHashMap::default(),
+            u64s: crate::FxHashMap::default(),
         }
     }
 
