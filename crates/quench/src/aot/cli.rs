@@ -37,6 +37,14 @@ struct Options {
     target: NativeTarget,
 }
 
+/// Stores `value` in `slot`, or fails with `message` when the slot already holds one.
+fn set_once<T>(slot: &mut Option<T>, value: T, message: &str) -> Result<(), String> {
+    if slot.replace(value).is_some() {
+        return Err(message.into());
+    }
+    Ok(())
+}
+
 impl Options {
     fn parse(arguments: Vec<String>) -> Result<Self, String> {
         let mut arguments = arguments.into_iter();
@@ -56,43 +64,19 @@ impl Options {
                         .next()
                         .ok_or_else(|| format!("missing value for {argument}"))?;
                     match argument.as_str() {
-                        "-o" | "--output" => {
-                            if output.replace(PathBuf::from(value)).is_some() {
-                                return Err("output specified twice".into());
-                            }
-                        }
-                        "--report" => {
-                            if report.replace(PathBuf::from(value)).is_some() {
-                                return Err("report specified twice".into());
-                            }
-                        }
-                        "--sdk-report" => {
-                            if sdk_report.replace(PathBuf::from(value)).is_some() {
-                                return Err("SDK report specified twice".into());
-                            }
-                        }
-                        "--profile" => {
-                            if profile.replace(value).is_some() {
-                                return Err("profile specified twice".into());
-                            }
-                        }
-                        "--target-cpu" => {
-                            if target_cpu.replace(value).is_some() {
-                                return Err("target CPU specified twice".into());
-                            }
-                        }
-                        "--target" => {
-                            if target_triple.replace(value).is_some() {
-                                return Err("target specified twice".into());
-                            }
-                        }
+                        "-o" | "--output" => set_once(&mut output, PathBuf::from(value), "output specified twice")?,
+                        "--report" => set_once(&mut report, PathBuf::from(value), "report specified twice")?,
+                        "--sdk-report" => set_once(&mut sdk_report, PathBuf::from(value), "SDK report specified twice")?,
+                        "--profile" => set_once(&mut profile, value, "profile specified twice")?,
+                        "--target-cpu" => set_once(&mut target_cpu, value, "target CPU specified twice")?,
+                        "--target" => set_once(&mut target_triple, value, "target specified twice")?,
                         _ => unreachable!(),
                     }
                 }
                 "--strict-aot" => strict = true,
                 "--dynamic-source" | "--static-source" => {
                     let selected = if argument == "--dynamic-source" { SourceSupport::Dynamic } else { SourceSupport::Static };
-                    if support.replace(selected).is_some() { return Err("source support specified more than once".into()); }
+                    set_once(&mut support, selected, "source support specified more than once")?;
                 },
                 option if option.starts_with('-') => {
                     return Err(format!("unknown compile option {option}\n{USAGE}"))
@@ -222,46 +206,8 @@ fn compile(options: Options) -> Result<(), String> {
     if report_path.as_ref().is_some_and(|path| path.is_dir()) {
         return Err("report destination is a directory".into());
     }
-    for destination in std::iter::once(&output).chain(report_path.iter()) {
-        let canonical = destination
-            .canonicalize()
-            .unwrap_or_else(|_| destination.to_owned());
-        if graph.files.contains_key(&canonical) {
-            return Err("output/report cannot replace a compilation input".into());
-        }
-        if options
-            .sdk_report
-            .as_ref()
-            .and_then(|path| path.canonicalize().ok())
-            .as_ref()
-            == Some(&canonical)
-        {
-            return Err("output/report cannot replace the support artifact report".into());
-        }
-    }
-    if report_path.as_ref().is_some_and(|path| {
-        path == &output || path.canonicalize().ok() == output.canonicalize().ok() && path.exists()
-    }) {
-        return Err("report and executable must have different destinations".into());
-    }
-    let mut report = json!({
-        "schema_version": COMPILE_REPORT_VERSION, "entry": entry, "output": output,
-        "execution_mode": if support.allows_dynamic_source() { "native_with_dynamic_source" } else { "native_only" }, "requested_support_profile": options.profile, "support_variant": variant.name(),
-        "support_features": support_features(&graph, support),
-        "payload_minimal": false, "retained_support": RETAINED_SUPPORT,
-        "startup_options_binding_time": "runtime",
-        "source_compilation": support.allows_dynamic_source(),
-        "js_source_frontend": support.allows_dynamic_source(),
-        "bytecode_interpreter": support.allows_dynamic_source(),
-        "jit": support.allows_dynamic_source(),
-        "dynamic_eval_sites": graph.dynamic_eval_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "dynamic_function_sites": graph.dynamic_function_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "dynamic_reflective_sites": graph.dynamic_reflective_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
-        "source_support_selection": match options.support { SourceSupport::Automatic => "automatic", SourceSupport::Dynamic => "dynamic", SourceSupport::Static => "static" },
-        "automatic_dynamic_source_coverage": "quench_runtime::SourceDemands: eval, Function-family constructor flows, constructor/Function/Reflect references and nonliteral member keys; other forms require explicit support",
-        "files": graph.files.keys().collect::<Vec<_>>(),
-        "requirements": graph.requirements.iter().map(super::GraphRequirement::report).collect::<Vec<_>>(),
-    });
+    check_destinations(&output, report_path.as_deref(), &graph, options.sdk_report.as_deref())?;
+    let mut report = compile_report(&entry, &output, &options, variant, support, &graph);
     if graph.requirements.iter().any(|requirement| variant::blocks(support, requirement)) {
         report["status"] = json!("unsupported_requirements");
         write_report(report_path.as_deref(), &report)?;
@@ -316,30 +262,7 @@ fn compile(options: Options) -> Result<(), String> {
     report["self_contained"] = json!(inputs.is_self_contained());
     let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
     let (inputs, held, saved_waits) = super::image::stage_image(core, options.strict, &graph, &work.0, &native_entry, inputs, &waits, &mut report)?;
-    let support_report = match &options.sdk_report {
-        Some(path) => {
-            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?
-        }
-        None => {
-            let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().map_err(|error| format!("automatic support build requires the compiler checkout: {error}; use --sdk-report with existing support artifacts"))?;
-            // The `experiment` profile takes nightly flags, as the standard build does (`RUSTC_BOOTSTRAP`).
-            // A dynamic-source image links the standard build's library (`cargo build -p quench`, default
-            // features), which that build left fresh: this cargo run only reports it. A static image's
-            // support leaves out the JIT and the bundled sources, a build of its own.
-            let mut cargo = Command::new("cargo");
-            cargo.current_dir(&workspace).env("RUSTC_BOOTSTRAP", "1").args(["build", "--locked", "--profile", &options.profile, "-p", "quench"]);
-            if !support.allows_dynamic_source() {
-                let features = support_features(&graph, support);
-                cargo.args(["--no-default-features", "--features", &features]);
-            }
-            cargo.args(["--lib", "--message-format=json"]);
-            String::from_utf8(quench_runtime::native_link::checked_output(
-                &mut cargo,
-                "native execution support build",
-            )?)
-            .map_err(|error| error.to_string())?
-        }
-    };
+    let support_report = support_report_text(&options, support, &graph)?;
     let support = NativeSupport::from_cargo_report_with_support(&support_report, support)?;
     support.check_build()?;
     report["support_artifacts"] = support.report();
@@ -386,6 +309,84 @@ fn compile(options: Options) -> Result<(), String> {
     }
     eprintln!("compiled {} -> {}", entry.display(), output.display());
     Ok(())
+}
+
+/// Checks the output and report destinations: neither is a compilation input, the support
+/// artifact report, or the other destination.
+fn check_destinations(output: &Path, report_path: Option<&Path>, graph: &super::DependencyGraph, sdk_report: Option<&Path>) -> Result<(), String> {
+    for destination in std::iter::once(output).chain(report_path) {
+        let canonical = destination
+            .canonicalize()
+            .unwrap_or_else(|_| destination.to_owned());
+        if graph.files.contains_key(&canonical) {
+            return Err("output/report cannot replace a compilation input".into());
+        }
+        if sdk_report
+            .and_then(|path| path.canonicalize().ok())
+            .as_ref()
+            == Some(&canonical)
+        {
+            return Err("output/report cannot replace the support artifact report".into());
+        }
+    }
+    if report_path.is_some_and(|path| {
+        path == output || path.canonicalize().ok() == output.canonicalize().ok() && path.exists()
+    }) {
+        return Err("report and executable must have different destinations".into());
+    }
+    Ok(())
+}
+
+/// The compile report before the image is built: the request, the support variant, and the
+/// graph's sources and requirements.
+fn compile_report(entry: &PathBuf, output: &PathBuf, options: &Options, variant: variant::Variant, support: NativeImageSupport, graph: &super::DependencyGraph) -> Value {
+    json!({
+        "schema_version": COMPILE_REPORT_VERSION, "entry": entry, "output": output,
+        "execution_mode": if support.allows_dynamic_source() { "native_with_dynamic_source" } else { "native_only" }, "requested_support_profile": options.profile, "support_variant": variant.name(),
+        "support_features": support_features(&graph, support),
+        "payload_minimal": false, "retained_support": RETAINED_SUPPORT,
+        "startup_options_binding_time": "runtime",
+        "source_compilation": support.allows_dynamic_source(),
+        "js_source_frontend": support.allows_dynamic_source(),
+        "bytecode_interpreter": support.allows_dynamic_source(),
+        "jit": support.allows_dynamic_source(),
+        "dynamic_eval_sites": graph.dynamic_eval_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
+        "dynamic_function_sites": graph.dynamic_function_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
+        "dynamic_reflective_sites": graph.dynamic_reflective_sites.iter().map(|(from, offset)| json!({"from": from, "offset": offset})).collect::<Vec<_>>(),
+        "source_support_selection": match options.support { SourceSupport::Automatic => "automatic", SourceSupport::Dynamic => "dynamic", SourceSupport::Static => "static" },
+        "automatic_dynamic_source_coverage": "quench_runtime::SourceDemands: eval, Function-family constructor flows, constructor/Function/Reflect references and nonliteral member keys; other forms require explicit support",
+        "files": graph.files.keys().collect::<Vec<_>>(),
+        "requirements": graph.requirements.iter().map(super::GraphRequirement::report).collect::<Vec<_>>(),
+    })
+}
+
+/// The cargo report of the native support the image links: `options.sdk_report`'s file, or a
+/// build of the support in the compiler checkout.
+fn support_report_text(options: &Options, support: NativeImageSupport, graph: &super::DependencyGraph) -> Result<String, String> {
+    Ok(match &options.sdk_report {
+        Some(path) => {
+            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?
+        }
+        None => {
+            let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().map_err(|error| format!("automatic support build requires the compiler checkout: {error}; use --sdk-report with existing support artifacts"))?;
+            // The `experiment` profile takes nightly flags, as the standard build does (`RUSTC_BOOTSTRAP`).
+            // A dynamic-source image links the standard build's library (`cargo build -p quench`, default
+            // features), which that build left fresh: this cargo run only reports it. A static image's
+            // support leaves out the JIT and the bundled sources, a build of its own.
+            let mut cargo = Command::new("cargo");
+            cargo.current_dir(&workspace).env("RUSTC_BOOTSTRAP", "1").args(["build", "--locked", "--profile", &options.profile, "-p", "quench"]);
+            if !support.allows_dynamic_source() {
+                let features = support_features(&graph, support);
+                cargo.args(["--no-default-features", "--features", &features]);
+            }
+            cargo.args(["--lib", "--message-format=json"]);
+            String::from_utf8(quench_runtime::native_link::checked_output(
+                &mut cargo,
+                "native execution support build",
+            )?)
+            .map_err(|error| error.to_string())?
+        }
+    })
 }
 
 fn absolute_output(path: &Path) -> Result<PathBuf, String> {
@@ -449,79 +450,4 @@ impl Drop for BuildDirectory {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ambiguous_or_incomplete_compile_commands_are_rejected() {
-        for args in [
-            vec![],
-            vec!["entry.js"],
-            vec!["entry.js", "-o"],
-            vec!["entry.js", "-o", "a", "-o", "b"],
-            vec!["entry.js", "other.js", "-o", "a"],
-            vec!["entry.js", "-o", "a", "--profile", "unknown"],
-            vec!["entry.js", "-o", "a", "--static-source", "--dynamic-source"],
-        ] {
-            assert!(Options::parse(args.into_iter().map(str::to_owned).collect()).is_err());
-        }
-    }
-
-    #[test]
-    fn unresolved_graphs_do_not_execute_the_entry_or_replace_output() {
-        let directory = BuildDirectory::new(&std::env::temp_dir()).unwrap();
-        let entry = directory.0.join("entry.cjs");
-        let output = directory.0.join("program");
-        let report = directory.0.join("report.json");
-        let effect = directory.0.join("effect");
-        fs::write(&entry, format!("require('node:fs').writeFileSync({:?}, 'executed'); const loader = require; loader(process.argv[2]);", effect.to_string_lossy())).unwrap();
-        fs::write(&output, "previous artifact").unwrap();
-        let result = compile(Options {
-            entry,
-            output: output.clone(),
-            report: Some(report.clone()),
-            sdk_report: None,
-            profile: "iteration".into(),
-            strict: false,
-            support: SourceSupport::Static,
-            target: NativeTarget::default(),
-        });
-        assert!(result.is_err());
-        assert!(!effect.exists());
-        assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
-        let report: Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_eq!(report["status"], "unsupported_requirements");
-        assert_eq!(report["requirements"][0]["kind"], "dynamic_require");
-    }
-
-    #[test]
-    fn report_and_output_aliases_cannot_replace_source_or_each_other() {
-        let directory = BuildDirectory::new(&std::env::temp_dir()).unwrap();
-        let entry = directory.0.join("entry.cjs");
-        let output = directory.0.join("program");
-        fs::write(&entry, "throw 'must not execute';").unwrap();
-        fs::write(&output, "previous artifact").unwrap();
-        for (destination, report) in [
-            (entry.clone(), None),
-            (output.clone(), Some(entry.clone())),
-            (output.clone(), Some(output.clone())),
-        ] {
-            assert!(compile(Options {
-                entry: entry.clone(),
-                output: destination,
-                report,
-                sdk_report: None,
-                    profile: "iteration".into(),
-                strict: false,
-                support: SourceSupport::Static,
-                target: NativeTarget::default(),
-            })
-            .is_err());
-        }
-        assert_eq!(
-            fs::read_to_string(entry).unwrap(),
-            "throw 'must not execute';"
-        );
-        assert_eq!(fs::read_to_string(output).unwrap(), "previous artifact");
-    }
-}
+mod tests;

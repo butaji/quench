@@ -18,11 +18,16 @@ pub extern "C" fn quench_start_text_begin() -> u32 {
     std::hint::black_box(1)
 }
 
+/// The value `quench_start_text_end` returns.
+const START_TEXT_END_MARK: u32 = 2;
+/// The radix of the hexadecimal addresses and offsets in `/proc/self/maps`.
+pub(crate) const MAPS_RADIX: u32 = 16;
+
 /// The function the link order places right after the start's code.
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "C" fn quench_start_text_end() -> u32 {
-    std::hint::black_box(2)
+    std::hint::black_box(START_TEXT_END_MARK)
 }
 
 /// `madvise`'s populate-for-reading advice (Linux 5.14): maps every page of a range at once.
@@ -102,8 +107,8 @@ fn file_offset(address: usize) -> Option<libc::off_t> {
     maps.lines().find_map(|line| {
         let mut fields = line.split_whitespace();
         let (start, end) = fields.next()?.split_once('-')?;
-        let (start, end) = (usize::from_str_radix(start, 16).ok()?, usize::from_str_radix(end, 16).ok()?);
-        let offset = usize::from_str_radix(fields.nth(1)?, 16).ok()?;
+        let (start, end) = (usize::from_str_radix(start, MAPS_RADIX).ok()?, usize::from_str_radix(end, MAPS_RADIX).ok()?);
+        let offset = usize::from_str_radix(fields.nth(1)?, MAPS_RADIX).ok()?;
         (start..end).contains(&address).then(|| (offset + address - start) as libc::off_t)
     })
 }

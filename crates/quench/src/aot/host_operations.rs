@@ -159,17 +159,28 @@ pub(super) fn link_with_reached_operations(
             report["operation_links"] = json!(links);
             return Ok(audit);
         };
-        let marks = quench_runtime::native_link::marked_words(staged, "QUENCH_OPERATION_MARK")?;
-        let added: Vec<u32> = marks.into_iter().filter(|mark| !operations.contains(mark)).collect();
-        rounds.push(added.iter().map(|&operation| crate::host::shared_vm::commonjs::operation_name(operation)).collect::<Vec<_>>());
-        report["operation_rounds"] = json!(rounds);
-        operations.extend(added);
-        if rounds.last().is_some_and(Vec::is_empty) {
+        if link_round(staged, operations, &mut rounds, report)? {
             report["unlinked_host_operations"] = json!(unlinked);
             report["operation_links"] = json!(links);
             return Ok(audit);
         }
     }
+}
+
+/// Adds the operations the linked image's marks name that `operations` lacks, recording them as
+/// one round in `rounds` and `report`. Whether the round added none: the closure is complete.
+fn link_round(
+    staged: &Path,
+    operations: &mut BTreeSet<u32>,
+    rounds: &mut Vec<Vec<&'static str>>,
+    report: &mut Value,
+) -> Result<bool, String> {
+    let marks = quench_runtime::native_link::marked_words(staged, "QUENCH_OPERATION_MARK")?;
+    let added: Vec<u32> = marks.into_iter().filter(|mark| !operations.contains(mark)).collect();
+    rounds.push(added.iter().map(|&operation| crate::host::shared_vm::commonjs::operation_name(operation)).collect::<Vec<_>>());
+    report["operation_rounds"] = json!(rounds);
+    operations.extend(added);
+    Ok(rounds.last().is_some_and(Vec::is_empty))
 }
 
 /// The image's host operation table (the catalog's `OPERATIONS`), with the number of operations

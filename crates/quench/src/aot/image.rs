@@ -13,6 +13,9 @@ use std::{
     process::Command,
 };
 
+mod symbols;
+use symbols::dumped_symbol;
+
 /// Stage the Node bootstrap's source units for a Node image; a core image runs no bootstrap.
 pub(super) fn capture_bootstrap(core: bool, graph: &DependencyGraph, manifest: &mut SourceManifest) -> Result<(), String> {
     if !core {
@@ -65,58 +68,95 @@ pub(super) fn stage_image(
         Some(held) => vec![held],
         None => saved.iter().map(|wait| wait.held.clone()).collect(),
     };
-    let lane_opcodes = (!saved.is_empty()).then(|| {
+    let lane_opcodes = lane_opcodes_of(&heaps, !saved.is_empty());
+    append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
+    // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
+    // from the operations that heap holds, and the builders of the builtins its program may
+    // name only as it runs (`require`, a lazy global's module): every one the graph names.
+    let held = (!heaps.is_empty()).then(|| kept_operations(&heaps, graph, report));
+    Ok((inputs, held, saved))
+}
+
+/// Appends the image's build flags to its catalog: whether it makes code, runs WebAssembly,
+/// resumes at rest, restores its startup snapshot and reaches `Intl`.
+fn append_image_flags(
+    inputs: &NativeImageInputs,
+    saved: &[SavedWait],
+    lane_opcodes: Option<&[u16]>,
+    restored: bool,
+    graph: &DependencyGraph,
+) -> Result<(), String> {
+    fs::OpenOptions::new().append(true).open(inputs.catalog())
+        .and_then(|mut catalog| catalog.write_all(format!("{}const MAKES_CODE: bool = {};\nconst RUNS_WASM: bool = {};\nconst RESTORED: bool = {restored};\nconst REACHES_INTL: bool = {};\n",
+            resumes_at_rest(saved, lane_opcodes), makes_code(graph), runs_wasm(graph), reaches_intl(graph)).as_bytes()))
+        .map_err(|error| error.to_string())
+}
+
+/// The opcodes the saved heaps' programs hold, sorted and without repeats, when the image has saved
+/// runs (`saved`): its lane rows are installed for them.
+fn lane_opcodes_of(heaps: &[super::prefix::HeldOperations], saved: bool) -> Option<Vec<u16>> {
+    saved.then(|| {
         let mut opcodes: Vec<u16> = heaps.iter().flat_map(|heap| heap.2.iter().copied()).collect();
         opcodes.sort_unstable();
         opcodes.dedup();
         opcodes
+    })
+}
+
+/// The host operations the image keeps: those of the saved heaps, the builders of the builtins its
+/// program names as it runs, and the bindings it may load as it runs.
+fn kept_operations(heaps: &[super::prefix::HeldOperations], graph: &DependencyGraph, report: &mut Value) -> BTreeSet<u32> {
+    // What the global object holds only for globals no loaded code names (a pending lazy
+    // global's initializer, an accessor's getter) runs only when code reads one of those
+    // names: code the program holds names it, code it loads may, and so may a computed read
+    // of the global object, which code reaches by an alias's name or a sloppy call's `this`.
+    let names_any = reads_any_global(graph);
+    // A compression stream builds `zlib` by name (`commonjs::zlib_module_named`): kept where
+    // the program can reach the class, by its global or `stream/web`.
+    let compresses = names_any || compresses_streams(graph);
+    let named = graph.snapshot_builtins().into_iter().chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
+        .chain(compresses.then(|| "zlib".to_owned()))
+        .chain(crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
+            .filter(|(name, _)| names_any || graph.global_names.contains(*name) || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name))
+            .map(|(_, module)| module.to_owned()));
+    let builders = named.filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name)).map(|operation| operation.0);
+    // A group is read where the program names one of its globals, or where host code reads
+    // one by name as it runs (`shared_vm::HOST_READ_GLOBALS`).
+    let kept = |names: &Vec<String>| names_any || names.iter().any(|name| {
+        graph.global_names.contains(name) || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
     });
-    fs::OpenOptions::new().append(true).open(inputs.catalog())
-        .and_then(|mut catalog| catalog.write_all(format!("{}const MAKES_CODE: bool = {};\nconst RUNS_WASM: bool = {};\nconst RESTORED: bool = {restored};\nconst REACHES_INTL: bool = {};\n",
-            resumes_at_rest(&saved, lane_opcodes.as_deref()), makes_code(graph), runs_wasm(graph), reaches_intl(graph)).as_bytes()))
-        .map_err(|error| error.to_string())?;
-    // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
-    // from the operations that heap holds, and the builders of the builtins its program may
-    // name only as it runs (`require`, a lazy global's module): every one the graph names.
-    let held = (!heaps.is_empty()).then(|| {
-        // What the global object holds only for globals no loaded code names (a pending lazy
-        // global's initializer, an accessor's getter) runs only when code reads one of those
-        // names: code the program holds names it, code it loads may, and so may a computed read
-        // of the global object, which code reaches by an alias's name or a sloppy call's `this`.
-        let names_any = super::host_operations::loads_code(graph) || graph.script_reads_this
-            || graph.builtins.iter().any(|name| name.trim_start_matches("node:") == "vm")
-            || super::graph::GLOBAL_OBJECT_NAMES.iter().any(|alias| graph.global_names.contains(*alias));
-        // A compression stream builds `zlib` by name (`commonjs::zlib_module_named`): kept where
-        // the program can reach the class, by its global or `stream/web`.
-        let compresses = names_any || ["CompressionStream", "DecompressionStream"].iter().any(|name| graph.global_names.contains(*name))
-            || graph.builtins.iter().chain(&graph.esm_builtins).any(|name| name.trim_start_matches("node:") == "stream/web");
-        let named = graph.snapshot_builtins().into_iter().chain(crate::modules::util_lazy_shared_vm::lazy_global_modules().map(str::to_owned))
-            .chain(compresses.then(|| "zlib".to_owned()))
-            .chain(crate::host::shared_vm::commonjs::replaceable_lazy_global_modules()
-                .filter(|(name, _)| names_any || graph.global_names.contains(*name) || crate::host::shared_vm::HOST_READ_GLOBALS.contains(name))
-                .map(|(_, module)| module.to_owned()));
-        let builders = named.filter_map(|name| crate::host::shared_vm::commonjs::builtin_operation_of(&name)).map(|operation| operation.0);
-        // A group is read where the program names one of its globals, or where host code reads
-        // one by name as it runs (`shared_vm::HOST_READ_GLOBALS`).
-        let kept = |names: &Vec<String>| names_any || names.iter().any(|name| {
-            graph.global_names.contains(name) || crate::host::shared_vm::HOST_READ_GLOBALS.contains(&name.as_str())
-        });
-        report["unnamed_globals"] = json!(heaps.iter().flat_map(|heap| &heap.1).map(|(names, operations)| json!({
-            "names": names, "operations": operations.len(), "kept": kept(names),
-        })).collect::<Vec<_>>());
-        let lazy = heaps.iter().flat_map(|heap| &heap.1)
-            .filter(|(names, _)| kept(names))
-            .flat_map(|(_, operations)| operations.iter().copied());
-        // The internal bindings it may load as it runs: those it names, or every one where it
-        // reads a binding loader otherwise.
-        let bindings: Vec<_> = if graph.dynamic_bindings {
-            crate::host::shared_vm::commonjs::binding_operations().map(|operation| operation.0).collect()
-        } else {
-            graph.bindings.iter().filter_map(|name| crate::modules::trace_shared_vm::binding_operation(name)).map(|operation| operation.0).collect()
-        };
-        heaps.iter().flat_map(|heap| heap.0.iter().copied()).chain(lazy).chain(builders).chain(bindings).collect()
-    });
-    Ok((inputs, held, saved))
+    report["unnamed_globals"] = json!(heaps.iter().flat_map(|heap| &heap.1).map(|(names, operations)| json!({
+        "names": names, "operations": operations.len(), "kept": kept(names),
+    })).collect::<Vec<_>>());
+    let lazy = heaps.iter().flat_map(|heap| &heap.1)
+        .filter(|(names, _)| kept(names))
+        .flat_map(|(_, operations)| operations.iter().copied());
+    heaps.iter().flat_map(|heap| heap.0.iter().copied()).chain(lazy).chain(builders).chain(bound_operations(graph)).collect()
+}
+
+/// Whether the program may read a global by a name it computes or loads code that may, so that
+/// every global's operations are kept.
+fn reads_any_global(graph: &DependencyGraph) -> bool {
+    super::host_operations::loads_code(graph) || graph.script_reads_this
+        || graph.builtins.iter().any(|name| name.trim_start_matches("node:") == "vm")
+        || super::graph::GLOBAL_OBJECT_NAMES.iter().any(|alias| graph.global_names.contains(*alias))
+}
+
+/// Whether the program names a compression stream's global, or `stream/web`, which builds `zlib`
+/// by name.
+fn compresses_streams(graph: &DependencyGraph) -> bool {
+    ["CompressionStream", "DecompressionStream"].iter().any(|name| graph.global_names.contains(*name))
+        || graph.builtins.iter().chain(&graph.esm_builtins).any(|name| name.trim_start_matches("node:") == "stream/web")
+}
+
+/// The operations of the internal bindings the program may load as it runs: all of them where it
+/// loads dynamically, else those of the bindings it names.
+fn bound_operations(graph: &DependencyGraph) -> Vec<u32> {
+    if graph.dynamic_bindings {
+        crate::host::shared_vm::commonjs::binding_operations().map(|operation| operation.0).collect()
+    } else {
+        graph.bindings.iter().filter_map(|name| crate::modules::trace_shared_vm::binding_operation(name)).map(|operation| operation.0).collect()
+    }
 }
 
 /// The worker: runs the native entry's residual `program` with the build-time gate armed
@@ -214,107 +254,16 @@ fn resumes_at_rest(saved: &[SavedWait], lane_opcodes: Option<&[u16]>) -> String 
     format!("static RESUMES_AT_REST: &[quench::aot::SavedWait] = &[{runs}];\nconst RESUME_ONLY: bool = {};\nfn install_lanes() {{ {lanes} }}\n", !saved.is_empty())
 }
 
-/// The statics and thread-locals a dump of a saved run never carries (`image_dump::finish`):
-/// the process's own (the standard library's, the allocator's, its signal, memory-policy and
-/// page-release state, its clocks and trace switches, which the environment sets) and
-/// libraries' thread pools and caches of the build machine's time zone. Each is a crate root
-/// and module names under it, as v0 symbols spell them.
-const UNDUMPED: &[&[&str]] = &[
-    &["std"], &["core"], &["alloc"], &["quench_alloc"],
-    &["quench", "shared_run"], &["quench", "allocator_policy"], &["quench", "host", "resident_pages"],
-    &["quench", "host", "process_start"], &["quench", "modules", "process_signals_state"],
-    &["quench_runtime", "trace"], &["quench_runtime", "clock"], &["quench_runtime", "vm", "date", "local_zone"],
-    &["tracing_core"], &["parking_lot_core"], &["crossbeam_epoch"], &["rayon_core"], &["chrono"],
-];
-
-/// The crate root and the identifiers after it of a Rust symbol (v0 or legacy mangling).
-fn rust_path(symbol: &str) -> Option<(String, String)> {
-    let take_ident = |bytes: &[u8], at: &mut usize| -> Option<String> {
-        let start = *at;
-        while *at < bytes.len() && bytes[*at].is_ascii_digit() {
-            *at += 1;
-        }
-        let length: usize = std::str::from_utf8(&bytes[start..*at]).ok()?.parse().ok()?;
-        if bytes.get(*at) == Some(&b'_') {
-            *at += 1;
-        }
-        let ident = std::str::from_utf8(bytes.get(*at..*at + length)?).ok()?.to_owned();
-        *at += length;
-        Some(ident)
-    };
-    let bytes = symbol.as_bytes();
-    if let Some(rest) = symbol.strip_prefix("_ZN") {
-        let mut at = 0;
-        let crate_name = take_ident(rest.as_bytes(), &mut at)?;
-        return Some((crate_name, rest[at..].to_owned()));
-    }
-    let mut at = 2;
-    if !symbol.starts_with("_R") {
-        return None;
-    }
-    loop {
-        match *bytes.get(at)? {
-            b'N' => at += 2,
-            b'M' | b'X' | b'Y' => {
-                at += 1;
-                if bytes.get(at) == Some(&b's') {
-                    while *bytes.get(at)? != b'_' {
-                        at += 1;
-                    }
-                    at += 1;
-                }
-            }
-            b'C' => {
-                at += 1;
-                if bytes.get(at) == Some(&b's') {
-                    while *bytes.get(at)? != b'_' {
-                        at += 1;
-                    }
-                    at += 1;
-                }
-                let crate_name = take_ident(bytes, &mut at)?;
-                return Some((crate_name, symbol[at..].to_owned()));
-            }
-            _ => return None,
-        }
-    }
-}
-
-/// Whether a dump carries the static or thread-local `symbol` (`UNDUMPED`).
-fn dumped_symbol(symbol: &str) -> bool {
-    let Some((crate_name, rest)) = rust_path(symbol) else { return false };
-    !UNDUMPED.iter().any(|path| path[0] == crate_name && path[1..].iter().all(|ident| rest.contains(&format!("{}{ident}", ident.len()))))
-}
-
 /// Dumps each saved run of the linked image at `image`, which still has its symbol table
 /// (`image_dump`); none where any cannot be dumped, which `report` names.
 pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, report: &mut Value) -> Vec<super::image_dump::Dump> {
     let dumped = (|| -> Result<(Vec<super::image_dump::Dump>, Value), String> {
         let mut raws = Vec::new();
         for (index, wait) in saved.iter().enumerate() {
-            let dump_run = |raw_path: &Path| -> Result<Vec<u8>, String> {
-                let mut run = Command::new(image);
-                crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut run);
-                for name in ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS"] {
-                    run.env_remove(name);
-                }
-                for (question, answer) in &wait.answers {
-                    match (question, answer) {
-                        (super::prefix::Question::Environment(name, value), true) => { run.env(name, value); }
-                        // `FORCE_COLOR` decides `shouldColorize` alone.
-                        (super::prefix::Question::Colorize(_), colorize) => { run.env("FORCE_COLOR", if *colorize { "1" } else { "0" }); }
-                        _ => {}
-                    }
-                }
-                run.env(super::image_dump::DUMP_VARIABLE, format!("{index}:{}", raw_path.display()))
-                    .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
-                quench_runtime::native_link::checked_output(&mut run, "image dump")?;
-                fs::read(raw_path).map_err(|error| error.to_string())
-            };
             // Twice: a word that differs between the runs is an address of the run's own
             // (`image_dump::finish`).
-            let raw = dump_run(&work.join(format!("dump-{index}.raw")))?;
-            let again = dump_run(&work.join(format!("dump-{index}.again")))?;
+            let raw = dump_run(image, index, wait, &work.join(format!("dump-{index}.raw")))?;
+            let again = dump_run(image, index, wait, &work.join(format!("dump-{index}.again")))?;
             raws.push((raw, again));
         }
         let dumps = finish_dumps(image, &raws)?;
@@ -335,11 +284,32 @@ pub(super) fn dump_saved_waits(image: &Path, saved: &[SavedWait], work: &Path, r
     }
 }
 
+/// Runs the image with `wait`'s answers and the dump variable naming the saved run `index` and
+/// `raw_path`, and reads the raw dump the run writes to `raw_path`.
+fn dump_run(image: &Path, index: usize, wait: &SavedWait, raw_path: &Path) -> Result<Vec<u8>, String> {
+    let mut run = Command::new(image);
+    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut run);
+    for name in ["QUENCH_DEV", "QUENCH_TRACE", "NODE_OPTIONS"] {
+        run.env_remove(name);
+    }
+    for (question, answer) in &wait.answers {
+        match (question, answer) {
+            (super::prefix::Question::Environment(name, value), true) => { run.env(name, value); }
+            // `FORCE_COLOR` decides `shouldColorize` alone.
+            (super::prefix::Question::Colorize(_), colorize) => { run.env("FORCE_COLOR", if *colorize { "1" } else { "0" }); }
+            _ => {}
+        }
+    }
+    run.env(super::image_dump::DUMP_VARIABLE, format!("{index}:{}", raw_path.display()))
+        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
+    quench_runtime::native_link::checked_output(&mut run, "image dump")?;
+    fs::read(raw_path).map_err(|error| error.to_string())
+}
+
 /// Each pair of dumping runs' raw dumps (`image_dump::write`) of the executable at `image`,
 /// which still has its symbol table, finished (`image_dump::finish`): of its statics and
 /// thread-locals only the runtime's own (`UNDUMPED`) that the run changed are kept.
 pub(crate) fn finish_dumps(image: &Path, raws: &[(Vec<u8>, Vec<u8>)]) -> Result<Vec<super::image_dump::Dump>, String> {
-    use object::{Object, ObjectSection, ObjectSymbol};
     let bytes = fs::read(image).map_err(|error| error.to_string())?;
     let file = object::File::parse(&*bytes).map_err(|error| error.to_string())?;
     // The thread-local segment: its initial image and its block's size below the thread pointer.
@@ -349,6 +319,22 @@ pub(crate) fn finish_dumps(image: &Path, raws: &[(Vec<u8>, Vec<u8>)]) -> Result<
     let header = elf.elf_program_headers().iter().find(|header| header.p_type(endian) == object::elf::PT_TLS).ok_or("the image has no thread-local segment")?;
     let (tls_offset, tls_file, tls_memory, tls_align) = (header.p_offset(endian), header.p_filesz(endian), header.p_memsz(endian), header.p_align(endian).max(1));
     let block = tls_memory.next_multiple_of(tls_align);
+    let (keep_statics, keep_tls) = kept_ranges(&file, block);
+    let initial = |address: u64, length: usize| initial_bytes(&file, address, length);
+    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
+        let offset = block - below;
+        (0..length as u64).map(|index| {
+            let at = offset + index;
+            if at < tls_file { bytes[(tls_offset + at) as usize] } else { 0 }
+        }).collect()
+    };
+    raws.iter().map(|(raw, again)| super::image_dump::finish(raw, again, &keep_statics, &keep_tls, &initial, &tls_initial)).collect()
+}
+
+/// The address ranges of the image's writable statics a dump keeps, and of its thread-local block
+/// that it keeps, as distances below the block's end (`block`).
+fn kept_ranges(file: &object::File, block: u64) -> (Vec<(u64, u64)>, Vec<(u64, u64)>) {
+    use object::{Object, ObjectSection, ObjectSymbol};
     let mut keep_statics = Vec::new();
     let mut keep_tls = Vec::new();
     for symbol in file.symbols() {
@@ -368,28 +354,25 @@ pub(crate) fn finish_dumps(image: &Path, raws: &[(Vec<u8>, Vec<u8>)]) -> Result<
             _ => {}
         }
     }
-    let initial = |address: u64, length: usize| -> Vec<u8> {
-        let mut out = vec![0u8; length];
-        for section in file.sections() {
-            let (start, size) = (section.address(), section.size());
-            if address >= start && address + length as u64 <= start + size {
-                if let Ok(data) = section.data() {
-                    if let Some(slice) = data.get((address - start) as usize..(address - start) as usize + length) {
-                        out.copy_from_slice(slice);
-                    }
+    (keep_statics, keep_tls)
+}
+
+/// The bytes at `address` of `length`, in the image's file view: its sections' data, zero where
+/// no section holds them.
+fn initial_bytes(file: &object::File, address: u64, length: usize) -> Vec<u8> {
+    use object::{Object, ObjectSection};
+    let mut out = vec![0u8; length];
+    for section in file.sections() {
+        let (start, size) = (section.address(), section.size());
+        if address >= start && address + length as u64 <= start + size {
+            if let Ok(data) = section.data() {
+                if let Some(slice) = data.get((address - start) as usize..(address - start) as usize + length) {
+                    out.copy_from_slice(slice);
                 }
             }
         }
-        out
-    };
-    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
-        let offset = block - below;
-        (0..length as u64).map(|index| {
-            let at = offset + index;
-            if at < tls_file { bytes[(tls_offset + at) as usize] } else { 0 }
-        }).collect()
-    };
-    raws.iter().map(|(raw, again)| super::image_dump::finish(raw, again, &keep_statics, &keep_tls, &initial, &tls_initial)).collect()
+    }
+    out
 }
 
 /// The image's inputs with its startup snapshot (`--bootstrap-worker`), or without one when the

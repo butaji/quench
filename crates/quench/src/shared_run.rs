@@ -3,7 +3,10 @@
 use crate::host::NodeHost;
 use crate::host::shared_vm::typescript_files::TypeScriptFile;
 use quench_runtime::{ExecutionRequest, MemoryPolicy, Runtime, SourceKind};
-use std::{path::PathBuf, process::ExitCode};
+use std::{path::{Path, PathBuf}, process::ExitCode};
+
+mod bench;
+use bench::validate_bench_cli_args;
 
 /// Observe startup before a VM exists, using the same opt-in allocator/code census
 /// as the runtime's later initialization boundaries.
@@ -27,6 +30,8 @@ pub const CHILD_RUNNER_ENV: &str = "QUENCH_CHILD_RUNNER";
 
 /// The options that name the inline source (`-e`, `-p` and their combined forms), each
 /// followed by the source; a print option followed by another option is a switch instead.
+/// The status a run exits with when its startup environment or its `NODE_OPTIONS` is refused.
+const STARTUP_FAILURE_STATUS: u8 = 9;
 const INLINE_SOURCE_OPTIONS: &[&str] = &["-e", "--eval", "-pe", "-ep", "-p", "--print"];
 const PRINT_SWITCHES: &[&str] = &["-p", "--print"];
 /// The forms that carry the inline source after an equals sign.
@@ -263,24 +268,9 @@ pub fn run_node_worker<T: Send + 'static>(
     // address, so a runtime saved from an earlier run that names them maps back valid
     // (`quench_alloc::run_on_fixed_stack`); where that range is taken, an ordinary thread.
     #[cfg(unix)]
-    let work = {
-        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let slot = result.clone();
-        let body: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let outcome = work();
-            *slot.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(outcome);
-        });
-        match quench_alloc::run_on_fixed_stack(c"quench-shared-exec", quench_runtime::WORKER_STACK_SIZE, body) {
-            Ok(_) => {
-                return result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
-                    .unwrap_or_else(|| Err("runtime worker panicked".into()));
-            }
-            Err(body) => move || {
-                body();
-                result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
-                    .unwrap_or_else(|| Err("runtime worker panicked".into()))
-            },
-        }
+    let work = match on_fixed_stack(work) {
+        Ok(outcome) => return outcome,
+        Err(work) => work,
     };
     std::thread::Builder::new()
         .name("quench-shared-exec".into())
@@ -289,6 +279,29 @@ pub fn run_node_worker<T: Send + 'static>(
         .map_err(|error| format!("runtime worker thread: {error}"))?
         .join()
         .unwrap_or_else(|_| Err("runtime worker panicked".into()))
+}
+
+/// Runs `work` on a thread whose stack lies at the fixed address (`quench_alloc::run_on_fixed_stack`):
+/// its outcome where that range is free, else `work` itself, to run on an ordinary thread.
+#[cfg(unix)]
+fn on_fixed_stack<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<Result<T, String>, impl FnOnce() -> Result<T, String> + Send + 'static> {
+    let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let slot = result.clone();
+    let body: Box<dyn FnOnce() + Send> = Box::new(move || {
+        let outcome = work();
+        *slot.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(outcome);
+    });
+    match quench_alloc::run_on_fixed_stack(c"quench-shared-exec", quench_runtime::WORKER_STACK_SIZE, body) {
+        Ok(_) => Ok(result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
+            .unwrap_or_else(|| Err("runtime worker panicked".into()))),
+        Err(body) => Err(move || {
+            body();
+            result.lock().unwrap_or_else(|poison| poison.into_inner()).take()
+                .unwrap_or_else(|| Err("runtime worker panicked".into()))
+        }),
+    }
 }
 
 /// Run a `worker_threads` Worker's entry on the calling (worker) thread.
@@ -308,6 +321,115 @@ pub(crate) fn execute_worker(
         None,
         capabilities,
     )
+}
+
+/// What a run executes: its source and the name and kind it compiles under, the CommonJS entry
+/// path, the execution arguments, the goal and the entry file.
+struct EntryPoint {
+    source: String,
+    name: String,
+    kind: SourceKind,
+    commonjs_entry: Option<PathBuf>,
+    exec_argv: Vec<String>,
+    goal: EntryGoal,
+    file: Option<PathBuf>,
+}
+
+/// The entry `input` runs, with the source the host evaluates itself to log its completion
+/// value (`print`), if any.
+fn entry_point(input: SharedInput, inline_source: crate::host::node_host::InlineSource) -> Result<(EntryPoint, Option<String>), String> {
+    match input {
+        SharedInput::Eval {
+            source,
+            goal,
+            exec_argv,
+            print: false,
+        }
+        | SharedInput::Stdin {
+            source,
+            goal,
+            exec_argv,
+        } => Ok((eval_entry(source, goal, exec_argv, inline_source), None)),
+        SharedInput::Eval {
+            source,
+            exec_argv,
+            print: true,
+            ..
+        } => Ok((print_entry(exec_argv, inline_source), Some(source))),
+        SharedInput::File {
+            path,
+            exec_argv,
+            goal,
+        } => Ok((file_entry(path, exec_argv, goal)?, None)),
+    }
+}
+
+/// The entry of an evaluated or piped source, named for the goal's compilation.
+fn eval_entry(source: String, goal: EntryGoal, exec_argv: Vec<String>, inline_source: crate::host::node_host::InlineSource) -> EntryPoint {
+    let name = if goal == EntryGoal::Module {
+        std::env::current_dir()
+            .map(|cwd| cwd.join("[eval1]").to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "[eval1]".to_owned())
+    } else {
+        inline_source.compilation_name().to_owned()
+    };
+    let kind = match goal {
+        EntryGoal::Module => SourceKind::Module,
+        EntryGoal::Node | EntryGoal::CommonJs => SourceKind::Script,
+    };
+    EntryPoint { source, name, kind, commonjs_entry: None, exec_argv, goal, file: None }
+}
+
+/// The entry of a `--print` evaluation: the host evaluates the source itself, so the entry is
+/// empty.
+fn print_entry(exec_argv: Vec<String>, inline_source: crate::host::node_host::InlineSource) -> EntryPoint {
+    EntryPoint {
+        source: String::new(),
+        name: inline_source.compilation_name().to_owned(),
+        kind: SourceKind::Script,
+        commonjs_entry: None,
+        exec_argv,
+        goal: EntryGoal::Node,
+        file: None,
+    }
+}
+
+/// The entry of a file: its path resolved, its kind and source read.
+fn file_entry(path: PathBuf, exec_argv: Vec<String>, goal: EntryGoal) -> Result<EntryPoint, String> {
+    let addons_enabled = !exec_argv.iter().any(|argument| argument == "--no-addons");
+    let path = crate::host::shared_vm::commonjs::entry_path(&path, addons_enabled)?;
+    // Detection-first for an undeclared `.js` entry: the goal picks the program that
+    // runs (an ES module main is a different program from the CommonJS entry, which
+    // only the loader can compile). Compile-first here would load a top-level-await
+    // entry as a required module, not as the main, so its `require.main` and `this`
+    // would change. Cost: one parse of the entry beyond the loader's own compile.
+    let kind = match goal {
+        EntryGoal::Node => NodeHost::source_kind(&path)?,
+        EntryGoal::CommonJs => SourceKind::Script,
+        EntryGoal::Module => SourceKind::Module,
+    };
+    let is_module = kind == SourceKind::Module;
+    let typed_module = is_module && TypeScriptFile::of(&path).is_some_and(TypeScriptFile::loads_as_module);
+    let source = file_entry_source(&path, is_module, typed_module)?;
+    let name = if typed_module { TYPESCRIPT_MODULE_ENTRY_NAME.into() } else { path.to_string_lossy().into_owned() };
+    let commonjs_entry = if is_module { None } else { Some(path.clone()) };
+    Ok(EntryPoint { source, name, kind, commonjs_entry, exec_argv, goal, file: Some(path) })
+}
+
+/// The source a file entry evaluates: a facade for a WebAssembly module, an import of a
+/// TypeScript module's file URL, the text of another module, and nothing for a script.
+fn file_entry_source(path: &Path, is_module: bool, typed_module: bool) -> Result<String, String> {
+    let wasm = path.extension().is_some_and(|extension| extension == "wasm");
+    if is_module && wasm {
+        Ok(crate::host::shared_vm::esm_wasm::entry_facade(path)?)
+    } else if typed_module {
+        let url = url::Url::from_file_path(path).map_err(|_| "invalid module file URL")?;
+        Ok(format!("import {};", serde_json::to_string(url.as_str()).map_err(|error| error.to_string())?))
+    } else if is_module {
+        std::fs::read_to_string(path).map_err(|error| error.to_string())
+    } else {
+        Ok(String::new())
+    }
 }
 
 fn execute_shared_on_worker(
@@ -330,93 +452,12 @@ fn execute_shared_on_worker(
             ..
         } if crate::modules::eval_globals_shared_vm::binds_crypto(source)
     );
-    let mut eval_print = None;
     let inline_source = match &input {
         SharedInput::Stdin { .. } => crate::host::node_host::InlineSource::Stdin,
         _ => crate::host::node_host::InlineSource::Eval,
     };
-    let (source, name, kind, commonjs_entry, exec_argv, entry_goal, entry_file) = match input {
-        SharedInput::Eval {
-            source,
-            goal,
-            exec_argv,
-            print: false,
-        }
-        | SharedInput::Stdin {
-            source,
-            goal,
-            exec_argv,
-        } => (
-            source,
-            if goal == EntryGoal::Module {
-                std::env::current_dir()
-                    .map(|cwd| cwd.join("[eval1]").to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| "[eval1]".to_owned())
-            } else {
-                inline_source.compilation_name().to_owned()
-            },
-            match goal {
-                EntryGoal::Module => SourceKind::Module,
-                EntryGoal::Node | EntryGoal::CommonJs => SourceKind::Script,
-            },
-            None,
-            exec_argv,
-            goal,
-            None,
-        ),
-        SharedInput::Eval {
-            source,
-            exec_argv,
-            print: true,
-            ..
-        } => {
-            // The host evaluates the source itself, to log its completion value.
-            eval_print = Some(source);
-            (
-                String::new(),
-                inline_source.compilation_name().to_owned(),
-                SourceKind::Script,
-                None,
-                exec_argv,
-                EntryGoal::Node,
-                None,
-            )
-        }
-        SharedInput::File {
-            path,
-            exec_argv,
-            goal,
-        } => {
-            let addons_enabled = !exec_argv.iter().any(|argument| argument == "--no-addons");
-            let path = crate::host::shared_vm::commonjs::entry_path(&path, addons_enabled)?;
-            // Detection-first for an undeclared `.js` entry: the goal picks the program that
-            // runs (an ES module main is a different program from the CommonJS entry, which
-            // only the loader can compile). Compile-first here would load a top-level-await
-            // entry as a required module, not as the main, so its `require.main` and `this`
-            // would change. Cost: one parse of the entry beyond the loader's own compile.
-            let kind = match goal {
-                EntryGoal::Node => NodeHost::source_kind(&path)?,
-                EntryGoal::CommonJs => SourceKind::Script,
-                EntryGoal::Module => SourceKind::Module,
-            };
-            let is_module = kind == SourceKind::Module;
-            let wasm = path.extension().is_some_and(|extension| extension == "wasm");
-            let typed_module = is_module && TypeScriptFile::of(&path).is_some_and(TypeScriptFile::loads_as_module);
-            let source = if is_module && wasm {
-                crate::host::shared_vm::esm_wasm::entry_facade(&path)?
-            } else if typed_module {
-                let url = url::Url::from_file_path(&path).map_err(|_| "invalid module file URL")?;
-                format!("import {};", serde_json::to_string(url.as_str()).map_err(|error| error.to_string())?)
-            } else if is_module {
-                std::fs::read_to_string(&path).map_err(|error| error.to_string())?
-            } else {
-                String::new()
-            };
-            let name = if typed_module { TYPESCRIPT_MODULE_ENTRY_NAME.into() } else { path.to_string_lossy().into_owned() };
-            let commonjs_entry = if is_module { None } else { Some(path.clone()) };
-            (source, name, kind, commonjs_entry, exec_argv, goal, Some(path))
-        }
-    };
+    let (entry, eval_print) = entry_point(input, inline_source)?;
+    let EntryPoint { source, name, kind, commonjs_entry, exec_argv, goal: entry_goal, file: entry_file } = entry;
     let _guest_call_limit =
         guest_call_limit(&exec_argv).map(quench_stack::GuestCallLimitGuard::enter);
 
@@ -659,6 +700,68 @@ pub fn executable_path() -> std::io::Result<PathBuf> {
         .unwrap_or(executable))
 }
 
+/// Checks a run's startup environment: its environment files, its `NODE_OPTIONS` and its
+/// `--watch-kill-signal`. Where a check ends the run, the status it exits with.
+fn check_startup_environment(args: &[String]) -> Result<Option<ExitCode>, String> {
+    let node_options = std::env::var("NODE_OPTIONS").ok();
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let warnings = match crate::modules::util_env::validate_startup_env_files(
+        node_options.as_deref(),
+        args,
+        &cwd,
+    ) {
+        Ok(warnings) => warnings,
+        Err(message) => {
+            let executable = executable_text()?;
+            eprintln!("{executable}: {message}");
+            return Ok(Some(ExitCode::from(STARTUP_FAILURE_STATUS)));
+        }
+    };
+    for warning in warnings {
+        eprintln!("{warning}");
+    }
+    crate::modules::util_env::load_startup_env_files(node_options.as_deref(), args, &cwd);
+    if let Some(status) = check_node_options()? {
+        return Ok(Some(status));
+    }
+    Ok(check_watch_kill_signal(args))
+}
+
+/// The executable's name as diagnostics print it.
+fn executable_text() -> Result<String, String> {
+    Ok(current_executable().map_err(|error| error.to_string())?.to_string_lossy().into_owned())
+}
+
+/// The status of a `NODE_OPTIONS` that names a disallowed option, when it does.
+fn check_node_options() -> Result<Option<ExitCode>, String> {
+    let Some(node_options) = std::env::var_os("NODE_OPTIONS") else {
+        return Ok(None);
+    };
+    let Some(option) = crate::modules::cli_options::disallowed_node_option(&node_options.to_string_lossy()) else {
+        return Ok(None);
+    };
+    // Diagnostics name the executable that was actually invoked.
+    // In the parallel harness this may be run-parallel itself; the
+    // process.execPath compatibility projection can intentionally
+    // point at its colocated quench sibling instead.
+    let executable = executable_text()?;
+    eprintln!("{executable}: {option} is not allowed in NODE_OPTIONS");
+    Ok(Some(ExitCode::from(STARTUP_FAILURE_STATUS)))
+}
+
+/// The status of a `--watch-kill-signal` that names no signal, when it names none.
+fn check_watch_kill_signal(args: &[String]) -> Option<ExitCode> {
+    let signal = cli_option_value(args, "--watch-kill-signal")?;
+    if crate::modules::process_signals_state::SIGNALS
+        .iter()
+        .any(|(name, _)| *name == signal)
+    {
+        return None;
+    }
+    eprintln!("TypeError [{}]: Unknown signal: {signal}", crate::modules::codes::UNKNOWN_SIGNAL);
+    Some(ExitCode::FAILURE)
+}
+
 /// Parse the development CLI's entry form and route it through `execute_shared`. The
 /// caller's process exits once this returns, so the entry's runtime is ended for that exit.
 pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<ExitCode, String> {
@@ -677,51 +780,8 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
     }
     crate::host::resident_pages::map_touched_pages_only();
     let args = arguments.into_iter().collect::<Vec<_>>();
-    let node_options = std::env::var("NODE_OPTIONS").ok();
-    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let warnings = match crate::modules::util_env::validate_startup_env_files(
-        node_options.as_deref(),
-        &args,
-        &cwd,
-    ) {
-        Ok(warnings) => warnings,
-        Err(message) => {
-            let executable = current_executable()
-                .map_err(|error| error.to_string())?
-                .to_string_lossy()
-                .into_owned();
-            eprintln!("{executable}: {message}");
-            return Ok(ExitCode::from(9));
-        }
-    };
-    for warning in warnings {
-        eprintln!("{warning}");
-    }
-    crate::modules::util_env::load_startup_env_files(node_options.as_deref(), &args, &cwd);
-    if let Some(node_options) = std::env::var_os("NODE_OPTIONS") {
-        if let Some(option) =
-            crate::modules::cli_options::disallowed_node_option(&node_options.to_string_lossy())
-        {
-            // Diagnostics name the executable that was actually invoked.
-            // In the parallel harness this may be run-parallel itself; the
-            // process.execPath compatibility projection can intentionally
-            // point at its colocated quench sibling instead.
-            let executable = current_executable()
-                .map_err(|error| error.to_string())?
-                .to_string_lossy()
-                .into_owned();
-            eprintln!("{executable}: {option} is not allowed in NODE_OPTIONS");
-            return Ok(ExitCode::from(9));
-        }
-    }
-    if let Some(signal) = cli_option_value(&args, "--watch-kill-signal") {
-        if !crate::modules::process_signals_state::SIGNALS
-            .iter()
-            .any(|(name, _)| *name == signal)
-        {
-            eprintln!("TypeError [{}]: Unknown signal: {signal}", crate::modules::codes::UNKNOWN_SIGNAL);
-            return Ok(ExitCode::FAILURE);
-        }
+    if let Some(status) = check_startup_environment(&args)? {
+        return Ok(status);
     }
     if let Some(status) = validate_permission_cli_args(&args) {
         return Ok(status);
@@ -1222,251 +1282,6 @@ fn warn_permission_cli_args(args: &[String]) {
             return;
         }
     }
-}
-
-/// Validate the benchmark CLI's early argument errors before normal entry
-/// resolution. This keeps invalid options from being reported as missing
-/// benchmark files, while leaving benchmark execution to its own coordinator.
-fn validate_bench_cli_args(args: &[String]) -> Option<ExitCode> {
-    let has_bench = args.iter().any(|arg| arg == "--bench");
-    let has_bench_option = args.iter().any(|arg| {
-        [
-            "--bench-isolation",
-            "--bench-name-pattern",
-            "--bench-reporter",
-            "--bench-reporter-destination",
-            "--bench-samples",
-            "--bench-warmup",
-        ]
-        .iter()
-        .any(|name| arg == name || arg.starts_with(&format!("{name}=")))
-    });
-    let experimental = args.iter().any(|arg| arg == "--experimental-bench");
-    if (has_bench || has_bench_option) && !experimental {
-        return Some(cli_usage_error("--experimental-bench is required"));
-    }
-    if let Some(value) = cli_option_value(args, "--bench-isolation") {
-        if !matches!(value, "process" | "none") {
-            return Some(cli_usage_error("invalid value for --bench-isolation"));
-        }
-    }
-    if let Some(value) = cli_option_value(args, "--bench-samples") {
-        match value.parse::<u32>() {
-            Ok(0) | Err(_) => {
-                let status = cli_usage_error("invalid value for --bench-samples");
-                eprintln!(
-                    "{}: --bench-samples must be greater than 0",
-                    cli_executable_name()
-                );
-                return Some(status);
-            }
-            Ok(_) => {}
-        }
-    }
-    if let Some(value) = cli_option_value(args, "--bench-warmup") {
-        match value.parse::<u64>() {
-            Err(_) => return Some(cli_usage_error("invalid value for --bench-warmup")),
-            Ok(value) if value > u32::MAX as u64 => {
-                return Some(cli_usage_error("--bench-warmup is out of range"));
-            }
-            Ok(_) => {}
-        }
-    }
-    if let Some(value) = cli_option_value(args, "--bench-name-pattern") {
-        if regex::Regex::new(value).is_err() {
-            return Some(cli_usage_error(
-                "invalid regular expression for --bench-name-pattern",
-            ));
-        }
-    }
-
-    // Validate benchmark option values before entry resolution even when the
-    // caller omitted --bench. This preserves the CLI's specific usage error
-    // instead of falling through to a missing entry file.
-    if !has_bench {
-        return None;
-    }
-
-    let bench_index = args.iter().position(|arg| arg == "--bench").unwrap_or(0);
-    let mut patterns = Vec::new();
-    let mut index = bench_index + 1;
-    while index < args.len() {
-        let argument = &args[index];
-        if argument == "--" {
-            patterns.extend(args[index + 1..].iter());
-            break;
-        }
-        let takes_value = [
-            "--bench-isolation",
-            "--bench-name-pattern",
-            "--bench-reporter",
-            "--bench-reporter-destination",
-            "--bench-samples",
-            "--bench-warmup",
-        ]
-        .iter()
-        .any(|option| argument == option);
-        if takes_value {
-            index += 2;
-            continue;
-        }
-        if !argument.starts_with('-') {
-            patterns.push(argument);
-        }
-        index += 1;
-    }
-    for (conflict, label) in [
-        ("--eval", "--eval"),
-        ("-e", "--eval"),
-        ("--interactive", "--interactive"),
-        ("-i", "--interactive"),
-        ("--watch", "--watch"),
-        ("--watch-path", "--watch"),
-        ("--check", "--check"),
-        ("-c", "--check"),
-        ("--test", "--test"),
-    ] {
-        if args
-            .iter()
-            .any(|arg| arg == conflict || arg.starts_with(&format!("{conflict}=")))
-        {
-            return Some(cli_usage_error(&format!(
-                "either --bench or {label} can be used, not both"
-            )));
-        }
-    }
-
-    if patterns.is_empty() {
-        eprintln!("--bench requires at least one file or glob pattern");
-        return Some(ExitCode::FAILURE);
-    }
-    if std::env::var_os("NODE_BENCH_CONTEXT").as_deref() == Some(std::ffi::OsStr::new("child"))
-        && patterns.len() != 1
-    {
-        eprintln!("benchmark child process requires exactly one file");
-        return Some(ExitCode::FAILURE);
-    }
-    let cwd = std::env::current_dir().ok();
-    if !patterns
-        .iter()
-        .any(|pattern| bench_pattern_has_file(pattern, cwd.as_deref()))
-    {
-        let patterns = patterns
-            .iter()
-            .map(|pattern| pattern.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        eprintln!("Could not find '{patterns}'");
-        return Some(ExitCode::FAILURE);
-    }
-    None
-}
-
-fn bench_pattern_has_file(pattern: &str, cwd: Option<&std::path::Path>) -> bool {
-    use std::path::{Component, Path, PathBuf};
-
-    let path = Path::new(pattern);
-    if !pattern
-        .chars()
-        .any(|character| matches!(character, '*' | '?' | '[' | '{'))
-    {
-        return path.is_file();
-    }
-
-    // Expand the common glob operators one path segment at a time. This
-    // validation only chooses Node's early "Could not find" diagnostic; the
-    // benchmark runner remains responsible for executing matching files.
-    let mut candidates = if path.is_absolute() {
-        vec![PathBuf::from(std::path::MAIN_SEPARATOR.to_string())]
-    } else if let Some(cwd) = cwd {
-        vec![cwd.to_path_buf()]
-    } else {
-        return true;
-    };
-    for component in path.components() {
-        let Component::Normal(segment) = component else {
-            if matches!(component, Component::CurDir) {
-                continue;
-            }
-            if let Component::ParentDir = component {
-                for candidate in &mut candidates {
-                    candidate.push("..");
-                }
-            }
-            continue;
-        };
-        let segment = segment.to_string_lossy();
-        if segment.contains('{') || segment.contains('}') {
-            // Brace expansion is uncommon for the benchmark CLI; defer it to
-            // the regular entry resolver rather than rejecting a valid glob.
-            return true;
-        }
-        if !segment
-            .chars()
-            .any(|character| matches!(character, '*' | '?' | '['))
-        {
-            candidates.retain_mut(|candidate| {
-                candidate.push(segment.as_ref());
-                candidate.exists()
-            });
-            continue;
-        }
-        let matcher = match bench_glob_segment_regex(&segment) {
-            Some(regex) => regex,
-            None => return true,
-        };
-        let mut next = Vec::new();
-        for candidate in candidates {
-            let Ok(entries) = std::fs::read_dir(candidate) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                if matcher.is_match(&entry.file_name().to_string_lossy()) {
-                    next.push(entry.path());
-                }
-            }
-        }
-        candidates = next;
-        if candidates.is_empty() {
-            return false;
-        }
-    }
-    candidates.iter().any(|candidate| candidate.is_file())
-}
-
-fn bench_glob_segment_regex(pattern: &str) -> Option<regex::Regex> {
-    let mut source = String::from("^");
-    let mut characters = pattern.chars().peekable();
-    while let Some(character) = characters.next() {
-        match character {
-            '*' => source.push_str(".*"),
-            '?' => source.push('.'),
-            '[' => {
-                let mut class = String::from("[");
-                let mut closed = false;
-                for next in characters.by_ref() {
-                    class.push(next);
-                    if next == ']' {
-                        closed = true;
-                        break;
-                    }
-                }
-                if closed {
-                    source.push_str(&class);
-                } else {
-                    source.push_str("\\[");
-                }
-            }
-            '\\' => source.push_str("\\\\"),
-            value if ".+()|^$\\{}".contains(value) => {
-                source.push('\\');
-                source.push(value);
-            }
-            value => source.push(value),
-        }
-    }
-    source.push('$');
-    regex::Regex::new(&source).ok()
 }
 
 fn cli_option_value<'a>(args: &'a [String], option: &str) -> Option<&'a str> {
