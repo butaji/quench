@@ -13,37 +13,52 @@ fn catalog_tables_are_compact_and_the_runtime_uses_direct_predicates() {
     assert!(Op::Return.class().eq(Class::Return) && !Op::Call.class().eq(Class::Return));
 }
 
+/// The opcodes whose traits include `role`, in table order.
+fn carriers(role: Traits) -> Vec<Op> {
+    let mut ops: Vec<Op> = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.traits().has(role)).collect();
+    ops.sort_by_key(|op| *op as u16);
+    ops
+}
+
+/// Asserts that exactly the `replaced` opcodes carry `role`.
+fn expect_carriers(role: Traits, replaced: &[Op]) {
+    let mut ops = replaced.to_vec();
+    ops.sort_by_key(|op| *op as u16);
+    assert_eq!(carriers(role), ops);
+}
+
 #[test]
 fn role_traits_select_exactly_the_ops_they_replaced() {
-    use crate::compile::liveness::raw_webs::raw_form;
-    let carriers = |role: Traits| {
-        let mut ops: Vec<Op> = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.traits().has(role)).collect();
-        ops.sort_by_key(|op| *op as u16);
-        ops
-    };
-    let expect = |role: Traits, replaced: &[Op]| {
-        let mut ops = replaced.to_vec();
-        ops.sort_by_key(|op| *op as u16);
-        assert_eq!(carriers(role), ops);
-    };
-    expect(Traits::MAKES_CLOSURE, &[Op::MakeClosure]);
-    expect(Traits::NO_OP, &[Op::Nop]);
-    expect(Traits::REGISTER_COPY, &[Op::Move]);
-    expect(Traits::RETURN_VALUE, &[Op::Return]);
-    expect(Traits::FIELD_LEAF, &[Op::GetField]);
-    expect(Traits::FRAME_LOCAL_LOAD, &[Op::LoadLocal, Op::LoadLocalPlain]);
-    expect(Traits::ENVIRONMENT_CLONE, &[Op::CloneEnv]);
-    expect(Traits::ENV_LOCAL_LOAD, &[Op::LoadEnvLocal]);
-    expect(Traits::ENV_LOCAL_STORE, &[Op::StoreEnvLocal]);
-    expect(Traits::CAPTURE_LOAD, &[Op::LoadCapture]);
-    expect(Traits::CAPTURE_STORE, &[Op::StoreCapture]);
-    expect(Traits::ELEMENT_LOAD, &[Op::GetIndex]);
-    expect(Traits::SPREAD_CALL, &[Op::CallSpread]);
-    expect(Traits::REST_SPREAD_CALL, &[Op::CallRest]);
-    expect(Traits::REST_INDEX_READ, &[Op::RestGet]);
-    expect(Traits::REST_LENGTH_READ, &[Op::RestLength]);
-    expect(Traits::PLAIN_CALL, &[Op::Call]);
-    expect(
+    frame_and_capture_roles_select_their_ops();
+    call_and_producer_roles_select_their_ops();
+    wasm_family_roles_select_their_ops();
+    raw_forms_are_the_raw_twins_of_their_ops();
+}
+
+/// Frame, environment, capture and element roles each select the opcodes that replace them.
+fn frame_and_capture_roles_select_their_ops() {
+    expect_carriers(Traits::MAKES_CLOSURE, &[Op::MakeClosure]);
+    expect_carriers(Traits::NO_OP, &[Op::Nop]);
+    expect_carriers(Traits::REGISTER_COPY, &[Op::Move]);
+    expect_carriers(Traits::RETURN_VALUE, &[Op::Return]);
+    expect_carriers(Traits::FIELD_LEAF, &[Op::GetField]);
+    expect_carriers(Traits::FRAME_LOCAL_LOAD, &[Op::LoadLocal, Op::LoadLocalPlain]);
+    expect_carriers(Traits::ENVIRONMENT_CLONE, &[Op::CloneEnv]);
+    expect_carriers(Traits::ENV_LOCAL_LOAD, &[Op::LoadEnvLocal]);
+    expect_carriers(Traits::ENV_LOCAL_STORE, &[Op::StoreEnvLocal]);
+    expect_carriers(Traits::CAPTURE_LOAD, &[Op::LoadCapture]);
+    expect_carriers(Traits::CAPTURE_STORE, &[Op::StoreCapture]);
+    expect_carriers(Traits::ELEMENT_LOAD, &[Op::GetIndex]);
+}
+
+/// Call and distant-producer roles each select the opcodes that replace them.
+fn call_and_producer_roles_select_their_ops() {
+    expect_carriers(Traits::SPREAD_CALL, &[Op::CallSpread]);
+    expect_carriers(Traits::REST_SPREAD_CALL, &[Op::CallRest]);
+    expect_carriers(Traits::REST_INDEX_READ, &[Op::RestGet]);
+    expect_carriers(Traits::REST_LENGTH_READ, &[Op::RestLength]);
+    expect_carriers(Traits::PLAIN_CALL, &[Op::Call]);
+    expect_carriers(
         Traits::DISTANT_PRODUCER,
         &[
             Op::GetIndex,
@@ -66,23 +81,32 @@ fn role_traits_select_exactly_the_ops_they_replaced() {
             Op::PrivateIn,
         ],
     );
-    expect(Traits::I64_BINARY_FAMILY, &[Op::WasmI64Binary, Op::WasmI64BinaryRaw]);
-    expect(Traits::I64_BINARY_IMMEDIATE_FAMILY, &[Op::WasmI64BinaryImmediate, Op::WasmI64BinaryImmediateRaw]);
-    expect(Traits::I64_UNARY_FAMILY, &[Op::WasmI64Unary, Op::WasmI64UnaryRaw]);
-    expect(Traits::F64_BINARY_FAMILY, &[Op::WasmF64Binary, Op::WasmF64BinaryRaw]);
-    expect(Traits::F64_UNARY_FAMILY, &[Op::WasmF64Unary, Op::WasmF64UnaryRaw]);
-    expect(Traits::RETURN_FAMILY, &[Op::Return, Op::WasmReturn64]);
-    expect(Traits::STRUCT_GET_FAMILY, &[Op::WasmStructGet, Op::WasmStructGetRaw]);
-    expect(Traits::STRUCT_SET_FAMILY, &[Op::WasmStructSet, Op::WasmStructSetRaw]);
-    expect(Traits::ARRAY_GET_FAMILY, &[Op::WasmArrayGet, Op::WasmArrayGetRaw]);
-    expect(Traits::ARRAY_SET_FAMILY, &[Op::WasmArraySet, Op::WasmArraySetRaw]);
-    expect(
+}
+
+/// The Wasm family roles each select their plain and raw opcodes.
+fn wasm_family_roles_select_their_ops() {
+    expect_carriers(Traits::I64_BINARY_FAMILY, &[Op::WasmI64Binary, Op::WasmI64BinaryRaw]);
+    expect_carriers(Traits::I64_BINARY_IMMEDIATE_FAMILY, &[Op::WasmI64BinaryImmediate, Op::WasmI64BinaryImmediateRaw]);
+    expect_carriers(Traits::I64_UNARY_FAMILY, &[Op::WasmI64Unary, Op::WasmI64UnaryRaw]);
+    expect_carriers(Traits::F64_BINARY_FAMILY, &[Op::WasmF64Binary, Op::WasmF64BinaryRaw]);
+    expect_carriers(Traits::F64_UNARY_FAMILY, &[Op::WasmF64Unary, Op::WasmF64UnaryRaw]);
+    expect_carriers(Traits::RETURN_FAMILY, &[Op::Return, Op::WasmReturn64]);
+    expect_carriers(Traits::STRUCT_GET_FAMILY, &[Op::WasmStructGet, Op::WasmStructGetRaw]);
+    expect_carriers(Traits::STRUCT_SET_FAMILY, &[Op::WasmStructSet, Op::WasmStructSetRaw]);
+    expect_carriers(Traits::ARRAY_GET_FAMILY, &[Op::WasmArrayGet, Op::WasmArrayGetRaw]);
+    expect_carriers(Traits::ARRAY_SET_FAMILY, &[Op::WasmArraySet, Op::WasmArraySetRaw]);
+    expect_carriers(
         Traits::RAW_FORM,
         &[
             Op::WasmI64BinaryRaw, Op::WasmI64BinaryImmediateRaw, Op::WasmI64UnaryRaw, Op::WasmF64BinaryRaw, Op::WasmF64UnaryRaw, Op::WasmReturn64,
             Op::WasmStructGetRaw, Op::WasmStructSetRaw, Op::WasmArrayGetRaw, Op::WasmArraySetRaw,
         ],
     );
+}
+
+/// The raw form of each Wasm opcode is its raw twin, and only those opcodes have one.
+fn raw_forms_are_the_raw_twins_of_their_ops() {
+    use crate::compile::liveness::raw_webs::raw_form;
     assert_eq!(raw_form(Op::WasmStructGet), Some(Op::WasmStructGetRaw));
     assert_eq!(raw_form(Op::WasmStructSet), Some(Op::WasmStructSetRaw));
     assert_eq!(raw_form(Op::WasmArrayGet), Some(Op::WasmArrayGetRaw));
