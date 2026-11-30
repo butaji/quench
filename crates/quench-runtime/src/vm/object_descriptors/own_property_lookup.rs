@@ -66,62 +66,97 @@ impl Vm {
         atom: Atom,
     ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
-        if atom == self.length_atom
-            && let Some(length) = self.own_array_length(target)
-        {
-            let length_attributes = self
-                .property_attributes(target, PropertyKey::string(self.length_atom))
-                .expect("array length has attributes");
-            return Ok(Some((
-                Value::number(length as f64),
-                PropertyAttributes {
-                    enumerable: false,
-                    ..length_attributes
-                },
-            )));
+        if let Some(own) = self.array_length_own(target, atom) {
+            return Ok(Some(own));
         }
-        if matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(key.host_string()) {
-                TypedArrayIndexKey::Index(index)
-                    if self
-                        .typed_array_length(target)
-                        .is_some_and(|length| index < length) =>
-                {
-                    let value = self
-                        .typed_array_get(target, index)
-                        .unwrap_or(Value::UNDEFINED);
-                    return Ok(Some((value, DEFAULT_PROPERTY_ATTRIBUTES)));
-                }
-                TypedArrayIndexKey::Invalid | TypedArrayIndexKey::Index(_) => {
-                    return Ok(None);
-                }
-                TypedArrayIndexKey::NotCanonical => {}
-            }
+        if let Some(own) = self.typed_array_own(target, key) {
+            return Ok(own);
         }
-        if let Some(index) =
-            super::super::object_static::array_index(key.host_string()).map(|index| index as usize)
-        {
-            let attributes = self
-                .property_attributes(target, PropertyKey::string(atom))
-                .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
-            if attributes.accessor {
-                return Ok(Some((Value::UNDEFINED, attributes)));
-            }
-            let value = self
-                .heap
-                .array_elements(target)
-                .and_then(|elements| {
-                    elements
-                        .get(index)
-                        
-                        .filter(|value| !value.is_deleted())
-                })
-                .or_else(|| self.heap.sparse_get(target, index).filter(|value| !value.is_deleted()))
-                .or_else(|| self.string_index_value(target, index));
-            if let Some(value) = value {
-                return Ok(Some((value, attributes)));
-            }
+        if let Some(own) = self.array_element_own(target, key, atom) {
+            return Ok(Some(own));
         }
+        self.plain_own_string_property(p, target, atom)
+    }
+
+    /// The own `length` of the array `target` for `atom`, with its attributes but no enumerability.
+    fn array_length_own(&self, target: Value, atom: Atom) -> Option<(Value, PropertyAttributes)> {
+        if atom != self.length_atom {
+            return None;
+        }
+        let length = self.own_array_length(target)?;
+        let length_attributes = self
+            .property_attributes(target, PropertyKey::string(self.length_atom))
+            .expect("array length has attributes");
+        Some((
+            Value::number(length as f64),
+            PropertyAttributes {
+                enumerable: false,
+                ..length_attributes
+            },
+        ))
+    }
+
+    /// The own property of the typed array `target` that the string `key` names: an in-range
+    /// element, or the absence of one for an invalid index. `None` where `key` is no canonical
+    /// numeric key, or `target` is no typed array.
+    fn typed_array_own(&mut self, target: Value, key: &crate::vm::wtf16::JsString) -> Option<Option<(Value, PropertyAttributes)>> {
+        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        match Self::typed_array_index_key(key.host_string()) {
+            TypedArrayIndexKey::Index(index)
+                if self
+                    .typed_array_length(target)
+                    .is_some_and(|length| index < length) =>
+            {
+                let value = self
+                    .typed_array_get(target, index)
+                    .unwrap_or(Value::UNDEFINED);
+                Some(Some((value, DEFAULT_PROPERTY_ATTRIBUTES)))
+            }
+            TypedArrayIndexKey::Invalid | TypedArrayIndexKey::Index(_) => Some(None),
+            TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// The own element of `target` that the array index `key` names, held in its elements or its
+    /// sparse part or as a string's unit, with the attributes of `atom`. An accessor answers
+    /// `undefined` with its attributes. `None` where `key` is no array index or no element is held.
+    fn array_element_own(
+        &mut self,
+        target: Value,
+        key: &crate::vm::wtf16::JsString,
+        atom: Atom,
+    ) -> Option<(Value, PropertyAttributes)> {
+        let index = super::super::object_static::array_index(key.host_string())? as usize;
+        let attributes = self
+            .property_attributes(target, PropertyKey::string(atom))
+            .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
+        if attributes.accessor {
+            return Some((Value::UNDEFINED, attributes));
+        }
+        let value = self
+            .heap
+            .array_elements(target)
+            .and_then(|elements| {
+                elements
+                    .get(index)
+                    .filter(|value| !value.is_deleted())
+            })
+            .or_else(|| self.heap.sparse_get(target, index).filter(|value| !value.is_deleted()))
+            .or_else(|| self.string_index_value(target, index));
+        value.map(|value| (value, attributes))
+    }
+
+    /// The own data property `atom` of `target` that no index or element step answered: a module
+    /// namespace's binding (which may evaluate), or the shape's own value, writable as its attributes
+    /// say, and always writable for a namespace.
+    fn plain_own_string_property(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        atom: Atom,
+    ) -> Result<Option<(Value, PropertyAttributes)>, JsError> {
         let value = if self
             .object_data(target)
             .is_some_and(Object::is_module_namespace)

@@ -3,6 +3,7 @@ use super::property_key::PropertyKey;
 use super::*;
 
 mod arguments;
+mod array_length;
 
 /// Cost of probing one array index (format, atom lookup, descriptor lookup) relative to examining
 /// one descriptor-table entry.
@@ -104,104 +105,6 @@ impl Vm {
                 .heap
                 .sparse_get(holder, index)
                 .is_some_and(|value| !value.is_deleted())
-    }
-
-    pub(super) fn define_array_length(
-        &mut self,
-        p: &ResidualProgram,
-        target: Value,
-        descriptor: PropertyDescriptorRecord,
-    ) -> Result<bool, JsError> {
-        let target_root = self.heap.root(target);
-        let descriptor =
-            super::property_definition::RootedPropertyDescriptor::new(&mut self.heap, descriptor);
-        let outcome = (|| {
-            if !self.heap.array(target).is_some() {
-                return Err(self.type_error(p, "array receiver is not array".into()));
-            }
-            let descriptor_value = descriptor.resolve(&self.heap).value;
-            let requested_len = if let Some(value) = descriptor_value {
-                let uint32 = crate::value::number_to_u32(self.to_number(p, value)?);
-                let value = descriptor.resolve(&self.heap).value.unwrap();
-                let number_len = self.to_number(p, value)?;
-                if number_len != f64::from(uint32) {
-                    return Err(self.range_error(p, "invalid array length".into()));
-                }
-                Some(uint32 as usize)
-            } else {
-                None
-            };
-            let descriptor = descriptor.resolve(&self.heap);
-            let target = self.heap.root_value(target_root).unwrap();
-            if descriptor.has_accessor_fields()
-                || descriptor.configurable.is_some_and(|value| value)
-                || descriptor.enumerable.is_some_and(|value| value)
-            {
-                return Ok(false);
-            }
-            let current_len = self.own_array_length(target).expect("array length owner");
-            let current_writable = self
-                .property_attributes(target, PropertyKey::string(self.length_atom))
-                .expect("array length has attributes")
-                .writable;
-            let next_len = requested_len.unwrap_or(current_len);
-            let writable = descriptor.writable.unwrap_or(current_writable);
-            if !current_writable && (next_len != current_len || writable) {
-                return Ok(false);
-            }
-            if next_len < current_len {
-                let tail = self.array_descriptors_from(target, next_len, current_len);
-                let blocked_index = tail
-                    .iter()
-                    .filter(|(_, _, attributes)| !attributes.configurable)
-                    .map(|(_, index, _)| *index)
-                    .max();
-                if let Some(blocked_index) = blocked_index {
-                    let partial_len = blocked_index + 1;
-                    if let Some(elements) = self.heap.array_elements_mut(target) {
-                        elements.make_mut().truncate(partial_len);
-                    }
-                    self.heap.sparse_set_length(target, partial_len);
-                    for (atom, index, _) in &tail {
-                        if *index > blocked_index {
-                            self.descriptors
-                                .remove(&(target, PropertyKey::string(*atom)));
-                        }
-                    }
-                    if !writable {
-                        self.insert_descriptor(
-                            target,
-                            PropertyKey::string(self.length_atom),
-                            PropertyAttributes {
-                                writable: false,
-                                ..ARRAY_LENGTH_ATTRIBUTES
-                            },
-                        );
-                    }
-                    return Ok(false);
-                }
-                if let Some(elements) = self.heap.array_elements_mut(target) {
-                    elements.make_mut().truncate(next_len);
-                }
-                for (atom, _, _) in &tail {
-                    self.descriptors
-                        .remove(&(target, PropertyKey::string(*atom)));
-                }
-            }
-            self.heap.sparse_set_length(target, next_len);
-            self.insert_descriptor(
-                target,
-                PropertyKey::string(self.length_atom),
-                PropertyAttributes {
-                    writable,
-                    ..ARRAY_LENGTH_ATTRIBUTES
-                },
-            );
-            Ok(true)
-        })();
-        descriptor.release(&mut self.heap);
-        self.heap.release_root(target_root);
-        outcome
     }
 
     pub(super) fn set_array_length(
@@ -372,46 +275,28 @@ impl Vm {
             })
     }
 
-    pub(super) fn define_array_property(
-        &mut self,
-        target: Value,
-        index: usize,
-        descriptor: PropertyDescriptorRecord,
-    ) -> Result<bool, JsError> {
-        let atom = self.index_key_atom(index);
-        let existing = self
-            .heap
+    /// The element of `target` at `index`, held in its elements or its sparse part, if present.
+    fn array_existing_element(&self, target: Value, index: usize) -> Option<Value> {
+        self.heap
             .array_elements(target)
-            .and_then(|elements| {
-                elements
-                    .get(index)
-                    
-                    .filter(|value| !value.is_deleted())
-            })
+            .and_then(|elements| elements.get(index).filter(|value| !value.is_deleted()))
             .or_else(|| {
                 self.heap
                     .sparse_get(target, index)
                     .filter(|value| !value.is_deleted())
-            });
-        let is_new = existing.is_none()
-            && !self
-                .descriptors
-                .contains_key(&(target, PropertyKey::string(atom)));
-        let current_len = self.heap.array_elements(target).map_or(0, |elements| {
-            self.heap
-                .sparse_length(target)
-                .unwrap_or(0)
-                .max(elements.len())
-        });
-        if is_new
-            && index >= current_len
-            && self
-                .descriptors
-                .get(&(target, PropertyKey::string(self.length_atom)))
-                .is_some_and(|attributes| !attributes.writable)
-        {
-            return Ok(false);
-        }
+            })
+    }
+
+    /// The attributes that `descriptor` gives the element `atom` of `target`, folded over its current
+    /// ones (none for a new element), or `None` where the descriptor is not compatible with them.
+    fn folded_array_property(
+        &mut self,
+        target: Value,
+        atom: Atom,
+        descriptor: &PropertyDescriptorRecord,
+        existing: Option<Value>,
+        is_new: bool,
+    ) -> Option<PropertyAttributes> {
         let current = self
             .descriptors
             .get(&(target, PropertyKey::string(atom)))
@@ -423,8 +308,46 @@ impl Vm {
         });
         let extensible = self.object_data(target).is_some_and(Object::is_extensible);
         if !descriptor.compatible_with(current_record, extensible, |a, b| self.same_value(a, b)) {
+            return None;
+        }
+        Some(attributes)
+    }
+
+    /// Whether `index` lies past the length of `target` while its `length` is read-only, so that
+    /// no new element can be added there.
+    fn index_past_read_only_length(&self, target: Value, index: usize) -> bool {
+        let current_len = self.heap.array_elements(target).map_or(0, |elements| {
+            self.heap
+                .sparse_length(target)
+                .unwrap_or(0)
+                .max(elements.len())
+        });
+        index >= current_len
+            && self
+                .descriptors
+                .get(&(target, PropertyKey::string(self.length_atom)))
+                .is_some_and(|attributes| !attributes.writable)
+    }
+
+    pub(super) fn define_array_property(
+        &mut self,
+        target: Value,
+        index: usize,
+        descriptor: PropertyDescriptorRecord,
+    ) -> Result<bool, JsError> {
+        let atom = self.index_key_atom(index);
+        let existing = self.array_existing_element(target, index);
+        let is_new = existing.is_none()
+            && !self
+                .descriptors
+                .contains_key(&(target, PropertyKey::string(atom)));
+        if is_new && self.index_past_read_only_length(target, index) {
             return Ok(false);
         }
+        let Some(attributes) = self.folded_array_property(target, atom, &descriptor, existing, is_new)
+        else {
+            return Ok(false);
+        };
         let descriptor_value = descriptor.value;
         // A generic descriptor over an accessor keeps it an accessor, and accessors are holes.
         if attributes.accessor {

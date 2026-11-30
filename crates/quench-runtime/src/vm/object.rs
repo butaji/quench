@@ -4,6 +4,7 @@ use super::*;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
 pub use super::field_cache::FieldCacheProbe;
 use crate::value::HeapReference;
+use super::field_stubs::POLYMORPHIC_HIT_TIER;
 mod mru_chain;
 mod shape_edits;
 pub(super) use mru_chain::MRU_CHAIN_END;
@@ -125,6 +126,48 @@ pub(super) const SHAPE_INDEX_LONG_WALKS: u8 = 8;
 pub(super) const FIELD_CACHE_SLOT_CAPACITY: usize = u16::MAX as usize + 1;
 /// `AccessorFieldCache::holder` of an accessor the receiver holds itself.
 pub(super) const OWN_ACCESSOR: Value = Value::UNDEFINED;
+/// The field probe outcomes `lane_exits::field_probe` counts (0 to 7, as its docs list them).
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_HIT: u8 = 0;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_MISS: u8 = 1;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_INELIGIBLE: u8 = 2;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_INHERITED_HIT: u8 = 3;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_SHAPED_DATA: u8 = 4;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_INHERITED_LOOKUP: u8 = 5;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_GETTER_CALL: u8 = 6;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_GENERIC_LOOKUP: u8 = 7;
+/// The source-field part codes a field probe records: the sink part, and no source field.
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PART_SINK: u8 = 2;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PART_NONE: u8 = 3;
+/// The entry counts that bound `field_site_report`'s size buckets: a site of at most 2 entries,
+/// of at most 4, of at most 16, and of more is in the next bucket after each bound, the last
+/// bucket taking the rest.
+const FIELD_SITE_BUCKET_BOUNDS: [usize; 3] = [2, 4, 16];
+/// The neighbouring entries `field_site_report` compares as one window.
+const FIELD_SITE_PAIR: usize = 2;
+
+/// The polymorphic site counts `field_site_report` prints.
+struct FieldSiteCensus {
+    sizes: [usize; FIELD_SITE_BUCKET_BOUNDS.len() + 1],
+    own: usize,
+    one_slot: usize,
+    holders: usize,
+    overflowed: usize,
+}
+
+/// The `field_site_report` size bucket of a site with `len` recorded entries.
+fn field_site_bucket(len: usize) -> usize {
+    FIELD_SITE_BUCKET_BOUNDS.iter().position(|&bound| len <= bound).unwrap_or(FIELD_SITE_BUCKET_BOUNDS.len())
+}
 
 struct FieldCacheHit {
     value: Value,
@@ -159,6 +202,34 @@ enum FieldCacheRead {
     Miss(usize),
     StringMiss { prototype: Value, site: usize },
     Hit(FieldCacheHit),
+}
+
+/// What the typed array step of `set_property_with_receiver` decides on its target.
+enum TypedArrayTargetSet {
+    /// The write settled with this result.
+    Settled(bool),
+    /// The name is an index inside the target's typed array.
+    InRange,
+    /// The name is not a typed array index, so the ordinary lookup decides.
+    Ordinary,
+}
+
+/// The owner `set_property_with_receiver`'s prototype walk settles on, or the owner it found.
+enum OrdinarySetOwner {
+    Settled(bool),
+    Found(Option<(Value, PropertyAttributes)>),
+}
+
+/// One level of `set_property_with_receiver`'s prototype walk.
+enum OrdinarySetLevel {
+    /// The write settled with this result.
+    Settled(bool),
+    /// The level holds the name with these attributes.
+    Held(PropertyAttributes),
+    /// The name is not held here, and the walk goes on to this prototype.
+    Next(Value),
+    /// The name is not held anywhere on the chain.
+    End,
 }
 
 /// A census of shape creations by transition key (`QUENCH_TRACE=shapes`, `profile-memory`):
@@ -288,6 +359,17 @@ impl Vm {
         {
             return None;
         }
+        let (slot, distance) = self.walk_shape_chain_for_key(shape, key);
+        if distance >= SHAPE_INDEX_WALK_DISTANCE {
+            self.note_long_shape_walk(shape);
+        }
+        slot
+    }
+
+    /// Walks the transitions from `shape` back to the one that added or deleted `key`: the slot it
+    /// added (`None` for a delete, or no transition for the key), and how many transitions the walk
+    /// passed.
+    fn walk_shape_chain_for_key(&self, shape: u32, key: PropertyKey) -> (Option<usize>, usize) {
         let mut current = Some(shape);
         let mut distance = 0;
         let slot = loop {
@@ -315,10 +397,7 @@ impl Vm {
             }
             distance += 1;
         };
-        if distance >= SHAPE_INDEX_WALK_DISTANCE {
-            self.note_long_shape_walk(shape);
-        }
-        slot
+        (slot, distance)
     }
     /// A shape whose lookups repeatedly walk long transition chains (such as
     /// the global object or a builtin prototype) gets its lookup index. The
@@ -455,6 +534,53 @@ impl Vm {
             self.shapes[child as usize].lookup_index = OnceCell::from(index);
         }
     }
+    /// Traces a transition `append_shape` makes, when the shape channel is on: which transitions keep
+    /// missing the cached child index, by key. A shape a repeated operation re-creates names the key
+    /// that fails to dedupe.
+    #[cfg(feature = "profile-memory")]
+    fn trace_shape_transition(&self, transition: &ShapeTransition) {
+        if crate::trace::Channel::Shapes.on() {
+            let label = self.shape_transition_label(transition);
+            shape_trace::record(label);
+        }
+    }
+
+    /// The label `append_shape` traces for a transition, by its key.
+    #[cfg(feature = "profile-memory")]
+    fn shape_transition_label(&self, transition: &ShapeTransition) -> String {
+        match transition {
+            ShapeTransition::Add { key, .. } => self.add_key_label(key),
+            ShapeTransition::Delete { key, .. } => self.delete_key_label(key),
+            ShapeTransition::Descriptor { slot, .. } => format!("Descriptor:{slot}"),
+            ShapeTransition::Dictionary { .. } => "Dictionary".to_owned(),
+            ShapeTransition::Root => "Root".to_owned(),
+            ShapeTransition::Vacant => "Vacant".to_owned(),
+            ShapeTransition::FunctionName { .. } => "FunctionName".to_owned(),
+            ShapeTransition::FunctionNameReconfigured => "FunctionNameReconfigured".to_owned(),
+            ShapeTransition::FunctionLengthReconfigured => "FunctionLengthReconfigured".to_owned(),
+            ShapeTransition::Constructed { .. } => "Constructed".to_owned(),
+        }
+    }
+
+    /// The label of a deleted key in `shape_transition_label`.
+    #[cfg(feature = "profile-memory")]
+    fn delete_key_label(&self, key: &property_key::PropertyKey) -> String {
+        match key {
+            property_key::PropertyKey::String(atom) => format!("Delete:{}", self.atom_name(*atom)),
+            _ => "Delete:<nonstring>".to_owned(),
+        }
+    }
+
+    /// The label of an added key in `shape_transition_label`.
+    #[cfg(feature = "profile-memory")]
+    fn add_key_label(&self, key: &property_key::PropertyKey) -> String {
+        match key {
+            property_key::PropertyKey::String(atom) => format!("Add:{}", self.atom_name(*atom)),
+            property_key::PropertyKey::Symbol(_) => "Add:<symbol>".to_owned(),
+            property_key::PropertyKey::Private(..) => "Add:<private>".to_owned(),
+        }
+    }
+
     pub(super) fn append_shape(
         &mut self,
         parent: u32,
@@ -462,30 +588,7 @@ impl Vm {
         storage_len: usize,
     ) -> u32 {
         #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Shapes.on() {
-            // Which transitions keep missing the cached child index, by key: a shape a
-            // repeated operation re-creates names the key that fails to dedupe.
-            let label = match &transition {
-                ShapeTransition::Add { key, .. } => match key {
-                    property_key::PropertyKey::String(atom) => format!("Add:{}", self.atom_name(*atom)),
-                    property_key::PropertyKey::Symbol(_) => "Add:<symbol>".to_owned(),
-                    property_key::PropertyKey::Private(..) => "Add:<private>".to_owned(),
-                },
-                ShapeTransition::Delete { key, .. } => match key {
-                    property_key::PropertyKey::String(atom) => format!("Delete:{}", self.atom_name(*atom)),
-                    _ => "Delete:<nonstring>".to_owned(),
-                },
-                ShapeTransition::Descriptor { slot, .. } => format!("Descriptor:{slot}"),
-                ShapeTransition::Dictionary { .. } => "Dictionary".to_owned(),
-                ShapeTransition::Root => "Root".to_owned(),
-                ShapeTransition::Vacant => "Vacant".to_owned(),
-                ShapeTransition::FunctionName { .. } => "FunctionName".to_owned(),
-                ShapeTransition::FunctionNameReconfigured => "FunctionNameReconfigured".to_owned(),
-                ShapeTransition::FunctionLengthReconfigured => "FunctionLengthReconfigured".to_owned(),
-                ShapeTransition::Constructed { .. } => "Constructed".to_owned(),
-            };
-            shape_trace::record(label);
-        }
+        self.trace_shape_transition(&transition);
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let dictionary_trigger = match transition {
             ShapeTransition::Dictionary { trigger } => Some(trigger),
@@ -789,21 +892,26 @@ impl Vm {
             current = data.proto();
         }
         if let Some(subjects) = subjects.into_iter().collect::<Option<Vec<u32>>>() {
-            let next = self.object_data(first).map_or(Value::NULL, |data| data.proto());
-            let proof = crate::heap::IndexFreeChainProof::new(first, next);
-            // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
-            // chain. Recording any other proof replaces a held one, so the word clears then.
-            let link = if first == self.array_prototype_for_realm(self.realm.globals) {
-                u64::from(proof.links[0])
-            } else {
-                crate::heap::NO_INDEX_FREE_CHAIN_LINK
-            };
-            self.heap.dependencies().prove(crate::heap::ProofKind::IndexFreeChain, &subjects, |proofs| {
-                proofs.index_free_chain = Some(proof);
-                crate::heap::set_index_free_chain_link(link);
-            });
+            self.record_index_free_proof(first, &subjects);
         }
         true
+    }
+
+    /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
+    fn record_index_free_proof(&self, first: Value, subjects: &[u32]) {
+        let next = self.object_data(first).map_or(Value::NULL, |data| data.proto());
+        let proof = crate::heap::IndexFreeChainProof::new(first, next);
+        // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
+        // chain. Recording any other proof replaces a held one, so the word clears then.
+        let link = if first == self.array_prototype_for_realm(self.realm.globals) {
+            u64::from(proof.links[0])
+        } else {
+            crate::heap::NO_INDEX_FREE_CHAIN_LINK
+        };
+        self.heap.dependencies().prove(crate::heap::ProofKind::IndexFreeChain, subjects, |proofs| {
+            proofs.index_free_chain = Some(proof);
+            crate::heap::set_index_free_chain_link(link);
+        });
     }
 
     /// Whether `object` (its `data`) may answer an index key itself: indexed descriptors, an
@@ -921,21 +1029,27 @@ impl Vm {
             let Some(data) = self.object_data(holder) else {
                 return false;
             };
-            if data.has_exotic_access()
-                || data.boxed_primitive().is_some()
-                || data.has_indexed_descriptors()
-                || self.shape_has_index_key(data.shape())
-                || self.heap.sparse_length(holder).is_some()
-                || self
-                    .heap
-                    .array(holder)
-                    .is_some_and(|array| array.elements().iter().any(|value| !value.is_deleted()))
-            {
+            if self.holder_may_hold_index(holder, data) {
                 return false;
             }
             current = Some(data.proto());
         }
         true
+    }
+
+    /// Whether a prototype `holder` (its object `data`) may hold an index name, which the walk of
+    /// `chain_from_holds_no_index` cannot prove absent: exotic or indexed state, a shape with an
+    /// index key, a sparse length, or a live element.
+    fn holder_may_hold_index(&self, holder: Value, data: &Object) -> bool {
+        data.has_exotic_access()
+            || data.boxed_primitive().is_some()
+            || data.has_indexed_descriptors()
+            || self.shape_has_index_key(data.shape())
+            || self.heap.sparse_length(holder).is_some()
+            || self
+                .heap
+                .array(holder)
+                .is_some_and(|array| array.elements().iter().any(|value| !value.is_deleted()))
     }
 
     pub fn set_property_attributes(
@@ -966,6 +1080,37 @@ impl Vm {
         self.invalidate_field_caches();
         self.invalidate_method_caches_for_key(key);
     }
+    /// The own attributes each key of `update_property_attributes` holds on `object` (of the shape
+    /// `original`), with the slot that holds it, if any.
+    fn current_key_attributes(&self, object: Value, original: u32, keys: &[PropertyKey]) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
+        keys.iter()
+            .map(|&key| {
+                let slot = self.property_shape_slot(original, key);
+                let current = slot
+                    .and_then(|slot| self.slot_attributes(self.object_data(object)?, slot))
+                    .or_else(|| self.property_attributes(object, key))
+                    .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
+                (key, slot, current)
+            })
+            .collect::<Vec<_>>()
+    }
+
+    /// The shape `update_property_attributes` moves `object` to, from `shape`, when the own slot
+    /// `slot` of `key` changes its attributes from `current` to `attributes`.
+    fn redescribe_slot(&mut self, object: Value, shape: u32, key: PropertyKey, slot: usize, current: PropertyAttributes, attributes: PropertyAttributes) -> u32 {
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let next = self.append_cached_shape_transition(
+            shape,
+            ShapeTransition::Descriptor {
+                slot: slot as u32,
+                attributes: recorded,
+            },
+        );
+        self.store_accessor_slot(object, slot, Some(current), attributes, recorded);
+        self.invalidate_method_caches_for_key(key);
+        next
+    }
+
     /// `set_property_attributes` of each of `keys` (distinct) to `update` of its current
     /// attributes. A descriptor transition moves no slot and changes no other key, so every
     /// slot and current attribute set is read from the shape the object starts with, and the
@@ -979,17 +1124,7 @@ impl Vm {
         let Some(original) = self.object_data(object).map(Object::shape) else {
             return;
         };
-        let resolved = keys
-            .iter()
-            .map(|&key| {
-                let slot = self.property_shape_slot(original, key);
-                let current = slot
-                    .and_then(|slot| self.slot_attributes(self.object_data(object)?, slot))
-                    .or_else(|| self.property_attributes(object, key))
-                    .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
-                (key, slot, current)
-            })
-            .collect::<Vec<_>>();
+        let resolved = self.current_key_attributes(object, original, keys);
         let mut shape = original;
         // Field caches read descriptors held outside shapes; one invalidation after the
         // loop covers every key it records, since nothing reads the caches meanwhile.
@@ -999,16 +1134,7 @@ impl Vm {
             match slot {
                 Some(_) if attributes == current => {}
                 Some(slot) => {
-                    let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
-                    shape = self.append_cached_shape_transition(
-                        shape,
-                        ShapeTransition::Descriptor {
-                            slot: slot as u32,
-                            attributes: recorded,
-                        },
-                    );
-                    self.store_accessor_slot(object, slot, Some(current), attributes, recorded);
-                    self.invalidate_method_caches_for_key(key);
+                    shape = self.redescribe_slot(object, shape, key, slot, current, attributes);
                 }
                 None => {
                     self.insert_descriptor(object, key, attributes);
@@ -1365,25 +1491,8 @@ impl Vm {
                     })?
                 }
                 crate::bytecode::LiteralStep::Int(value) => Value::integer(value),
-                crate::bytecode::LiteralStep::Array(count) => {
-                    let elements = values.split_off(values.len() - count as usize);
-                    self.heap.alloc_array(crate::heap::ArrayObject::new(
-                            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-                            elements,
-                        ))
-                }
-                crate::bytecode::LiteralStep::Object(site) => {
-                    let shape = self.object_site_shape(program, site as usize);
-                    let count = program.object_sites[site as usize].atoms.len();
-                    let start = values.len() - count;
-                    let object = self.heap.alloc_object_with_properties(
-                        self.object_proto,
-                        shape,
-                        &values[start..],
-                    );
-                    values.truncate(start);
-                    object
-                }
+                crate::bytecode::LiteralStep::Array(count) => self.template_array_step(&mut values, count as usize),
+                crate::bytecode::LiteralStep::Object(site) => self.template_object_step(program, &mut values, site as usize),
                 crate::bytecode::LiteralStep::Json(start) => {
                     let text = program.data_literal_text(start).ok_or_else(|| {
                         JsError::validation("data literal is outside the program's source".into())
@@ -1394,6 +1503,27 @@ impl Vm {
             values.push(value);
         }
         Ok(values.pop().expect("a validated template leaves its literal"))
+    }
+
+    /// The array a `LiteralStep::Array` step makes of the last `count` values on the build stack,
+    /// which it takes off the stack.
+    fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
+        let elements = values.split_off(values.len() - count);
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
+            elements,
+        ))
+    }
+
+    /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,
+    /// which it takes off the stack.
+    fn template_object_step(&mut self, program: &ResidualProgram, values: &mut Vec<Value>, site: usize) -> Value {
+        let shape = self.object_site_shape(program, site);
+        let count = program.object_sites[site].atoms.len();
+        let start = values.len() - count;
+        let object = self.heap.alloc_object_with_properties(self.object_proto, shape, &values[start..]);
+        values.truncate(start);
+        object
     }
 
     /// Walks a literal site's transitions from the empty shape, recording the result when
@@ -1493,9 +1623,9 @@ impl Vm {
             site as usize,
             atom,
             match probe {
-                FieldCacheProbe::Hit(_) => 0,
-                FieldCacheProbe::OrdinaryMiss => 1,
-                FieldCacheProbe::Ineligible => 2,
+                FieldCacheProbe::Hit(_) => PROBE_PRIMARY_HIT,
+                FieldCacheProbe::OrdinaryMiss => PROBE_PRIMARY_MISS,
+                FieldCacheProbe::Ineligible => PROBE_PRIMARY_INELIGIBLE,
             },
         );
         match probe {
@@ -1514,11 +1644,11 @@ impl Vm {
         let Some(frame) = self.frames.last() else {
             return;
         };
-        let (field_site, part) = frame.source_field.map_or((u32::MAX, 3), |(field_site, part)| {
+        let (field_site, part) = frame.source_field.map_or((u32::MAX, PROBE_PART_NONE), |(field_site, part)| {
             let part = match part {
                 crate::bytecode::FieldPart::First => 0,
                 crate::bytecode::FieldPart::Second => 1,
-                crate::bytecode::FieldPart::Sink => 2,
+                crate::bytecode::FieldPart::Sink => PROBE_PART_SINK,
             };
             (field_site as u32, part)
         });
@@ -2063,17 +2193,8 @@ impl Vm {
         &mut self, record_id: u32, cache: FieldCache, value: Value,
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
-        if !LOGS && layout == crate::heap::PropertyStoreLayout::Preserve {
-            // The unlogged store the generated store row makes through a hint: one compare
-            // proves the exact shape and the arena form (`Object::formed_plain_start`), then
-            // the store gate; any other form takes the staged store. A refusal changes nothing,
-            // so an observed arena's store goes on to the flat store below.
-            // SAFETY: a direct object's live record; the exact shape covers the slot.
-            if cache.holder == NO_FIELD_HOLDER
-                && unsafe { crate::staged::store::concrete_own_store(&mut self.heap, record_id, cache.receiver, false, cache.slot, value) }
-            {
-                return true;
-            }
+        if !LOGS && layout == crate::heap::PropertyStoreLayout::Preserve && self.hinted_unlogged_store(record_id, cache, value) {
+            return true;
         }
         let receiver = self.heap.object_record_by_id(record_id);
         if cache.receiver != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
@@ -2086,17 +2207,34 @@ impl Vm {
             return false;
         }
         if !logged {
-            // A plain arena run whose slot already holds the value's class: no join, no settling.
-            if receiver.plain_arena_start().is_some()
-                // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-                && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) } {
-                return true;
-            }
-            // SAFETY: this exact own-data shape proves the slot outside dictionary storage; the barrier admitted the store.
-            return unsafe { self.heap.record_property_set_unlogged(record_id, usize::from(cache.slot), value, layout) };
+            let plain_arena = receiver.plain_arena_start().is_some();
+            return self.store_unlogged_record_field(record_id, cache, value, layout, plain_arena);
         }
         // SAFETY: this exact own-data shape proves the slot outside dictionary storage.
         unsafe { self.heap.record_property_set_flat::<LOGS>(record_id, usize::from(cache.slot), value, layout) }
+    }
+
+    /// The unlogged store `store_record_field_entry` makes through a hint: one compare proves the
+    /// exact shape and the arena form (`Object::formed_plain_start`), then the store gate; any
+    /// other form takes the staged store. A refusal changes nothing, so an observed arena's store
+    /// goes on to the flat store.
+    fn hinted_unlogged_store(&mut self, record_id: u32, cache: FieldCache, value: Value) -> bool {
+        // SAFETY: a direct object's live record; the exact shape covers the slot.
+        cache.holder == NO_FIELD_HOLDER
+            && unsafe { crate::staged::store::concrete_own_store(&mut self.heap, record_id, cache.receiver, false, cache.slot, value) }
+    }
+
+    /// The store of `store_record_field_entry` whose barrier logs nothing: a plain arena run whose
+    /// slot already holds the value's class takes no join and no settling, and the rest is an
+    /// unlogged store of the slot.
+    fn store_unlogged_record_field(&mut self, record_id: u32, cache: FieldCache, value: Value, layout: crate::heap::PropertyStoreLayout, plain_arena: bool) -> bool {
+        if plain_arena
+            // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
+            && unsafe { self.heap.held_arena_store(record_id, cache.receiver, cache.slot, value) } {
+            return true;
+        }
+        // SAFETY: this exact own-data shape proves the slot outside dictionary storage; the barrier admitted the store.
+        unsafe { self.heap.record_property_set_unlogged(record_id, usize::from(cache.slot), value, layout) }
     }
 
     /// A monomorphic store's copied entry, with the no-log/preserve-layout admission of
@@ -2188,7 +2326,7 @@ impl Vm {
         if !unsafe { self.heap.record_property_set_flat::<true>(record_id, usize::from(slot), value, layout) } {
             return None;
         }
-        self.profile.field_cache_hit(2, 0);
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         #[cfg(feature = "profile-field-primitives")]
         self.profile.field_primitives.hit(crate::profile::field_primitives::Path::PolymorphicStore);
         Some(FieldCache::own(shape, slot))
@@ -2210,7 +2348,7 @@ impl Vm {
         }
         #[cfg(feature = "profile-field-primitives")]
         self.profile.field_primitives.hit(crate::profile::field_primitives::Path::HintedStore);
-        self.profile.field_cache_hit(2, 0);
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         true
     }
 
@@ -2326,32 +2464,41 @@ impl Vm {
             return false;
         };
         let receiver = self.heap.object_record_by_id(record_id);
-        // Boxed primitive, stack and error data live in the extras, which most receivers lack.
-        if !receiver.admits_cached_add()
-            || (receiver.has_extras()
-                && (receiver.boxed_primitive().is_some() || receiver.stack_data().is_some() || receiver.has_error_data()))
-        {
+        if !Self::receiver_admits_cached_add(receiver) {
             return false;
         }
+        let (shape, layout) = (receiver.exact_shape(), receiver.layout_id());
         // A define of a name the receiver's shape already holds as a default data property
         // (`record_field_define_overwrite`) is CreateDataProperty's plain value write: an object
         // update's `{...state, n}` overwrites the copied `n`.
         let overwrite = self.field_cache_entry(site);
-        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == receiver.exact_shape() && !self.method_caches_may_name(atom) {
+        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape && !self.method_caches_may_name(atom) {
             self.heap.property_set(object, usize::from(overwrite.slot), value);
             self.profile.field_cache_hit(0, 0);
             return true;
         }
-        let Some((_, cache)) = self.field_add_entry(self.field_cache_index(site), receiver.exact_shape(), atom) else {
+        self.proved_add_hit(object, record_id, atom, value, site, (shape, layout))
+    }
+
+    /// Whether a receiver's extras and kind admit a cached add: boxed primitive, stack and error
+    /// data live in the extras, which most receivers lack.
+    fn receiver_admits_cached_add(receiver: &Object) -> bool {
+        receiver.admits_cached_add()
+            && !(receiver.has_extras()
+                && (receiver.boxed_primitive().is_some() || receiver.stack_data().is_some() || receiver.has_error_data()))
+    }
+
+    /// The add entry of `site` for a receiver of `(shape, layout)` that `proved_field_define_hit`
+    /// takes as a transition: the add itself, after the layouts of a wide run receiver adopt it.
+    fn proved_add_hit(&mut self, object: Value, record_id: u32, atom: Atom, value: Value, site: u16, (shape, layout): (u32, u32)) -> bool {
+        let Some((_, cache)) = self.field_add_entry(self.field_cache_index(site), shape, atom) else {
             return false;
         };
         let transition = cache.transition();
         if self.method_caches_may_name(atom) {
             return false;
         }
-        let layout = receiver.layout_id();
         if layout != transition.layouts[0] && Self::adopts_wide_run_layout(layout, transition) {
-            let shape = receiver.exact_shape();
             self.adopt_wide_run_add_layouts(self.field_cache_index(site), shape, atom, None, layout);
         }
         self.add_by_transition(object, record_id, transition, value);
@@ -2887,10 +3034,22 @@ impl Vm {
         if hint.receiver == receiver.hint_shape() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe { self.heap.property_get_flat(receiver, usize::from(hint.slot)) };
-            self.profile.field_cache_hit(2, 0);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Hint));
         }
         let shape = receiver.exact_shape();
+        let set = self.site_megamorphic_set(site)?;
+        let (value, hit, depth) = if set.overflow.is_some() {
+            self.hashed_polymorphic_hit::<HASHED>(receiver, set, shape)?
+        } else {
+            self.recorded_polymorphic_hit(receiver, set, shape)?
+        };
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
+        Some((value, hit))
+    }
+
+    /// The megamorphic table of the field cache site `site`, if the site has one.
+    fn site_megamorphic_set(&self, site: u16) -> Option<&FieldCacheSet> {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
@@ -2898,30 +3057,37 @@ impl Vm {
         if table_index == NO_MEGAMORPHIC_FIELD {
             return None;
         }
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
-        if set.overflow.is_some() {
-            if !HASHED {
-                return None;
-            }
-            // The hashed entries: an own one for the receiver's shape, else one for its
-            // immediate prototype in an object record. A shape either holds the atom or not,
-            // so at most one of the two is recorded; a set of holders alone has no own one.
-            if set.holds_own
-                && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
-            {
-                // SAFETY: as for `cached_field_hit`.
-                let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
-                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
-            }
-            let holder = self.heap.record_prototype(receiver)?;
-            let entry = set.get(shape, holder.exact_shape())?;
-            debug_assert!(cached_holder_matches(holder, entry.holder));
-            // SAFETY: as for the inline holder entries below.
-            let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
-            return Some((value, PolymorphicHit::Holder(entry)));
+        // SAFETY: as for the index above, a non-sentinel index was installed together with its table.
+        Some(unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) })
+    }
+
+    /// The hashed entries of a site whose records overflowed (`polymorphic_field_entries_hit`),
+    /// probed where `HASHED`: an own one for the receiver's shape, else one for its immediate
+    /// prototype in an object record. A shape either holds the atom or not, so at most one of the
+    /// two is recorded; a set of holders alone has no own one. Returns the value, the entry that
+    /// answered, and the depth its hit counts at.
+    fn hashed_polymorphic_hit<const HASHED: bool>(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
+        if !HASHED {
+            return None;
         }
+        if set.holds_own
+            && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
+        {
+            // SAFETY: as for `cached_field_hit`.
+            let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
+            return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
+        }
+        let holder = self.heap.record_prototype(receiver)?;
+        let entry = set.get(shape, holder.exact_shape())?;
+        debug_assert!(cached_holder_matches(holder, entry.holder));
+        // SAFETY: as for the inline holder entries of `recorded_polymorphic_hit`.
+        let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
+        Some((value, PolymorphicHit::Holder(entry), 1))
+    }
+
+    /// The recorded entries of a site that did not overflow (`polymorphic_field_entries_hit`): the
+    /// first entry of the receiver's shape that answers, with the depth its hit counts at.
+    fn recorded_polymorphic_hit(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
         for entry in set.recorded() {
             if entry.receiver != shape {
                 continue;
@@ -2929,8 +3095,7 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
-                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
+                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
@@ -2940,8 +3105,7 @@ impl Vm {
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
-            return Some((value, PolymorphicHit::Holder(*entry)));
+            return Some((value, PolymorphicHit::Holder(*entry), 1));
         }
         None
     }
@@ -3047,90 +3211,120 @@ impl Vm {
         if let Some(receiver) =
             heap_reference.and_then(|reference| self.heap.record_object(reference))
         {
-            if self.specialized && p.specialized && !receiver.is_module_namespace() {
-                let index = self.field_cache_index(site);
-                if let Some(hit) = self
-                    .cached_field_value(index, receiver)
-                    .or_else(|| self.cached_holder_field_value(index, receiver, atom))
-                {
-                    self.profile
-                        .field_cache_hit(usize::from(hit.tier), hit.depth);
-                    return Ok(hit.value);
-                }
+            if let Some(hit) = self.receiver_cache_hit(p, atom, site, receiver) {
+                self.profile
+                    .field_cache_hit(usize::from(hit.tier), hit.depth);
+                return Ok(hit.value);
             }
             self.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, self.field_cache_index(site));
         }
+        self.get_non_record_field_uncached(p, object, atom, site, heap_reference)
+    }
+
+    /// The part of `get_field_uncached` for a receiver that is no record: a number through
+    /// `Number.prototype`, and a legacy cell, a string, a function-like record or a proxy.
+    fn get_non_record_field_uncached(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        site: u16,
+        heap_reference: Option<HeapReference>,
+    ) -> Result<Value, JsError> {
         if heap_reference.is_none() && object.as_number().is_some() && self.number_proto.is_heap() {
-            let lookup = if self.specialized && p.specialized {
-                match self.primitive_field_cache_read(self.number_proto, atom, site) {
-                    Some(Some(hit)) => FieldCacheRead::Hit(hit),
-                    Some(None) => FieldCacheRead::StringMiss {
-                        prototype: self.number_proto,
-                        site: self.field_cache_index(site),
-                    },
-                    None => FieldCacheRead::Generic,
-                }
-            } else {
-                FieldCacheRead::Generic
-            };
+            let lookup = self.number_field_lookup(p, atom, site);
             return self.finish_field_cache_read(p, object, atom, lookup);
         }
         let legacy_cell = match heap_reference {
             Some(HeapReference::LegacySlot(index)) => self.heap.get_legacy(index),
-            // Function, iterator and collection records have no cell; their shape answers like
-            // the slot forms' (`shape_property_lookup`).
-            Some(HeapReference::FunctionRecord(_) | HeapReference::IteratorRecord(_) | HeapReference::CollectionRecord(_)) => {
-                let lookup = if self.specialized && p.specialized {
-                    self.receiver_field_cache_read(self.shape_property_lookup(object, atom), atom, site)
-                } else {
-                    FieldCacheRead::Generic
-                };
-                return self.finish_field_cache_read(p, object, atom, lookup);
-            }
-            Some(HeapReference::StringRecord(_)) => {
-                let lookup = if self.specialized && p.specialized {
-                    match self.string_field_cache_read(atom, site) {
-                        Some(Some(hit)) => FieldCacheRead::Hit(hit),
-                        Some(None) => FieldCacheRead::StringMiss {
-                            prototype: self.string_proto,
-                            site: self.field_cache_index(site),
-                        },
-                        None => FieldCacheRead::StringGeneric,
-                    }
-                } else {
-                    FieldCacheRead::Generic
-                };
-                return self.finish_field_cache_read(p, object, atom, lookup);
-            }
-            Some(
-                HeapReference::ObjectRecord(_)
-                | HeapReference::ArrayRecord(_)
-                | HeapReference::PromiseRecord(_)
-                | HeapReference::AwaitRecord(_)
-                | HeapReference::V128Record(_)
-                | HeapReference::EnvironmentRecord(_)
-                | HeapReference::SymbolRecord(_)
-                | HeapReference::WasmGcRecord(_),
-            )
-            | None => None,
+            Some(reference) => match self.reference_field_lookup(p, object, atom, site, reference) {
+                Some(lookup) => return self.finish_field_cache_read(p, object, atom, lookup),
+                None => None,
+            },
+            None => None,
         };
         if matches!(legacy_cell, Some(Cell::TypedArray { .. }))
             && self.atom_class(atom).contains(AtomClass::VIRTUAL_FIELD)
         {
-            if let Some(value) = self.typed_array_geometry_read(object, atom) {
-                return Ok(value);
-            }
-            return self.finish_field_cache_read(p, object, atom, FieldCacheRead::Generic);
+            return self.typed_array_virtual_field_read(p, object, atom);
         }
-        let lookup = match legacy_cell {
-            Some(Cell::Proxy { .. }) => FieldCacheRead::Proxy,
-            Some(cell) if self.specialized && p.specialized => {
-                self.object_field_cache_read(cell, atom, site)
-            }
-            Some(_) | None => FieldCacheRead::Generic,
-        };
+        let lookup = self.legacy_cell_field_lookup(p, atom, site, legacy_cell);
         self.finish_field_cache_read(p, object, atom, lookup)
+    }
+
+    /// A virtual field of a typed array (its length or geometry) read by `get_non_record_field_uncached`,
+    /// which the typed array answers itself, and otherwise the generic read.
+    fn typed_array_virtual_field_read(&mut self, p: &ResidualProgram, object: Value, atom: Atom) -> Result<Value, JsError> {
+        if let Some(value) = self.typed_array_geometry_read(object, atom) {
+            return Ok(value);
+        }
+        self.finish_field_cache_read(p, object, atom, FieldCacheRead::Generic)
+    }
+
+    /// The field cache's answer for a read of `atom` from a legacy cell: a proxy is never cached,
+    /// and an object cell answers from the cache where the program is specialized.
+    fn legacy_cell_field_lookup(&self, p: &ResidualProgram, atom: Atom, site: u16, legacy_cell: Option<&Cell>) -> FieldCacheRead {
+        match legacy_cell {
+            Some(Cell::Proxy { .. }) => FieldCacheRead::Proxy,
+            Some(cell) if self.specialized && p.specialized => self.object_field_cache_read(cell, atom, site),
+            Some(_) | None => FieldCacheRead::Generic,
+        }
+    }
+
+    /// The cache hit a record receiver's own or holder field answers `get_field_uncached` with,
+    /// when the program is specialized and the receiver is not a module namespace.
+    fn receiver_cache_hit(&self, p: &ResidualProgram, atom: Atom, site: u16, receiver: &Object) -> Option<FieldCacheHit> {
+        if !(self.specialized && p.specialized && !receiver.is_module_namespace()) {
+            return None;
+        }
+        let index = self.field_cache_index(site);
+        self.cached_field_value(index, receiver)
+            .or_else(|| self.cached_holder_field_value(index, receiver, atom))
+    }
+
+    /// The field cache's answer for a read of `atom` from a number, through `Number.prototype`.
+    fn number_field_lookup(&self, p: &ResidualProgram, atom: Atom, site: u16) -> FieldCacheRead {
+        if !(self.specialized && p.specialized) {
+            return FieldCacheRead::Generic;
+        }
+        match self.primitive_field_cache_read(self.number_proto, atom, site) {
+            Some(Some(hit)) => FieldCacheRead::Hit(hit),
+            Some(None) => FieldCacheRead::StringMiss {
+                prototype: self.number_proto,
+                site: self.field_cache_index(site),
+            },
+            None => FieldCacheRead::Generic,
+        }
+    }
+
+    /// The field cache's answer for a read of `atom` from a heap reference that has no cell:
+    /// a function, iterator or collection record answers by its shape (`shape_property_lookup`),
+    /// and a string by its own table. `None` for the other references.
+    fn reference_field_lookup(&self, p: &ResidualProgram, object: Value, atom: Atom, site: u16, reference: HeapReference) -> Option<FieldCacheRead> {
+        let specialized = self.specialized && p.specialized;
+        match reference {
+            HeapReference::FunctionRecord(_) | HeapReference::IteratorRecord(_) | HeapReference::CollectionRecord(_) => {
+                Some(if specialized {
+                    self.receiver_field_cache_read(self.shape_property_lookup(object, atom), atom, site)
+                } else {
+                    FieldCacheRead::Generic
+                })
+            }
+            HeapReference::StringRecord(_) => Some(if specialized {
+                match self.string_field_cache_read(atom, site) {
+                    Some(Some(hit)) => FieldCacheRead::Hit(hit),
+                    Some(None) => FieldCacheRead::StringMiss {
+                        prototype: self.string_proto,
+                        site: self.field_cache_index(site),
+                    },
+                    None => FieldCacheRead::StringGeneric,
+                }
+            } else {
+                FieldCacheRead::Generic
+            }),
+            _ => None,
+        }
     }
 
     /// Completes a field read from the field cache's answer for its receiver.
@@ -3325,7 +3519,7 @@ impl Vm {
             };
             return Some(FieldCacheHit {
                 value,
-                tier: 2,
+                tier: POLYMORPHIC_HIT_TIER as u8,
                 depth: 0,
             });
         }
@@ -3393,7 +3587,7 @@ impl Vm {
             (cache, 0)
         } else {
             let cache = self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?;
-            (cache, 2)
+            (cache, POLYMORPHIC_HIT_TIER as u8)
         };
         let value = unsafe {
             // SAFETY: both immutable shapes and the property slot were recorded
@@ -3493,20 +3687,26 @@ impl Vm {
         let getter = self.cached_field_getter(object, atom, site);
         #[cfg(feature = "profile-lane-exits")]
         if getter.is_none() {
-            super::lane_exits::record_detail(format!(
-                "field miss {} function={} shape_answers={} dictionary={}",
-                self.atom_name(atom),
-                self.heap.function(object).is_some(),
-                self.shape_property_lookup(object, atom).is_some(),
-                self.object_data(object).is_some_and(|data| self.shape_is_dictionary(data.shape())),
-            ));
+            self.record_field_miss_detail(object, atom);
         }
         #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(site, atom, if getter.is_some() { 6 } else { 7 });
+        self.record_field_probe_path(site, atom, if getter.is_some() { PROBE_GETTER_CALL } else { PROBE_GENERIC_LOOKUP });
         match getter {
             Some(getter) => self.call_value(p, getter, object, &[]),
             None => self.get_property(p, object, atom),
         }
+    }
+
+    /// The diagnostic record of a field miss that found no getter (`QUENCH_TRACE`, lane exits).
+    #[cfg(feature = "profile-lane-exits")]
+    fn record_field_miss_detail(&self, object: Value, atom: Atom) {
+        super::lane_exits::record_detail(format!(
+            "field miss {} function={} shape_answers={} dictionary={}",
+            self.atom_name(atom),
+            self.heap.function(object).is_some(),
+            self.shape_property_lookup(object, atom).is_some(),
+            self.object_data(object).is_some_and(|data| self.shape_is_dictionary(data.shape())),
+        ));
     }
 
     /// Records the accessor a field read (a store, with `stores`) at `site` meets on `object` or a prototype of it,
@@ -3531,47 +3731,30 @@ impl Vm {
                 && !receiver.has_side_descriptors()
                 && self.slot_holds_accessor_part(receiver, slot, stores);
             if own_getter {
-                let Some(cell) = self.chain_cell(prototype, 0) else {
-                    return;
-                };
-                let slot_accessor = self.slot_accessor(receiver_shape, slot);
-                self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
-                self.record_accessor_entry(
-                    site,
-                    AccessorFieldCache {
-                        receiver: receiver_shape,
-                        layout: receiver_layout,
-                        prototype,
-                        holder: OWN_ACCESSOR,
-                        slot: slot as u16,
-                        slot_accessor,
-                        cell,
-                        next: NO_ACCESSOR_FIELD,
-                        getter: Value::UNDEFINED,
-                        answer: super::AccessorForward::None,
-                    },
-                );
+                self.record_own_accessor(site, object, atom, (receiver_shape, receiver_layout, prototype), slot);
             }
             return;
         }
-        let mut link = prototype;
-        let mut depth = 0u8;
-        let (holder, slot) = loop {
-            let Some(data) = self.heap.ordinary_object(link) else {
-                return;
-            };
-            if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
-                return;
-            }
-            let Some(next_depth) = depth.checked_add(1) else {
-                return;
-            };
-            depth = next_depth;
-            if let Some(slot) = self.shape_slot(data.shape(), atom) {
-                break (link, slot);
-            }
-            link = data.proto();
+        let Some((holder, slot, depth)) = self.accessor_holder_walk(atom, prototype) else {
+            return;
         };
+        self.record_inherited_accessor(site, object, atom, (receiver_shape, receiver_layout, prototype), (holder, slot, depth), stores);
+    }
+
+    /// The entry of an accessor `slot` of the prototype `holder`, `depth` links above the receiver
+    /// `(shape, layout, prototype)`, that `record_accessor_field_cache` records for `site`, when the
+    /// holder's slot holds an accessor a cache entry can name.
+    fn record_inherited_accessor(
+        &mut self,
+        site: usize,
+        object: Value,
+        atom: Atom,
+        receiver: (u32, u32, Value),
+        holder: (Value, usize, u8),
+        stores: bool,
+    ) {
+        let (receiver_shape, receiver_layout, prototype) = receiver;
+        let (holder, slot, depth) = holder;
         let Some(holder_object) = self.heap.ordinary_object(holder) else {
             return;
         };
@@ -3587,21 +3770,66 @@ impl Vm {
             return;
         };
         self.record_accessor_fact(object, atom, receiver_layout, depth, slot, holder);
-        self.record_accessor_entry(
-            site,
-            AccessorFieldCache {
-                receiver: receiver_shape,
-                layout: receiver_layout,
-                prototype,
-                holder,
-                slot: slot as u16,
-                slot_accessor,
-                cell,
-                next: NO_ACCESSOR_FIELD,
-                getter: Value::UNDEFINED,
-                answer: super::AccessorForward::None,
-            },
-        );
+        let entry = Self::accessor_entry((receiver_shape, receiver_layout, prototype), holder, slot, slot_accessor, cell);
+        self.record_accessor_entry(site, entry);
+    }
+
+    /// The accessor cache entry for the receiver `(shape, layout, prototype)` whose accessor at `slot`
+    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the chain's cell.
+    /// Its getter is not read yet.
+    fn accessor_entry(
+        receiver: (u32, u32, Value),
+        holder: Value,
+        slot: usize,
+        slot_accessor: super::SlotAccessor,
+        cell: crate::heap::ChainCell,
+    ) -> AccessorFieldCache {
+        let (receiver_shape, layout, prototype) = receiver;
+        AccessorFieldCache {
+            receiver: receiver_shape,
+            layout,
+            prototype,
+            holder,
+            slot: slot as u16,
+            slot_accessor,
+            cell,
+            next: NO_ACCESSOR_FIELD,
+            getter: Value::UNDEFINED,
+            answer: super::AccessorForward::None,
+        }
+    }
+
+    /// The entry of an own accessor at `slot` of the receiver `(shape, layout, prototype)` that
+    /// `record_accessor_field_cache` records for `site`, with its fact.
+    fn record_own_accessor(&mut self, site: usize, object: Value, atom: Atom, receiver: (u32, u32, Value), slot: usize) {
+        let (receiver_shape, receiver_layout, prototype) = receiver;
+        let Some(cell) = self.chain_cell(prototype, 0) else {
+            return;
+        };
+        let slot_accessor = self.slot_accessor(receiver_shape, slot);
+        self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
+        let entry = Self::accessor_entry((receiver_shape, receiver_layout, prototype), OWN_ACCESSOR, slot, slot_accessor, cell);
+        self.record_accessor_entry(site, entry);
+    }
+
+    /// The walk `record_accessor_field_cache` makes up the prototypes from `prototype` for `atom`:
+    /// the first ordinary prototype whose shape holds the name, with its slot and how many links
+    /// above the receiver it is. `None` where the walk meets an arguments object, a prototype
+    /// without an ordinary shape that answers the name, or more links than a `u8` counts.
+    fn accessor_holder_walk(&self, atom: Atom, prototype: Value) -> Option<(Value, usize, u8)> {
+        let mut link = prototype;
+        let mut depth = 0u8;
+        loop {
+            let data = self.heap.ordinary_object(link)?;
+            if data.is_arguments_object() || self.shape_property_lookup(link, atom).is_none() {
+                return None;
+            }
+            depth = depth.checked_add(1)?;
+            if let Some(slot) = self.shape_slot(data.shape(), atom) {
+                return Some((link, slot, depth));
+            }
+            link = data.proto();
+        }
     }
 
     /// Records in the fact table the accessor an entry of `record_accessor_cache` proved:
@@ -3641,7 +3869,7 @@ impl Vm {
     /// and symbol-keyed reads (`Vm::proved_getter`).
     #[inline(always)]
     pub(super) fn fact_accessor(&self, receiver: &Object, key: PropertyKey, setter: bool) -> Option<Option<Value>> {
-        use super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
+        use super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR};
         let key32 = key.key32()?;
         let layout = receiver.layout_id();
         let word = self.symbol_load_proofs.word(layout, key32)?;
@@ -3658,6 +3886,13 @@ impl Vm {
             }
         };
         let slot = word.slot();
+        self.fact_accessor_answer(kind, holder, slot, setter)
+    }
+
+    /// The accessor a symbol load fact of `kind` names at `slot` of `holder`: the setter or the getter,
+    /// read from the holder's slot or its accessor pair. `None` where the fact does not answer.
+    fn fact_accessor_answer(&self, kind: u64, holder: &Object, slot: usize, setter: bool) -> Option<Option<Value>> {
+        use super::symbol_load_proof::{KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         // SAFETY: the fact names `slot` of the holder's shape: the layout fixes an own holder's,
         // and the subjects that hold the entry an inherited one's.
         let stored = || unsafe { self.heap.property_get_shaped(holder, slot) };
@@ -3752,70 +3987,95 @@ impl Vm {
         let receiver = self.shape_property_lookup(object, atom)?;
         let function_receiver = object.direct_object_index().is_none() && self.heap.function(object).is_some();
         if let Some((hit, _, proof)) = self.cached_inherited_field_value(site, receiver, function_receiver) {
-            if let Some(proof) = proof {
-                self.prove_inherited_chain(proof);
-            }
-            self.profile
-                .field_cache_hit(usize::from(hit.tier), hit.depth);
+            let value = self.finish_inherited_field_hit(hit, proof);
             #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 3);
-            return Some(hit.value);
+            self.record_field_probe_path(site, atom, PROBE_INHERITED_HIT);
+            return Some(value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
         if self.own_field_accessor(object, receiver, own, atom) {
             return None;
         }
+        if let Some((entry, slot, value)) = self.shaped_data_entry(object, receiver, own, atom) {
+            #[cfg(feature = "profile-lane-exits")]
+            self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
+            return Some(self.record_data_field_hit(site, slot, entry, value));
+        }
+        let shape_holds_own = self.shape_holds_own_name(object, atom);
+        let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
+        #[cfg(feature = "profile-lane-exits")]
+        self.record_field_probe_path(site, atom, PROBE_INHERITED_LOOKUP);
+        self.record_walked_inherited_field(site, cache, &shapes);
+        Some(value)
+    }
+
+    /// The entry and value of a data field of `object` that `own` (the receiver's own slot of
+    /// `atom`, if any) or its immediate prototype holds in a slot a field cache entry can name.
+    fn shaped_data_entry(&self, object: Value, receiver: &Object, own: Option<usize>, atom: Atom) -> Option<(FieldCache, usize, Value)> {
         if let Some(slot) = own
             && let Some(value) = self.heap.property_get(receiver, slot)
         {
-            #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 4);
-            if slot < FIELD_CACHE_SLOT_CAPACITY {
-                self.record_field_cache(
-                    site,
-                    FieldCache {
-                        receiver: receiver.shape(),
-                        holder: NO_FIELD_HOLDER,
-                        slot: slot as u16,
-                        holder_id: NO_FIELD_HOLDER_LAYOUT,
-                    },
-                );
-            }
-            return Some(value);
+            let entry = FieldCache {
+                receiver: receiver.shape(),
+                holder: NO_FIELD_HOLDER,
+                slot: slot as u16,
+                holder_id: NO_FIELD_HOLDER_LAYOUT,
+            };
+            return Some((entry, slot, value));
         }
-        if let Some((holder_shape, holder_id, slot, value)) = self.immediate_prototype_data_field(object, atom)
-            && slot < FIELD_CACHE_SLOT_CAPACITY
-        {
-            #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 4);
-            self.record_field_cache(
-                site,
-                FieldCache {
-                    receiver: receiver.shape(),
-                    holder: holder_shape,
-                    slot: slot as u16,
-                    holder_id,
-                },
-            );
-            return Some(value);
+        let (holder_shape, holder_id, slot, value) = self.immediate_prototype_data_field(object, atom)?;
+        if slot >= FIELD_CACHE_SLOT_CAPACITY {
+            return None;
         }
-        // A shape holds every own name of an ordinary object, every named own property of a
-        // direct array (whose elements and virtual length the caller's shape lookup excludes),
-        // every own name `function_links_answer` admits of a function, and every own name of
-        // a collection, date, regexp, promise or iterator (`ordinary_builtin_object`).
-        let shape_holds_own = self.heap.ordinary_object(object).is_some()
-            || self.heap.array(object).is_some()
-            || self.heap.function(object).is_some() && self.function_links_answer(atom)
-            || self.heap.ordinary_builtin_object(object).is_some();
-        let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
-        #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(site, atom, 5);
+        let entry = FieldCache {
+            receiver: receiver.shape(),
+            holder: holder_shape,
+            slot: slot as u16,
+            holder_id,
+        };
+        Some((entry, slot, value))
+    }
+
+    /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
+    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache, shapes: &[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]) {
         if self.field_cache_records(site) {
             self.note_field_cache_write(site);
             let depth = usize::from(cache.depth);
             self.record_inherited_field(site, cache, &shapes[..depth]);
         }
-        Some(value)
+    }
+
+    /// The inherited data field `field_miss_data_value` answers from a recorded entry: its
+    /// walk's proof is kept, and the hit is counted.
+    fn finish_inherited_field_hit(&mut self, hit: FieldCacheHit, proof: Option<InheritedChainProof>) -> Value {
+        if let Some(proof) = proof {
+            self.prove_inherited_chain(proof);
+        }
+        self.profile
+            .field_cache_hit(usize::from(hit.tier), hit.depth);
+        hit.value
+    }
+
+    /// Records the data field `field_miss_data_value` read at `slot` as `entry`, for the next
+    /// read, when `slot` fits a field cache slot, and returns the value.
+    fn record_data_field_hit(&mut self, site: usize, slot: usize, entry: FieldCache, value: Value) -> Value {
+        if slot < FIELD_CACHE_SLOT_CAPACITY {
+            self.record_field_cache(site, entry);
+        }
+        value
+    }
+
+    /// Whether a shape of `object` holds its own `atom` (`field_miss_data_value` reads an inherited
+    /// name through the walk only when the shape does not).
+    fn shape_holds_own_name(&self, object: Value, atom: Atom) -> bool {
+        // A shape holds every own name of an ordinary object, every named own property of a
+        // direct array (whose elements and virtual length the caller's shape lookup excludes),
+        // every own name `function_links_answer` admits of a function, and every own name of
+        // a collection, date, regexp, promise or iterator (`ordinary_builtin_object`).
+        self.heap.ordinary_object(object).is_some()
+            || self.heap.array(object).is_some()
+            || self.heap.function(object).is_some() && self.function_links_answer(atom)
+            || self.heap.ordinary_builtin_object(object).is_some()
     }
 
     /// Whether `object`'s own `atom`, at `slot` of `receiver`'s shape where it has one, is an
@@ -3878,20 +4138,7 @@ impl Vm {
         receiver: &Object,
         function_receiver: bool,
     ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
-        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
-        // index was installed together with its entry.
-        let mut index = unsafe { self.inherited_field_indices.get_unchecked(site) };
-        let cache = loop {
-            if index == NO_INHERITED_FIELD {
-                return None;
-            }
-            // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
-            let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-            if cache.receiver == receiver.shape() {
-                break cache;
-            }
-            index = cache.next;
-        };
+        let (index, cache) = self.inherited_entry_for(site, receiver.shape())?;
         if function_receiver && !cache.function_links {
             return None;
         }
@@ -3902,39 +4149,12 @@ impl Vm {
         };
         let first = receiver.proto();
         if cache.proved && cache.proved_prototype == receiver.proto_link() {
-            let value = match cache.answer {
-                InheritedFieldAnswer::Slot(slot) => {
-                    // A holder in the object records, as most prototypes are, without the
-                    // out-of-line lookup of one in a slot.
-                    let holder = self.heap.object(cache.proved_holder)?;
-                    // SAFETY: the proof keeps the holder and its recorded shape.
-                    unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }?
-                }
-                InheritedFieldAnswer::Absent => Value::UNDEFINED,
-            };
+            let value = self.proved_inherited_answer(cache)?;
             return Some((hit(value), index, None));
         }
-        let mut prototype = first;
-        let mut holder = None;
-        let mut holder_value = Value::UNDEFINED;
-        for &shape in self.heap.dependencies().inherited_chain(cache) {
-            let data = self.inherited_chain_link(prototype, cache.atom, cache.function_links)?;
-            if data.ordinary_shape() != shape {
-                return None;
-            }
-            holder_value = prototype;
-            prototype = data.proto();
-            holder = Some(data);
-        }
-        let value = match cache.answer {
-            // SAFETY: the holder's shape was recorded together with this data slot.
-            InheritedFieldAnswer::Slot(slot) => unsafe {
-                self.heap.property_get_shaped(holder?, usize::from(slot))
-            }?,
-            // Every recorded shape lacks the name, and the chain still ends here.
-            InheritedFieldAnswer::Absent if prototype.is_null() => Value::UNDEFINED,
-            InheritedFieldAnswer::Absent => return None,
-        };
+        let (prototype, holder_value, holder) =
+            self.walk_recorded_chain(first, cache.atom, cache.function_links, self.heap.dependencies().inherited_chain(cache))?;
+        let value = self.walked_inherited_answer(cache.answer, prototype, holder)?;
         let proof = InheritedChainProof {
             index,
             prototype: first,
@@ -3942,6 +4162,75 @@ impl Vm {
             depth: cache.depth,
         };
         Some((hit(value), index, Some(proof)))
+    }
+
+    /// The entry of the inherited field cache site `site` recorded for the receiver shape `shape`,
+    /// with its index, following the site's chain of entries.
+    fn inherited_entry_for(&self, site: usize, shape: u32) -> Option<(u32, &InheritedFieldCache)> {
+        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
+        // index was installed together with its entry.
+        let mut index = unsafe { self.inherited_field_indices.get_unchecked(site) };
+        loop {
+            if index == NO_INHERITED_FIELD {
+                return None;
+            }
+            // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
+            let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
+            if cache.receiver == shape {
+                return Some((index, cache));
+            }
+            index = cache.next;
+        }
+    }
+
+    /// The value of a proved inherited entry, which holds its answer in the recorded holder.
+    fn proved_inherited_answer(&self, cache: &InheritedFieldCache) -> Option<Value> {
+        match cache.answer {
+            InheritedFieldAnswer::Slot(slot) => {
+                // A holder in the object records, as most prototypes are, without the
+                // out-of-line lookup of one in a slot.
+                let holder = self.heap.object(cache.proved_holder)?;
+                // SAFETY: the proof keeps the holder and its recorded shape.
+                unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }
+            }
+            InheritedFieldAnswer::Absent => Some(Value::UNDEFINED),
+        }
+    }
+
+    /// The value a walked inherited entry answers with, from the holder the walk reached.
+    fn walked_inherited_answer(&self, answer: InheritedFieldAnswer, prototype: Value, holder: Option<&Object>) -> Option<Value> {
+        match answer {
+            // SAFETY: the holder's shape was recorded together with this data slot.
+            InheritedFieldAnswer::Slot(slot) => unsafe { self.heap.property_get_shaped(holder?, usize::from(slot)) },
+            // Every recorded shape lacks the name, and the chain still ends here.
+            InheritedFieldAnswer::Absent if prototype.is_null() => Some(Value::UNDEFINED),
+            InheritedFieldAnswer::Absent => None,
+        }
+    }
+
+    /// The walk of `cached_inherited_field_value` over the prototypes `chain` recorded from
+    /// `first`, each an ordinary object of its recorded shape: the prototype the walk ends at, the
+    /// last prototype it passed, and that prototype's data object.
+    fn walk_recorded_chain<'a>(
+        &'a self,
+        first: Value,
+        atom: Atom,
+        function_links: bool,
+        chain: &[u32],
+    ) -> Option<(Value, Value, Option<&'a Object>)> {
+        let mut prototype = first;
+        let mut holder = None;
+        let mut holder_value = Value::UNDEFINED;
+        for &shape in chain {
+            let data = self.inherited_chain_link(prototype, atom, function_links)?;
+            if data.ordinary_shape() != shape {
+                return None;
+            }
+            holder_value = prototype;
+            prototype = data.proto();
+            holder = Some(data);
+        }
+        Some((prototype, holder_value, holder))
     }
 
     /// Records that a walk proved inherited entry `proof.index`'s chain. Every link becomes
@@ -3985,6 +4274,45 @@ impl Vm {
         self.shape_property_lookup(value, atom)
     }
 
+    /// The answer `inherited_field` takes from the prototype `data` at `depth` holding the name in its
+    /// data slot `slot`: the entry records the slot, and the value is the slot's. `None` where the
+    /// answer is not cached: the immediate prototype is the regular field cache's holder tier, and
+    /// an accessor or an out-of-range slot is not a data field a cache entry names.
+    fn inherited_slot_answer(&self, cache: &mut InheritedFieldCache, depth: usize, data: &Object, slot: usize) -> Option<Value> {
+        if depth == 0 || slot >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
+            return None;
+        }
+        cache.answer = InheritedFieldAnswer::Slot(slot as u16);
+        self.heap.property_get(data, slot)
+    }
+
+    /// Whether an absence of `atom` down the chain of `object` may be cached: shapes alone prove a
+    /// name absent only for a receiver whose shape holds every own property of that name
+    /// (`shape_holds_own`); an arguments object's indices and other index names stay uncached.
+    fn inherited_absence_cacheable(&self, object: &Object, shape_holds_own: bool, atom: Atom) -> bool {
+        shape_holds_own && !object.is_arguments_object() && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+    }
+
+    /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
+    /// and no answer yet.
+    fn inherited_field_entry(shape: u32, atom: Atom, function_links: bool) -> InheritedFieldCache {
+        InheritedFieldCache {
+            receiver: shape,
+            atom,
+            chain: 0,
+            depth: 0,
+            function_links,
+            answer: InheritedFieldAnswer::Absent,
+            proved: false,
+            proved_prototype: crate::heap::ProtoLink::NULL,
+            proved_layout: crate::heap::NO_PROVED_LAYOUT,
+            proved_holder: Value::UNDEFINED,
+            constant: Value::UNDEFINED,
+            constant_watch: None,
+            next: NO_INHERITED_FIELD,
+        }
+    }
+
     /// A data field of `atom` held more than one prototype above `object`, which lacks it,
     /// with every prototype on the way a non-dictionary object `inherited_chain_link` passes:
     /// the cache entry that answers the load again, and the value.
@@ -4002,27 +4330,8 @@ impl Vm {
         let function_links = self.function_links_answer(atom);
         // The chain's shapes, which `record_inherited_field` interns as the entry's `chain`.
         let mut shapes = [NO_FIELD_HOLDER; INHERITED_FIELD_CACHE_MAX_DEPTH];
-        let mut cache = InheritedFieldCache {
-            receiver: object.shape(),
-            atom,
-            chain: 0,
-            depth: 0,
-            function_links,
-            answer: InheritedFieldAnswer::Absent,
-            proved: false,
-            proved_prototype: crate::heap::ProtoLink::NULL,
-            proved_layout: crate::heap::NO_PROVED_LAYOUT,
-            proved_holder: Value::UNDEFINED,
-            constant: Value::UNDEFINED,
-            constant_watch: None,
-            next: NO_INHERITED_FIELD,
-        };
-        // Shapes alone prove a name absent only for a receiver whose shape holds every own
-        // property of that name (`shape_holds_own`); an arguments object's indices and other
-        // index names, and any exotic receiver's own answers, stay uncached.
-        let absence_cacheable = shape_holds_own
-            && !object.is_arguments_object()
-            && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX);
+        let mut cache = Self::inherited_field_entry(object.shape(), atom, function_links);
+        let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
         let mut prototype = object.proto();
         for depth in 0..INHERITED_FIELD_CACHE_MAX_DEPTH {
             if prototype.is_null() {
@@ -4030,20 +4339,14 @@ impl Vm {
             }
             let data = self.inherited_chain_link(prototype, atom, function_links)?;
             let shape = data.shape();
-            if data.has_exotic_access()
-                || self.shape_is_dictionary(shape)
-            {
+            if data.has_exotic_access() || self.shape_is_dictionary(shape) {
                 return None;
             }
             shapes[depth] = shape;
             cache.depth = (depth + 1) as u8;
             if let Some(slot) = self.shape_slot(shape, atom) {
-                // The immediate prototype is the regular field cache's holder tier.
-                if depth == 0 || slot >= FIELD_CACHE_SLOT_CAPACITY || self.slot_holds_accessor(data, slot) {
-                    return None;
-                }
-                cache.answer = InheritedFieldAnswer::Slot(slot as u16);
-                return Some((cache, shapes, self.heap.property_get(data, slot)?));
+                let value = self.inherited_slot_answer(&mut cache, depth, data, slot)?;
+                return Some((cache, shapes, value));
             }
             prototype = data.proto();
         }
@@ -4149,172 +4452,222 @@ impl Vm {
                 return Ok(true);
             }
         }
-        let typed_array_index = if matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(self.atom_name(atom)) {
-                super::object_descriptors::TypedArrayIndexKey::Index(index) => {
-                    if target == receiver {
-                        return self.typed_array_set(p, target, index, value);
-                    }
-                    if self
-                        .typed_array_length(target)
-                        .is_some_and(|length| index < length)
-                    {
-                        Some(index)
-                    } else {
-                        return Ok(true);
-                    }
-                }
-                super::object_descriptors::TypedArrayIndexKey::Invalid => {
-                    if target == receiver
-                        && let Some(kind) = self.typed_array_kind(target)
-                    {
-                        self.typed_array_convert_value(p, kind, value)?;
-                    }
-                    return Ok(true);
-                }
-                super::object_descriptors::TypedArrayIndexKey::NotCanonical => None,
-            }
-        } else {
-            None
+        let in_range = match self.typed_array_target_set(p, target, receiver, atom, value)? {
+            TypedArrayTargetSet::Settled(done) => return Ok(done),
+            TypedArrayTargetSet::InRange => true,
+            TypedArrayTargetSet::Ordinary => false,
         };
-        if let Some((target, handler)) = self.proxy_parts(target) {
-            return self.proxy_set(
-                p,
-                target,
-                handler,
-                receiver,
-                PropertyKey::string(atom),
-                value,
-            );
+        if let Some((proxy, handler)) = self.proxy_parts(target) {
+            return self.proxy_set(p, proxy, handler, receiver, PropertyKey::string(atom), value);
         }
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
+        let found = match self.ordinary_set_owner(p, target, receiver, atom, value, in_range)? {
+            OrdinarySetOwner::Settled(done) => return Ok(done),
+            OrdinarySetOwner::Found(found) => found,
+        };
+        self.set_on_receiver(p, target, receiver, atom, value, found)
+    }
 
-        let mut current = target;
-        let mut found = typed_array_index.map(|_| (target, DEFAULT_PROPERTY_ATTRIBUTES));
-        while found.is_none() {
-            if matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
-                match Self::typed_array_index_key(self.atom_name(atom)) {
-                    super::object_descriptors::TypedArrayIndexKey::Index(index)
-                        if current == receiver =>
-                    {
-                        return self.typed_array_set(p, current, index, value);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Invalid
-                        if current == receiver =>
-                    {
-                        if let Some(kind) = self.typed_array_kind(current) {
-                            self.typed_array_convert_value(p, kind, value)?;
-                        }
-                        return Ok(true);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Index(index)
-                        if self
-                            .typed_array_length(current)
-                            .is_some_and(|length| index < length) =>
-                    {
-                        found = Some((current, DEFAULT_PROPERTY_ATTRIBUTES));
-                        break;
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Index(_)
-                    | super::object_descriptors::TypedArrayIndexKey::Invalid => {
-                        return Ok(true);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
+    /// The typed array step of `set_property_with_receiver` on its target.
+    fn typed_array_target_set(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<TypedArrayTargetSet, JsError> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+            return Ok(TypedArrayTargetSet::Ordinary);
+        }
+        match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index) => {
+                if target == receiver {
+                    return self.typed_array_set(p, target, index, value).map(TypedArrayTargetSet::Settled);
+                }
+                if self
+                    .typed_array_length(target)
+                    .is_some_and(|length| index < length)
+                {
+                    Ok(TypedArrayTargetSet::InRange)
+                } else {
+                    Ok(TypedArrayTargetSet::Settled(true))
                 }
             }
-            if let Some((target, handler)) = self.proxy_parts(current) {
-                return self.proxy_set(
-                    p,
-                    target,
-                    handler,
-                    receiver,
-                    PropertyKey::string(atom),
-                    value,
-                );
+            TypedArrayIndexKey::Invalid => {
+                if target == receiver
+                    && let Some(kind) = self.typed_array_kind(target)
+                {
+                    self.typed_array_convert_value(p, kind, value)?;
+                }
+                Ok(TypedArrayTargetSet::Settled(true))
             }
-            let held = if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-                && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+            TypedArrayIndexKey::NotCanonical => Ok(TypedArrayTargetSet::Ordinary),
+        }
+    }
+
+    /// The prototype walk of `set_property_with_receiver`: the object on the target's chain that
+    /// holds `atom`, with its attributes. `in_range` means the target's typed array already holds it.
+    fn ordinary_set_owner(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+        in_range: bool,
+    ) -> Result<OrdinarySetOwner, JsError> {
+        let mut found = in_range.then_some((target, DEFAULT_PROPERTY_ATTRIBUTES));
+        let mut current = target;
+        while found.is_none() {
+            match self.ordinary_set_level(p, current, receiver, atom, value)? {
+                OrdinarySetLevel::Settled(done) => return Ok(OrdinarySetOwner::Settled(done)),
+                OrdinarySetLevel::Held(attributes) => {
+                    found = Some((current, attributes));
+                    break;
+                }
+                OrdinarySetLevel::Next(next) => current = next,
+                OrdinarySetLevel::End => break,
+            }
+        }
+        if let Some(done) = self.settle_found_owner(p, found, receiver, value)? {
+            return Ok(OrdinarySetOwner::Settled(done));
+        }
+        Ok(OrdinarySetOwner::Found(found))
+    }
+
+    /// One level of `ordinary_set_owner`, at `current`.
+    fn ordinary_set_level(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<OrdinarySetLevel, JsError> {
+        if let Some(level) = self.typed_array_level(p, current, receiver, atom, value)? {
+            return Ok(level);
+        }
+        if let Some((target, handler)) = self.proxy_parts(current) {
+            return self
+                .proxy_set(p, target, handler, receiver, PropertyKey::string(atom), value)
+                .map(OrdinarySetLevel::Settled);
+        }
+        if let Some(attributes) = self.own_held_attributes(current, atom) {
+            return Ok(OrdinarySetLevel::Held(attributes));
+        }
+        let Some(data) = self.object_data(current) else {
+            return Ok(OrdinarySetLevel::End);
+        };
+        let next = data.proto();
+        if next.is_null() {
+            return Ok(OrdinarySetLevel::End);
+        }
+        Ok(OrdinarySetLevel::Next(next))
+    }
+
+    /// The typed array part of `ordinary_set_level`: `None` where `current` does not decide the
+    /// name by its typed array.
+    fn typed_array_level(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<Option<OrdinarySetLevel>, JsError> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
+            return Ok(None);
+        }
+        let level = match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index) if current == receiver => {
+                OrdinarySetLevel::Settled(self.typed_array_set(p, current, index, value)?)
+            }
+            TypedArrayIndexKey::Invalid if current == receiver => {
+                if let Some(kind) = self.typed_array_kind(current) {
+                    self.typed_array_convert_value(p, kind, value)?;
+                }
+                OrdinarySetLevel::Settled(true)
+            }
+            TypedArrayIndexKey::Index(index)
+                if self
+                    .typed_array_length(current)
+                    .is_some_and(|length| index < length) =>
             {
-                self.own_index_attributes(current, index as usize, Some(atom))
-            } else {
-                let own_slot = self.own_shape_slot(current, atom);
-                self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
-                    .filter(|attributes| {
-                        attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
-                    })
-            };
-            if let Some(attributes) = held {
-                found = Some((current, attributes));
-                break;
+                OrdinarySetLevel::Held(DEFAULT_PROPERTY_ATTRIBUTES)
             }
-            let Some(data) = self.object_data(current) else {
-                break;
-            };
-            current = data.proto();
-            if current.is_null() {
-                break;
-            }
-        }
+            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => OrdinarySetLevel::Settled(true),
+            TypedArrayIndexKey::NotCanonical => return Ok(None),
+        };
+        Ok(Some(level))
+    }
 
-        if let Some((_, attributes)) = found {
-            if attributes.accessor {
-                let Some(setter) = attributes.setter else {
-                    return Ok(false);
-                };
-                self.call_value(p, setter, receiver, &[value])?;
-                return Ok(true);
-            }
-            if !attributes.writable {
-                return Ok(false);
-            }
+    /// The attributes of the own property `atom` of `current` that `ordinary_set_level` finds held.
+    fn own_held_attributes(&self, current: Value, atom: Atom) -> Option<PropertyAttributes> {
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+        {
+            return self.own_index_attributes(current, index as usize, Some(atom));
         }
+        let own_slot = self.own_shape_slot(current, atom);
+        self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
+            .filter(|attributes| {
+                attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
+            })
+    }
 
+    /// The write `found` settles before the receiver: a setter call, or a refusal of a read-only
+    /// data property. `None` where the write goes on to the receiver.
+    fn settle_found_owner(
+        &mut self,
+        p: &ResidualProgram,
+        found: Option<(Value, PropertyAttributes)>,
+        receiver: Value,
+        value: Value,
+    ) -> Result<Option<bool>, JsError> {
+        let Some((_, attributes)) = found else {
+            return Ok(None);
+        };
+        if attributes.accessor {
+            let Some(setter) = attributes.setter else {
+                return Ok(Some(false));
+            };
+            self.call_value(p, setter, receiver, &[value])?;
+            return Ok(Some(true));
+        }
+        if !attributes.writable {
+            return Ok(Some(false));
+        }
+        Ok(None)
+    }
+
+    /// The receiver half of `set_property_with_receiver`: the data property is created or updated
+    /// on the receiver, unless the receiver refuses it.
+    fn set_on_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+        found: Option<(Value, PropertyAttributes)>,
+    ) -> Result<bool, JsError> {
         let receiver = self.descriptor_forwarding_target(receiver);
         if self
             .object_data(receiver)
             .is_some_and(Object::is_module_namespace)
         {
-            let key = self.heap.alloc_string(self.atom_value(atom));
-            let descriptor = self.object_get_own_property_descriptor(p, &[receiver, key])?;
-            if descriptor.is_undefined() {
-                return Ok(false);
-            }
-            let current = self
-                .descriptor_field(p, descriptor, self.runtime_atoms.value)?
-                .unwrap_or(Value::UNDEFINED);
-            return Ok(self.same_value(current, value));
+            return self.set_module_namespace_receiver(p, receiver, atom, value);
         }
-
         if !self.is_object_like(receiver) {
             return Ok(false);
         }
-        if matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(self.atom_name(atom)) {
-                super::object_descriptors::TypedArrayIndexKey::Index(index)
-                    if self
-                        .typed_array_length(receiver)
-                        .is_some_and(|length| index < length) =>
-                {
-                    return self.typed_array_set(p, receiver, index, value);
-                }
-                super::object_descriptors::TypedArrayIndexKey::Index(_)
-                | super::object_descriptors::TypedArrayIndexKey::Invalid => return Ok(false),
-                super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
-            }
+        if let Some(done) = self.exotic_receiver_set(p, receiver, atom, value) {
+            return done;
         }
-        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
-            return self.set_receiver_proxy_data_property(
-                p,
-                receiver,
-                PropertyKey::string(atom),
-                value,
-            );
-        }
-        let new_property = if target == receiver {
-            found.is_none_or(|(owner, _)| owner != receiver)
-        } else {
-            self.own_property(receiver, atom).is_none()
-        };
+        let new_property = self.receiver_new_property(target, receiver, atom, found);
         if !new_property
             && let Some(attributes) = self.property_attributes(receiver, PropertyKey::string(atom))
             && (attributes.accessor || !attributes.writable)
@@ -4322,6 +4675,74 @@ impl Vm {
             return Ok(false);
         }
         self.define_receiver_data_property(p, receiver, atom, value, new_property)
+    }
+
+    /// Whether the write of `set_on_receiver` creates the property on `receiver`: the owner it found
+    /// is the receiver itself, or the receiver does not hold the name.
+    fn receiver_new_property(&self, target: Value, receiver: Value, atom: Atom, found: Option<(Value, PropertyAttributes)>) -> bool {
+        if target == receiver {
+            found.is_none_or(|(owner, _)| owner != receiver)
+        } else {
+            self.own_property(receiver, atom).is_none()
+        }
+    }
+
+    /// The write `set_on_receiver` makes to an exotic receiver, a typed array or a proxy: `None` where
+    /// the receiver is ordinary, or a typed array's name is not one of its indices.
+    fn exotic_receiver_set(&mut self, p: &ResidualProgram, receiver: Value, atom: Atom, value: Value) -> Option<Result<bool, JsError>> {
+        if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
+            return Some(done);
+        }
+        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+            return Some(self.set_receiver_proxy_data_property(p, receiver, PropertyKey::string(atom), value));
+        }
+        None
+    }
+
+    /// The typed array step of `set_on_receiver`, when the receiver is a typed array and the name
+    /// is one of its indices; `None` otherwise.
+    fn typed_array_receiver_set(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Option<Result<bool, JsError>> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index)
+                if self
+                    .typed_array_length(receiver)
+                    .is_some_and(|length| index < length) =>
+            {
+                Some(self.typed_array_set(p, receiver, index, value))
+            }
+            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => Some(Ok(false)),
+            TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// The module namespace receiver of `set_on_receiver`: the write succeeds only when the value
+    /// already is the namespace's binding.
+    fn set_module_namespace_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        let key = self.heap.alloc_string(self.atom_value(atom));
+        let descriptor = self.object_get_own_property_descriptor(p, &[receiver, key])?;
+        if descriptor.is_undefined() {
+            return Ok(false);
+        }
+        let current = self
+            .descriptor_field(p, descriptor, self.runtime_atoms.value)?
+            .unwrap_or(Value::UNDEFINED);
+        Ok(self.same_value(current, value))
     }
 
     fn define_receiver_data_property(
@@ -4414,20 +4835,8 @@ impl Vm {
                     self.heap.root_value(key).unwrap(),
                 ],
             )?;
-            let descriptor = if current.is_undefined() {
-                super::object_descriptors::PropertyDescriptorRecord::data(
-                    self.heap.root_value(value).unwrap(),
-                )
-            } else {
-                if self.descriptor_field(p, current, self.runtime_atoms.get)?.is_some()
-                    || self.descriptor_field(p, current, self.runtime_atoms.set)?.is_some()
-                    || !self.descriptor_flag(current, self.runtime_atoms.writable)
-                {
-                    return Ok(false);
-                }
-                super::object_descriptors::PropertyDescriptorRecord::value(
-                    self.heap.root_value(value).unwrap(),
-                )
+            let Some(descriptor) = self.receiver_proxy_descriptor(p, current, value)? else {
+                return Ok(false);
             };
             self.define_own_property_record(
                 p,
@@ -4440,6 +4849,31 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The descriptor `set_receiver_proxy_data_property` defines with the rooted `value` over the
+    /// receiver's own descriptor `current`: the value alone for an absent property, or for an
+    /// existing writable data property. `None` where that existing property refuses the write.
+    fn receiver_proxy_descriptor(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        value: crate::heap::RootId,
+    ) -> Result<Option<super::object_descriptors::PropertyDescriptorRecord>, JsError> {
+        if current.is_undefined() {
+            return Ok(Some(super::object_descriptors::PropertyDescriptorRecord::data(
+                self.heap.root_value(value).unwrap(),
+            )));
+        }
+        if self.descriptor_field(p, current, self.runtime_atoms.get)?.is_some()
+            || self.descriptor_field(p, current, self.runtime_atoms.set)?.is_some()
+            || !self.descriptor_flag(current, self.runtime_atoms.writable)
+        {
+            return Ok(None);
+        }
+        Ok(Some(super::object_descriptors::PropertyDescriptorRecord::value(
+            self.heap.root_value(value).unwrap(),
+        )))
     }
 
     pub(super) fn set_shape_property(
@@ -4679,17 +5113,21 @@ impl Vm {
             return None;
         }
         let slot = cache.slot as usize;
-        // Integrity changes can update descriptor attributes without changing the
-        // receiver's shape. Recheck the current own descriptor before bypassing the
-        // ordinary SetField path, which must observe read-only and accessor semantics.
-        if self.property_shape_slot(data.shape(), PropertyKey::string(atom)) != Some(slot)
-            || !self
-                .property_attributes(object, PropertyKey::string(atom))
-                .is_some_and(|attributes| attributes.writable && !attributes.accessor)
-        {
+        if !self.own_slot_writable_now(object, data.shape(), atom, slot) {
             return None;
         }
         Some(slot)
+    }
+
+    /// Whether `atom` still names the own data slot `slot` of `object` (of `shape`) and its descriptor
+    /// is writable. Integrity changes can update descriptor attributes without changing the
+    /// receiver's shape, so `cached_own_writable_slot` rechecks the current own descriptor before
+    /// bypassing the ordinary SetField path, which must observe read-only and accessor semantics.
+    fn own_slot_writable_now(&self, object: Value, shape: u32, atom: Atom, slot: usize) -> bool {
+        self.property_shape_slot(shape, PropertyKey::string(atom)) == Some(slot)
+            && self
+                .property_attributes(object, PropertyKey::string(atom))
+                .is_some_and(|attributes| attributes.writable && !attributes.accessor)
     }
 
     /// A cached own-data store or a cached property add to an ordinary object: neither runs
@@ -4764,6 +5202,47 @@ impl Vm {
         site: u16,
         strict: bool,
     ) -> Result<(), JsError> {
+        if self.set_field_base_checks(p, object, atom, value)? {
+            return Ok(());
+        }
+        if let Some((target, handler)) = self.proxy_parts(object) {
+            return self.set_field_through_proxy(p, object, target, handler, atom, value, strict);
+        }
+        if !self.is_object_like(object) {
+            return self.set_field_on_primitive(p, object, atom, value, strict);
+        }
+        let own = self.own_property(object, atom).is_some();
+        // Private initialization owns the receiver's hidden storage. A Proxy
+        // in its public prototype chain cannot observe or mediate that write.
+        if !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object) {
+            return self.set_property_with_program_mode(p, object, atom, value, strict);
+        }
+        if self.set_accessor_or_refusal(p, object, atom, value, site, strict, own)? {
+            return Ok(());
+        }
+        if self.is_array_length_store(object, atom) {
+            return self.set_array_length_field(p, object, value, strict);
+        }
+        self.set_field_store(p, object, atom, value, site)
+    }
+
+    /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name
+    /// is stored directly, an unspecialized program writes generically, and a specialized one writes
+    /// through the field caches.
+    fn set_field_store(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, site: u16) -> Result<(), JsError> {
+        if self.is_private_name(atom) {
+            self.set_property(object, atom, value)?;
+            return Ok(());
+        }
+        if !self.specialized || !p.specialized {
+            return self.set_property_with_program(p, object, atom, value);
+        }
+        self.set_field_store_cached(object, atom, value, site)
+    }
+
+    /// The checks `set_field_uncached` makes first: a wasm GC object and a nullish base refuse the
+    /// write, and a private name's own store settles it. `true` where the write is settled.
+    fn set_field_base_checks(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value) -> Result<bool, JsError> {
         if self.is_wasm_gc_object(object) {
             return Err(self.wasm_gc_opaque_error(p));
         }
@@ -4775,112 +5254,151 @@ impl Vm {
             let key = self.atom_name(atom).to_owned();
             return Err(self.nullish_assignment_error(p, object, &key));
         }
-        if self.is_private_name(atom) && self.set_private_field_value(p, object, atom, value) {
-            return Ok(());
-        }
-        if let Some((target, handler)) = self.proxy_parts(object) {
-            if self.is_private_name(atom) {
-                if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private() {
-                    let extensible = self.object_is_extensible(p, &[object])?;
-                    if !self.truthy(extensible) {
-                        return Err(self.type_error(
-                            p,
-                            "Cannot add private field to a non-extensible object".into(),
-                        ));
-                    }
+        Ok(self.is_private_name(atom) && self.set_private_field_value(p, object, atom, value))
+    }
+
+    /// The store of `set_field_uncached` on a proxy base, which the proxy mediates unless the name
+    /// is private.
+    fn set_field_through_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        target: Value,
+        handler: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if self.is_private_name(atom) {
+            if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private() {
+                let extensible = self.object_is_extensible(p, &[object])?;
+                if !self.truthy(extensible) {
+                    return Err(self.type_error(
+                        p,
+                        "Cannot add private field to a non-extensible object".into(),
+                    ));
                 }
-                return self.set_shape_property(object, PropertyKey::string(atom), value);
             }
-            let written = self.proxy_set_mode(
-                p,
-                target,
-                handler,
-                object,
-                PropertyKey::string(atom),
-                value,
-                strict,
-            )?;
-            return if written || !strict {
-                Ok(())
-            } else {
-                Err(self.type_error(p, "cannot assign property through proxy".into()))
-            };
+            return self.set_shape_property(object, PropertyKey::string(atom), value);
         }
-        if !self.is_object_like(object) {
-            if self.is_private_name(atom) {
-                self.check_private_brand(p, object, atom)?;
-            }
-            let boxed = self.box_primitive_object(object)?;
-            let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-            return if succeeded || !strict {
-                Ok(())
-            } else {
-                Err(self.primitive_assignment_error(p, object, atom))
-            };
+        let written = self.proxy_set_mode(
+            p,
+            target,
+            handler,
+            object,
+            PropertyKey::string(atom),
+            value,
+            strict,
+        )?;
+        if written || !strict {
+            Ok(())
+        } else {
+            Err(self.type_error(p, "cannot assign property through proxy".into()))
         }
-        let own = self.own_property(object, atom).is_some();
-        // Private initialization owns the receiver's hidden storage. A Proxy
-        // in its public prototype chain cannot observe or mediate that write.
-        if !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object) {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+    }
+
+    /// The store of `set_field_uncached` on a primitive base, which writes through its box.
+    fn set_field_on_primitive(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
+        if self.is_private_name(atom) {
+            self.check_private_brand(p, object, atom)?;
         }
+        let boxed = self.box_primitive_object(object)?;
+        let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
+        if succeeded || !strict {
+            Ok(())
+        } else {
+            Err(self.primitive_assignment_error(p, object, atom))
+        }
+    }
+
+    /// The writes `set_field_uncached` settles before the ordinary store: an accessor the object
+    /// or its chain holds, and a data property the write cannot change. `true` where the write is
+    /// settled.
+    fn set_accessor_or_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: u16,
+        strict: bool,
+        own: bool,
+    ) -> Result<bool, JsError> {
         if let Some(attributes) = self.property_accessor(object, atom) {
-            if let Some(setter) = attributes.setter {
-                self.call_stored_setter(p, site, setter, object, value)?;
-            } else if strict || self.is_private_name(atom) {
-                return Err(self.rejected_assignment_error(p, object, atom, false));
-            }
-            return Ok(());
+            return self.write_accessor(p, object, atom, value, site, strict, attributes);
         }
         if own
             && self
                 .property_attributes(object, PropertyKey::string(atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
-            return if strict || self.is_private_name(atom) {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(())
-            };
+            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
         }
         if !own && self.inherited_write_blocked(object, atom) {
-            return if strict || self.is_private_name(atom) {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(())
-            };
+            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
         }
         if !own
             && self
                 .object_data(object)
                 .is_some_and(|object| !object.is_extensible())
         {
-            return if strict {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(())
-            };
+            return self.refuse_assignment(p, object, atom, strict);
         }
-        if atom == self.length_atom
+        Ok(false)
+    }
+
+    /// The write of `set_accessor_or_refusal` to an accessor: its setter is called, or the write is
+    /// refused where it has none and must throw. Always settles.
+    fn write_accessor(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: u16,
+        strict: bool,
+        attributes: PropertyAttributes,
+    ) -> Result<bool, JsError> {
+        if let Some(setter) = attributes.setter {
+            self.call_stored_setter(p, site, setter, object, value)?;
+        } else if strict || self.is_private_name(atom) {
+            return Err(self.rejected_assignment_error(p, object, atom, false));
+        }
+        Ok(true)
+    }
+
+    /// A refused write: an error where `throws`, and otherwise a write that is settled silently.
+    fn refuse_assignment(&mut self, p: &ResidualProgram, object: Value, atom: Atom, throws: bool) -> Result<bool, JsError> {
+        if throws {
+            Err(self.rejected_assignment_error(p, object, atom, false))
+        } else {
+            Ok(true)
+        }
+    }
+
+    /// Whether a store to `atom` on `object` is the length of an array, which `set_array_length`
+    /// writes (an arguments object's length is an ordinary property).
+    fn is_array_length_store(&self, object: Value, atom: Atom) -> bool {
+        atom == self.length_atom
             && self.heap.array(object).is_some()
             && !self
                 .object_data(object)
                 .is_some_and(Object::is_arguments_object)
-        {
-            let succeeded = self.set_array_length(p, object, value)?;
-            return if succeeded || !strict {
-                Ok(())
-            } else {
-                Err(self.type_error(p, "cannot delete non-configurable array element".into()))
-            };
+    }
+
+    /// The store of `set_field_uncached` to an array's length.
+    fn set_array_length_field(&mut self, p: &ResidualProgram, object: Value, value: Value, strict: bool) -> Result<(), JsError> {
+        let succeeded = self.set_array_length(p, object, value)?;
+        if succeeded || !strict {
+            Ok(())
+        } else {
+            Err(self.type_error(p, "cannot delete non-configurable array element".into()))
         }
-        if self.is_private_name(atom) {
-            self.set_property(object, atom, value)?;
-            return Ok(());
-        }
-        if !self.specialized || !p.specialized {
-            return self.set_property_with_program(p, object, atom, value);
-        }
+    }
+
+    /// The specialized store of `set_field_uncached`: a write through the field caches' entries
+    /// where they hold, and otherwise a generic write that fills them for the next one.
+    fn set_field_store_cached(&mut self, object: Value, atom: Atom, value: Value, site: u16) -> Result<(), JsError> {
         let site = self.field_cache_index(site);
         let existing = self
             .object_data(object)
@@ -4900,30 +5418,37 @@ impl Vm {
         }
         self.profile.field_cache(false);
         self.set_property(object, atom, value)?;
+        let added = existing.is_none();
+        self.fill_field_store_cache(site, object, atom, added, shape, layout, add_prototype_guard);
+        Ok(())
+    }
+
+    /// Fills the field caches after `set_field_store_cached`'s generic write: the entry of the
+    /// slot the property now holds, and when the write added the property, the add entry that
+    /// reproduces it from the shape it was added to.
+    fn fill_field_store_cache(
+        &mut self,
+        site: usize,
+        object: Value,
+        atom: Atom,
+        added: bool,
+        shape: u32,
+        layout: u32,
+        add_prototype_guard: Option<AddPrototypeGuard>,
+    ) {
         let data = self.object_data(object).unwrap();
         let slot = self
             .shape_slot(data.shape(), atom)
             .expect("property transition records the new shape slot");
         let data_shape = data.shape();
         if slot <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
-            if existing.is_none()
+            if added
                 && data_shape != shape
                 && slot == self.shapes[shape as usize].storage_len()
                 && !self.shape_is_dictionary(shape)
                 && let Some(prototype_guard) = add_prototype_guard
             {
-                let guarded = self.guarded_field_add(&prototype_guard);
-                self.record_field_add_cache(
-                    site,
-                    FieldAddCache {
-                        atom,
-                        source_shape: shape,
-                        target_shape: data_shape,
-                        slot: slot as u16,
-                        layouts: Object::add_layouts(layout, data_shape),
-                        ..guarded
-                    },
-                );
+                self.record_added_field(site, atom, (shape, layout), data_shape, slot, &prototype_guard);
             }
             self.record_field_cache(
                 site,
@@ -4935,7 +5460,32 @@ impl Vm {
                 },
             );
         }
-        Ok(())
+    }
+
+    /// Records the add entry of a property `atom` the write added at `slot`, which moved the object
+    /// from `source` (its shape and layout) to `target_shape`, as `prototype_guard` proved.
+    fn record_added_field(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        source: (u32, u32),
+        target_shape: u32,
+        slot: usize,
+        prototype_guard: &AddPrototypeGuard,
+    ) {
+        let (source_shape, layout) = source;
+        let guarded = self.guarded_field_add(prototype_guard);
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape,
+                target_shape,
+                slot: slot as u16,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..guarded
+            },
+        );
     }
 
     /// An empty add entry proving `guard`'s prototype chain, interned (`field_add_chains`).
@@ -5074,6 +5624,23 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
         }
+        self.define_field_missed(p, object, atom, value, site, shape, function)
+    }
+
+    /// The define of `define_field_cached` that its add entry does not answer: an overwrite of the
+    /// entry the site holds, or a define the class field may record as the add entry of the
+    /// transition it makes from `shape`.
+    fn define_field_missed(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: usize,
+        shape: u32,
+        function: u32,
+    ) -> Result<(), JsError> {
+        let key = PropertyKey::string(atom);
         if let Some(entry) = self.field_define_overwrite(object, atom) {
             self.define_class_field(p, object, key, value)?;
             self.record_field_cache(site, entry);
@@ -5090,25 +5657,40 @@ impl Vm {
             && slot == self.shapes[shape as usize].storage_len()
             && let Ok(slot) = u16::try_from(slot)
         {
-            // Once per transition: the add that creates `target_shape` seeds its slot from the
-            // class's declared type, once the added `value` satisfies it; later adds of the shape
-            // reuse this entry and its seed.
-            if let Some(ty) = declared_field_type(p, function, atom) {
-                self.heap.seed_declared_slot(target_shape, usize::from(slot), ty, value);
-            }
-            self.record_field_add_cache(
-                site,
-                FieldAddCache {
-                    atom,
-                    source_shape: shape,
-                    target_shape,
-                    slot,
-                    layouts: Object::add_layouts(layout, target_shape),
-                    ..FieldAddCache::EMPTY
-                },
-            );
+            self.record_class_field_add(p, function, site, atom, value, (shape, layout, target_shape, slot));
         }
         Ok(())
+    }
+
+    /// The add entry a class field define records once per transition (`define_field_missed`), from
+    /// `(shape, layout, target_shape, slot)`.
+    fn record_class_field_add(
+        &mut self,
+        p: &ResidualProgram,
+        function: u32,
+        site: usize,
+        atom: Atom,
+        value: Value,
+        transition: (u32, u32, u32, u16),
+    ) {
+        let (shape, layout, target_shape, slot) = transition;
+        // Once per transition: the add that creates `target_shape` seeds its slot from the
+        // class's declared type, once the added `value` satisfies it; later adds of the shape
+        // reuse this entry and its seed.
+        if let Some(ty) = declared_field_type(p, function, atom) {
+            self.heap.seed_declared_slot(target_shape, usize::from(slot), ty, value);
+        }
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape: shape,
+                target_shape,
+                slot,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..FieldAddCache::EMPTY
+            },
+        );
     }
 
     /// The own entry a define of `atom` on `object` may take next time as a plain value write
@@ -5320,7 +5902,7 @@ impl Vm {
         let (cache, kind) = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             (cache, 0)
         } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
-            (cache, 2)
+            (cache, POLYMORPHIC_HIT_TIER)
         } else {
             return false;
         };
@@ -5363,16 +5945,7 @@ impl Vm {
             return Err(self.nullish_assignment_error(p, object, &key));
         }
         if !self.is_object_like(object) {
-            if self.is_private_name(atom) {
-                self.check_private_brand(p, object, atom)?;
-            }
-            let boxed = self.box_primitive_object(object)?;
-            let written = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-            return if written || !strict {
-                Ok(())
-            } else {
-                Err(self.primitive_assignment_error(p, object, atom))
-            };
+            return self.set_field_on_primitive(p, object, atom, value, strict);
         }
         let written = if let Some((target, handler)) = self.proxy_parts(object) {
             self.proxy_set_mode(
@@ -5571,23 +6144,64 @@ impl Vm {
     /// subclasses share their parent's prefix reads them at a fixed offset), and how many name
     /// prototype-held fields.
     pub(super) fn field_site_report(&self) -> String {
-        let (mut sizes, mut own, mut one_slot, mut holders, mut overflowed) = ([0_usize; 4], 0, 0, 0, 0);
+        let FieldSiteCensus { sizes, overflowed, own, one_slot, holders } = self.megamorphic_site_census();
+        let [shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus] = sizes;
+        let reps = self.field_representation_line();
+        reps + "\n" + &format!(
+            "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
+            self.megamorphic_fields.len(), shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus,
+        )
+    }
+
+    /// The polymorphic sites, bucketed by how many entries each recorded.
+    fn megamorphic_site_census(&self) -> FieldSiteCensus {
+        let mut census = FieldSiteCensus {
+            sizes: [0; FIELD_SITE_BUCKET_BOUNDS.len() + 1],
+            own: 0,
+            one_slot: 0,
+            holders: 0,
+            overflowed: 0,
+        };
         for set in &self.megamorphic_fields {
             let entries: Vec<FieldCache> = match &set.overflow {
-                Some(overflow) => { overflowed += 1; overflow.values().copied().collect() }
+                Some(overflow) => {
+                    census.overflowed += 1;
+                    overflow.values().copied().collect()
+                }
                 None => set.recorded().copied().collect(),
             };
-            let bucket = match entries.len() { 0..=2 => 0, 3..=4 => 1, 5..=16 => 2, _ => 3 };
-            sizes[bucket] += 1;
+            census.sizes[field_site_bucket(entries.len())] += 1;
             if entries.iter().all(|entry| entry.holder == NO_FIELD_HOLDER) {
-                own += 1;
-                if entries.windows(2).all(|pair| pair[0].slot == pair[1].slot) { one_slot += 1; }
+                census.own += 1;
+                if entries.windows(FIELD_SITE_PAIR).all(|pair| pair[0].slot == pair[1].slot) {
+                    census.one_slot += 1;
+                }
             } else {
-                holders += 1;
+                census.holders += 1;
             }
         }
-        // The representation each own field a cache entry names holds across the live objects
-        // of its shape, the join of their values' classes (`SlotType`).
+        census
+    }
+
+    /// The `QUENCH_FIELD_REPS` line: how many own field cache entries name a slot of each
+    /// representation class, and how many slots no representation holds.
+    fn field_representation_line(&self) -> String {
+        use crate::typed_ir::SlotType;
+        let classes = self.joined_slot_classes();
+        let mut reps = [0_usize; SlotType::ALL.len()];
+        let own_entries = (0..self.field_caches.len()).map(|index| self.field_caches.get(index)).chain(self.megamorphic_fields.iter().flat_map(|set| set.recorded().copied().collect::<Vec<_>>()))
+            .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
+        for cache in own_entries {
+            reps[classes.get(&(cache.receiver, cache.slot)).copied().unwrap_or(SlotType::None) as usize] += 1;
+        }
+        let classes = SlotType::ALL.iter().map(|class|
+            format!("\"{}\":{}", class.label(), reps[*class as usize])).collect::<Vec<_>>().join(",");
+        format!("QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}", self.heap.unrepresented_slots())
+    }
+
+    /// The representation each own field a cache entry names holds across the live objects
+    /// of its shape, the join of their values' classes (`SlotType`).
+    fn joined_slot_classes(&self) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
         let mut classes: std::collections::HashMap<(u32, u16), SlotType> = std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
@@ -5603,19 +6217,7 @@ impl Vm {
                 *joined = joined.join(class);
             }
         });
-        let mut reps = [0_usize; SlotType::ALL.len()];
-        let own_entries = (0..self.field_caches.len()).map(|index| self.field_caches.get(index)).chain(self.megamorphic_fields.iter().flat_map(|set| set.recorded().copied().collect::<Vec<_>>()))
-            .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
-        for cache in own_entries {
-            reps[classes.get(&(cache.receiver, cache.slot)).copied().unwrap_or(SlotType::None) as usize] += 1;
-        }
-        let classes = SlotType::ALL.iter().map(|class|
-            format!("\"{}\":{}", class.label(), reps[*class as usize])).collect::<Vec<_>>().join(",");
-        let reps = format!("QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}", self.heap.unrepresented_slots());
-        reps + "\n" + &format!(
-            "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
-            self.megamorphic_fields.len(), sizes[0], sizes[1], sizes[2], sizes[3],
-        )
+        classes
     }
 }
 

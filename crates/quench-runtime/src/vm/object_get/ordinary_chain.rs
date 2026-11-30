@@ -72,7 +72,6 @@ impl Vm {
     /// once, recording what the walk proves (`Vm::prove_load`). Keys no proof covers, and
     /// receivers no proof starts from, take the plain walk.
     pub fn ordinary_chain_read_proved(&mut self, object: Value, atom: Atom) -> Option<ChainRead> {
-        use super::super::symbol_load_proof::SymbolLoadAnswer;
         if !self.plain_named_key(atom) {
             return self.ordinary_chain_read(object, atom);
         }
@@ -82,39 +81,8 @@ impl Vm {
         };
         // A proof's shape is an ordinary one; side descriptors could name the key off it.
         let inherits = !data.has_side_descriptors();
-        match self.symbol_load_proofs.answer(data.layout_id(), key) {
-            // SAFETY: the proof recorded this slot for an own data property of this shape.
-            Some(SymbolLoadAnswer::Own(slot)) => {
-                return Some(ChainRead::Value(unsafe { self.heap.property_get_unchecked(data, slot as usize) }));
-            }
-            Some(SymbolLoadAnswer::Inherited { hops, slot }) if inherits => {
-                let holder = match key.key32().and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32)) {
-                    Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
-                    _ => self.proof_holder(data, hops)?,
-                };
-                // SAFETY: the chain epoch keeps the holder and the shape its slot was recorded in.
-                if let Some(value) = unsafe { self.heap.property_get_shaped(holder, slot as usize) } {
-                    return Some(ChainRead::Value(value));
-                }
-            }
-            Some(SymbolLoadAnswer::Absent) if inherits => {
-                return Some(ChainRead::Absent);
-            }
-            // An accessor (a class getter, as reactive state's computed reads are, or an own
-            // one, which side descriptors cannot shadow): its getter from the holder's slot,
-            // without the walk.
-            Some(SymbolLoadAnswer::Getter { hops, slot }) if inherits || hops == 0 => {
-                let holder = match key.key32().and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32)) {
-                    Some(id) if id != 0 => self.heap.object_record_by_id(id - 1),
-                    _ => self.proof_holder(data, hops)?,
-                };
-                if let Some(attributes) = self.slot_attributes(holder, slot as usize)
-                    && attributes.accessor
-                {
-                    return Some(ChainRead::Getter(attributes.getter));
-                }
-            }
-            _ => {}
+        if let Some(read) = self.proved_answer(data, key, inherits)? {
+            return Some(read);
         }
         match self.prove_load(object, key) {
             super::ProvedLoad::Value(value) => Some(ChainRead::Value(value)),
@@ -123,6 +91,45 @@ impl Vm {
             super::ProvedLoad::Getter(getter) => Some(ChainRead::Getter(getter)),
             super::ProvedLoad::Unproved => self.ordinary_chain_read(object, atom),
         }
+    }
+
+    /// The holder of `key` that the proofs of the receiver `data` name `hops` prototypes up: the
+    /// record a proof recorded for the key, or else the `hops`th prototype of `data`.
+    fn proved_holder<'a>(&'a self, data: &'a crate::heap::Object, key: PropertyKey, hops: u8) -> Option<&'a crate::heap::Object> {
+        match key.key32().and_then(|key32| self.symbol_load_proofs.holder(data.layout_id(), key32)) {
+            Some(id) if id != 0 => Some(self.heap.object_record_by_id(id - 1)),
+            _ => self.proof_holder(data, hops),
+        }
+    }
+
+    /// The read the shape proofs of `key` answer on the ordinary receiver `data`. `Some(None)` where
+    /// they leave the read to the walk, and `None` where a proved holder is missing, which ends the
+    /// proved read there.
+    fn proved_answer(&self, data: &crate::heap::Object, key: PropertyKey, inherits: bool) -> Option<Option<ChainRead>> {
+        use super::super::symbol_load_proof::SymbolLoadAnswer;
+        let answer = match self.symbol_load_proofs.answer(data.layout_id(), key) {
+            // SAFETY: the proof recorded this slot for an own data property of this shape.
+            Some(SymbolLoadAnswer::Own(slot)) => {
+                Some(ChainRead::Value(unsafe { self.heap.property_get_unchecked(data, slot as usize) }))
+            }
+            Some(SymbolLoadAnswer::Inherited { hops, slot }) if inherits => {
+                let holder = self.proved_holder(data, key, hops)?;
+                // SAFETY: the chain epoch keeps the holder and the shape its slot was recorded in.
+                unsafe { self.heap.property_get_shaped(holder, slot as usize) }.map(ChainRead::Value)
+            }
+            Some(SymbolLoadAnswer::Absent) if inherits => Some(ChainRead::Absent),
+            // An accessor (a class getter, as reactive state's computed reads are, or an own
+            // one, which side descriptors cannot shadow): its getter from the holder's slot,
+            // without the walk.
+            Some(SymbolLoadAnswer::Getter { hops, slot }) if inherits || hops == 0 => {
+                let holder = self.proved_holder(data, key, hops)?;
+                self.slot_attributes(holder, slot as usize)
+                    .filter(|attributes| attributes.accessor)
+                    .map(|attributes| ChainRead::Getter(attributes.getter))
+            }
+            _ => None,
+        };
+        Some(answer)
     }
 
     /// What the shape-held property at `slot` of `data`, the record of `object`, reads as.

@@ -38,7 +38,23 @@ impl Vm {
         atom: Atom,
     ) -> JsError {
         let key = self.atom_name(atom).to_owned();
-        let kind = if object.as_bool().is_some() {
+        let kind = self.primitive_kind(object);
+        let value = self.detail_string(object);
+        if self.string_index_read_only(object, &key) {
+            return self.type_error(p, format!("Cannot assign to read only property '{key}' of string '{value}'"));
+        }
+        if let Some(error) = self.primitive_chain_refusal(p, object, atom, &key, kind, &value) {
+            return error;
+        }
+        self.type_error(
+            p,
+            format!("Cannot create property '{key}' on {kind} '{value}'"),
+        )
+    }
+
+    /// The type name of a primitive `object` in an assignment diagnostic.
+    fn primitive_kind(&self, object: Value) -> &'static str {
+        if object.as_bool().is_some() {
             "boolean"
         } else if object.as_number().is_some() {
             "number"
@@ -49,34 +65,58 @@ impl Vm {
                 Some(Cell::BigInt(_)) => "bigint",
                 _ => "value",
             }
-        };
-        let value = self.detail_string(object);
-        let string_readonly = match self.heap.get(object) {
-            _ if let Some(text) = self.heap.string(object)  => key == "length" || super::object_static::array_index(&key).is_some_and(|index| (index as usize) < text.len()),
-            _ => false,
-        };
-        if string_readonly {
-            return self.type_error(p, format!("Cannot assign to read only property '{key}' of string '{value}'"));
         }
+    }
+
+    /// The class name of a primitive `kind` in the getter-only diagnostic.
+    fn primitive_class_name(kind: &str) -> &'static str {
+        match kind {
+            "boolean" => "Boolean",
+            "number" => "Number",
+            "string" => "String",
+            "symbol" => "Symbol",
+            "bigint" => "BigInt",
+            _ => "Object",
+        }
+    }
+
+    /// Whether `key` names a read-only own property of the string `object`: its `length`, or an
+    /// index within the string.
+    fn string_index_read_only(&self, object: Value, key: &str) -> bool {
+        match self.heap.get(object) {
+            _ if let Some(text) = self.heap.string(object)  => key == "length" || super::object_static::array_index(key).is_some_and(|index| (index as usize) < text.len()),
+            _ => false,
+        }
+    }
+
+    /// The refusal a primitive's prototype chain gives the assignment of `atom`: a getter-only
+    /// accessor, or a read-only data property, before a Proxy or the chain's end. `None` where the
+    /// chain does not refuse it.
+    fn primitive_chain_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        key: &str,
+        kind: &str,
+        value: &str,
+    ) -> Option<JsError> {
         let mut prototype = self.primitive_prototype(object);
         while let Some(holder) = prototype {
             if self.proxy_parts(holder).is_some() { break; }
             if let Some(attributes) = self.property_attributes(holder, PropertyKey::string(atom)) {
                 if attributes.accessor && attributes.setter.is_none() {
-                    let class = match kind { "boolean" => "Boolean", "number" => "Number", "string" => "String", "symbol" => "Symbol", "bigint" => "BigInt", _ => "Object" };
-                    return self.type_error(p, format!("Cannot set property {key} of [object {class}] which has only a getter"));
+                    let class = Self::primitive_class_name(kind);
+                    return Some(self.type_error(p, format!("Cannot set property {key} of [object {class}] which has only a getter")));
                 }
                 if !attributes.accessor && !attributes.writable {
-                    return self.type_error(p, format!("Cannot assign to read only property '{key}' of {kind} '{value}'"));
+                    return Some(self.type_error(p, format!("Cannot assign to read only property '{key}' of {kind} '{value}'")));
                 }
                 break;
             }
             prototype = self.object_data(holder).map(|data| data.proto()).filter(|value| !value.is_null());
         }
-        self.type_error(
-            p,
-            format!("Cannot create property '{key}' on {kind} '{value}'"),
-        )
+        None
     }
 
     pub(super) fn rejected_assignment_error(
@@ -87,37 +127,8 @@ impl Vm {
         define: bool,
     ) -> JsError {
         let key = self.atom_name(atom).to_owned();
-        let mut holder = object;
-        loop {
-            // Diagnostics must not re-enter user accessors or Proxy traps.
-            if self.proxy_parts(holder).is_some() {
-                break;
-            }
-            if let Some(attributes) = self.property_attributes(holder, PropertyKey::string(atom)) {
-                let receiver = if self.heap.object_record(object).is_some() { self.diagnostic_object_receiver(object) } else { self.detail_string(object) };
-                if attributes.accessor && attributes.setter.is_none() {
-                    return self.type_error(
-                        p,
-                        format!("Cannot set property {key} of {receiver} which has only a getter"),
-                    );
-                }
-                if !attributes.accessor && !attributes.writable {
-                    return self.type_error(
-                        p,
-                        format!(
-                            "Cannot assign to read only property '{key}' of object '{receiver}'"
-                        ),
-                    );
-                }
-                break;
-            }
-            let Some(data) = self.object_data(holder) else {
-                break;
-            };
-            holder = data.proto();
-            if holder.is_null() {
-                break;
-            }
+        if let Some(error) = self.rejected_holder_refusal(p, object, atom, &key) {
+            return error;
         }
         if self
             .object_data(object)
@@ -130,5 +141,65 @@ impl Vm {
             );
         }
         self.type_error(p, "cannot assign property".into())
+    }
+
+    /// The refusal that an own `attributes` of a holder gives the assignment of `key` to `object`:
+    /// a getter-only accessor, or a read-only data property.
+    fn attribute_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: &str,
+        attributes: PropertyAttributes,
+    ) -> Option<JsError> {
+        let receiver = if self.heap.object_record(object).is_some() { self.diagnostic_object_receiver(object) } else { self.detail_string(object) };
+        if attributes.accessor && attributes.setter.is_none() {
+            return Some(self.type_error(
+                p,
+                format!("Cannot set property {key} of {receiver} which has only a getter"),
+            ));
+        }
+        if !attributes.accessor && !attributes.writable {
+            return Some(self.type_error(
+                p,
+                format!(
+                    "Cannot assign to read only property '{key}' of object '{receiver}'"
+                ),
+            ));
+        }
+        None
+    }
+
+    /// The refusal the holders of `object`'s chain give the assignment of `key`: a getter-only
+    /// accessor or a read-only data property, found before a Proxy or the chain's end. `None` where
+    /// no holder refuses it.
+    fn rejected_holder_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        key: &str,
+    ) -> Option<JsError> {
+        let mut holder = object;
+        loop {
+            // Diagnostics must not re-enter user accessors or Proxy traps.
+            if self.proxy_parts(holder).is_some() {
+                break;
+            }
+            if let Some(attributes) = self.property_attributes(holder, PropertyKey::string(atom)) {
+                if let Some(error) = self.attribute_refusal(p, object, key, attributes) {
+                    return Some(error);
+                }
+                break;
+            }
+            let Some(data) = self.object_data(holder) else {
+                break;
+            };
+            holder = data.proto();
+            if holder.is_null() {
+                break;
+            }
+        }
+        None
     }
 }

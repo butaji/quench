@@ -198,44 +198,55 @@ impl Vm {
             .filter(|data| !data.is_arguments_object() && !data.has_side_descriptors() && self.plain_named_key(atom))
             .and_then(|data| Some((data.layout_id(), super::super::PropertyKey::string(atom).key32()?, data)));
         if let Some((layout, key32, data)) = facts
-            && let Some(word) = self.symbol_load_proofs.word(layout, key32)
+            && let Some(answer) = self.cached_word_answer(layout, key32, data)
         {
-            use super::super::symbol_load_proof::{KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT, KIND_INHERITED, KIND_OWN};
-            match word.kind() {
-                KIND_OWN => {
-                    return self.shape_slot_attributes(data.shape(), word.slot()).is_some_and(|attributes| attributes.configurable);
-                }
-                KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => return true,
-                KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR if word.hops() > 0 => return true,
-                _ => {}
-            }
+            return answer;
         }
-        if let Some(array) = self.heap.array(target).and_then(|_| self.object_data(target)).filter(|array| !array.is_arguments_object()) {
-            // An array's `length` is non-configurable and writable unless a descriptor says
-            // otherwise; its elements are configurable unless a descriptor was recorded.
-            if atom == self.length_atom {
-                return !array.has_length_descriptor();
-            }
-            if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
-                return array.is_extensible() && !array.has_indexed_descriptors();
-            }
+        if let Some(answer) = self.array_leaves_unconstrained(target, atom) {
+            return answer;
         }
         if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) || !self.shape_names_own_keys(target) {
             return false;
         }
-        let Some(data) = self.shape_property_lookup(target, atom) else {
-            return false;
-        };
-        let shape = data.shape();
-        match self.shape_slot(shape, atom) {
+        let Some(data) = self.shape_property_lookup(target, atom) else { return false };
+        match self.shape_slot(data.shape(), atom) {
             None => {
                 if let Some((layout, key32, _)) = facts {
                     self.symbol_load_proofs.record_absent_own(layout, key32);
                 }
                 true
             }
-            Some(slot) => self.shape_slot_attributes(shape, slot).is_some_and(|attributes| attributes.configurable),
+            Some(slot) => self.shape_slot_attributes(data.shape(), slot).is_some_and(|attributes| attributes.configurable),
         }
+    }
+
+    /// The answer the recorded fact word for `key32` on receivers of `layout` gives about the shape
+    /// `data` holds it on, or `None` where no word is recorded or the word leaves it open.
+    fn cached_word_answer(&self, layout: u32, key32: u32, data: &crate::heap::Object) -> Option<bool> {
+        use super::super::symbol_load_proof::{KIND_ABSENT, KIND_ABSENT_OWN, KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT, KIND_INHERITED, KIND_OWN};
+        let word = self.symbol_load_proofs.word(layout, key32)?;
+        match word.kind() {
+            KIND_OWN => Some(self.shape_slot_attributes(data.shape(), word.slot()).is_some_and(|attributes| attributes.configurable)),
+            KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),
+            KIND_GETTER | KIND_GETTER_SLOT | KIND_GETTER_PAIR if word.hops() > 0 => Some(true),
+            _ => None,
+        }
+    }
+
+    /// The answer for the array `target` about `atom` from its own fields: its `length` and its
+    /// indices are answered by their descriptors. `None` for any other name, or a target that is
+    /// no array.
+    fn array_leaves_unconstrained(&self, target: Value, atom: Atom) -> Option<bool> {
+        let array = self.heap.array(target).and_then(|_| self.object_data(target)).filter(|array| !array.is_arguments_object())?;
+        // An array's `length` is non-configurable and writable unless a descriptor says
+        // otherwise; its elements are configurable unless a descriptor was recorded.
+        if atom == self.length_atom {
+            return Some(!array.has_length_descriptor());
+        }
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX) {
+            return Some(array.is_extensible() && !array.has_indexed_descriptors());
+        }
+        None
     }
 
     /// Whether `target`'s shape holds each own name it has beyond the virtual ones
