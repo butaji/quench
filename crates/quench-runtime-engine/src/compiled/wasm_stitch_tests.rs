@@ -73,15 +73,24 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
     let no_references = |_: usize| -> Vec<u16> { Vec::new() };
     let no_reads = |_: usize| -> Vec<(u16, u64)> { Vec::new() };
     let world = World {
-        constant: &constant, memory_slot,
-        memory_stable: false, callee: &no_callee,
-        grows_memory: &no_growth, vm_call: 0,
-        global: &no_global, globals_offset: 0,
-        indirect: &no_indirect, table_callout: 0,
-        gc_callout: 0, allocate_callout: 0,
-        references: &no_references, gc_reads: &no_reads,
-        table_bindings: &no_table, registers: function.registers,
-        vector_constant: &no_vector, vector_move: &no_move,
+        constant: &constant,
+        memory_slot,
+        memory_stable: false,
+        callee: &no_callee,
+        grows_memory: &no_growth,
+        vm_call: 0,
+        global: &no_global,
+        globals_offset: 0,
+        indirect: &no_indirect,
+        table_callout: 0,
+        gc_callout: 0,
+        allocate_callout: 0,
+        references: &no_references,
+        gc_reads: &no_reads,
+        table_bindings: &no_table,
+        registers: function.registers,
+        vector_constant: &no_vector,
+        vector_move: &no_move,
     };
     let bytes = stitch(function, params, true, &world).expect("rows for every instruction");
     let memory = CodeMemory::new(&bytes).expect("code memory");
