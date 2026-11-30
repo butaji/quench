@@ -19,30 +19,7 @@ impl Vm {
             .get(END_ARGUMENT_INDEX)
             .filter(|value| !value.is_undefined())
             .map(|value| self.heap.root(*value));
-        let outcome = (|| {
-            let this = self.heap.root_value(source).unwrap();
-            let kind = self.typed_array_kind(this).unwrap();
-            let value = self.heap.root_value(value).unwrap();
-            let value = self.typed_array_convert_value(p, kind, value)?;
-            let start = start.and_then(|root| self.heap.root_value(root));
-            let start = self.typed_array_relative_index(p, start.as_ref(), length)?;
-            let end = match end {
-                Some(root) => {
-                    let end = self.heap.root_value(root).unwrap();
-                    self.typed_array_relative_index(p, Some(&end), length)?
-                }
-                None => length,
-            };
-            let this = self.heap.root_value(source).unwrap();
-            self.typed_array_validate_current_write(p, this)?;
-            let end = end.min(self.typed_array_length(this).unwrap_or_default());
-            if !self.typed_array_fill_elements(this, start, end, &value) {
-                for index in start..end {
-                    self.typed_array_write_element(this, index, &value);
-                }
-            }
-            Ok(this)
-        })();
+        let outcome = self.fill_typed_array_outcome(p, source, value, start, end, length);
         for root in [Some(source), Some(value), start, end]
             .into_iter()
             .flatten()
@@ -50,6 +27,40 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The writes of `fill` once its arguments are rooted: converts the value, then fills the range.
+    fn fill_typed_array_outcome(
+        &mut self,
+        p: &ResidualProgram,
+        source: RootId,
+        value: RootId,
+        start: Option<RootId>,
+        end: Option<RootId>,
+        length: usize,
+    ) -> Result<Value, JsError> {
+        let this = self.heap.root_value(source).unwrap();
+        let kind = self.typed_array_kind(this).unwrap();
+        let value = self.heap.root_value(value).unwrap();
+        let value = self.typed_array_convert_value(p, kind, value)?;
+        let start = start.and_then(|root| self.heap.root_value(root));
+        let start = self.typed_array_relative_index(p, start.as_ref(), length)?;
+        let end = match end {
+            Some(root) => {
+                let end = self.heap.root_value(root).unwrap();
+                self.typed_array_relative_index(p, Some(&end), length)?
+            }
+            None => length,
+        };
+        let this = self.heap.root_value(source).unwrap();
+        self.typed_array_validate_current_write(p, this)?;
+        let end = end.min(self.typed_array_length(this).unwrap_or_default());
+        if !self.typed_array_fill_elements(this, start, end, &value) {
+            for index in start..end {
+                self.typed_array_write_element(this, index, &value);
+            }
+        }
+        Ok(this)
     }
 
     pub(super) fn typed_array_set_native(
@@ -77,54 +88,7 @@ impl Vm {
         let target_root = self.heap.root(this);
         let offset_root = args.get(1).map(|value| self.heap.root(*value));
         let mut object_root = None;
-        let outcome = (|| {
-            let start = offset_root
-                .and_then(|root| self.heap.root_value(root))
-                .map(|value| self.to_number(p, value))
-                .transpose()?
-                .unwrap_or(0.0);
-            let start = if start.is_nan() { 0.0 } else { start.trunc() };
-            if start < 0.0 {
-                return Err(self.range_error(p, "typed array set offset is invalid".into()));
-            }
-            let this = self.heap.root_value(target_root).unwrap();
-            self.typed_array_validate_current_write(p, this)?;
-            let current_length = self.typed_array_length(this).unwrap_or_default();
-            let source = self.heap.root_value(source_root).unwrap();
-            let typed_source = matches!(self.heap.get(source), Some(Cell::TypedArray { .. }));
-            let source_object = if typed_source {
-                source
-            } else {
-                self.box_object_or_type_error(p, source)?
-            };
-            object_root = Some(self.heap.root(source_object));
-            let source_length = if typed_source {
-                if self.typed_array_out_of_bounds(source) {
-                    return Err(self.type_error(p, "typed array source is invalid".into()));
-                }
-                self.typed_array_length(source).unwrap_or_default()
-            } else {
-                self.array_like_length(p, source_object)?
-            };
-            if start.is_infinite() {
-                return Err(self.range_error(p, "typed array set offset is invalid".into()));
-            }
-            let start = start as usize;
-            if start > current_length || source_length > current_length - start {
-                return Err(self.range_error(p, "typed array set source is too large".into()));
-            }
-            if typed_source {
-                self.typed_array_copy_elements(p, source, this, start, source_length)?;
-            } else {
-                for index in 0..source_length {
-                    let source_object = self.heap.root_value(object_root.unwrap()).unwrap();
-                    let value = self.get_index(p, source_object, Value::number(index as f64))?;
-                    let this = self.heap.root_value(target_root).unwrap();
-                    self.typed_array_set(p, this, start + index, value)?;
-                }
-            }
-            Ok(Value::UNDEFINED)
-        })();
+        let outcome = self.set_typed_array_outcome(p, target_root, source_root, offset_root, &mut object_root);
         for root in [
             Some(target_root),
             Some(source_root),
@@ -137,6 +101,94 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The offset of a `set` as a whole number: NaN is 0, and a negative offset is a RangeError.
+    fn set_start_offset(&mut self, p: &ResidualProgram, offset_root: Option<RootId>) -> Result<f64, JsError> {
+        let start = offset_root
+            .and_then(|root| self.heap.root_value(root))
+            .map(|value| self.to_number(p, value))
+            .transpose()?
+            .unwrap_or(0.0);
+        let start = if start.is_nan() { 0.0 } else { start.trunc() };
+        if start < 0.0 {
+            return Err(self.range_error(p, "typed array set offset is invalid".into()));
+        }
+        Ok(start)
+    }
+
+    /// The element count of a `set` source: a typed array in bounds, or an array-like object's length.
+    fn set_source_length(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        source_object: Value,
+        typed_source: bool,
+    ) -> Result<usize, JsError> {
+        if typed_source {
+            if self.typed_array_out_of_bounds(source) {
+                return Err(self.type_error(p, "typed array source is invalid".into()));
+            }
+            Ok(self.typed_array_length(source).unwrap_or_default())
+        } else {
+            self.array_like_length(p, source_object)
+        }
+    }
+
+    /// Copies the elements of the array-like object `object_root` into `target_root` from `start`.
+    fn set_from_array_like(
+        &mut self,
+        p: &ResidualProgram,
+        target_root: RootId,
+        object_root: RootId,
+        start: usize,
+        source_length: usize,
+    ) -> Result<(), JsError> {
+        for index in 0..source_length {
+            let source_object = self.heap.root_value(object_root).unwrap();
+            let value = self.get_index(p, source_object, Value::number(index as f64))?;
+            let this = self.heap.root_value(target_root).unwrap();
+            self.typed_array_set(p, this, start + index, value)?;
+        }
+        Ok(())
+    }
+
+    /// The writes of `set` once its arguments are rooted: a typed array or array-like copied in at
+    /// `offset`. `object_root` receives the rooted source object.
+    fn set_typed_array_outcome(
+        &mut self,
+        p: &ResidualProgram,
+        target_root: RootId,
+        source_root: RootId,
+        offset_root: Option<RootId>,
+        object_root: &mut Option<RootId>,
+    ) -> Result<Value, JsError> {
+        let start = self.set_start_offset(p, offset_root)?;
+        let this = self.heap.root_value(target_root).unwrap();
+        self.typed_array_validate_current_write(p, this)?;
+        let current_length = self.typed_array_length(this).unwrap_or_default();
+        let source = self.heap.root_value(source_root).unwrap();
+        let typed_source = matches!(self.heap.get(source), Some(Cell::TypedArray { .. }));
+        let source_object = if typed_source {
+            source
+        } else {
+            self.box_object_or_type_error(p, source)?
+        };
+        *object_root = Some(self.heap.root(source_object));
+        let source_length = self.set_source_length(p, source, source_object, typed_source)?;
+        if start.is_infinite() {
+            return Err(self.range_error(p, "typed array set offset is invalid".into()));
+        }
+        let start = start as usize;
+        if start > current_length || source_length > current_length - start {
+            return Err(self.range_error(p, "typed array set source is too large".into()));
+        }
+        if typed_source {
+            self.typed_array_copy_elements(p, source, this, start, source_length)?;
+        } else {
+            self.set_from_array_like(p, target_root, (*object_root).unwrap(), start, source_length)?;
+        }
+                Ok(Value::UNDEFINED)
     }
 
     pub(super) fn typed_array_validate_current_write(
