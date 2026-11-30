@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The arguments of an Emscripten `memcpy`: destination, source and byte count.
+pub(super) const EMSCRIPTEN_MEMCPY_ARITY: usize = 3;
+
+/// The position, among an Emscripten `memcpy`'s arguments, of the byte count the copy moves.
+pub(super) const EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT: usize = 2;
+
 impl Vm {
     /// Copy the canonical Emscripten helper's bytes directly only when its
     /// current captured view is the full, live view of the active unshared
@@ -16,12 +22,12 @@ impl Vm {
     ) -> Result<bool, JsError> {
         if signature.params.as_slice() != [WasmType::I32, WasmType::I32, WasmType::I32]
             || !signature.results.is_empty()
-            || args.len() != 3
+            || args.len() != EMSCRIPTEN_MEMCPY_ARITY
         {
             return Ok(false);
         }
 
-        let mut indices = [0i32; 3];
+        let mut indices = [0i32; EMSCRIPTEN_MEMCPY_ARITY];
         for (index, argument) in args.iter().copied().enumerate() {
             let WasmValue::I32(value) = self.decode_wasm_value(argument, WasmType::I32)? else {
                 return Ok(false);
@@ -40,13 +46,39 @@ impl Vm {
         &mut self,
         view: Value,
         current_memory: Value,
-        indices: [i32; 3],
+        indices: [i32; EMSCRIPTEN_MEMCPY_ARITY],
         copy_within_atom: crate::bytecode::Atom,
     ) -> bool {
         if !self.can_inline_emscripten_memcpy(view, copy_within_atom) {
             return false;
         }
+        let Some((base, memory_length)) =
+            crate::vm::engine_calls::direct_memory(self, current_memory)
+        else {
+            return false;
+        };
+        if !self.is_full_live_view_of_memory(view, current_memory, memory_length) {
+            return false;
+        }
+        let target = crate::units::relative_index(f64::from(indices[0]), memory_length);
+        let start = crate::units::relative_index(f64::from(indices[1]), memory_length);
+        let raw_end = f64::from(indices[1]) + f64::from(indices[EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT]);
+        let end = crate::units::relative_index(raw_end, memory_length);
+        let count = end.saturating_sub(start).min(memory_length - target);
+        if count > 0 {
+            // SAFETY: the active memory is unshared; the current live view
+            // names that exact allocation, and target/start/count are clamped
+            // to its current length. The compiled caller is suspended here.
+            unsafe {
+                std::ptr::copy(base.add(start), base.add(target), count);
+            }
+        }
+        true
+    }
 
+    /// Whether `view` is the full, live view of the unshared Wasm memory `current_memory`, whose
+    /// length is `memory_length`: a Uint8 view at offset zero of the memory's own buffer.
+    fn is_full_live_view_of_memory(&self, view: Value, current_memory: Value, memory_length: usize) -> bool {
         let (view_buffer, view_offset) = match self.heap.get(view) {
             Some(Cell::TypedArray { buffer, object, .. }) if object.native.kind() == crate::heap::TypedArrayKind::Uint8 => (*buffer, object.offset),
             _ => return false,
@@ -73,30 +105,7 @@ impl Vm {
             }) if bytes.is_wasm_view_of(memory_bytes) => bytes,
             _ => return false,
         };
-        let Some((base, memory_length)) =
-            crate::vm::engine_calls::direct_memory(self, current_memory)
-        else {
-            return false;
-        };
-        if self.typed_array_length(view) != Some(memory_length)
-            || buffer_bytes.len() != memory_length
-        {
-            return false;
-        }
-        let target = crate::units::relative_index(f64::from(indices[0]), memory_length);
-        let start = crate::units::relative_index(f64::from(indices[1]), memory_length);
-        let raw_end = f64::from(indices[1]) + f64::from(indices[2]);
-        let end = crate::units::relative_index(raw_end, memory_length);
-        let count = end.saturating_sub(start).min(memory_length - target);
-        if count > 0 {
-            // SAFETY: the active memory is unshared; the current live view
-            // names that exact allocation, and target/start/count are clamped
-            // to its current length. The compiled caller is suspended here.
-            unsafe {
-                std::ptr::copy(base.add(start), base.add(target), count);
-            }
-        }
-        true
+        self.typed_array_length(view) == Some(memory_length) && buffer_bytes.len() == memory_length
     }
 
     /// Whether the exact Emscripten helper call can be inlined without running any

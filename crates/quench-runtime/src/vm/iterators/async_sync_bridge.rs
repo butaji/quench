@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The slot of an async-from-sync value's environment that holds whether a rejection closes the iterator.
+const ASYNC_FROM_SYNC_CLOSE_SLOT: usize = 2;
+
 impl Vm {
     pub(in crate::vm) fn get_async_iterator(
         &mut self,
@@ -67,20 +70,24 @@ impl Vm {
                 return self.async_from_sync_reject(p, iterator, error, close_on_rejection);
             }
         };
-        let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                vec![
-                    if done { Value::TRUE } else { Value::FALSE },
-                    iterator,
-                    if close_on_rejection {
-                        Value::TRUE
-                    } else {
-                        Value::FALSE
-                    },
-                ],
-            ));
+        let env = self.async_from_sync_env(done, iterator, close_on_rejection);
         let natives = [Native::AsyncFromSyncValue, Native::AsyncFromSyncValueRejected];
         self.then_with_natives(p, value_promise, natives, env, super::super::promise::ThenCapability::Resolving)
+    }
+
+    fn async_from_sync_env(&mut self, done: bool, iterator: Value, close_on_rejection: bool) -> Value {
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
+            vec![
+                if done { Value::TRUE } else { Value::FALSE },
+                iterator,
+                if close_on_rejection {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                },
+            ],
+        ))
     }
 
     pub(in crate::vm) fn async_from_sync_value(&mut self, args: &[Value]) -> Result<Value, JsError> {
@@ -115,7 +122,9 @@ impl Vm {
                 .map_or((Value::UNDEFINED, false), |elements| {
                     (
                         elements.get(1).unwrap_or(Value::UNDEFINED),
-                        elements.get(2).is_some_and(|close| self.truthy(close)),
+                        elements
+                            .get(ASYNC_FROM_SYNC_CLOSE_SLOT)
+                            .is_some_and(|close| self.truthy(close)),
                     )
                 });
         if close_on_rejection {

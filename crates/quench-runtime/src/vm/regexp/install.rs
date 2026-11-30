@@ -39,6 +39,12 @@ impl Vm {
             },
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.install_regexp_methods(realm, constructor, prototype)
+    }
+
+    /// The `compile`, `exec`, `test` and `toString` methods of `prototype`: this realm's
+    /// own natives for the intrinsic constructor, realm-bound ones for another constructor.
+    fn install_regexp_methods(&mut self, realm: Value, constructor: Value, prototype: Value) -> Result<(), JsError> {
         let initial_constructor = self.native_value(Native::RegExp);
         for (name, native) in [
             ("compile", Native::RegExpCompile),
@@ -83,44 +89,43 @@ impl Vm {
             .split_first()
             .expect("RegExp flag metadata includes hasIndices");
         for (name, native, _) in older_flags.iter().chain(std::iter::once(has_indices)) {
-            let getter = self.native_with_realm(*native, realm, realm);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let atom = self.intern_atom(name);
-            self.set_named(program, prototype, name, getter)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
-            );
+            self.install_flag_accessor(program, prototype, name, *native, realm)?;
         }
         for (name, native) in [
             ("source", Native::RegExpSource),
             ("flags", Native::RegExpFlags),
         ] {
-            let getter = self.native_with_realm(native, realm, realm);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let atom = self.intern_atom(name);
-            self.set_named(program, prototype, name, getter)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
-            );
+            self.install_flag_accessor(program, prototype, name, native, realm)?;
         }
+        Ok(())
+    }
+
+    /// Installs the configurable getter `native`, named `get name`, as the accessor property
+    /// `name` of `prototype`.
+    fn install_flag_accessor(
+        &mut self,
+        program: &ResidualProgram,
+        prototype: Value,
+        name: &str,
+        native: Native,
+        realm: Value,
+    ) -> Result<(), JsError> {
+        let getter = self.native_with_realm(native, realm, realm);
+        self.set_builtin_function_name(getter, &format!("get {name}"))?;
+        let atom = self.intern_atom(name);
+        self.set_named(program, prototype, name, getter)?;
+        self.set_property_attributes(
+            prototype,
+            PropertyKey::string(atom),
+            PropertyAttributes {
+                writable: false,
+                enumerable: false,
+                configurable: true,
+                accessor: true,
+                getter: Some(getter),
+                setter: None,
+            },
+        );
         Ok(())
     }
 
@@ -130,92 +135,46 @@ impl Vm {
         prototype: Value,
         realm: Value,
     ) -> Result<(), JsError> {
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Match) {
-            let method = self.native_with_realm(Native::RegExpSymbolMatch, realm, realm);
-            self.set_builtin_function_name(method, "[Symbol.match]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Replace) {
-            let method = self.native_with_realm(Native::RegExpSymbolReplace, realm, realm);
-            self.set_builtin_function_name(method, "[Symbol.replace]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Search) {
-            let method = self.native_with_realm(Native::RegExpSymbolSearch, realm, realm);
-            self.set_builtin_function_name(method, "[Symbol.search]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Split) {
-            let method = self.native_with_realm(Native::RegExpSymbolSplit, realm, realm);
-            self.set_builtin_function_name(method, "[Symbol.split]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::MatchAll) {
-            let method = self.native_with_realm(Native::RegExpSymbolMatchAll, realm, realm);
-            self.set_builtin_function_name(method, "[Symbol.matchAll]")?;
-            self.set_symbol_property(prototype, symbol, method)?;
-            self.set_property_attributes(
-                prototype,
-                PropertyKey::symbol(symbol),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
+        for (symbol, native, name) in [
+            (WellKnownSymbol::Match, Native::RegExpSymbolMatch, "[Symbol.match]"),
+            (WellKnownSymbol::Replace, Native::RegExpSymbolReplace, "[Symbol.replace]"),
+            (WellKnownSymbol::Search, Native::RegExpSymbolSearch, "[Symbol.search]"),
+            (WellKnownSymbol::Split, Native::RegExpSymbolSplit, "[Symbol.split]"),
+            (WellKnownSymbol::MatchAll, Native::RegExpSymbolMatchAll, "[Symbol.matchAll]"),
+        ] {
+            if let Some(symbol) = self.well_known_symbols.get(symbol) {
+                self.install_symbol_method(prototype, symbol, native, name, realm)?;
+            }
         }
         self.install_species(constructor, |vm| vm.native_with_realm(Native::RegExpSpecies, realm, realm))
+    }
+
+    /// Installs the realm-bound method `native`, named `name`, under `symbol` on `prototype`:
+    /// writable, not enumerable, configurable.
+    fn install_symbol_method(
+        &mut self,
+        prototype: Value,
+        symbol: Value,
+        native: Native,
+        name: &str,
+        realm: Value,
+    ) -> Result<(), JsError> {
+        let method = self.native_with_realm(native, realm, realm);
+        self.set_builtin_function_name(method, name)?;
+        self.set_symbol_property(prototype, symbol, method)?;
+        self.set_property_attributes(
+            prototype,
+            PropertyKey::symbol(symbol),
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+        Ok(())
     }
 
     pub(super) fn regexp_prototype_native_property(

@@ -107,43 +107,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let program = &function.module.program;
         program.validate_unless_proven().map_err(JsError::validation)?;
-        if args.len() != function.signature().params.len() {
-            return Err(JsError::validation("Wasm argument count mismatch".into()));
-        }
-        if args
-            .iter()
-            .zip(&function.signature().params)
-            .any(|(value, ty)| !value.fits_type(*ty))
-        {
-            return Err(JsError::validation("Wasm argument type mismatch".into()));
-        }
-        for (&value, &ty) in args.iter().zip(&function.signature().params) {
-            if let crate::WasmValue::FuncRef(reference)
-            | crate::WasmValue::ExternRef(reference)
-            | crate::WasmValue::GcRef(reference) = value
-            {
-                self.decode_wasm_value_in(
-                    reference,
-                    ty,
-                    Some(&function.module.signatures.declarations),
-                )?;
-            }
-        }
+        self.check_wasm_entry_arguments(function, args)?;
         let id = self.register_wasm_program(&function.module)?;
         let defined = function.module.signatures.defined_index(function.entry);
-        let imported = if defined.is_none() {
-            let previous = self.replace_active_program(id);
-            let result = self.wasm_function_reference(program, function.entry, environment);
-            self.set_active_program(previous);
-            Some(result?)
-        } else {
-            None
-        };
-        let args: smallvec::SmallVec<[Value; super::super::wasm_js::WASM_INLINE_ARGUMENTS]> = args
-            .iter()
-            .copied()
-            .map(|value| self.encode_wasm_value(value))
-            .collect();
+        let imported = defined.is_none().then(|| self.imported_wasm_reference(function, id, environment)).transpose()?;
+        let args = self.encode_wasm_entry_arguments(args);
         let previous = self.replace_active_program(id);
         let compiled = defined.and_then(|index| self.run_compiled(id, environment, index, &args));
         let result = match (defined, imported) {
@@ -167,5 +135,57 @@ impl Vm {
             self.profile.report(&self.heap, id.raw(), &code);
         }
         result
+    }
+
+    /// Checks the arguments of a call to `function` against its signature, and decodes each
+    /// reference argument at its parameter type.
+    fn check_wasm_entry_arguments(&mut self, function: &crate::WasmFunction, args: &[crate::WasmValue]) -> Result<(), JsError> {
+        if args.len() != function.signature().params.len() {
+            return Err(JsError::validation("Wasm argument count mismatch".into()));
+        }
+        if args
+            .iter()
+            .zip(&function.signature().params)
+            .any(|(value, ty)| !value.fits_type(*ty))
+        {
+            return Err(JsError::validation("Wasm argument type mismatch".into()));
+        }
+        for (&value, &ty) in args.iter().zip(&function.signature().params) {
+            if let crate::WasmValue::FuncRef(reference)
+            | crate::WasmValue::ExternRef(reference)
+            | crate::WasmValue::GcRef(reference) = value
+            {
+                self.decode_wasm_value_in(
+                    reference,
+                    ty,
+                    Some(&function.module.signatures.declarations),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The reference of an imported entry function, made in the instance program `id`.
+    fn imported_wasm_reference(
+        &mut self,
+        function: &crate::WasmFunction,
+        id: ProgramId,
+        environment: Value,
+    ) -> Result<Value, JsError> {
+        let previous = self.replace_active_program(id);
+        let result = self.wasm_function_reference(&function.module.program, function.entry, environment);
+        self.set_active_program(previous);
+        result
+    }
+
+    /// The entry call's arguments as VM values.
+    fn encode_wasm_entry_arguments(
+        &mut self,
+        args: &[crate::WasmValue],
+    ) -> smallvec::SmallVec<[Value; super::super::wasm_js::WASM_INLINE_ARGUMENTS]> {
+        args.iter()
+            .copied()
+            .map(|value| self.encode_wasm_value(value))
+            .collect()
     }
 }

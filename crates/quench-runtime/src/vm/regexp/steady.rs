@@ -172,6 +172,12 @@ impl Vm {
                 None => return false,
             },
         };
+        self.prototype_exec_is_builtin(intrinsics, exec_slot)
+    }
+
+    /// Whether the prototype's exec, in its `exec_slot`, is the builtin one; the builtin is
+    /// remembered once found.
+    fn prototype_exec_is_builtin(&self, intrinsics: &RegExpIntrinsics, exec_slot: usize) -> bool {
         // The prototype's exec proved the intrinsic and unchanged since (`IntactFuse`) needs
         // no read of its slot.
         let fuses = self.heap.dependencies().fuses();

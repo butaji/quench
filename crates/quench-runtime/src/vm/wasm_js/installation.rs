@@ -11,51 +11,70 @@ impl Vm {
             self.set_enumerable(namespace, name);
         }
         for interface in INTERFACES {
-            let constructor = self.native_value(interface.constructor);
-            self.set_builtin_function_name(constructor, interface.name)?;
-            let prototype = self.object();
-            self.set_named_constant(program, constructor, "prototype", prototype)?;
-            self.set_builtin_value_named(prototype, "constructor", constructor)?;
-            self.install_builtin_to_string_tag(
-                prototype,
-                &format!("WebAssembly.{}", interface.name),
-            )?;
-            for &(name, native) in interface.statics {
-                self.set_builtin_named(program, constructor, name, native)?;
-                self.set_enumerable(constructor, name);
-            }
-            for &(name, native) in interface.methods {
-                self.set_builtin_named(program, prototype, name, native)?;
-                self.set_enumerable(prototype, name);
-            }
-            for &(name, getter, setter) in interface.getters {
-                let getter = self.native_value(getter);
-                self.set_builtin_function_name(getter, &format!("get {name}"))?;
-                let setter = setter.map(|setter| self.native_value(setter));
-                if let Some(setter) = setter {
-                    self.set_builtin_function_name(setter, &format!("set {name}"))?;
-                }
-                let atom = self.intern_atom(name);
-                self.set_property_with_attributes(
-                    prototype,
-                    atom,
-                    Value::UNDEFINED,
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: true,
-                        configurable: true,
-                        accessor: true,
-                        getter: Some(getter),
-                        setter,
-                    },
-                )?;
-            }
-            if let Some(slot) = self.wasm_js.prototype_slot(interface.constructor) {
-                *slot = prototype;
-            }
-            self.set_builtin_value_named(namespace, interface.name, constructor)?;
+            self.install_wasm_interface(program, namespace, interface)?;
         }
         self.install_wasm_errors(program, namespace)?;
+        self.install_wasm_js_tag(namespace)?;
+        self.global(program, "WebAssembly", namespace)
+    }
+
+    /// One interface of the namespace: its constructor, with its statics, and its prototype, with
+    /// its methods and accessors, bound under the namespace by the interface's name.
+    fn install_wasm_interface(&mut self, program: &ResidualProgram, namespace: Value, interface: &Interface) -> Result<(), JsError> {
+        let constructor = self.native_value(interface.constructor);
+        self.set_builtin_function_name(constructor, interface.name)?;
+        let prototype = self.object();
+        self.set_named_constant(program, constructor, "prototype", prototype)?;
+        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.install_builtin_to_string_tag(
+            prototype,
+            &format!("WebAssembly.{}", interface.name),
+        )?;
+        for &(name, native) in interface.statics {
+            self.set_builtin_named(program, constructor, name, native)?;
+            self.set_enumerable(constructor, name);
+        }
+        for &(name, native) in interface.methods {
+            self.set_builtin_named(program, prototype, name, native)?;
+            self.set_enumerable(prototype, name);
+        }
+        self.install_wasm_accessors(prototype, interface.getters)?;
+        if let Some(slot) = self.wasm_js.prototype_slot(interface.constructor) {
+            *slot = prototype;
+        }
+        self.set_builtin_value_named(namespace, interface.name, constructor)
+    }
+
+    /// The accessor properties of a prototype: each `(name, getter, setter)` of `accessors`, its
+    /// getter and setter named `get name` and `set name`.
+    fn install_wasm_accessors(&mut self, prototype: Value, accessors: &[(&str, Native, Option<Native>)]) -> Result<(), JsError> {
+        for &(name, getter, setter) in accessors {
+            let getter = self.native_value(getter);
+            self.set_builtin_function_name(getter, &format!("get {name}"))?;
+            let setter = setter.map(|setter| self.native_value(setter));
+            if let Some(setter) = setter {
+                self.set_builtin_function_name(setter, &format!("set {name}"))?;
+            }
+            let atom = self.intern_atom(name);
+            self.set_property_with_attributes(
+                prototype,
+                atom,
+                Value::UNDEFINED,
+                PropertyAttributes {
+                    writable: false,
+                    enumerable: true,
+                    configurable: true,
+                    accessor: true,
+                    getter: Some(getter),
+                    setter,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The namespace's `JSTag`: the tag of JavaScript exceptions, a non-writable, configurable value.
+    fn install_wasm_js_tag(&mut self, namespace: Value) -> Result<(), JsError> {
         let js_tag = self.heap.alloc(js_tag_cell(Box::new(Self::empty_object(self.wasm_js.tag))));
         self.wasm_js.js_tag = js_tag;
         let atom = self.intern_atom("JSTag");
@@ -71,8 +90,7 @@ impl Vm {
                 getter: None,
                 setter: None,
             },
-        )?;
-        self.global(program, "WebAssembly", namespace)
+        )
     }
 
     /// The namespace's error classes: NativeError-shaped constructors inheriting from

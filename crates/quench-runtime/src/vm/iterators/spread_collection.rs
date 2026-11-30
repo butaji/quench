@@ -127,6 +127,13 @@ impl Vm {
             }
             _ => return None,
         };
+        self.collection_shape_intact(source)?;
+        (self.heap.object(holder).is_some() && self.fuse_intact_at(iterator, holder) && self.fuse_intact(next)).then_some(kind)
+    }
+
+    /// Whether the shape of the collection `source` has no own `@@iterator`, and records the
+    /// shape as the one checked when it is not a dictionary (`collection_iteration_shape`).
+    fn collection_shape_intact(&mut self, source: Value) -> Option<()> {
         let shape = self.object_data(source)?.shape();
         if self.collection_iteration_shape != Some(shape) {
             let symbol = self.iterator_symbol_key()?;
@@ -137,14 +144,11 @@ impl Vm {
                 self.collection_iteration_shape = Some(shape);
             }
         }
-        (self.heap.object(holder).is_some() && self.fuse_intact_at(iterator, holder) && self.fuse_intact(next)).then_some(kind)
+        Some(())
     }
 
-    pub fn collection_iterator(
-        &mut self,
-        source: Value,
-        kind: IteratorKind,
-    ) -> Result<Value, JsError> {
+    /// The prototype of a `kind` iterator over `source`, which must be the collection it iterates.
+    fn collection_iterator_prototype(&self, source: Value, kind: IteratorKind) -> Result<Value, JsError> {
         let valid = match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => self.heap.is_map(source),
             IteratorKind::SetValues | IteratorKind::SetEntries => self.heap.is_set(source),
@@ -153,13 +157,21 @@ impl Vm {
         if !valid {
             return Err(JsError("collection iterator receiver is invalid".into()));
         }
-        let prototype = match kind {
+        match kind {
             IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries => {
-                self.map_iterator_proto
+                Ok(self.map_iterator_proto)
             }
-            IteratorKind::SetValues | IteratorKind::SetEntries => self.set_iterator_proto,
-            _ => return Err(JsError("collection iterator kind is invalid".into())),
-        };
+            IteratorKind::SetValues | IteratorKind::SetEntries => Ok(self.set_iterator_proto),
+            _ => Err(JsError("collection iterator kind is invalid".into())),
+        }
+    }
+
+    pub fn collection_iterator(
+        &mut self,
+        source: Value,
+        kind: IteratorKind,
+    ) -> Result<Value, JsError> {
+        let prototype = self.collection_iterator_prototype(source, kind)?;
         let iterator = self.heap.alloc_iterator(IteratorRecord {
             object: Self::empty_object(prototype),
             source,

@@ -1,5 +1,37 @@
 //! RegExp literal sites: the object each evaluation makes, or the one object a receiver-only
 //! or callee-argument site shares while it cannot escape.
+//!
+//! Sharing invariant of callee-argument sites (`regexp_literal_argument_of`):
+//!
+//! Invariant: each evaluation of a literal makes a new object, so the site may answer
+//! one shared object only where no evaluation can tell it from a fresh one. That holds
+//! while the object has never reached guest code and holds a fresh object's state:
+//! - `callee` is this realm's `String.prototype.replace`, `match`, `search` or `split`,
+//!   which hands its first argument to nothing but `GetMethod(regexp, @@symbol)` and the
+//!   call of that method (`string_replace_native` and its siblings);
+//! - `RegExp.prototype`'s `@@replace`, `@@match`, `@@search` and `@@split` are this
+//!   realm's builtins, its `exec`, `flags` and flag getters are the builtins and no own
+//!   property shadows them (`verify_regexp_builtin_layout`), and its `constructor` is the
+//!   realm's RegExp, whose `@@species` is the intrinsic getter (`IntactFuse::RegExpSpecies`):
+//!   each builtin then reads the object only through builtins and passes it to no guest
+//!   function, and `@@split`'s splitter is a new RegExp. Proved when the object is made,
+//!   and kept by a watch on the prototype's values and by the fuse: any write that could
+//!   let a later use hand the object to guest code retires them, after which the site
+//!   makes a new object (the old one, which a use may have handed out, is never answered
+//!   again);
+//! - its `lastIndex` holds 0, as a fresh object's does: a use that completes leaves it 0
+//!   (a global `@@replace`/`@@match` ends at 0, `@@search` restores it, `@@split` and a
+//!   non-global, non-sticky exec never write it), and any other value sends the site to
+//!   a new object;
+//! - no two uses overlap: it is answered again only in the frame that made it. The
+//!   compiler admits only later arguments that cannot suspend the frame, so between the
+//!   literal and the call the frame stays on the stack, and any guest code a use runs
+//!   (a replacer, a `toString`) runs in frames above it, where the site makes its own.
+//!
+//! Every tier answers the site in `regexp_literal_argument_of`: `frame` is the evaluating
+//! frame's index in the interpreter, a frame's lane run and the b-jit (whose helper step is
+//! `Vm::step`), and in the Cranelift tiers the payload's frame
+//! (`lane_allocations::regexp_argument_key`), which no live frame shares.
 use super::*;
 
 impl Vm {
@@ -118,39 +150,10 @@ impl Vm {
     /// The object callee-argument literal site `site_index` of `p`, the residual of
     /// `program`, evaluates to in frame `frame`, where `callee` is the callee of the call the
     /// literal is the first argument of (`FunctionCompiler::regexp_argument_call`).
-    ///
-    /// Invariant: each evaluation of a literal makes a new object, so the site may answer
-    /// one shared object only where no evaluation can tell it from a fresh one. That holds
-    /// while the object has never reached guest code and holds a fresh object's state:
-    /// - `callee` is this realm's `String.prototype.replace`, `match`, `search` or `split`,
-    ///   which hands its first argument to nothing but `GetMethod(regexp, @@symbol)` and the
-    ///   call of that method (`string_replace_native` and its siblings);
-    /// - `RegExp.prototype`'s `@@replace`, `@@match`, `@@search` and `@@split` are this
-    ///   realm's builtins, its `exec`, `flags` and flag getters are the builtins and no own
-    ///   property shadows them (`verify_regexp_builtin_layout`), and its `constructor` is the
-    ///   realm's RegExp, whose `@@species` is the intrinsic getter (`IntactFuse::RegExpSpecies`):
-    ///   each builtin then reads the object only through builtins and passes it to no guest
-    ///   function, and `@@split`'s splitter is a new RegExp. Proved when the object is made,
-    ///   and kept by a watch on the prototype's values and by the fuse: any write that could
-    ///   let a later use hand the object to guest code retires them, after which the site
-    ///   makes a new object (the old one, which a use may have handed out, is never answered
-    ///   again);
-    /// - its `lastIndex` holds 0, as a fresh object's does: a use that completes leaves it 0
-    ///   (a global `@@replace`/`@@match` ends at 0, `@@search` restores it, `@@split` and a
-    ///   non-global, non-sticky exec never write it), and any other value sends the site to
-    ///   a new object;
-    /// - no two uses overlap: it is answered again only in the frame that made it. The
-    ///   compiler admits only later arguments that cannot suspend the frame, so between the
-    ///   literal and the call the frame stays on the stack, and any guest code a use runs
-    ///   (a replacer, a `toString`) runs in frames above it, where the site makes its own.
+    /// The sharing invariant is in this module's header.
     ///
     /// The builtins run on the object as on a fresh one, so the legacy statics (`RegExp.$1`)
     /// are recorded as for any other.
-    ///
-    /// Every tier answers the site here: `frame` is the evaluating frame's index in the
-    /// interpreter, a frame's lane run and the b-jit (whose helper step is `Vm::step`), and in
-    /// the Cranelift tiers the payload's frame (`lane_allocations::regexp_argument_key`),
-    /// which no live frame shares.
     pub fn regexp_literal_argument_of(
         &mut self,
         p: &ResidualProgram,
@@ -229,6 +232,23 @@ impl Vm {
         self.heap.mark_prototype(prototype);
         let watch = crate::heap::watch_prototype_values(self.heap.object(prototype)?.exact_shape())?;
         self.verify_regexp_builtin_layout(object, prototype)?;
+        self.regexp_symbol_methods_held(object)?;
+        let constructor_atom = self.intern_atom("constructor");
+        let constructor_key = PropertyKey::string(constructor_atom);
+        let constructor_held = self.property_attributes(object, constructor_key).is_none()
+            && self.property_attributes(prototype, constructor_key).is_some_and(|attributes| !attributes.accessor)
+            && self.own_property(prototype, constructor_atom) == Some(constructor);
+        let last_index_zero = self
+            .regexp_last_index_value(object)
+            .is_some_and(|(_, value)| value.as_number() == Some(0.0));
+        (constructor_held && last_index_zero && watch.is_published() && self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor))
+            .then_some((constructor, watch))
+    }
+
+    /// Whether the prototype of `object` holds this realm's builtin `@@replace`, `@@match`,
+    /// `@@search` and `@@split`, each in its verified layout slot.
+    fn regexp_symbol_methods_held(&mut self, object: Value) -> Option<()> {
+        let prototype = self.object_data(object)?.proto();
         for (symbol, native) in [
             (WellKnownSymbol::Replace, Native::RegExpSymbolReplace),
             (WellKnownSymbol::Match, Native::RegExpSymbolMatch),
@@ -242,16 +262,7 @@ impl Vm {
                 return None;
             }
         }
-        let constructor_atom = self.intern_atom("constructor");
-        let constructor_key = PropertyKey::string(constructor_atom);
-        let constructor_held = self.property_attributes(object, constructor_key).is_none()
-            && self.property_attributes(prototype, constructor_key).is_some_and(|attributes| !attributes.accessor)
-            && self.own_property(prototype, constructor_atom) == Some(constructor);
-        let last_index_zero = self
-            .regexp_last_index_value(object)
-            .is_some_and(|(_, value)| value.as_number() == Some(0.0));
-        (constructor_held && last_index_zero && watch.is_published() && self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor))
-            .then_some((constructor, watch))
+        Some(())
     }
 
     /// Whether `RegExp.prototype.test` and `exec` are this realm's intrinsics and their

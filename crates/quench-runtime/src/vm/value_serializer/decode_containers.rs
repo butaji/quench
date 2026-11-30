@@ -46,7 +46,7 @@ impl Vm {
                 if !length.is_multiple_of(std::mem::size_of::<u16>()) {
                     return Err(ReadFailure::Invalid);
                 }
-                let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|pair| u16::from_ne_bytes(*pair)).collect();
+                let units: Vec<u16> = bytes.as_chunks::<{ std::mem::size_of::<u16>() }>().0.iter().map(|pair| u16::from_ne_bytes(*pair)).collect();
                 JsString::from_units(&units)
             }
         };
@@ -155,35 +155,45 @@ impl Vm {
         let id = Self::wire_reserve_id(deserializer);
         let length_tracking = flags & VIEW_LENGTH_TRACKING != 0;
         let backed_by_resizable = flags & VIEW_BACKED_BY_RESIZABLE != 0;
-        if ((backed_by_resizable || length_tracking) && !resizable)
-            || (backed_by_resizable && shared)
-            || (resizable && !shared && !backed_by_resizable)
-        {
+        if view_flags_conflict(resizable, shared, length_tracking, backed_by_resizable) {
             return Err(ReadFailure::Invalid);
         }
-        let view = if subtag == DATA_VIEW_TAG {
+        let view = self.alloc_view(subtag, buffer, offset, byte_length, length_tracking)?;
+        self.wire_add_object(deserializer, id, view);
+        Ok(view)
+    }
+
+    /// The view object over `buffer`: a DataView for the DataView tag, else the typed array of its kind.
+    fn alloc_view(&mut self, subtag: u8, buffer: Value, offset: usize, byte_length: usize, length_tracking: bool) -> Read<Value> {
+        if subtag == DATA_VIEW_TAG {
             let program = self.embedding_program()?;
             self.materialize_global_intrinsic(&program, "DataView")?;
             let prototype = self.intrinsic_builtin_prototype(Native::DataView);
-            self.heap.alloc(Cell::DataView {
+            Ok(self.heap.alloc(Cell::DataView {
                 object: Box::new(crate::heap::BufferViewObject { native: Default::default(), object: Self::empty_object(prototype), offset }),
                 buffer,
                 length: crate::heap::ViewLength::new(byte_length, length_tracking),
-            })
+            }))
         } else {
             let kind = valid(VIEW_TAGS.iter().find(|(_, tag)| *tag == subtag).map(|(kind, _)| *kind))?;
             if !offset.is_multiple_of(kind.width()) || !byte_length.is_multiple_of(kind.width()) {
                 return Err(ReadFailure::Invalid);
             }
             let prototype = self.typed_array_proto(kind);
-            self.heap.alloc(Cell::TypedArray {
+            Ok(self.heap.alloc(Cell::TypedArray {
                 object: Box::new(crate::heap::BufferViewObject { native: crate::heap::NativeView::typed(kind), object: Self::empty_object(prototype), offset }),
                 buffer,
                 length: crate::heap::ViewLength::new(byte_length / kind.width(), length_tracking),
-            })
-        };
-        self.wire_add_object(deserializer, id, view);
-        Ok(view)
+            }))
+        }
+    }
+
+    /// The `message` property of a decoded error.
+    fn set_decoded_error_message(&mut self, root: RootId, message: JsString) -> Read<()> {
+        let message = self.heap.alloc_string(message);
+        let error = self.heap.root_value(root).unwrap();
+        self.set_builtin_value_named(error, "message", message)?;
+        Ok(())
     }
 
     /// `ReadJSError`.
@@ -212,9 +222,7 @@ impl Vm {
         let root = self.wire_add_object(deserializer, id, error);
         self.install_error_stack(program, error, StackData::Formatted(stack))?;
         if let Some(message) = message {
-            let message = self.heap.alloc_string(message);
-            let error = self.heap.root_value(root).unwrap();
-            self.set_builtin_value_named(error, "message", message)?;
+            self.set_decoded_error_message(root, message)?;
         }
         if tag == error_tag::CAUSE {
             let cause = self.wire_read(program, deserializer, hooks)?;
@@ -227,4 +235,9 @@ impl Vm {
         }
         Ok(self.heap.root_value(root).unwrap())
     }
+}
+
+/// Whether a view's flags contradict the buffer it is over.
+fn view_flags_conflict(resizable: bool, shared: bool, length_tracking: bool, backed_by_resizable: bool) -> bool {
+    ((backed_by_resizable || length_tracking) && !resizable) || (backed_by_resizable && shared) || (resizable && !shared && !backed_by_resizable)
 }

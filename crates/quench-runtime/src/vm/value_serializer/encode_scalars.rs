@@ -30,8 +30,14 @@ impl Vm {
         let written = self.wire_write(&program, &mut serializer, &mut hooks, value);
         self.release_wire_roots(&mut serializer.roots);
         written?;
-        // Node serializes first, then transfers the current backing stores.
-        // Getters may resize/detach a buffer, or install a detach key meanwhile.
+        let transferred = self.detach_transferred_buffers(&program, transfers)?;
+        let bytes = std::mem::take(&mut *serializer.output.borrow_mut());
+        Ok(SerializedValue { bytes, transferred, shared: hooks.shared })
+    }
+
+    /// Node serializes first, then transfers the current backing stores.
+    /// Getters may resize/detach a buffer, or install a detach key meanwhile.
+    fn detach_transferred_buffers(&mut self, program: &ResidualProgram, transfers: &[RootId]) -> Result<Vec<TransferredBuffer>, JsError> {
         let mut transferred = Vec::with_capacity(transfers.len());
         for transfer in transfers {
             let buffer = self.heap.root_value(*transfer).unwrap();
@@ -43,12 +49,11 @@ impl Vm {
                 _ => unreachable!("validated transfer remains an ArrayBuffer"),
             };
             // Detaching drops the source's handle, so the bytes move without a copy.
-            self.detach_array_buffer_native(&program, &[buffer])?;
+            self.detach_array_buffer_native(program, &[buffer])?;
             let bytes: crate::heap::BufferBytes = bytes;
             transferred.push(TransferredBuffer { bytes: bytes.into_vec(), max_byte_length, resizable });
         }
-        let bytes = std::mem::take(&mut *serializer.output.borrow_mut());
-        Ok(SerializedValue { bytes, transferred, shared: hooks.shared })
+        Ok(transferred)
     }
 
     pub(crate) fn release_wire_serializer(&mut self, serializer: &mut ValueSerializer) {
@@ -66,24 +71,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         let output = serializer.output.clone();
-        if value.is_undefined() {
-            put_tag(&output, tag::UNDEFINED);
-            return Ok(());
-        }
-        if value.is_null() {
-            put_tag(&output, tag::NULL);
-            return Ok(());
-        }
-        if let Some(boolean) = value.as_bool() {
-            put_tag(&output, if boolean { tag::TRUE } else { tag::FALSE });
-            return Ok(());
-        }
-        if let Some(number) = value.as_number() {
-            put_number(&output, number);
-            return Ok(());
-        }
-        if let Some(text) = self.heap.string(value) {
-            put_string(&output, text.units());
+        if self.wire_primitive(&output, value) {
             return Ok(());
         }
         match self.heap.get(value) {
@@ -106,6 +94,31 @@ impl Vm {
             _ if self.is_object_like(value) => self.wire_receiver(program, serializer, hooks, value),
             _ => Err(self.uncloneable_with(program, hooks, value)),
         }
+    }
+
+    /// Writes the primitives `WriteObject` encodes inline; `false` leaves other values untouched.
+    fn wire_primitive(&self, output: &WireOutput, value: Value) -> bool {
+        if value.is_undefined() {
+            put_tag(output, tag::UNDEFINED);
+            return true;
+        }
+        if value.is_null() {
+            put_tag(output, tag::NULL);
+            return true;
+        }
+        if let Some(boolean) = value.as_bool() {
+            put_tag(output, if boolean { tag::TRUE } else { tag::FALSE });
+            return true;
+        }
+        if let Some(number) = value.as_number() {
+            put_number(output, number);
+            return true;
+        }
+        if let Some(text) = self.heap.string(value) {
+            put_string(output, text.units());
+            return true;
+        }
+        false
     }
 
     pub(super) fn wire_primitive_wrapper<D: WriteHooks + ?Sized>(

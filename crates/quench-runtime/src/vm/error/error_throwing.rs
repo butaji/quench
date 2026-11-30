@@ -26,6 +26,28 @@ impl Vm {
                 "Error.prototype.toString called on non-object value".into(),
             ));
         }
+        let (name, message) = self.error_name_and_message(program, receiver)?;
+        let text = if name.len() == 0 {
+            message
+        } else if message.len() == 0 {
+            name
+        } else {
+            let mut text = super::super::wtf16::JsStringBuilder::default();
+            text.append(&name);
+            text.append(&JsString::from_str(": "));
+            text.append(&message);
+            self.string_build_result(program, text.finish())?
+        };
+        Ok(self.heap.alloc_string(text))
+    }
+
+    /// The `name` and `message` of an error-like object, as strings: `Error` and the empty string
+    /// for a property that is undefined.
+    fn error_name_and_message(
+        &mut self,
+        program: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<(JsString, JsString), JsError> {
         let name_atom = self.intern_atom("name");
         let message_atom = self.intern_atom("message");
         let name = self.get_property(program, receiver, name_atom)?;
@@ -40,18 +62,7 @@ impl Vm {
         } else {
             self.coerce_js_string(program, message)?
         };
-        let text = if name.len() == 0 {
-            message
-        } else if message.len() == 0 {
-            name
-        } else {
-            let mut text = super::super::wtf16::JsStringBuilder::default();
-            text.append(&name);
-            text.append(&JsString::from_str(": "));
-            text.append(&message);
-            self.string_build_result(program, text.finish())?
-        };
-        Ok(self.heap.alloc_string(text))
+        Ok((name, message))
     }
 
     pub(crate) fn format_error(&mut self, program: &ResidualProgram, error: &JsError) -> String {
@@ -200,49 +211,60 @@ impl Vm {
         if let Some(value) = error.thrown_value() {
             return value;
         }
-        // Traps and link failures surface as the `WebAssembly` namespace's errors.
-        let wasm_error = if error.wasm_trap().is_some() {
-            Some(Native::WasmRuntimeError)
-        } else if error.wasm_link_error().is_some() {
-            Some(Native::WasmLinkError)
-        } else {
-            None
-        };
-        if let Some(native) = wasm_error {
+        if let Some(native) = wasm_error_native(&error) {
             return self
                 .wasm_js_error(program, native, error.into_message())
                 .thrown_value()
                 .unwrap_or(Value::UNDEFINED);
         }
         let text = error.into_message();
-        let normalized = text.to_ascii_lowercase();
-        let native = if normalized.contains("typeerror")
-            || normalized.contains("cannot ")
-            || normalized.contains("not callable")
-            || normalized.contains("not a constructor")
-            || normalized.contains("not an object")
-            || normalized.contains("must be ")
-            || normalized.contains("requires ")
-            || normalized.contains("not iterable")
-        {
-            Native::TypeError
-        } else if normalized.contains("referenceerror")
-            || normalized.contains("not defined")
-            || normalized.contains("before initialization")
-        {
-            Native::ReferenceError
-        } else if normalized.contains("rangeerror")
-            || normalized.contains("out of range")
-            || normalized.contains("invalid array length")
-        {
-            Native::RangeError
-        } else if normalized.contains("syntaxerror") {
-            Native::SyntaxError
-        } else {
-            Native::Error
-        };
+        let native = native_for_error_text(&text);
         let message = self.heap.alloc_string(JsString::from_str(&text));
         self.construct_error_native(program, native, &[message])
             .unwrap_or(Value::UNDEFINED)
+    }
+}
+
+/// The `WebAssembly` namespace's error an error that is a Wasm trap or link failure surfaces as.
+fn wasm_error_native(error: &JsError) -> Option<Native> {
+    // Traps and link failures surface as the `WebAssembly` namespace's errors.
+    if error.wasm_trap().is_some() {
+        Some(Native::WasmRuntimeError)
+    } else if error.wasm_link_error().is_some() {
+        Some(Native::WasmLinkError)
+    } else {
+        None
+    }
+}
+
+/// The text fragments that name each error kind in a thrown message, lowercased.
+const TYPE_ERROR_MARKERS: &[&str] = &[
+    "typeerror",
+    "cannot ",
+    "not callable",
+    "not a constructor",
+    "not an object",
+    "must be ",
+    "requires ",
+    "not iterable",
+];
+const REFERENCE_ERROR_MARKERS: &[&str] = &["referenceerror", "not defined", "before initialization"];
+const RANGE_ERROR_MARKERS: &[&str] = &["rangeerror", "out of range", "invalid array length"];
+
+/// The error constructor a thrown message names: the kind its text spells, or `Error` when none
+/// does.
+fn native_for_error_text(text: &str) -> Native {
+    let normalized = text.to_ascii_lowercase();
+    let mentions = |markers: &[&str]| markers.iter().any(|marker| normalized.contains(marker));
+    if mentions(TYPE_ERROR_MARKERS) {
+        Native::TypeError
+    } else if mentions(REFERENCE_ERROR_MARKERS) {
+        Native::ReferenceError
+    } else if mentions(RANGE_ERROR_MARKERS) {
+        Native::RangeError
+    } else if normalized.contains("syntaxerror") {
+        Native::SyntaxError
+    } else {
+        Native::Error
     }
 }

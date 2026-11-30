@@ -5,14 +5,7 @@ use crate::{WasmHostValue, WasmSignature, WasmValue};
 use crate::wasm::WasmHostSignature;
 use super::wasm_js::WASM_INLINE_ARGUMENTS;
 
-#[derive(Clone, Copy)]
-enum WasmHostInvocation {
-    Host(crate::WasmHostFunctionId),
-    Js {
-        function: Value,
-        memcpy_capture: Option<(Value, usize)>,
-    },
-}
+mod invocation;
 
 impl Vm {
     /// A host function of an embedding signature, whose types name no declarations.
@@ -44,6 +37,20 @@ impl Vm {
                 "embedded Wasm signature requires a declaration owner".into(),
             ));
         }
+        self.ensure_wasm_host_bootstrap()?;
+        let length = signature.params.len();
+        let environment = self.heap.alloc(Cell::WasmHostFunction {
+            target,
+            signature: Rc::new(crate::wasm::WasmHostSignature { signature, owner }),
+        });
+        let function = self.native_with_env(Native::WasmHost, environment);
+        self.set_builtin_function_name(function, name)?;
+        self.set_wasm_host_function_length(function, length)?;
+        Ok(function)
+    }
+
+    /// Lowers the bootstrap program that hosts Wasm functions run in, when no program exists yet.
+    fn ensure_wasm_host_bootstrap(&mut self) -> Result<(), JsError> {
         if self.programs.len() == 0 {
             type Empty = std::iter::Empty<
                 Result<wasmparser::Operator<'static>, wasmparser::BinaryReaderError>,
@@ -57,13 +64,11 @@ impl Vm {
             .map_err(|error| JsError::validation(error.to_string()))?;
             self.initialize_shared(&bootstrap.program, super::builtins::RealmScope::Core)?;
         }
-        let length = signature.params.len();
-        let environment = self.heap.alloc(Cell::WasmHostFunction {
-            target,
-            signature: Rc::new(crate::wasm::WasmHostSignature { signature, owner }),
-        });
-        let function = self.native_with_env(Native::WasmHost, environment);
-        self.set_builtin_function_name(function, name)?;
+        Ok(())
+    }
+
+    /// Defines the `length` of a host function: its parameter count, read-only and configurable.
+    fn set_wasm_host_function_length(&mut self, function: Value, length: usize) -> Result<(), JsError> {
         let atom = self.length_atom;
         self.set_property_with_attributes(
             function,
@@ -77,8 +82,7 @@ impl Vm {
                 getter: None,
                 setter: None,
             },
-        )?;
-        Ok(function)
+        )
     }
 
     pub(crate) fn invoke_wasm_host_function(
@@ -104,6 +108,22 @@ impl Vm {
         if args.len() != signature.params.len() {
             return Err(JsError::validation("Wasm argument count mismatch".into()));
         }
+        let arguments = self.encode_wasm_host_arguments(args, &signature)?;
+        let program = self
+            .programs
+            .get(self.active_program)
+            .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
+        let result = self.call_value(&program, function, Value::UNDEFINED, &arguments)?;
+        self.decode_wasm_result_types(&signature.results, result, signature.declarations())
+            .map(super::wasm::WasmResults::into_vec)
+    }
+
+    /// The VM values of the host call's `args`, each checked against its parameter type in `signature`.
+    fn encode_wasm_host_arguments(
+        &mut self,
+        args: &[WasmValue],
+        signature: &WasmHostSignature,
+    ) -> Result<smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]>, JsError> {
         let mut arguments: smallvec::SmallVec<[Value; WASM_INLINE_ARGUMENTS]> =
             smallvec::SmallVec::with_capacity(args.len());
         for (&value, &ty) in args.iter().zip(&signature.params) {
@@ -114,13 +134,7 @@ impl Vm {
             self.decode_wasm_value(value, ty)?;
             arguments.push(value);
         }
-        let program = self
-            .programs
-            .get(self.active_program)
-            .ok_or_else(|| JsError::validation("missing host caller program".into()))?;
-        let result = self.call_value(&program, function, Value::UNDEFINED, &arguments)?;
-        self.decode_wasm_result_types(&signature.results, result, signature.declarations())
-            .map(super::wasm::WasmResults::into_vec)
+        Ok(arguments)
     }
 
     /// The JavaScript callee of the host import `function`, its memcpy capture where it has one,
@@ -202,148 +216,6 @@ impl Vm {
         }
     }
 
-    pub(super) fn call_wasm_host(&mut self, args: &[Value]) -> Result<Value, JsError> {
-        let environment = self
-            .active_native_env()
-            .ok_or_else(|| JsError::validation("missing Wasm host binding".into()))?;
-        let (target, signature) = match self.heap.get(environment) {
-            Some(Cell::WasmHostFunction { target, signature }) => {
-                let target = match target {
-                    crate::heap::WasmHostTarget::Host(id) => WasmHostInvocation::Host(*id),
-                    crate::heap::WasmHostTarget::Js(function) => WasmHostInvocation::Js {
-                        function: *function,
-                        memcpy_capture: None,
-                    },
-                    crate::heap::WasmHostTarget::JsEmscriptenMemcpy(target) => {
-                        WasmHostInvocation::Js {
-                            function: target.function,
-                            memcpy_capture: Some((target.view_environment, target.view_slot)),
-                        }
-                    }
-                };
-                (target, signature.clone())
-            }
-            _ => return Err(JsError::validation("invalid Wasm host binding".into())),
-        };
-        if args.len() != signature.params.len() {
-            return Err(JsError::validation(
-                "Wasm host argument count mismatch".into(),
-            ));
-        }
-        let id = match target {
-            WasmHostInvocation::Host(id) => id,
-            WasmHostInvocation::Js {
-                function,
-                memcpy_capture,
-            } => {
-                return self.call_wasm_js_import(
-                    function,
-                    memcpy_capture,
-                    &signature,
-                    args,
-                    Value::UNDEFINED,
-                    std::ptr::null_mut(),
-                );
-            }
-        };
-        let mut roots = Vec::new();
-        let result = (|| {
-            let mut arguments = Vec::with_capacity(args.len());
-            for (&value, &ty) in args.iter().zip(&signature.params) {
-                let value = self.decode_wasm_value(value, ty)?;
-                arguments.push(match value {
-                    WasmValue::I32(value) => WasmHostValue::I32(value),
-                    WasmValue::I64(value) => WasmHostValue::I64(value),
-                    WasmValue::F32(value) => WasmHostValue::F32(value),
-                    WasmValue::F64(value) => WasmHostValue::F64(value),
-                    WasmValue::V128(value) => WasmHostValue::V128(value),
-                    WasmValue::FuncRef(value)
-                    | WasmValue::ExternRef(value)
-                    | WasmValue::GcRef(value) => {
-                        let root = (!value.is_null()).then(|| self.root(value));
-                        roots.extend(root);
-                        if matches!(
-                            ty,
-                            crate::WasmType::Reference {
-                                kind: crate::WasmReferenceKind::Internal(_)
-                                    | crate::WasmReferenceKind::DeclaredGc { .. },
-                                ..
-                            }
-                        ) {
-                            WasmHostValue::GcRef(root)
-                        } else if matches!(
-                            ty,
-                            crate::WasmType::Reference {
-                                kind: crate::WasmReferenceKind::Function
-                                    | crate::WasmReferenceKind::BottomFunction
-                                    | crate::WasmReferenceKind::DeclaredFunction { .. },
-                                ..
-                            }
-                        ) {
-                            WasmHostValue::FuncRef(root)
-                        } else {
-                            WasmHostValue::ExternRef(root)
-                        }
-                    }
-                });
-            }
-            let results = self
-                .host
-                .call_wasm(id, &arguments)
-                .map_err(|error| JsError(error.into()))?;
-            if results.len() != signature.results.len() {
-                return Err(JsError::validation(
-                    "Wasm host result count mismatch".into(),
-                ));
-            }
-            let mut values = Vec::with_capacity(results.len());
-            for (value, &ty) in results.into_iter().zip(&signature.results) {
-                let value = match value {
-                    WasmHostValue::I32(value) => WasmValue::I32(value),
-                    WasmHostValue::I64(value) => WasmValue::I64(value),
-                    WasmHostValue::F32(value) => WasmValue::F32(value),
-                    WasmHostValue::F64(value) => WasmValue::F64(value),
-                    WasmHostValue::V128(value) => WasmValue::V128(value),
-                    WasmHostValue::FuncRef(root)
-                    | WasmHostValue::ExternRef(root)
-                    | WasmHostValue::GcRef(root) => {
-                        let reference = match root {
-                            Some(root) => self.root_value(root).ok_or_else(|| {
-                                JsError::validation("invalid Wasm host result root".into())
-                            })?,
-                            None => Value::NULL,
-                        };
-                        if matches!(value, WasmHostValue::FuncRef(_)) {
-                            WasmValue::FuncRef(reference)
-                        } else if matches!(value, WasmHostValue::GcRef(_)) {
-                            WasmValue::GcRef(reference)
-                        } else {
-                            WasmValue::ExternRef(reference)
-                        }
-                    }
-                };
-                if !value.fits_type(ty) {
-                    return Err(JsError::validation("Wasm host result type mismatch".into()));
-                }
-                let value = self.encode_wasm_value(value);
-                self.decode_wasm_value(value, ty)?;
-                values.push(value);
-            }
-            Ok(match values.as_slice() {
-                [] => Value::UNDEFINED,
-                [value] => *value,
-                _ => self.heap.alloc_array(crate::heap::ArrayObject::new(
-                        Self::empty_object(Value::NULL),
-                        values,
-                    )),
-            })
-        })();
-        for root in roots {
-            self.release_root(root);
-        }
-        result
-    }
-
     /// Calls a JS-backed Wasm import from compiled code without dispatching
     /// through its `Native::WasmHost` wrapper. Keep the wrapper's VM boundary
     /// observable state while sharing the ordinary JS import conversion path.
@@ -361,44 +233,15 @@ impl Vm {
         memcpy_fast_path_hits: *mut u64,
     ) -> Result<Value, JsError> {
         let call_roots = self.active_call_roots.len();
-        self.active_call_roots.extend(
-            [wrapper, receiver, current_memory]
-                .into_iter()
-                .chain(args.iter().copied()),
-        );
+        self.active_call_roots.extend([wrapper, receiver, current_memory].into_iter().chain(args.iter().copied()));
         self.profile.call_target(0, args.len());
-
-        let realm = match self.heap.function(wrapper) {
-            Some(record)
-                if self.record_realm(record) == self.realm.globals || !self.is_shared_native(wrapper) =>
-            {
-                self.record_realm(record)
-            }
-            _ => self.realm.globals,
-        };
+        let realm = self.wasm_host_wrapper_realm(wrapper);
         let previous_program = self.replace_active_program(program);
         let previous_global = self.switch_realm_global(realm);
         let native_depth = self.host_frame_count();
         self.push_host_frame(wrapper, Value::UNDEFINED, self.frames.len(), super::activation::NativeCallBoundary::Opaque);
-
-        // The compiled-callout boundary catches Rust panics. Catch here long
-        // enough to restore the state this shortcut installs before resuming
-        // the panic to that boundary.
-        let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _stack = self.enter_stack()?;
-            self.check_execution_interrupt()?;
-            let receiver = self.string_method_receiver(p, Native::WasmHost, receiver)?;
-            self.with_call_roots([receiver, current_memory], |vm| {
-                vm.call_wasm_js_import(
-                    target,
-                    memcpy_capture,
-                    signature,
-                    args,
-                    current_memory,
-                    memcpy_fast_path_hits,
-                )
-            })
-        }));
+        let import = WasmJsImport { target, memcpy_capture, signature, args, current_memory, memcpy_fast_path_hits };
+        let called = self.call_wasm_js_import_in_host_frame(p, receiver, import);
 
         self.truncate_host_frames(native_depth);
         self.switch_realm_global(previous_global);
@@ -409,6 +252,56 @@ impl Vm {
             Err(panic) => std::panic::resume_unwind(panic),
         }
     }
+
+    /// The realm a host wrapper's JS-backed import runs in: the wrapper's own realm when it is the
+    /// current one or the wrapper is not shared, else the current realm's global.
+    fn wasm_host_wrapper_realm(&self, wrapper: Value) -> Value {
+        match self.heap.function(wrapper) {
+            Some(record)
+                if self.record_realm(record) == self.realm.globals || !self.is_shared_native(wrapper) =>
+            {
+                self.record_realm(record)
+            }
+            _ => self.realm.globals,
+        }
+    }
+
+    /// Runs the JS-backed import `import` for `receiver` inside the host frame its wrapper pushed.
+    /// The compiled-callout boundary catches Rust panics. Catch here long
+    /// enough to restore the state this shortcut installs before resuming
+    /// the panic to that boundary.
+    fn call_wasm_js_import_in_host_frame(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        import: WasmJsImport<'_>,
+    ) -> std::thread::Result<Result<Value, JsError>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _stack = self.enter_stack()?;
+            self.check_execution_interrupt()?;
+            let receiver = self.string_method_receiver(p, Native::WasmHost, receiver)?;
+            self.with_call_roots([receiver, import.current_memory], |vm| {
+                vm.call_wasm_js_import(
+                    import.target,
+                    import.memcpy_capture,
+                    import.signature,
+                    import.args,
+                    import.current_memory,
+                    import.memcpy_fast_path_hits,
+                )
+            })
+        }))
+    }
+}
+
+/// The arguments of a JS-backed Wasm import called from compiled code, past its receiver.
+struct WasmJsImport<'a> {
+    target: Value,
+    memcpy_capture: Option<(Value, usize)>,
+    signature: &'a WasmSignature,
+    args: &'a [Value],
+    current_memory: Value,
+    memcpy_fast_path_hits: *mut u64,
 }
 
 #[cfg(test)]
