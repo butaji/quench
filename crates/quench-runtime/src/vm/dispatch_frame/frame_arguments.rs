@@ -2,6 +2,39 @@
 
 use super::*;
 
+/// The attributes of an arguments object's `callee`: a data property of the callable for a mapped object,
+/// else a strict accessor that throws.
+fn set_callee_attributes(vm: &mut Vm, arguments: Value, callee: Atom, expose_callee: bool) {
+            if expose_callee {
+                vm.set_property_attributes(
+                    arguments,
+                    property_key::PropertyKey::string(callee),
+                    PropertyAttributes {
+                        writable: true,
+                        enumerable: false,
+                        configurable: true,
+                        accessor: false,
+                        getter: None,
+                        setter: None,
+                    },
+                );
+            } else {
+                let thrower = vm.throw_type_error_for_current_realm();
+                vm.set_property_attributes(
+                    arguments,
+                    property_key::PropertyKey::string(callee),
+                    PropertyAttributes {
+                        writable: false,
+                        enumerable: false,
+                        configurable: false,
+                        accessor: true,
+                        getter: Some(thrower),
+                        setter: Some(thrower),
+                    },
+                );
+            }
+}
+
 impl Vm {
     /// Binds an activation's locals to its call: fixed parameters, the rest array, the
     /// function's own name, the `arguments` object and the legacy invocation record.
@@ -193,7 +226,6 @@ impl Vm {
         args: &[Value],
         expose_callee: bool,
     ) -> Result<(), JsError> {
-        let template_key = (self.realm.globals, expose_callee);
         if let Some((shape, properties)) = self.arguments_template_properties(callable, args, expose_callee)? {
             self.object_data_mut(arguments)
                 .expect("arguments object is an array")
@@ -205,57 +237,9 @@ impl Vm {
         if let Some(object) = self.object_data_mut(arguments) {
             object.set_arguments_object();
         }
-        let length = self.length_atom;
-        self.set_property_with_attributes(
-            arguments,
-            length,
-            Value::number(args.len() as f64),
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        )?;
+        self.define_length_property(arguments, self.length_atom, args.len())?;
         let callee = self.intern_atom("callee");
-        let value = if expose_callee {
-            callable.ok_or_else(|| {
-                JsError::validation("mapped arguments require callable identity".into())
-            })?
-        } else {
-            Value::UNDEFINED
-        };
-        self.set_property(arguments, callee, value)?;
-        if expose_callee {
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::string(callee),
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-        } else {
-            let thrower = self.throw_type_error_for_current_realm();
-            self.set_property_attributes(
-                arguments,
-                property_key::PropertyKey::string(callee),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: true,
-                    getter: Some(thrower),
-                    setter: Some(thrower),
-                },
-            );
-        }
+        self.initialize_callee_property(arguments, callee, callable, expose_callee)?;
         if let Some(iterator) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
             let iterator_method = self.native_value(Native::ArrayValues);
             self.set_symbol_property(arguments, iterator, iterator_method)?;
@@ -271,8 +255,41 @@ impl Vm {
                     setter: None,
                 },
             );
-            self.cache_arguments_object_template(arguments, template_key, length, callee, iterator);
+            self.cache_arguments_object_template(arguments, (self.realm.globals, expose_callee), self.length_atom, callee, iterator);
         }
+        Ok(())
+    }
+
+    /// Defines the own `length` of an arguments object `arguments` holding `count` arguments.
+    fn define_length_property(&mut self, arguments: Value, length: Atom, count: usize) -> Result<(), JsError> {
+        self.set_property_with_attributes(
+            arguments,
+            length,
+            Value::number(count as f64),
+            PropertyAttributes {
+                writable: true,
+                enumerable: false,
+                configurable: true,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Defines the own `callee` of an arguments object `arguments`: the callee for a mapped object, else an
+    /// accessor that throws (the strict `callee`).
+    fn initialize_callee_property(&mut self, arguments: Value, callee: Atom, callable: Option<Value>, expose_callee: bool) -> Result<(), JsError> {
+        let value = if expose_callee {
+            callable.ok_or_else(|| {
+                JsError::validation("mapped arguments require callable identity".into())
+            })?
+        } else {
+            Value::UNDEFINED
+        };
+        self.set_property(arguments, callee, value)?;
+        set_callee_attributes(self, arguments, callee, expose_callee);
         Ok(())
     }
 
