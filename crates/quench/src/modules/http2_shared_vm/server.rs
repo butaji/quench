@@ -4,10 +4,8 @@
 
 use super::{class, closure, get_slot, put_slot, Class, Slot};
 use crate::modules::host_members::{captured, constructor, current, members};
-use crate::modules::stream_shared_vm::{
-    call_method, emit, get, is_undefined, on, once, put, put_bool, put_number, remove_listener, truthy_member, Context,
-    Outcome,
-};
+use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{emit, on, once, put_bool, put_number, remove_listener, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's default `unknownProtocolTimeout`, in milliseconds.
@@ -369,7 +367,7 @@ pub(super) fn initialize_options(c: &mut Context<'_>, given: RootId) -> Outcome 
     for (legacy, name) in [("Http1IncomingMessage", "IncomingMessage"), ("Http1ServerResponse", "ServerResponse")] {
         let value = get(c, options, legacy)?;
         let current = get(c, http1, name)?;
-        if !is_undefined(c, value) && crate::modules::stream_shared_vm::is_nullish(c, current) {
+        if !is_undefined(c, value) && is_nullish(c, current) {
             put(c, http1, name, value)?;
         }
     }

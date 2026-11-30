@@ -2,10 +2,8 @@
 //! private state names its handle and its bind and connect phases. Sends and connects made
 //! before the socket is bound wait in its queue until it is listening.
 
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, methods, put, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
 /// A socket's bind phase.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -107,34 +105,8 @@ impl BlockListOption {
 /// Options `validateUint32` checks when they are truthy.
 const BUFFER_SIZE_OPTIONS: [&str; 2] = ["recvBufferSize", "sendBufferSize"];
 
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)?;
-    Ok(())
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined() || value.is_null())
-}
-
 fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
-}
-
-fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, name)?;
-    c.call_rooted(function, object, args)
 }
 
 fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Result<(), RootedError> {
@@ -250,11 +222,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let emitter_prototype = get(c, emitter, "prototype")?;
     c.set_prototype_rooted(prototype, emitter_prototype)?;
     c.set_prototype_rooted(socket, emitter)?;
-    for (name, operation) in PROTOTYPE_METHODS {
-        let function = c.host_function_named(operation.id(), name)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
-    }
+    methods(c, prototype, &PROTOTYPE_METHODS)?;
     let dispose = c.host_function_named(crate::host::shared_vm::operation!("dgramAsyncDispose"), "[Symbol.asyncDispose]")?;
     let key = super::fs_shared_vm::classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
     c.define_data_property_rooted(prototype, key, dispose, true, false, true)?;

@@ -1,7 +1,7 @@
 //! `node:buffer` is Node's lib/buffer.js over `internalBinding('buffer')`; this module
 //! gives host code its canonical `Buffer`, `FastBuffer` and prototype.
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, Context};
+use quench_runtime::{RootId, RootedError};
 
 const FAST_BUFFER_CACHE: &str = "\0builtin:buffer/FastBuffer";
 /// The cache key of `FastBuffer` itself, which shares `Buffer.prototype` and constructs
@@ -16,7 +16,6 @@ pub(crate) fn fast_buffer_constructor(c: &mut Context<'_>) -> Result<RootId, Roo
     constructor.ok_or_else(|| RootedError::host("FastBuffer is not initialized"))
 }
 
-
 /// `buffer.js`'s `Buffer.poolSize = 64 * 1024` and `kPoolAlignment = 64`, which the host's
 /// pool follows until `buffer.js` loads (no script can change them before).
 const POOL_SIZE: usize = 64 * 1024;
@@ -27,7 +26,6 @@ const MIN_ALIGNMENT_PADDING: usize = 8;
 const HEAP_BUFFER_LIMIT: usize = 64;
 /// `alignPool` keeps pooled slices 8-byte aligned.
 const POOL_SLICE_ALIGNMENT: usize = 8;
-
 
 /// Who owns Buffer's allocation pool: nobody yet, the host (which allocated before
 /// `buffer.js` loaded), or `buffer.js` (which adopted the host's pool or made its own when its
@@ -54,8 +52,6 @@ enum PoolSlot {
 impl PoolSlot {
     const COUNT: usize = Self::Buffer as usize + 1;
 }
-
-use crate::modules::util_shared_vm::named_get as get;
 
 /// The `buffer` module (`buffer_module`), over the canonical `Buffer`.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -133,10 +129,6 @@ fn fast_buffer_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     shared.borrow_mut().builtin_cache.insert(FAST_BUFFER_CACHE.to_owned(), buffer);
     Ok(buffer)
 }
-
-
-
-
 
 /// Whether `Buffer.allocUnsafe(size)` takes its bytes from the shared pool
 /// (`size < Buffer.poolSize >>> 1`); a larger buffer has a backing store of its own.

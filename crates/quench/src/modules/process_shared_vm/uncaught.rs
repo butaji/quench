@@ -44,7 +44,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
     }
     context.assign_named_property_rooted(state, "captureFn", callback)?;
     // `process.report.reportOnUncaughtException` is the native setting this toggles.
-    use super::super::event_constructor_shared_vm::get;
+    use crate::modules::js::get;
     use super::super::report_configuration_shared_vm::{report_on_uncaught_exception, set_report_on_uncaught_exception};
     if is_null {
         let auxiliary = get(context, state, "auxiliaryCallbacks")?;
@@ -91,10 +91,10 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     }
 
     let state = capture_state(context)?;
-    let auxiliary = super::super::event_constructor_shared_vm::get(context, state, "auxiliaryCallbacks")?;
-    let length = super::super::event_constructor_shared_vm::get(context, auxiliary, "length")?;
+    let auxiliary = crate::modules::js::get(context, state, "auxiliaryCallbacks")?;
+    let length = crate::modules::js::get(context, auxiliary, "length")?;
     let zero = context.number(0.0);
-    let capture_fn = super::super::event_constructor_shared_vm::get(context, state, "captureFn")?;
+    let capture_fn = crate::modules::js::get(context, state, "captureFn")?;
     let no_primary = context.rooted_value(capture_fn).is_some_and(Value::is_null);
     let no_auxiliary = context.strict_equal_rooted(length, zero)?;
     let process = context
@@ -104,9 +104,9 @@ pub(crate) fn add_uncaught_exception_capture_callback(
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     if no_primary && no_auxiliary {
-        let report = super::super::event_constructor_shared_vm::get(context, process, "report")?;
+        let report = crate::modules::js::get(context, process, "report")?;
         let flag =
-            super::super::event_constructor_shared_vm::get(context, report, "reportOnUncaughtException")?;
+            crate::modules::js::get(context, report, "reportOnUncaughtException")?;
         context.assign_named_property_rooted(state, "reportFlag", flag)?;
         let no = context.boolean(false);
         context.assign_named_property_rooted(report, "reportOnUncaughtException", no)?;

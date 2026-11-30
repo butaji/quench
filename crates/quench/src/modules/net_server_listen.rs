@@ -1,10 +1,9 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::get;
 use super::net_shared_vm;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
-
-type Context<'a> = NativeContext<'a>;
 
 fn once(
     context: &mut Context<'_>,

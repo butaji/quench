@@ -12,14 +12,14 @@ mod wire;
 use crate::host::NodeHost;
 use answers::{Answer, Field, Item, QueryKind, Reply, Status, QUERIES};
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{NativeContext, RootId, RootedError, Value};
+use crate::modules::js::{arg, define, functions, Context};
+use quench_runtime::{RootId, RootedError, Value};
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use system::Source;
 use transport::Config;
 
-type Context<'a> = NativeContext<'a>;
 
 /// The address family a `setServers` entry names.
 const FAMILY_IPV4: i32 = 4;
@@ -167,20 +167,15 @@ fn answer(c: &mut Context<'_>, answer: Answer) -> Result<RootId, RootedError> {
     Ok(array)
 }
 
-use crate::modules::util_shared_vm::named_put as put;
-
-fn argument(args: &[RootId], index: usize, c: &mut Context<'_>) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
 
 fn int32(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i32, RootedError> {
-    let value = argument(args, index, c);
+    let value = arg(c, args, index);
     let number = c.to_number(value)?;
     Ok(quench_runtime::units::to_int32(number))
 }
 
 fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<String, RootedError> {
-    let value = argument(args, index, c);
+    let value = arg(c, args, index);
     c.to_string(value)
 }
 
@@ -188,34 +183,28 @@ fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<String, Ro
 /// `QueryReqWrap` request class and the `ChannelWrap` class, whose instances carry their
 /// channel id in a private slot and release the channel when collected.
 pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
-    for (name, operation) in [
+    functions(c, binding, &[
         ("canonicalizeIP", marked_operation!("caresCanonicalizeIp")),
         ("convertIpv6StringToBuffer", marked_operation!("caresIpv6Buffer")),
         ("strerror", marked_operation!("caresStrerror")),
-    ] {
-        let function = c.host_function_named(operation.id(), name)?;
-        put(c, binding, name, function)?;
-    }
+    ])?;
     let request = c.host_constructor_named(crate::host::shared_vm::operation!("dnsRequestConstruct"), "QueryReqWrap")?;
-    put(c, binding, "QueryReqWrap", request)?;
+    define(c, binding, "QueryReqWrap", request)?;
     let channel = c.host_constructor_named(crate::host::shared_vm::operation!("caresChannelConstruct"), "ChannelWrap")?;
     let key = c.string_rooted("prototype");
     let prototype = c.get_property_rooted(channel, key)?;
     for (index, (name, _)) in QUERIES.iter().enumerate() {
         let kind = c.number(index as f64);
         let function = c.host_function_named_with_data(crate::host::shared_vm::operation!("caresChannelQuery"), name, kind)?;
-        put(c, prototype, name, function)?;
+        define(c, prototype, name, function)?;
     }
-    for (name, operation) in [
+    functions(c, prototype, &[
         ("getServers", marked_operation!("caresChannelGetServers")),
         ("setServers", marked_operation!("caresChannelSetServers")),
         ("setLocalAddress", marked_operation!("caresChannelSetLocalAddress")),
         ("cancel", marked_operation!("caresChannelCancel")),
-    ] {
-        let function = c.host_function_named(operation.id(), name)?;
-        put(c, prototype, name, function)?;
-    }
-    put(c, binding, "ChannelWrap", channel)?;
+    ])?;
+    define(c, binding, "ChannelWrap", channel)?;
     Ok(())
 }
 
@@ -244,7 +233,7 @@ pub(crate) fn channel_construct(c: &mut Context<'_>, this: RootId, args: &[RootI
     for index in 0..3 {
         int32(c, args, index)?;
     }
-    let settings: Vec<RootId> = (0..3).map(|index| argument(args, index, c)).collect();
+    let settings: Vec<RootId> = (0..3).map(|index| arg(c, args, index)).collect();
     let pending = c.array_rooted(&settings)?;
     let slot = channel_slot(c)?;
     c.define_data_property_rooted(this, slot, pending, true, false, false)?;
@@ -375,7 +364,7 @@ pub(crate) fn channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result
 }
 
 fn channel_id(c: &mut Context<'_>, args: &[RootId]) -> Result<u64, RootedError> {
-    let value = argument(args, 0, c);
+    let value = arg(c, args, 0);
     c.rooted_value(value)
         .and_then(Value::as_number)
         .map(|id| id as u64)
@@ -405,7 +394,7 @@ pub(crate) fn query(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
         .and_then(|index| QUERIES.get(index))
         .map(|(_, kind)| *kind)
         .ok_or_else(|| RootedError::host("unknown DNS query"))?;
-    let request = argument(args, 2, c);
+    let request = arg(c, args, 2);
     let name = text(c, args, 3)?;
     let config = with_channel(c, args, |config| config.clone())?;
     let job: Box<dyn FnOnce() -> Result<Reply, Status> + Send> = if kind == QueryKind::Reverse {
@@ -474,7 +463,7 @@ pub(crate) fn set_servers(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
     if busy {
         return Ok(c.number(f64::from(answers::SET_SERVERS_PENDING)));
     }
-    let list = argument(args, 1, c);
+    let list = arg(c, args, 1);
     let key = c.string_rooted("length");
     let length = c.get_property_rooted(list, key)?;
     let length = c.to_number(length)? as usize;
@@ -527,7 +516,7 @@ pub(crate) fn set_local_address(c: &mut Context<'_>, _: RootId, args: &[RootId])
     let Some(primary) = system::parse_ip(&primary) else {
         return Err(invalid_value(c, "Invalid IP address."));
     };
-    let secondary = argument(args, 2, c);
+    let secondary = arg(c, args, 2);
     let secondary = if c.rooted_value(secondary).is_some_and(Value::is_undefined) {
         None
     } else {

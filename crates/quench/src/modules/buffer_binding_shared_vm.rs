@@ -4,8 +4,8 @@ use super::buffer_codec as codec;
 use super::buffer_shared_vm::view_bytes;
 use super::string_decoder_codec::ENCODINGS;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `kMaxLength`: v8::TypedArray::kMaxByteLength on 64-bit hosts, the largest integer
 /// a double represents exactly.
@@ -89,24 +89,15 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     Registration::Fast => "",
                 };
                 let function = c.host_function_named_with_data(operation.id(), display, array_buffer)?;
-                put(c, binding, name, function)?;
+                define(c, binding, name, function)?;
             }
             let max_length = c.number(MAX_LENGTH as f64);
-            put(c, binding, "kMaxLength", max_length)?;
+            define(c, binding, "kMaxLength", max_length)?;
             let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-            put(c, binding, "kStringMaxLength", max_string_length)?;
+            define(c, binding, "kStringMaxLength", max_string_length)?;
             Ok(binding)
         })
     })
-}
-
-use crate::modules::util_shared_vm::named_put as put;
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
 }
 
 /// The error classes node_errors.h throws, each a plain error with an own `code`.

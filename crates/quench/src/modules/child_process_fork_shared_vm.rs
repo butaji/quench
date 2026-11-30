@@ -1,22 +1,7 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
+use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.define_data_property_rooted(object, key, value, true, true, true)?;
-    Ok(())
-}
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
 fn invalid(
     context: &mut NativeContext<'_>,
     value: RootId,
@@ -40,7 +25,7 @@ fn null_check(
             text
         ))?;
         let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-        set(context, error, "code", code)?;
+        define(context, error, "code", code)?;
         return Err(context.throw(error));
     }
     Ok(())
@@ -98,7 +83,7 @@ pub(crate) fn plan(
     null_check(context, module_path, "modulePath")?;
     let arguments = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let mut options = args.get(2).copied().unwrap_or_else(|| context.undefined());
-    let arguments = if nullish(context, arguments) {
+    let arguments = if is_nullish(context, arguments) {
         Vec::new()
     } else if context.is_object_rooted(arguments)? && !context.is_array_rooted(arguments)? {
         options = arguments;
@@ -106,7 +91,7 @@ pub(crate) fn plan(
     } else {
         array(context, arguments, "args")?
     };
-    if !nullish(context, options)
+    if !is_nullish(context, options)
         && (!context.is_object_rooted(options)?
             || context.is_array_rooted(options)?
             || context.is_callable_rooted(options)?)
@@ -116,7 +101,7 @@ pub(crate) fn plan(
     let copied = context.object_rooted()?;
     let null = context.null();
     context.set_prototype_rooted(copied, null)?;
-    if !nullish(context, options) {
+    if !is_nullish(context, options) {
         for key in context.enumerable_own_keys_rooted(options, true, true)? {
             let value = context.get_property_rooted(options, key)?;
             context.define_data_property_rooted(copied, key, value, true, true, true)?;
@@ -124,7 +109,7 @@ pub(crate) fn plan(
     }
     options = copied;
     let shell = context.boolean(false);
-    set(context, options, "shell", shell)?;
+    define(context, options, "shell", shell)?;
     let process = context
         .host_as::<crate::host::NodeHost>()
         .shared_state()
@@ -134,7 +119,7 @@ pub(crate) fn plan(
     let mut file = get(context, options, "execPath")?;
     if !context.truthy_rooted(file)? {
         file = get(context, process, "execPath")?;
-        set(context, options, "execPath", file)?;
+        define(context, options, "execPath", file)?;
     }
     null_check(context, file, "options.execPath")?;
     let process_exec_argv = get(context, process, "execArgv")?;
@@ -148,7 +133,7 @@ pub(crate) fn plan(
     }
     if context.strict_equal_rooted(exec_argv, process_exec_argv)? {
         let eval = get(context, process, "_eval")?;
-        if !nullish(context, eval) {
+        if !is_nullish(context, eval) {
             let mut matching = None;
             for (index, value) in invocation.iter().copied().enumerate() {
                 if context.strict_equal_rooted(value, eval)? {
@@ -172,7 +157,7 @@ pub(crate) fn plan(
                     "The argument 'stdio' is invalid. Received '{value}'"
                 ))?;
                 let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-                set(context, error, "code", code)?;
+                define(context, error, "code", code)?;
                 return Err(context.throw(error));
             }
         };
@@ -194,16 +179,16 @@ pub(crate) fn plan(
                 "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio",
             )?;
             let code = context.string_rooted("ERR_CHILD_PROCESS_IPC_REQUIRED");
-            set(context, error, "code", code)?;
+            define(context, error, "code", code)?;
             return Err(context.throw(error));
         }
         stdio
     };
-    set(context, options, "stdio", stdio)?;
+    define(context, options, "stdio", stdio)?;
     let plan = context.object_rooted()?;
-    set(context, plan, "file", file)?;
-    set(context, plan, "args", arguments)?;
-    set(context, plan, "options", options)?;
+    define(context, plan, "file", file)?;
+    define(context, plan, "args", arguments)?;
+    define(context, plan, "options", options)?;
     Ok(plan)
 }
 fn fork_stdio(

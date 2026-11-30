@@ -1,9 +1,9 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, define, Context};
+use quench_runtime::{RootId, RootedError};
 use url::Url;
-type Context<'a> = NativeContext<'a>;
 
 /// `kURLComponentsLength`: the slots of `urlComponents`.
 const COMPONENTS: usize = 9;
@@ -131,24 +131,15 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let constructor = c.get_named_property_rooted(global, "Uint32Array")?;
             let length = c.number(COMPONENTS as f64);
             let components = c.construct_rooted(constructor, constructor, &[length])?;
-            put(c, binding, "urlComponents", components)?;
+            define(c, binding, "urlComponents", components)?;
             for &(name, operation) in NATIVES {
                 let operation = operation.id();
                 let function = c.host_function_named_with_data(operation, name, components)?;
-                put(c, binding, name, function)?;
+                define(c, binding, name, function)?;
             }
             Ok(binding)
         })
     })
-}
-
-use crate::modules::util_shared_vm::named_put as put;
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
 }
 
 /// A string argument as UTF-8 (`Utf8Value`); `None` for a non-string.
@@ -176,7 +167,7 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
         for (name, value) in [("code", Some("ERR_INVALID_URL")), ("input", input), ("base", base)] {
             if let Some(value) = value {
                 let value = c.string_rooted(value);
-                put(c, error, name, value)?;
+                define(c, error, name, value)?;
             }
         }
         Ok(c.throw(error))

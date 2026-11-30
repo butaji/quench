@@ -4,9 +4,9 @@ use super::{
     crypto_asymmetric::{Encoding, Format, KeyError, KeyKind, OwnedKey},
     crypto_secret_material::Material,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-type Context<'a> = NativeContext<'a>;
 pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
 };
@@ -532,7 +532,6 @@ pub(crate) fn export_ec_private_pkcs8(
     super::buffer_shared_vm::from_bytes(c, &bytes)
 }
 
-use crate::modules::util_shared_vm::named_put as put;
 pub(crate) fn key_detail(
     c: &mut Context<'_>,
     handle: RootId,
@@ -562,12 +561,12 @@ pub(crate) fn key_detail(
     ] {
         if let Some(value) = value {
             let value = c.number(f64::from(value));
-            put(c, target, name, value)?
+            define(c, target, name, value)?
         }
     }
     if let Some(bytes) = details.public_exponent {
         let value = super::crypto_secret_job_shared_vm::encode_bytes(c, &bytes)?;
-        put(c, target, "publicExponent", value)?
+        define(c, target, "publicExponent", value)?
     }
     for (name, value) in [
         ("namedCurve", details.named_curve),
@@ -576,12 +575,12 @@ pub(crate) fn key_detail(
     ] {
         if let Some(value) = value {
             let value = c.string_rooted(&value);
-            put(c, target, name, value)?
+            define(c, target, name, value)?
         }
     }
     if let Some(value) = details.salt_length {
         let value = c.number(f64::from(value));
-        put(c, target, "saltLength", value)?
+        define(c, target, "saltLength", value)?
     }
     Ok(target)
 }
@@ -597,10 +596,6 @@ pub(crate) fn key_type(c: &mut Context<'_>, handle: RootId) -> Result<RootId, Ro
         Some(value) => c.string_rooted(&value),
         None => c.undefined(),
     })
-}
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    let name = c.string_rooted(name);
-    c.get_property_rooted(object, name)
 }
 /// JWK strings are transient projections. Decoded private components are owned
 /// by Jwk immediately and scrubbed even if a later accessor throws.
@@ -751,10 +746,10 @@ pub(crate) fn export_owned_jwk(
         .export_jwk_with_flags(allow_rsa_pss)
         .map_err(|e| native_error(c, e))?;
     let value = c.string_rooted(&jwk.kty);
-    put(c, target, "kty", value)?;
+    define(c, target, "kty", value)?;
     if let Some(alg) = &jwk.alg {
         let value = c.string_rooted(alg);
-        put(c, target, "alg", value)?;
+        define(c, target, "alg", value)?;
     }
     // Native Node insertion order is observable through ownKeys and JSON.
     let fields: &[&str] = match jwk.kty.as_str() {
@@ -768,7 +763,7 @@ pub(crate) fn export_owned_jwk(
         if *name == "crv" {
             if let Some(crv) = &jwk.crv {
                 let value = c.string_rooted(crv);
-                put(c, target, name, value)?
+                define(c, target, name, value)?
             }
             continue;
         }
@@ -776,7 +771,7 @@ pub(crate) fn export_owned_jwk(
             let mut text = super::buffer_codec::base64_encode(bytes, false, true);
             let value = c.string_rooted(&text);
             super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-            put(c, target, name, value)?;
+            define(c, target, name, value)?;
         }
     }
     if !jwk.oth.is_empty() {
@@ -787,12 +782,12 @@ pub(crate) fn export_owned_jwk(
                 let mut text = super::buffer_codec::base64_encode(bytes, false, true);
                 let value = c.string_rooted(&text);
                 super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-                put(c, item, name, value)?;
+                define(c, item, name, value)?;
             }
             values.push(item);
         }
         let value = c.array_rooted(&values)?;
-        put(c, target, "oth", value)?;
+        define(c, target, "oth", value)?;
     }
     Ok(target)
 }

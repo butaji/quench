@@ -839,7 +839,7 @@ fn set(
     }
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 /// `module.constants.compileCacheStatus`.
 const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[("FAILED", 0.0), ("ENABLED", 1.0), ("ALREADY_ENABLED", 2.0), ("DISABLED", 3.0)];

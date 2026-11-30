@@ -3,14 +3,13 @@
 //! buffer views are host objects tagged by type (Node Buffers keep their class) and other
 //! host objects travel as shallow copies.
 
+use crate::modules::js::{functions, Context};
 use quench_runtime::{
-    DeserializerDelegate, HostObjectRead, NativeContext, RootId, RootedError, SerializerDelegate,
+    DeserializerDelegate, HostObjectRead, RootId, RootedError, SerializerDelegate,
     SharedWireInput, ValueDeserializer, ValueSerializer, WireInput, WireOutput,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
-
-type Context<'a> = NativeContext<'a>;
 
 /// The frame's payload-length prefix.
 pub(crate) const FRAME_HEADER_BYTES: usize = 4;
@@ -97,14 +96,10 @@ impl DeserializerDelegate for IpcDeserializer {
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:ipc_serdes", |c| {
         let module = c.object_rooted()?;
-        for (name, operation) in [
+        functions(c, module, &[
             ("serialize", crate::host::shared_vm::marked_operation!("ipcSerdesSerialize")),
             ("deserialize", crate::host::shared_vm::marked_operation!("ipcSerdesDeserialize")),
-        ] {
-            let function = c.host_function_named(operation.id(), name)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(module, key, function, true, true, true)?;
-        }
+        ])?;
         Ok(module)
     })
 }

@@ -3,7 +3,7 @@
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::{collections::HashSet, process::Command};
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 // Node intentionally includes enumerable prototype properties. A nearer own
 // property shadows an inherited key even when the nearer property is hidden.

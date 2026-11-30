@@ -1,10 +1,9 @@
 //! Shared native AsyncWrap base. Views come from actual wrapper/IO owners;
 //! uninitialized request shells and detached wrappers own no async resource.
-use super::event_constructor_shared_vm::get;
 use crate::host::{NodeHost, SharedNodeState};
-use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
+use crate::modules::js::{define, functions, get, Context};
+use quench_runtime::{RootId, RootedError, Runtime};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
-type Context<'a> = NativeContext<'a>;
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
                                         // Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
 pub(crate) const PROVIDER_TYPES: &[&str] = &[
@@ -113,7 +112,6 @@ struct HandleResource {
     resource: Resource,
     owner: RootId,
 }
-use crate::modules::util_shared_vm::named_put as put;
 /// Native constructor owner data retains the original prototype, independently
 /// of guest writes to public constructor properties.
 pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -125,16 +123,13 @@ pub(crate) fn prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 "AsyncWrap",
             )?;
             let prototype = get(c, constructor, "prototype")?;
-            for (name, op) in [
+            functions(c, prototype, &[
                 ("getAsyncId", crate::host::shared_vm::operation!("nativeAsyncWrapId")),
                 ("getProviderType", crate::host::shared_vm::operation!("nativeAsyncWrapProvider")),
                 ("asyncReset", crate::host::shared_vm::operation!("nativeAsyncWrapReset")),
-            ] {
-                let method = c.host_function_named(op, name)?;
-                put(c, prototype, name, method)?;
-            }
-            put(c, owner, "constructor", constructor)?;
-            put(c, owner, "prototype", prototype)?;
+            ])?;
+            define(c, owner, "constructor", constructor)?;
+            define(c, owner, "prototype", prototype)?;
             Ok(owner)
         })?;
     get(c, owner, "prototype")

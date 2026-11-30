@@ -1,6 +1,6 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::get;
 use crate::host::NodeHost;
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 

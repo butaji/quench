@@ -1,6 +1,6 @@
 //! Recursive watch policy composes the canonical public per-path watcher.
 //! Private class data owns the tree in the VM heap, so callback cycles are GC-visible.
-use super::{get, nullish, set};
+use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 pub(crate) mod iterator;
 
@@ -98,7 +98,7 @@ fn boolean_option(
     value: RootId,
     name: &str,
 ) -> Result<(), RootedError> {
-    if !nullish(context, value)
+    if !is_nullish(context, value)
         && context
             .rooted_value(value)
             .and_then(|value| value.as_bool())
@@ -130,7 +130,7 @@ pub(crate) fn initialize(
         "throwIfNoEntry",
     ] {
         let value = get(context, options, name)?;
-        set(context, saved, name, value)?;
+        define(context, saved, name, value)?;
     }
     for name in ["recursive", "persistent"] {
         let value = get(context, saved, name)?;
@@ -140,12 +140,12 @@ pub(crate) fn initialize(
     crate::modules::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
     let throw = get(context, saved, "throwIfNoEntry")?;
     boolean_option(context, throw, "options.throwIfNoEntry")?;
-    if nullish(context, throw) {
+    if is_nullish(context, throw) {
         let yes = context.boolean(true);
-        set(context, saved, "throwIfNoEntry", yes)?;
+        define(context, saved, "throwIfNoEntry", yes)?;
     }
     let encoding = get(context, saved, "encoding")?;
-    if !nullish(context, encoding) && context.string_text(encoding)?.is_none() {
+    if !is_nullish(context, encoding) && context.string_text(encoding)?.is_none() {
         let inspect = crate::modules::util_shared_vm::internal_inspect(context)?;
         let undefined = context.undefined();
         let detail = context.call_rooted(inspect, undefined, &[encoding])?;
@@ -163,18 +163,18 @@ pub(crate) fn initialize(
     let ignore = get(context, saved, "ignore")?;
     let matcher = super::ignore_matcher(context, ignore)?;
     let data = context.object_rooted()?;
-    set(context, data, "options", saved)?;
-    set(context, data, "matcher", matcher)?;
+    define(context, data, "options", saved)?;
+    define(context, data, "matcher", matcher)?;
     let api = api(context)?;
     let constructor = get(context, api, "MapConstructor")?;
     let map = context.construct_rooted(constructor, constructor, &[])?;
-    set(context, data, "files", map)?;
+    define(context, data, "files", map)?;
     let no = context.boolean(false);
-    set(context, data, "closed", no)?;
-    set(context, data, "watchingFile", no)?;
+    define(context, data, "closed", no)?;
+    define(context, data, "watchingFile", no)?;
     let undefined = context.undefined();
     let root = operation(context, "resolve", undefined, &[])?;
-    set(context, data, "rootPath", root)?;
+    define(context, data, "rootPath", root)?;
     Ok(data)
 }
 pub(super) fn watch(
@@ -226,7 +226,7 @@ pub(crate) fn promise_watch(
         )?);
     }
     let recursive = get(context, options, "recursive")?;
-    if !nullish(context, recursive) {
+    if !is_nullish(context, recursive) {
         let recursive = get(context, options, "recursive")?;
         boolean_option(context, recursive, "options.recursive")?;
         let recursive = get(context, options, "recursive")?;
@@ -259,11 +259,11 @@ pub(crate) fn start(
     let filename = operation(context, "resolve", undefined, &[filename])?;
     let result = (|| {
         let stat = fs_call(context, "statSync", &[filename])?;
-        set(context, data, "rootPath", filename)?;
+        define(context, data, "rootPath", filename)?;
         let no = context.boolean(false);
-        set(context, data, "closed", no)?;
+        define(context, data, "closed", no)?;
         let file = method(context, stat, "isFile")?;
-        set(context, data, "watchingFile", file)?;
+        define(context, data, "watchingFile", file)?;
         watch_file(context, watcher, data, filename, false)?;
         let directory = method(context, stat, "isDirectory")?;
         if context.truthy_rooted(directory)? {
@@ -278,7 +278,7 @@ pub(crate) fn start(
             let throw = get(context, options, "throwIfNoEntry")?;
             if context.truthy_rooted(throw)? || !is_enoent(context, &error)? {
                 if let Some(exception) = error.exception {
-                    set(context, exception, "filename", filename)?;
+                    define(context, exception, "filename", filename)?;
                 }
                 let undefined = context.undefined();
                 close(context, undefined, &[watcher, data])?;
@@ -300,14 +300,14 @@ fn watch_file(
         return Ok(());
     }
     let existing = map_get(context, data, file)?;
-    if !nullish(context, existing) {
+    if !is_nullish(context, existing) {
         return Ok(());
     }
     let stat = fs_call(context, "statSync", &[file])?;
     let record = context.object_rooted()?;
-    set(context, record, "stats", stat)?;
+    define(context, record, "stats", stat)?;
     let symbolic = context.boolean(symbolic);
-    set(context, record, "symbolic", symbolic)?;
+    define(context, record, "symbolic", symbolic)?;
     map_set(context, data, file, record)?;
     // Linux directory watches report events for their entries. Keep regular
     // files in the same tree, but only arm directories, links and a file root.
@@ -329,9 +329,9 @@ fn watch_file(
     let options = get(context, data, "options")?;
     let persistent = get(context, options, "persistent")?;
     let child_options = context.object_rooted()?;
-    set(context, child_options, "persistent", persistent)?;
+    define(context, child_options, "persistent", persistent)?;
     let child = fs_call(context, "watch", &[file, child_options, callback])?;
-    set(context, record, "watcher", child)?;
+    define(context, record, "watcher", child)?;
     Ok(())
 }
 fn relative(
@@ -365,7 +365,7 @@ fn watch_folder(
     let result = (|| {
         let options = context.object_rooted()?;
         let yes = context.boolean(true);
-        set(context, options, "withFileTypes", yes)?;
+        define(context, options, "withFileTypes", yes)?;
         let entries = fs_call(context, "readdirSync", &[folder, options])?;
         let iterator = context.iterator_rooted(entries)?;
         while let Some(entry) = context.iterator_step_rooted(&iterator)? {
@@ -378,14 +378,14 @@ fn watch_folder(
             let file = operation(context, "join", undefined, &[folder, name])?;
             let relative = relative(context, data, file)?;
             let matcher = get(context, data, "matcher")?;
-            if !nullish(context, matcher) {
+            if !is_nullish(context, matcher) {
                 let ignored = context.call_rooted(matcher, undefined, &[relative])?;
                 if context.truthy_rooted(ignored)? {
                     continue;
                 }
             }
             let existing = map_get(context, data, file)?;
-            if !nullish(context, existing) {
+            if !is_nullish(context, existing) {
                 continue;
             }
             if !initial {
@@ -429,7 +429,7 @@ fn close_child(
     record: RootId,
 ) -> Result<(), RootedError> {
     let child = get(context, record, "watcher")?;
-    if !nullish(context, child) {
+    if !is_nullish(context, child) {
         method(context, child, "close")?;
     }
     Ok(())
@@ -468,19 +468,19 @@ pub(crate) fn notify(
     let filename = args.get(5).copied().unwrap_or_else(|| context.undefined());
     if context.truthy_rooted(directory)?
         && !context.truthy_rooted(symbolic)?
-        && !nullish(context, filename)
+        && !is_nullish(context, filename)
     {
         let undefined = context.undefined();
         let child = operation(context, "join", undefined, &[file, filename])?;
         let record = map_get(context, data, child)?;
-        if nullish(context, record) {
+        if is_nullish(context, record) {
             // Rescanning registers newly discovered paths and their descendants
             // through the same entry policy used during initial discovery.
             let options = context.object_rooted()?;
             let no = context.boolean(false);
-            set(context, options, "throwIfNoEntry", no)?;
+            define(context, options, "throwIfNoEntry", no)?;
             let current = fs_call(context, "statSync", &[file, options])?;
-            if nullish(context, current) {
+            if is_nullish(context, current) {
                 let name = relative(context, data, file)?;
                 emit(context, watcher, "rename", name)?;
                 unwatch_tree(context, data, file)?;
@@ -493,19 +493,19 @@ pub(crate) fn notify(
         captured = record;
     }
     let existing = map_get(context, data, file)?;
-    let previous = if nullish(context, existing) {
+    let previous = if is_nullish(context, existing) {
         context.undefined()
     } else {
         get(context, existing, "stats")?
     };
     let current = fs_call(context, "statSync", &[file]).ok();
     if let Some(current) = current {
-        let record = if nullish(context, existing) {
+        let record = if is_nullish(context, existing) {
             context.object_rooted()?
         } else {
             existing
         };
-        set(context, record, "stats", current)?;
+        define(context, record, "stats", current)?;
         map_set(context, data, file, record)?;
     }
     let deleted = if let Some(current) = current {
@@ -535,7 +535,7 @@ pub(crate) fn notify(
             let name = operation(context, "basename", undefined, &[file])?;
             emit(context, watcher, "change", name)?;
         } else {
-            let symbolic = if nullish(context, existing) {
+            let symbolic = if is_nullish(context, existing) {
                 context.boolean(false)
             } else {
                 get(context, existing, "symbolic")?
@@ -565,7 +565,7 @@ pub(crate) fn close(
         return Ok(context.undefined());
     }
     let yes = context.boolean(true);
-    set(context, data, "closed", yes)?;
+    define(context, data, "closed", yes)?;
     for (key, record) in files(context, data)? {
         close_child(context, record)?;
         map_delete(context, data, key)?;
@@ -589,7 +589,7 @@ pub(crate) fn reference(
     };
     for (_, record) in files(context, data)? {
         let child = get(context, record, "watcher")?;
-        if !nullish(context, child) {
+        if !is_nullish(context, child) {
             method(context, child, name)?;
         }
     }

@@ -61,13 +61,13 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     let net_key = context.string_rooted("identityNet");
     context.define_data_property_rooted(api, net_key, net, false, false, false)?;
     let binding = facade::binding(context)?;
-    let constructor = socket::get(context, binding, "SecureContext")?;
+    let constructor = crate::modules::js::get(context, binding, "SecureContext")?;
     let key = context.string_rooted("contextConstructor");
     context.define_data_property_rooted(api, key, constructor, true, true, true)?;
     let defaults = default_versions(context);
     let module = surface::build(context, api, net, &defaults)?;
     for (name, field) in [("TLSSocket", "socketConstructor"), ("Server", "serverConstructor")] {
-        let class = socket::get(context, module, name)?;
+        let class = crate::modules::js::get(context, module, name)?;
         let key = context.string_rooted(field);
         context.define_data_property_rooted(api, key, class, false, false, false)?;
     }

@@ -7,7 +7,7 @@ pub(crate) mod values;
 
 use crate::modules::host_members::{accessors, function, Members};
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
-use crate::modules::stream_shared_vm::{get, put, Context, Outcome};
+use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use turso_core::{Connection, LimboError};

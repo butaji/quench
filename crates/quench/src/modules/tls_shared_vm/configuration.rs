@@ -49,7 +49,7 @@ fn extra_roots() -> &'static [openssl::x509::X509] {
     })
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 fn absent(context: &NativeContext<'_>, value: RootId) -> bool {
     context
         .rooted_value(value)

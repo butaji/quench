@@ -2,11 +2,9 @@
 //! The class is a native constructor that extends `net.Socket` the way TLSSocket does; its
 //! methods and the stream listeners are host functions over the wrapped stream.
 use crate::modules::host_members::{captured, constructor, current, function, leading, members, methods};
-use crate::modules::stream_shared_vm::{get, inherit, is_undefined};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{call_method, get, is_undefined, Context, Outcome};
+use crate::modules::stream_shared_vm::inherit;
+use quench_runtime::{RootId, RootedError};
 
 /// Node's DEP0125 warning message and code.
 const DEPRECATION: (&str, &str) = ("The _stream_wrap module is deprecated.", "DEP0125");
@@ -74,23 +72,23 @@ fn prototype_method(c: &mut Context<'_>, method: Member, this: RootId, args: &[R
     match method {
         Member::Read => {
             let stream = get(c, this, "stream")?;
-            call(c, stream, "resume", &[])
+            call_method(c, stream, "resume", &[])
         }
         Member::Write => {
             let ([chunk, encoding, callback], _) = leading::<WRITE_ARGUMENTS>(c, args);
             let stream = get(c, this, "stream")?;
-            call(c, stream, "write", &[chunk, encoding, callback])
+            call_method(c, stream, "write", &[chunk, encoding, callback])
         }
         Member::Final => {
             let ([callback], _) = leading::<1>(c, args);
             let stream = get(c, this, "stream")?;
-            call(c, stream, "end", &[])?;
+            call_method(c, stream, "end", &[])?;
             settle(c, callback, &[])
         }
         Member::Destroy => {
             let ([error, callback], _) = leading::<DESTROY_ARGUMENTS>(c, args);
             let stream = get(c, this, "stream")?;
-            call(c, stream, "destroy", &[])?;
+            call_method(c, stream, "destroy", &[])?;
             let base = socket_base(c)?;
             let prototype = get(c, base, "prototype")?;
             let parent = get(c, prototype, "_destroy")?;
@@ -106,27 +104,27 @@ fn listener_call(c: &mut Context<'_>, listener: Member, args: &[RootId]) -> Outc
         Member::Data => {
             let [socket, stream] = captured::<LISTENER_CAPTURES>(c)?;
             let ([chunk], _) = leading::<1>(c, args);
-            let pushed = call(c, socket, "push", &[chunk])?;
+            let pushed = call_method(c, socket, "push", &[chunk])?;
             if !c.truthy_rooted(pushed)? {
-                call(c, stream, "pause", &[])?;
+                call_method(c, stream, "pause", &[])?;
             }
             Ok(c.undefined())
         }
         Member::End => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             let null = c.null();
-            call(c, socket, "push", &[null])?;
+            call_method(c, socket, "push", &[null])?;
             Ok(c.undefined())
         }
         Member::Error => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             let ([error], _) = leading::<1>(c, args);
-            call(c, socket, "destroy", &[error])?;
+            call_method(c, socket, "destroy", &[error])?;
             Ok(c.undefined())
         }
         Member::Close => {
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
-            call(c, socket, "destroy", &[])
+            call_method(c, socket, "destroy", &[])
         }
         _ => unreachable!("not a stream listener"),
     }
@@ -156,7 +154,7 @@ fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     ] {
         let handler = function(c, listener, "", &[socket, stream])?;
         let key = c.string_rooted(event);
-        call(c, stream, "on", &[key, handler])?;
+        call_method(c, stream, "on", &[key, handler])?;
     }
     Ok(socket)
 }
@@ -165,12 +163,6 @@ fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 fn socket_base(c: &mut Context<'_>) -> Outcome {
     let net = crate::host::shared_vm::commonjs::net_module(c)?;
     get(c, net, "Socket")
-}
-
-/// `object[name](...args)`, with `object` as the receiver.
-fn call(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let callee = get(c, object, name)?;
-    c.call_rooted(callee, object, args)
 }
 
 /// Runs a Node callback with `undefined` as its receiver.

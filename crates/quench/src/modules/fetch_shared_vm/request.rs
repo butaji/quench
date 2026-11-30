@@ -2,9 +2,10 @@
 
 use super::body::{self, Consume};
 use super::headers::{self, Guard};
-use super::{private_slot, required, type_error, usv_or_byte_string, usv_string, Context, Outcome, Slot};
+use super::{private_slot, required, type_error, usv_or_byte_string, usv_string, Slot};
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::webstreams_shared_vm::{arg, custom_inspect, get, install, is_nullish, is_undefined, literal, put, record, ClassMember};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, put};
+use crate::modules::webstreams_shared_vm::{custom_inspect, install, literal, record, ClassMember};
 use quench_runtime::{RootId, RootedError};
 
 members!(Member, "fetchRequest", [

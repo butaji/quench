@@ -1,6 +1,7 @@
 //! TLS session operations share the existing physical net socket owner.
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
+use crate::modules::js::{call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 unsafe extern "C" {
@@ -472,32 +473,6 @@ fn session_buffer(
     context.call_rooted(from, buffer, &[typed_array])
 }
 
-pub(super) fn get(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-) -> Result<RootId, RootedError> {
-    context.get_named_property_rooted(object, name)
-}
-pub(super) fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
-pub(super) fn method(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let function = get(context, object, name)?;
-    context.call_rooted(function, object, args)
-}
 fn copy_options(
     context: &mut NativeContext<'_>,
     target: RootId,
@@ -607,13 +582,13 @@ pub(crate) fn construct(
     set(context, socket, "_controlReleased", false_value)?;
     let error = context.string_rooted("error");
     let listener = get(context, socket, "_tlsError")?;
-    method(context, socket, "on", &[error, listener])?;
+    call_method(context, socket, "on", &[error, listener])?;
     let secure_context = get(context, options, "secureContext")?;
     let secure_context = if context.truthy_rooted(secure_context)? {
         secure_context
     } else {
         let module = get(context, api, "module")?;
-        method(context, module, "createSecureContext", &[options])?
+        call_method(context, module, "createSecureContext", &[options])?
     };
     set(context, options, "secureContext", secure_context)?;
     let inner = get(context, secure_context, "context")?;
@@ -664,17 +639,17 @@ pub(crate) fn construct(
     super::handle::install(context, socket)?;
     let event = context.string_rooted("newListener");
     let listener = get(context, api, super::surface::KEYLOG_NEW_LISTENER)?;
-    method(context, socket, "on", &[event, listener])?;
+    call_method(context, socket, "on", &[event, listener])?;
     if let Some(timeout) = handshake_timeout(context, options)? {
         let handler = get(context, socket, "_handleTimeout")?;
-        method(context, socket, "setTimeout", &[timeout, handler])?;
+        call_method(context, socket, "setTimeout", &[timeout, handler])?;
     }
     let secure = context.string_rooted("secure");
     let callback = context.host_function(crate::host::shared_vm::operation!("tlsSocketSecure"))?;
-    method(context, socket, "on", &[secure, callback])?;
+    call_method(context, socket, "on", &[secure, callback])?;
     let connect = context.string_rooted("connect");
     let callback = context.host_function(crate::host::shared_vm::operation!("tlsSocketUpgrade"))?;
-    method(context, socket, "once", &[connect, callback])?;
+    call_method(context, socket, "once", &[connect, callback])?;
     if context.truthy_rooted(wrapped)? {
         // Node allows construction around an unconnected net.Socket or a
         // generic Duplex. Such objects have no physical TCP owner yet, so
@@ -697,7 +672,7 @@ pub(crate) fn construct(
     let global = context.global_root()?;
     let process = get(context, global, "process")?;
     let init = context.host_function(crate::host::shared_vm::operation!("tlsSocketInitRead"))?;
-    method(context, process, "nextTick", &[init, socket, wrapped])?;
+    call_method(context, process, "nextTick", &[init, socket, wrapped])?;
     Ok(socket)
 }
 pub(crate) fn init_read(
@@ -718,7 +693,7 @@ pub(crate) fn init_read(
         let length = get(context, wrapped, "readableLength")?;
         if context.truthy_rooted(length)? {
             loop {
-                let chunk = method(context, wrapped, "read", &[])?;
+                let chunk = call_method(context, wrapped, "read", &[])?;
                 if context
                     .rooted_value(chunk)
                     .is_some_and(|value| value.is_null())
@@ -738,7 +713,7 @@ pub(crate) fn init_read(
         }
     }
     let zero = context.number(0.0);
-    method(context, socket, "read", &[zero])?;
+    call_method(context, socket, "read", &[zero])?;
     Ok(context.undefined())
 }
 /// The environment switch that turns off client certificate verification.
@@ -763,7 +738,7 @@ fn allow_unauthorized(context: &mut NativeContext<'_>, api: RootId) -> Result<bo
             "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS \
              connections and HTTPS requests insecure by disabling certificate verification.",
         );
-        method(context, process, "emitWarning", &[warning])?;
+        call_method(context, process, "emitWarning", &[warning])?;
     }
     Ok(allowed)
 }
@@ -894,25 +869,25 @@ pub(crate) fn connect(
     let wrapped = get(context, options, "socket")?;
     let socket = context.construct_rooted(constructor, constructor, &[wrapped, options])?;
     super::sessions::set_purpose(context, socket, super::sessions::Purpose::ClientConnect)?;
-    method(context, socket, "_releaseControl", &[])?;
+    call_method(context, socket, "_releaseControl", &[])?;
     // Node's tls.connect() applies the timeout option to a TLS socket that it
     // creates itself before starting the underlying connection. The generic
     // TLSSocket constructor intentionally forwards only its documented socket
     // options, so project this connect-only setting here as well.
     let timeout = get(context, options, "timeout")?;
     if context.truthy_rooted(timeout)? {
-        method(context, socket, "setTimeout", &[timeout])?;
+        call_method(context, socket, "setTimeout", &[timeout])?;
     }
     if let Some(callback) = args.last().copied() {
         if context.is_callable_rooted(callback)? {
             let event = context.string_rooted("secureConnect");
-            method(context, socket, "once", &[event, callback])?;
+            call_method(context, socket, "once", &[event, callback])?;
         }
     }
     if context.truthy_rooted(wrapped)? {
         start(context, undefined, &[socket])?;
     } else {
-        method(context, socket, "connect", &[options])?;
+        call_method(context, socket, "connect", &[options])?;
         start(context, undefined, &[socket])?;
     }
     Ok(socket)
@@ -1091,7 +1066,7 @@ pub(crate) fn secure(
     if handshake_timeout(context, options)?.is_some() {
         let zero = context.number(0.0);
         let handler = get(context, socket, "_handleTimeout")?;
-        method(context, socket, "setTimeout", &[zero, handler])?;
+        call_method(context, socket, "setTimeout", &[zero, handler])?;
     }
     let id = owner(context, socket)?;
     let session = super::sessions::owner(context, socket)?;
@@ -1159,7 +1134,7 @@ pub(crate) fn secure(
                 set(context, socket, "authorizationError", code)?;
                 let reject = get(context, options, "rejectUnauthorized")?;
                 if context.truthy_rooted(reject)? {
-                    method(context, socket, "destroy", &[])?;
+                    call_method(context, socket, "destroy", &[])?;
                     return Ok(context.undefined());
                 }
             } else {
@@ -1174,9 +1149,9 @@ pub(crate) fn secure(
         super::super::net_shared_vm::authorize(&mut shared.borrow_mut().tcp, id);
         let server = get(context, options, "server")?;
         let event = context.string_rooted("secureConnection");
-        let released = method(context, socket, "_releaseControl", &[])?;
+        let released = call_method(context, socket, "_releaseControl", &[])?;
         if context.truthy_rooted(released)? {
-            method(context, server, "emit", &[event, socket])?;
+            call_method(context, server, "emit", &[event, socket])?;
         }
         return Ok(context.undefined());
     }
@@ -1231,7 +1206,7 @@ pub(crate) fn secure(
             .rooted_value(reject)
             .is_some_and(|value| value.as_bool() == Some(false))
         {
-            method(context, socket, "destroy", &[error])?;
+            call_method(context, socket, "destroy", &[error])?;
             return Ok(context.undefined());
         }
     }
@@ -1251,7 +1226,7 @@ pub(crate) fn secure(
     // The sessions the peer issues reach the client as `session` events once this
     // notification has verified it (the transport's new-session announcements).
     let event = context.string_rooted("secureConnect");
-    method(context, socket, "emit", &[event])?;
+    call_method(context, socket, "emit", &[event])?;
     Ok(context.undefined())
 }
 
@@ -1263,7 +1238,7 @@ pub(crate) fn tls_error(
     let socket = args[0];
     let error = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let event = context.string_rooted("_tlsError");
-    method(context, socket, "emit", &[event, error])?;
+    call_method(context, socket, "emit", &[event, error])?;
     let released = get(context, socket, "_controlReleased")?;
     Ok(if context.truthy_rooted(released)? {
         error
@@ -1285,7 +1260,7 @@ pub(crate) fn release_control(
     set(context, socket, "_controlReleased", yes)?;
     let error = context.string_rooted("error");
     let callback = get(context, socket, "_tlsError")?;
-    method(context, socket, "removeListener", &[error, callback])?;
+    call_method(context, socket, "removeListener", &[error, callback])?;
     Ok(yes)
 }
 pub(crate) fn transport_error(
@@ -1309,6 +1284,6 @@ pub(crate) fn transport_error(
         state.tls_contexts.transport_errors.remove(index).unwrap().1
     };
     let error = super::super::crypto_error_shared_vm::create(context, &stack, true)?;
-    method(context, socket, "destroy", &[error])?;
+    call_method(context, socket, "destroy", &[error])?;
     Ok(context.undefined())
 }

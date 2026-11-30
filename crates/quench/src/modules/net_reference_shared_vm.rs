@@ -1,18 +1,7 @@
 //! Public net reference requests project onto the owning transport endpoint.
-use super::event_constructor_shared_vm::get;
 use crate::host::NodeHost;
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
 pub(crate) fn reference_server(
     context: &mut NativeContext<'_>,
     _: RootId,

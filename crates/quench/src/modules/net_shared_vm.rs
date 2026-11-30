@@ -2330,7 +2330,7 @@ pub(crate) fn close_completed(
     let socket = args[0];
     let key = context.host_function_data()?;
     let outcome = context.get_property_rooted(socket, key)?;
-    let emit = super::event_constructor_shared_vm::get(context, socket, "emit")?;
+    let emit = crate::modules::js::get(context, socket, "emit")?;
     let event = context.string_rooted("close");
     let physical = args.get(1).copied().unwrap_or_else(|| context.undefined());
     if context.truthy_rooted(physical)? {

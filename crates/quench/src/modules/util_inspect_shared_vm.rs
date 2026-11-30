@@ -1,9 +1,8 @@
 //! Node's `util.inspect`, `util.format` and `util.formatWithOptions` (lib/internal/util/inspect.js)
 //! in Rust. One formatter serves the `util` module, the console and every coded error that
 //! inspects a received value.
-use quench_runtime::{BuiltinBrand, BuiltinData, DescriptorFields, NativeContext, PromiseSnapshot, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, Context};
+use quench_runtime::{BuiltinBrand, BuiltinData, DescriptorFields, PromiseSnapshot, RootId, RootedError, ValueType};
 
 /// `kMinLineWidth`: strings at most this long are never split into lines.
 const MIN_LINE_WIDTH: usize = 16;
@@ -171,8 +170,6 @@ pub(crate) const PRIMORDIALS: &[(&str, &[&str])] = &[
     ("mapHas", &["Map", "prototype", "has"]),
     ("mapGet", &["Map", "prototype", "get"]),
 ];
-
-use crate::modules::util_shared_vm::named_get as get;
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
 

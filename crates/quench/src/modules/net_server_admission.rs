@@ -1,17 +1,6 @@
 //! Admission and connection counts follow the original net.Server callback.
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
 fn emit(
     context: &mut NativeContext<'_>,
     server: RootId,

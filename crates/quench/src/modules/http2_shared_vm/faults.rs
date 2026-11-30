@@ -2,7 +2,7 @@
 //! its validators share), each as its code, class and message template.
 
 use crate::modules::http_shared_vm::{coded, ErrorClass};
-use crate::modules::stream_shared_vm::{Context, Outcome};
+use crate::modules::js::{Context, Outcome};
 use quench_runtime::RootedError;
 
 #[derive(Clone, Copy)]

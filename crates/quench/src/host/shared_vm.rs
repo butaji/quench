@@ -93,6 +93,13 @@ impl MarkedOperation {
     }
 }
 
+impl From<MarkedOperation> for quench_runtime::HostFunctionId {
+    #[inline(always)]
+    fn from(operation: MarkedOperation) -> Self {
+        operation.id()
+    }
+}
+
 /// Runs operation `id` when the image links it, else `None`: a call that names an operation
 /// without marking it, for a value of a kind only the operation's owner makes. The owner
 /// marks the operation where it makes the first such value, so an image links it exactly
@@ -3100,9 +3107,9 @@ fn install_event_emitter(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("event listener configuration missing"))?;
-    let shape_key = crate::modules::event_constructor_shared_vm::get(context, event_data, "shapeKey")?;
+    let shape_key = crate::modules::js::get(context, event_data, "shapeKey")?;
     let capture_key =
-        crate::modules::event_constructor_shared_vm::get(context, event_data, "captureKey")?;
+        crate::modules::js::get(context, event_data, "captureKey")?;
     let _ = (shape_key, capture_key);
     crate::modules::event_emitter_shared_vm::install_class(context, event_data)?;
     crate::modules::event_constructor_shared_vm::install(context)?;

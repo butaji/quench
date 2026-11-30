@@ -8,8 +8,8 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{define, functions, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Handle>,
@@ -18,7 +18,7 @@ struct Handle {
     identity: HostWeakRoot,
     value: Signature,
 }
-use crate::modules::util_shared_vm::named_put as put;
+
 fn coded(c: &mut Context<'_>, code: &str, message: &str, ty: bool) -> RootedError {
     let root = if ty {
         c.type_error_rooted(message)
@@ -222,19 +222,16 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         let property = c.string_rooted("name");
         c.define_data_property_rooted(constructor, property, text, false, false, true)?;
         let prototype = c.object_rooted()?;
-        for (name, operation) in [
+        functions(c, prototype, &[
             ("init", marked_operation!("cryptoNativeSignatureInit")),
             ("update", marked_operation!("cryptoNativeSignatureUpdate")),
             (final_name, final_operation),
-        ] {
-            let function = c.host_function_named(operation.id(), name)?;
-            put(c, prototype, name, function)?
-        }
+        ])?;
         let property = c.string_rooted("constructor");
         c.define_data_property_rooted(prototype, property, constructor, true, false, true)?;
         let property = c.string_rooted("prototype");
         c.define_data_property_rooted(constructor, property, prototype, true, false, false)?;
-        put(c, binding, name, constructor)?
+        define(c, binding, name, constructor)?
     }
     Ok(())
 }

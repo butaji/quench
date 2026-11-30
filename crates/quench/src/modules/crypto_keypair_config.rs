@@ -7,9 +7,9 @@ use super::{
     },
     crypto_secret_material::Material,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{is_nullish, Context};
+use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
-type Context<'a> = NativeContext<'a>;
 fn fail(c: &mut Context<'_>, code: &str, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
         Ok(error) => {
@@ -35,16 +35,13 @@ fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
         )
     })
 }
-fn absent(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value)
-        .is_some_and(|v| v.is_undefined() || v.is_null())
-}
+
 fn digest(
     c: &mut Context<'_>,
     value: RootId,
     mgf: bool,
 ) -> Result<Option<Arc<Digest>>, RootedError> {
-    if absent(c, value) {
+    if is_nullish(c, value) {
         return Ok(None);
     }
     let name = string(c, value)?;
@@ -68,7 +65,7 @@ fn enc(
     format: RootId,
     kind: RootId,
 ) -> Result<Option<OutputEncoding>, RootedError> {
-    if absent(c, format) {
+    if is_nullish(c, format) {
         return Ok(None);
     }
     use super::crypto_key_layout::{Encoding as NativeEncoding, Format as NativeFormat};
@@ -130,7 +127,7 @@ pub(crate) fn configure(
                 Some(PssParameters {
                     digest: digest(c, arg(4), false)?,
                     mgf1: digest(c, arg(5), true)?,
-                    salt: if absent(c, arg(6)) {
+                    salt: if is_nullish(c, arg(6)) {
                         None
                     } else {
                         Some(number(c, arg(6))?)
@@ -159,7 +156,7 @@ pub(crate) fn configure(
             }
             Parameters::Ec {
                 curve,
-                explicit: !absent(c, arg(2)) && number(c, arg(2))? == 0,
+                explicit: !is_nullish(c, arg(2)) && number(c, arg(2))? == 0,
             }
         }
         Family::Dsa => {

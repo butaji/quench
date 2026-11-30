@@ -2,7 +2,8 @@
 //! `getCurves()`.
 
 use super::errors::{self, CryptoError};
-use super::{arg, attach, construct_if_called, define_methods, get, put, with_native, Class, Context, Members, Native, Outcome};
+use super::{attach, construct_if_called, define_methods, with_native, Class, Members, Native};
+use crate::modules::js::{arg, get, put, Context, Outcome};
 use openssl::bn::{BigNum, BigNumContext, BigNumRef};
 use openssl::ec::{EcGroup, EcKey, EcPoint, PointConversionForm};
 use openssl::nid::Nid;

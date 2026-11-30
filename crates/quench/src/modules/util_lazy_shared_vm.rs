@@ -1,6 +1,6 @@
 //! Node's lazy data properties: a property that reads a library module's export on first
 //! access (SetLazyDataProperty), and the globals the bootstrap defines that way.
-use crate::modules::event_constructor_shared_vm::get;
+use crate::modules::js::get;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// Node's native SetLazyDataProperty protocol, using Core's genuine lazy data slots.

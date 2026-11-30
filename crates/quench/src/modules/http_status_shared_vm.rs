@@ -1,6 +1,6 @@
 //! Node's mutable public `STATUS_CODES` object.
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn codes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;

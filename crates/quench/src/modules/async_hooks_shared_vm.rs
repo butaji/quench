@@ -821,7 +821,7 @@ pub(crate) fn execution_resource(
         return Ok(resource);
     }
     let api = api.ok_or_else(|| RootedError::host("async resource API missing"))?;
-    super::event_constructor_shared_vm::get(context, api, "defaultResource")
+    crate::modules::js::get(context, api, "defaultResource")
 }
 
 pub(crate) fn external_init(
@@ -847,7 +847,7 @@ pub(crate) fn initialize_resource(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    use super::event_constructor_shared_vm::get;
+    use crate::modules::js::get;
     let undefined = context.undefined();
     let kind = args.first().copied().unwrap_or(undefined);
     let options = args.get(1).copied().unwrap_or(undefined);

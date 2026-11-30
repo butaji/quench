@@ -6,13 +6,11 @@ use super::report::{Directive, Kind, Reporter, Style, TestReport};
 mod failure_text;
 use crate::host::shared_vm::commonjs::{cached_native_binding, stream_module};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members, methods};
-use crate::modules::stream_shared_vm::{get, inherit, is_undefined, put};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::inherit;
+use quench_runtime::{RootId, RootedError};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
 
 /// The property naming a Transform instance's reporter.
 const REPORTER_ID: &str = "\0quench:reporter";

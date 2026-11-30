@@ -1,15 +1,8 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, get, is_undefined};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-
-use crate::modules::util_shared_vm::named_get as get;
-fn undefined(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_undefined())
-}
 fn arguments(context: &mut NativeContext<'_>, args: &[RootId]) -> (RootId, RootId) {
     let undefined = context.undefined();
     (
@@ -23,7 +16,7 @@ fn record(
     event: RootId,
 ) -> Result<RootId, RootedError> {
     let events = get(context, emitter, "_events")?;
-    if undefined(context, events) {
+    if is_undefined(context, events) {
         return Ok(events);
     }
     context.get_property_rooted(events, event)
@@ -32,7 +25,7 @@ fn entries(
     context: &mut NativeContext<'_>,
     record: RootId,
 ) -> Result<Vec<RootId>, RootedError> {
-    if undefined(context, record) {
+    if is_undefined(context, record) {
         return Ok(Vec::new());
     }
     if context.is_callable_rooted(record)? {
@@ -91,7 +84,7 @@ pub(crate) fn names(
     let mut names = Vec::new();
     for key in context.own_keys_rooted(events)? {
         let value = context.get_property_rooted(events, key)?;
-        if !undefined(context, value) {
+        if !is_undefined(context, value) {
             names.push(key);
         }
     }
@@ -133,7 +126,7 @@ pub(crate) fn count(
 ) -> Result<RootId, RootedError> {
     let (emitter, event) = arguments(context, args);
     let record = record(context, emitter, event)?;
-    if undefined(context, record) {
+    if is_undefined(context, record) {
         return Ok(context.number(0.0));
     }
     let undefined = context.undefined();
@@ -192,7 +185,7 @@ pub(crate) fn emit_listeners(
     let event = args.get(1).copied().unwrap_or(missing);
     let arguments = args.get(2).copied().unwrap_or(missing);
     let record = args.get(3).copied().unwrap_or(missing);
-    if undefined(context, record) {
+    if is_undefined(context, record) {
         return Ok(context.boolean(false));
     }
     let data = context.host_function_data()?;
@@ -282,7 +275,7 @@ fn notify_removed(
     listener: RemovedListener,
 ) -> Result<(), RootedError> {
     let notification = get(context, events, "removeListener")?;
-    if !undefined(context, notification) {
+    if !is_undefined(context, notification) {
         let listener = match listener {
             RemovedListener::Record { record, requested } => {
                 let original = get(context, record, "listener")?;
@@ -314,11 +307,11 @@ pub(crate) fn remove_listener(
     let listener = args.get(2).copied().unwrap_or(missing);
     validate_listener(context, listener)?;
     let events = get(context, target, "_events")?;
-    if undefined(context, events) {
+    if is_undefined(context, events) {
         return Ok(target);
     }
     let record = context.get_property_rooted(events, event)?;
-    if undefined(context, record) {
+    if is_undefined(context, record) {
         return Ok(target);
     }
     let data = context.host_function_data()?;
@@ -429,18 +422,18 @@ pub(crate) fn remove_all_listeners(
     let provided = args.get(2).copied().unwrap_or(missing);
     let provided = context.truthy_rooted(provided)?;
     let events = get(context, target, "_events")?;
-    if undefined(context, events) {
+    if is_undefined(context, events) {
         return Ok(target);
     }
     let data = context.host_function_data()?;
     let notification = get(context, events, "removeListener")?;
-    if undefined(context, notification) {
+    if is_undefined(context, notification) {
         if !provided {
             reset_listener_store(context, data, target)?;
             return Ok(target);
         }
         let record = context.get_property_rooted(events, event)?;
-        if !undefined(context, record) {
+        if !is_undefined(context, record) {
             let count = get(context, target, "_eventsCount")?;
             let next = context.numeric_update_rooted(count, true)?;
             context.assign_named_property_rooted(target, "_eventsCount", next)?;
@@ -476,7 +469,7 @@ pub(crate) fn remove_all_listeners(
     if context.is_callable_rooted(record)? {
         let remove = get(context, target, "removeListener")?;
         context.call_rooted(remove, target, &[event, record])?;
-    } else if !undefined(context, record) {
+    } else if !is_undefined(context, record) {
         let length = get(context, record, "length")?;
         let length = context
             .rooted_value(length)
@@ -519,14 +512,14 @@ pub(crate) fn add_listener(
     validate_listener(context, listener)?;
     let data = context.host_function_data()?;
     let mut events = get(context, target, "_events")?;
-    if undefined(context, events) {
+    if is_undefined(context, events) {
         events = context.null_object_rooted()?;
         context.assign_named_property_rooted(target, "_events", events)?;
         let zero = context.number(0.0);
         context.assign_named_property_rooted(target, "_eventsCount", zero)?;
     } else {
         let notification = get(context, events, "newListener")?;
-        if !undefined(context, notification) {
+        if !is_undefined(context, notification) {
             let original = get(context, listener, "listener")?;
             let payload = if context
                 .rooted_value(original)
@@ -543,7 +536,7 @@ pub(crate) fn add_listener(
         }
     }
     let previous = context.get_property_rooted(events, event)?;
-    let current = if undefined(context, previous) {
+    let current = if is_undefined(context, previous) {
         context.assign_property_rooted(events, event, listener)?;
         listener
     } else if context.is_callable_rooted(previous)? {
@@ -644,7 +637,7 @@ pub(crate) fn emit(
     let error = error_event_name(context)?;
     if !context.strict_equal_rooted(event, error)? {
         let events = get(context, target, "_events")?;
-        if undefined(context, events) {
+        if is_undefined(context, events) {
             return Ok(context.boolean(false));
         }
         let record = context.get_property_rooted(events, event)?;
@@ -652,10 +645,10 @@ pub(crate) fn emit(
     }
     let data = context.host_function_data()?;
     let events = get(context, target, "_events")?;
-    if !undefined(context, events) {
+    if !is_undefined(context, events) {
         let monitor_key = get(context, data, "monitorKey")?;
         let monitor = context.get_property_rooted(events, monitor_key)?;
-        if !undefined(context, monitor) {
+        if !is_undefined(context, monitor) {
             // Node dispatches through the public emit hook, including overrides.
             let public_emit = get(context, target, "emit")?;
             let mut values = vec![monitor_key];
@@ -663,7 +656,7 @@ pub(crate) fn emit(
             context.call_rooted(public_emit, target, &values)?;
         }
     }
-    let listeners = if undefined(context, events) {
+    let listeners = if is_undefined(context, events) {
         missing
     } else {
         context.get_property_rooted(events, event)?
@@ -682,7 +675,7 @@ fn unhandled_or_dispatch(
     arguments: RootId,
     listeners: RootId,
 ) -> Result<RootId, RootedError> {
-    let values = if undefined(context, listeners) {
+    let values = if is_undefined(context, listeners) {
         Vec::new()
     } else if context.is_array_rooted(listeners)? {
         entries(context, listeners)?
@@ -718,7 +711,7 @@ fn unhandled_or_dispatch(
     if !values.is_empty() && !(internal_only && owner_destroyed) {
         return emit_listeners(context, target, &[target, event, arguments, listeners]);
     }
-    let call_arguments = if undefined(context, arguments) { Vec::new() } else { entries(context, arguments)? };
+    let call_arguments = if is_undefined(context, arguments) { Vec::new() } else { entries(context, arguments)? };
     if internal_only {
         for listener in values {
             if context.is_callable_rooted(listener)? {
@@ -768,12 +761,6 @@ const PROTOTYPE_METHODS: &[(&str, MarkedOperation, u32)] = &[
     ("emit", marked_operation!("emitterProtoEmit"), 1),
 ];
 
-fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => context.undefined(),
-    }
-}
 
 pub(crate) fn proto_event_names(c: &mut NativeContext<'_>, this: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let missing = c.undefined();
@@ -781,22 +768,22 @@ pub(crate) fn proto_event_names(c: &mut NativeContext<'_>, this: RootId, _: &[Ro
 }
 
 pub(crate) fn proto_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event) = (c.undefined(), argument(c, args, 0));
+    let (missing, event) = (c.undefined(), arg(c, args, 0));
     listeners(c, missing, &[this, event])
 }
 
 pub(crate) fn proto_raw_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event) = (c.undefined(), argument(c, args, 0));
+    let (missing, event) = (c.undefined(), arg(c, args, 0));
     raw_listeners(c, missing, &[this, event])
 }
 
 pub(crate) fn proto_listener_count(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event, listener) = (c.undefined(), argument(c, args, 0), argument(c, args, 1));
+    let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     count(c, missing, &[this, event, listener])
 }
 
 fn proto_add(c: &mut NativeContext<'_>, this: RootId, args: &[RootId], prepend: bool) -> Result<RootId, RootedError> {
-    let (missing, event, listener) = (c.undefined(), argument(c, args, 0), argument(c, args, 1));
+    let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     let prepend = c.boolean(prepend);
     add_listener(c, missing, &[this, event, listener, prepend])
 }
@@ -810,7 +797,7 @@ pub(crate) fn proto_prepend_listener(c: &mut NativeContext<'_>, this: RootId, ar
 }
 
 fn proto_once_with(c: &mut NativeContext<'_>, this: RootId, args: &[RootId], prepend: bool) -> Result<RootId, RootedError> {
-    let (missing, event, listener) = (c.undefined(), argument(c, args, 0), argument(c, args, 1));
+    let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     let prepend = c.boolean(prepend);
     once(c, missing, &[this, event, listener, prepend])
 }
@@ -824,18 +811,18 @@ pub(crate) fn proto_prepend_once_listener(c: &mut NativeContext<'_>, this: RootI
 }
 
 pub(crate) fn proto_remove_listener(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event, listener) = (c.undefined(), argument(c, args, 0), argument(c, args, 1));
+    let (missing, event, listener) = (c.undefined(), arg(c, args, 0), arg(c, args, 1));
     remove_listener(c, missing, &[this, event, listener])
 }
 
 pub(crate) fn proto_remove_all_listeners(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event) = (c.undefined(), argument(c, args, 0));
+    let (missing, event) = (c.undefined(), arg(c, args, 0));
     let has_event = c.boolean(!args.is_empty());
     remove_all_listeners(c, missing, &[this, event, has_event])
 }
 
 pub(crate) fn proto_emit(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (missing, event) = (c.undefined(), argument(c, args, 0));
+    let (missing, event) = (c.undefined(), arg(c, args, 0));
     let rest = c.array_rooted(args.get(1..).unwrap_or(&[]))?;
     emit(c, missing, &[this, event, rest])
 }
@@ -860,7 +847,7 @@ pub(crate) fn init(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> 
     let events = get(c, this, "_events")?;
     let prototype = c.prototype_rooted(this)?;
     let inherited = if c.is_object_rooted(prototype)? { get(c, prototype, "_events")? } else { c.undefined() };
-    let fresh = undefined(c, events) || c.strict_equal_rooted(events, inherited)?;
+    let fresh = is_undefined(c, events) || c.strict_equal_rooted(events, inherited)?;
     if fresh {
         let store = c.null_object_rooted()?;
         c.assign_named_property_rooted(this, "_events", store)?;
@@ -874,7 +861,7 @@ pub(crate) fn init(c: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> 
     if !c.truthy_rooted(maximum)? {
         c.assign_named_property_rooted(this, "_maxListeners", missing)?;
     }
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let capture = if c.is_object_rooted(options)? { get(c, options, "captureRejections")? } else { missing };
     let value = if c.truthy_rooted(capture)? {
         super::event_constructor_shared_vm::validate_capture_rejections(c, missing, &[capture])?;

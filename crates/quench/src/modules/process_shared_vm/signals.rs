@@ -215,7 +215,7 @@ pub(crate) fn stop_listening_signal(
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
-        let count = super::super::event_constructor_shared_vm::get(context, process, "listenerCount")?;
+        let count = crate::modules::js::get(context, process, "listenerCount")?;
         let count = context.call_rooted(count, process, &[event])?;
         let zero = context.number(0.0);
         if context.strict_equal_rooted(count, zero)? {

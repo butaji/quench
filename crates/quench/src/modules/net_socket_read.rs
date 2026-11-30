@@ -1,5 +1,5 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn method(
@@ -10,16 +10,6 @@ fn method(
 ) -> Result<RootId, RootedError> {
     let function = get(context, receiver, name)?;
     context.call_rooted(function, receiver, args)
-}
-fn set(
-    context: &mut NativeContext<'_>,
-    receiver: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(receiver, key, value, receiver)?;
-    Ok(())
 }
 fn read_error(
     context: &mut NativeContext<'_>,

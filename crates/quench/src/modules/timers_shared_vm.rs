@@ -1,5 +1,6 @@
 use crate::modules::shared_event_loop::SharedCallback;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{arg, get, is_undefined};
 use quench_runtime::{HostFunctionId, NativeArithmetic, NativeContext, RootId, RootedError};
 use std::time::Duration;
 
@@ -166,9 +167,9 @@ pub(crate) fn promise_set_timeout(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let delay = argument_or_undefined(context, args, 0);
-    let value = argument_or_undefined(context, args, 1);
-    let options = argument_or_undefined(context, args, 2);
+    let delay = arg(context, args, 0);
+    let value = arg(context, args, 1);
+    let options = arg(context, args, 2);
     promise_timer(
         context,
         PromiseTimerSpec::Timeout {
@@ -184,8 +185,8 @@ pub(crate) fn promise_set_immediate(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let value = argument_or_undefined(context, args, 0);
-    let options = argument_or_undefined(context, args, 1);
+    let value = arg(context, args, 0);
+    let options = arg(context, args, 1);
     promise_timer(context, PromiseTimerSpec::Immediate { value, options })
 }
 
@@ -198,9 +199,9 @@ pub(crate) fn scheduler_wait(
     if !context.same_value_rooted(receiver, scheduler)? {
         return invalid_scheduler_receiver(context);
     }
-    let delay = argument_or_undefined(context, args, 0);
+    let delay = arg(context, args, 0);
     let value = context.undefined();
-    let options = argument_or_undefined(context, args, 1);
+    let options = arg(context, args, 1);
     promise_timer(
         context,
         PromiseTimerSpec::Timeout {
@@ -221,7 +222,7 @@ pub(crate) fn scheduler_yield(
         return invalid_scheduler_receiver(context);
     }
     let value = context.undefined();
-    let options = argument_or_undefined(context, args, 0);
+    let options = arg(context, args, 0);
     promise_timer(context, PromiseTimerSpec::Immediate { value, options })
 }
 
@@ -281,16 +282,6 @@ fn promise_timer(
     context.construct_rooted(promise_constructor, promise_constructor, &[executor])
 }
 
-fn argument_or_undefined(
-    context: &mut NativeContext<'_>,
-    args: &[RootId],
-    index: usize,
-) -> RootId {
-    args.get(index)
-        .copied()
-        .unwrap_or_else(|| context.undefined())
-}
-
 pub(crate) fn schedule_promise_timeout(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -308,10 +299,10 @@ pub(crate) fn schedule_promise_timeout(
     let operation = context.host_function_data()?;
     install(context, operation, PROMISE_RESOLVE, resolve)?;
     install(context, operation, PROMISE_REJECT, reject)?;
-    let options = property(context, operation, PROMISE_OPTIONS)?;
+    let options = get(context, operation, PROMISE_OPTIONS)?;
     let kind = property_text(context, operation, PROMISE_KIND)?;
     if kind == PROMISE_TIMEOUT {
-        let delay = property(context, operation, PROMISE_DELAY)?;
+        let delay = get(context, operation, PROMISE_DELAY)?;
         if !is_undefined(context, delay)
             && !context
                 .rooted_value(delay)
@@ -333,9 +324,9 @@ pub(crate) fn schedule_promise_timeout(
                 context, options, "options", "Object",
             )?);
         }
-        let signal = property(context, options, "signal")?;
+        let signal = get(context, options, "signal")?;
         if !is_undefined(context, signal) {
-            let signal = property(context, options, "signal")?;
+            let signal = get(context, options, "signal")?;
             let aborted = context.string_rooted("aborted");
             if !context.is_object_rooted(signal)?
                 || context
@@ -351,9 +342,9 @@ pub(crate) fn schedule_promise_timeout(
                 )?);
             }
         }
-        let referenced = property(context, options, "ref")?;
+        let referenced = get(context, options, "ref")?;
         if !is_undefined(context, referenced) {
-            let referenced = property(context, options, "ref")?;
+            let referenced = get(context, options, "ref")?;
             if !context
                 .rooted_value(referenced)
                 .is_some_and(|value| value.as_bool().is_some())
@@ -370,13 +361,13 @@ pub(crate) fn schedule_promise_timeout(
     let signal = if is_undefined(context, options) {
         context.undefined()
     } else {
-        property(context, options, "signal")?
+        get(context, options, "signal")?
     };
     install(context, operation, PROMISE_SIGNAL, signal)?;
     let referenced = if is_undefined(context, options) {
         context.undefined()
     } else {
-        property(context, options, "ref")?
+        get(context, options, "ref")?
     };
     let referenced = if is_undefined(context, referenced) {
         true
@@ -388,7 +379,7 @@ pub(crate) fn schedule_promise_timeout(
     if is_undefined(context, signal) {
         return schedule_promise_operation(context, operation);
     }
-    let add_listener = property(context, signal, "addEventListener")?;
+    let add_listener = get(context, signal, "addEventListener")?;
     if !context.is_callable_rooted(add_listener)? {
         let error = type_error(
             context,
@@ -431,13 +422,13 @@ fn schedule_promise_operation(
         let receiver = context.undefined();
         set_immediate(context, receiver, &[callback])?
     } else {
-        let delay = property(context, operation, PROMISE_DELAY)?;
-        let referenced = property(context, operation, PROMISE_REFED)?;
+        let delay = get(context, operation, PROMISE_DELAY)?;
+        let referenced = get(context, operation, PROMISE_REFED)?;
         let referenced = context.truthy_rooted(referenced)?;
         schedule_timer(context, &[callback, delay], false, referenced)?
     };
     install(context, operation, PROMISE_HANDLE, handle)?;
-    let referenced = property(context, operation, PROMISE_REFED)?;
+    let referenced = get(context, operation, PROMISE_REFED)?;
     if !context.truthy_rooted(referenced)? {
         if kind == PROMISE_IMMEDIATE {
             immediate_unref(context, handle, &[])?;
@@ -464,7 +455,7 @@ pub(crate) fn abort_promise_operation(
     let operation = context.host_function_data()?;
     if operation_pending(context, operation)? {
         let kind = property_text(context, operation, PROMISE_KIND)?;
-        let handle = property(context, operation, PROMISE_HANDLE)?;
+        let handle = get(context, operation, PROMISE_HANDLE)?;
         if kind == PROMISE_IMMEDIATE {
             let receiver = context.undefined();
             clear_immediate(context, receiver, &[handle])?;
@@ -472,7 +463,7 @@ pub(crate) fn abort_promise_operation(
             let receiver = context.undefined();
             clear_timer(context, receiver, &[handle])?;
         }
-        let signal = property(context, operation, PROMISE_SIGNAL)?;
+        let signal = get(context, operation, PROMISE_SIGNAL)?;
         let error = abort_error(context, signal)?;
         reject_operation(context, operation, error)?;
     }
@@ -482,13 +473,13 @@ pub(crate) fn abort_promise_operation(
 fn settle_operation(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let operation = context.host_function_data()?;
     if operation_pending(context, operation)? {
-        let signal = property(context, operation, PROMISE_SIGNAL)?;
-        let listener = property(context, operation, PROMISE_LISTENER)?;
+        let signal = get(context, operation, PROMISE_SIGNAL)?;
+        let listener = get(context, operation, PROMISE_LISTENER)?;
         remove_abort_listener(context, signal, listener)?;
         let state = context.string_rooted(PROMISE_FULFILLED);
         install(context, operation, PROMISE_STATE, state)?;
-        let resolve = property(context, operation, PROMISE_RESOLVE)?;
-        let value = property(context, operation, PROMISE_VALUE)?;
+        let resolve = get(context, operation, PROMISE_RESOLVE)?;
+        let value = get(context, operation, PROMISE_VALUE)?;
         let receiver = context.undefined();
         context.call_rooted(resolve, receiver, &[value])?;
     }
@@ -501,12 +492,12 @@ fn reject_operation(
     error: RootId,
 ) -> Result<RootId, RootedError> {
     if operation_pending(context, operation)? {
-        let signal = property(context, operation, PROMISE_SIGNAL)?;
-        let listener = property(context, operation, PROMISE_LISTENER)?;
+        let signal = get(context, operation, PROMISE_SIGNAL)?;
+        let listener = get(context, operation, PROMISE_LISTENER)?;
         remove_abort_listener(context, signal, listener)?;
         let state = context.string_rooted(PROMISE_REJECTED);
         install(context, operation, PROMISE_STATE, state)?;
-        let reject = property(context, operation, PROMISE_REJECT)?;
+        let reject = get(context, operation, PROMISE_REJECT)?;
         let receiver = context.undefined();
         context.call_rooted(reject, receiver, &[error])?;
     }
@@ -521,7 +512,7 @@ fn remove_abort_listener(
     if is_undefined(context, signal) || is_undefined(context, listener) {
         return Ok(());
     }
-    let remove = property(context, signal, "removeEventListener")?;
+    let remove = get(context, signal, "removeEventListener")?;
     if context.is_callable_rooted(remove)? {
         let event_name = context.string_rooted("abort");
         context.call_rooted(remove, signal, &[event_name, listener])?;
@@ -538,7 +529,7 @@ pub(super) fn abort_error(
     install(context, error, "name", name)?;
     let code = context.string_rooted("ABORT_ERR");
     install(context, error, "code", code)?;
-    let cause = property(context, signal, "reason")?;
+    let cause = get(context, signal, "reason")?;
     if !is_undefined(context, cause) {
         install(context, error, "cause", cause)?;
     }
@@ -769,8 +760,8 @@ fn timer_delay(
         ));
         let kind = context.string_rooted(warning.name());
         let global = context.global_root()?;
-        let process = property(context, global, "process")?;
-        let emit = property(context, process, "emitWarning")?;
+        let process = get(context, global, "process")?;
+        let emit = get(context, process, "emitWarning")?;
         context.call_rooted(emit, process, &[message, kind])?;
     }
     Ok(TimerDelay {
@@ -894,10 +885,10 @@ fn build_timer_handle_api(
     let primitive_cleanup =
         context.host_function(crate::host::shared_vm::operation!("timerPrimitiveCleanup"))?;
     let global = context.global_root()?;
-    let reflect = property(context, global, "Reflect")?;
-    let delete_property = property(context, reflect, "deleteProperty")?;
-    let number_string = property(context, global, "String")?;
-    let apply = property(context, reflect, "apply")?;
+    let reflect = get(context, global, "Reflect")?;
+    let delete_property = get(context, reflect, "deleteProperty")?;
+    let number_string = get(context, global, "String")?;
+    let apply = get(context, reflect, "apply")?;
     let timer_callback = context.host_function(crate::host::shared_vm::operation!("timerInvoke"))?;
     let repeat_delay =
         context.host_function(crate::host::shared_vm::operation!("timerRepeatDelay"))?;
@@ -988,9 +979,9 @@ fn timer_handle_prototype(
         )));
     }
     let global = context.global_root()?;
-    let symbol = property(context, global, "Symbol")?;
-    let dispose = property(context, symbol, "dispose")?;
-    let to_primitive = property(context, symbol, "toPrimitive")?;
+    let symbol = get(context, global, "Symbol")?;
+    let dispose = get(context, symbol, "dispose")?;
+    let to_primitive = get(context, symbol, "toPrimitive")?;
     let methods: &[(RootId, &str, MarkedOperation)] = if owner == "Timeout" {
         &[
             (dispose, "[Symbol.dispose]", marked_operation!("timerDispose")),
@@ -1242,27 +1233,12 @@ fn install(
     }
 }
 
-fn property(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-) -> Result<RootId, RootedError> {
-    let key = context.string_rooted(name);
-    context.get_property_rooted(object, key)
-}
-
-fn is_undefined(context: &NativeContext<'_>, root: RootId) -> bool {
-    context
-        .rooted_value(root)
-        .is_some_and(|value| value.is_undefined())
-}
-
 fn property_truthy(
     context: &mut NativeContext<'_>,
     object: RootId,
     name: &str,
 ) -> Result<bool, RootedError> {
-    let value = property(context, object, name)?;
+    let value = get(context, object, name)?;
     context.truthy_rooted(value)
 }
 
@@ -1271,7 +1247,7 @@ fn property_text(
     object: RootId,
     name: &str,
 ) -> Result<String, RootedError> {
-    let value = property(context, object, name)?;
+    let value = get(context, object, name)?;
     context
         .string_text(value)?
         .ok_or_else(|| RootedError::host(format!("{name} is not a string")))
@@ -1355,12 +1331,12 @@ pub(crate) fn install_promisify_globals(
     context: &mut NativeContext<'_>,
 ) -> Result<(), RootedError> {
     let global = context.global_root()?;
-    let symbol = property(context, global, "Symbol")?;
-    let registry = property(context, symbol, "for")?;
+    let symbol = get(context, global, "Symbol")?;
+    let registry = get(context, symbol, "for")?;
     let name = context.string_rooted("nodejs.util.promisify.custom");
     let custom = context.call_rooted(registry, symbol, &[name])?;
     for name in ["setTimeout", "setImmediate"] {
-        let function = property(context, global, name)?;
+        let function = get(context, global, name)?;
         let name = context.string_rooted(name);
         let getter = context.host_function_with_data(
             crate::host::shared_vm::operation!("timerPromisifyGet"),
@@ -1440,12 +1416,12 @@ pub(crate) fn invoke_timeout(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let callback = property(context, receiver, TIMER_CALLBACK)?;
+    let callback = get(context, receiver, TIMER_CALLBACK)?;
     if !context.truthy_rooted(callback)? {
         let undefined = context.undefined();
         return clear_timer(context, undefined, &[receiver]);
     }
-    let repeat = property(context, receiver, TIMER_REPEAT)?;
+    let repeat = get(context, receiver, TIMER_REPEAT)?;
     if context.truthy_rooted(repeat)? {
         if let Some(id) = timer_id(context, receiver)? {
             context
@@ -1456,8 +1432,8 @@ pub(crate) fn invoke_timeout(
                 .begin_shared_timer_repeat(id);
         }
     }
-    let args = property(context, receiver, TIMER_ARGS)?;
-    let callback = property(context, receiver, TIMER_CALLBACK)?;
+    let args = get(context, receiver, TIMER_ARGS)?;
+    let callback = get(context, receiver, TIMER_CALLBACK)?;
     if context
         .rooted_value(args)
         .is_some_and(|value| value.is_undefined())
@@ -1475,19 +1451,19 @@ pub(crate) fn repeat_delay(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let repeat = property(context, receiver, TIMER_REPEAT)?;
+    let repeat = get(context, receiver, TIMER_REPEAT)?;
     if context.truthy_rooted(repeat)? {
-        let delay = property(context, receiver, TIMER_DELAY)?;
+        let delay = get(context, receiver, TIMER_DELAY)?;
         let inactive = context.number(-1.0);
         if !context.same_value_rooted(delay, inactive)? {
-            let repeat = property(context, receiver, TIMER_REPEAT)?;
+            let repeat = get(context, receiver, TIMER_REPEAT)?;
             install(context, receiver, TIMER_DELAY, repeat)?;
-            let delay = property(context, receiver, TIMER_DELAY)?;
+            let delay = get(context, receiver, TIMER_DELAY)?;
             let one = context.number(1.0);
             return context.arithmetic_rooted(NativeArithmetic::Multiply, delay, one);
         }
     }
-    let destroyed = property(context, receiver, TIMER_DESTROYED)?;
+    let destroyed = get(context, receiver, TIMER_DESTROYED)?;
     if context.truthy_rooted(destroyed)? {
         let undefined = context.undefined();
         install(context, receiver, TIMER_CALLBACK, undefined)?;
@@ -1504,7 +1480,7 @@ pub(crate) fn refresh(
     let api = timer_handle_api(context)?;
     let refed = context.get_property_rooted(receiver, api.refed_key)?;
     let refed = context.truthy_rooted(refed)?;
-    let msecs = property(context, receiver, TIMER_DELAY)?;
+    let msecs = get(context, receiver, TIMER_DELAY)?;
     let zero = context.number(0.0);
     if context.greater_than_rooted(zero, msecs)?
         || context
@@ -1525,7 +1501,7 @@ pub(crate) fn refresh(
     };
     let state = context.host_as::<crate::host::NodeHost>().shared_state();
     let existing = state.borrow_mut().scheduler.refresh_shared_timer(id, delay);
-    let destroyed = property(context, receiver, TIMER_DESTROYED)?;
+    let destroyed = get(context, receiver, TIMER_DESTROYED)?;
     let mut execution_id = None;
     let initialize = if context.truthy_rooted(destroyed)? {
         true

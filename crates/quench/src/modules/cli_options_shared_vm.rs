@@ -1,5 +1,6 @@
 //! Native option queries project the same startup state used by feature gates.
 use crate::host::shared_vm::marked_operation;
+use crate::modules::js::functions;
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
 mod schema;
@@ -10,18 +11,13 @@ pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedE
         return Ok(root);
     }
     let module = context.object_rooted()?;
-    for (name, operation) in [
+    functions(context, module, &[
         ("getCLIOptionsValues", marked_operation!("cliOptionsValues")),
         ("getCLIOptionsInfo", marked_operation!("cliOptionsInfo")),
         ("getOptionsAsFlags", marked_operation!("cliOptionsFlags")),
         ("getEmbedderOptions", marked_operation!("cliEmbedderOptions")),
         ("parseNodeOptionsEnvVar", marked_operation!("cliParseNodeOptions")),
-    ] {
-        let function =
-            context.host_function_named(operation.id(), name)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(module, key, function, true, true, true)?;
-    }
+    ])?;
     let root = context.retain(module)?;
     shared
         .borrow_mut()

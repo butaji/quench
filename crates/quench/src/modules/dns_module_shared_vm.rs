@@ -5,10 +5,8 @@
 
 use crate::host::shared_vm::marked_operation;
 use crate::modules::util_shared_vm::{validate_boolean, validate_function};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
 /// Node's `IANA_DNS_PORT`: a server on it is listed without its port.
 const IANA_DNS_PORT: f64 = 53.0;
@@ -127,40 +125,8 @@ impl Delivery {
     }
 }
 
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)?;
-    Ok(())
-}
-
-fn hide(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
-    Ok(())
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined() || value.is_null())
-}
-
 fn number(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
-}
-
-fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, name)?;
-    c.call_rooted(function, object, args)
 }
 
 fn method(c: &mut Context<'_>, target: RootId, name: &str, operation: quench_runtime::HostFunctionId, data: RootId) -> Result<(), RootedError> {
@@ -468,7 +434,7 @@ fn request(c: &mut Context<'_>, class: &str, delivery: Delivery, callback: RootI
     let result = match delivery {
         Delivery::Promise => {
             let promise = c.pending_promise_rooted()?;
-            hide(c, request, "promise", promise)?;
+            define_method(c, request, "promise", promise)?;
             promise
         }
         Delivery::Callback => {
@@ -770,7 +736,7 @@ fn lookup(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> Outcome {
     put(c, request, "family", family)?;
     put(c, request, "hostname", hostname)?;
     let all = c.boolean(settings.all);
-    hide(c, request, "all", all)?;
+    define_method(c, request, "all", all)?;
     let complete = c.host_function_named(crate::host::shared_vm::operation!("dnsOnLookup"), if settings.all { "onlookupall" } else { "onlookup" })?;
     put(c, request, "oncomplete", complete)?;
     let binding = intrinsics(c)?.binding;

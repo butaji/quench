@@ -1,4 +1,5 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -116,16 +117,4 @@ pub(crate) fn invoke(
         let null = context.null();
         context.call_rooted(callback, receiver, &[null, value])
     }
-}
-
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
 }

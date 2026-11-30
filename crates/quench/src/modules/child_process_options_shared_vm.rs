@@ -1,6 +1,6 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
-use super::event_constructor_shared_vm::get;
+use crate::modules::js::{get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
 
@@ -50,14 +50,14 @@ pub(crate) fn prepare(
     }
     let options = snapshot(context, original)?;
     let cwd = get(context, options, "cwd")?;
-    if !nullish(context, cwd) {
+    if !is_nullish(context, cwd) {
         let cwd = super::child_process_shared_vm::validate_cwd(context, cwd)?;
         let key = context.string_rooted("cwd");
         context.define_data_property_rooted(options, key, cwd, true, true, true)?;
     }
     for (name, rule) in RULES {
         let value = get(context, options, name)?;
-        if nullish(context, value) {
+        if is_nullish(context, value) {
             continue;
         }
         let property = format!("options.{name}");
@@ -126,7 +126,7 @@ pub(crate) fn prepare(
     #[cfg(unix)]
     {
         let signal = get(context, options, "killSignal")?;
-        if !nullish(context, signal) {
+        if !is_nullish(context, signal) {
             let number = super::child_process_shared_vm::sync_kill_signal(context, Some(options))?;
             let number = context.number(f64::from(number));
             let key = context.string_rooted("killSignal");
@@ -140,11 +140,6 @@ pub(crate) fn prepare(
     Ok(options)
 }
 
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
 fn coded(
     context: &mut NativeContext<'_>,
     error: RootId,
@@ -324,7 +319,7 @@ pub(crate) fn sync_options(
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let original = args.first().copied().unwrap_or(undefined);
-    let options = if nullish(context, original) {
+    let options = if is_nullish(context, original) {
         context.null_object_rooted()?
     } else {
         if !context.is_object_rooted(original)? || context.is_array_rooted(original)? {

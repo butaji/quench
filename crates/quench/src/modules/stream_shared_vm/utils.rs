@@ -3,7 +3,10 @@
 
 use super::errors;
 use super::state::{self, bits, change, writable as w};
-use super::{arg, call_method, define_accessor, get, intrinsic, is_nullish, put, Context, Outcome, Slot};
+use super::{define_accessor, intrinsic, Slot};
+use crate::modules::js::{
+    arg, call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome,
+};
 use quench_runtime::{RootId, RootedError};
 
 /// `true`, `false`, or Node's `null` for "not that kind of stream".
@@ -364,7 +367,7 @@ pub(crate) fn is_server_request(c: &mut Context<'_>, stream: RootId) -> Result<b
     }
     let request = get(c, stream, "req")?;
     let upgrade = optional(c, request, "upgradeOrConnect")?;
-    Ok(super::is_undefined(c, upgrade))
+    Ok(is_undefined(c, upgrade))
 }
 
 /// `isRequest(stream)`: an outgoing client request.
@@ -538,7 +541,7 @@ pub(crate) fn predicate(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
         Predicate::IsReadable => Ok(is_readable(c, subject).map(|value| tri(c, value))?),
         Predicate::IsWritable => Ok(is_writable(c, subject).map(|value| tri(c, value))?),
         Predicate::IsFinished => {
-            let options = (!super::is_undefined(c, second)).then_some(second);
+            let options = (!is_undefined(c, second)).then_some(second);
             Ok(is_finished(c, subject, options).map(|value| tri(c, value))?)
         }
         Predicate::IsIterable => {
@@ -679,7 +682,7 @@ fn add_abort_signal_unchecked(c: &mut Context<'_>, signal: RootId, stream: RootI
     }
     let node = is_node_stream(c, stream)?;
     let node = c.boolean(node);
-    let on_abort = super::closure(c, crate::host::shared_vm::operation!("streamOnSignalAbort"), "", &[stream, signal, node])?;
+    let on_abort = closure(c, crate::host::shared_vm::operation!("streamOnSignalAbort"), "", &[stream, signal, node])?;
     let aborted = get(c, signal, "aborted")?;
     let undefined = c.undefined();
     if c.truthy_rooted(aborted)? {
@@ -704,7 +707,7 @@ pub(crate) fn add_abort_signal_unchecked_export(c: &mut Context<'_>, _: RootId, 
 }
 
 pub(crate) fn on_signal_abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [stream, signal, node] = super::captures(c)?;
+    let [stream, signal, node] = captures(c)?;
     let error = errors::abort_error_for(c, signal)?;
     if c.truthy_rooted(node)? {
         call_method(c, stream, "destroy", &[error])?;
@@ -916,7 +919,7 @@ pub(crate) fn accessor_get(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> O
         }
         Accessor::DuplexDestroyed => {
             let state = get(c, this, w_state())?;
-            if super::is_undefined(c, r) || super::is_undefined(c, state) {
+            if is_undefined(c, r) || is_undefined(c, state) {
                 return Ok(no);
             }
             let readable_destroyed = get(c, r, "destroyed")?;

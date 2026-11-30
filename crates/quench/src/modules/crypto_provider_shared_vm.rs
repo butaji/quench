@@ -1,13 +1,8 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
-use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-type Context<'a> = NativeContext<'a>;
-fn get(c: &mut Context<'_>, o: RootId, name: &str) -> Result<RootId, RootedError> {
-    let name = c.string_rooted(name);
-    c.get_property_rooted(o, name)
-}
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
     // The same constructor/constant values must be available at both SDK ABIs.
@@ -38,7 +33,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             name,
             data,
         )?;
-        put(c, binding, name, function)?;
+        define(c, binding, name, function)?;
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! Argument validation and normalization of the public Hash/Hmac policy: what Node's
 //! hash.js checks before a value reaches the canonical native digest binding.
-use super::crypto_hash_source_shared_vm::{get, nullish, undefined, Context};
+use crate::modules::js::{get, is_nullish, is_undefined, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 const DATA_TYPES: &str = "of type string or an instance of Buffer, TypedArray, or DataView";
@@ -33,7 +33,7 @@ pub(super) fn validate_data(c: &mut Context<'_>, value: RootId, name: &str) -> R
 }
 
 pub(super) fn output_length(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
-    if c.value_type_rooted(options) != Some(ValueType::Object) || nullish(c, options) {
+    if c.value_type_rooted(options) != Some(ValueType::Object) || is_nullish(c, options) {
         return Ok(c.undefined());
     }
     let length = get(c, options, "outputLength")?;
@@ -41,7 +41,7 @@ pub(super) fn output_length(c: &mut Context<'_>, options: RootId) -> Result<Root
 }
 
 pub(super) fn checked_output_length(c: &mut Context<'_>, length: RootId, name: &str) -> Result<RootId, RootedError> {
-    if undefined(c, length) {
+    if is_undefined(c, length) {
         return Ok(length);
     }
     let maximum = c.number(f64::from(u32::MAX));
@@ -61,7 +61,7 @@ pub(super) fn checked_output_length(c: &mut Context<'_>, length: RootId, name: &
 
 /// A cSHAKE parameter (`functionName`, `customization`): bytes without a NUL.
 pub(super) fn parameter(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootId, RootedError> {
-    if undefined(c, value) {
+    if is_undefined(c, value) {
         return Ok(value);
     }
     let bytes = buffer_source(c, value, name, None)?;
@@ -94,7 +94,7 @@ pub(super) fn buffer_source(c: &mut Context<'_>, value: RootId, name: &str, enco
 fn encoded_string(c: &mut Context<'_>, value: RootId, encoding: Option<RootId>) -> Result<RootId, RootedError> {
     let units = c.to_string_code_units(value)?;
     let encoding = match encoding {
-        Some(encoding) if !nullish(c, encoding) => c.to_string(encoding)?,
+        Some(encoding) if !is_nullish(c, encoding) => c.to_string(encoding)?,
         _ => "utf8".to_owned(),
     };
     let normalized = if encoding == "buffer" || encoding.is_empty() { Some("utf8") } else { super::buffer_codec::canonical_encoding(&encoding) };
@@ -142,15 +142,15 @@ pub(super) fn one_shot_options(c: &mut Context<'_>, options: RootId) -> Result<O
     let mut parsed = OneShotOptions { encoding: missing, length: missing, parameters: [missing, missing] };
     if c.value_type_rooted(options) == Some(ValueType::String) {
         parsed.encoding = options;
-    } else if !undefined(c, options) {
-        if c.value_type_rooted(options) != Some(ValueType::Object) || nullish(c, options) || c.is_array_rooted(options)? {
+    } else if !is_undefined(c, options) {
+        if c.value_type_rooted(options) != Some(ValueType::Object) || is_nullish(c, options) || c.is_array_rooted(options)? {
             return Err(invalid_type(c, options, "options", "Object")?);
         }
         parsed.length = get(c, options, "outputLength")?;
         parsed.encoding = get(c, options, "outputEncoding")?;
         parsed.parameters = parameters(c, options)?;
     }
-    if nullish(c, parsed.encoding) {
+    if is_nullish(c, parsed.encoding) {
         parsed.encoding = c.string_rooted(DEFAULT_OUTPUT_ENCODING);
     }
     Ok(parsed)

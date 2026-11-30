@@ -4,11 +4,9 @@
 
 use crate::modules::host_members::{captured, constructor, current, function, members, methods};
 use crate::modules::http_shared_vm::server;
-use crate::modules::stream_shared_vm::{call_method, get, is_nullish, is_undefined, on, once, put, put_number};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{on, once, put_number};
+use quench_runtime::{RootId, RootedError};
 
 members!(Https, "httpsMembers", [
     Server,

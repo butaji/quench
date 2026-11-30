@@ -3,10 +3,8 @@
 
 use super::errors::{self, StreamError};
 use super::readable::is_buffer;
-use super::{
-    arg, await_then, call_method, captures, closure, get, intrinsic, is_null, is_nullish, is_string,
-    next_tick, put, put_bool, Class, Context, Outcome, Slot,
-};
+use super::{await_then, intrinsic, next_tick, put_bool, Class, Slot};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// `{ objectMode: true, ...defaults, ...opts }` with the members `extra` adds.

@@ -1,7 +1,8 @@
 //! PBKDF2, scrypt and HKDF, synchronous and with a completion callback.
 
 use super::errors::{self, CryptoError};
-use super::{arg, callback_argument, complete, get, is_undefined, Context, Outcome};
+use super::{callback_argument, complete};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use crate::modules::crypto_error_shared_vm;
 use quench_runtime::{RootId, RootedError};
 

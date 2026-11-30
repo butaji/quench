@@ -37,13 +37,12 @@ fn matches_dns(host: &str, pattern: &str, wildcards: bool) -> bool {
         && host[0].ends_with(suffix)
 }
 
-use crate::modules::util_shared_vm::named_get as get;
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::js::{define, get};
 fn format_error(context: &mut NativeContext<'_>) -> RootedError {
     match context.syntax_error_rooted("Invalid subject alternative name string") {
         Ok(error) => {
             let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_FORMAT");
-            match put(context, error, "code", code) {
+            match define(context, error, "code", code) {
                 Ok(()) => context.throw(error),
                 Err(error) => error,
             }
@@ -172,12 +171,12 @@ pub(crate) fn check_server_identity(
             "Hostname/IP does not match certificate's altnames: {reason}"
         ))?;
         let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_INVALID");
-        put(context, error, "code", code)?;
+        define(context, error, "code", code)?;
         let reason = context.string_rooted(reason);
-        put(context, error, "reason", reason)?;
+        define(context, error, "reason", reason)?;
         let hostname = context.string_rooted(hostname);
-        put(context, error, "host", hostname)?;
-        put(context, error, "cert", cert)?;
+        define(context, error, "host", hostname)?;
+        define(context, error, "cert", cert)?;
         return Ok(error);
     }
     let reason = if context.truthy_rooted(hostname_is_ip)? {
@@ -253,12 +252,12 @@ pub(crate) fn check_server_identity(
         "Hostname/IP does not match certificate's altnames: {reason}"
     ))?;
     let code = context.string_rooted("ERR_TLS_CERT_ALTNAME_INVALID");
-    put(context, error, "code", code)?;
+    define(context, error, "code", code)?;
     let reason = context.string_rooted(&reason);
-    put(context, error, "reason", reason)?;
+    define(context, error, "reason", reason)?;
     let hostname = context.string_rooted(hostname);
-    put(context, error, "host", hostname)?;
-    put(context, error, "cert", cert)?;
+    define(context, error, "host", hostname)?;
+    define(context, error, "cert", cert)?;
     Ok(error)
 }
 

@@ -164,7 +164,7 @@ pub(super) fn schedule_rejection_warning(
 pub(crate) fn initialize_warning_policy(
     context: &mut NativeContext<'_>,
 ) -> Result<(), RootedError> {
-    use super::super::event_constructor_shared_vm::get;
+    use crate::modules::js::get;
     let state = context.host_as::<crate::host::NodeHost>().shared_state();
     let (process, options) = {
         let state = state.borrow();
@@ -273,7 +273,7 @@ const WARNING_EVENT: &str = "warning";
 /// Installs the default `warning` listener, Node's `onWarning` (`process_warning_shared_vm`),
 /// as the `process._events` entry `initialize_warning_policy` deferred.
 pub(crate) fn initialize_warning_listener(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    use super::super::event_constructor_shared_vm::get;
+    use crate::modules::js::get;
     let process = context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;

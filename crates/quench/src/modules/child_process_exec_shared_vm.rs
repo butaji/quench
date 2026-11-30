@@ -511,7 +511,7 @@ fn number(context: &NativeContext<'_>, value: RootId) -> Option<f64> {
         .and_then(|value| value.as_number())
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 fn set(
     context: &mut NativeContext<'_>,

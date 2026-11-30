@@ -3,9 +3,8 @@
 //! family on first use.
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).
 /// Node assigns `listenerCount` an anonymous function.
@@ -42,8 +41,6 @@ fn set(context: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> 
         Err(RootedError::host(format!("cannot install shared events property {name}")))
     }
 }
-
-use crate::modules::util_shared_vm::named_get as get;
 
 pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), RootedError> {
     let global = context.global_root()?;
@@ -167,8 +164,8 @@ pub(crate) fn initialize_event_globals(context: &mut Context<'_>, _: RootId, _: 
 /// `events.listenerCount(emitter, type)`: the emitter's own `listenerCount`, else
 /// `EventEmitter.prototype.listenerCount` on it.
 pub(crate) fn listener_count(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let emitter = argument(context, args, 0);
-    let event = argument(context, args, 1);
+    let emitter = arg(context, args, 0);
+    let event = arg(context, args, 1);
     let method = get(context, emitter, "listenerCount")?;
     if context.is_callable_rooted(method)? {
         return context.call_rooted(method, emitter, &[event]);
@@ -188,8 +185,8 @@ fn invalid_emitter(context: &mut Context<'_>, emitter: RootId, expected: &str) -
 
 /// `getEventListeners(emitterOrTarget, type)`: a copy of the listeners in order.
 pub(crate) fn get_event_listeners(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let emitter = argument(context, args, 0);
-    let event = argument(context, args, 1);
+    let emitter = arg(context, args, 0);
+    let event = arg(context, args, 1);
     let method = if super::event_target_shared_vm::is_object_like(context, emitter)? { get(context, emitter, "listeners")? } else { context.undefined() };
     if context.is_callable_rooted(method)? {
         return context.call_rooted(method, emitter, &[event]);
@@ -209,8 +206,8 @@ pub(crate) fn get_event_listeners(context: &mut Context<'_>, _: RootId, args: &[
 /// `addAbortListener(signal, listener)`: `listener` runs once on abort, or in a microtask
 /// when the signal already aborted; the result's `[Symbol.dispose]()` unregisters it.
 pub(crate) fn add_abort_listener(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let signal = argument(context, args, 0);
-    let listener = argument(context, args, 1);
+    let signal = arg(context, args, 0);
+    let listener = arg(context, args, 1);
     if context.rooted_value(signal).is_some_and(|value| value.is_undefined()) {
         return Err(super::util_shared_vm::argument_type_error(context, signal, "signal", "AbortSignal")?);
     }
@@ -257,17 +254,10 @@ pub(crate) fn abort_listener_dispose(context: &mut Context<'_>, _: RootId, _: &[
     Ok(context.undefined())
 }
 
-fn argument(context: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => context.undefined(),
-    }
-}
-
 /// `(object, key, value) => { 'use strict'; object[key] = value; }`: an assignment that
 /// throws where `[[Set]]` refuses it.
 pub(crate) fn strict_assign(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (object, key, value) = (argument(context, args, 0), argument(context, args, 1), argument(context, args, 2));
+    let (object, key, value) = (arg(context, args, 0), arg(context, args, 1), arg(context, args, 2));
     if !context.set_property_rooted(object, key, value, object)? {
         let name = context.to_string(key)?;
         let error = context.type_error_rooted(&format!("Cannot assign to read only property '{name}' of object"))?;
@@ -279,7 +269,7 @@ pub(crate) fn strict_assign(context: &mut Context<'_>, _: RootId, args: &[RootId
 /// `(object, key) => { 'use strict'; delete object[key]; }`: a deletion that throws where
 /// `[[Delete]]` refuses it.
 pub(crate) fn strict_delete(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (object, key) = (argument(context, args, 0), argument(context, args, 1));
+    let (object, key) = (arg(context, args, 0), arg(context, args, 1));
     if !context.delete_property_rooted(object, key)? {
         let name = context.to_string(key)?;
         let error = context.type_error_rooted(&format!("Cannot delete property '{name}' of object"))?;
@@ -291,7 +281,7 @@ pub(crate) fn strict_delete(context: &mut Context<'_>, _: RootId, args: &[RootId
 /// `(dispose, key) => ({ __proto__: null, [key]() { dispose(); } })`: the disposable an
 /// abort listener registration returns.
 pub(crate) fn disposable_factory(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (dispose, key) = (argument(context, args, 0), argument(context, args, 1));
+    let (dispose, key) = (arg(context, args, 0), arg(context, args, 1));
     let disposable = context.null_object_rooted()?;
     let method = context.host_function_named_with_data(crate::host::shared_vm::operation!("disposableDispose"), "[Symbol.dispose]", dispose)?;
     context.define_data_property_rooted(disposable, key, method, true, true, true)?;

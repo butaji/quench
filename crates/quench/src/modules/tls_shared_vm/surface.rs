@@ -2,12 +2,9 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
-use super::socket::{get, method, set};
 use crate::modules::host_members::{accessors, constructor, current, function, members, methods};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{call_method, get, is_nullish, set, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
 members!(Surface, "tlsSurface", [
     NativeSecureContext,
@@ -63,10 +60,6 @@ const CLIENT_RENEG_WINDOW: f64 = 600.0;
 const BUNDLED_STORE: &str = "bundled";
 const DEFAULT_STORE: &str = "default";
 
-fn absent(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
-}
-
 /// The context facades (`NativeSecureContext`, `SecureContext`, `createSecureContext`).
 pub(crate) fn context_facades(c: &mut Context<'_>) -> Outcome {
     let native = constructor(c, Surface::NativeSecureContext, "SecureContext")?;
@@ -111,7 +104,7 @@ pub(crate) fn build(c: &mut Context<'_>, api: RootId, net: RootId, defaults: &[(
         let global = c.global_root()?;
         let symbol = get(c, global, "Symbol")?;
         let key = c.string_rooted("nodejs.rejection");
-        method(c, symbol, "for", &[key])?
+        call_method(c, symbol, "for", &[key])?
     };
     let handler = function(c, Surface::ServerRejection, "", &[])?;
     c.define_data_property_rooted(prototype, rejection, handler, true, true, true)?;
@@ -232,24 +225,24 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Surface::IsSessionReused => info(c, this, "sessionReused", &[]),
         Surface::GetPeerX509Certificate => {
             let yes = c.boolean(true);
-            let certificate = method(c, this, "getPeerCertificate", &[yes])?;
+            let certificate = call_method(c, this, "getPeerCertificate", &[yes])?;
             x509(c, certificate)
         }
         Surface::GetX509Certificate => {
-            let certificate = method(c, this, "getCertificate", &[])?;
+            let certificate = call_method(c, this, "getCertificate", &[])?;
             x509(c, certificate)
         }
         Surface::DestroySoon => {
             if truthy(c, this, "writable")? {
-                method(c, this, "end", &[])?;
+                call_method(c, this, "end", &[])?;
             }
             let finished = get(c, this, "writableFinished")?;
             if c.truthy_rooted(finished)? {
-                method(c, this, "destroy", &[])?;
+                call_method(c, this, "destroy", &[])?;
             } else {
                 let event = c.string_rooted("finish");
                 let destroy = get(c, this, "destroy")?;
-                method(c, this, "once", &[event, destroy])?;
+                call_method(c, this, "once", &[event, destroy])?;
             }
             Ok(undefined)
         }
@@ -262,7 +255,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Surface::HandleTimeout => {
             let error = c.error_rooted("TLS handshake timeout")?;
             crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_TLS_HANDSHAKE_TIMEOUT")?;
-            method(c, this, "_emitTLSError", &[error])?;
+            call_method(c, this, "_emitTLSError", &[error])?;
             Ok(undefined)
         }
         Surface::KeylogNewListener => {
@@ -270,7 +263,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
                 super::socket::enable_keylog(c, this)?;
                 let event = c.string_rooted("newListener");
                 let listener = get_api(c, KEYLOG_NEW_LISTENER)?;
-                method(c, this, "removeListener", &[event, listener])?;
+                call_method(c, this, "removeListener", &[event, listener])?;
             }
             Ok(undefined)
         }
@@ -278,45 +271,45 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let options = get(c, this, "_tlsOptions")?;
             let server = get(c, options, "server")?;
             let event = c.string_rooted("keylog");
-            method(c, server, "emit", &[event, at(0), this])?;
+            call_method(c, server, "emit", &[event, at(0), this])?;
             Ok(undefined)
         }
         Surface::ReleaseControl => super::socket::release_control(c, undefined, &[this]),
         Surface::ServerRejection => {
             let (error, event, socket) = (at(0), at(1), at(2));
             if c.string_text(event)?.as_deref() == Some("secureConnection") {
-                method(c, socket, "destroy", &[error])?;
+                call_method(c, socket, "destroy", &[error])?;
                 return Ok(undefined);
             }
             let server = get_api(c, "serverConstructor")?;
             let prototype = get(c, server, "prototype")?;
             let parent = c.prototype_rooted(prototype)?;
-            if !absent(c, parent) {
+            if !is_nullish(c, parent) {
                 let global = c.global_root()?;
                 let symbol = get(c, global, "Symbol")?;
                 let key = c.string_rooted("nodejs.rejection");
-                let key = method(c, symbol, "for", &[key])?;
+                let key = call_method(c, symbol, "for", &[key])?;
                 let inherited = c.get_property_rooted(parent, key)?;
                 if c.is_callable_rooted(inherited)? {
                     return c.call_rooted(inherited, this, &[error, event, socket]);
                 }
             }
             let name = c.string_rooted("error");
-            method(c, this, "emit", &[name, error])
+            call_method(c, this, "emit", &[name, error])
         }
         Surface::SetSecureContext => super::server::set_context(c, this, &[at(0)]),
         Surface::SetTicketKeys | Surface::GetTicketKeys => {
             let credentials = get(c, this, "_sharedCreds")?;
-            let inner = if absent(c, credentials) { undefined } else { get(c, credentials, "context")? };
-            if absent(c, inner) {
+            let inner = if is_nullish(c, credentials) { undefined } else { get(c, credentials, "context")? };
+            if is_nullish(c, inner) {
                 let error = c.error_rooted("TLS server context is unavailable")?;
                 crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_TLS_INVALID_STATE")?;
                 return Err(c.throw(error));
             }
             if current::<Surface>(c)? == Surface::SetTicketKeys {
-                method(c, inner, "setTicketKeys", &[at(0)])
+                call_method(c, inner, "setTicketKeys", &[at(0)])
             } else {
-                method(c, inner, "getTicketKeys", &[])
+                call_method(c, inner, "getTicketKeys", &[])
             }
         }
         Surface::AddContext => {
@@ -334,7 +327,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let name = c.string_rooted(&name.to_lowercase());
             let entry = c.array_rooted(&[name, secure])?;
             let contexts = get(c, this, "_contexts")?;
-            method(c, contexts, "push", &[entry])?;
+            call_method(c, contexts, "push", &[entry])?;
             Ok(undefined)
         }
         Surface::ConnectEnd => {
@@ -347,11 +340,11 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let code = c.string_rooted("ECONNRESET");
             set(c, error, "code", code)?;
             connect_fields(c, this, error)?;
-            method(c, this, "destroy", &[error])
+            call_method(c, this, "destroy", &[error])
         }
         Surface::ConnectError => {
             let error = at(0);
-            let reset = !absent(c, error) && {
+            let reset = !is_nullish(c, error) && {
                 let code = get(c, error, "code")?;
                 c.string_text(code)?.as_deref() == Some("ECONNRESET")
             };
@@ -398,7 +391,7 @@ fn connect(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     for (event, member, name) in [("end", Surface::ConnectEnd, "onConnectEnd"), ("error", Surface::ConnectError, "onConnectError")] {
         let listener = function(c, member, name, &[])?;
         let event = c.string_rooted(event);
-        method(c, socket, "prependListener", &[event, listener])?;
+        call_method(c, socket, "prependListener", &[event, listener])?;
     }
     Ok(socket)
 }
@@ -406,10 +399,10 @@ fn connect(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
 /// `_emitTLSError(err)`: `_tlsError` tells the owner; the socket's `error` listeners hear
 /// the error only once the socket has released control.
 fn emit_tls_error(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<(), RootedError> {
-    let released = method(c, socket, "_tlsError", &[error])?;
+    let released = call_method(c, socket, "_tlsError", &[error])?;
     if c.truthy_rooted(released)? {
         let event = c.string_rooted("error");
-        method(c, socket, "emit", &[event, released])?;
+        call_method(c, socket, "emit", &[event, released])?;
     }
     Ok(())
 }
@@ -444,7 +437,7 @@ fn ca_certificates(c: &mut Context<'_>, kind: RootId) -> Outcome {
     }
     let cache = get_api(c, "caCertificates")?;
     let cached = if let Some(name) = c.string_text(kind)? { Some((name.clone(), get(c, cache, &name)?)) } else { None };
-    if let Some((_, value)) = cached.filter(|(_, value)| !absent(c, *value)) {
+    if let Some((_, value)) = cached.filter(|(_, value)| !is_nullish(c, *value)) {
         return Ok(value);
     }
     let use_system = {

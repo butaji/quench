@@ -1,8 +1,7 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
 use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::js::{define, Context};
+use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
@@ -20,14 +19,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("kSize", Layout::SIZE),
     ] {
         let value = c.number(number as f64);
-        put(c, binding, name, value)?;
+        define(c, binding, name, value)?;
     }
     let encodings = ENCODINGS
         .iter()
         .map(|name| c.string_rooted(name))
         .collect::<Vec<_>>();
     let encodings = c.array_rooted(&encodings)?;
-    put(c, binding, "encodings", encodings)?;
+    define(c, binding, "encodings", encodings)?;
     for (name, operation) in [
         ("decode", crate::host::shared_vm::operation!("stringDecoderDecode")),
         ("flush", crate::host::shared_vm::operation!("stringDecoderFlush")),
@@ -36,7 +35,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted("name");
         let value = c.string_rooted(name);
         c.define_data_property_rooted(function, key, value, false, false, true)?;
-        put(c, binding, name, function)?;
+        define(c, binding, name, function)?;
     }
     let retained = c.retain(binding)?;
     shared
@@ -83,7 +82,7 @@ fn finish(
             );
             let error = c.error_rooted(&message)?;
             let code = c.string_rooted("ERR_STRING_TOO_LONG");
-            put(c, error, "code", code)?;
+            define(c, error, "code", code)?;
             Err(c.throw(error))
         }
     }
@@ -165,7 +164,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.define_property_descriptor_rooted(prototype, key, descriptor)?;
     }
     let module = c.object_rooted()?;
-    put(c, module, "StringDecoder", class)?;
+    define(c, module, "StringDecoder", class)?;
     Ok(module)
 }
 
@@ -200,7 +199,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         return Err(c.throw(error));
     };
     let name_root = c.string_rooted(name);
-    put(c, this, "encoding", name_root)?;
+    define(c, this, "encoding", name_root)?;
     let mut bytes = [0; Layout::SIZE];
     bytes[Layout::ENCODING] = ENCODINGS.iter().position(|candidate| *candidate == name).unwrap_or_default() as u8;
     let state = super::buffer_shared_vm::from_bytes(c, &bytes)?;

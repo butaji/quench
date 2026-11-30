@@ -3,10 +3,8 @@
 
 use super::errors::{self, StreamError};
 use super::utils::{self, is_readable_node_stream, is_writable_node_stream};
-use super::{
-    arg, captures, closure, get, intrinsic, is_nullish, is_undefined, next_tick, on, put,
-    put_bool, remove_listener, Context, Outcome,
-};
+use super::{intrinsic, next_tick, on, put_bool, remove_listener};
+use crate::modules::js::{arg, captures, closure, get, is_null, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// The listeners `eos` installs, each sharing one record.
@@ -402,7 +400,7 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
 /// `finished(stream, opts)` from `stream/promises`.
 pub(crate) fn promises_finished(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (stream, mut options) = (arg(c, args, 0), arg(c, args, 1));
-    if super::is_null(c, options) {
+    if is_null(c, options) {
         options = c.object_rooted()?;
     }
     let mut auto_cleanup = false;

@@ -7,16 +7,14 @@
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
+use crate::modules::js::{arg, functions, Context};
 use quench_runtime::{
-    BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, NativeContext, RootId, RootedError, SerializerDelegate,
+    BuiltinBrand, DeserializerDelegate, HostObjectRead, HostWeakRoot, RootId, RootedError, SerializerDelegate,
     SharedWireInput, ValueDeserializer, ValueSerializer, Value, WireInput, WireOutput,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-
-type Context<'a> = NativeContext<'a>;
-
 
 /// One serializer: the runtime state, absent while a `writeValue` runs, and its output.
 struct SerializerEntry {
@@ -53,10 +51,6 @@ impl State {
 
 fn state(c: &mut Context<'_>) -> Rc<RefCell<crate::host::SharedNodeState>> {
     c.host_as::<crate::host::NodeHost>().shared_state()
-}
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
 }
 
 fn handle(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
@@ -295,11 +289,7 @@ fn class(c: &mut Context<'_>, name: &str, constructor: quench_runtime::HostFunct
     let prototype = c.get_property_rooted(class, key)?;
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
-    for (method, operation) in methods {
-        let function = c.host_function_named(operation.id(), method)?;
-        let key = c.string_rooted(method);
-        c.define_data_property_rooted(prototype, key, function, true, true, true)?;
-    }
+    functions(c, prototype, methods)?;
     let key = c.string_rooted("constructor");
     c.define_data_property_rooted(prototype, key, class, true, false, true)?;
     Ok(class)
@@ -354,7 +344,7 @@ pub(crate) fn serializer(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) ->
 /// `new Deserializer(buffer)`: reads `buffer`, which it keeps as its `buffer` property.
 pub(crate) fn deserializer(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     construct_call_required(c, "Deserializer")?;
-    let view = argument(c, args, 0);
+    let view = arg(c, args, 0);
     let Some(bytes) = view_bytes(c, view)? else {
         return Err(invalid_argument(c, "buffer must be a TypedArray or a DataView"));
     };
@@ -476,7 +466,7 @@ pub(crate) fn write_header(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) 
 
 /// `writeValue(value)`: true once written; exceptions propagate.
 pub(crate) fn write_value(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     with_serializer(c, receiver, |c, serializer| {
         c.serializer_write_value(serializer, value, &mut ScriptedSerializer { receiver })
     })?;
@@ -490,9 +480,9 @@ pub(crate) fn release_buffer(c: &mut Context<'_>, receiver: RootId, _: &[RootId]
 }
 
 pub(crate) fn transfer_array_buffer(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let id = argument(c, args, 0);
+    let id = arg(c, args, 0);
     let id = uint32(c, id)?;
-    let buffer = argument(c, args, 1);
+    let buffer = arg(c, args, 1);
     let accepted = with_serializer(c, receiver, |c, serializer| c.serializer_transfer_array_buffer(serializer, id, buffer))?;
     if !accepted {
         return Err(invalid_argument(c, "arrayBuffer must be an ArrayBuffer"));
@@ -502,7 +492,7 @@ pub(crate) fn transfer_array_buffer(c: &mut Context<'_>, receiver: RootId, args:
 
 pub(crate) fn write_uint32(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let output = serializer_output(c, receiver)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let value = uint32(c, value)?;
     quench_runtime::write_uint32(&output, value);
     Ok(c.undefined())
@@ -510,7 +500,7 @@ pub(crate) fn write_uint32(c: &mut Context<'_>, receiver: RootId, args: &[RootId
 
 pub(crate) fn write_uint64(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let output = serializer_output(c, receiver)?;
-    let (hi, lo) = (argument(c, args, 0), argument(c, args, 1));
+    let (hi, lo) = (arg(c, args, 0), arg(c, args, 1));
     let (hi, lo) = (uint32(c, hi)?, uint32(c, lo)?);
     quench_runtime::write_uint64(&output, (u64::from(hi) << u32::BITS) | u64::from(lo));
     Ok(c.undefined())
@@ -518,7 +508,7 @@ pub(crate) fn write_uint64(c: &mut Context<'_>, receiver: RootId, args: &[RootId
 
 pub(crate) fn write_double(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let output = serializer_output(c, receiver)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let value = c.to_number(value)?;
     quench_runtime::write_double(&output, value);
     Ok(c.undefined())
@@ -526,7 +516,7 @@ pub(crate) fn write_double(c: &mut Context<'_>, receiver: RootId, args: &[RootId
 
 pub(crate) fn write_raw_bytes(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let output = serializer_output(c, receiver)?;
-    let view = argument(c, args, 0);
+    let view = arg(c, args, 0);
     let Some(bytes) = view_bytes(c, view)? else {
         return Err(invalid_argument(c, "source must be a TypedArray or a DataView"));
     };
@@ -535,7 +525,7 @@ pub(crate) fn write_raw_bytes(c: &mut Context<'_>, receiver: RootId, args: &[Roo
 }
 
 pub(crate) fn treat_views_as_host_objects(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let mode = argument(c, args, 0);
+    let mode = arg(c, args, 0);
     let mode = c.truthy_rooted(mode)?;
     with_serializer(c, receiver, |_, serializer| {
         serializer.set_treat_array_buffer_views_as_host_objects(mode);
@@ -556,9 +546,9 @@ pub(crate) fn read_value(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) ->
 }
 
 pub(crate) fn receive_array_buffer(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let id = argument(c, args, 0);
+    let id = arg(c, args, 0);
     let id = uint32(c, id)?;
-    let buffer = argument(c, args, 1);
+    let buffer = arg(c, args, 1);
     let accepted = with_deserializer(c, receiver, |c, deserializer| c.deserializer_transfer_array_buffer(deserializer, id, buffer))?;
     if !accepted {
         return Err(invalid_argument(c, "arrayBuffer must be an ArrayBuffer or SharedArrayBuffer"));
@@ -605,7 +595,7 @@ pub(crate) fn read_double(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -
 /// `_readRawBytes(length)`: the bytes' offset in the deserializer's buffer.
 pub(crate) fn read_raw_bytes(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let input = deserializer_input(c, receiver)?;
-    let length = argument(c, args, 0);
+    let length = arg(c, args, 0);
     let length = c.to_number(length)?;
     let offset = if length.is_finite() && length >= 0.0 { input.borrow_mut().read_raw(length as usize) } else { None };
     match offset {

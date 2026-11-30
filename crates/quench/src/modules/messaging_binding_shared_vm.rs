@@ -1,9 +1,8 @@
 //! Native messaging primitives consumed by Node's `internal/worker` library.
 
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{functions, Context};
+use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(context, "\0binding:messaging", build)
@@ -20,16 +19,12 @@ fn build(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         let constructor = context.get_property_rooted(global, key)?;
         context.define_data_property_rooted(binding, key, constructor, true, true, true)?;
     }
-    for (name, operation) in [
+    functions(context, binding, &[
         ("structuredClone", marked_operation!("messagingStructuredClone")),
         ("markAsUncloneable", marked_operation!("markAsUncloneable")),
         ("markAsUntransferable", marked_operation!("markAsUntransferable")),
         ("isMarkedAsUntransferable", marked_operation!("isMarkedAsUntransferable")),
-    ] {
-        let function = context.host_function_named(operation.id(), name)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(binding, key, function, true, true, true)?;
-    }
+    ])?;
     let setter = context.host_function_with_data(
         crate::host::shared_vm::operation!("messagingSetDeserializer"),
         binding,

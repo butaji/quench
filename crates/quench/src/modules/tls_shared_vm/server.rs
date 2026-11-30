@@ -1,5 +1,5 @@
 //! TLS Server projects accepted TCP owners into actual SSL sessions.
-use super::socket::{get, method, set};
+use crate::modules::js::{call_method, get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The handshake deadline a server gives each connection unless `handshakeTimeout` sets
@@ -115,7 +115,7 @@ pub(crate) fn construct(
     set(context, receiver, "ALPNProtocols", alpn_protocols)?;
     let alpn_callback = get(context, options, "ALPNCallback")?;
     set(context, receiver, "ALPNCallback", alpn_callback)?;
-    method(context, receiver, "setSecureContext", &[options])?;
+    call_method(context, receiver, "setSecureContext", &[options])?;
     let net = get(context, api, "identityNet")?;
     let base = get(context, net, "Server")?;
     let connection =
@@ -123,7 +123,7 @@ pub(crate) fn construct(
     context.call_rooted(base, receiver, &[options, connection])?;
     if context.truthy_rooted(listener)? {
         let secure = context.string_rooted("secureConnection");
-        method(context, receiver, "on", &[secure, listener])?;
+        call_method(context, receiver, "on", &[secure, listener])?;
     }
     Ok(receiver)
 }
@@ -135,7 +135,7 @@ pub(crate) fn set_context(
     let options = args.first().copied().unwrap_or_else(|| context.undefined());
     let api = super::facade::install(context)?;
     let module = get(context, api, "module")?;
-    let secure = method(context, module, "createSecureContext", &[options])?;
+    let secure = call_method(context, module, "createSecureContext", &[options])?;
     set(context, receiver, "_sharedCreds", secure)?;
     Ok(context.undefined())
 }
@@ -173,13 +173,13 @@ pub(crate) fn connection(
         let controlled = context.boolean(controlled);
         let callback = context
             .host_function_with_data(crate::host::shared_vm::operation!("tlsServerSocketError"), controlled)?;
-        method(context, socket, "on", &[event, callback])?;
+        call_method(context, socket, "on", &[event, callback])?;
     }
     let event = context.string_rooted("keylog");
-    let listeners = method(context, server, "listenerCount", &[event])?;
+    let listeners = call_method(context, server, "listenerCount", &[event])?;
     if context.truthy_rooted(listeners)? {
         let forward = get(context, api, super::surface::SERVER_SOCKET_KEYLOG)?;
-        method(context, socket, "on", &[event, forward])?;
+        call_method(context, socket, "on", &[event, forward])?;
     }
     let undefined = context.undefined();
     super::socket::start(context, undefined, &[socket])?;
@@ -199,7 +199,7 @@ pub(crate) fn socket_error(
         let server = get(context, options, "server")?;
         let event = context.string_rooted("tlsClientError");
         let error = args.first().copied().unwrap_or_else(|| context.undefined());
-        method(context, server, "emit", &[event, error, socket])?;
+        call_method(context, server, "emit", &[event, error, socket])?;
     }
     Ok(context.undefined())
 }

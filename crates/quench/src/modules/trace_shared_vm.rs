@@ -2,9 +2,9 @@
 //!
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
-use super::event_constructor_shared_vm::get;
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::modules::js::{call_method, get, is_undefined};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const MAX_ENABLED_TRACING_WITHOUT_WARNING: usize = 10;
@@ -25,18 +25,6 @@ fn put(
         )))
     }
 }
-fn call(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let method = get(context, object, name)?;
-    context.call_rooted(method, object, args)
-}
-fn undefined(context: &NativeContext<'_>, root: RootId) -> bool {
-    context.rooted_value(root).is_some_and(|v| v.is_undefined())
-}
 fn brand(
     context: &mut NativeContext<'_>,
     object: RootId,
@@ -49,7 +37,7 @@ fn brand(
     } else {
         context.undefined()
     };
-    if undefined(context, state) {
+    if is_undefined(context, state) {
         let error = context.type_error_rooted(&format!(
             "Cannot read private member #{member} from an object whose class did not declare it"
         ))?;
@@ -260,7 +248,7 @@ pub(crate) fn enable(
         let global = context.global_root()?;
         let process = get(context, global, "process")?;
         let message = context.string_rooted("Possible trace_events memory leak detected. There are more than 10 enabled Tracing objects.");
-        call(context, process, "emitWarning", &[message])?;
+        call_method(context, process, "emitWarning", &[message])?;
     }
     Ok(absent)
 }
@@ -673,7 +661,7 @@ pub(crate) fn cjs_lexer_parse(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let source = args.first().copied().unwrap_or(absent);
-    let source_text = if undefined(context, source)
+    let source_text = if is_undefined(context, source)
         || context
             .rooted_value(source)
             .is_some_and(|value| value.is_null())
@@ -831,9 +819,9 @@ pub(crate) fn record(
     }
     let mut data = serde_json::json!({});
     let raw_data = args.get(4).copied().unwrap_or(absent);
-    if !undefined(context, raw_data) {
+    if !is_undefined(context, raw_data) {
         let serialized = context.stringify_json_rooted(raw_data)?;
-        if !undefined(context, serialized) {
+        if !is_undefined(context, serialized) {
             let serialized = context.to_string(serialized)?;
             data["data"] =
                 serde_json::from_str(&serialized).map_err(|e| RootedError::host(e.to_string()))?;

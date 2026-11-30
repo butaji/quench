@@ -2,7 +2,8 @@
 //! export in PEM, DER and JWK.
 
 use super::errors::{self, CryptoError};
-use super::{arg, define_getters, define_methods, get, is_nullish, is_undefined, put, with_native, Class, Context, Members, Native, Outcome};
+use crate::modules::js::{arg, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
+use super::{define_getters, define_methods, with_native, Class, Members, Native};
 use crate::modules::crypto_asymmetric::{Encoding, Format, Jwk, KeyError, KeyKind, OwnedKey};
 use crate::modules::crypto_asymmetric_generate::{DhParameters, Generation, Pss};
 use crate::modules::crypto_secret_material::Material;
@@ -117,7 +118,7 @@ pub(crate) fn prepare_secret_key(c: &mut Context<'_>, value: RootId, encoding: R
             None => Err(errors::throw(c, CryptoError::InvalidKeyObjectType(key.type_name(), "secret"))),
         };
     }
-    if super::is_string(c, value) {
+    if is_string(c, value) {
         return super::string_bytes(c, value, encoding);
     }
     super::buffer_bytes(c, value).ok_or_else(|| errors::invalid_type(c, value, "key", super::accepts::KEY_LIKE))
@@ -251,7 +252,7 @@ pub(crate) fn parse_key_encoding(
                 return Err(errors::invalid_value(c, cipher_value, &option_name("cipher", object), "is invalid"));
             }
         }
-        let string_or_buffer = super::is_string(c, passphrase_value) || super::buffer_bytes(c, passphrase_value).is_some();
+        let string_or_buffer = is_string(c, passphrase_value) || super::buffer_bytes(c, passphrase_value).is_some();
         let checked = if input { !is_undefined(c, passphrase_value) } else { cipher.is_some() };
         if checked && !string_or_buffer {
             return Err(errors::invalid_value(c, passphrase_value, &option_name("passphrase", object), "is invalid"));
@@ -286,7 +287,7 @@ pub(crate) fn asymmetric_key(c: &mut Context<'_>, value: RootId, key_use: KeyUse
         return key_object_for(c, value, key, key_use);
     }
     let undefined = c.undefined();
-    if super::is_string(c, value) || super::is_view(c, value)? || super::is_any_buffer(c, value)? {
+    if is_string(c, value) || super::is_view(c, value)? || super::is_any_buffer(c, value)? {
         let data = super::binary_like(c, value, "key", undefined)?;
         let encoding = KeyEncoding { format: KeyFormat::Pem, encoding: None, cipher: None, passphrase: None };
         return import(c, &data, &encoding, key_use);
@@ -303,7 +304,7 @@ pub(crate) fn asymmetric_key(c: &mut Context<'_>, value: RootId, key_use: KeyUse
         super::object_argument(c, data, "key.key")?;
         return import_jwk(c, data, key_use.kind()).map(Arc::new);
     }
-    let string_or_buffer = super::is_string(c, data) || super::is_view(c, data)? || super::is_any_buffer(c, data)?;
+    let string_or_buffer = is_string(c, data) || super::is_view(c, data)? || super::is_any_buffer(c, data)?;
     if !string_or_buffer {
         return Err(errors::invalid_type(c, data, "key.key", key_use.expected()));
     }
@@ -743,7 +744,7 @@ pub(crate) fn internal_module(c: &mut Context<'_>) -> Outcome {
 /// `crypto.createSecretKey(key[, encoding])`.
 pub(crate) fn create_secret_key(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let (key, encoding) = (arg(c, args, 0), arg(c, args, 1));
-    let bytes = if super::is_string(c, key) {
+    let bytes = if is_string(c, key) {
         super::string_bytes(c, key, encoding)?
     } else {
         match super::buffer_bytes(c, key) {

@@ -5,9 +5,8 @@
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::util_shared_vm::validate_number;
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, is_undefined, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
 pub(crate) const MAX_LENGTH: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
@@ -29,19 +28,6 @@ const DEPRECATION: (&str, &str) = (
 const DEPRECATION_FRAMES: f64 = 3.0;
 /// Bytes per character `toString` and `write` default to.
 const DEFAULT_ENCODING: &str = "utf8";
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
-use crate::modules::util_shared_vm::named_get as get;
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
 
 fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())

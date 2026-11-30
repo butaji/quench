@@ -2,11 +2,10 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{HostFunctionId, NativeContext, RootId, RootedError, ValueType};
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 use super::private_slots as slots;
 use url::Url;
-
-type Context<'a> = NativeContext<'a>;
 
 /// The private slots (`private_slots`) and the cached classes.
 const HREF_SLOT: &str = "\0node/url/href";
@@ -85,15 +84,6 @@ fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<RootId, Rooted
     let value = c.retain(value)?;
     c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(key.to_owned(), value);
     Ok(value)
-}
-
-use crate::modules::util_shared_vm::named_get as get;
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
 }
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
@@ -407,7 +397,7 @@ pub(crate) fn set_component(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
     use url::quirks;
     let component = component_of(c)?;
     let mut url = this_url(c, this)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let value = usv_string(c, value)?;
     let applied = match component {
         Component::Href => match Url::parse(&value) {
@@ -445,11 +435,11 @@ pub(crate) fn set_component(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 
 /// `url[util.inspect.custom](depth, opts)`.
 pub(crate) fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let depth = argument(c, args, 0);
+    let depth = arg(c, args, 0);
     if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
         return Ok(this);
     }
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let url = this_url(c, this)?;
     let object = c.object_rooted()?;
     for &(name, component, _) in COMPONENTS {
@@ -541,7 +531,7 @@ pub(crate) fn construct_params(c: &mut Context<'_>, this: RootId, args: &[RootId
         let error = c.type_error_rooted("Class constructor URLSearchParams cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
-    let init = argument(c, args, 0);
+    let init = arg(c, args, 0);
     let pairs = match type_of(c, init) {
         ValueType::Undefined | ValueType::Null => Pairs::new(),
         ValueType::Object | ValueType::Function => pairs_from_object(c, init)?,
@@ -730,11 +720,11 @@ pub(crate) fn size(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
 /// `params.forEach(callback, thisArg)`, reading the live list after each call.
 pub(crate) fn for_each(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     this_pairs(c, this)?;
-    let callback = argument(c, args, 0);
+    let callback = arg(c, args, 0);
     if !c.is_callable_rooted(callback)? {
         return Err(super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
     }
-    let receiver = argument(c, args, 1);
+    let receiver = arg(c, args, 1);
     let mut index = 0;
     loop {
         let pairs = this_pairs(c, this)?;
@@ -851,8 +841,8 @@ fn inspect_with(c: &mut Context<'_>, value: RootId, options: RootId) -> Result<S
 /// `params[util.inspect.custom](depth, ctx)`.
 pub(crate) fn params_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     const SEPARATOR: &str = ", ";
-    let depth = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let depth = arg(c, args, 0);
+    let options = arg(c, args, 1);
     if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
         let stylize = get(c, options, "stylize")?;
         let text = c.string_rooted("[Object]");
@@ -887,8 +877,8 @@ pub(crate) fn params_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId])
 
 /// `iterator[util.inspect.custom](depth, ctx)`: the entries still ahead.
 pub(crate) fn iterator_inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let depth = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let depth = arg(c, args, 0);
+    let options = arg(c, args, 1);
     let (params, kind, index, _) = iterator_state(c, this)?;
     let pairs = this_pairs(c, params)?;
     let inner = inner_options(c, depth, options)?;

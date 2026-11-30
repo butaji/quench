@@ -1,33 +1,12 @@
 //! Shared-VM utilities and native builtin-brand predicates.
 
-use crate::modules::event_constructor_shared_vm::get;
+use crate::modules::js::{functions, get};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 // Node src/node_util.cc validates the native stack-frame request against this limit.
 const NODE_CALL_SITE_FRAME_LIMIT: usize = 200;
 
 pub(crate) use quench_runtime::units::MAX_SAFE_INTEGER;
-
-/// Named property read on the object, as `get_named_property_rooted`.
-pub(crate) fn named_get(
-    c: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-) -> Result<RootId, RootedError> {
-    c.get_named_property_rooted(object, name)
-}
-
-/// Defines a writable, enumerable, configurable data property under `name`.
-pub(crate) fn named_put(
-    c: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, true, true)?;
-    Ok(())
-}
 
 /// The value's type tag, or `Undefined` when the root is no longer live.
 pub(crate) fn type_of_value(c: &NativeContext<'_>, value: RootId) -> ValueType {
@@ -684,7 +663,7 @@ const PRIVATE_SYMBOL_PROPERTIES: &[(&str, &str)] = &[
 
 fn build_key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let binding = context.object_rooted()?;
-    for (name, operation) in [
+    functions(context, binding, &[
         ("guessHandleType", crate::host::shared_vm::marked_operation!("utilGuessHandleType")),
         ("getConstructorName", crate::host::shared_vm::marked_operation!("utilConstructorName")),
         ("getCallSites", crate::host::shared_vm::marked_operation!("utilGetCallSites")),
@@ -697,11 +676,7 @@ fn build_key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         ("markPromiseAsHandled", crate::host::shared_vm::marked_operation!("utilMarkPromiseHandled")),
         ("defineLazyProperties", crate::host::shared_vm::marked_operation!("utilDefineLazyProperties")),
         ("isInsideNodeModules", crate::host::shared_vm::marked_operation!("utilIsInsideNodeModules")),
-    ] {
-        let function = context.host_function_named(operation.id(), name)?;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(binding, key, function, true, true, true)?;
-    }
+    ])?;
     let symbols = context.object_rooted()?;
     for &(name, description) in PRIVATE_SYMBOL_PROPERTIES {
         let key = context.string_rooted(name);

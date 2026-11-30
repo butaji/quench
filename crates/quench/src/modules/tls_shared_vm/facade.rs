@@ -1,16 +1,6 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
 use quench_runtime::{NativeContext, RootId, RootedError};
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
+use crate::modules::js::{get, is_nullish, set};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let shared = context.host_as::<crate::host::NodeHost>().shared_state();
     if let Some(api) = shared.borrow().tls_contexts.api {
@@ -86,11 +76,6 @@ fn install_context_methods(context: &mut NativeContext<'_>, prototype: RootId) -
     }
     Ok(())
 }
-fn absent(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
 fn protocol_json(
     context: &mut NativeContext<'_>,
     value: RootId,
@@ -111,7 +96,7 @@ fn version(
     value: RootId,
     minimum: bool,
 ) -> Result<RootId, RootedError> {
-    let value = if absent(context, value) {
+    let value = if is_nullish(context, value) {
         let module = get(context, api, "module")?;
         get(
             context,
@@ -170,7 +155,7 @@ pub(crate) fn initialize(
     };
     if context.truthy_rooted(*protocol)? {
         for value in [*minimum, *maximum] {
-            if !absent(context, value) {
+            if !is_nullish(context, value) {
                 let version = protocol_json(context, value)?;
                 let protocol = protocol_json(context, *protocol)?;
                 let error = context.type_error_rooted(&format!(

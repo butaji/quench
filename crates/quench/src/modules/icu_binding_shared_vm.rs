@@ -1,8 +1,8 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
-use quench_runtime::{BuiltinData, HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{define, Context};
+use quench_runtime::{BuiltinData, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -14,7 +14,6 @@ struct Entry {
     identity: HostWeakRoot,
     converter: Converter,
 }
-use crate::modules::util_shared_vm::named_put as put;
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0binding:icu";
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
@@ -36,7 +35,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let key = c.string_rooted("length");
         let zero = c.number(0.0);
         c.define_data_property_rooted(f, key, zero, false, false, true)?;
-        put(c, result, name, f)?;
+        define(c, result, name, f)?;
     }
     let retained = c.retain(result)?;
     shared

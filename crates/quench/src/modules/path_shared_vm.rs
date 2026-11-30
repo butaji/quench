@@ -701,4 +701,4 @@ fn set(
     }
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;

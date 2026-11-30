@@ -4,9 +4,9 @@
 use super::crypto_asymmetric::OwnedKey;
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::modules::js::Context;
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
-type Context<'a> = NativeContext<'a>;
 #[derive(Clone)]
 enum Value {
     Secret(Arc<Material>),

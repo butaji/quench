@@ -4,8 +4,8 @@ use super::{
     crypto_asymmetric_operations::{RsaOperation, RsaOptions},
     crypto_digest::Digest,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 fn coded(c: &mut Context<'_>, code: &str, text: &str) -> RootedError {
     match c.error_rooted(text) {
         Ok(error) => {

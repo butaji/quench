@@ -1,14 +1,14 @@
 //! Genuine native request and onread projection for raw StreamBase handles.
 use super::native_async_wrap::{Provider, Resource, View};
-use super::{event_constructor_shared_vm::get, net_shared_vm as net};
+use super::net_shared_vm as net;
 use crate::host::NodeHost;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError};
+use crate::modules::js::{get, set, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
     collections::{HashMap, VecDeque},
     rc::Rc,
 };
-type Context<'a> = NativeContext<'a>;
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) readers: HashMap<u64, RootId>,
@@ -51,11 +51,6 @@ const BYTES: usize = 2;
 const ASYNC: usize = 3;
 const ERROR: usize = 4;
 const FIELDS: usize = 5;
-fn put(c: &mut Context<'_>, o: RootId, n: &str, v: RootId) -> Result<(), RootedError> {
-    let k = c.string_rooted(n);
-    c.set_property_rooted(o, k, v, o)?;
-    Ok(())
-}
 fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedError> {
     let a = c
         .host_as::<crate::host::NodeHost>()
@@ -65,7 +60,7 @@ fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedErro
         .array
         .ok_or_else(|| RootedError::host("streamBaseState unavailable"))?;
     let v = c.number(f64::from(value));
-    put(c, a, &index.to_string(), v)
+    set(c, a, &index.to_string(), v)
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:stream_wrap", |c| {
@@ -88,7 +83,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         shared.borrow_mut().native_stream.array = Some(a);
         shared.borrow_mut().native_stream.buffer_getter = Some(getter);
         let b = c.object_rooted()?;
-        put(c, b, "streamBaseState", array)?;
+        set(c, b, "streamBaseState", array)?;
         for (n, i) in [
             ("kReadBytesOrError", READ),
             ("kArrayBufferOffset", OFFSET),
@@ -97,7 +92,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("kLastWriteErr", ERROR),
         ] {
             let v = c.number(i as f64);
-            put(c, b, n, v)?;
+            set(c, b, n, v)?;
         }
         let w = c.host_constructor_named(
             crate::host::shared_vm::operation!("nativeStreamWriteWrap"),
@@ -106,7 +101,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let prototype = get(c, w, "prototype")?;
         let base = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(prototype, base)?;
-        put(c, b, "WriteWrap", w)?;
+        set(c, b, "WriteWrap", w)?;
         let shutdown = c.host_constructor_named(
             crate::host::shared_vm::operation!("nativeStreamShutdownWrap"),
             "ShutdownWrap",
@@ -114,7 +109,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let prototype = get(c, shutdown, "prototype")?;
         let base = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(prototype, base)?;
-        put(c, b, "ShutdownWrap", shutdown)?;
+        set(c, b, "ShutdownWrap", shutdown)?;
         Ok(b)
     })
 }
@@ -353,7 +348,7 @@ pub(crate) fn prepare_completion(
         return Ok(callback);
     }
     if c.rooted_value(args[1]).and_then(|v| v.as_bool()) == Some(true) {
-        put(c, request, "writeStatus", args[0])?;
+        set(c, request, "writeStatus", args[0])?;
     }
     Ok(c.undefined())
 }

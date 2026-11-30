@@ -1,9 +1,9 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-type Context<'a> = NativeContext<'a>;
 #[cfg(quench_openssl_provider)]
 #[path = "crypto_kem_request.rs"]
 pub(crate) mod kem_request;
@@ -320,11 +320,7 @@ fn aes_key_wrap(request: AesRequest) -> Result<Vec<u8>, openssl::error::ErrorSta
         Ok(output)
     }
 }
-fn get(c: &mut Context<'_>, o: RootId, name: &str) -> Result<RootId, RootedError> {
-    let name = c.string_rooted(name);
-    c.get_property_rooted(o, name)
-}
-use crate::modules::util_shared_vm::named_put as put;
+
 fn fail(c: &mut Context<'_>, text: &str) -> RootedError {
     match c.type_error_rooted(text) {
         Ok(e) => c.throw(e),
@@ -355,15 +351,15 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         let proto = get(c, wm, "prototype")?;
         let setter = get(c, proto, "set")?;
         let api = c.null_object_rooted()?;
-        put(c, api, "jobs", map)?;
-        put(c, api, "set", setter)?;
+        define(c, api, "jobs", map)?;
+        define(c, api, "set", setter)?;
         for name in ["Promise", "DOMException"] {
             let ctor = get(c, global, name)?;
-            put(c, api, name, ctor)?;
+            define(c, api, name, ctor)?;
         }
         let reflect = get(c, global, "Reflect")?;
         let delete = get(c, reflect, "deleteProperty")?;
-        put(c, api, "delete", delete)?;
+        define(c, api, "delete", delete)?;
         Ok(api)
     })?;
     let root = c.retain(api)?;
@@ -401,7 +397,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             ("kTypeArgon2id", 2),
         ] {
             let value = c.number(value as f64);
-            put(c, binding, name, value)?;
+            define(c, binding, name, value)?;
         }
     }
     #[cfg(quench_openssl_provider)]
@@ -429,7 +425,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
     #[cfg(quench_openssl_provider)]
     for &(name, value) in super::crypto_signature_request::CONSTANTS {
         let value = c.number(value as f64);
-        put(c, binding, name, value)?;
+        define(c, binding, name, value)?;
     }
     #[cfg(quench_openssl_provider)]
     for (name, operation) in [
@@ -450,7 +446,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         ("OPENSSL_EC_EXPLICIT_CURVE", 0),
     ] {
         let value = c.number(f64::from(value));
-        put(c, binding, name, value)?;
+        define(c, binding, name, value)?;
     }
     for (name, value) in [
         ("kCryptoJobAsync", ASYNC),
@@ -460,7 +456,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         ("kWebCryptoCipherDecrypt", 1),
     ] {
         let value = c.number(value as f64);
-        put(c, binding, name, value)?;
+        define(c, binding, name, value)?;
     }
     #[cfg(quench_openssl_provider)]
     for (name, value) in [
@@ -481,7 +477,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         ("kKeyVariantAES_OCB_256", 14),
     ] {
         let value = c.number(value as f64);
-        put(c, binding, name, value)?;
+        define(c, binding, name, value)?;
     }
     Ok(())
 }
@@ -505,8 +501,8 @@ fn install_job_class(
         crate::host::shared_vm::operation!("cryptoSecretJobRun"),
         "run",
     )?;
-    put(c, prototype, "run", run)?;
-    put(c, binding, name, constructor)
+    define(c, prototype, "run", run)?;
+    define(c, binding, name, constructor)
 }
 fn record(c: &mut Context<'_>, job: RootId) -> Result<RootId, RootedError> {
     let api = api(c)?;
@@ -788,17 +784,17 @@ fn register(
     let api = api(c)?;
     let record = c.null_object_rooted()?;
     for (name, value) in fields {
-        put(c, record, name, *value)?;
+        define(c, record, name, *value)?;
     }
     let no = c.boolean(false);
-    put(c, record, "started", no)?;
+    define(c, record, "started", no)?;
     let map = get(c, api, "jobs")?;
     let setter = get(c, api, "set")?;
     c.call_rooted(setter, map, &[job, record])?;
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let id_value = c.number(id as f64);
-    put(c, record, "asyncId", id_value)?;
+    define(c, record, "asyncId", id_value)?;
     let identity = c.host_weak_root(job)?;
     shared
         .borrow_mut()
@@ -947,7 +943,7 @@ pub(crate) fn digest_inventory(c: &mut Context<'_>, aliases: bool) -> Result<Roo
         let result = c.null_object_rooted()?;
         for (name, id) in values {
             let value = c.number(id as f64);
-            put(c, result, &name, value)?;
+            define(c, result, &name, value)?;
         }
         Ok(result)
     } else {
@@ -971,8 +967,8 @@ pub(crate) fn executor(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let record = c.host_function_data()?;
-    put(c, record, "resolve", args[0])?;
-    put(c, record, "reject", args[1])?;
+    define(c, record, "resolve", args[0])?;
+    define(c, record, "reject", args[1])?;
     Ok(c.undefined())
 }
 fn encode(
@@ -1034,8 +1030,8 @@ fn encode_output(
                 }
                 let ciphertext = encode_bytes(c, &result.ciphertext)?;
                 let output = c.object_rooted()?;
-                put(c, output, "sharedKey", shared_key)?;
-                put(c, output, "ciphertext", ciphertext)?;
+                define(c, output, "sharedKey", shared_key)?;
+                define(c, output, "ciphertext", ciphertext)?;
                 return Ok(output);
             }
             let shared_key = super::buffer_shared_vm::from_bytes(c, &result.shared_key)?;
@@ -1109,7 +1105,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             match c.error_rooted(message) {
                 Ok(error) => {
                     let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match put(c, error, "code", code) {
+                    match define(c, error, "code", code) {
                         Ok(()) => c.throw(error),
                         Err(error) => error,
                     }
@@ -1130,7 +1126,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             match c.error_rooted(message) {
                 Ok(error) => {
                     let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match put(c, error, "code", code) {
+                    match define(c, error, "code", code) {
                         Ok(()) => c.throw(error),
                         Err(error) => error,
                     }
@@ -1187,7 +1183,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             match c.error_rooted("Unknown cipher") {
                 Ok(error) => {
                     let value = c.string_rooted("ERR_CRYPTO_UNKNOWN_CIPHER");
-                    match put(c, error, "code", value) {
+                    match define(c, error, "code", value) {
                         Ok(()) => c.throw(error),
                         Err(error) => error,
                     }
@@ -1210,7 +1206,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             match c.error_rooted(message) {
                 Ok(error) => {
                     let code = c.string_rooted("ERR_CRYPTO_OPERATION_FAILED");
-                    match put(c, error, "code", code) {
+                    match define(c, error, "code", code) {
                         Ok(()) => c.throw(error),
                         Err(error) => error,
                     }
@@ -1513,7 +1509,7 @@ pub(crate) fn run(c: &mut Context<'_>, job: RootId, _: &[RootId]) -> Result<Root
         Box::new(move || generate(bits, mode))
     };
     let yes = c.boolean(true);
-    put(c, record, "started", yes)?;
+    define(c, record, "started", yes)?;
     if mode == SYNC {
         let result = work().map_err(|failure| native_error(c, failure));
         let result = result.and_then(|output| encode_output(c, record, output, mode));
@@ -1692,8 +1688,8 @@ pub(crate) fn complete(
                 let ctor = get(c, api, "DOMException")?;
                 let options = c.null_object_rooted()?;
                 let name = c.string_rooted("OperationError");
-                put(c, options, "name", name)?;
-                put(c, options, "cause", cause)?;
+                define(c, options, "name", name)?;
+                define(c, options, "cause", cause)?;
                 let message =
                     c.string_rooted("The operation failed for an operation-specific reason");
                 let error = c.construct_rooted(ctor, ctor, &[message, options])?;
@@ -1701,8 +1697,8 @@ pub(crate) fn complete(
                 c.call_rooted(reject, undefined, &[error])?;
             }
         }
-        put(c, record, "resolve", undefined)?;
-        put(c, record, "reject", undefined)?;
+        define(c, record, "resolve", undefined)?;
+        define(c, record, "reject", undefined)?;
     }
     Ok(undefined)
 }
@@ -1832,7 +1828,7 @@ pub(crate) fn create_hkdf(
         if length > i32::MAX as usize {
             let error = c.range_error_rooted(&format!("{name} is too big"))?;
             let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            put(c, error, "code", code)?;
+            define(c, error, "code", code)?;
             return Err(c.throw(error));
         }
     }
@@ -1840,7 +1836,7 @@ pub(crate) fn create_hkdf(
     if length > super::crypto_hkdf::maximum(&digest) {
         let error = c.range_error_rooted("Invalid key length")?;
         let code = c.string_rooted("ERR_CRYPTO_INVALID_KEYLEN");
-        put(c, error, "code", code)?;
+        define(c, error, "code", code)?;
         return Err(c.throw(error));
     }
     let request = HkdfRequest {
@@ -1947,8 +1943,8 @@ fn encode_pair(
             Some((algorithm, priv_usage, extractable)),
         )?;
         let result = c.object_rooted()?;
-        put(c, result, "publicKey", public)?;
-        put(c, result, "privateKey", private)?;
+        define(c, result, "publicKey", public)?;
+        define(c, result, "privateKey", private)?;
         return Ok(result);
     }
     let public = encode_pair_key(c, pair.public, pair.encoding.public, None, None)?;
@@ -2037,7 +2033,7 @@ pub(crate) fn create_sign(
                 match error {
                     Ok(error) => {
                         let code = c.string_rooted("ERR_CRYPTO_INVALID_DIGEST");
-                        match put(c, error, "code", code) {
+                        match define(c, error, "code", code) {
                             Ok(()) => c.throw(error),
                             Err(error) => error,
                         }
@@ -2068,7 +2064,7 @@ pub(crate) fn create_sign(
     }) {
         let error = c.range_error_rooted("context string must be at most 255 bytes")?;
         let code = c.string_rooted("ERR_OUT_OF_RANGE");
-        put(c, error, "code", code)?;
+        define(c, error, "code", code)?;
         return Err(c.throw(error));
     }
     let mut signature = if verify {
@@ -2337,7 +2333,7 @@ pub(crate) fn create_pbkdf2(
         if length > i32::MAX as usize {
             let error = c.range_error_rooted(&format!("{name} is too large"))?;
             let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            put(c, error, "code", code)?;
+            define(c, error, "code", code)?;
             return Err(c.throw(error));
         }
     }
@@ -2347,7 +2343,7 @@ pub(crate) fn create_pbkdf2(
         if value > i32::MAX as u32 {
             let error = c.range_error_rooted(&format!("{name} must be <= {}", i32::MAX))?;
             let code = c.string_rooted("ERR_OUT_OF_RANGE");
-            put(c, error, "code", code)?;
+            define(c, error, "code", code)?;
             return Err(c.throw(error));
         }
     }

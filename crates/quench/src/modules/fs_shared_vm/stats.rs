@@ -2,7 +2,7 @@
 //! fields and nanosecond times are the one record each view projects.
 
 use super::classes::{self, Root};
-use crate::modules::stream_shared_vm::{get, Context, Outcome};
+use crate::modules::js::{arg, get, put, call_method, Context, Outcome};
 use quench_runtime::{NativeArithmetic, RootId, RootedError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -130,8 +130,8 @@ pub(crate) fn statfs(c: &mut Context<'_>, fields: [i128; STATFS_FIELDS.len()], b
 /// Assign `values` to `names` of `this` as a constructor does (`this.name = value`).
 fn assign(c: &mut Context<'_>, this: RootId, names: &[&str], args: &[RootId]) -> Result<(), RootedError> {
     for (index, name) in names.iter().enumerate() {
-        let value = crate::modules::stream_shared_vm::arg(c, args, index);
-        crate::modules::stream_shared_vm::put(c, this, name, value)?;
+        let value = arg(c, args, index);
+        put(c, this, name, value)?;
     }
     Ok(())
 }
@@ -160,10 +160,10 @@ pub(crate) fn construct_bigint(c: &mut Context<'_>, this: RootId, args: &[RootId
     assign(c, this, BASE_FIELDS, args)?;
     let divisor = c.bigint_rooted(NANOSECONDS_PER_MILLISECOND);
     for (index, (ms, ns)) in TIME_MS_FIELDS.iter().zip(TIME_NS_FIELDS).enumerate() {
-        let time = crate::modules::stream_shared_vm::arg(c, args, BASE_FIELDS.len() + index);
+        let time = arg(c, args, BASE_FIELDS.len() + index);
         let milliseconds = c.arithmetic_rooted(NativeArithmetic::Divide, time, divisor)?;
-        crate::modules::stream_shared_vm::put(c, this, ms, milliseconds)?;
-        crate::modules::stream_shared_vm::put(c, this, ns, time)?;
+        put(c, this, ms, milliseconds)?;
+        put(c, this, ns, time)?;
     }
     Ok(c.undefined())
 }
@@ -172,7 +172,7 @@ pub(crate) fn construct_bigint(c: &mut Context<'_>, this: RootId, args: &[RootId
 /// the mode type the function's data holds.
 pub(crate) fn is_type(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let property = c.host_function_data()?;
-    crate::modules::stream_shared_vm::call_method(c, this, "_checkModeProperty", &[property])
+    call_method(c, this, "_checkModeProperty", &[property])
 }
 
 /// `Stats.prototype._checkModeProperty(property)`: `(this.mode & S_IFMT) === property`,
@@ -180,7 +180,7 @@ pub(crate) fn is_type(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcom
 pub(crate) fn check_mode(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let bigint = c.host_function_data()?;
     let bigint = c.truthy_rooted(bigint)?;
-    let property = crate::modules::stream_shared_vm::arg(c, args, 0);
+    let property = arg(c, args, 0);
     let mode = get(c, this, "mode")?;
     let (mask, property) = if bigint {
         let property = c.to_number(property)?;
@@ -237,7 +237,7 @@ fn round_half_up(value: f64) -> f64 {
 /// `set atime(value)`: an own data property.
 pub(crate) fn time_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let name = time_field(c)?;
-    let value = crate::modules::stream_shared_vm::arg(c, args, 0);
+    let value = arg(c, args, 0);
     define_time(c, this, name, value)?;
     Ok(c.undefined())
 }

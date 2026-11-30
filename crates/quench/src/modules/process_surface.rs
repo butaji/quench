@@ -305,17 +305,11 @@ pub(crate) const NODE_FLAGS: &[&str] = &[
     "-r",
 ];
 
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{get, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.
 const V8_COVERAGE_ENV: &str = "NODE_V8_COVERAGE";
-
-type Context<'a> = NativeContext<'a>;
-
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    let key = c.string_rooted(name);
-    c.get_property_rooted(object, key)
-}
 
 fn nullish(c: &mut Context<'_>, value: RootId) -> bool {
     c.rooted_value(value).is_none_or(|value| value.is_undefined() || value.is_null())

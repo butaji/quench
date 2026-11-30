@@ -5,9 +5,8 @@
 //! list of listener records in registration order, as Node keeps them: a removed record
 //! keeps its `next`, so a dispatch walking the list continues past it, and a listener added
 //! during a dispatch is reached unless it follows the record running.
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The event group's members (`SharedNodeState::event_targets_api`) naming each private slot.
 pub(super) const EVENT_SLOT: &str = "eventSlot";
@@ -52,14 +51,6 @@ mod record {
     pub(super) const NODE_STYLE: &str = "nodeStyle";
 }
 
-pub(super) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    c.get_named_property_rooted(object, name)
-}
-
-pub(super) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-
 pub(super) fn flag(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
     let value = get(c, object, name)?;
     c.truthy_rooted(value)
@@ -70,21 +61,9 @@ pub(super) fn put_flag(c: &mut Context<'_>, object: RootId, name: &str, value: b
     put(c, object, name, value)
 }
 
-pub(super) fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
-}
-
-pub(super) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
 /// An object or a function: not a primitive.
 pub(super) fn is_object_like(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
     Ok(c.is_object_rooted(value)? || c.is_callable_rooted(value)?)
-}
-
-pub(super) fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
 }
 
 /// The event group's shared data.
@@ -243,14 +222,14 @@ pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId
     let constructor = get(c, receiver, "constructor")?;
     let name = if is_object_like(c, constructor)? { get(c, constructor, "name")? } else { c.undefined() };
     let name = c.to_string(name)?;
-    let depth = argument(c, args, 0);
+    let depth = arg(c, args, 0);
     if c.rooted_value(depth).and_then(|value| value.as_number()).is_some_and(|depth| depth < 0.0) {
         return Ok(match shallow {
             Shallow::Name => c.string_rooted(&name),
             Shallow::Receiver => receiver,
         });
     }
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let copy = c.object_rooted()?;
     if is_object_like(c, options)? {
         for (key, value) in c.plain_enumerable_entries_rooted(options).unwrap_or_default() {
@@ -263,7 +242,7 @@ pub(super) fn custom_inspect(c: &mut Context<'_>, receiver: RootId, body: RootId
         };
         put(c, copy, "depth", next)?;
     }
-    let inspect = argument(c, args, 2);
+    let inspect = arg(c, args, 2);
     let inspect = if c.is_callable_rooted(inspect)? { inspect } else { super::util_shared_vm::internal_inspect(c)? };
     let undefined = c.undefined();
     let text = c.call_rooted(inspect, undefined, &[body, copy])?;
@@ -411,7 +390,7 @@ pub(crate) fn event_constructor(c: &mut Context<'_>, receiver: RootId, args: &[R
     if args.is_empty() {
         return Err(missing_args(c, &["type"]));
     }
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     event_options(c, options)?;
     let kind = to_dom_string(c, args[0])?;
     let state = new_event_slot(c, kind, options, false)?;
@@ -476,7 +455,7 @@ fn prevent_default(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError
 /// `set returnValue(value)`: a falsy value prevents the default.
 pub(crate) fn event_set_return_value(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     if !c.truthy_rooted(value)? {
         prevent_default(c, state)?;
     }
@@ -486,7 +465,7 @@ pub(crate) fn event_set_return_value(c: &mut Context<'_>, receiver: RootId, args
 /// `set cancelBubble(value)`: a truthy value stops propagation.
 pub(crate) fn event_set_cancel_bubble(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let state = event_slot(c, receiver)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     if c.truthy_rooted(value)? {
         put_flag(c, state, field::PROPAGATION_STOPPED, true)?;
     }
@@ -535,7 +514,7 @@ pub(crate) fn event_init_event(c: &mut Context<'_>, receiver: RootId, args: &[Ro
     let kind = to_dom_string(c, args[0])?;
     put(c, state, field::TYPE, kind)?;
     for (index, name) in [(1, field::BUBBLES), (2, field::CANCELABLE)] {
-        let value = argument(c, args, index);
+        let value = arg(c, args, index);
         let value = c.truthy_rooted(value)?;
         put_flag(c, state, name, value)?;
     }
@@ -560,7 +539,7 @@ pub(crate) fn custom_event_constructor(c: &mut Context<'_>, receiver: RootId, ar
         return Err(missing_args(c, &["type"]));
     }
     event_constructor(c, receiver, args)?;
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let detail = if is_nullish(c, options) { c.undefined() } else { get(c, options, "detail")? };
     let detail = if is_nullish(c, detail) { c.null() } else { detail };
     attach_slot(c, receiver, DETAIL_SLOT, detail)?;
@@ -825,7 +804,7 @@ pub(crate) fn add_event_listener(c: &mut Context<'_>, receiver: RootId, args: &[
         return Err(missing_args(c, &["type", "listener"]));
     }
     let listener = args[1];
-    let options = argument(c, args, 2);
+    let options = arg(c, args, 2);
     let options = listener_options(c, options)?;
     if !listener_registers(c, listener)? {
         let text = c.to_string(listener)?;
@@ -888,7 +867,7 @@ pub(crate) fn remove_event_listener(c: &mut Context<'_>, receiver: RootId, args:
         return Ok(c.undefined());
     }
     let kind = to_dom_string(c, args[0])?;
-    let options = argument(c, args, 2);
+    let options = arg(c, args, 2);
     let capture = if is_object_like(c, options)? {
         let capture = get(c, options, "capture")?;
         c.rooted_value(capture).and_then(|value| value.as_bool()) == Some(true)
@@ -1004,7 +983,7 @@ pub(super) fn queue_uncaught(c: &mut Context<'_>, reason: RootId) -> Result<(), 
 
 /// `emitUncaughtException(error)`: throws `error` on the next tick.
 pub(crate) fn queue_listener_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let reason = argument(c, args, 0);
+    let reason = arg(c, args, 0);
     queue_uncaught(c, reason)?;
     Ok(c.undefined())
 }
@@ -1182,7 +1161,7 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
     let index = c.to_number(data)? as usize;
     let method = NodeMethod::ALL[index.min(NodeMethod::ALL.len() - 1)];
     let table = receiver_slot(c, receiver, TARGET_SLOT, "NodeEventTarget")?;
-    let first = argument(c, args, 0);
+    let first = arg(c, args, 0);
     match method {
         NodeMethod::SetMaxListeners => {
             let api = api(c)?;
@@ -1205,7 +1184,7 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
             Ok(c.number(count))
         }
         NodeMethod::Off => {
-            let listener = argument(c, args, 1);
+            let listener = arg(c, args, 1);
             if listener_registers(c, listener)? {
                 let kind = to_dom_string(c, first)?;
                 remove_listener(c, receiver, kind, listener, false)?;
@@ -1213,8 +1192,8 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
             Ok(receiver)
         }
         NodeMethod::On | NodeMethod::Once => {
-            let listener = argument(c, args, 1);
-            let options = argument(c, args, 2);
+            let listener = arg(c, args, 1);
+            let options = arg(c, args, 2);
             let mut options = listener_options(c, options)?;
             options.node_style = true;
             options.once |= method == NodeMethod::Once;
@@ -1229,7 +1208,7 @@ pub(crate) fn node_event_target_method(c: &mut Context<'_>, receiver: RootId, ar
                 return Err(super::util_shared_vm::argument_type_error(c, first, "type", "string")?);
             }
             let had_listeners = listener_count(c, receiver, first)? > 0.0;
-            let value = argument(c, args, 1);
+            let value = arg(c, args, 1);
             let make_event = |c: &mut Context<'_>| {
                 let data = api(c)?;
                 let event = get(c, data, "eventCtor")?;

@@ -7,13 +7,11 @@
 //! after it, while the global's prototype, a proxy, forwards other names to the sandbox live.
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
-use super::event_constructor_shared_vm::get;
 use crate::host::NodeHost;
-use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, functions, get, is_null, Context};
+use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-type Context<'a> = NativeContext<'a>;
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.
 struct Script {
@@ -81,20 +79,12 @@ fn slot_key(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
     get(c, slots, name)
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
 fn defined(c: &Context<'_>, value: RootId) -> bool {
     c.rooted_value(value).is_some_and(|value| !value.is_undefined())
 }
 
-fn is_null(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null())
-}
-
 fn integer_argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<i64, RootedError> {
-    let value = argument(c, args, index);
+    let value = arg(c, args, index);
     if !defined(c, value) {
         return Ok(0);
     }
@@ -113,26 +103,18 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let binding = c.object_rooted()?;
         let constructor = c.host_constructor_named(crate::host::shared_vm::operation!("contextifyScript"), "ContextifyScript")?;
         let prototype = get(c, constructor, "prototype")?;
-        for (name, operation) in [("createCachedData", crate::host::shared_vm::operation!("contextifyCreateCachedData")), ("runInContext", crate::host::shared_vm::operation!("contextifyRunInContext"))] {
-            let method = c.host_function_named(operation, name)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(prototype, key, method, true, true, true)?;
-        }
+        functions(c, prototype, &[("createCachedData", crate::host::shared_vm::operation!("contextifyCreateCachedData")), ("runInContext", crate::host::shared_vm::operation!("contextifyRunInContext"))])?;
         // V8's prototype template lists `constructor` after the methods.
         let key = c.string_rooted("constructor");
         c.delete_property_rooted(prototype, key)?;
         c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
         let key = c.string_rooted("ContextifyScript");
         c.define_data_property_rooted(binding, key, constructor, true, true, true)?;
-        for (name, operation) in [
+        functions(c, binding, &[
             ("compileFunction", crate::host::shared_vm::operation!("contextifyCompileFunction")),
             ("makeContext", crate::host::shared_vm::operation!("contextifyMakeContext")),
             ("isContext", crate::host::shared_vm::operation!("contextifyIsContext")),
-        ] {
-            let function = c.host_function_named(operation, name)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(binding, key, function, true, true, true)?;
-        }
+        ])?;
         Ok(binding)
     })
 }
@@ -215,12 +197,12 @@ pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
     if c.new_target_rooted().is_none() || !c.is_object_rooted(receiver)? {
         return Err(type_error(c, "Class constructor ContextifyScript cannot be invoked without 'new'"));
     }
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     let source = std::rc::Rc::new(c.to_string(source)?);
-    let filename = argument(c, args, 1);
+    let filename = arg(c, args, 1);
     let filename = c.to_string(filename)?;
     let offsets = Offsets::read(c, args, 2, 3)?;
-    let parsing_context = argument(c, args, 6);
+    let parsing_context = arg(c, args, 6);
     let global = if defined(c, parsing_context) {
         let record = context_record(c, parsing_context)?;
         get(c, record, record::GLOBAL)?
@@ -228,8 +210,8 @@ pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
         c.global_root()?
     };
     let compiled = compile(c, global, &source, &filename, offsets)?;
-    let cached = argument(c, args, 4);
-    let produce = argument(c, args, 5);
+    let cached = arg(c, args, 4);
+    let produce = arg(c, args, 5);
     report_cache(c, receiver, &source, cached, produce)?;
     let source_url = magic_comment(c, &source, SOURCE_URL_DIRECTIVE);
     c.assign_named_property_rooted(receiver, "sourceURL", source_url)?;
@@ -270,8 +252,8 @@ pub(crate) fn create_cached_data(c: &mut Context<'_>, receiver: RootId, _: &[Roo
 /// owner for good, which a timed-out script must survive.
 pub(crate) fn run_in_context(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let (script, _) = registered_script(c, receiver)?;
-    let sandbox = argument(c, args, 0);
-    let display_errors = argument(c, args, 2);
+    let sandbox = arg(c, args, 0);
+    let display_errors = arg(c, args, 2);
     let display_errors = !defined(c, display_errors) || c.truthy_rooted(display_errors)?;
     let result = if is_null(c, sandbox) {
         let global = c.global_root()?;
@@ -372,7 +354,7 @@ pub(crate) fn find_record(c: &mut Context<'_>, sandbox: RootId) -> Result<Option
 
 /// `isContext(object)`.
 pub(crate) fn is_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let object = argument(c, args, 0);
+    let object = arg(c, args, 0);
     let found = find_record(c, object)?.is_some();
     Ok(c.boolean(found))
 }
@@ -381,10 +363,10 @@ pub(crate) fn is_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Res
 /// importModuleDynamically)`: a new realm standing for `sandbox`, or for itself when
 /// `sandbox` is a symbol (`vm.constants.DONT_CONTEXTIFY`). Returns the context object.
 pub(crate) fn make_context(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let sandbox = argument(c, args, 0);
+    let sandbox = arg(c, args, 0);
     let global = c.create_realm_rooted()?;
     install_console(c, global)?;
-    let allow_strings = argument(c, args, 3);
+    let allow_strings = arg(c, args, 3);
     if !c.truthy_rooted(allow_strings)? {
         disallow_code_generation(c, global)?;
     }
@@ -495,8 +477,8 @@ fn scope(c: &mut Context<'_>) -> Result<Scope, RootedError> {
 /// global, or the original prototype's.
 pub(crate) fn scope_get(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Scope { record, global, sandbox } = scope(c)?;
-    let target = argument(c, args, 0);
-    let key = argument(c, args, 1);
+    let target = arg(c, args, 0);
+    let key = arg(c, args, 1);
     let global_has = defined_descriptor(c, global, key)?;
     if !global_has {
         // Guest code deleted a shared global while running; the stale sandbox copy goes too.
@@ -519,7 +501,7 @@ pub(crate) fn scope_get(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 /// property; outside an evaluation it also reaches the sandbox at once.
 pub(crate) fn scope_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Scope { record, global, sandbox } = scope(c)?;
-    let [target, key, value, receiver] = [0, 1, 2, 3].map(|index| argument(c, args, index));
+    let [target, key, value, receiver] = [0, 1, 2, 3].map(|index| arg(c, args, index));
     if !c.strict_equal_rooted(receiver, global)? {
         let stored = c.set_property_rooted(target, key, value, receiver)?;
         return Ok(c.boolean(stored));
@@ -545,8 +527,8 @@ pub(crate) fn scope_set(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 /// `has(target, key)`.
 pub(crate) fn scope_has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Scope { sandbox, .. } = scope(c)?;
-    let target = argument(c, args, 0);
-    let key = argument(c, args, 1);
+    let target = arg(c, args, 0);
+    let key = arg(c, args, 1);
     let found = c.has_property_rooted(sandbox, key)? || c.has_property_rooted(target, key)?;
     Ok(c.boolean(found))
 }
@@ -717,16 +699,16 @@ fn reflect_globals(c: &mut Context<'_>, record: RootId, sandbox: RootId, global:
 /// produceCachedData, parsingContext, contextExtensions, params)`: the function, compiled
 /// with each context extension as a scope around it, and its cache facts.
 pub(crate) fn compile_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     let source = c.to_string(source)?;
-    let filename = argument(c, args, 1);
+    let filename = arg(c, args, 1);
     let filename = c.to_string(filename)?;
     let offsets = Offsets::read(c, args, 2, 3)?;
-    let parsing_context = argument(c, args, 6);
+    let parsing_context = arg(c, args, 6);
     let record = if defined(c, parsing_context) { Some(context_record(c, parsing_context)?) } else { None };
-    let extensions = argument(c, args, 7);
+    let extensions = arg(c, args, 7);
     let extensions = if defined(c, extensions) { c.array_like_values_rooted(extensions)? } else { Vec::new() };
-    let params = argument(c, args, 8);
+    let params = arg(c, args, 8);
     let mut parameters = Vec::new();
     if defined(c, params) {
         for parameter in c.array_like_values_rooted(params)? {
@@ -755,8 +737,8 @@ pub(crate) fn compile_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
     c.assign_named_property_rooted(result, "function", function)?;
     let source_map_url = magic_comment(c, &source, SOURCE_MAP_URL_DIRECTIVE);
     c.assign_named_property_rooted(result, "sourceMapURL", source_map_url)?;
-    let cached = argument(c, args, 4);
-    let produce = argument(c, args, 5);
+    let cached = arg(c, args, 4);
+    let produce = arg(c, args, 5);
     report_cache(c, result, &source, cached, produce)?;
     Ok(result)
 }

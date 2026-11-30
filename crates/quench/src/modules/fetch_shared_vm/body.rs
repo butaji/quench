@@ -2,11 +2,12 @@
 //! the stream every body is read through, and consuming it as text, JSON, bytes, a Blob or
 //! a FormData.
 
-use super::{form_data, headers, type_error, Context, Outcome};
+use super::{form_data, headers, type_error};
 use crate::modules::blob_shared_vm;
 use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, put};
 use crate::modules::webstreams_shared_vm::{
-    self as web, arg, byte, deferred, get, is_nullish, put, readable, record, slots,
+    self as web, byte, deferred, readable, record, slots,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
 
