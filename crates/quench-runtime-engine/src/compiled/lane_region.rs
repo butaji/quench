@@ -491,6 +491,13 @@ struct NumberReturn {
     fact: VerifiedFact,
 }
 
+impl NamedRead {
+    /// Whether the read neither stores to a sink nor completes the activation.
+    fn is_plain(&self) -> bool {
+        self.sink.is_none() && self.completes.is_none()
+    }
+}
+
 /// A named read `get_field` lowers: its base and lookup, the register it reads and the one it defines, the sink it stores
 /// to (with the register that owns it) and the record it completes the activation at.
 struct NamedRead {
@@ -501,6 +508,31 @@ struct NamedRead {
     sink: Option<(Atom, u16)>,
     sink_owner: Option<Register>,
     completes: Option<u32>,
+}
+
+/// The numeric kinds a binary operator has: the arithmetic and bitwise operations it is, or the shared remainder.
+#[derive(Clone, Copy)]
+struct BinaryKinds {
+    arithmetic: Option<super::operations::NumberArithmetic>,
+    bitwise: Option<super::operations::NumberBitwise>,
+    remainder: bool,
+}
+
+impl BinaryKinds {
+    /// The kinds of the binary `instruction`.
+    fn of(instruction: WideInstruction) -> Self {
+        let operator = instruction.binary_operator();
+        // `%` is the shared Number remainder; the opcode's denotation is the catalog's, so the
+        // meaning is not a second hand-written `Binary` arm.
+        let remainder = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
+            && operator == super::operations::REMAINDER;
+        Self { arithmetic: crate::compiled::number_arithmetic(instruction, operator), bitwise: crate::compiled::number_bitwise(instruction, operator), remainder }
+    }
+
+    /// Whether the operator is one of the numeric operations, which take Number constants.
+    fn numeric(self) -> bool {
+        self.arithmetic.is_some() || self.bitwise.is_some() || self.remainder
+    }
 }
 
 /// One invariant read `hoist_reads` makes on its loop's entry edge: its instruction, the loop-field it carries, and the
@@ -3949,14 +3981,24 @@ impl Lowering<'_, '_> {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) && instruction.numeric_local_target().is_none() => {
                 self.operator(state, pc, instruction).or_else(|| self.binary_call_out(state, pc, instruction))
             }
-            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && plain && instruction.unary_operator() == quench_runtime::bytecode::UNARY_TYPEOF_INDEX
-                && instruction.register_b() < self.inputs.unit.registers => self.typeof_index(state, pc, instruction),
-            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && quench_runtime::bytecode::typeof_test(instruction.unary_operator()).is_some()
-                && !self.inputs.helpers.is_numeric() => self.typeof_test(state, pc, instruction),
+            _ if self.is_typeof_index_unary(instruction, plain) => self.typeof_index(state, pc, instruction),
+            _ if self.is_typeof_test_unary(instruction) => self.typeof_test(state, pc, instruction),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)
                 && instruction.register_b() < self.inputs.unit.registers => self.unary(state, pc, instruction),
             _ => return None,
         }))
+    }
+
+    /// Whether `instruction` is the `typeof` index of a register of the unit.
+    fn is_typeof_index_unary(&self, instruction: WideInstruction, plain: bool) -> bool {
+        quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && plain && instruction.unary_operator() == quench_runtime::bytecode::UNARY_TYPEOF_INDEX
+            && instruction.register_b() < self.inputs.unit.registers
+    }
+
+    /// Whether `instruction` is a fused `typeof` test, which a lane with helpers lowers.
+    fn is_typeof_test_unary(&self, instruction: WideInstruction) -> bool {
+        quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && quench_runtime::bytecode::typeof_test(instruction.unary_operator()).is_some()
+            && !self.inputs.helpers.is_numeric()
     }
 
     /// The allocations, constructions, and the entry function's `arguments` reads.
@@ -3978,15 +4020,16 @@ impl Lowering<'_, '_> {
 
     /// The jumps, branch tables and compare jumps, which end the walk's path or continue it by their edges.
     fn dispatch_jumps(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        if !plain { return None; }
         Some(match () {
-            _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Jump) => return Some(Step::Leave(self.jump(state, pc, instruction))),
-            _ if plain && instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable => return Some(Step::Leave(self.branch_table(state, pc, instruction))),
-            _ if plain && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Number(quench_runtime::staged::NumberOperation::IntCase { .. }))) => Step::Ran(self.int_case_index(state, pc, instruction)),
-            _ if plain && matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::JumpIf { .. })) => {
+            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Jump) => return Some(Step::Leave(self.jump(state, pc, instruction))),
+            _ if instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable => return Some(Step::Leave(self.branch_table(state, pc, instruction))),
+            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Number(quench_runtime::staged::NumberOperation::IntCase { .. }))) => Step::Ran(self.int_case_index(state, pc, instruction)),
+            _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::JumpIf { .. })) => {
                 self.jump_if_step(state, pc, instruction);
                 Step::Leave(false)
             }
-            _ if plain && self.is_compare_jump(instruction) => {
+            _ if self.is_compare_jump(instruction) => {
                 if self.compare_jump(state, pc, instruction) { return Some(Step::Leave(false)); }
                 Step::Ran(None)
             }
@@ -4059,7 +4102,7 @@ impl Lowering<'_, '_> {
         if operator == oxc_ast::ast::BinaryOperator::Instanceof as u32 {
             return helpers.then(|| self.instance_of(state, pc, left, right)).flatten();
         }
-        if !numbers && self.operand_supported(left) && self.operand_supported(right)
+        if !numbers && self.operands_supported(left, right)
             && let Some(relation) = self.mixed_relation(state, pc, operator, (left, right), helpers) {
             return relation;
         }
@@ -5258,6 +5301,20 @@ impl Lowering<'_, '_> {
         object_header
     }
 
+    /// Admits the slot writes and the atom of a carried field's store: a Number's through its raw doubles, else int32 writes.
+    fn admit_carried_store(&mut self, state: &mut State, instruction: WideInstruction, binding: &mut FieldSlotBinding, number: bool, exit: ir::Block) {
+        if number {
+            // The slot keeps raw doubles, which the carried Number stores as they are.
+            let shape = self.raw_unary(Unary::ZeroExtend(Lane::I64), binding.receiver);
+            let slot = binding.slot.read(&mut self.builder);
+            self.admit_slot_writes_as((shape, slot), Type::NUMBER, true, exit);
+        } else {
+            self.admit_field_writes(binding, Type::INT32, exit);
+        }
+        let allowed = self.store_atom_admitted(state, instruction.atom_index(), exit);
+        emit_js_guard(&mut self.builder, allowed, exit);
+    }
+
     /// Admits one store of a carried field on the entry edge: its slot's writes, its atom, and the address it stores
     /// through, which the loop's stores take (`LoopStore`).
     fn hoist_store(&mut self, state: &mut State, site: &HoistSite, (store, binding): (usize, Option<FieldSlotBinding>),
@@ -5267,16 +5324,7 @@ impl Lowering<'_, '_> {
         let cache_site = instruction.cache_site_index();
         let mut binding = binding.unwrap_or_else(|| emit_js_field_binding(
             &mut self.builder, self.values.payload, cache_site, exit, None));
-        if number {
-            // The slot keeps raw doubles, which the carried Number stores as they are.
-            let shape = self.raw_unary(Unary::ZeroExtend(Lane::I64), binding.receiver);
-            let slot = binding.slot.read(&mut self.builder);
-            self.admit_slot_writes_as((shape, slot), Type::NUMBER, true, exit);
-        } else {
-            self.admit_field_writes(&mut binding, Type::INT32, exit);
-        }
-        let allowed = self.store_atom_admitted(state, instruction.atom_index(), exit);
-        emit_js_guard(&mut self.builder, allowed, exit);
+        self.admit_carried_store(state, instruction, &mut binding, number, exit);
         let packed = self.builder.create_block();
         let packed_address = self.builder.append_block_param(packed, types::I64);
         let done = self.builder.create_block();
@@ -5612,37 +5660,47 @@ impl Lowering<'_, '_> {
     /// storing a sink, a direct array's `length`, a whole-program prototype value, the proofs
     /// the value carries), with the value itself one `GetField` row (`field_value`).
     fn get_field(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        let completes = self.read_completion(pc, instruction)?;
-        // A nested lookup is a chain of reads from one base, each through its own site; a
-        // guard that fails anywhere in it leaves at the instruction, whose reads have no effect.
-        // A nested lookup that writes the current `this` stores the chain's value to `this`'s
-        // sink field too, after its reads (`FieldSite::sink`).
-        let base = self.field_base(pc, instruction)?;
-        let (parts, sink) = self.field_chain(instruction)?;
-        if !self.named_read_valid(instruction, base, sink.is_some()) { return None; }
-        let read = NamedRead { base, lookup: instruction.field_lookup()?, register: base.register_index(), destination: instruction.result_register(),
-            sink, sink_owner: self.inlined_receiver(pc), completes };
+        let (read, parts) = self.named_read(pc, instruction)?;
         // An OSR region's static field read answers from the entry record, as the verified
         // lowering's does: the value the field held at entry, which the loop does not write.
-        if sink.is_none() && completes.is_none() && !instruction.writes_current_this()
-            && let Some(Some(word)) = self.inputs.entry_fields.get(pc).copied()
-        {
+        if let Some(word) = self.entry_record_word(pc, instruction, &read) {
             return self.entry_field_read(state, pc, instruction, &read, word);
         }
         let exit = self.guard_exit(state, pc as u32);
         let (first, rest) = parts.split_first()?;
         if self.direct_array_length(state, pc, &read, (first, rest), exit) { return Some(true); }
-        let field = self.plain_field(instruction, read.register, sink.is_none() && completes.is_none())?;
-        // A whole-program prototype value: read the field once here as data, require the
-        // value the closed program gives it, then fold it. A changed prototype fails the
-        // guard and leaves to the shared body.
-        if rest.is_empty() && sink.is_none() && completes.is_none()
-            && !instruction.writes_current_this()
-            && self.fold_frozen_field(state, (base, read.lookup), *first, read.destination, exit)
-        {
-            return Some(true);
-        }
+        let field = self.plain_field(instruction, read.register, read.is_plain())?;
+        if self.folds_frozen_value(state, instruction, &read, (first, rest), exit) { return Some(true); }
         self.chain_field_read(state, pc, instruction, &read, (&parts, field), exit)
+    }
+
+    /// The read the instruction at `pc` makes and the sites of its chain: a nested lookup is a chain of reads from one
+    /// base, each through its own site; a guard that fails anywhere in it leaves at the instruction, whose reads have no
+    /// effect. A nested lookup that writes the current `this` stores the chain's value to `this`'s sink field too, after
+    /// its reads (`FieldSite::sink`). `None` where the read does not lower.
+    fn named_read(&self, pc: usize, instruction: WideInstruction) -> Option<(NamedRead, Vec<(Atom, u16)>)> {
+        let completes = self.read_completion(pc, instruction)?;
+        let base = self.field_base(pc, instruction)?;
+        let (parts, sink) = self.field_chain(instruction)?;
+        if !self.named_read_valid(instruction, base, sink.is_some()) { return None; }
+        let read = NamedRead { base, lookup: instruction.field_lookup()?, register: base.register_index(), destination: instruction.result_register(),
+            sink, sink_owner: self.inlined_receiver(pc), completes };
+        Some((read, parts))
+    }
+
+    /// The entry-record word that answers the read at `pc`, where it is a plain read the loop does not write.
+    fn entry_record_word(&self, pc: usize, instruction: WideInstruction, read: &NamedRead) -> Option<u32> {
+        if !read.is_plain() || instruction.writes_current_this() { return None; }
+        self.inputs.entry_fields.get(pc).copied().flatten()
+    }
+
+    /// A whole-program prototype value: read the field once here as data, require the
+    /// value the closed program gives it, then fold it. A changed prototype fails the
+    /// guard and leaves to the shared body. Whether it folded the read.
+    fn folds_frozen_value(&mut self, state: &mut State, instruction: WideInstruction, read: &NamedRead,
+        (first, rest): (&(Atom, u16), &[(Atom, u16)]), exit: ir::Block) -> bool {
+        rest.is_empty() && read.is_plain() && !instruction.writes_current_this()
+            && self.fold_frozen_field(state, (read.base, read.lookup), *first, read.destination, exit)
     }
 
     /// The record a returning read completes the activation at: `Some(None)` for a read that does not return. A returning
@@ -6088,28 +6146,29 @@ impl Lowering<'_, '_> {
 
     fn binary(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let returns = instruction.returns_from_frame();
-        if !self.binary_lowers_here(pc, instruction, returns) { return None; }
-        let destination = instruction.result_register();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if !self.operand_supported(left) || !self.operand_supported(right) {
-            return None;
-        }
-        let operator = instruction.binary_operator();
-        let arithmetic = crate::compiled::number_arithmetic(instruction, operator);
-        let bitwise = crate::compiled::number_bitwise(instruction, operator);
-        // `%` is the shared Number remainder; the opcode's denotation is the catalog's, so the
-        // meaning is not a second hand-written `Binary` arm.
-        let remainder = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
-            && operator == super::operations::REMAINDER;
+        if !self.binary_lowers_here(pc, instruction, returns) || !self.operands_supported(left, right) { return None; }
+        let destination = instruction.result_register();
+        let kinds = BinaryKinds::of(instruction);
         // Arithmetic takes Number constants; a relation decides its own (`relation`).
-        if (arithmetic.is_some() || bitwise.is_some() || remainder) && self.has_non_number_constant((left, right)) {
+        if kinds.numeric() && self.has_non_number_constant((left, right)) {
             return None;
         }
         let exit = self.guard_exit(state, pc as u32);
-        if let Some(arithmetic) = arithmetic && let Some(next) = self.wrapping_or_zero_next(pc, instruction, arithmetic, destination) {
+        if let Some(arithmetic) = kinds.arithmetic && let Some(next) = self.wrapping_or_zero_next(pc, instruction, arithmetic, destination) {
             return self.wrapping_arithmetic_or_zero(state, pc, next, arithmetic, (left, right), exit);
         }
-        if !self.binary_operation(state, pc, instruction, (arithmetic, bitwise, remainder), exit)? { return Some(false); }
+        if !self.binary_operation(state, pc, instruction, kinds, exit)? { return Some(false); }
+        self.finish_binary(state, pc, destination, returns)
+    }
+
+    /// Whether `left` and `right` are both operands the lowering supports.
+    fn operands_supported(&self, left: Operand, right: Operand) -> bool {
+        self.operand_supported(left) && self.operand_supported(right)
+    }
+
+    /// The completion of a binary whose result is defined: a returning one completes the activation with it.
+    fn finish_binary(&mut self, state: &mut State, pc: usize, destination: Register, returns: bool) -> Option<bool> {
         if returns && self.analysis.completion.numeric() {
             self.return_number(state, destination, pc as u32);
             return Some(false);
@@ -6144,14 +6203,18 @@ impl Lowering<'_, '_> {
         destination: Register) -> Option<WideInstruction> {
         if !(arithmetic.int32_projection_is_wrapping() && !self.flow.left_here && instruction.result_flags() == 0) { return None; }
         let next = self.inputs.unit.instructions.get(pc + 1).copied()?;
-        (next.result_flags() == 0
+        (self.is_or_zero_of(next, destination) && self.analysis.blocks[pc + 1].is_none()
+            && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))).then_some(next)
+    }
+
+    /// Whether `next` is `destination | 0`, a binary that defines no flagged result.
+    fn is_or_zero_of(&self, next: WideInstruction, destination: Register) -> bool {
+        next.result_flags() == 0
             && quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary)
             && crate::compiled::number_bitwise(next, next.binary_operator())
                 == Some(super::operations::NumberBitwise::Or)
             && next.operand_b().register_index() == Some(destination)
             && super::facts::constant_number(&self.inputs.program.constants, next.operand_c()) == Some(0.0)
-            && self.analysis.blocks[pc + 1].is_none()
-            && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))).then_some(next)
     }
 
     /// The wrapping arithmetic of `left` and `right` fused with the `| 0` that `next` is.
@@ -6171,8 +6234,7 @@ impl Lowering<'_, '_> {
     /// The operation of a binary: the remainder, arithmetic, bitwise operation or relation it is, defining its destination.
     /// Whether the instruction goes on to its completion (`false` where the remainder left).
     fn binary_operation(&mut self, state: &mut State, pc: usize, instruction: WideInstruction,
-        (arithmetic, bitwise, remainder): (Option<super::operations::NumberArithmetic>, Option<super::operations::NumberBitwise>, bool),
-        exit: ir::Block) -> Option<bool> {
+        BinaryKinds { arithmetic, bitwise, remainder }: BinaryKinds, exit: ir::Block) -> Option<bool> {
         let destination = instruction.result_register();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         match (arithmetic, bitwise) {
