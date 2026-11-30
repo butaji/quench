@@ -416,3 +416,23 @@ impl Vm {
         )
     }
 }
+
+/// The constant exports of a module whose source only declares constants.
+pub(super) fn constant_static_exports(
+    module: &ModuleSource,
+    exports: Vec<(String, Constant)>,
+) -> Vec<(String, StaticModuleValue)> {
+    exports
+        .into_iter()
+        .map(|(name, value)| {
+            (
+                name.clone(),
+                StaticModuleValue::Constant {
+                    module: module.name.clone(),
+                    export: name,
+                    value,
+                },
+            )
+        })
+        .collect()
+}
