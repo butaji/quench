@@ -1,5 +1,5 @@
-use crate::intl_prelude::*;
 use crate::intl_display_names::ALPHA2_LENGTH;
+use crate::intl_prelude::*;
 use unicode_segmentation::UnicodeSegmentation;
 
 const SEGMENTER_LOCALE_SLOT: &str = "\0quench:intl-segmenter-locale";
@@ -16,8 +16,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlSegmenter, global, global);
         self.set_builtin_function_name(constructor, "Segmenter")?;
-        let prototype = self
-            .allocate_object(Self::empty_object(object_prototype));
+        let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .intl_segmenter_prototypes
@@ -51,16 +50,14 @@ impl Vm {
         global: Value,
         object_prototype: Value,
     ) -> Result<Value, JsError> {
-        let segments_prototype = self
-            .allocate_object(Self::empty_object(object_prototype));
+        let segments_prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
             .intl_segments_prototypes
             .insert(global, segments_prototype);
         let iterator_prototype =
             self.realm.intrinsics.builtin_prototypes[&(global, Native::Iterator)];
-        let iterator_prototype = self
-            .allocate_object(Self::empty_object(iterator_prototype));
+        let iterator_prototype = self.allocate_object(Self::empty_object(iterator_prototype));
         self.realm
             .intrinsics
             .intl_segment_iterator_prototypes
@@ -101,7 +98,11 @@ impl Vm {
         })
     }
 
-    fn segmenter_resolved_options(&mut self, locale: &str, granularity: &str) -> Result<Value, JsError> {
+    fn segmenter_resolved_options(
+        &mut self,
+        locale: &str,
+        granularity: &str,
+    ) -> Result<Value, JsError> {
         let result = self.allocate_object(Self::empty_object(
             self.realm_object_prototype(self.realm.globals),
         ));
@@ -197,31 +198,28 @@ impl Vm {
         let data = self
             .hidden_value(this, SEGMENTS_DATA_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible Segments receiver".into()))?;
-        self.with_call_roots(
-            [this, data].into_iter().chain(args.iter().copied()),
-            |vm| {
-                if native == Native::IntlSegmenterSegmentsIterator {
-                    let prototype =
-                        vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
-                    return Ok(vm.allocate_iterator(IteratorRecord {
-                        object: Self::empty_object(prototype),
-                        source: data,
-                        kind: IteratorKind::IntlSegments,
-                        index: 0,
-                        done: false,
-                        ext: quench_runtime::library_surface::IteratorExt::default(),
-                    }));
-                }
-                let index = vm.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-                let index = if index.is_nan() { 0.0 } else { index.trunc() };
-                if !index.is_finite() || index < 0.0 {
-                    return Ok(Value::UNDEFINED);
-                }
-                Ok(vm
-                    .segment_data(p, data, index as usize)?
-                    .map_or(Value::UNDEFINED, |(value, _)| value))
-            },
-        )
+        self.with_call_roots([this, data].into_iter().chain(args.iter().copied()), |vm| {
+            if native == Native::IntlSegmenterSegmentsIterator {
+                let prototype =
+                    vm.realm.intrinsics.intl_segment_iterator_prototypes[&vm.realm.globals];
+                return Ok(vm.allocate_iterator(IteratorRecord {
+                    object: Self::empty_object(prototype),
+                    source: data,
+                    kind: IteratorKind::IntlSegments,
+                    index: 0,
+                    done: false,
+                    ext: quench_runtime::library_surface::IteratorExt::default(),
+                }));
+            }
+            let index = vm.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+            let index = if index.is_nan() { 0.0 } else { index.trunc() };
+            if !index.is_finite() || index < 0.0 {
+                return Ok(Value::UNDEFINED);
+            }
+            Ok(vm
+                .segment_data(p, data, index as usize)?
+                .map_or(Value::UNDEFINED, |(value, _)| value))
+        })
     }
 
     fn segment_tuple(
