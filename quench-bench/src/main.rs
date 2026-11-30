@@ -3504,8 +3504,7 @@ mod tests {
     fn checkpoint_round_trips_and_validates_fixture_inputs() {
         let directory = std::env::temp_dir().join(format!(
             "quench-bench-checkpoint-{}-{}",
-            std::process::id(),
-            now_ns()
+            std::process::id(), now_ns()
         ));
         fs::create_dir(&directory).expect("create checkpoint test directory");
         let fixture_path = directory.join("fixture.js");
