@@ -568,6 +568,13 @@ impl Default for LoweredRegion {
     }
 }
 
+/// How the lowering of one instruction ends: the staged row that ran it (`None` where no row lowers it), or the
+/// walk's next position where the instruction decides it.
+enum Step {
+    Ran(Option<bool>),
+    Leave(bool),
+}
+
 /// A guard's failure block and the state it leaves from: the registers' facts, and which frame slots
 /// already held their value (`LocalProofs::homed`), at the guard.
 struct GuardExit {
@@ -3629,6 +3636,33 @@ impl Lowering<'_, '_> {
 
     fn instruction(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         if self.flow.consumed.contains(pc) { return true; }
+        self.prepare_instruction(state, pc, instruction);
+        if let Some(read) = self.hoists.hoisted.get(&pc).copied() {
+            self.hoisted_read(state, pc, instruction, read);
+            return true;
+        }
+        if let Some(falls) = self.virtual_step(state, pc, instruction) { return falls; }
+        if let Some(plan) = self.virtual_construct_plan(pc, instruction) && self.virtual_construct(state, pc, instruction, plan) {
+            self.effects.native += 1;
+            return true;
+        }
+        let plain = instruction.result_flags() == 0;
+        let ran = match self.dispatch_instruction(state, pc, instruction, plain) {
+            Step::Ran(ran) => ran,
+            Step::Leave(falls) => return falls,
+        };
+        match ran {
+            Some(falls) => {
+                self.effects.native += 1;
+                if falls { self.conform_declared_definitions(state, pc, instruction); }
+                falls
+            }
+            None => self.unlowered(state, pc, instruction, plain),
+        }
+    }
+
+    /// Prepares the proofs `state` holds for the instruction at `pc`.
+    fn prepare_instruction(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) {
         // A construction readiness a loop's entry tested holds only across quiet instructions
         // (`virtual_objects::hoist_constructions`): any other forgets it here, before its code.
         if !self.hoists.construct_ready.is_empty() && !self.keeps_constructions_ready(state, pc, instruction) {
@@ -3646,29 +3680,39 @@ impl Lowering<'_, '_> {
             state.proofs.arrays.clear();
             state.proofs.keep_typed_views();
         }
-        if let Some(read) = self.hoists.hoisted.get(&pc).copied() {
-            self.hoisted_read(state, pc, instruction, read);
-            return true;
-        }
-        // Kept receivers (`virtual_objects`): a dead one is dropped, a read of a field it keeps
-        // is its value, and an instruction that needs it as an object allocates it first.
-        if !state.virtuals.is_empty() {
-            state.virtuals.retain(|kept| self.is_live(pc, kept.register));
-            if crate::compiled::meaning_compiled::is_get_field(instruction) && let Some(falls) = self.virtual_field(state, pc, instruction) {
-                self.effects.native += 1;
-                return falls;
-            }
-            if !state.virtuals.is_empty() {
-                if self.keeps_virtuals(state, pc, instruction) { self.drop_overwritten_virtuals(state, instruction); } else { self.materialize_virtuals(state, pc); }
-            }
-        }
-        if let Some(plan) = self.virtual_construct_plan(pc, instruction) && self.virtual_construct(state, pc, instruction, plan) {
+    }
+
+    /// The kept receivers' step (`virtual_objects`): a dead one is dropped, a read of a field it keeps
+    /// is its value, and an instruction that needs it as an object allocates it first. Whether the walk
+    /// continues after the read, where the instruction was one.
+    fn virtual_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
+        if state.virtuals.is_empty() { return None; }
+        state.virtuals.retain(|kept| self.is_live(pc, kept.register));
+        if crate::compiled::meaning_compiled::is_get_field(instruction) && let Some(falls) = self.virtual_field(state, pc, instruction) {
             self.effects.native += 1;
-            return true;
+            return Some(falls);
         }
-        let pc32 = pc as u32;
-        let plain = instruction.result_flags() == 0;
-        let ran = match () {
+        if !state.virtuals.is_empty() {
+            if self.keeps_virtuals(state, pc, instruction) { self.drop_overwritten_virtuals(state, instruction); } else { self.materialize_virtuals(state, pc); }
+        }
+        None
+    }
+
+    /// The first staged row that lowers the instruction at `pc`, in the order the rows are tried; `Ran(None)` where none does.
+    fn dispatch_instruction(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Step {
+        self.dispatch_calls(state, pc, instruction, plain)
+            .or_else(|| self.dispatch_rows(state, pc, instruction, plain))
+            .or_else(|| self.dispatch_constants(state, pc, instruction, plain))
+            .or_else(|| self.dispatch_fields(state, pc, instruction, plain))
+            .or_else(|| self.dispatch_operators(state, pc, instruction, plain))
+            .or_else(|| self.dispatch_allocations(state, pc, instruction, plain))
+            .or_else(|| self.dispatch_jumps(state, pc, instruction, plain))
+            .unwrap_or(Step::Ran(None))
+    }
+
+    /// The throws and the calls of the staged operations the tier's facts admit (`call_rows`).
+    fn dispatch_calls(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(Step::Ran(match () {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Throw) => self.throw(state, pc, instruction),
             // A call, a construction in the caller's window and a return: the staged operations
             // the tier's facts admit (`call_rows`).
@@ -3676,6 +3720,13 @@ impl Lowering<'_, '_> {
             _ if plain && self.is_scalar_callee_load(pc, instruction) => Some(self.scalar_callee_load(state, pc, instruction)),
             _ if self.is_call_row(instruction) => self.call_row_step(state, pc, instruction),
             _ if self.is_call_out(instruction) => Some(self.call_out_step(state, pc, instruction)),
+            _ => return None,
+        }))
+    }
+
+    /// The register and window rows, a global read, and the call marker's `Nop`.
+    fn dispatch_rows(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(Step::Ran(match () {
             _ if self.is_register_row(instruction) => Some(self.register_step(state, pc, instruction)),
             _ if self.is_window_row(pc, instruction) => Some(self.window_step(state, pc, instruction)),
             _ if matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. }))
@@ -3684,34 +3735,61 @@ impl Lowering<'_, '_> {
                 Some(frame) => Some(self.inline_call(state, pc, frame)),
                 None => Some(true),
             },
+            _ => return None,
+        }))
+    }
+
+    /// The constant loads, the numeric return, and the root constant and capture reads.
+    fn dispatch_constants(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(match () {
             _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst) => {
-                let Some(constant) = self.inputs.program.constants.get(instruction.constant_index()) else { return false };
-                self.load_constant(state, pc, instruction, constant)
+                let Some(constant) = self.inputs.program.constants.get(instruction.constant_index()) else { return Some(Step::Leave(false)) };
+                Step::Ran(self.load_constant(state, pc, instruction, constant))
             }
             _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Return { .. })) && plain && self.analysis.completion.numeric() => {
-                self.return_number(state, instruction.register_a(), pc32);
-                Some(false)
+                self.return_number(state, instruction.register_a(), pc as u32);
+                Step::Ran(Some(false))
             }
             // A capture's read or store, by its staged row.
             // A read of a written-once root binding whose function is held (`root_constant_read`).
-            _ if plain && self.root_constant_at(pc).is_some() => self.root_constant_read(state, pc, instruction),
-            _ if self.is_capture_row(pc, instruction) => Some(self.capture_step(state, pc, instruction)),
+            _ if plain && self.root_constant_at(pc).is_some() => Step::Ran(self.root_constant_read(state, pc, instruction)),
+            _ if self.is_capture_row(pc, instruction) => Step::Ran(Some(self.capture_step(state, pc, instruction))),
+            _ => return None,
+        })
+    }
+
+    /// The field reads and stores, the element rows, and the function names.
+    fn dispatch_fields(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(Step::Ran(match () {
             _ if crate::compiled::meaning_compiled::is_get_field(instruction) && instruction.result_flags() & !(quench_runtime::bytecode::SET_THIS_REGISTER | quench_runtime::bytecode::RETURN_REGISTER) == 0 => {
-                let ran = self.fold_native_member(state, pc, instruction)
-                    .or_else(|| self.fold_own_constant(state, pc, instruction)).or_else(|| self.get_field(state, pc, instruction));
-                // A named read of a declared parameter's member enters its destination with the member's type.
-                if ran == Some(true) && !instruction.writes_current_this() && !instruction.returns_from_frame() {
-                    if let (Some(base), Some((parts, None))) = (self.field_base(pc, instruction).and_then(|base| base.register_index()), self.field_chain(instruction)) {
-                        if let [(atom, _)] = parts.as_slice() {
-                            self.conform_declared_member_read(state, pc, base, *atom, instruction.result_register());
-                        }
-                    }
-                }
-                ran
+                self.get_field_row(state, pc, instruction)
             }
             _ if self.is_element_row(instruction) => Some(self.element_step(state, pc, instruction)),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::SetFunctionName) && plain && self.analysis.completion.status_and_pc() => self.function_name(state, pc, instruction),
             _ if matches!((plain, instruction.op().field_store()), (true, Some(_))) => self.set_field(state, pc, instruction),
+            _ => return None,
+        }))
+    }
+
+    /// A named read's row: the native member, own constant or field read, and the declared member type it enters its
+    /// destination with.
+    fn get_field_row(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
+        let ran = self.fold_native_member(state, pc, instruction)
+            .or_else(|| self.fold_own_constant(state, pc, instruction)).or_else(|| self.get_field(state, pc, instruction));
+        // A named read of a declared parameter's member enters its destination with the member's type.
+        if ran == Some(true) && !instruction.writes_current_this() && !instruction.returns_from_frame() {
+            if let (Some(base), Some((parts, None))) = (self.field_base(pc, instruction).and_then(|base| base.register_index()), self.field_chain(instruction)) {
+                if let [(atom, _)] = parts.as_slice() {
+                    self.conform_declared_member_read(state, pc, base, *atom, instruction.result_register());
+                }
+            }
+        }
+        ran
+    }
+
+    /// The numeric operators, `typeof`, and the unary operators.
+    fn dispatch_operators(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(Step::Ran(match () {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) && instruction.numeric_local_target().is_none() => {
                 self.operator(state, pc, instruction).or_else(|| self.binary_call_out(state, pc, instruction))
             }
@@ -3721,6 +3799,14 @@ impl Lowering<'_, '_> {
                 && !self.inputs.helpers.is_numeric() => self.typeof_test(state, pc, instruction),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)
                 && instruction.register_b() < self.inputs.unit.registers => self.unary(state, pc, instruction),
+            _ => return None,
+        }))
+    }
+
+    /// The allocations, constructions, and the entry function's `arguments` reads.
+    fn dispatch_allocations(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        let pc32 = pc as u32;
+        Some(Step::Ran(match () {
             _ if self.allocation_row(pc, instruction) => Some(self.allocation(state, pc, instruction)),
             _ if self.is_construction(instruction) => self.construct(state, pc, instruction),
             // The entry function's own `arguments` binding, whose values the activation kept
@@ -3730,33 +3816,37 @@ impl Lowering<'_, '_> {
                 self.arguments_length(state, pc32, instruction),
             _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::ArgumentGet) && self.own_arguments_read(pc, instruction) =>
                 self.arguments_get(state, pc32, instruction),
-            _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Jump) => return self.jump(state, pc, instruction),
-            _ if plain && instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable => return self.branch_table(state, pc, instruction),
-            _ if plain && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Number(quench_runtime::staged::NumberOperation::IntCase { .. }))) => self.int_case_index(state, pc, instruction),
+            _ => return None,
+        }))
+    }
+
+    /// The jumps, branch tables and compare jumps, which end the walk's path or continue it by their edges.
+    fn dispatch_jumps(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, plain: bool) -> Option<Step> {
+        Some(match () {
+            _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Jump) => return Some(Step::Leave(self.jump(state, pc, instruction))),
+            _ if plain && instruction.op().control_flow_layout() == ControlFlowLayout::BranchTable => return Some(Step::Leave(self.branch_table(state, pc, instruction))),
+            _ if plain && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Number(quench_runtime::staged::NumberOperation::IntCase { .. }))) => Step::Ran(self.int_case_index(state, pc, instruction)),
             _ if plain && matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::JumpIf { .. })) => {
-                let target = instruction.jump_target() as usize;
-                let exit = self.guard_exit(state, pc32);
-                let taken_block = self.builder.create_block();
-                let fall_block = self.builder.create_block();
-                self.step(state, frame::Edges::Branch { target: taken_block, following: fall_block, miss: exit },
-                    quench_runtime::staged::Operation::JumpIf { register: instruction.register_a(), taken: matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::JumpIf { taken: true, .. })) });
-                self.continue_branch(state, pc, target, taken_block, fall_block);
-                return false;
+                self.jump_if_step(state, pc, instruction);
+                Step::Leave(false)
             }
             _ if plain && self.is_compare_jump(instruction) => {
-                if self.compare_jump(state, pc, instruction) { return false; }
-                None
+                if self.compare_jump(state, pc, instruction) { return Some(Step::Leave(false)); }
+                Step::Ran(None)
             }
-            _ => None,
-        };
-        match ran {
-            Some(falls) => {
-                self.effects.native += 1;
-                if falls { self.conform_declared_definitions(state, pc, instruction); }
-                falls
-            }
-            None => self.unlowered(state, pc, instruction, plain),
-        }
+            _ => return None,
+        })
+    }
+
+    /// A `JumpIf`: its branch's guard, the staged branch and the two blocks it continues in.
+    fn jump_if_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) {
+        let target = instruction.jump_target() as usize;
+        let exit = self.guard_exit(state, pc as u32);
+        let taken_block = self.builder.create_block();
+        let fall_block = self.builder.create_block();
+        self.step(state, frame::Edges::Branch { target: taken_block, following: fall_block, miss: exit },
+            quench_runtime::staged::Operation::JumpIf { register: instruction.register_a(), taken: matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::JumpIf { taken: true, .. })) });
+        self.continue_branch(state, pc, target, taken_block, fall_block);
     }
 
     /// The end of a body whose helper neither completed nor missed: a termination stops with its
