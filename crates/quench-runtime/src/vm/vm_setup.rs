@@ -7,6 +7,19 @@ impl Vm {
         if program.is_module() {
             return Ok(());
         }
+        if program.functions.first().is_none() {
+            return Ok(());
+        }
+        self.check_global_lexical_conflicts(program)?;
+        self.declare_global_lexical_names(program)?;
+        self.declare_global_functions(program)?;
+        self.declare_global_vars(program)?;
+        self.map_global_lexical_slots(program);
+        Ok(())
+    }
+
+    /// Fails the instantiation when a global lexical name exists already or conflicts with a restricted property.
+    fn check_global_lexical_conflicts(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let Some(root) = program.functions.first() else {
             return Ok(());
         };
@@ -30,6 +43,14 @@ impl Vm {
                     .map(|_| ());
             }
         }
+        Ok(())
+    }
+
+    /// Declares the script's or module's lexical names, and checks them against its var names.
+    fn declare_global_lexical_names(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         let declared = root
             .global_lexical_atoms()
             .iter()
@@ -63,28 +84,42 @@ impl Vm {
                 self.bind_global_lexical(atom, Value::DELETED);
             }
         }
+        Ok(())
+    }
+
+    /// Declares a global function whose name the global object lacks: a writable, enumerable data property.
+    fn create_global_function(&mut self, program: &ResidualProgram, atom: Atom, key: PropertyKey) -> Result<(), JsError> {
+        if self
+            .object_data(self.realm.globals)
+            .is_some_and(|object| !object.is_extensible())
+        {
+            return Err(self.type_error(program, "cannot declare global function".into()));
+        }
+        self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
+        self.set_property_attributes(
+            self.realm.globals,
+            key,
+            PropertyAttributes {
+                writable: true,
+                enumerable: true,
+                configurable: false,
+                accessor: false,
+                getter: None,
+                setter: None,
+            },
+        );
+        Ok(())
+    }
+
+    /// Declares the script's or module's global functions on the global object.
+    fn declare_global_functions(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         for atom in root.global_function_atoms().iter().copied() {
             let key = PropertyKey::string(atom);
             let Some(attributes) = self.property_attributes(self.realm.globals, key) else {
-                if self
-                    .object_data(self.realm.globals)
-                    .is_some_and(|object| !object.is_extensible())
-                {
-                    return Err(self.type_error(program, "cannot declare global function".into()));
-                }
-                self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
-                self.set_property_attributes(
-                    self.realm.globals,
-                    key,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: false,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
+                self.create_global_function(program, atom, key)?;
                 continue;
             };
             if attributes.configurable {
@@ -104,6 +139,14 @@ impl Vm {
                 return Err(self.type_error(program, "cannot declare global function".into()));
             }
         }
+        Ok(())
+    }
+
+    /// Declares the script's or module's global vars on the global object.
+    fn declare_global_vars(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+        let Some(root) = program.functions.first() else {
+            return Ok(());
+        };
         for atom in root.global_var_atoms().iter().copied() {
             if self.own_property(self.realm.globals, atom).is_some() {
                 continue;
@@ -128,7 +171,6 @@ impl Vm {
                 },
             )?;
         }
-        self.map_global_lexical_slots(program);
         Ok(())
     }
 
