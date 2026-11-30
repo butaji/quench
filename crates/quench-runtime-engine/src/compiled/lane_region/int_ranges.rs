@@ -206,12 +206,7 @@ impl Lowering<'_, '_> {
             facts::IndexProof::Proven => { proved.in_bounds.insert(pc); }
             proof => seen.shapes.extend(self.shape(instructions, pc, point, proof)),
         }
-        if let Some((receiver, index)) = self.string_read(pc, instruction)
-            && point.int_range(index).is_some_and(|range| range.min >= 0) && point.string_index_proven(receiver, index) {
-            proved.string_bounds.insert(pc);
-        } else {
-            proved.string_bounds.remove(pc);
-        }
+        self.prove_string_bounds(proved, (pc, instruction), point);
         let range = point.index_range(&self.program.constants, instruction, signless.binary_search(&pc).is_ok());
         if let Some(range) = range {
             proved.index_ranges.push((pc, range));
@@ -219,12 +214,28 @@ impl Lowering<'_, '_> {
         }
         if point.numeric_store(instruction) { proved.numeric_stores.insert(pc); } else { proved.numeric_stores.remove(pc); }
         if point.zero_free(&self.program.constants, instruction) { proved.zero_free.insert(pc); }
+        self.prove_remainder(proved, pc, point, instruction);
+        if self.decidable(instruction, point) { seen.decisions.push(pc); }
+        if let Some(register) = self.int_bound(instruction, point) { seen.bounds.push((pc, register)); }
+    }
+
+    /// Records whether the string read at `pc` (`instruction`) is in bounds at the point: a string whose index the point
+    /// proves non-negative and within the string.
+    fn prove_string_bounds(&self, proved: &mut IntRanges, (pc, instruction): (usize, WideInstruction), point: &Point) {
+        if let Some((receiver, index)) = self.string_read(pc, instruction)
+            && point.int_range(index).is_some_and(|range| range.min >= 0) && point.string_index_proven(receiver, index) {
+            proved.string_bounds.insert(pc);
+        } else {
+            proved.string_bounds.remove(pc);
+        }
+    }
+
+    /// Records the sign proofs of a remainder at `pc`: a non-negative dividend, and a divisor that is nonzero.
+    fn prove_remainder(&self, proved: &mut IntRanges, pc: usize, point: &Point, instruction: WideInstruction) {
         if let Some((dividend, divisor)) = self.remainder_ranges(point, instruction) {
             if dividend.min >= 0 { proved.non_negative_dividend.insert(pc); }
             if divisor.min > 0 || divisor.max < 0 { proved.nonzero_divisor.insert(pc); }
         }
-        if self.decidable(instruction, point) { seen.decisions.push(pc); }
-        if let Some(register) = self.int_bound(instruction, point) { seen.bounds.push((pc, register)); }
     }
 
     /// The register a relation jump at `instruction` orders against an int32 counter, where no int32
