@@ -3034,22 +3034,10 @@ impl Vm {
         if hint.receiver == receiver.hint_shape() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe { self.heap.property_get_flat(receiver, usize::from(hint.slot)) };
-            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
+            self.profile.field_cache_hit(2, 0);
             return Some((value, PolymorphicHit::Hint));
         }
         let shape = receiver.exact_shape();
-        let set = self.site_megamorphic_set(site)?;
-        let (value, hit, depth) = if set.overflow.is_some() {
-            self.hashed_polymorphic_hit::<HASHED>(receiver, set, shape)?
-        } else {
-            self.recorded_polymorphic_hit(receiver, set, shape)?
-        };
-        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
-        Some((value, hit))
-    }
-
-    /// The megamorphic table of the field cache site `site`, if the site has one.
-    fn site_megamorphic_set(&self, site: u16) -> Option<&FieldCacheSet> {
         let index = self.field_cache_index(site);
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
@@ -3057,37 +3045,30 @@ impl Vm {
         if table_index == NO_MEGAMORPHIC_FIELD {
             return None;
         }
-        // SAFETY: as for the index above, a non-sentinel index was installed together with its table.
-        Some(unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) })
-    }
-
-    /// The hashed entries of a site whose records overflowed (`polymorphic_field_entries_hit`),
-    /// probed where `HASHED`: an own one for the receiver's shape, else one for its immediate
-    /// prototype in an object record. A shape either holds the atom or not, so at most one of the
-    /// two is recorded; a set of holders alone has no own one. Returns the value, the entry that
-    /// answered, and the depth its hit counts at.
-    fn hashed_polymorphic_hit<const HASHED: bool>(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
-        if !HASHED {
-            return None;
+        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        if set.overflow.is_some() {
+            if !HASHED {
+                return None;
+            }
+            // The hashed entries: an own one for the receiver's shape, else one for its
+            // immediate prototype in an object record. A shape either holds the atom or not,
+            // so at most one of the two is recorded; a set of holders alone has no own one.
+            if set.holds_own
+                && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
+            {
+                // SAFETY: as for `cached_field_hit`.
+                let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
+                self.profile.field_cache_hit(2, 0);
+                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
+            }
+            let holder = self.heap.record_prototype(receiver)?;
+            let entry = set.get(shape, holder.exact_shape())?;
+            debug_assert!(cached_holder_matches(holder, entry.holder));
+            // SAFETY: as for the inline holder entries below.
+            let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
+            self.profile.field_cache_hit(2, 1);
+            return Some((value, PolymorphicHit::Holder(entry)));
         }
-        if set.holds_own
-            && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
-        {
-            // SAFETY: as for `cached_field_hit`.
-            let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-            return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
-        }
-        let holder = self.heap.record_prototype(receiver)?;
-        let entry = set.get(shape, holder.exact_shape())?;
-        debug_assert!(cached_holder_matches(holder, entry.holder));
-        // SAFETY: as for the inline holder entries of `recorded_polymorphic_hit`.
-        let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-        Some((value, PolymorphicHit::Holder(entry), 1))
-    }
-
-    /// The recorded entries of a site that did not overflow (`polymorphic_field_entries_hit`): the
-    /// first entry of the receiver's shape that answers, with the depth its hit counts at.
-    fn recorded_polymorphic_hit(&self, receiver: &Object, set: &FieldCacheSet, shape: u32) -> Option<(Value, PolymorphicHit, u16)> {
         for entry in set.recorded() {
             if entry.receiver != shape {
                 continue;
@@ -3095,7 +3076,8 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot)), 0));
+                self.profile.field_cache_hit(2, 0);
+                return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
@@ -3105,7 +3087,8 @@ impl Vm {
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            return Some((value, PolymorphicHit::Holder(*entry), 1));
+            self.profile.field_cache_hit(2, 1);
+            return Some((value, PolymorphicHit::Holder(*entry)));
         }
         None
     }
