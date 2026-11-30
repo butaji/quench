@@ -56,8 +56,33 @@ pub(super) enum Val {
     /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
     /// picks by the class word (`union::targets`).
     Method(u32),
+    /// A host module namespace the entry imports (`node:readline/promises`).
+    Module(Rc<str>),
+    /// A function of a host module's namespace (`createInterface`).
+    HostFunction(HostFunction),
+    /// A host module's live object (a `readline` interface).
+    Readline,
+    /// A line the host read at a blocking question: runtime bytes, as an argument's are.
+    Line,
+    /// The standard input and output streams a host module is made over.
+    Stdin,
+    Stdout,
+    /// An object literal, by its object site: its fields are the site's, and a host call that
+    /// takes it reads none of them.
+    Literal(u32),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
+}
+
+/// A function a host module's namespace exports, as the analysis types it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HostFunction {
+    ReadlineCreateInterface,
+    ReadlineQuestion,
+    ReadlineSetPrompt,
+    ReadlinePrompt,
+    ReadlineOn,
+    ReadlineClose,
 }
 
 /// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.
@@ -210,6 +235,7 @@ fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies, kind
     // One await of a non-thenable at the top level resumes before any other job can run, so it
     // folds (ops::await_value). A second suspension, or one inside a called function, interleaves
     // with the first's continuation and needs the resume frame this projection does not have.
+    let imports = entry_imports(program, entry)?;
     let mut awaits = 0;
     let mut awaited_in = None;
     for index in 0..program.function_count() as u32 {
@@ -232,7 +258,7 @@ fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies, kind
         let mut changed = false;
         for index in 0..functions.len() {
             let Some(current) = functions[index].clone() else { continue };
-            let solved = solve((program, &bodies), index, &current, &functions, &facts, &mut out)?;
+            let solved = solve((program, &bodies), index, &current, &functions, &facts, (entry, &imports), &mut out)?;
             changed |= solved != current;
             functions[index] = Some(solved);
         }
@@ -274,6 +300,42 @@ fn module_body(program: &ResidualProgram, kind: quench_runtime::SourceKind) -> R
     match code.as_slice() {
         [make, rest @ ..] if make.op() == Op::MakeClosure && rest.iter().all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) => Ok(make.imm()),
         _ => Err("a program that is not one module body".into()),
+    }
+}
+
+/// The entry's imported module namespaces and named exports, by environment slot: a module
+/// binding is a host value the projection types, not a store the program makes.
+fn entry_imports(program: &ResidualProgram, root: u32) -> Result<Vec<(usize, Val)>, String> {
+    let function = program.function(root as usize);
+    let mut imports = Vec::new();
+    for binding in program.module_imports() {
+        let namespace = module_namespace(&binding.source).ok_or_else(|| format!("the module {:?}", binding.source))?;
+        let value = match &binding.imported {
+            quench_runtime::bytecode::ModuleImportName::Namespace => Val::Module(namespace),
+            quench_runtime::bytecode::ModuleImportName::Named(name) => module_export(&namespace, name)?,
+        };
+        let slot = function.local_atoms.iter()
+            .position(|atom| program.atoms.get(*atom as usize) == Some(binding.local.as_str()))
+            .ok_or_else(|| format!("the import {} has no environment slot", binding.local))?;
+        imports.push((slot, value));
+    }
+    Ok(imports)
+}
+
+/// The namespace a module specifier names, where the residual projection has it.
+fn module_namespace(source: &str) -> Option<Rc<str>> {
+    match source.strip_prefix("node:").unwrap_or(source) {
+        "readline" => Some(Rc::from("readline")),
+        "readline/promises" => Some(Rc::from("readline/promises")),
+        _ => None,
+    }
+}
+
+/// A named export of a module namespace.
+pub(super) fn module_export(namespace: &str, name: &str) -> Result<Val, String> {
+    match (namespace, name) {
+        ("readline" | "readline/promises", "createInterface") => Ok(Val::HostFunction(HostFunction::ReadlineCreateInterface)),
+        (_, name) => Err(format!("the module export {name:?}")),
     }
 }
 
@@ -331,7 +393,7 @@ fn bit(pc: usize) -> (usize, u64) {
 
 /// Function `index`'s kinds for its parameters and `this` in `current`, solved forward from its entry.
 fn solve((program, bodies): (&ResidualProgram, &super::bodies::Bodies), index: usize, current: &FunctionKinds, functions: &[Option<FunctionKinds>],
-    facts: &super::heap::Facts, out: &mut Out) -> Result<FunctionKinds, String> {
+    facts: &super::heap::Facts, (root, imports): (u32, &[(usize, Val)]), out: &mut Out) -> Result<FunctionKinds, String> {
     let params = &current.params;
     let function = program.function(index);
     if function.rest || function.is_generator || !function.handlers.is_empty() {
@@ -343,6 +405,11 @@ fn solve((program, bodies): (&ResidualProgram, &super::bodies::Bodies), index: u
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
+    }
+    if index as u32 == root {
+        for (slot, value) in imports {
+            if let Some(local) = entry.get_mut(registers + slot) { *local = value.clone(); }
+        }
     }
     let mut states: Vec<Option<Vec<Val>>> = vec![None; code.len()];
     let mut returns = Val::Unset;
@@ -444,6 +511,10 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
                 other => Err(format!("a branch on {other:?}")),
             };
         }
+        Op::MakeConstArray => {
+            super::heap::const_array(cx, pc, instruction, &mut out.facts)?;
+            Val::Array(cx.function, pc as u32)
+        }
         Op::DefineArrayElement => {
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
@@ -492,6 +563,15 @@ mod tests {
     fn more_than_one_await_needs_the_suspension_frame() {
         let program = quench_runtime::Engine::specialize_module_unspecialized("await 1; await 2;", "twice.mjs").unwrap();
         assert!(analyze(&program, quench_runtime::SourceKind::Module).is_err());
+    }
+
+    /// The whole demo's analysis reaches its host calls: imports, const/let, the one top-level
+    /// await, the const array, the object literal, templates and the readline methods.
+    #[test]
+    fn the_readline_demo_analysis_reaches_its_host_calls() {
+        let source = std::fs::read_to_string("../../quench-bench/primitives/p7_readline.js").unwrap();
+        let program = quench_runtime::Engine::specialize_module_unspecialized(&source, "p7.mjs").unwrap();
+        analyze(&program, quench_runtime::SourceKind::Module).unwrap();
     }
 
     #[test]

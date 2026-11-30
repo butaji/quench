@@ -114,6 +114,28 @@ pub(super) fn construct(_cx: &Context<'_>, state: &[Val], instruction: WideInstr
     Ok(Val::Object(class))
 }
 
+/// A `MakeConstArray`: the elements are the `count` constants from `constant`, known whole, so
+/// the array literal's element kinds are the constants' own and no store defines them.
+pub(super) fn const_array(cx: &Context<'_>, pc: usize, instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
+    let start = instruction.constant_index();
+    let count = usize::from(instruction.element_count());
+    let elements = (0..count)
+        .map(|at| super::kinds::constant(cx.program, start + at))
+        .collect::<Vec<_>>();
+    if elements.iter().any(|element| *element == Val::Top) {
+        return Err("an array of a constant residual images do not store".into());
+    }
+    let existing = match facts.arrays.iter_mut().find(|(site, _)| *site == (cx.function, pc as u32)) {
+        Some((_, existing)) => existing,
+        None => { facts.arrays.push(((cx.function, pc as u32), Vec::new())); &mut facts.arrays.last_mut().ok_or("no array")?.1 }
+    };
+    if existing.len() < elements.len() { existing.resize(elements.len(), Val::Unset); }
+    for (at, element) in elements.into_iter().enumerate() {
+        existing[at] = existing[at].join(&element);
+    }
+    Ok(())
+}
+
 /// The object a field store writes: `this` or a register, which must be an object.
 fn store_target(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     if instruction.op() == Op::SetThisField {

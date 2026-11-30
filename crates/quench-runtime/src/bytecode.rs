@@ -4702,6 +4702,12 @@ impl ResidualProgram {
         &self.module_requests
     }
 
+    /// The module's import bindings, in declaration order: each source, imported name and the
+    /// local the root function keeps it in.
+    pub fn module_imports(&self) -> &[ModuleImportBinding] {
+        &self.module_imports
+    }
+
     pub(crate) fn root_variables_are_local(&self) -> bool {
         self.is_module()
             || (self.kind == ProgramKind::Eval

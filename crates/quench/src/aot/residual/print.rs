@@ -25,7 +25,7 @@ pub(super) fn print(emitter: &mut Emitter<'_, '_>, slot: usize, kind: &Val) -> R
 fn piece(emitter: &mut Emitter<'_, '_>, piece: &Piece) -> Result<(), String> {
     match piece {
         Piece::Text(text) => emitter.text(text),
-        Piece::Value { pc, side, kind: Val::Argument } => {
+        Piece::Value { pc, side, kind: Val::Argument | Val::Line } => {
             let (bytes, length) = (emitter.piece(Key::PieceBytes(*pc, *side)), emitter.piece(Key::PieceLength(*pc, *side)));
             write(emitter, Held::Bytes(bytes, length))?;
         }

@@ -112,7 +112,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
 fn await_value(value: Val) -> Result<Val, String> {
     match value {
         Val::Undefined | Val::Null | Val::Int32 | Val::Bounded | Val::Int53 | Val::Number | Val::Text(_)
-        | Val::Boolean | Val::Closure(_) | Val::Process | Val::Console | Val::Log | Val::Argv | Val::Argument => Ok(value),
+        | Val::Boolean | Val::Closure(_) | Val::Process | Val::Console | Val::Log | Val::Argv | Val::Argument | Val::Line => Ok(value),
         other => Err(format!("await of {other:?}, which may be a thenable")),
     }
 }
@@ -137,6 +137,8 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
         Op::MakeArray => Val::Array(cx.function, pc as u32),
+        Op::MakeObjectLiteral => Val::Literal(instruction.object_site_index() as u32),
+        Op::StringConcat => string_concat(pc, instruction, state)?,
         _ => host_value(cx, state, instruction)?,
     })
 }
@@ -185,8 +187,16 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
+        (Val::Process, Some("stdin")) => Val::Stdin,
+        (Val::Process, Some("stdout")) => Val::Stdout,
         (Val::Argv, Some("length")) => Val::Int32,
         (Val::Console, Some("log")) => Val::Log,
+        (Val::Module(namespace), Some(name)) => super::kinds::module_export(namespace.as_ref(), name)?,
+        (Val::Readline, Some("question")) => Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion),
+        (Val::Readline, Some("setPrompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlineSetPrompt),
+        (Val::Readline, Some("prompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlinePrompt),
+        (Val::Readline, Some("on")) => Val::HostFunction(super::kinds::HostFunction::ReadlineOn),
+        (Val::Readline, Some("close")) => Val::HostFunction(super::kinds::HostFunction::ReadlineClose),
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
 }
@@ -283,6 +293,21 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
     Ok(Val::Concat(pieces.into()))
 }
 
+/// A `StringConcat`: each register of the window in order, a known text or a runtime piece.
+fn string_concat(pc: usize, instruction: WideInstruction, state: &[Val]) -> Result<Val, String> {
+    let window = instruction.register_window();
+    let mut pieces = Vec::new();
+    for at in 0..window.count {
+        match register(state, window.base + at)? {
+            Val::Text(text) => pieces.push(Piece::Text(text)),
+            Val::Undefined => pieces.push(Piece::Text("undefined".into())),
+            Val::Concat(inner) => pieces.extend(inner.iter().cloned()),
+            value => pieces.push(Piece::Value { pc: pc as u32, side: at as u8, kind: value }),
+        }
+    }
+    Ok(Val::Concat(pieces.into()))
+}
+
 /// The kind of `x & k` for a constant `k` of `0..=i32::MAX` on either side: an int32 in `0..=k`.
 fn masked(cx: &Context<'_>, instruction: WideInstruction, arith: Arith) -> Option<Val> {
     if arith != Arith::Bitwise(B::BitwiseAnd as u32) {
@@ -298,7 +323,8 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
+        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument | Val::Line =>
+            vec![Piece::Value { pc: pc as u32, side, kind: value }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
@@ -324,6 +350,14 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
             Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
         }
         Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
+        Val::HostFunction(super::kinds::HostFunction::ReadlineCreateInterface) => Ok(Val::Readline),
+        Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion) => Ok(Val::Line),
+        Val::HostFunction(
+            super::kinds::HostFunction::ReadlineSetPrompt
+            | super::kinds::HostFunction::ReadlinePrompt
+            | super::kinds::HostFunction::ReadlineOn
+            | super::kinds::HostFunction::ReadlineClose,
+        ) => Ok(Val::Undefined),
         Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),
     }
@@ -341,7 +375,8 @@ pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
+        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_)
+        | Val::Argument | Val::Line | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
 }

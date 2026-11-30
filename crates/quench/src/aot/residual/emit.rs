@@ -272,7 +272,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
         match kind {
-            Val::Argument => {
+            Val::Argument | Val::Line => {
                 let (bytes, length) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
                 Held::Bytes(self.b.use_var(bytes), self.b.use_var(length))
             }
@@ -296,7 +296,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     pub(super) fn write(&mut self, slot: usize, kind: &Val, held: Held) {
         match (kind, held) {
-            (Val::Argument, Held::Bytes(bytes, length)) => {
+            (Val::Argument | Val::Line, Held::Bytes(bytes, length)) => {
                 let (bytes_var, length_var) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
                 self.b.def_var(bytes_var, bytes);
                 self.b.def_var(length_var, length);
