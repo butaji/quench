@@ -11,7 +11,7 @@ use crate::layout::{
 };
 use crate::staged::barrier::{held_unlogged, store_unlogged, MarkList};
 use crate::staged::{Passed, StagedRecordSpace, Stage, Table};
-use crate::words::{hole, HOLE_FOURTH, HOLE_THIRD, LAST_HOLE};
+use crate::words::{hole, HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32};
 use crate::typed_ir::Type;
 use crate::staged::region::{Access, Region};
 
@@ -319,7 +319,7 @@ impl Stage for StencilStage {
     fn fill_window(&mut self, top: u64, undefined: u64, prefix: &[u64], passed: Passed<'_, u64>, registers: u16) {
         let store = |index: usize, value: u64| {
             // SAFETY: as above; `index` is below `registers`.
-            unsafe { (top.wrapping_add((index * 8) as u64) as *mut u64).write_volatile(value) }
+            unsafe { (top.wrapping_add((index * WORD_BYTES) as u64) as *mut u64).write_volatile(value) }
         };
         let mut next = 0_usize;
         for bits in prefix.iter().take(usize::from(registers)) {
@@ -328,8 +328,8 @@ impl Stage for StencilStage {
         }
         for index in 0..passed.count().min(usize::from(registers) - next) {
             let value = match passed {
-                Passed::Window { arguments, .. } => self.load_u64(Region::Frame.mutable(), arguments, (index * 8) as i32),
-                Passed::List { file, registers: indices } => self.load_u64(Region::Frame.mutable(), file, i32::from(indices[index]) * 8),
+                Passed::Window { arguments, .. } => self.load_u64(Region::Frame.mutable(), arguments, (index * WORD_BYTES) as i32),
+                Passed::List { file, registers: indices } => self.load_u64(Region::Frame.mutable(), file, i32::from(indices[index]) * WORD_BYTES_I32),
             };
             store(next, value);
             next += 1;
