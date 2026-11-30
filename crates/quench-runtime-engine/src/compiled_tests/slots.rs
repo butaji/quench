@@ -200,34 +200,7 @@ fn nullable_slot_observations_keep_checks_across_execution_tiers() {
     });
 }
 
-#[test]
-fn native_holder_read_does_not_require_receiver_arena_storage() {
-    for (source, inline_holder) in [
-        ("function read(o){return o.method;} function Box(){} Box.prototype.method=42; Box.prototype.pad=0; globalThis.box=new Box(); box.own=1; read(box);", false),
-        ("function read(o){return o.method;} function Box(){} Box.prototype.method=42; globalThis.box=new Box(); box.own=1; read(box);", true),
-    ] {
-    let program = quench_runtime::Engine::specialize(source, "packed-holder.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-    let atom = vm.lookup_atom("box").unwrap();
-    let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-    assert!(vm.heap_reads().object(receiver).unwrap().inline_properties().is_some());
-    let program = vm.programs.get(ProgramId::MAIN).unwrap();
-    let function = program.functions.iter().position(|function|
-        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "read")).unwrap();
-    let site = program.function(function).instructions().find_map(|instruction| match instruction.field_lookup() {
-        Some(FieldLookup::Atom { cache_site, .. }) => Some(cache_site), _ => None,
-    }).unwrap();
-    let cache = vm.field_cache_entry(site);
-    assert_ne!(cache.holder, quench_runtime::vm::NO_FIELD_HOLDER);
-    assert_eq!(vm.record_field_entry_hit(cache, receiver), Some(Value::number(42.0)));
-    let prototype = vm.heap_reads().object(receiver).unwrap().proto();
-    let holder = vm.heap_reads().object(prototype).unwrap();
-    assert_eq!(holder.exact_shape(), cache.holder);
-    assert_eq!(holder.inline_properties().is_some(), inline_holder);
-    assert_eq!(holder.extras_storage_start().is_some(), !inline_holder);
-
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+fn holder_read_function(isa: &dyn cranelift_codegen::isa::TargetIsa, cache: quench_runtime::vm::FieldCache, site: u16) -> ir::Function {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 4]);
     signature.returns.push(AbiParam::new(types::I64));
@@ -259,13 +232,43 @@ fn native_holder_read_does_not_require_receiver_arena_storage() {
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
+    native
+}
+
+#[test]
+fn native_holder_read_does_not_require_receiver_arena_storage() {
+    for (source, inline_holder) in [
+        ("function read(o){return o.method;} function Box(){} Box.prototype.method=42; Box.prototype.pad=0; globalThis.box=new Box(); box.own=1; read(box);", false),
+        ("function read(o){return o.method;} function Box(){} Box.prototype.method=42; globalThis.box=new Box(); box.own=1; read(box);", true),
+    ] {
+    let program = quench_runtime::Engine::specialize(source, "packed-holder.js").unwrap();
+    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+    let atom = vm.lookup_atom("box").unwrap();
+    let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
+    assert!(vm.heap_reads().object(receiver).unwrap().inline_properties().is_some());
+    let program = vm.programs.get(ProgramId::MAIN).unwrap();
+    let function = program.functions.iter().position(|function|
+        function.header().name.is_some_and(|name| &program.atoms[name as usize] == "read")).unwrap();
+    let site = program.function(function).instructions().find_map(|instruction| match instruction.field_lookup() {
+        Some(FieldLookup::Atom { cache_site, .. }) => Some(cache_site), _ => None,
+    }).unwrap();
+    let cache = vm.field_cache_entry(site);
+    assert_ne!(cache.holder, quench_runtime::vm::NO_FIELD_HOLDER);
+    assert_eq!(vm.record_field_entry_hit(cache, receiver), Some(Value::number(42.0)));
+    let prototype = vm.heap_reads().object(receiver).unwrap().proto();
+    let holder = vm.heap_reads().object(prototype).unwrap();
+    assert_eq!(holder.exact_shape(), cache.holder);
+    assert_eq!(holder.inline_properties().is_some(), inline_holder);
+    assert_eq!(holder.extras_storage_start().is_some(), !inline_holder);
+
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let native = holder_read_function(&*isa, cache, site);
     let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
     // SAFETY: the four inputs name this VM's live reservation, arena and
     // receiver. No guest call or collection occurs while the code runs.
-    let run = unsafe { std::mem::transmute::<*mut u8,
-        unsafe extern "C" fn(usize, *const Value, usize, u64) -> u64>(memory.pointer()) };
-    let (values, length) = vm.heap_reads().native_property_values();
-    let records = vm.heap_reads().object_record_base().unwrap() as usize;
+    let run = unsafe { std::mem::transmute::<*mut u8, unsafe extern "C" fn(usize, *const Value, usize, u64) -> u64>(memory.pointer()) };
+    let (values, length) = vm.heap_reads().native_property_values(); let records = vm.heap_reads().object_record_base().unwrap() as usize;
     assert_eq!(Value::from_bits(unsafe { run(records, values, length, receiver.to_bits()) }), Value::number(42.0));
     // A receiver that has not proved the cached shape cannot read this slot.
     assert_eq!(unsafe { run(records, values, length, Value::NULL.to_bits()) }, Value::DELETED.to_bits());
