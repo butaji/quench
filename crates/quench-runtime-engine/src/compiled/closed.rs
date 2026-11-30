@@ -49,10 +49,11 @@ pub enum FieldAt { Sealed(staged::sealed::Place), Known(Option<(ir::Value, Rep)>
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
 
-/// The property plans of the running instruction (`staged::PlanSource`), which the caller reads off its
-/// layout facts: at most one read and one store, since a step is one instruction.
+/// The plans of the running instruction, which the caller reads off its layout facts: at most one
+/// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
+/// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows).
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ClosedPlans { pub field: Option<FieldAt>, pub store: Option<StoreAt> }
+pub struct ClosedPlans { pub field: Option<FieldAt>, pub store: Option<StoreAt>, pub call: bool }
 
 impl staged::property::PlanSource for ClosedPlans {
     fn field_plan(&self, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<staged::property::FieldPlan<'_>> {
@@ -100,6 +101,8 @@ struct ClosedFrame<'h, H: Homes> {
     miss: ir::Block,
     residue: bool,
     plans: ClosedPlans,
+    /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
+    called: Option<staged::Invocation>,
 }
 
 impl<H: Homes> ClosedFrame<'_, H> {
@@ -159,7 +162,18 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
-impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
+impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+    const NATIVE_CALLEES: bool = false;
+    const THIS_PATHS: bool = false;
+    const METHOD_CALLEES: bool = false;
+    /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
+    /// closed function (or host edge) its facts name (`Stepped::Call`).
+    fn call_helper(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, _direct: Option<ir::Value>) -> Option<ir::Value> {
+        if !self.plans.call { return None }
+        self.called = Some(*site);
+        Some(stage.constant(0))
+    }
+}
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
 impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Plans = ClosedPlans;
@@ -222,7 +236,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<ir::Value, Residue> {
     let miss = builder.create_block();
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans: ClosedPlans::default() };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans: ClosedPlans::default(), called: None };
     let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, operation);
     let residue = frame.residue;
     match step {
@@ -231,9 +245,10 @@ pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operati
     }
 }
 
-/// What a register or flow step did: defined its registers, or ended in control the caller realizes.
+/// What a register or flow step did: defined its registers, ended in control the caller realizes, or
+/// decoded a call site the caller realizes (its callee is a closed function or host edge of its facts).
 #[derive(Debug, Clone, Copy)]
-pub enum Stepped { Value, Control(Flow) }
+pub enum Stepped { Value, Control(Flow), Call(staged::Invocation) }
 
 /// `instruction` emitted into `builder` by its staged row (`staged::step`, decoded by `Operation::decode`
 /// over `context`) over the caller's `homes` and the instruction's property `plans`, where its row family
@@ -247,14 +262,16 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
     let admitted = match instruction.op().staged() {
         Some(Decoder::Flow) => true,
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
+        Some(Decoder::Call) => plans.call,
         _ => false,
     };
     let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };
     let miss = builder.create_block();
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
-    let mut frame = ClosedFrame { homes, miss, residue: false, plans };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None };
     let step = staged::step(&mut stage, &mut frame, operation);
     if frame.residue || has_predecessor(builder, miss) { return Err(Residue) }
+    if let Some(site) = frame.called { return Ok(Some(Stepped::Call(site))) }
     match step {
         staged::Step::Value(word) => {
             if let Some((word, rep)) = plans.defined(word) { homes.write(builder, instruction.result_register(), word, rep) }
