@@ -101,6 +101,9 @@ impl FunctionKind {
     }
 }
 
+/// The tag a Latin-1 string takes in a snapshot (ASCII takes 0 and wide units 1).
+const LATIN1_STRING_TAG: u8 = 2;
+
 impl JsString {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) {
         match self.units() {
@@ -109,7 +112,7 @@ impl JsString {
                 writer.bytes(bytes);
             }
             crate::vm::wtf16::Units::Latin1(bytes) => {
-                writer.u8(2);
+                writer.u8(LATIN1_STRING_TAG);
                 writer.bytes(bytes);
             }
             crate::vm::wtf16::Units::Wide(units) => {
@@ -129,7 +132,7 @@ impl JsString {
                 Self::from_unit_run(crate::vm::wtf16::Units::Ascii(bytes))
             }
             1 => Self::from_units(&reader.u16s()?),
-            2 => Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?)),
+            LATIN1_STRING_TAG => Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?)),
             _ => return Err(SnapshotError("invalid snapshot string".into())),
         })
     }

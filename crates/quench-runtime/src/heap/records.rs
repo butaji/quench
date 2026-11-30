@@ -21,6 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) type RecordId = u32;
 
+/// A hole keeps the ids from `HOLE` up to `HOLE_SPAN_FACTOR * HOLE`: the span it withholds is
+/// this many holes long.
+const HOLE_SPAN_FACTOR: usize = 2;
+/// The reserve beside the high water mark is a share of the live blocks: `1 / RESERVE_SHARE_DIVISOR`
+/// of them, at least `RESERVE_MIN_BLOCKS`.
+const RESERVE_SHARE_DIVISOR: usize = 4;
+
 /// What a record keeps alive, copied out for the reference-count barrier
 /// (`RecordSpace::rc_note`): the values its trace would push, read before a write changes them.
 /// Shape roots are left out.
@@ -740,7 +747,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             return Some(self.take_free_word_id());
         }
         if HOLE != 0 && self.next_id as usize == HOLE {
-            self.next_id = 2 * HOLE as RecordId;
+            self.next_id = (HOLE_SPAN_FACTOR * HOLE) as RecordId;
         }
         let id = self.next_id;
         if id as usize >= self.reserved {
@@ -760,7 +767,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Whether `id` lies in the ids `HOLE` keeps out of use.
     #[inline(always)]
     pub(super) const fn in_hole(id: RecordId) -> bool {
-        HOLE != 0 && id as usize >= HOLE && (id as usize) < 2 * HOLE
+        HOLE != 0 && id as usize >= HOLE && (id as usize) < HOLE_SPAN_FACTOR * HOLE
     }
 
     /// `RecordBlock::claim` on the block at `block_index`, which marks the block dirty.
@@ -1556,7 +1563,16 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         // The sweep set `young_floor` to the old high water mark; the ids between are free now.
         self.young_floor = lowered;
         let pivot = self.next_id as usize / RECORDS_PER_BLOCK;
-        let reserve = (self.live.div_ceil(RECORDS_PER_BLOCK) / 4).max(RESERVE_MIN_BLOCKS);
+        let released = self.releasable_blocks(pivot);
+        let returned = self.return_block_runs(&released);
+        self.free_cursor = if self.live < self.next_id as usize { self.next_id } else { 0 };
+        returned
+    }
+
+    /// The blocks `return_free_pages` releases, in order: the returnable ones beyond the reserve
+    /// on each side of `pivot`, the block the high water mark is in.
+    fn releasable_blocks(&mut self, pivot: usize) -> Vec<usize> {
+        let reserve = (self.live.div_ceil(RECORDS_PER_BLOCK) / RESERVE_SHARE_DIVISOR).max(RESERVE_MIN_BLOCKS);
         let mut released = Vec::new();
         let mut kept = 0;
         for index in pivot..self.blocks.len() {
@@ -1581,6 +1597,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             }
         }
         released.sort_unstable();
+        released
+    }
+
+    /// Returns the pages of the released blocks, `released` sorted; returns the bytes returned.
+    fn return_block_runs(&self, released: &[usize]) -> usize {
         let block_bytes = RECORDS_PER_BLOCK * size_of::<MaybeUninit<T>>();
         let mapped_bytes = self.reserved * size_of::<MaybeUninit<T>>();
         let page = page_bytes();
@@ -1598,7 +1619,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                 returned += end - start;
             }
         }
-        self.free_cursor = if self.live < self.next_id as usize { self.next_id } else { 0 };
         returned
     }
 
