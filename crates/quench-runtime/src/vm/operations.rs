@@ -399,24 +399,26 @@ fn numeric_integer_arithmetic_result(operation: NumberArithmetic, left: i32, rig
 mod integer_arithmetic_tests {
     use super::*;
 
+    fn check_integer_operator<const OP: u32>(left: i32, right: i32) {
+        let actual = integer_operator::<OP>(Value::integer(left), Value::integer(right)).unwrap();
+        let expected =
+            Value::number(number_operator::<OP>(f64::from(left), f64::from(right)).unwrap());
+        assert_eq!(actual, expected, "operator={OP} left={left} right={right}");
+        if let Some(raw) = int32_operator::<OP>(left, right) {
+            assert_eq!(Value::integer(raw), actual, "int32 operator={OP} left={left} right={right}");
+        } else {
+            assert!(actual.as_int().is_none(), "int32 declined operator={OP} left={left} right={right}");
+        }
+    }
+
+    fn check_operator_pair(left: i32, right: i32) {
+        check_integer_operator::<ADDITION>(left, right);
+        check_integer_operator::<SUBTRACTION>(left, right);
+        check_integer_operator::<MULTIPLICATION>(left, right);
+    }
+
     #[test]
     fn checked_integer_results_match_general_number_arithmetic() {
-        fn check<const OP: u32>(left: i32, right: i32) {
-            let actual = integer_operator::<OP>(Value::integer(left), Value::integer(right)).unwrap();
-            let expected =
-                Value::number(number_operator::<OP>(f64::from(left), f64::from(right)).unwrap());
-            assert_eq!(actual, expected, "operator={OP} left={left} right={right}");
-            if let Some(raw) = int32_operator::<OP>(left, right) {
-                assert_eq!(Value::integer(raw), actual, "int32 operator={OP} left={left} right={right}");
-            } else {
-                assert!(actual.as_int().is_none(), "int32 declined operator={OP} left={left} right={right}");
-            }
-        }
-        fn pair(left: i32, right: i32) {
-            check::<ADDITION>(left, right);
-            check::<SUBTRACTION>(left, right);
-            check::<MULTIPLICATION>(left, right);
-        }
         let square_boundary = i32::MAX.isqrt();
         let edges = [
             i32::MIN,
@@ -433,7 +435,7 @@ mod integer_arithmetic_tests {
         ];
         for left in edges {
             for right in edges {
-                pair(left, right);
+                check_operator_pair(left, right);
             }
         }
         const SAMPLE_COUNT: usize = 100_000;
@@ -441,7 +443,7 @@ mod integer_arithmetic_tests {
         let mut bits = 0_u64;
         for _ in 0..SAMPLE_COUNT {
             bits = bits.wrapping_add(SAMPLE_STEP);
-            pair(bits as i32, (bits >> i32::BITS) as i32);
+            check_operator_pair(bits as i32, (bits >> i32::BITS) as i32);
         }
     }
 }
