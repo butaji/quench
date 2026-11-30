@@ -110,40 +110,52 @@ impl Vm {
         cursor: &GeneralCodeCursor,
         pc: usize,
     ) -> Result<FrameOutcome, JsError> {
-        let (program, function) = (cursor.program, cursor.function);
+        let program = cursor.program;
         let previous_program = self.replace_active_program(program);
         let previous_global = self.realm.globals;
         let caller_registers = self.active_registers;
         let mut pending_calls = self.pending_call_stacks.pop().unwrap_or_default();
-        let outcome = (|| {
-            let _stack = self.enter_stack()?;
-            // As the loop checks before each step; a termination selects no guest handler.
-            self.check_execution_interrupt()?;
-            self.active_registers = self.frames[frame].registers.as_mut_ptr();
-            let mut executing = ExecutingProgram { id: program, retained: None };
-            let mut running = frame;
-            let pc = self.run_fast_lane(p, program, cursor.lane, &mut running, pc, &mut pending_calls, &mut executing, true);
-            let body = p.function(function as usize);
-            let stops_here = running == frame
-                && pending_calls.is_empty()
-                && executing.id == program
-                && !self.lane_completion.is_raised()
-                && pc < body.code.len();
-            if stops_here
-                && let Some(outcome) = self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
-            {
-                return Ok(outcome);
-            }
-            self.frames[running].pc = pc;
-            let raised = self.lane_completion.take_raised();
-            self.run_frames_after_lane_exit(p, running, &mut pending_calls, LaneExit { executing, raised })
-        })();
+        let outcome = self.run_lane_frame(p, frame, cursor, pc, &mut pending_calls);
         pending_calls.clear();
         self.pending_call_stacks.push(pending_calls);
         self.active_registers = caller_registers;
         self.restore_active_program(previous_program);
         self.switch_realm_global(previous_global);
         outcome
+    }
+
+    /// Runs the lane of `cursor`'s function from `pc` in `frame`, with its pending calls in `pending_calls`,
+    /// then returns the outcome of the frame (`run_frame_from_lane`, which sets up the program).
+    fn run_lane_frame(
+        &mut self,
+        p: &ResidualProgram,
+        frame: usize,
+        cursor: &GeneralCodeCursor,
+        pc: usize,
+        pending_calls: &mut Vec<PendingGeneralCall>,
+    ) -> Result<FrameOutcome, JsError> {
+        let (program, function) = (cursor.program, cursor.function);
+    let _stack = self.enter_stack()?;
+    // As the loop checks before each step; a termination selects no guest handler.
+    self.check_execution_interrupt()?;
+    self.active_registers = self.frames[frame].registers.as_mut_ptr();
+    let mut executing = ExecutingProgram { id: program, retained: None };
+    let mut running = frame;
+    let pc = self.run_fast_lane(p, program, cursor.lane, &mut running, pc, pending_calls, &mut executing, true);
+    let body = p.function(function as usize);
+    let stops_here = running == frame
+        && pending_calls.is_empty()
+        && executing.id == program
+        && !self.lane_completion.is_raised()
+        && pc < body.code.len();
+    if stops_here
+        && let Some(outcome) = self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+    {
+        return Ok(outcome);
+    }
+    self.frames[running].pc = pc;
+    let raised = self.lane_completion.take_raised();
+    self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
     }
 
     /// The outcome of frame `frame`, whose lane run stopped in it at `instruction` at `pc`
