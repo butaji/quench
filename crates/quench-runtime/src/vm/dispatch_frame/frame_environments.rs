@@ -80,6 +80,27 @@ impl Vm {
     /// with the binding's owner, so closures of earlier iterations and the activation keep
     /// seeing one binding (`EnvironmentSlots::iteration_copy`). A frame's and an environment
     /// activation's window's clones (`clone_environment_of`) are this one copy.
+    /// The environment whose dynamic bindings a copy of `source` shares: `None` when `source` holds none
+    /// and its function's names all resolve statically (so the copy keeps an unboxed scope of its own).
+    fn copy_binding_owner(&self, source: Value, program: ProgramId, function: u32) -> Result<Option<Value>, JsError> {
+        let never_binds_dynamically = self
+            .heap
+            .environment_bindings(source)
+            .is_some_and(Vec::is_empty)
+            && self.programs.residual(program).is_some_and(|p| {
+                p.function_get(function as usize).is_some_and(|function| {
+                    function.names_resolve_statically(p)
+                })
+            });
+        if never_binds_dynamically {
+            return Ok(None);
+        }
+        self.heap
+            .environment_binding_owner(source)
+            .map(Some)
+            .ok_or_else(|| JsError("invalid environment clone owner".into()))
+    }
+
     pub fn iteration_environment(
         &mut self,
         source: Value,
@@ -96,24 +117,7 @@ impl Vm {
         // `new.target` and any a direct eval declares. A function whose names all resolve
         // statically has no direct eval, so an activation holding none now never will, and
         // its copies keep an unboxed scope of their own.
-        let never_binds_dynamically = self
-            .heap
-            .environment_bindings(source)
-            .is_some_and(Vec::is_empty)
-            && self.programs.residual(program).is_some_and(|p| {
-                p.function_get(function as usize).is_some_and(|function| {
-                    function.names_resolve_statically(p)
-                })
-            });
-        let owner = if never_binds_dynamically {
-            None
-        } else {
-            Some(
-                self.heap
-                    .environment_binding_owner(source)
-                    .ok_or_else(|| JsError("invalid environment clone owner".into()))?,
-            )
-        };
+        let owner = self.copy_binding_owner(source, program, function)?;
         let Some(crate::heap::EnvironmentRecord {
             parent,
             function,
