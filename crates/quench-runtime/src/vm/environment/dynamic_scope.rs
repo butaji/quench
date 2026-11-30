@@ -9,7 +9,7 @@ impl Vm {
 
     /// The environment a captured name's binding is read from: the environment `named` reaches
     /// `depth` out of `caller`, for a capture; `None` for a local or no binding.
-    fn named_capture_owner(&self, caller: &dyn CallerView, named: Option<crate::bytecode::EvalBinding>) -> Option<Value> {
+    pub(super) fn named_capture_owner(&self, caller: &dyn CallerView, named: Option<crate::bytecode::EvalBinding>) -> Option<Value> {
         named.and_then(|binding| match binding.location {
             crate::bytecode::EvalBindingLocation::Capture { depth, .. } => {
                 self.caller_capture_env(caller, depth)
