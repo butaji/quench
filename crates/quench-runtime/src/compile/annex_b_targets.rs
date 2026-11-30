@@ -44,11 +44,7 @@ pub(super) fn parse_program_with<'a>(
     declared: Option<&mut crate::bytecode::DeclaredTypes>,
 ) -> ParserReturn<'a> {
     let flat = recognize == Recognize::Flat;
-    let recognize = recognize != Recognize::No && lazy_body_check.is_some() && crate::trace::Dev::Recognize.value() != Some("off");
-    // A parse that skims without checking (a direct eval's, `BodyFacts::parse_collecting`) also
-    // skims its arrows and class methods: their bodies compile on first call, and a body the
-    // skim declines is parsed whole. A parse that checks its bodies keeps both whole.
-    let skim_only = lazy_body_skim.is_some() && lazy_body_check.is_none();
+    let (recognize, skim_only) = lazy_parse_flags(recognize, lazy_body_check.is_some(), lazy_body_skim.is_some());
     let mut parsed = Parser::new(allocator, source, source_type)
         .with_options(ParseOptions {
             allow_call_assignment_targets: true,
@@ -70,6 +66,14 @@ pub(super) fn parse_program_with<'a>(
         admit_typed(allocator, &mut parsed.program, source_type, declared);
     }
     parsed
+}
+
+/// Whether a parse recognizes its lazy bodies, and whether it skims without checking. A parse
+/// that skims without checking (a direct eval's, `BodyFacts::parse_collecting`) also skims its
+/// arrows and class methods: their bodies compile on first call, and a body the skim declines is
+/// parsed whole. A parse that checks its bodies keeps both whole.
+fn lazy_parse_flags(recognize: Recognize, checks: bool, skims: bool) -> (bool, bool) {
+    (recognize != Recognize::No && checks && crate::trace::Dev::Recognize.value() != Some("off"), skims && !checks)
 }
 
 /// Every compile parse of typed text admits it here, so a body compiled later (lazily,

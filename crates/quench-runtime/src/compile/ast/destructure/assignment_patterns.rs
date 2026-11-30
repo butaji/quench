@@ -181,14 +181,7 @@ impl FunctionCompiler<'_, '_> {
     /// (`direct_array_pattern`), else the iterator protocol.
     pub(super) fn assign_array_pattern(&mut self, array: &ArrayAssignmentTarget<'_>, value: Register, direct: bool) {
         let targets = if !direct || array.rest.is_some() || array.elements.is_empty() || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize { None } else {
-            array.elements.iter().map(|element| match element {
-                None => Some(None),
-                Some(AssignmentTargetMaybeDefault::AssignmentTargetIdentifier(identifier)) => {
-                    let atom = self.owner.atom(identifier.name.as_str());
-                    self.stores_locally(atom, false).then_some(Some(atom))
-                }
-                Some(_) => None,
-            }).collect::<Option<Vec<_>>>()
+            self.local_targets(&array.elements)
         };
         let direct = targets.map(|targets| self.direct_array_pattern(value, &targets, false));
         let iterator = self.binding_iterator(value);
@@ -232,21 +225,10 @@ impl FunctionCompiler<'_, '_> {
             || literal.elements.len() < array.elements.len() || literal.elements.len() > u16::MAX as usize {
             return None;
         }
-        let targets = array.elements.iter().map(|element| match element {
-            None => Some(None),
-            Some(AssignmentTargetMaybeDefault::AssignmentTargetIdentifier(identifier)) => {
-                let atom = self.owner.atom(identifier.name.as_str());
-                self.stores_locally(atom, false).then_some(Some(atom))
-            }
-            Some(_) => None,
-        }).collect::<Option<Vec<_>>>()?;
+        let targets = self.local_targets(&array.elements)?;
         let expressions = literal.elements.iter().map(ArrayExpressionElement::as_expression).collect::<Option<Vec<_>>>()?;
         // Each value in a register of its own: a store may overwrite a local an element read (`[a, b] = [b, a]`).
-        let values = expressions.iter().map(|expression| {
-            let register = self.reg();
-            self.expression_into(expression, register);
-            register
-        }).collect::<Vec<_>>();
+        let values = self.evaluate_into_fresh_registers(&expressions);
         let fits = self.reg();
         self.emit(Op::Unary, fits, values[0], 0, crate::bytecode::UNARY_FRESH_ARRAY_PATTERN);
         let made = self.emit(Op::JumpFalse, fits, 0, 0, 0);
@@ -255,15 +237,49 @@ impl FunctionCompiler<'_, '_> {
         }
         let done = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(made);
+        let made = self.make_array_of(&values);
+        // The made array's iteration is not intact either: the protocol, with no direct reads.
+        self.assign_array_pattern(array, made, false);
+        self.patch(done);
+        Some(made)
+    }
+
+    /// The local each element of an array pattern stores to (`None` for an elision), when every
+    /// element is an elision or a plain identifier that `stores_locally` accepts.
+    fn local_targets(&mut self, elements: &[Option<AssignmentTargetMaybeDefault<'_>>]) -> Option<Vec<Option<Atom>>> {
+        elements
+            .iter()
+            .map(|element| match element {
+                None => Some(None),
+                Some(AssignmentTargetMaybeDefault::AssignmentTargetIdentifier(identifier)) => {
+                    let atom = self.owner.atom(identifier.name.as_str());
+                    self.stores_locally(atom, false).then_some(Some(atom))
+                }
+                Some(_) => None,
+            })
+            .collect()
+    }
+
+    /// Each expression evaluated in order into a fresh register.
+    fn evaluate_into_fresh_registers(&mut self, expressions: &[&Expression<'_>]) -> Vec<Register> {
+        expressions
+            .iter()
+            .map(|expression| {
+                let register = self.reg();
+                self.expression_into(expression, register);
+                register
+            })
+            .collect()
+    }
+
+    /// A fresh array holding `values` in order.
+    fn make_array_of(&mut self, values: &[Register]) -> Register {
         let made = self.reg();
         self.emit(Op::MakeArray, made, 0, 0, values.len() as u32);
         for (index, value) in values.iter().enumerate() {
             self.emit(Op::DefineArrayElement, *value, made, 0, index as u32);
         }
-        // The made array's iteration is not intact either: the protocol, with no direct reads.
-        self.assign_array_pattern(array, made, false);
-        self.patch(done);
-        Some(made)
+        made
     }
 
     /// The direct reads of an array pattern whose `targets` (an atom, or `None` for an

@@ -12,11 +12,18 @@ use oxc_span::Span;
 
 use super::admit::Export;
 
+/// The statements a namespace head holds: its declaration and the object it fills.
+const HEAD_STATEMENTS: usize = 2;
+/// The names of a dotted namespace paired up, and the statements of each nested block: the
+/// object for the inner name, then the block of the rest.
+const NAME_PAIR: usize = 2;
+const NESTED_BLOCK_STATEMENTS: usize = 2;
+
 /// The statements that open namespace `name` in its list: its declaration when `first`, then
 /// the object it fills. `kind`: the binding keyword of the enclosing list.
 pub(super) fn head<'a>(allocator: &'a Allocator, span: Span, name: &str, first: bool, how: Export<'_>, kind: VariableDeclarationKind) -> Vec<Statement<'a>> {
     let emit = Emit::new(allocator, span);
-    let mut statements = Vec::with_capacity(2);
+    let mut statements = Vec::with_capacity(HEAD_STATEMENTS);
     if first {
         statements.push(match how {
             Export::Module => emit.export(emit.var_declaration(VariableDeclarationKind::Var, name, None)),
@@ -41,9 +48,9 @@ pub(super) fn publish<'a>(allocator: &'a Allocator, span: Span, namespace: &str,
 pub(super) fn body<'a>(allocator: &'a Allocator, span: Span, names: &[String], statements: ArenaVec<'a, Statement<'a>>) -> Statement<'a> {
     let emit = Emit::new(allocator, span);
     let mut inner = emit.block(statements);
-    for pair in names.windows(2).rev() {
+    for pair in names.windows(NAME_PAIR).rev() {
         let object = emit.declare(VariableDeclarationKind::Let, &pair[1], Some(emit.member_object(&pair[0], &pair[1])));
-        let mut statements = ArenaVec::with_capacity_in(2, &emit.allocator);
+        let mut statements = ArenaVec::with_capacity_in(NESTED_BLOCK_STATEMENTS, &emit.allocator);
         statements.push(object);
         statements.push(inner);
         inner = emit.block(statements);

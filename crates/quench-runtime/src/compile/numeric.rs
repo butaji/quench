@@ -7,6 +7,8 @@ use super::rewrite::{LOCAL_READERS, NOP, NUMERIC_INDEX_CONSUMERS, NUMERIC_LOCAL_
 
 const LOCAL_BINDING_STORE_OP: Op = the_op(Traits::LOCAL_BINDING_STORE);
 const PLAIN_LOCAL_STORE_OP: Op = the_op(Traits::PLAIN_LOCAL_STORE);
+/// The instructions a window rule reads from a `pc`: the live ones, up to three.
+const RULE_WINDOW_LEN: usize = 3;
 
 type Rule = fn(&[Instr]) -> Option<NumericLocalStoreTarget>;
 
@@ -54,11 +56,11 @@ pub(super) fn apply(function: &mut Function, live: Option<&[RegisterSet]>) {
             continue;
         }
         // The rules read the live instructions from `pc`, the `Nop`s they fall through skipped.
-        let window: smallvec::SmallVec<[Instr; 3]> = function.code[pc..]
+        let window: smallvec::SmallVec<[Instr; RULE_WINDOW_LEN]> = function.code[pc..]
             .iter()
             .copied()
             .filter(|instruction| instruction.op() != NOP)
-            .take(3)
+            .take(RULE_WINDOW_LEN)
             .collect();
         if let Some(target) = RULES.iter().find_map(|rule| rule(&window[..])) {
             function.code[pc].set_numeric_local_store_target(Some(target));

@@ -82,11 +82,19 @@ impl ParsedProgramShape<'_> {
         if matches!(self, Self::FirstCallChunk(_)) {
             return Stubbing { functions: true, arrows: true, skim: true };
         }
-        let eval = matches!(self, Self::Eval(..));
-        let direct = eval && !replayable && (source_bytes >= DIRECT_EVAL_STUB_BYTES || crate::trace::Dev::DirectEvalStubs.on());
+        let direct = self.direct_eval_stubbed(replayable, source_bytes);
         let script = matches!(self, Self::FirstCallScript) && !module && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
         let dynamic = matches!(self, Self::DynamicFunction { eager: false, .. }) && source_bytes >= FIRST_CALL_SCRIPT_BYTES;
+        let eval = matches!(self, Self::Eval(..));
         Stubbing { functions: (eval || script) && replayable || direct || dynamic, arrows: direct, skim: direct || script }
+    }
+
+    /// Whether a direct eval's source is stubbed: an unreplayable eval at or past
+    /// `DIRECT_EVAL_STUB_BYTES`, or any eval when the `DirectEvalStubs` trace is on.
+    fn direct_eval_stubbed(self, replayable: bool, source_bytes: usize) -> bool {
+        matches!(self, Self::Eval(..))
+            && !replayable
+            && (source_bytes >= DIRECT_EVAL_STUB_BYTES || crate::trace::Dev::DirectEvalStubs.on())
     }
 
     /// Where in the source lazily parsed bodies begin (`lazy_bodies::parse`): past a chunk's

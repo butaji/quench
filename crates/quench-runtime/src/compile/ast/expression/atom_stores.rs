@@ -11,18 +11,29 @@ impl FunctionCompiler<'_, '_> {
         let binding_kind = self.lexical_binding_kind(source_atom);
         if self.dynamic_eval || self.with_depth != 0 || self.with_depth != self.inherited_with_depth
             || (!initializing && binding_kind != LexicalBindingKind::Mutable)
-            || self.owner.atoms[source_atom as usize].contains("\0quench:class-binding:")
+            || self.is_class_binding(source_atom)
         {
             return false;
         }
         let lexical = self.active_lexical_binding(source_atom);
         let compiler_binding = self.is_compiler_binding(source_atom);
         let atom = lexical.unwrap_or(source_atom);
-        if self.owner.atoms[atom as usize].contains("\0quench:class-binding:") {
+        if self.is_class_binding(atom) {
             return false;
         }
-        let mirrored = lexical.is_none() && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
-        !mirrored && (self.frame_var(atom) || lexical.is_some() || compiler_binding) && self.local_slots.contains_key(&atom)
+        self.has_promoted_slot(atom, lexical.is_some(), compiler_binding)
+    }
+
+    /// Whether the binding `atom` is a class's own binding (its name is compiler-generated).
+    fn is_class_binding(&self, atom: Atom) -> bool {
+        self.owner.atoms[atom as usize].contains("\0quench:class-binding:")
+    }
+
+    /// Whether the local `atom` has a register slot a store may write: a binding of this frame or
+    /// a lexical or compiler binding, and not a mirrored module or script binding of the top level.
+    fn has_promoted_slot(&self, atom: Atom, lexical: bool, compiler_binding: bool) -> bool {
+        let mirrored = !lexical && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
+        !mirrored && (self.frame_var(atom) || lexical || compiler_binding) && self.local_slots.contains_key(&atom)
     }
 
     pub(crate) fn store_atom(&mut self, atom: Atom, value: Register) {

@@ -159,24 +159,7 @@ impl FunctionCompiler<'_, '_> {
                 let atom = self.owner.atom(identifier.name.as_str());
                 self.prepare_assignment_name_settled(atom, settled)
             }
-            SimpleAssignmentTarget::StaticMemberExpression(member) => {
-                let atom = self.owner.atom(member.property.name.as_str());
-                if matches!(&member.object, Expression::Super(_)) {
-                    let base = self.expression(&member.object);
-                    let receiver = self.load_this_value();
-                    let key = self.literal(Constant::String(member.property.name.as_str().into()));
-                    AssignmentReference::SuperField {
-                        base,
-                        key,
-                        receiver,
-                    }
-                } else if matches!(&member.object, Expression::ThisExpression(_)) {
-                    AssignmentReference::ThisField(atom)
-                } else {
-                    let object = self.expression(&member.object);
-                    AssignmentReference::Field { object, atom }
-                }
-            }
+            SimpleAssignmentTarget::StaticMemberExpression(member) => self.static_member_reference(member),
             SimpleAssignmentTarget::PrivateFieldExpression(member) => {
                 let atom = self.owner.private_name_atom(member.field.span);
                 let object = self.expression(&member.object);
@@ -184,29 +167,55 @@ impl FunctionCompiler<'_, '_> {
             }
             SimpleAssignmentTarget::ComputedMemberExpression(member) => {
                 if matches!(&member.object, Expression::Super(_)) {
-                    let receiver = self.load_this_value();
-                    let key = self.expression(&member.expression);
-                    // Evaluate the key expression before GetSuperBase, but
-                    // retain the resulting base before ToPropertyKey (which
-                    // occurs when the reference is consumed).
-                    let base = self.expression(&member.object);
-                    AssignmentReference::SuperIndex {
-                        base,
-                        key,
-                        receiver,
-                    }
+                    self.super_index_reference(member)
                 } else {
                     self.computed_reference(member)
                 }
             }
             _ => {
-                self.owner
-                    .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
+                self.owner.reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
                 AssignmentReference::Name {
                     atom: self.owner.atom("undefined"),
                     environment: None,
                 }
             }
+        }
+    }
+
+    /// The reference of a static member `object.name`: a `super` base, a `this` receiver, or an
+    /// object read before the field's store.
+    fn static_member_reference(&mut self, member: &StaticMemberExpression<'_>) -> AssignmentReference {
+        let atom = self.owner.atom(member.property.name.as_str());
+        if matches!(&member.object, Expression::Super(_)) {
+            let base = self.expression(&member.object);
+            let receiver = self.load_this_value();
+            let key = self.literal(Constant::String(member.property.name.as_str().into()));
+            AssignmentReference::SuperField {
+                base,
+                key,
+                receiver,
+            }
+        } else if matches!(&member.object, Expression::ThisExpression(_)) {
+            AssignmentReference::ThisField(atom)
+        } else {
+            let object = self.expression(&member.object);
+            AssignmentReference::Field { object, atom }
+        }
+    }
+
+    /// The reference of a `super[key]` member: the key is evaluated before the base, which is
+    /// retained before its property key is converted (when the reference is consumed).
+    fn super_index_reference(&mut self, member: &ComputedMemberExpression<'_>) -> AssignmentReference {
+        let receiver = self.load_this_value();
+        let key = self.expression(&member.expression);
+        // Evaluate the key expression before GetSuperBase, but
+        // retain the resulting base before ToPropertyKey (which
+        // occurs when the reference is consumed).
+        let base = self.expression(&member.object);
+        AssignmentReference::SuperIndex {
+            base,
+            key,
+            receiver,
         }
     }
 
