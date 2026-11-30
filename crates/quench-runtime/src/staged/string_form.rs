@@ -6,6 +6,9 @@
 
 use core::mem::{offset_of, size_of};
 
+/// The words the shared-units offset skips before its units.
+const SHARED_UNITS_OFFSET_WORDS: u64 = 2;
+
 /// A short record's inline ASCII text: its unit count, then its units (`#[repr(C)]`).
 #[repr(C)]
 pub(crate) struct ShortAsciiHead<Bytes> {
@@ -52,7 +55,7 @@ pub(crate) const SHARED_LENGTH_OFFSET: i32 = SHARED_POINTER_OFFSET + size_of::<u
 /// the compiler's own `Rc` against it (`vm::wtf16::native_string`).
 #[inline]
 pub(crate) const fn shared_units_offset() -> u64 {
-    2 * size_of::<usize>() as u64
+    SHARED_UNITS_OFFSET_WORDS * size_of::<usize>() as u64
 }
 
 /// A prefix form: the tag byte, the handle to the append buffer, then the prefix's unit count

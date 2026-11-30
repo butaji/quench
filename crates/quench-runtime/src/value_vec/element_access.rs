@@ -84,9 +84,13 @@ impl ValueArena {
     #[inline(always)]
     pub(crate) unsafe fn narrow_set(&mut self, vector: ValueVec, index: usize, narrow: u32) {
         debug_assert!(vector.is_narrow() && index < self.len(vector));
-        let half = if cfg!(target_endian = "little") { index % 2 } else { 1 - index % 2 };
+        let half = if cfg!(target_endian = "little") {
+            index % NARROW_VALUES_PER_WORD
+        } else {
+            NARROW_VALUES_PER_WORD - 1 - index % NARROW_VALUES_PER_WORD
+        };
         // SAFETY: the caller's run was allocated from `values` and remains reserved.
-        unsafe { self.values.as_mut_ptr().add(vector.start() + index / 2).cast::<u32>().add(half).write(narrow) };
+        unsafe { self.values.as_mut_ptr().add(vector.start() + index / NARROW_VALUES_PER_WORD).cast::<u32>().add(half).write(narrow) };
     }
 
     /// The values of the narrow vector `vector`, decoded: what a store that widens it copies.
@@ -184,12 +188,16 @@ impl ValueArena {
     }
 
     /// The narrow words of the `length` values at `source`, each of which has a narrow form.
-    pub(super) fn narrow_words_of(&self, source: usize, length: usize) -> smallvec::SmallVec<[Value; 16]> {
+    pub(super) fn narrow_words_of(&self, source: usize, length: usize) -> smallvec::SmallVec<[Value; NARROW_WORDS_INLINE]> {
         (0..narrow_words(length)).map(|word| {
-            let low = self.values[source + 2 * word].to_narrow().expect("checked narrow");
-            let high = if 2 * word + 1 < length { self.values[source + 2 * word + 1].to_narrow().expect("checked narrow") } else { 0 };
+            let low = self.values[source + NARROW_VALUES_PER_WORD * word].to_narrow().expect("checked narrow");
+            let high = if NARROW_VALUES_PER_WORD * word + 1 < length {
+                self.values[source + NARROW_VALUES_PER_WORD * word + 1].to_narrow().expect("checked narrow")
+            } else {
+                0
+            };
             let (first, second) = if cfg!(target_endian = "little") { (low, high) } else { (high, low) };
-            Value::from_bits(u64::from(first) | u64::from(second) << 32)
+            Value::from_bits(u64::from(first) | u64::from(second) << HALF_WORD_BITS)
         }).collect()
     }
 }

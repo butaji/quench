@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::units::MILLISECONDS_PER_SECOND;
+
 /// How far the virtual clock moves on each read: enough that two reads differ, as
 /// benchmark harnesses divide by elapsed time.
 const VIRTUAL_STEP_NS: u64 = 100_000;
@@ -20,6 +22,12 @@ const VIRTUAL_EPOCH_SECS: u64 = 1_767_225_600;
 const VIRTUAL_RANDOM_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
+/// Nanoseconds in a millisecond, as the float clock readings count them.
+const NANOSECONDS_PER_MILLISECOND: f64 = 1e6;
+/// Nanoseconds in a second, as the float clock readings count them.
+const NANOSECONDS_PER_SECOND: f64 = 1_000_000_000.0;
+/// Where the monotonic clock's virtual origin sits: a day of nanoseconds past zero.
+const VIRTUAL_MONOTONIC_ORIGIN_NS: f64 = 86_400.0 * NANOSECONDS_PER_SECOND;
 
 /// Whether a build-time evaluation watches the program's inputs from its environment
 /// (`watch_inputs`): strict AOT runs an entry at build time, and a run that read the clock
@@ -99,17 +107,17 @@ pub fn unix_millis() -> f64 {
         let mut time: libc::timespec = unsafe { std::mem::zeroed() };
         // SAFETY: `time` is a valid out-pointer for the call.
         if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut time) } == 0 && time.tv_sec >= 0 {
-            return time.tv_sec as f64 * 1000.0 + time.tv_nsec as f64 / 1e6;
+            return time.tv_sec as f64 * MILLISECONDS_PER_SECOND + time.tv_nsec as f64 / NANOSECONDS_PER_MILLISECOND;
         }
     }
-    system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
+    system_now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * MILLISECONDS_PER_SECOND
 }
 
 /// A monotonic clock in nanoseconds (`CLOCK_MONOTONIC` by default); `None` where unavailable.
 pub fn monotonic_ns() -> Option<f64> {
     if is_virtual() {
         // Offset by a day so that origins taken from it are never zero.
-        return Some(86_400.0 * 1e9 + virtual_tick() as f64);
+        return Some(VIRTUAL_MONOTONIC_ORIGIN_NS + virtual_tick() as f64);
     }
     #[cfg(unix)]
     {
@@ -117,7 +125,7 @@ pub fn monotonic_ns() -> Option<f64> {
         if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } != 0 {
             return None;
         }
-        Some(time.tv_sec as f64 * 1_000_000_000.0 + time.tv_nsec as f64)
+        Some(time.tv_sec as f64 * NANOSECONDS_PER_SECOND + time.tv_nsec as f64)
     }
     #[cfg(not(unix))]
     {

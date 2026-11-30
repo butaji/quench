@@ -11,13 +11,28 @@ use super::wasm_state::WasmStateOperation;
 use super::{Constant, DecodeContext, Operation};
 use crate::bytecode::{Op, WideInstruction};
 
+/// The aliases `crate_alias_failures` checks: one per wasm row that has an alias.
+const ALIAS_CASES: usize = 11;
+
+/// The slots of a decode context's constant table.
+const DECODE_CONTEXT_SLOTS: usize = 4;
+
+/// The number a sampled constant holds: a double (its raw bits are no tag).
+const SAMPLE_OFFSET: f64 = 0.5;
+
+/// The immediates each sampled operand triple is decoded with.
+const IMMEDIATE_SAMPLES: u32 = 48;
+
+/// The operand triples each immediate is decoded with: a spread of registers and zeros.
+const SAMPLE_OPERANDS: [(u16, u16, u16); 3] = [(1, 2, 3), (0, 1, 0), (1, 0, 0)];
+
 type Row = Operation<u64, ()>;
 type Is = fn(&Row) -> bool;
 
 /// The names of the pinned aliases, in order, and every way one fails its pin.
 #[doc(hidden)]
 pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
-    let aliases: [(&str, fn(Op) -> bool, Is); 11] = [
+    let aliases: [(&str, fn(Op) -> bool, Is); ALIAS_CASES] = [
         ("wasm_branch_table", super::wasm_branch_table, |o| matches!(o, Operation::BranchTable(_))),
         ("wasm_simd", super::wasm_simd, |o| matches!(o, Operation::WasmVector(VectorOperation::Operator { .. }))),
         ("wasm_simd_shuffle", super::wasm_simd_shuffle, |o| matches!(o, Operation::WasmVector(VectorOperation::Shuffle { .. }))),
@@ -30,13 +45,13 @@ pub fn crate_alias_failures() -> (Vec<&'static str>, Vec<String>) {
         ("wasm_array_new_defaulted", super::wasm_array_new_defaulted, |_| true),
         ("wasm_array_new_fixed", super::wasm_array_new_fixed, |_| true),
     ];
-    let constants = [Constant::untyped(crate::Value::UNDEFINED); 4];
+    let constants = [Constant::untyped(crate::Value::UNDEFINED); DECODE_CONTEXT_SLOTS];
     // A generic access's offset is a raw 64-bit constant: a double's bits, which no tag claims.
-    let offsets = [Constant::untyped(crate::Value::number(0.5)); 4];
+    let offsets = [Constant::untyped(crate::Value::number(SAMPLE_OFFSET)); DECODE_CONTEXT_SLOTS];
     let contexts = [DecodeContext::EMPTY, DecodeContext { constants: &constants, constant_at: None, method_sites: &[] },
         DecodeContext { constants: &offsets, constant_at: None, method_sites: &[] }];
     let decodes = |op: Op, is: Is| {
-        (0..48u32).any(|imm| [(1u16, 2u16, 3u16), (0, 1, 0), (1, 0, 0)].iter().any(|&(a, b, c)| {
+        (0..IMMEDIATE_SAMPLES).any(|imm| SAMPLE_OPERANDS.iter().any(|&(a, b, c)| {
             let record = WideInstruction::new(op, a, b, c, imm);
             contexts.iter().any(|&context| Row::decode(record, context).is_some_and(|o| is(&o)))
                 || Row::decode_lane(record).is_some_and(|o| is(&o))

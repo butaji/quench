@@ -6,6 +6,9 @@
 
 use std::ops::Range;
 
+/// Bytes in a wide (16-bit) string unit.
+const WIDE_UNIT_BYTES: usize = 2;
+
 /// The filler of `padStart` and `padEnd` when none is given.
 pub(crate) const PAD_FILL: &[u8] = b" ";
 
@@ -25,7 +28,7 @@ pub(crate) fn is_ecma_whitespace(unit: u16) -> bool {
 /// The units that `trim`, `trimStart` or `trimEnd` keeps of `units` (bytes of an ASCII or Latin-1
 /// string, or wide units): the staged row (`strings::trim_bounds`) on `Concrete`, over the units in place.
 pub(crate) fn trim_range<T: Copy + Into<u16>>(units: &[T], from_start: bool, from_end: bool) -> Range<usize> {
-    let width = if size_of::<T>() == 2 { super::builtins::UnitWidth::Wide } else { super::builtins::UnitWidth::Narrow };
+    let width = if size_of::<T>() == WIDE_UNIT_BYTES { super::builtins::UnitWidth::Wide } else { super::builtins::UnitWidth::Narrow };
     let mut stage = super::Concrete::new(std::ptr::null());
     let (start, end) = super::strings::trim_bounds(&mut stage, width, units.as_ptr() as u64, units.len() as u64, (from_start, from_end));
     start as usize..end as usize
@@ -67,9 +70,9 @@ pub(crate) fn pad_length(len: usize, target: usize) -> Option<usize> {
 /// `text` written into `out`, the rest of `out` filled with repeats of `fill` (non-empty): at its
 /// end when `at_end` (`padEnd`), else at its start (`padStart`).
 pub(crate) fn pad_into<T: Copy>(out: &mut [T], text: &[T], fill: &[T], at_end: bool) {
-    assert!(out.len() > text.len() && !fill.is_empty() && size_of::<T>() <= 2);
+    assert!(out.len() > text.len() && !fill.is_empty() && size_of::<T>() <= WIDE_UNIT_BYTES);
     let mut stage = super::Concrete::new(std::ptr::null());
-    super::strings::pad_into_row(&mut stage, size_of::<T>() == 2, out.as_mut_ptr() as u64, out.len() as u64,
+    super::strings::pad_into_row(&mut stage, size_of::<T>() == WIDE_UNIT_BYTES, out.as_mut_ptr() as u64, out.len() as u64,
         text.as_ptr() as u64, text.len() as u64, fill.as_ptr() as u64, fill.len() as u64, at_end);
 }
 

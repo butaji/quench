@@ -5,6 +5,27 @@
 
 /// The largest magnitude a time value holds (`TimeClip`'s limit).
 pub const DATE_TIME_CLIP_LIMIT_MS: f64 = 8.64e15;
+
+/// The last month (January or February) whose day counts in the previous civil year.
+const JAN_FEB_LAST_MONTH: f64 = 2.0;
+
+/// Months a March-based year shifts its month numbers back by (`MakeDay`'s civil form).
+const MARCH_BASED_SHIFT: f64 = 3.0;
+
+/// Months a January-based month number wraps forward by to be March-based.
+const MARCH_BASED_WRAP: f64 = 9.0;
+
+/// The offset of the day-of-year cycle segment.
+const DAY_OF_YEAR_OFFSET: f64 = 2.0;
+
+/// The divisor of the day-of-year cycle segment.
+const DAY_OF_YEAR_SCALE: f64 = 5.0;
+
+/// Years between leap years, in the civil form.
+const LEAP_CYCLE_YEARS: f64 = 4.0;
+
+/// Years in a century, in the civil form.
+const CENTURY_YEARS: f64 = 100.0;
 const DATE_MILLISECONDS_PER_DAY: i64 = 86_400_000;
 const DATE_SECONDS_PER_MINUTE_I64: i64 = 60;
 const DATE_MINUTES_PER_HOUR_I64: i64 = 60;
@@ -78,16 +99,16 @@ pub(crate) fn date_parts_of(whole: i64) -> Option<DateParts> {
 /// by the cycle arithmetic of `MakeDay`'s civil form, over the spec's floating-point Numbers.
 #[cfg(not(stencil_build))]
 pub(crate) fn days_from_civil(year: f64, month: f64, day: f64) -> f64 {
-    let year = year - f64::from(month <= 2.0);
+    let year = year - f64::from(month <= JAN_FEB_LAST_MONTH);
     let years_per_cycle = DATE_YEARS_PER_CYCLE as f64;
     let days_per_cycle = DATE_DAYS_PER_CYCLE as f64;
     let era = (year / years_per_cycle).floor();
     let year_of_era = year - era * years_per_cycle;
-    let month = month + if month > 2.0 { -3.0 } else { 9.0 };
+    let month = month + if month > JAN_FEB_LAST_MONTH { -MARCH_BASED_SHIFT } else { MARCH_BASED_WRAP };
     let day_of_year =
-        ((DATE_MONTHS_PER_CYCLE_SEGMENT as f64 * month + 2.0) / 5.0).floor() + day - 1.0;
-    era * days_per_cycle + year_of_era * DATE_DAYS_PER_YEAR as f64 + (year_of_era / 4.0).floor()
-        - (year_of_era / 100.0).floor()
+        ((DATE_MONTHS_PER_CYCLE_SEGMENT as f64 * month + DAY_OF_YEAR_OFFSET) / DAY_OF_YEAR_SCALE).floor() + day - 1.0;
+    era * days_per_cycle + year_of_era * DATE_DAYS_PER_YEAR as f64 + (year_of_era / LEAP_CYCLE_YEARS).floor()
+        - (year_of_era / CENTURY_YEARS).floor()
         + day_of_year
         - DATE_EPOCH_DAY_OFFSET as f64
 }

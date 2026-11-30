@@ -14,6 +14,12 @@ use crate::bytecode::{Op, WideInstruction};
 #[cfg(not(stencil_build))]
 use crate::wasm::integer::I32BinaryOperator;
 
+/// The int32 sign bit, flipped to order signed words as unsigned ones.
+const SIGN_FLIP_WORD: u64 = 0x8000_0000;
+
+/// The low 32 bits of a word, the int32 word a jump's sum keeps.
+const WORD32_MASK: u64 = 0xffff_ffff;
+
 /// An i32 comparison: its relation, and for an order whether it compares signed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum WasmRelation {
@@ -36,6 +42,14 @@ impl WasmRelation {
             I32BinaryOperator::LessUnsigned => Self::Less { signed: false },
             I32BinaryOperator::GreaterSigned => Self::Greater { signed: true },
             I32BinaryOperator::GreaterUnsigned => Self::Greater { signed: false },
+            _ => return Self::of_inclusive(operator),
+        })
+    }
+
+    /// The `of` relations that include equality: the `<=` and `>=` comparisons.
+    #[cfg(not(stencil_build))]
+    fn of_inclusive(operator: I32BinaryOperator) -> Option<Self> {
+        Some(match operator {
             I32BinaryOperator::LessEqualSigned => Self::LessEqual { signed: true },
             I32BinaryOperator::LessEqualUnsigned => Self::LessEqual { signed: false },
             I32BinaryOperator::GreaterEqualSigned => Self::GreaterEqual { signed: true },
@@ -104,8 +118,8 @@ impl WasmJump {
 /// `word` is zero-extended, so the flip and the 32-bit mask are one add and one and.
 #[inline(always)]
 fn signed_key<S: Stage>(stage: &mut S, word: S::Word) -> S::Word {
-    let flipped = stage.add_imm(word, 0x8000_0000u64);
-    stage.and_imm(flipped, 0xffff_ffffu64)
+    let flipped = stage.add_imm(word, SIGN_FLIP_WORD);
+    stage.and_imm(flipped, WORD32_MASK)
 }
 
 /// The two words an order compares: as they are, or with their sign bits flipped where `signed`.
@@ -197,7 +211,7 @@ pub(crate) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &m
             };
             let addend = stage.constant(u64::from(addend as u32));
             let sum = stage.add(word, addend);
-            let sum = stage.and_imm(sum, 0xffff_ffffu64);
+            let sum = stage.and_imm(sum, WORD32_MASK);
             let value = frame.int_result(stage, sum);
             let fact = frame.int_fact();
             frame.write(stage, destination, value, fact);

@@ -12,6 +12,9 @@ use crate::WasmType;
 use crate::WasmValue;
 use crate::wasm::V128_BYTES;
 
+/// Bits in a v128 vector, the lanes an immediate may name are counted in.
+const LANE_VECTOR_BITS: u32 = 128;
+
 pub const SELECTOR_LANE_BITS: u32 = u8::BITS;
 const SELECTOR_LANE_MASK: u32 = u8::MAX as u32;
 
@@ -79,7 +82,7 @@ impl SimdKernel {
 /// one otherwise.
 const fn lane_count(indexed: &[&str], width: u32) -> u32 {
     match indexed {
-        [_] => 128 / width,
+        [_] => LANE_VECTOR_BITS / width,
         _ => 1,
     }
 }

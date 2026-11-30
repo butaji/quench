@@ -8,6 +8,11 @@ use crate::heap::{NATIVE_OBJECT_LAYOUT as OBJECT, PlainPropertyStorage};
 use crate::typed_ir::Representation;
 use crate::value::{NarrowLayout, ValueLayout};
 
+/// Bytes in a layout table entry's stride unit: a `Value` word of the layout table.
+const LAYOUT_ENTRY_BYTES: u64 = 8;
+/// Bits in a byte, for a narrow slot's byte offset.
+const OBJECT_BYTE_BITS: u32 = 8;
+
 /// Bytes in one half of a packed payload word, the stride of a packed slot.
 pub(crate) const HALF_BYTES: u64 = std::mem::size_of::<u32>() as u64;
 
@@ -79,7 +84,7 @@ pub struct Layout<W, C> {
 pub(crate) fn layout_entry<S: Stage>(stage: &mut S, at: super::region::Access, record: S::Word) -> S::Word {
     let id = stage.load_u32(at, record, OBJECT.layout_offset as i32);
     let base = stage.table(super::Table::Layouts);
-    let offset = stage.mul_imm(id, 8u64);
+    let offset = stage.mul_imm(id, LAYOUT_ENTRY_BYTES);
     stage.add(base, offset)
 }
 
@@ -592,7 +597,7 @@ pub(crate) fn read_slot_at<S: Stage>(stage: &mut S, layout: Layout<S::Word, S::C
             #[inline(always)] |stage| packed_read_at(stage, packed, index, rep), #[inline(always)] |stage| flat_read_at(stage, flat, index, rep)),
         Slots::Narrow(base) => {
             debug_assert!(rep != Representation::Float64, "a narrow run holds narrow values, never a raw double");
-            let offset = stage.mul_imm(index, u64::from(u32::BITS / 8));
+            let offset = stage.mul_imm(index, u64::from(u32::BITS / OBJECT_BYTE_BITS));
             let address = stage.add(base, offset);
             let narrow = stage.load_u32(Region::ObjectSlots.mutable(), address, 0);
             decode_narrow(stage, narrow)
@@ -627,7 +632,7 @@ fn packed_read_at<S: Stage>(stage: &mut S, packed: Packed<S::Word>, index: S::Wo
 #[inline(always)]
 fn narrow_read<S: Stage>(stage: &mut S, base: S::Word, slot: u16, _rep: Representation) -> S::Word {
     const _: () = assert!(cfg!(target_endian = "little"), "narrow slot i is the u32 at byte 4 * i");
-    let offset = stage.site(u64::from(slot) * u64::from(u32::BITS / 8));
+    let offset = stage.site(u64::from(slot) * u64::from(u32::BITS / OBJECT_BYTE_BITS));
     let address = stage.add_imm(base, offset);
     let narrow = stage.load_u32(Region::ObjectSlots.mutable(), address, 0);
     decode_narrow(stage, narrow)

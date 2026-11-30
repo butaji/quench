@@ -12,6 +12,15 @@ use crate::heap::TypedArrayKind;
 use crate::typed_ir::{IntRange, Type};
 use crate::Value;
 
+/// Bytes in the eight-byte word a field of at most eight bytes is read through.
+const TYPED_FIELD_WORD_BYTES: usize = 8;
+/// Bytes in a binary16 element.
+const TYPED_FLOAT16_BYTES: usize = 2;
+/// Bytes in a binary32 element.
+const TYPED_FLOAT32_BYTES: usize = 4;
+/// Bytes in a binary64 element.
+const TYPED_FLOAT64_BYTES: usize = 8;
+
 /// A typed array's elements as an access reads them, once proved: the first element's address
 /// and the element count (below 2^31, so an int32 index below zero is no index), in one width,
 /// and the kind.
@@ -345,8 +354,8 @@ fn element_of(kind: TypedArrayKind) -> Option<Element> {
 /// they fill: `field` reversed where `little_endian` is not the host's order (the byte swap a
 /// DataView field needs; the Stage rows have no swap).
 #[inline(always)]
-pub fn native_word(field: &[u8], little_endian: bool) -> [u8; 8] {
-    let mut word = [0; 8];
+pub fn native_word(field: &[u8], little_endian: bool) -> [u8; TYPED_FIELD_WORD_BYTES] {
+    let mut word = [0; TYPED_FIELD_WORD_BYTES];
     let width = field.len();
     if little_endian == NATIVE_LITTLE_ENDIAN {
         word[..width].copy_from_slice(field);
@@ -400,10 +409,10 @@ pub(crate) fn element_integer(kind: TypedArrayKind, field: &[u8]) -> Option<i32>
 /// the binary32 or binary16 rounding), in native order in the first `kind.width()` bytes: the
 /// element's store (`store_number`) into a word. Panics for the BigInt kinds, which take BigInts.
 #[inline(always)]
-pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; 8] {
-    let mut word = [0; 8];
+pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; TYPED_FIELD_WORD_BYTES] {
+    let mut word = [0; TYPED_FIELD_WORD_BYTES];
     match kind {
-        TypedArrayKind::Float16 => word[..2].copy_from_slice(&f64_to_half(number).to_ne_bytes()),
+        TypedArrayKind::Float16 => word[..TYPED_FLOAT16_BYTES].copy_from_slice(&f64_to_half(number).to_ne_bytes()),
         _ => {
             let element = element_of(kind).expect("a BigInt element takes a BigInt");
             let stored = store_number(&mut Concrete::new(std::ptr::null()), element, word.as_mut_ptr() as u64,
@@ -434,12 +443,12 @@ pub(crate) fn store_element_number(kind: TypedArrayKind, number: f64, field: &mu
 #[inline(always)]
 pub(crate) fn field_bits(field: &[u8], little_endian: bool) -> u64 {
     let width = field.len();
-    let mut word = [0; 8];
+    let mut word = [0; TYPED_FIELD_WORD_BYTES];
     if little_endian {
         word[..width].copy_from_slice(field);
         u64::from_le_bytes(word)
     } else {
-        word[8 - width..].copy_from_slice(field);
+        word[TYPED_FIELD_WORD_BYTES - width..].copy_from_slice(field);
         u64::from_be_bytes(word)
     }
 }
@@ -452,7 +461,7 @@ pub(crate) fn store_field_bits(field: &mut [u8], bits: u64, little_endian: bool)
     if little_endian {
         field.copy_from_slice(&bits.to_le_bytes()[..width]);
     } else {
-        field.copy_from_slice(&bits.to_be_bytes()[8 - width..]);
+        field.copy_from_slice(&bits.to_be_bytes()[TYPED_FIELD_WORD_BYTES - width..]);
     }
 }
 
@@ -478,15 +487,15 @@ pub(crate) fn find_number_element(elements: &[u8], kind: TypedArrayKind, from: u
     -> Option<usize> {
     let rest = elements.get(from.checked_mul(kind.width())?..)?;
     let found = match kind {
-        TypedArrayKind::Float64 => find_float::<8>(rest, search, nan_matches, f64::from_ne_bytes),
+        TypedArrayKind::Float64 => find_float::<TYPED_FLOAT64_BYTES>(rest, search, nan_matches, f64::from_ne_bytes),
         TypedArrayKind::Float32 => {
             // A Number binary32 cannot hold exactly matches no element.
             if !search.is_nan() && f64::from(search as f32) != search {
                 return None;
             }
-            find_float::<4>(rest, search, nan_matches, |field| f64::from(f32::from_ne_bytes(field)))
+            find_float::<TYPED_FLOAT32_BYTES>(rest, search, nan_matches, |field| f64::from(f32::from_ne_bytes(field)))
         }
-        TypedArrayKind::Float16 => find_float::<2>(rest, search, nan_matches, |field| half_to_f64(u16::from_ne_bytes(field))),
+        TypedArrayKind::Float16 => find_float::<TYPED_FLOAT16_BYTES>(rest, search, nan_matches, |field| half_to_f64(u16::from_ne_bytes(field))),
         TypedArrayKind::Int8 => find_integer(rest, search, i8::from_ne_bytes),
         TypedArrayKind::Uint8 | TypedArrayKind::Uint8Clamped => find_integer(rest, search, u8::from_ne_bytes),
         TypedArrayKind::Int16 => find_integer(rest, search, i16::from_ne_bytes),

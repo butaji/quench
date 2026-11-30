@@ -130,6 +130,15 @@ pub(crate) const fn conversion_operator(tag: u32) -> ScalarConversionOperator {
 }
 
 /// The sign bit of an f32 word, zero-extended, and of an f64 word.
+/// The width of an int32 truncation, in bits.
+const TRUNCATION_BITS_32: u32 = 32;
+
+/// The width of an int64 truncation, in bits.
+const TRUNCATION_BITS_64: u32 = 64;
+
+/// The bit an unsigned int64 truncation above 2^63 counts from.
+const TRUNCATION_SIGN_INDEX: u32 = 63;
+
 const SIGN32: u64 = 0x8000_0000;
 const SIGN64: u64 = 1 << 63;
 /// The mask of an i32 or u32 word, zero-extended: the bits a 32-bit result keeps.
@@ -183,8 +192,8 @@ pub(crate) fn saturated(value: f64, bits: u32, signed: bool) -> u64 {
     }
     let (lower, limit) = truncation_limits(bits, signed);
     let (min, max, mask) = match (bits, signed) {
-        (32, true) => (SIGN32, i32::MAX as u64, WORD32),
-        (32, false) => (0, WORD32, WORD32),
+        (TRUNCATION_BITS_32, true) => (SIGN32, i32::MAX as u64, WORD32),
+        (TRUNCATION_BITS_32, false) => (0, WORD32, WORD32),
         (_, true) => (SIGN64, i64::MAX as u64, u64::MAX),
         (_, false) => (0, u64::MAX, u64::MAX),
     };
@@ -194,8 +203,8 @@ pub(crate) fn saturated(value: f64, bits: u32, signed: bool) -> u64 {
     if value >= limit {
         return max;
     }
-    let integer = if !signed && bits == 64 && value >= float_of_bits(pow2_bits(63)) {
-        let above = value - float_of_bits(pow2_bits(63));
+    let integer = if !signed && bits == TRUNCATION_BITS_64 && value >= float_of_bits(pow2_bits(TRUNCATION_SIGN_INDEX)) {
+        let above = value - float_of_bits(pow2_bits(TRUNCATION_SIGN_INDEX));
         // SAFETY: `above` is in [0, 2^63), and its truncation fits an i64.
         (unsafe { above.to_int_unchecked::<i64>() } as u64) | SIGN64
     } else {

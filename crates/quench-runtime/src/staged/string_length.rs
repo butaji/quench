@@ -10,6 +10,12 @@ use super::Stage;
 use crate::Value;
 use crate::vm::wtf16::native_string as form;
 
+/// The truth `flat_truth` reports where no flat record reads: the caller decides.
+const FLAT_TRUTH_UNDECIDED: u64 = 2;
+
+/// Bytes in the word a record compares word by word.
+const SAME_WORD_BYTES: usize = 8;
+
 /// The record of the flat string `value` names among the string records at `record_base`, with
 /// whether its form is the short one and whether it is the wide one: `None` (leaving at `miss`)
 /// for any other value, for a small string, which has no record (`Heap::small_string_text`), or
@@ -154,8 +160,8 @@ pub fn flat_truth<S: Stage>(stage: &mut S, record_base: S::Word, value: S::Word)
             let nonempty = stage.ne_imm(length, 0u32);
             let (one, zero) = (stage.constant(1), stage.constant(0));
             stage.select(nonempty, one, zero)
-        }, #[inline(always)] |stage| stage.constant(2))
-    }, #[inline(always)] |stage| stage.constant(2))
+        }, #[inline(always)] |stage| stage.constant(FLAT_TRUTH_UNDECIDED))
+    }, #[inline(always)] |stage| stage.constant(FLAT_TRUTH_UNDECIDED))
 }
 
 /// The `length` of `value`, a direct array (among the array records at `arrays`) or a direct
@@ -184,53 +190,7 @@ pub(crate) fn concrete_length_of(arrays: *const crate::heap::ArrayObject, string
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::heap::Heap;
-    use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY};
-
-    /// The string row of `value` on the heap's own records.
-    fn length(heap: &Heap, value: Value) -> Option<Value> {
-        concrete_string_length(heap.string_record_base()?, value)
-    }
-
-    #[test]
-    fn the_row_reads_the_length_of_every_flat_form_through_the_record() {
-        let mut heap = Heap::new();
-        let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
-        let forms = [
-            (heap.alloc_string(JsString::from_str("")), 0),
-            (heap.alloc_string(JsString::from_str("hello")), 5),
-            (heap.alloc_string(JsString::from_str(&long)), long.len()),
-        ];
-        for (value, units) in forms {
-            assert_eq!(length(&heap, value), Some(Value::length(units)), "the length of a {units}-unit string");
-        }
-        // A UTF-16 string is held shared (`Repr::Shared`, so a rope can flatten in place), never
-        // as a flat `Wide` record, so the row leaves for it and the caller reads its units.
-        let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-        assert_eq!(length(&heap, wide), None, "a UTF-16 string has no flat record");
-        assert_eq!(length(&heap, Value::integer(3)), None, "no string");
-    }
-
-    #[test]
-    fn a_slice_leaves() {
-        let mut heap = Heap::new();
-        let base = heap.alloc_string(JsString::from_str(&"s".repeat(SHORT_ASCII_CAPACITY * 3)));
-        let sliced = heap.string(base).unwrap().substring(1..40);
-        let slice = heap.alloc_string(sliced);
-        assert_eq!(length(&heap, slice), None);
-    }
-
-    /// The row's only operands are the record bases: it names no per-site hole.
-    #[test]
-    fn the_row_has_no_per_site_hole() {
-        let mut stage = crate::staged::trace::Trace::default();
-        let (base, value) = (stage.constant(0), stage.constant(1));
-        string_length(&mut stage, base, value, ());
-        assert!(stage.holes.is_empty(), "{:?}", stage.holes);
-    }
-}
+mod tests;
 
 /// Whether `===` of two heap words that `generic::decide` left open compares contents: one family, and a
 /// direct string or a legacy cell (a BigInt). Any other open pair is unequal.
@@ -254,10 +214,10 @@ pub fn short_strings_equal<S: Stage>(stage: &mut S, record_base: S::Word, [left,
     let shorts = stage.all(left_short, right_short);
     stage.guard(shorts, miss)?;
     let same_word = |stage: &mut S, word: usize| {
-        let at = (word * 8) as i32;
+        let at = (word * SAME_WORD_BYTES) as i32;
         let (a, b) = (stage.load_u64(Region::HeapMeta.mutable(), left_record, at), stage.load_u64(Region::HeapMeta.mutable(), right_record, at));
         stage.eq(a, b)
     };
     let first = same_word(stage, 0);
-    Some((1..form::RECORD_SIZE / 8).fold(first, |equal, word| { let same = same_word(stage, word); stage.all(equal, same) }))
+    Some((1..form::RECORD_SIZE / SAME_WORD_BYTES).fold(first, |equal, word| { let same = same_word(stage, word); stage.all(equal, same) }))
 }
