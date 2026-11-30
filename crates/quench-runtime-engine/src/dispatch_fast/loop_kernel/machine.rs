@@ -50,13 +50,23 @@ struct Kind(u8);
 const ARITH_FORMS: u8 = 4;
 const GENERAL: u8 = 4 * ARITH_FORMS;
 
+/// The operator indices of `kind`'s arithmetic forms.
+const OP_ADD: u8 = 0;
+const OP_SUBTRACT: u8 = 1;
+const OP_MULTIPLY: u8 = 2;
+const OP_DIVIDE: u8 = 3;
+/// The weight of operand `a` being a register in a form's index.
+const REGISTER_A_FORM: u8 = 2;
+/// One slot per node id a byte can name: the register each computed node's step holds.
+const NODE_REGISTER_SLOTS: usize = 256;
+
 fn kind(code: Code, a: u32, b: u32) -> Kind {
-    let forms = u8::from(a & REGISTER != 0) * 2 + u8::from(b & REGISTER != 0);
+    let forms = u8::from(a & REGISTER != 0) * REGISTER_A_FORM + u8::from(b & REGISTER != 0);
     let op = match code {
-        Code::Add => 0,
-        Code::Subtract => 1,
-        Code::Multiply => 2,
-        Code::Divide => 3,
+        Code::Add => OP_ADD,
+        Code::Subtract => OP_SUBTRACT,
+        Code::Multiply => OP_MULTIPLY,
+        Code::Divide => OP_DIVIDE,
         _ => return Kind(GENERAL + forms),
     };
     Kind(op * ARITH_FORMS + forms)
@@ -68,6 +78,33 @@ pub struct Machine {
     pub scalars: Vec<(u8, u8)>,
     /// Each recurrence's value at the iteration's end.
     pub finals: Vec<u32>,
+}
+
+/// The next free register of a machine's file, taken from `next`.
+fn take(next: &mut usize) -> Option<u8> {
+    *next += 1;
+    u8::try_from(*next - 1).ok().filter(|&r| usize::from(r) < REGISTERS)
+}
+
+/// An operand of a step or a final value: a register (a recurrence, a scalar, or a computed
+/// node's step), or a row element. A scalar not yet read takes the next register into `scalars`.
+fn operand_of(shape: &Shape, arg: Arg, next: &mut usize, registers: &[u8; NODE_REGISTER_SLOTS], scalars: &mut Vec<(u8, u8)>) -> Option<u32> {
+    Some(match arg {
+        Arg::Phi(phi) => REGISTER | u32::from(phi),
+        Arg::Col(n) if shape.nodes[usize::from(n)].seq => {
+            REGISTER | u32::from(*registers.get(usize::from(n)).filter(|&&r| r != u8::MAX)?)
+        }
+        Arg::Col(n) => u32::try_from(usize::from(n) * CHUNK).ok()?,
+        Arg::Scalar(slot) => REGISTER | u32::from(match scalars.iter().find(|&&(_, s)| s == slot) {
+            Some(&(register, _)) => register,
+            None => {
+                let register = take(next)?;
+                scalars.push((register, slot));
+                register
+            }
+        }),
+        Arg::Affine(_) => return None,
+    })
 }
 
 #[quench_macros::ext(MachineOps1)]
@@ -82,41 +119,20 @@ impl Machine {
         // The recurrences hold a fixed block of registers, so an iteration's end copies a
         // block of constant size (`block`).
         let mut next = block(count);
-        let mut registers = [u8::MAX; 256];
+        let mut registers = [u8::MAX; NODE_REGISTER_SLOTS];
         let mut scalars: Vec<(u8, u8)> = Vec::new();
-        let take = |next: &mut usize| -> Option<u8> {
-            *next += 1;
-            u8::try_from(*next - 1).ok().filter(|&r| usize::from(r) < REGISTERS)
-        };
-        let mut operand = |arg: Arg, next: &mut usize, registers: &[u8; 256]| -> Option<u32> {
-            Some(match arg {
-                Arg::Phi(phi) => REGISTER | u32::from(phi),
-                Arg::Col(n) if shape.nodes[usize::from(n)].seq => {
-                    REGISTER | u32::from(*registers.get(usize::from(n)).filter(|&&r| r != u8::MAX)?)
-                }
-                Arg::Col(n) => u32::try_from(usize::from(n) * CHUNK).ok()?,
-                Arg::Scalar(slot) => REGISTER | u32::from(match scalars.iter().find(|&&(_, s)| s == slot) {
-                    Some(&(register, _)) => register,
-                    None => {
-                        let register = take(next)?;
-                        scalars.push((register, slot));
-                        register
-                    }
-                }),
-                Arg::Affine(_) => return None,
-            })
-        };
         let mut steps = Vec::with_capacity(shape.seq.len());
         for &id in shape.seq.iter().filter(|id| !side.contains(id)) {
             let node = shape.nodes[usize::from(id)];
-            let (a, b) = (operand(node.a, &mut next, &registers)?, operand(node.b, &mut next, &registers)?);
+            let a = operand_of(shape, node.a, &mut next, &registers, &mut scalars)?;
+            let b = operand_of(shape, node.b, &mut next, &registers, &mut scalars)?;
             let register = take(&mut next)?;
             *registers.get_mut(usize::from(id))? = register;
             let out = if read_later(shape, side, id) { u32::try_from(usize::from(id) * CHUNK).ok()? } else { dump };
             let code = Code::of(node.op, true);
             steps.push(Step { kind: kind(code, a, b), code, a: a & !REGISTER, b: b & !REGISTER, register, out });
         }
-        let finals = shape.phis.iter().map(|&(_, arg)| operand(arg, &mut next, &registers)).collect::<Option<Vec<u32>>>()?;
+        let finals = shape.phis.iter().map(|&(_, arg)| operand_of(shape, arg, &mut next, &registers, &mut scalars)).collect::<Option<Vec<u32>>>()?;
         Some(Self { steps, scalars, finals })
     }
 
