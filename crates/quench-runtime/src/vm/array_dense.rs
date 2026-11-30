@@ -2,6 +2,9 @@
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
 
+/// The prototype links from `Array.prototype` to `Object.prototype`, whose cell the proof holds.
+const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;
+
 impl Vm {
     /// IsConcatSpreadable of `item`, `symbol` being `@@isConcatSpreadable`.
     pub(super) fn concat_item_spreadable(&mut self, p: &ResidualProgram, item: Value, symbol: Value) -> Result<bool, JsError> {
@@ -216,7 +219,7 @@ impl Vm {
         // Marking an object that was no prototype yet changes no layout, so the finding holds
         // under the cell of the two made after it: `Array.prototype`, then `Object.prototype`,
         // its prototype.
-        if let Some(cell) = self.chain_cell(array_proto, 2) {
+        if let Some(cell) = self.chain_cell(array_proto, OBJECT_PROTOTYPE_CHAIN_DEPTH) {
             self.concat_spreadable_proof = Some((shape, cell));
         }
         true

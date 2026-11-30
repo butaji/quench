@@ -2,6 +2,11 @@
 //! and the lane's step in place.
 use super::*;
 
+/// A map or set entry is a `[key, value]` pair of two elements.
+const ENTRY_PAIR_LENGTH: usize = 2;
+/// The last code point of the Basic Multilingual Plane: one unit, where a larger one takes two.
+const BMP_LAST_CODE_POINT: u32 = 0xFFFF;
+
 /// What a step yields: a value, or the two values of an entry pair.
 pub(super) type IteratorItem = (Value, Option<Value>);
 
@@ -49,7 +54,7 @@ impl Vm {
             return Some(((self.ascii_byte_string(byte), None), position + 1));
         }
         // The code point's units: two for a pair (`staged::strings::code_point_at_row`).
-        let after = position + 1 + usize::from(crate::staged::strings::code_point_at(units, position)? > 0xFFFF);
+        let after = position + 1 + usize::from(crate::staged::strings::code_point_at(units, position)? > BMP_LAST_CODE_POINT);
         let run = super::wtf16::JsString::from_unit_run(units.slice(position..after));
         Some(((self.heap.alloc_string(run), None), after))
     }
@@ -67,7 +72,7 @@ impl Vm {
             return pair;
         }
         let pair = [value, second];
-        self.heap.alloc_literal_array(self.array_proto, 2, |index| pair[index])
+        self.heap.alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| pair[index])
     }
 
     /// `shared_entry_pair` holding `key` and `value`, for a for-of step whose value goes only to
@@ -80,7 +85,7 @@ impl Vm {
         let pair = self.shared_entry_pair;
         if pair.is_undefined() {
             let values = [key, value];
-            let pair = self.heap.alloc_literal_array(self.array_proto, 2, |index| values[index]);
+            let pair = self.heap.alloc_literal_array(self.array_proto, ENTRY_PAIR_LENGTH, |index| values[index]);
             if !self.array_iteration_intact(pair) {
                 return None;
             }

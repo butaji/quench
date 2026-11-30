@@ -41,6 +41,21 @@ impl Vm {
         self.drain_pending_microtasks(program)
     }
 
+    /// Advances the static module jobs a job left pending, in the queue's realm and program
+    /// `home` and `home_program`, the agent checkpoint after the queue drains being the one
+    /// that loads imports.
+    fn advance_queued_static_modules(
+        &mut self,
+        program: &ResidualProgram,
+        home: Value,
+        home_program: ProgramId,
+    ) -> Result<(), JsError> {
+        self.leave_unobserved_jobs();
+        self.switch_realm_global(home);
+        self.restore_active_program(home_program);
+        self.advance_static_module_jobs(program)
+    }
+
     /// Runs queued jobs while `more` holds. A job runs in its realm, and the queue stays
     /// there until work of another realm comes: consecutive jobs of one realm share one
     /// realm entry, and the drain's own realm returns for module advancement, a host job,
@@ -65,28 +80,40 @@ impl Vm {
             while more(self) && let Some(job) = self.realm.jobs.pop_front() {
                 self.check_execution_interrupt()?;
                 if matches!(job, PendingJob::Call { .. }) {
-                    self.leave_unobserved_jobs();
-                    self.restore_active_program(home_program);
+                    self.enter_call_job_realm(home_program);
                 }
                 self.run_pending_job(program, job, home)?;
                 // Static continuations may become ready after a reaction. Import
                 // loading waits for the agent checkpoint after this queue drains.
                 if self.static_module_jobs_pending() {
-                    self.leave_unobserved_jobs();
-                    self.switch_realm_global(home);
-                    self.restore_active_program(home_program);
-                    self.advance_static_module_jobs(program)?;
+                    self.advance_queued_static_modules(program, home, home_program)?;
                 }
             }
             Ok(())
         })();
+        self.leave_job_queue_realm(home, home_program, outer);
+        self.end_job_queue(outer_chains);
+        result
+    }
+
+    /// Leaves an unobserved-job entry and returns the queue's program before a plain call job.
+    fn enter_call_job_realm(&mut self, home_program: ProgramId) {
+        self.leave_unobserved_jobs();
+        self.restore_active_program(home_program);
+    }
+
+    /// Leaves the realm and program a queue ran in for its home ones, and its unobserved-job entry.
+    fn leave_job_queue_realm(&mut self, home: Value, home_program: ProgramId, outer: bool) {
         self.leave_unobserved_jobs();
         self.unobserved_jobs_entered = outer;
         self.switch_realm_global(home);
         self.restore_active_program(home_program);
+    }
+
+    /// Pops the program a queue pushed and restores its chaining.
+    fn end_job_queue(&mut self, outer_chains: bool) {
         self.job_queue_programs.pop();
         self.queue_chains = outer_chains;
-        result
     }
 
     /// Makes the innermost running job queue's own program active again, where an await's job

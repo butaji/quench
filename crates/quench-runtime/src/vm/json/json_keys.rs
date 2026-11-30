@@ -20,6 +20,24 @@ impl Vm {
         Ok(keys)
     }
 
+    /// Pushes `key`'s interned name onto `names` when `key` is an enumerable own property of
+    /// `object`, the own-key step of `json_enumerable_keys`.
+    fn push_enumerable_json_key(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        names: &mut super::super::object_keys::EnumerableKeys<Atom>,
+    ) -> Result<(), JsError> {
+        let descriptor = self.object_get_own_property_descriptor(p, &[object, key])?;
+        if self.descriptor_flag(descriptor, self.runtime_atoms.enumerable)
+            && let Some(name) = self.heap.string(key).cloned()
+        {
+            names.push(self.intern_js_atom(&name));
+        }
+        Ok(())
+    }
+
     pub(super) fn json_enumerable_keys(
         &mut self,
         p: &ResidualProgram,
@@ -46,15 +64,7 @@ impl Vm {
                     if !vm.heap.is_string(key) {
                         continue;
                     }
-                    let current = vm.with_call_roots([key], |vm| -> Result<(), JsError> {
-                        let descriptor = vm.object_get_own_property_descriptor(p, &[object, key])?;
-                        if vm.descriptor_flag(descriptor, vm.runtime_atoms.enumerable)
-                            && let Some(name) = vm.heap.string(key).cloned()
-                        {
-                            names.push(vm.intern_js_atom(&name));
-                        }
-                        Ok(())
-                    });
+                    let current = vm.with_call_roots([key], |vm| vm.push_enumerable_json_key(p, object, key, &mut names));
                     current?;
                 }
                 Ok(names)

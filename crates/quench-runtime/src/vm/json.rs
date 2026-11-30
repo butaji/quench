@@ -40,6 +40,14 @@ const JSON_DIGIT_START: u16 = b'0' as u16;
 const JSON_DIGIT_END: u16 = b'9' as u16;
 const JSON_UNESCAPED_START: u16 = b' ' as u16;
 const JSON_HEX_ESCAPE_DIGITS: usize = 4;
+/// The two quote units that bracket a string's text.
+const QUOTE_UNITS: usize = 2;
+/// The units of a surrogate pair: a high and a low surrogate.
+const SURROGATE_PAIR_UNITS: usize = 2;
+/// The first byte of a UTF-8 multi-byte sequence, the first byte past ASCII.
+const FIRST_NON_ASCII_BYTE: u8 = 0x80;
+/// The radix of a JSON number's decimal digits.
+const DECIMAL_BASE: u64 = 10;
 const JSON_HEX_LETTER_VALUE_START: u16 = 10;
 const JSON_BACKSPACE: u16 = b'\x08' as u16;
 const JSON_FORM_FEED: u16 = b'\x0C' as u16;
@@ -468,7 +476,7 @@ fn write_json_latin1(bytes: &[u8], output: &mut JsonText) {
     output.push(b'"');
     let mut run = 0;
     for (index, &byte) in bytes.iter().enumerate() {
-        if byte >= 0x80 || json_escape_needed(byte) {
+        if byte >= FIRST_NON_ASCII_BYTE || json_escape_needed(byte) {
             output.append_bytes(&bytes[run..index]);
             write_json_scalar(char::from(byte), output);
             run = index + 1;
@@ -488,7 +496,7 @@ fn write_json_units(units: &[u16], output: &mut JsonText) {
             .get(index + 1)
             .and_then(|low| unicode::decode_surrogate_pair(unit, *low))
         {
-            index += 2;
+            index += SURROGATE_PAIR_UNITS;
             Some(char::from_u32(code_point).expect("valid surrogate pair"))
         } else {
             index += 1;
@@ -505,7 +513,7 @@ fn write_json_units(units: &[u16], output: &mut JsonText) {
 /// QuoteJSONString of UTF-8 `text`. Every byte QuoteJSONString escapes is ASCII and no
 /// multi-byte sequence contains one, so the runs between escapes are copied whole.
 fn write_json_utf8(text: &[u8], output: &mut JsonText) {
-    output.reserve(text.len() + 2);
+    output.reserve(text.len() + QUOTE_UNITS);
     // Most strings need no escape: one test of their words, then one copy.
     if !text_needs_json_escape(text) {
         output.push(b'"');
@@ -1339,7 +1347,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         let text = &self.units[self.index + 1..];
         let key = match self.builder.expected_key(layout, |key| T::starts_key(text, key)) {
             Some((key, length)) => {
-                self.index += length + 2;
+                self.index += length + QUOTE_UNITS;
                 key
             }
             None => {
@@ -1502,7 +1510,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         let mantissa = literal
             .iter()
             .filter_map(|unit| decimal_digit(unit.unit()))
-            .fold(0_u64, |value, digit| value * 10 + digit);
+            .fold(0_u64, |value, digit| value * DECIMAL_BASE + digit);
         if point.is_none() {
             if negative && mantissa == 0 {
                 return None;
@@ -1685,124 +1693,4 @@ fn json_cell_form(cell: Option<&Cell>) -> JsonForm {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        JsString, JsonBuilder, JsonLiteral, JsonParser, JsonStringUnits, JsonUnit, Range, Units, WORD_BYTES,
-        write_json_string,
-    };
-
-    /// Keeps each string's value and the source range of the primitive the parse reports.
-    struct PrimitiveSpans(Option<Range<usize>>);
-
-    impl JsonBuilder for PrimitiveSpans {
-        type Value = JsString;
-        type Key = ();
-        type Layout = ();
-        const KEEPS_SOURCE: bool = true;
-        fn literal(&mut self, _value: JsonLiteral) -> JsString {
-            JsString::from_str("")
-        }
-        fn number(&mut self, _value: f64) -> JsString {
-            JsString::from_str("")
-        }
-        fn integer(&mut self, _value: i32) -> JsString {
-            JsString::from_str("")
-        }
-        fn string(&mut self, units: JsonStringUnits<'_>) -> JsString {
-            JsString::from_unit_run(units.units())
-        }
-        fn layout(&mut self, _parent: Option<&()>) {}
-        fn expected_key(&mut self, _layout: &mut (), _matches: impl Fn(&[u8]) -> bool) -> Option<((), usize)> {
-            None
-        }
-        fn key(&mut self, _layout: &mut (), _units: Units<'_>) {}
-        fn array(&mut self, _values: std::vec::Drain<'_, JsString>) -> JsString {
-            JsString::from_str("")
-        }
-        fn object(&mut self, _layout: (), _keys: std::vec::Drain<'_, ()>, _values: std::vec::Drain<'_, JsString>) -> JsString {
-            JsString::from_str("")
-        }
-        fn primitive(&mut self, value: JsString, source: Range<usize>) -> JsString {
-            self.0 = Some(source);
-            value
-        }
-    }
-
-    #[test]
-    fn byte_string_runs_end_where_each_byte_scan_ends() {
-        // Every byte value at every position of two 16-byte blocks, a word and past them,
-        // after every prefix byte class, as the per-unit definition finds it.
-        let fill = [b'a', 0x7f, 0x80, 0xff, b' ', b'!'];
-        for &prefix in &fill {
-            for length in 0..(4 * WORD_BYTES + 3) {
-                for position in 0..=length {
-                    for ending in 0..=u8::MAX {
-                        let mut units = vec![prefix; length];
-                        if position < length {
-                            units[position] = ending;
-                        }
-                        let expected = units.iter().position(|unit| unit.ends_string_run());
-                        assert_eq!(
-                            <u8 as JsonUnit>::string_run_length(&units),
-                            expected,
-                            "prefix {prefix:#x} length {length} position {position} byte {ending:#x}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn wide_string_runs_end_where_each_unit_scan_ends() {
-        // Units that end no run before, and a spread of units that do, at every position of
-        // three 8-unit blocks and a partial one, as the per-unit definition finds it.
-        let fill = [b'a' as u16, 0x00e9, 0x3042, 0xd83e, b' ' as u16, 0x0100];
-        let endings: Vec<u16> = (0..=0x7f_u16).chain([0x80, 0xe9, 0x3042, 0xd800, 0xffff]).collect();
-        for &prefix in &fill {
-            for length in 0..(3 * 8 + 3) {
-                for position in 0..=length {
-                    for &ending in &endings {
-                        let mut units = vec![prefix; length];
-                        if position < length {
-                            units[position] = ending;
-                        }
-                        let expected = units.iter().position(|unit| unit.ends_string_run());
-                        assert_eq!(
-                            <u16 as JsonUnit>::string_run_length(&units),
-                            expected,
-                            "prefix {prefix:#x} length {length} position {position} unit {ending:#x}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn json_string_writer_preserves_lone_surrogates() {
-        let value = JsString::from_units(&[0xD800, b'a' as u16, 0xDC00]);
-        let mut output = Vec::new();
-        write_json_string(&value, &mut output);
-        assert_eq!(output, b"\"\\ud800a\\udc00\"");
-    }
-
-    #[test]
-    fn json_string_writer_keeps_surrogate_pairs_as_scalars() {
-        let value = JsString::from_units(&[0xD83E, 0xDD80]);
-        let mut output = Vec::new();
-        write_json_string(&value, &mut output);
-        assert_eq!(output, "\"🦀\"".as_bytes());
-    }
-
-    #[test]
-    fn json_parser_keeps_escaped_surrogate_units() {
-        let source = r#""\ud800a\udc00""#;
-        let units = source.encode_utf16().collect::<Vec<_>>();
-        let mut spans = PrimitiveSpans(None);
-        let value = JsonParser::new(&units, &mut spans).parse().unwrap();
-        let source = spans.0.expect("the primitive's source range");
-        assert_eq!(Units::Wide(&units[..]).slice(source), units);
-        assert_eq!(value.units(), &[0xD800, b'a' as u16, 0xDC00]);
-    }
-}
+mod tests;

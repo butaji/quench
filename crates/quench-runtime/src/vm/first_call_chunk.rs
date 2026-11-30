@@ -5,6 +5,10 @@
 use super::*;
 use std::rc::{Rc, Weak};
 
+/// The first-chunk table grows once it is past three quarters full.
+const FIRST_CHUNK_LOAD_NUMERATOR: usize = 3;
+const FIRST_CHUNK_LOAD_DENOMINATOR: usize = 4;
+
 /// The chunk of each stub, by the stub's program and function: the programs are held weakly
 /// and checked on each read, as either id may name another program once its own is reclaimed.
 /// The least function text, in bytes, whose first call may run its body a run at a time.
@@ -88,7 +92,7 @@ impl Vm {
             if self.first_chunks.len() == self.first_chunks.capacity() {
                 self.first_chunks.retain(|_, (stub, chunk, _)| stub.strong_count() > 0 && chunk.strong_count() > 0);
                 let capacity = self.first_chunks.capacity();
-                if self.first_chunks.len() * 4 > capacity * 3 {
+                if self.first_chunks.len() * FIRST_CHUNK_LOAD_DENOMINATOR > capacity * FIRST_CHUNK_LOAD_NUMERATOR {
                     self.first_chunks.reserve(capacity);
                 }
             }

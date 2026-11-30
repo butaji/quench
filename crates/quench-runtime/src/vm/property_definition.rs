@@ -2,6 +2,9 @@ use super::object_descriptors::{PropertyDescriptorRecord, TypedArrayIndexKey};
 use super::property_key::PropertyKey;
 use super::*;
 
+/// The positions of `Object.defineProperty`'s target, key and descriptor arguments.
+const DEFINE_PROPERTY_ARGUMENTS: [usize; 3] = [0, 1, 2];
+
 #[derive(Clone, Copy)]
 pub enum PropertyDefinitionKind {
     Object,
@@ -53,7 +56,7 @@ impl Vm {
         kind: PropertyDefinitionKind,
     ) -> Result<Value, JsError> {
         let [target, key, descriptor] =
-            [0, 1, 2].map(|index| args.get(index).copied().unwrap_or(Value::UNDEFINED));
+            DEFINE_PROPERTY_ARGUMENTS.map(|index| args.get(index).copied().unwrap_or(Value::UNDEFINED));
         // The heap does not move values: the call roots keep the arguments, and the key once
         // converted, across the conversions' guest code.
         let start = self.active_call_roots.len();

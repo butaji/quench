@@ -37,7 +37,7 @@ impl Vm {
             Err(error) if error.to_string() == "value is not iterable" => None,
             Err(error) => return Err(error),
         };
-        let this_arg = args.get(2).copied().unwrap_or(Value::UNDEFINED);
+        let this_arg = args.get(THIS_ARG_ARGUMENT).copied().unwrap_or(Value::UNDEFINED);
         let constructor = if self.is_constructable(constructor) {
             constructor
         } else {

@@ -1,3 +1,6 @@
+
+/// `ShadowRealm.prototype.importValue`'s length: its specifier and export name.
+const IMPORT_VALUE_LENGTH: f64 = 2.0;
 use super::*;
 
 mod imports;
@@ -31,7 +34,7 @@ impl Vm {
             .alloc_object(Self::empty_object(object_prototype));
         for (name, native, length) in [
             ("evaluate", Native::ShadowRealmEvaluate, 1.0),
-            ("importValue", Native::ShadowRealmImportValue, 2.0),
+            ("importValue", Native::ShadowRealmImportValue, IMPORT_VALUE_LENGTH),
         ] {
             let method = self.native_with_realm(native, Value::NULL, global);
             self.set_builtin_function_name(method, name)?;
@@ -108,31 +111,9 @@ impl Vm {
             return Ok(());
         }
         let key = PropertyKey::string(atom);
-        self.set_property_attributes(
-            function,
-            key,
-            PropertyAttributes {
-                writable: true,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_property_attributes(function, key, length_attributes(true));
         self.set_property(function, atom, Value::number(length))?;
-        self.set_property_attributes(
-            function,
-            key,
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
+        self.set_property_attributes(function, key, length_attributes(false));
         Ok(())
     }
 
@@ -265,4 +246,17 @@ impl Vm {
         result
     }
 
+}
+
+/// The attributes of a builtin function's `length`: non-enumerable and configurable, writable
+/// only while it is being set.
+fn length_attributes(writable: bool) -> PropertyAttributes {
+    PropertyAttributes {
+        writable,
+        enumerable: false,
+        configurable: true,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
 }

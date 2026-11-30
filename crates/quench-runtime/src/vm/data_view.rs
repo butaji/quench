@@ -10,6 +10,9 @@ const DATA_VIEW_ACCESSORS: &[(&str, Native)] = &[
     ("byteOffset", Native::DataViewByteOffsetGetter),
 ];
 const DATA_VIEW_BYTE_WIDTH: usize = 1;
+/// A BigInt64 read's sign bit is the 63rd, and its modulus is 2^64.
+const BIGINT64_SIGN_BIT: usize = 63;
+const BIGINT64_WIDTH_BITS: usize = 64;
 const DATA_VIEW_SHORT_WIDTH: usize = 2;
 const DATA_VIEW_WORD_WIDTH: usize = 4;
 const DATA_VIEW_DOUBLE_WIDTH: usize = 8;
@@ -191,9 +194,9 @@ impl Vm {
             Native::DataViewGetBigInt64 | Native::DataViewGetBigUint64 => {
                 let unsigned = num_bigint::BigInt::from(self.data_view_read(buffer, offset + index, width, little_endian)?);
                 let value = if native == Native::DataViewGetBigInt64 {
-                    let sign = num_bigint::BigInt::from(1_u8) << 63;
+                    let sign = num_bigint::BigInt::from(1_u8) << BIGINT64_SIGN_BIT;
                     if unsigned >= sign {
-                        unsigned - (num_bigint::BigInt::from(1_u8) << 64)
+                        unsigned - (num_bigint::BigInt::from(1_u8) << BIGINT64_WIDTH_BITS)
                     } else {
                         unsigned
                     }
@@ -227,7 +230,7 @@ impl Vm {
                             .copied()
                             .unwrap_or(Value::UNDEFINED),
                     )?;
-                    let modulus = num_bigint::BigInt::from(1_u8) << (DATA_VIEW_DOUBLE_WIDTH * 8);
+                    let modulus = num_bigint::BigInt::from(1_u8) << (DATA_VIEW_DOUBLE_WIDTH * u8::BITS as usize);
                     let bits = ((value % &modulus) + &modulus) % &modulus;
                     if check_bounds() || self.array_buffer_out_of_bounds(buffer, offset, length) {
                         return Err(self.data_view_write_error(p, buffer, offset, length));

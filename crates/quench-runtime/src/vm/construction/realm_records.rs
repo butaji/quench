@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Where a function's realm comes from: its bound target, its own realm, a revoked proxy, a
+/// proxy's target, or the current realm.
+enum Origin {
+    Bound(Value),
+    Own(Value),
+    Revoked,
+    Proxied(Value),
+    Current,
+}
+
 impl Vm {
     /// The creation realm of a function record: its override, else the main realm.
     #[inline(always)]
@@ -30,13 +40,6 @@ impl Vm {
         function: Value,
     ) -> Result<Value, JsError> {
         // Only the fields that decide the realm are copied out; the cell itself stays put.
-        enum Origin {
-            Bound(Value),
-            Own(Value),
-            Revoked,
-            Proxied(Value),
-            Current,
-        }
         let origin = match (self.heap.function(function), self.heap.get(function)) {
             (
                 Some(FunctionRecord {

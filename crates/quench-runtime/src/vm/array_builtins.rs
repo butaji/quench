@@ -1,5 +1,25 @@
 use super::*;
 
+/// The names `Array.prototype[@@unscopables]` hides from `with` statements.
+const UNSCOPABLE_NAMES: [&str; 16] = [
+    "at",
+    "copyWithin",
+    "entries",
+    "fill",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flat",
+    "flatMap",
+    "includes",
+    "keys",
+    "values",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+];
+
 const ARRAY_CONSTRUCTOR_LENGTH: f64 = 1.0;
 /// `Array.prototype`'s methods and `Array`'s static methods, in installation order: derived
 /// from the rows of `native_rows`.
@@ -134,24 +154,7 @@ impl Vm {
         let unscopables = self
             .heap
             .alloc_object(Self::empty_object(Value::NULL));
-        for name in [
-            "at",
-            "copyWithin",
-            "entries",
-            "fill",
-            "find",
-            "findIndex",
-            "findLast",
-            "findLastIndex",
-            "flat",
-            "flatMap",
-            "includes",
-            "keys",
-            "values",
-            "toReversed",
-            "toSorted",
-            "toSpliced",
-        ] {
+        for name in UNSCOPABLE_NAMES {
             let atom = self.intern_atom(name);
             self.set_property(unscopables, atom, Value::TRUE)?;
         }

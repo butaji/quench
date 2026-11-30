@@ -46,6 +46,10 @@ pub mod wasm_js;
 pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
 pub mod wasm_indirect;
 pub mod wasm_table;
+mod vm_constants;
+mod vm_reports;
+mod vm_setup;
+use vm_constants::{DICTIONARY_TRIGGER_DELETION_PATTERN, DICTIONARY_TRIGGER_PROTOTYPE_USE, DICTIONARY_TRIGGER_MODULE_NAMESPACE, CLOSURE_SHAPE_SLOTS, DESCRIPTOR_SHAPE_SLOTS, ARGUMENTS_LIST_ARGUMENT, RECEIVER_ARGUMENT, SET_RECEIVER_ARGUMENT, SUPER_STRICT_ARGUMENT, VALUE_ARGUMENT, NEW_TARGET_ARGUMENT, END_ARGUMENT, MAP_THIS_ARGUMENT, THIS_ARG_ARGUMENT, ITEMS_START_ARGUMENT, SPLICE_WINDOW_ARGUMENTS, UNREGISTER_TOKEN_ARGUMENT, BYTE_LENGTH_ARGUMENT, LOCALE_COMPARE_OPTIONS_ARGUMENT};
 use crate::Value;
 use crate::bytecode::{Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction};
@@ -1711,9 +1715,9 @@ impl ShapeFacts {
         let code: u16 = match trigger {
             None => 0,
             Some(DictionaryTrigger::PropertyCount) => 1,
-            Some(DictionaryTrigger::DeletionPattern) => 2,
-            Some(DictionaryTrigger::PrototypeUse) => 3,
-            Some(DictionaryTrigger::ModuleNamespace) => 4,
+            Some(DictionaryTrigger::DeletionPattern) => DICTIONARY_TRIGGER_DELETION_PATTERN,
+            Some(DictionaryTrigger::PrototypeUse) => DICTIONARY_TRIGGER_PROTOTYPE_USE,
+            Some(DictionaryTrigger::ModuleNamespace) => DICTIONARY_TRIGGER_MODULE_NAMESPACE,
         };
         Self((self.0 & !Self::DICTIONARY_MASK) | (code << Self::DICTIONARY_SHIFT))
     }
@@ -1723,8 +1727,8 @@ impl ShapeFacts {
         match (self.0 & Self::DICTIONARY_MASK) >> Self::DICTIONARY_SHIFT {
             0 => None,
             1 => Some(DictionaryTrigger::PropertyCount),
-            2 => Some(DictionaryTrigger::DeletionPattern),
-            3 => Some(DictionaryTrigger::PrototypeUse),
+            DICTIONARY_TRIGGER_DELETION_PATTERN => Some(DictionaryTrigger::DeletionPattern),
+            DICTIONARY_TRIGGER_PROTOTYPE_USE => Some(DictionaryTrigger::PrototypeUse),
             _ => Some(DictionaryTrigger::ModuleNamespace),
         }
     }
@@ -1793,6 +1797,9 @@ impl ShapeMemo {
     const LONG_WALKS_SHIFT: u32 = 12;
     const LONG_WALKS_MAX: u8 = 15;
     const INITIAL: u16 = Self::PROTOTYPE_UNKNOWN;
+    const INDEX_KEYS_FOUND: u16 = 2;
+    const INDEX_KEYS_NOT_FOUND: u16 = 1;
+    const LONG_WALKS_MASK: u16 = 0xF;
 }
 // The long-walk count reaches `SHAPE_INDEX_LONG_WALKS` in its four bits.
 const _: () = assert!(object::SHAPE_INDEX_LONG_WALKS <= ShapeMemo::LONG_WALKS_MAX);
@@ -1864,7 +1871,7 @@ impl Shape {
     }
 
     fn set_index_keys(&self, found: bool) {
-        let bits: u16 = (if found { 2u16 } else { 1u16 }) << ShapeMemo::INDEX_KEYS_SHIFT;
+        let bits: u16 = (if found { ShapeMemo::INDEX_KEYS_FOUND } else { ShapeMemo::INDEX_KEYS_NOT_FOUND }) << ShapeMemo::INDEX_KEYS_SHIFT;
         self.memo.set((self.memo.get() & !ShapeMemo::INDEX_KEYS_MASK) | bits);
     }
 
@@ -1877,7 +1884,7 @@ impl Shape {
 
     fn set_long_walks(&self, walks: u8) {
         let walks = u16::from(walks.min(ShapeMemo::LONG_WALKS_MAX));
-        self.memo.set((self.memo.get() & !(0xF_u16 << ShapeMemo::LONG_WALKS_SHIFT)) | (walks << ShapeMemo::LONG_WALKS_SHIFT));
+        self.memo.set((self.memo.get() & !(ShapeMemo::LONG_WALKS_MASK << ShapeMemo::LONG_WALKS_SHIFT)) | (walks << ShapeMemo::LONG_WALKS_SHIFT));
     }
 
     fn child(
@@ -2556,37 +2563,6 @@ impl Vm {
         self.method_cache_atoms.name(atom);
     }
 
-    /// Diagnostic: general-loop dispatches by the register width of their function, since
-    /// register liveness (and with it promotion and move coalescing) covers only functions
-    /// whose registers fit a root mask.
-    #[cfg(feature = "profile-aggregate")]
-    fn report_dispatch_by_register_width(&self) {
-        let mut rows = Vec::new();
-        for (program, functions) in self.profile.site_counts.iter().enumerate() {
-            let Some(residual) = self.programs.residual(ProgramId::from_raw(program as u32)) else {
-                continue;
-            };
-            for (function, sites) in functions.iter().enumerate() {
-                let total: u64 = sites.iter().sum();
-                if total == 0 {
-                    continue;
-                }
-                let Some(code) = residual.function_get(function) else { continue };
-                rows.push((total, code.registers, code.local_atoms.len(), program, function));
-            }
-        }
-        let all: u64 = rows.iter().map(|row| row.0).sum();
-        let wide: u64 = rows
-            .iter()
-            .filter(|row| row.1 > crate::compile::liveness::ROOT_MAP_REGISTERS)
-            .map(|row| row.0)
-            .sum();
-        rows.sort_unstable_by_key(|row| std::cmp::Reverse(row.0));
-        eprintln!("register-width: dispatches {all}, in functions over the root mask {wide}");
-        for (total, registers, locals, program, function) in rows.iter().take(15) {
-            eprintln!("  {total:>12} registers={registers} locals={locals} program={program} function={function}");
-        }
-    }
 
     pub(crate) fn execution_interrupt_handle(&self)->crate::ExecutionInterrupt { self.execution_interrupt.clone() }
     pub fn check_execution_interrupt(&self)->Result<(),JsError> {
@@ -2754,141 +2730,6 @@ impl Vm {
     pub(crate) fn release_root_scope_keeping(&mut self, height: usize, keep: &[RootId]) {
         self.heap.release_root_scope_keeping(height, keep);
     }
-    pub(super) fn instantiate_global_declarations(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        if program.is_module() {
-            return Ok(());
-        }
-        let Some(root) = program.functions.first() else {
-            return Ok(());
-        };
-        for atom in root.global_lexical_atoms().iter().copied() {
-            if self.realm.global_lexical_declarations.contains(&atom) {
-                return self
-                    .syntax_error_result(program, "global lexical declaration already exists")
-                    .map(|_| ());
-            }
-            let key = PropertyKey::string(atom);
-            if self.own_property(self.realm.globals, atom).is_some()
-                && self
-                    .property_attributes(self.realm.globals, key)
-                    .is_some_and(|attributes| !attributes.configurable)
-            {
-                return self
-                    .syntax_error_result(
-                        program,
-                        "global lexical declaration conflicts with restricted property",
-                    )
-                    .map(|_| ());
-            }
-        }
-        let declared = root
-            .global_lexical_atoms()
-            .iter()
-            .fold(false, |declared, &atom| self.realm.global_lexical_declarations.insert(atom) | declared);
-        if declared {
-            self.note_global_lexical_names();
-        }
-        self.realm.immutable_global_lexical_bindings.extend(
-            root.global_immutable_atoms()
-                .iter()
-                .copied()
-                .filter(|atom| root.global_lexical_atoms().contains(atom)),
-        );
-        if root
-            .global_var_atoms()
-            .iter()
-            .any(|atom| self.realm.global_lexical_declarations.contains(atom))
-        {
-            return self
-                .syntax_error_result(
-                    program,
-                    "global var declaration conflicts with lexical binding",
-                )
-                .map(|_| ());
-        }
-        // A script's lexical bindings exist from instantiation, in their temporal dead zone until the
-        // declaration initializes them (`StoreGlobalLexical` with `initialize`). They are created once
-        // the var conflict check passes, so a script refused for a conflicting name creates none.
-        if program.kind == crate::bytecode::ProgramKind::Script {
-            for atom in root.global_lexical_atoms().iter().copied() {
-                self.bind_global_lexical(atom, Value::DELETED);
-            }
-        }
-        for atom in root.global_function_atoms().iter().copied() {
-            let key = PropertyKey::string(atom);
-            let Some(attributes) = self.property_attributes(self.realm.globals, key) else {
-                if self
-                    .object_data(self.realm.globals)
-                    .is_some_and(|object| !object.is_extensible())
-                {
-                    return Err(self.type_error(program, "cannot declare global function".into()));
-                }
-                self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
-                self.set_property_attributes(
-                    self.realm.globals,
-                    key,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: false,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-                continue;
-            };
-            if attributes.configurable {
-                self.set_property_attributes(
-                    self.realm.globals,
-                    key,
-                    PropertyAttributes {
-                        writable: true,
-                        enumerable: true,
-                        configurable: false,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-            } else if !attributes.permits_global_function_declaration() {
-                return Err(self.type_error(program, "cannot declare global function".into()));
-            }
-        }
-        for atom in root.global_var_atoms().iter().copied() {
-            if self.own_property(self.realm.globals, atom).is_some() {
-                continue;
-            }
-            if self
-                .object_data(self.realm.globals)
-                .is_some_and(|object| !object.is_extensible())
-            {
-                return Err(self.type_error(program, "cannot declare global var".into()));
-            }
-            self.set_property_with_attributes(
-                self.realm.globals,
-                atom,
-                Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: true,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            )?;
-        }
-        self.map_global_lexical_slots(program);
-        Ok(())
-    }
-    /// A global lexical name was declared: it may shadow a global property that a global name
-    /// read's hint names (`dispatch_fast::name_row`), so every such hint is
-    /// dropped (`LaneView::clear_name_hints`), and code holding one retires (`note_global_shadowing`).
-    pub(super) fn note_global_lexical_names(&self) {
-        self.programs.clear_global_name_hints();
-        self.note_global_shadowing();
-    }
 
     /// Whether a global name read of `atom` may keep the global object's own data property as
     /// its hint: no realm, active or not, declares a global lexical binding of it, so a realm
@@ -2991,359 +2832,8 @@ impl Vm {
         self.report_execution(program);
     }
 
-    fn report_execution(&mut self, program: &ResidualProgram) {
-        self.report_bytecode();
-        self.report_lane_plan();
-        #[cfg(feature = "profile-field-primitives")]
-        self.profile.field_primitives.report();
-        #[cfg(feature = "profile-memory")]
-        self.name_atom_memo.report_queries();
-        #[cfg(feature = "profile-allocator")]
-        self.report_allocator_if_enabled("complete");
-        #[cfg(feature = "profile-gc-time")]
-        self.report_gc_time_if_enabled();
-        #[cfg(feature = "profile-aggregate")]
-        if crate::trace::Channel::AllPrograms.on() {
-            for index in 0..self.programs.len() {
-                let id = ProgramId::from_raw(index as u32);
-                if let Some(residual) = self.programs.get(id) {
-                    eprintln!(
-                        "{{\"kind\":\"quench-profile-program\",\"program_id\":{},\"source_name\":{:?}}}",
-                        id.raw(),
-                        residual.source_name,
-                    );
-                    self.profile.report(&self.heap, id.raw(), &residual);
-                }
-            }
-            #[cfg(feature = "profile-memory")]
-            self.report_memory_if_enabled("complete");
-            return;
-        }
-        #[cfg(feature = "profile-aggregate")]
-        if self
-            .profile
-            .report_dispatch_census_if_enabled(ProgramId::MAIN.raw())
-        {
-            if crate::trace::Channel::Census.value() == Some("all") {
-                self.report_dispatch_by_register_width();
-            }
-            self.profile
-                .report_object_literal_sites(ProgramId::MAIN.raw(), program);
-            #[cfg(feature = "profile-memory")]
-            self.report_memory_if_enabled("complete");
-            return;
-        }
-        self.profile.report(&self.heap, ProgramId::MAIN.raw(), program);
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("complete");
-    }
-    #[cfg(feature = "profile-allocator")]
-    fn report_allocator_if_enabled(&self, phase: &str) {
-        if crate::trace::Channel::Allocator.on() {
-            crate::report_allocator_memory(phase);
-        }
-    }
-    #[cfg(feature = "profile-gc-time")]
-    fn report_gc_time_if_enabled(&self) {
-        if !crate::trace::Channel::GcTime.on() {
-            return;
-        }
-        let (_, collections, _, _, _, _) = self.heap.stats();
-        let gc = self.heap.gc_profile();
-        eprintln!(
-            "{{\"kind\":\"quench-gc-time\",\"collections\":{collections},\"full_collections\":{},\"full_mark_nanos\":{},\"minor_mark_nanos\":{},\"mark_nanos\":{},\"sweep_nanos\":{},\"sweep_phase_nanos\":{:?},\"mark_clear_nanos\":{},\"vm_owner_edges_nanos\":{},\"vm_roots_nanos\":{},\"vm_shape_setup_nanos\":{},\"vm_after_nanos\":{}}}",
-            gc.full_collections, gc.full_mark_nanos, gc.minor_mark_nanos,
-            gc.mark_nanos, gc.sweep_nanos, gc.sweep_phase_nanos, gc.mark_clear_nanos, gc.vm_phase_nanos[0], gc.vm_phase_nanos[1], gc.vm_phase_nanos[2], gc.vm_phase_nanos[3],
-        );
-        // Sizes of the VM-side tables beside the heap: a table that grows with work done
-        // rather than with live data is retention.
-        let mut kinds: std::collections::BTreeMap<&'static str, usize> = Default::default();
-        self.heap.for_each_live_cell(|cell| *kinds.entry(cell.profile_variant_name()).or_default() += 1);
-        let mut kinds: Vec<_> = kinds.into_iter().collect();
-        kinds.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        eprintln!("{{\"kind\":\"quench-live-cells\",\"top\":{:?}}}", &kinds[..kinds.len().min(8)]);
-        let promise = &self.realm.promise;
-        eprintln!(
-            "{{\"kind\":\"quench-vm-tables\",\"live_slots\":{},\"reaction_capabilities\":{},\"jobs\":{},\"descriptors\":{},\"function_values\":{},\"frames\":{},\"active_call_roots\":{}}}",
-            self.heap.live_slots(),
-            promise.reaction_capabilities.len(),
-            self.realm.jobs.len(),
-            self.descriptors.len(),
-            self.function_values.len(),
-            self.frames.len(),
-            self.active_call_roots.len(),
-        );
-    }
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn report_memory_if_enabled(&self, phase: &str) {
-        if crate::trace::Channel::Memory.on() {
-            self.report_memory(phase);
-        }
-    }
-    /// `QUENCH_TRACE=function-use`: how many compiled functions have been called (their call plan is
-    /// derived on first call), and the record and code bytes of those never called.
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn report_function_use(&self) {
-        let (mut functions, mut called, mut uncalled_bytes) = (0usize, 0usize, 0usize);
-        for program in self.programs.residuals() {
-            for function in program.functions.iter().filter_map(crate::bytecode::FunctionSlot::record) {
-                functions += 1;
-                if function.call_plan.get().is_some() {
-                    called += 1;
-                } else {
-                    uncalled_bytes += size_of::<crate::bytecode::Function>()
-                        + function.code.capacity() * size_of::<crate::bytecode::Instr>()
-                        + function.wide.capacity() * size_of::<crate::bytecode::WideInstruction>();
-                }
-            }
-        }
-        eprintln!(
-            "{{\"kind\":\"quench-function-use\",\"functions\":{functions},\"called\":{called},\"uncalled_record_and_code_bytes\":{uncalled_bytes}}}"
-        );
-    }
 
-    #[cfg(feature = "profile-memory")]
-    fn report_memory(&self, phase: &str) {
-        let (
-            slots,
-            slot_bytes,
-            free_bytes,
-            cell_bytes,
-            property_values,
-            property_capacity,
-            property_free,
-        ) = self.heap.memory_stats();
-        let shape_bytes = self.shapes.capacity() * size_of::<Shape>();
-        let shape_lookup_index_payload_bytes = self
-            .shapes
-            .iter()
-            .filter_map(|shape| shape.lookup_index.get())
-            .map(|index| index.payload_capacity_bytes())
-            .sum::<usize>();
-        let max_shape_width = self
-            .shapes
-            .iter()
-            .map(|shape| shape.storage_len())
-            .max()
-            .unwrap_or(0);
-        let cell_counts = self.heap.cell_counts();
-        let live_payload_bytes = self.heap.live_payload_bytes();
-        let (live_property_values, live_property_capacity) = self.heap.live_property_stats();
-        let (
-            inline_property_values,
-            narrowable_inline_property_values,
-            out_of_line_property_values,
-            narrowable_out_of_line_property_values,
-        ) = self.heap.live_property_narrow_stats();
-        let (array_elements, array_capacity) = self.heap.array_element_stats();
-        let (dense_array_values, narrowable_dense_array_values) =
-            self.heap.dense_array_element_narrow_stats();
-        let megamorphic_field_entries: usize =
-            self.megamorphic_fields.iter().map(FieldCacheSet::len).sum();
-        let max_megamorphic_field_entries = self
-            .megamorphic_fields
-            .iter()
-            .map(FieldCacheSet::len)
-            .max()
-            .unwrap_or(0);
-        let active_field_caches = self
-            .field_caches
-            .iter()
-            .filter(|cache| cache.receiver != NO_FIELD_RECEIVER)
-            .count();
-        let mut field_add_cache_entries = 0usize;
-        let mut field_add_cache_depth_counts = [0usize; FIELD_ADD_CACHE_MAX_PROTO_DEPTH + 1];
-        for set in &self.field_add_sets {
-            for cache in set.entries() {
-                field_add_cache_entries += 1;
-                field_add_cache_depth_counts[usize::from(cache.prototype_depth)] += 1;
-            }
-        }
-        let mut field_add_set_occupancy = [0usize; FIELD_ADD_CACHE_WAYS + 1];
-        for set in &self.field_add_sets {
-            field_add_set_occupancy[usize::from(set.len)] += 1;
-        }
-        let frame_bytes: usize = self
-            .frames
-            .iter()
-            .chain(&self.frame_pool)
-            .map(|frame| {
-                frame.locals.capacity() * size_of::<Value>()
-                    + frame.registers.capacity() * size_of::<Value>()
-            })
-            .sum();
-        let field_add_cache_bytes = self.field_add_indices.capacity_bytes()
-            + self.field_add_sets.capacity() * size_of::<FieldAddCacheSet>()
-            + self.field_add_chains.bytes();
-        eprintln!(
-            "{{\"kind\":\"quench-memory\",\"phase\":\"{phase}\",\"heap_slots\":{slots},\"slot_bytes\":{slot_bytes},\"free_bytes\":{free_bytes},\"cell_bytes\":{cell_bytes},\"cell_counts\":{cell_counts:?},\"property_values\":{property_values},\"property_capacity\":{property_capacity},\"property_free_ranges\":{property_free},\"live_property_values\":{live_property_values},\"live_property_capacity\":{live_property_capacity},\"inline_property_values\":{inline_property_values},\"narrowable_inline_property_values\":{narrowable_inline_property_values},\"out_of_line_property_values\":{out_of_line_property_values},\"narrowable_out_of_line_property_values\":{narrowable_out_of_line_property_values},\"array_elements\":{array_elements},\"array_capacity\":{array_capacity},\"dense_array_values\":{dense_array_values},\"narrowable_dense_array_values\":{narrowable_dense_array_values},\"shapes\":{},\"shape_capacity\":{},\"max_shape_width\":{max_shape_width},\"shape_bytes\":{shape_bytes},\"shape_lookup_index_payload_bytes\":{shape_lookup_index_payload_bytes},\"transitions\":{},\"transition_bytes\":{},\"frame_bytes\":{frame_bytes},\"field_cache_bytes\":{},\"field_cache_sites\":{},\"field_cache_site_capacity\":{},\"active_field_caches\":{active_field_caches},\"megamorphic_field_sites\":{},\"megamorphic_field_entries\":{megamorphic_field_entries},\"max_megamorphic_field_entries\":{max_megamorphic_field_entries},\"field_cache_data_bytes\":{},\"megamorphic_field_index_bytes\":{},\"field_add_index_bytes\":{},\"field_add_set_bytes\":{},\"field_add_sets\":{},\"field_add_cache_entries\":{field_add_cache_entries},\"field_add_cache_depth_counts\":{field_add_cache_depth_counts:?},\"field_add_set_occupancy\":{field_add_set_occupancy:?},\"method_cache_bytes\":{},\"megamorphic_method_sites\":{}}}",
-            self.shapes.len(),
-            self.shapes.capacity(),
-            self.transitions.len(),
-            self.transitions.bytes(),
-            self.field_caches.capacity_bytes()
-                + self.megamorphic_field_indices.capacity_bytes()
-                + field_add_cache_bytes,
-            self.field_caches.len(),
-            self.field_caches.capacity(),
-            self.megamorphic_fields.len(),
-            self.field_caches.capacity_bytes(),
-            self.megamorphic_field_indices.capacity_bytes(),
-            self.field_add_indices.capacity_bytes(),
-            self.field_add_sets.capacity() * size_of::<FieldAddCacheSet>(),
-            self.field_add_sets.len(),
-            self.method_caches.capacity_bytes(),
-            self.megamorphic_methods.len(),
-        );
-        self.heap
-            .memory_profile()
-            .report(phase, cell_counts, live_payload_bytes, &self.heap);
-        self.report_memory_snapshot(phase);
-    }
 
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn report_memory_snapshot(&self, phase: &str) {
-        self.heap.report_record_pages(phase);
-        let heap = self.heap.memory_composition();
-        let page_size = switches::memory_page_size();
-        let (
-            complete_slot_slabs,
-            fully_free_slot_slabs,
-            partial_slot_slabs,
-            fully_empty_slot_pages,
-        ) = self.heap.slot_slab_census(page_size);
-        let fully_empty_slot_pages =
-            fully_empty_slot_pages.map_or_else(|| "null".to_string(), |count| count.to_string());
-        let shape_table_bytes = self.shapes.capacity() * size_of::<Shape>();
-        let shape_lookup_bytes = self
-            .shapes
-            .iter()
-            .filter_map(|shape| shape.lookup_index.get())
-            .map(|index| index.payload_capacity_bytes())
-            .sum::<usize>();
-        let transition_table_bytes = self.transitions.bytes();
-        let descriptor_side_table_bytes = self.descriptors.capacity()
-            * size_of::<((Value, property_key::PropertyKey), PropertyAttributes)>();
-        let cache_side_table_bytes = self.field_caches.capacity_bytes()
-            + self.megamorphic_field_indices.capacity_bytes()
-            + self.field_add_indices.capacity_bytes()
-            + self.field_add_sets.capacity() * size_of::<FieldAddCacheSet>()
-            + self.method_caches.capacity_bytes();
-        let atom_side_table_bytes = self.atoms.capacity() * (size_of::<Atom>() + 1)
-            + self.atom_sequence.appended_record_bytes()
-            + (0..self.atom_sequence.appended_len())
-                .map(|offset| self.atom_sequence.appended(offset).capacity())
-                .sum::<usize>();
-        let frame_bytes = self
-            .frames
-            .iter()
-            .chain(&self.frame_pool)
-            .map(|frame| {
-                frame.locals.capacity() * size_of::<Value>()
-                    + frame.registers.capacity() * size_of::<Value>()
-                    + frame.original_arguments.capacity() * size_of::<Value>()
-            })
-            .sum::<usize>();
-        let property_arena_bytes =
-            heap.property_arena_values_bytes + heap.property_arena_metadata_bytes;
-        let vm_metadata_bytes = shape_table_bytes
-            + shape_lookup_bytes
-            + transition_table_bytes
-            + descriptor_side_table_bytes
-            + cache_side_table_bytes
-            + atom_side_table_bytes
-            + frame_bytes;
-        let v128_record_reserved_bytes = heap.v128_record_reserved_bytes;
-        let v128_record_used_bytes = heap.v128_record_used_bytes;
-        eprintln!(
-            "{{\"kind\":\"quench-environment-storage\",\"phase\":\"{phase}\",\"collection\":{},\"logical_slots\":{},\"storage_bytes\":{},\"sparse_count\":{}}}",
-            self.heap.collection_count(),
-            heap.environment_logical_slots,
-            heap.environment_storage_bytes,
-            heap.environment_sparse_count,
-        );
-        let accounted_runtime_bytes = heap.slot_arena_reserved_bytes
-            + heap.object_record_reserved_bytes
-            + heap.array_record_reserved_bytes
-            + heap.function_record_reserved_bytes
-            + heap.promise_record_reserved_bytes
-            + heap.await_record_reserved_bytes
-            + heap.iterator_record_reserved_bytes
-            + heap.string_record_reserved_bytes
-            + v128_record_reserved_bytes
-            + heap.legacy_cell_record_reserved_bytes
-            + heap.free_slot_metadata_bytes
-            + property_arena_bytes
-            + heap.cell_payload_bytes
-            + heap.array_buffer_store_bytes
-            + heap.boxed_object_header_bytes
-            + heap.sparse_array_sidecar_bytes
-            + vm_metadata_bytes;
-        eprintln!(
-            "{{\"kind\":\"quench-memory-composition\",\"phase\":\"{phase}\",\"collection\":{},\"cell_kind_names\":{:?},\"cell_counts\":{:?},\"cell_variant_names\":{:?},\"cell_variant_counts\":{:?},\"occupied_slots\":{},\"complete_slot_slabs\":{},\"fully_free_slot_slabs\":{},\"partial_slot_slabs\":{},\"fully_empty_slot_pages\":{fully_empty_slot_pages},\"slot_arena_reserved_bytes\":{},\"object_record_reserved_bytes\":{},\"object_record_reusable_ids\":{},\"object_record_allocation_scan_cursor\":{},\"array_record_reserved_bytes\":{},\"array_record_reusable_ids\":{},\"array_record_allocation_scan_cursor\":{},\"function_record_reserved_bytes\":{},\"promise_record_reserved_bytes\":{},\"await_record_reserved_bytes\":{},\"iterator_record_reserved_bytes\":{},\"string_record_reserved_bytes\":{},\"v128_record_reserved_bytes\":{v128_record_reserved_bytes},\"v128_record_used_bytes\":{v128_record_used_bytes},\"legacy_cell_record_reserved_bytes\":{},\"free_slot_metadata_bytes\":{},\"object_headers\":{},\"embedded_object_headers\":{},\"boxed_object_headers\":{},\"boxed_object_header_bytes\":{},\"object_property_counts_by_width\":{:?},\"inline_property_attribution_bytes_overlapping_slots\":{},\"object_header_size_bytes\":{},\"cell_size_bytes\":{},\"slot_size_bytes\":{},\"property_arena_values_bytes\":{},\"property_arena_metadata_bytes\":{},\"property_arena_used_values\":{},\"property_arena_capacity_values\":{},\"live_property_used_values\":{},\"live_property_capacity_values\":{},\"live_property_used_values_by_width\":{:?},\"live_property_capacity_values_by_width\":{:?},\"dense_array_elements_bytes\":{},\"dense_array_headers_bytes\":{},\"dense_array_backing_count\":{},\"sparse_array_sidecar_bytes\":{},\"string_buffers_bytes\":{},\"string_buffer_count\":{},\"other_cell_payload_bytes\":{},\"cell_payload_total_bytes\":{},\"shape_table_bytes\":{},\"shape_count\":{},\"dictionary_shape_count\":{},\"shape_lookup_bytes\":{},\"transition_table_bytes\":{},\"descriptor_side_table_bytes\":{},\"cache_side_table_bytes\":{},\"atom_side_table_bytes\":{},\"frame_bytes\":{},\"profile_instrumentation_bytes\":{},\"accounted_runtime_bytes\":{},\"accounted_with_profile_bytes\":{}}}",
-            self.heap.collection_count(),
-            CellKind::NAMES,
-            heap.cell_counts,
-            heap.cell_variant_names,
-            heap.cell_variant_counts,
-            heap.occupied_slots,
-            complete_slot_slabs,
-            fully_free_slot_slabs,
-            partial_slot_slabs,
-            heap.slot_arena_reserved_bytes,
-            heap.object_record_reserved_bytes,
-            heap.object_record_reusable_ids,
-            heap.object_record_allocation_scan_cursor,
-            heap.array_record_reserved_bytes,
-            heap.array_record_reusable_ids,
-            heap.array_record_allocation_scan_cursor,
-            heap.function_record_reserved_bytes,
-            heap.promise_record_reserved_bytes,
-            heap.await_record_reserved_bytes,
-            heap.iterator_record_reserved_bytes,
-            heap.string_record_reserved_bytes,
-            heap.legacy_cell_record_reserved_bytes,
-            heap.free_slot_metadata_bytes,
-            heap.object_headers,
-            heap.embedded_object_headers,
-            heap.boxed_object_headers,
-            heap.boxed_object_header_bytes,
-            heap.object_property_counts_by_width,
-            heap.inline_property_attribution_bytes,
-            heap.object_header_size_bytes,
-            heap.cell_size_bytes,
-            heap.slot_size_bytes,
-            heap.property_arena_values_bytes,
-            heap.property_arena_metadata_bytes,
-            heap.property_arena_used_values,
-            heap.property_arena_capacity_values,
-            heap.live_property_used_values,
-            heap.live_property_capacity_values,
-            heap.live_property_used_values_by_width,
-            heap.live_property_capacity_values_by_width,
-            heap.dense_array_elements_bytes,
-            heap.dense_array_headers_bytes,
-            heap.dense_array_backing_count,
-            heap.sparse_array_sidecar_bytes,
-            heap.string_buffers_bytes,
-            heap.string_buffer_count,
-            heap.other_cell_payload_bytes,
-            heap.cell_payload_bytes,
-            shape_table_bytes,
-            self.shapes.len(),
-            self.shapes.iter().filter(|shape| shape.is_dictionary()).count(),
-            shape_lookup_bytes,
-            transition_table_bytes,
-            descriptor_side_table_bytes,
-            cache_side_table_bytes,
-            atom_side_table_bytes,
-            frame_bytes,
-            heap.profile_instrumentation_bytes,
-            accounted_runtime_bytes,
-            accounted_runtime_bytes + heap.profile_instrumentation_bytes,
-        );
-        crate::report_allocator_memory(phase);
-    }
     /// The host as its own type (the VM holds it erased).
     #[allow(dead_code)]
     pub(crate) fn host_as<T: Host>(&mut self) -> &mut T {
@@ -3375,268 +2865,8 @@ impl Vm {
             drop(std::ptr::read(&vm.host));
         }
     }
-    fn initialize(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        self.initialize_shared(&Rc::new(program.clone()), builtins::RealmScope::Complete)
-    }
-    pub fn initialize_shared(
-        &mut self,
-        program: &Rc<ResidualProgram>,
-        scope: builtins::RealmScope,
-    ) -> Result<(), JsError> {
-        self.specialized = program.specialized;
-        // Every intrinsic names a value of the heap the reset discards; a new realm can reuse
-        // a discarded realm's identity, which must not find the old one's intrinsics.
-        self.realm.intrinsics = Default::default();
-        // The snapshot contains heap values, shapes and atom ids from one realm.
-        // A host may build a builtin before sealing the replacement realm.
-        self.startup_intrinsics = Default::default();
-        self.shared_async_waiters.clear();
-        // Reset reuses environment locators and collection counters. Retire raw
-        // capture views at this boundary before either identity can appear again.
-        self.capture_walks.clear();
-        #[cfg(feature = "profile-lane-exits")]
-        eprintln!("capture-reset {:p}", self.capture_walks.as_ptr());
-        // SAFETY: initialization runs outside any native body, before reuse.
-        unsafe { self.programs.retire_native_calls(); }
-        self.heap.reset();
-        self.forget_learned_receivers();
-        self.natives = Default::default();
-        self.frames.clear();
-        self.frame_pool.clear();
-        self.realm.jobs.clear();
-        self.realm.global_lexical_declarations.clear();
-        self.realm.global_lexical_bindings.clear();
-        self.realm.immutable_global_lexical_bindings.clear();
-        self.with_stack.clear();
-        self.direct_eval = false;
-        self.parameter_eval = false;
-        self.eval_script_context = false;
-        self.set_construct_target(None);
-        self.realm.promise = Default::default();
-        self.shapes.truncate(1);
-        self.shape_constructors.clear();
-        // The kept root forgets its transitions along with the index.
-        self.shapes[0].last_child.set(NO_LAST_CHILD);
-        self.shapes[0].facts = self.shapes[0].facts.with_children(0);
-        self.transitions.clear();
-        self.shape_slot_memo.clear();
-        self.shape_attribute_memo.clear();
-        self.plain_copy_shapes.clear();
-        self.plain_assign_shapes.clear();
-        self.adopted_shapes.clear();
-        self.embedding_record_shapes.clear();
-        self.function_name_shapes.clear();
-        self.symbol_write_proofs.clear();
-        self.symbol_load_proofs.clear();
-        self.private_site_homes.clear();
-        self.array_iteration_shape = None;
-        self.collection_iteration_shape = None;
-        self.array_species_proof = None;
-        self.concat_spreadable_proof = None;
-        self.for_in.forget_snapshot();
-        self.species_slot_proof.set(None);
-        self.iterator_absence_proof.set(None);
-        self.then_absence_proof = None;
-        self.promise_species_proof.take();
-        self.promise_then_memo.take();
-        self.heap.dependencies_mut().retire_all();
-        self.enumerable_keys.clear(); self.enumerable_key_lists.clear(); self.enumerable_key_value_lists.clear(); self.heap.clear_string_atoms(); self.concat_memo.clear();
-        // The sealed holders and their shapes belong to the discarded heap.
-        self.startup_intrinsics = Default::default();
-        self.atom_text = program.atoms.clone();
-        self.atom_sequence = Rc::new(crate::bytecode::AtomSequence::new(self.atom_text.clone()));
-        self.atoms.clear();
-        self.json_parse_cache = Default::default(); self.json_plain = Default::default();
-        self.name_atom_memo.clear();
-        self.array_index_atoms.clear();
-        self.atom_classes.clear();
-        self.intrinsic_natives.clear();
-        self.regexp_subjects.clear();
-        self.regexp_matchers.clear();
-        self.atom_classes.resize_with(self.atom_text.len(), Default::default);
-        self.dynamic_strings = None;
-        self.intern_typeof_names();
-        self.symbol_registry.clear();
-        self.well_known_symbols.clear();
-        self.clear_call_targets();
-        self.lane_stack.clear_script_targets();
-        let atom_text = self.atom_text.clone();
-        for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
-        }
-        self.runtime_atoms = self.intern_runtime_atoms();
-        self.field_caches = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field_cache_writes = Some(Vec::new());
-        program.prime_loop_decoding();
-        self.heap.dependencies_mut().clear_inherited();
-        self.inherited_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.accessor_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.accessor_fields.clear();
-        self.field_add_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.field_add_sets.clear();
-        self.keyed_adds.clear();
-        self.field_add_chains.clear();
-        self.megamorphic_field_indices = site_table::CacheSiteTable::with_empty(usize::from(program.cache_sites.capacity()));
-        self.megamorphic_fields.clear();
-        self.field_stubs.clear();
-        self.holder_hints.clear();
-        self.length_atom = self.intern_atom("length");
-        self.prototype_atom = self.intern_atom("prototype");
-        self.to_fixed_atom = self.intern_atom("toFixed");
-        self.to_precision_atom = self.intern_atom("toPrecision");
-        self.method_caches = method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
-        self.megamorphic_methods.clear();
-        self.method_cache_atoms.clear();
-        self.method_cache_sites.clear();
-        self.object_shapes = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
-        self.descriptors.clear();
-        self.function_values.clear();
-        self.module_functions.clear();
-        self.wasm_exported_functions.clear();
-        self.private_homes.clear();
-        // The heap reset discards every class closure, and so every private home.
-        self.private_classes.clear();
-        self.programs.reset(program.clone());
-        self.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.instanceof_proofs = std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        self.in_presences = [None; in_presence::IN_PRESENCES];
-        self.closure_shapes = [None; 2];
-        self.resolver_function_shape = None;
-        self.function_name_shapes.clear();
-        self.closure_templates.clear();
-        self.iterator_result_header = None;
-        self.reused_iterator_result = Value::UNDEFINED;
-        self.shared_entry_pair = Value::UNDEFINED;
-        self.spare_await_state = Value::UNDEFINED;
-        self.descriptor_shapes = [None; 2];
-        self.descriptor_layout = None;
-        self.regexp_object_header = None;
-        self.regexp_last_index_layouts.clear();
-        self.regexp_builtin_layouts.clear();
-        self.regexp_symbol_layouts.clear();
-        self.set_instanceof_has_instance_holder(Value::NULL);
-        self.program_cache_layouts.clear();
-        self.free_cache_layouts.clear();
-        self.programs.bump_context_epoch();
-        self.program_cache_layouts.push(ProgramCacheLayout {
-            shared_uncached_field: ProgramCacheLayout::shared_uncached_field(0, program.cache_sites.capacity()),
-            ..ProgramCacheLayout::default()
-        });
-        // The new table moved every pointer into the old one; the layouts now locate its sites.
-        self.active_program = ProgramId::MAIN;
-        self.field_caches_moved();
-        self.typed_array_proto = Value::NULL;
-        self.finalization_registry_proto = Value::NULL;
-        self.temporal_plain_date_proto = Value::NULL;
-        self.temporal_plain_time_proto = Value::NULL;
-        self.temporal_plain_month_day_proto = Value::NULL;
-        self.temporal_plain_year_month_proto = Value::NULL;
-        self.random_state = fresh_random_seed();
-        self.realm_native_proofs.forget();
-        self.realm.globals = self
-            .heap
-            .alloc_object(Self::empty_object(Value::NULL));
-        if self.main_realm.is_null() {
-            self.main_realm = self.realm.globals;
-        }
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("vm_shell");
-        self.materialize_program_constants(ProgramId::MAIN, program);
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("program_constants");
-        self.install_builtins(program, scope)?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("runtime_builtins");
-        self.initialize_host()?;
-        #[cfg(feature = "profile-memory")]
-        self.report_memory_if_enabled("host_bootstrap");
-        Ok(())
-    }
 
-    /// The atoms the runtime reads by name, interned in the reset realm.
-    fn intern_runtime_atoms(&mut self) -> RuntimeAtoms {
-        let lexical_this = self.intern_atom(LEXICAL_THIS_BINDING);
-        let new_target = self.intern_atom(NEW_TARGET_BINDING);
-        let regexp_flag_accessors =
-            std::array::from_fn(|index| self.intern_atom(regexp::REGEXP_FLAG_ACCESSORS[index].0));
-        RuntimeAtoms {
-            lexical_this,
-            new_target,
-            regexp_exec: self.intern_atom("exec"),
-            regexp_flags: self.intern_atom("flags"),
-            last_index: self.intern_atom("lastIndex"),
-            regexp_flag_accessors,
-            then: self.intern_atom("then"),
-            constructor: self.intern_atom("constructor"),
-            value_of: self.intern_atom("valueOf"),
-            to_string: self.intern_atom("toString"),
-            next: self.intern_atom("next"),
-            name: self.intern_atom("name"),
-            empty: self.intern_atom(""),
-            value: self.intern_atom("value"),
-            done: self.intern_atom("done"),
-            iterator_return: self.intern_atom("return"),
-            writable: self.intern_atom("writable"),
-            enumerable: self.intern_atom("enumerable"),
-            configurable: self.intern_atom("configurable"),
-            get: self.intern_atom("get"),
-            set: self.intern_atom("set"),
-            bound_target: self.intern_atom(BOUND_TARGET_KEY),
-            bound_this: self.intern_atom(BOUND_THIS_KEY),
-            bound_args: self.intern_atom(BOUND_ARGS_KEY),
-            proxy_traps: proxy::PROXY_TRAP_NAMES.map(|name| self.intern_atom(name)),
-        }
-    }
 
-    fn materialize_constant(&mut self, constant: &Constant) -> Value {
-        match constant {
-            Constant::Number(v) => Value::number(*v),
-            Constant::WasmBits64(bits) => self.encode_bits64(*bits),
-            Constant::WasmV128(bits) => self.heap.alloc_v128(*bits),
-            Constant::String(v) => self
-                .typeof_constant(v)
-                .unwrap_or_else(|| self.heap.alloc_string(JsString::from_shared_text(v))),
-            Constant::StringUnits(v) => self.heap.alloc_string(JsString::from_units(v)),
-            Constant::BigInt(v) => self.heap.alloc(Cell::bigint((**v).clone())),
-            Constant::Boolean(true) => Value::TRUE,
-            Constant::Boolean(false) => Value::FALSE,
-            Constant::Null => Value::NULL,
-            Constant::Undefined => Value::UNDEFINED,
-        }
-    }
-    fn materialize_program_constants(&mut self, id: ProgramId, program: &ResidualProgram) {
-        let mut constants = Vec::with_capacity(program.constants.len());
-        // Equal string constants share one cell, as engines intern literals: a string is an
-        // immutable primitive, so which cell holds it is unobservable, and `===` between
-        // literals from different sites then decides by identity before comparing text.
-        let mut strings: FxHashMap<StringConstantKey<'_>, Value> = FxHashMap::default();
-        for constant in &program.constants {
-            let key = match constant {
-                Constant::String(text) => StringConstantKey::Text(text),
-                Constant::StringUnits(units) => StringConstantKey::Units(units),
-                _ => {
-                    constants.push(self.materialize_constant(constant));
-                    continue;
-                }
-            };
-            let value = match strings.entry(key) {
-                std::collections::hash_map::Entry::Occupied(shared) => *shared.get(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    *slot.insert(self.materialize_constant(constant))
-                }
-            };
-            constants.push(value);
-        }
-        self.programs.set_constants(id, constants, program.constants.capacity() - program.constants.len());
-        // The dropped views' record addresses name private-name sites' entries.
-        self.private_site_homes.clear();
-        // Lane views carry constants, so call targets naming the old views are stale.
-        self.lane_stack.clear_script_targets();
-        if id == self.active_program {
-            self.set_active_program(id);
-        }
-    }
     pub(super) fn store_module_program(&mut self, program: ResidualProgram) -> Option<ProgramId> {
         let program = self.intern_program_atoms(program);
         self.store_module_program_shared(Rc::new(program))

@@ -160,22 +160,52 @@ struct LiveGraph<'a, M, F> {
     live: Vec<M>,
 }
 
+/// The first instruction of each block: pc 0, every pc a jump or fall-through reaches
+/// other than the next instruction, and every target that lies within the code.
+fn block_heads<P: Pc>(starts: &[P], successors: &[P], kinds: &[ControlEdge], length: usize) -> Vec<usize> {
+    let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
+    let mut head = vec![false; length + 1];
+    if length > 0 { head[0] = true; }
+    for pc in 0..length {
+        let (first, last) = (starts[pc].index(), starts[pc + 1].index());
+        let falls_through = last == first + 1 && successors[first].index() == pc + 1 && !is_handler(first);
+        if !falls_through { head[pc + 1] = true; }
+        for successor in &successors[first..last] {
+            if successor.index() < length { head[successor.index()] = true; }
+        }
+    }
+    (0..length).filter(|&pc| head[pc]).collect()
+}
+
+/// The predecessor lists of the blocks, in compressed form: the predecessors of block `b` are
+/// `predecessors[predecessor_starts[b]..predecessor_starts[b + 1]]`, and `handler` flags those
+/// reached by a handler edge. `pairs` is sorted by target block, then source block.
+fn predecessor_lists(pairs: Vec<(usize, usize, bool)>, count: usize) -> (Vec<usize>, Vec<bool>, Vec<usize>) {
+    let mut predecessors = Vec::with_capacity(pairs.len());
+    let mut handler: Vec<bool> = Vec::with_capacity(pairs.len());
+    let mut predecessor_starts = vec![0; count + 1];
+    let mut previous: Option<(usize, usize)> = None;
+    for (target, block, by_handler) in pairs {
+        if previous == Some((target, block)) {
+            if let Some(flag) = handler.last_mut() { *flag |= by_handler; }
+            continue;
+        }
+        previous = Some((target, block));
+        predecessors.push(block);
+        handler.push(by_handler);
+        predecessor_starts[target + 1] += 1;
+    }
+    for block in 0..count {
+        predecessor_starts[block + 1] += predecessor_starts[block];
+    }
+    (predecessors, handler, predecessor_starts)
+}
+
 impl<'a, M: LiveMask, F: Fn(usize) -> M> LiveGraph<'a, M, F> {
     fn new<P: Pc>(transfers: &'a [(M, M)], starts: &[P], successors: &[P], kinds: &[ControlEdge], required: F) -> Self {
         let length = transfers.len();
         let is_handler = |edge: usize| kinds.get(edge) == Some(&ControlEdge::Handler);
-        let mut head = vec![false; length + 1];
-        if length > 0 { head[0] = true; }
-        for pc in 0..length {
-            let (first, last) = (starts[pc].index(), starts[pc + 1].index());
-            let falls_through = last == first + 1 && successors[first].index() == pc + 1 && !is_handler(first);
-            if !falls_through { head[pc + 1] = true; }
-            for successor in &successors[first..last] {
-                if successor.index() < length { head[successor.index()] = true; }
-            }
-        }
-        let heads: Vec<usize> = (0..length).filter(|&pc| head[pc]).collect();
-        drop(head);
+        let heads = block_heads(starts, successors, kinds, length);
         let count = heads.len();
         let block_of = |pc: usize| count - heads.partition_point(|&start| start <= pc);
         let end_of = |block: usize| heads.get(count - block).copied().unwrap_or(length);
@@ -196,23 +226,7 @@ impl<'a, M: LiveMask, F: Fn(usize) -> M> LiveGraph<'a, M, F> {
             }
         }
         pairs.sort_unstable();
-        let mut predecessors = Vec::with_capacity(pairs.len());
-        let mut handler: Vec<bool> = Vec::with_capacity(pairs.len());
-        let mut predecessor_starts = vec![0; count + 1];
-        let mut previous: Option<(usize, usize)> = None;
-        for (target, block, by_handler) in pairs {
-            if previous == Some((target, block)) {
-                if let Some(flag) = handler.last_mut() { *flag |= by_handler; }
-                continue;
-            }
-            previous = Some((target, block));
-            predecessors.push(block);
-            handler.push(by_handler);
-            predecessor_starts[target + 1] += 1;
-        }
-        for block in 0..count {
-            predecessor_starts[block + 1] += predecessor_starts[block];
-        }
+        let (predecessors, handler, predecessor_starts) = predecessor_lists(pairs, count);
         LiveGraph { transfers, required, heads, predecessors, predecessor_starts, handler, exits, live }
     }
 

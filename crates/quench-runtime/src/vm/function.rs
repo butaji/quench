@@ -186,22 +186,28 @@ impl Vm {
                         });
                         return if visible { caller } else { Value::NULL };
                     }
-                    let Some(record) = self.heap.function(caller) else {
-                        return Value::NULL;
-                    };
-                    let FunctionKind::User(program_id, id) = &record.kind else {
-                        return Value::NULL;
-                    };
-                    let visible = self.record_realm(record) == self.realm.globals
-                        && self.programs.get(*program_id).is_some_and(|program| {
-                            program.function_get(*id as usize).is_some_and(|metadata| {
-                                !metadata.strict && !metadata.is_async && !metadata.is_generator
-                            })
-                        });
-                    return if visible { caller } else { Value::NULL };
+                    return self.visible_user_caller(caller);
                 }
             }
         }
+    }
+
+    /// The caller a `caller` read shows for a user function: the function itself when it is a
+    /// plain sloppy function of the global realm, else null.
+    fn visible_user_caller(&self, caller: Value) -> Value {
+        let Some(record) = self.heap.function(caller) else {
+            return Value::NULL;
+        };
+        let FunctionKind::User(program_id, id) = &record.kind else {
+            return Value::NULL;
+        };
+        let visible = self.record_realm(record) == self.realm.globals
+            && self.programs.get(*program_id).is_some_and(|program| {
+                program.function_get(*id as usize).is_some_and(|metadata| {
+                    !metadata.strict && !metadata.is_async && !metadata.is_generator
+                })
+            });
+        if visible { caller } else { Value::NULL }
     }
 
     pub(super) fn function_arguments(&mut self, function: Value) -> Result<Value, JsError> {
@@ -442,16 +448,10 @@ impl Vm {
         Some((target, receiver, arguments))
     }
 
-    /// `bound_function_parts` as the three words the environment holds: the target, the bound
-    /// `this` and the list of bound arguments (`undefined` for none), which `bind` made and no
-    /// script can reach, so its elements never change. A call site may keep the words for a
-    /// bound function it calls again (`LaneStack::bound_call`).
-    pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
-        let data = self.object_data(env)?;
-        let shape = data.shape();
-        // The environment's three slots, read through the layout its shape keeps for every
-        // bound function (`bound_parts_layout`), found by name once per shape.
-        let slots = match self.bound_parts_layout.get() {
+    /// The slots of a bound function's three words in `shape`'s layout: the layout
+    /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
+    fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
+        match self.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
                 let atoms = self.runtime_atoms;
@@ -467,7 +467,19 @@ impl Vm {
                     _ => None,
                 }
             }
-        };
+        }
+    }
+
+    /// `bound_function_parts` as the three words the environment holds: the target, the bound
+    /// `this` and the list of bound arguments (`undefined` for none), which `bind` made and no
+    /// script can reach, so its elements never change. A call site may keep the words for a
+    /// bound function it calls again (`LaneStack::bound_call`).
+    pub fn bound_function_words(&self, env: Value) -> Option<(Value, Value, Value)> {
+        let data = self.object_data(env)?;
+        let shape = data.shape();
+        // The environment's three slots, read through the layout its shape keeps for every
+        // bound function (`bound_parts_layout`), found by name once per shape.
+        let slots = self.bound_parts_slots(shape);
         let (target, receiver, arguments) = match slots {
             // SAFETY: the environment's shape is the layout's, outside dictionary storage, which
             // holds the three slots; nothing deletes a bound function's internal properties.
