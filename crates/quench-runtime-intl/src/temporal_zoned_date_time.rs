@@ -208,6 +208,67 @@ const ZONED_DATE_TIME_METHODS: &[(&str, Native)] = &[
     ("valueOf", Native::TemporalZonedDateTimeValueOf),
 ];
 
+/// The clock getters of a ZonedDateTime, in the order of its hour-to-nanosecond fields.
+const ZONED_CLOCK_GETTERS: [Native; 6] = [
+    Native::TemporalZonedDateTimeHourGetter,
+    Native::TemporalZonedDateTimeMinuteGetter,
+    Native::TemporalZonedDateTimeSecondGetter,
+    Native::TemporalZonedDateTimeMillisecondGetter,
+    Native::TemporalZonedDateTimeMicrosecondGetter,
+    Native::TemporalZonedDateTimeNanosecondGetter,
+];
+
+fn zoned_iso_date(year: i32, month: i32, day: i32) -> crate::temporal_date::IsoDate {
+    crate::temporal_date::IsoDate {
+        year,
+        month: month as u32,
+        day: day as u32,
+    }
+}
+
+/// A field of a ZonedDateTime.with partial object: absent, a number, or a string.
+enum ZonedFieldValue {
+    Undefined,
+    Number(f64),
+    String(String),
+}
+
+/// The options of ZonedDateTime.with and whether the options argument is a primitive.
+struct ZonedWithOptions {
+    disambiguation: String,
+    offset_mode: String,
+    overflow: String,
+    primitive: bool,
+}
+
+const ZONED_WITH_FIELD_NAMES: [&str; 13] = [
+    "day",
+    "era",
+    "eraYear",
+    "hour",
+    "microsecond",
+    "millisecond",
+    "minute",
+    "month",
+    "monthCode",
+    "nanosecond",
+    "offset",
+    "second",
+    "year",
+];
+
+const ZONED_TIME_FIELD_COUNT: usize = 6;
+
+/// The time fields of a ZonedDateTime.with, in the order of ZONED_DATE_TIME_TIME_FIELD_LIMITS.
+const ZONED_WITH_TIME_FIELD_NAMES: [&str; ZONED_TIME_FIELD_COUNT] = [
+    "hour",
+    "minute",
+    "second",
+    "millisecond",
+    "microsecond",
+    "nanosecond",
+];
+
 #[quench_macros::ext(TemporalZonedDateTimeVm)]
 impl Vm {
     pub(super) fn temporal_instant_to_zoned_date_time_iso(
@@ -217,10 +278,7 @@ impl Vm {
         time_zone_value: Value,
     ) -> Result<Value, JsError> {
         let time_zone = self.temporal_timezone_id(p, time_zone_value)?;
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -390,6 +448,21 @@ impl Vm {
         canonical_time_zone(&text).ok_or_else(|| self.range_error(p, "Invalid time zone".into()))
     }
 
+    /// The epoch, time zone, and calendar of a ZonedDateTime receiver.
+    fn zoned_receiver(&mut self, p: &ResidualProgram, this: Value) -> Result<ZonedDateTimeRecord, JsError> {
+        let Some(Cell::TemporalZonedDateTime { instant, calendar, .. }) = self.heap_reads().get(this) else {
+            return Err(self.type_error(
+                p,
+                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
+            ));
+        };
+        Ok(ZonedDateTimeRecord {
+            epoch_nanoseconds: instant.epoch_nanoseconds,
+            time_zone: instant.time_zone.clone(),
+            calendar: calendar.to_string(),
+        })
+    }
+
     fn temporal_zoned_date_time_intrinsic_constructor(
         &mut self,
         p: &ResidualProgram,
@@ -407,207 +480,207 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if matches!(
-            native,
-            Native::TemporalZonedDateTimeAdd | Native::TemporalZonedDateTimeSubtract
-        ) {
-            return self.temporal_zoned_date_time_arithmetic(p, native, this, args);
+        match native {
+            Native::TemporalZonedDateTimeAdd | Native::TemporalZonedDateTimeSubtract => {
+                self.temporal_zoned_date_time_arithmetic(p, native, this, args)
+            }
+            Native::TemporalZonedDateTimeGetTimeZoneTransition => {
+                self.temporal_zoned_date_time_transition(p, this, args)
+            }
+            Native::TemporalZonedDateTimeStartOfDay => {
+                self.temporal_zoned_date_time_start_of_day(p, this)
+            }
+            Native::TemporalZonedDateTimeRound => self.temporal_zoned_date_time_round(p, this, args),
+            Native::TemporalZonedDateTimeUntil | Native::TemporalZonedDateTimeSince => {
+                self.temporal_zoned_date_time_difference(p, native, this, args)
+            }
+            Native::TemporalZonedDateTimeWith => self.temporal_zoned_date_time_with(p, this, args),
+            Native::TemporalZonedDateTimeWithCalendar => {
+                self.temporal_zoned_date_time_with_calendar(p, this, args)
+            }
+            Native::TemporalZonedDateTimeWithPlainTime => {
+                self.temporal_zoned_date_time_with_plain_time(p, this, args)
+            }
+            _ => self.temporal_zoned_date_time_value_native(p, native, this, args),
         }
-        if native == Native::TemporalZonedDateTimeGetTimeZoneTransition {
-            return self.temporal_zoned_date_time_transition(p, this, args);
-        }
-        if native == Native::TemporalZonedDateTimeStartOfDay {
-            return self.temporal_zoned_date_time_start_of_day(p, this);
-        }
-        if native == Native::TemporalZonedDateTimeRound {
-            return self.temporal_zoned_date_time_round(p, this, args);
-        }
-        if matches!(
-            native,
-            Native::TemporalZonedDateTimeUntil | Native::TemporalZonedDateTimeSince
-        ) {
-            return self.temporal_zoned_date_time_difference(p, native, this, args);
-        }
-        if native == Native::TemporalZonedDateTimeFrom {
-            let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-            let input = self.temporal_zoned_date_time_record(
-                p,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-                options,
-            )?;
-            let temporal_atom = self.intern_atom("Temporal");
-            let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-            let constructor_atom = self.intern_atom("ZonedDateTime");
-            let constructor = self.get_property(p, temporal, constructor_atom)?;
-            return self.make_temporal_zoned_date_time(p, constructor, input);
-        }
-        if native == Native::TemporalZonedDateTimeCompare {
-            let left = self.temporal_zoned_date_time_compare_record(
-                p,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-            )?;
-            let right = self.temporal_zoned_date_time_compare_record(
-                p,
-                args.get(1).copied().unwrap_or(Value::UNDEFINED),
-            )?;
-            let ordering = left.epoch_nanoseconds.cmp(&right.epoch_nanoseconds);
-            return Ok(Value::number(f64::from(ordering as i8)));
-        }
-        if native == Native::TemporalZonedDateTimeEquals {
-            let Some(Cell::TemporalZonedDateTime {
-                instant, calendar, ..
-            }) = self.heap_reads().get(this)
-            else {
-                return Err(self.type_error(
-                    p,
-                    "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-                ));
-            };
-            let receiver = ZonedDateTimeRecord {
-                epoch_nanoseconds: instant.epoch_nanoseconds,
-                time_zone: instant.time_zone.clone(),
-                calendar: calendar.to_string(),
-            };
-            let other = self.temporal_zoned_date_time_record(
-                p,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-                Value::UNDEFINED,
-            )?;
-            return Ok(
-                if receiver.epoch_nanoseconds == other.epoch_nanoseconds
-                    && zoned_time_zones_equivalent(&receiver.time_zone, &other.time_zone)
-                    && receiver.calendar == other.calendar
-                {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                },
-            );
-        }
-        if native == Native::TemporalZonedDateTimeWith {
-            return self.temporal_zoned_date_time_with(p, this, args);
-        }
-        if native == Native::TemporalZonedDateTimeWithCalendar {
-            return self.temporal_zoned_date_time_with_calendar(p, this, args);
-        }
-        if native == Native::TemporalZonedDateTimeWithPlainTime {
-            return self.temporal_zoned_date_time_with_plain_time(p, this, args);
-        }
-        if native == Native::TemporalZonedDateTimeWithTimeZone {
-            let Some(Cell::TemporalZonedDateTime {
-                instant, calendar, ..
-            }) = self.heap_reads().get(this)
-            else {
-                return Err(self.type_error(
-                    p,
-                    "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-                ));
-            };
-            let epoch_nanoseconds = instant.epoch_nanoseconds;
-            let calendar = calendar.to_string();
-            let zone = args.first().copied().unwrap_or(Value::UNDEFINED);
-            let time_zone = self.temporal_timezone_id(p, zone)?;
-            let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-            return self.make_temporal_zoned_date_time(
-                p,
-                constructor,
-                ZonedDateTimeRecord {
-                    epoch_nanoseconds,
-                    time_zone,
-                    calendar,
-                },
-            );
-        }
-        if native == Native::TemporalZonedDateTimeToLocaleString {
-            return self.temporal_to_locale_string(p, this, args);
-        }
-        if matches!(
-            native,
-            Native::TemporalZonedDateTimeToString | Native::TemporalZonedDateTimeToJSON
-        ) {
-            let options = if native == Native::TemporalZonedDateTimeToJSON {
-                ZonedDateTimeStringOptions::default()
-            } else {
-                self.temporal_zoned_date_time_string_options(
-                    p,
-                    args.first().copied().unwrap_or(Value::UNDEFINED),
-                )?
-            };
-            return self.temporal_zoned_date_time_to_string(p, this, options);
-        }
-        if native == Native::TemporalZonedDateTime {
-            return Err(self.type_error(p, "Temporal.ZonedDateTime requires new".into()));
-        }
-        if matches!(
-            native,
+    }
+
+    fn temporal_zoned_date_time_value_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalZonedDateTimeFrom => self.zoned_date_time_from(p, args),
+            Native::TemporalZonedDateTimeCompare => self.zoned_date_time_compare(p, args),
+            Native::TemporalZonedDateTimeEquals => self.zoned_date_time_equals(p, this, args),
+            Native::TemporalZonedDateTimeWithTimeZone => {
+                self.zoned_date_time_with_time_zone(p, this, args)
+            }
+            Native::TemporalZonedDateTimeToLocaleString => {
+                self.temporal_to_locale_string(p, this, args)
+            }
+            Native::TemporalZonedDateTimeToString | Native::TemporalZonedDateTimeToJSON => {
+                self.zoned_date_time_to_string_native(p, native, this, args)
+            }
+            Native::TemporalZonedDateTime => {
+                Err(self.type_error(p, "Temporal.ZonedDateTime requires new".into()))
+            }
             Native::TemporalZonedDateTimeToInstant
-                | Native::TemporalZonedDateTimeToPlainDate
-                | Native::TemporalZonedDateTimeToPlainDateTime
-                | Native::TemporalZonedDateTimeToPlainTime
-                | Native::TemporalZonedDateTimeValueOf
-        ) {
-            let Some(Cell::TemporalZonedDateTime {
-                instant, calendar, ..
-            }) = self.heap_reads().get(this)
-            else {
-                return Err(self.type_error(
-                    p,
-                    "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-                ));
-            };
-            let epoch_nanoseconds = instant.epoch_nanoseconds;
-            let time_zone = instant.time_zone.clone();
-            let calendar = calendar.to_string();
-            if native == Native::TemporalZonedDateTimeValueOf {
-                return Err(self.type_error(p, "Cannot convert ZonedDateTime to a number".into()));
-            }
-            if native == Native::TemporalZonedDateTimeToInstant {
-                let constructor = self.temporal_instant_constructor(p)?;
-                return self.make_temporal_instant(p, epoch_nanoseconds, constructor);
-            }
-            let fields = zoned_date_time_fields(epoch_nanoseconds, &time_zone)
-                .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-            if native == Native::TemporalZonedDateTimeToPlainDate {
-                let constructor = self.temporal_plain_date_constructor(p)?;
-                let date = crate::temporal_date::checked_iso_date(fields[0], fields[1], fields[2])
-                    .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
-                return self.make_temporal_plain_date(p, date, calendar, constructor);
-            }
-            if native == Native::TemporalZonedDateTimeToPlainTime {
-                let time = [
-                    fields[3], fields[4], fields[5], fields[6], fields[7], fields[8],
-                ];
-                return self.temporal_plain_time_object(time);
-            }
-            let constructor = self.temporal_plain_date_time_constructor(p)?;
-            let args = [
-                Value::number(f64::from(fields[0])),
-                Value::number(f64::from(fields[1])),
-                Value::number(f64::from(fields[2])),
-                Value::number(f64::from(fields[3])),
-                Value::number(f64::from(fields[4])),
-                Value::number(f64::from(fields[5])),
-                Value::number(f64::from(fields[6])),
-                Value::number(f64::from(fields[7])),
-                Value::number(f64::from(fields[8])),
-                self.allocate_string(calendar.into()),
-            ];
-            return self.temporal_plain_date_time_construct(p, &args, constructor);
+            | Native::TemporalZonedDateTimeToPlainDate
+            | Native::TemporalZonedDateTimeToPlainDateTime
+            | Native::TemporalZonedDateTimeToPlainTime
+            | Native::TemporalZonedDateTimeValueOf => self.zoned_date_time_conversion(p, native, this),
+            _ => self.temporal_zoned_date_time_getter_native(p, native, this),
         }
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
+    }
+
+    fn zoned_date_time_from(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+        let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        let input = self.temporal_zoned_date_time_record(
+            p,
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+            options,
+        )?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        self.make_temporal_zoned_date_time(p, constructor, input)
+    }
+
+    fn zoned_date_time_compare(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+        let left = self.temporal_zoned_date_time_compare_record(
+            p,
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+        )?;
+        let right = self.temporal_zoned_date_time_compare_record(
+            p,
+            args.get(1).copied().unwrap_or(Value::UNDEFINED),
+        )?;
+        let ordering = left.epoch_nanoseconds.cmp(&right.epoch_nanoseconds);
+        Ok(Value::number(f64::from(ordering as i8)))
+    }
+
+    fn zoned_date_time_equals(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let receiver = self.zoned_receiver(p, this)?;
+        let other = self.temporal_zoned_date_time_record(
+            p,
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+            Value::UNDEFINED,
+        )?;
+        let equal = receiver.epoch_nanoseconds == other.epoch_nanoseconds
+            && zoned_time_zones_equivalent(&receiver.time_zone, &other.time_zone)
+            && receiver.calendar == other.calendar;
+        Ok(if equal { Value::TRUE } else { Value::FALSE })
+    }
+
+    fn zoned_date_time_with_time_zone(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let receiver = self.zoned_receiver(p, this)?;
+        let zone = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let time_zone = self.temporal_timezone_id(p, zone)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        self.make_temporal_zoned_date_time(
+            p,
+            constructor,
+            ZonedDateTimeRecord { time_zone, ..receiver },
+        )
+    }
+
+    fn zoned_date_time_to_string_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let options = if native == Native::TemporalZonedDateTimeToJSON {
+            ZonedDateTimeStringOptions::default()
+        } else {
+            self.temporal_zoned_date_time_string_options(
                 p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
+                args.first().copied().unwrap_or(Value::UNDEFINED),
+            )?
         };
-        let (epoch, zone, calendar) = (
-            instant.epoch_nanoseconds,
-            instant.time_zone.clone(),
-            calendar.to_string(),
-        );
+        self.temporal_zoned_date_time_to_string(p, this, options)
+    }
+
+    fn zoned_date_time_conversion(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let receiver = self.zoned_receiver(p, this)?;
+        if native == Native::TemporalZonedDateTimeValueOf {
+            return Err(self.type_error(p, "Cannot convert ZonedDateTime to a number".into()));
+        }
+        if native == Native::TemporalZonedDateTimeToInstant {
+            let constructor = self.temporal_instant_constructor(p)?;
+            return self.make_temporal_instant(p, receiver.epoch_nanoseconds, constructor);
+        }
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        } = receiver;
+        let fields = zoned_date_time_fields(epoch_nanoseconds, &time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
+        let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        match native {
+            Native::TemporalZonedDateTimeToPlainDate => {
+                let constructor = self.temporal_plain_date_constructor(p)?;
+                let date = crate::temporal_date::checked_iso_date(year, month, day)
+                    .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
+                self.make_temporal_plain_date(p, date, calendar, constructor)
+            }
+            Native::TemporalZonedDateTimeToPlainTime => self.temporal_plain_time_object([
+                hour,
+                minute,
+                second,
+                millisecond,
+                microsecond,
+                nanosecond,
+            ]),
+            _ => {
+                let constructor = self.temporal_plain_date_time_constructor(p)?;
+                let args = [
+                    Value::number(f64::from(year)),
+                    Value::number(f64::from(month)),
+                    Value::number(f64::from(day)),
+                    Value::number(f64::from(hour)),
+                    Value::number(f64::from(minute)),
+                    Value::number(f64::from(second)),
+                    Value::number(f64::from(millisecond)),
+                    Value::number(f64::from(microsecond)),
+                    Value::number(f64::from(nanosecond)),
+                    self.allocate_string(calendar.into()),
+                ];
+                self.temporal_plain_date_time_construct(p, &args, constructor)
+            }
+        }
+    }
+
+    fn temporal_zoned_date_time_getter_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds: epoch,
+            time_zone: zone,
+            calendar,
+        } = self.zoned_receiver(p, this)?;
         match native {
             Native::TemporalZonedDateTimeEpochNanosecondsGetter => {
                 Ok(self.allocate_cell(Cell::bigint(epoch.into())))
@@ -616,168 +689,162 @@ impl Vm {
                 epoch.div_euclid(i128::from(NANOSECONDS_PER_MILLISECOND)) as f64,
             )),
             Native::TemporalZonedDateTimeHoursInDayGetter => {
-                let (start, next_start) =
-                    zoned_date_time_day_bounds(epoch, &zone).ok_or_else(|| {
-                        self.range_error(p, "ZonedDateTime day boundary is out of range".into())
-                    })?;
-                if next_start.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
-                    return Err(
-                        self.range_error(p, "ZonedDateTime day boundary is out of range".into())
-                    );
-                }
-                Ok(Value::number(
-                    (next_start - start) as f64 / NANOSECONDS_PER_HOUR as f64,
-                ))
+                self.zoned_hours_in_day(p, epoch, &zone)
             }
-            Native::TemporalZonedDateTimeOffsetGetter
-            | Native::TemporalZonedDateTimeOffsetNanosecondsGetter => {
+            Native::TemporalZonedDateTimeOffsetGetter => {
                 let offset = timezone_offset_nanoseconds(&zone, epoch)
                     .ok_or_else(|| self.range_error(p, "Invalid time-zone offset".into()))?;
-                if native == Native::TemporalZonedDateTimeOffsetGetter {
-                    Ok(self
-                        .allocate_string(format_offset_nanoseconds(offset).into()))
-                } else {
-                    Ok(Value::number(offset as f64))
-                }
+                Ok(self.allocate_string(format_offset_nanoseconds(offset).into()))
             }
-            Native::TemporalZonedDateTimeTimeZoneIdGetter => {
-                Ok(self.allocate_string(zone.into()))
+            Native::TemporalZonedDateTimeOffsetNanosecondsGetter => {
+                let offset = timezone_offset_nanoseconds(&zone, epoch)
+                    .ok_or_else(|| self.range_error(p, "Invalid time-zone offset".into()))?;
+                Ok(Value::number(offset as f64))
             }
+            Native::TemporalZonedDateTimeTimeZoneIdGetter => Ok(self.allocate_string(zone.into())),
             Native::TemporalZonedDateTimeCalendarIdGetter => {
                 Ok(self.allocate_string(calendar.into()))
             }
-            _ => {
-                let fields = zoned_date_time_fields(epoch, &zone)
-                    .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-                let calendar_fields = quench_intl::calendar_fields_from_iso(
-                    fields[0],
-                    fields[1] as u32,
-                    fields[2] as u32,
-                    &calendar,
-                );
-                if native == Native::TemporalZonedDateTimeMonthCodeGetter {
-                    return Ok(self.allocate_string(
-                        calendar_fields
-                            .map_or_else(
-                                || format!("M{:0width$}", fields[1], width = ISO_MONTH_DIGITS),
-                                |fields| fields.month_code,
-                            )
-                            .into(),
-                    ));
-                }
-                let value = match native {
-                    Native::TemporalZonedDateTimeYearGetter => calendar_fields
-                        .as_ref()
-                        .map_or(fields[0], |fields| fields.year),
-                    Native::TemporalZonedDateTimeMonthGetter => calendar_fields
-                        .as_ref()
-                        .map_or(fields[1], |fields| fields.month as i32),
-                    Native::TemporalZonedDateTimeDayGetter => calendar_fields
-                        .as_ref()
-                        .map_or(fields[2], |fields| fields.day as i32),
-                    Native::TemporalZonedDateTimeHourGetter => fields[3],
-                    Native::TemporalZonedDateTimeMinuteGetter => fields[4],
-                    Native::TemporalZonedDateTimeSecondGetter => fields[5],
-                    Native::TemporalZonedDateTimeMillisecondGetter => fields[6],
-                    Native::TemporalZonedDateTimeMicrosecondGetter => fields[7],
-                    Native::TemporalZonedDateTimeNanosecondGetter => fields[8],
-                    Native::TemporalZonedDateTimeEraGetter
-                    | Native::TemporalZonedDateTimeEraYearGetter => {
-                        return Ok(match native {
-                            Native::TemporalZonedDateTimeEraGetter => calendar_fields
-                                .and_then(|fields| fields.era)
-                                .map_or(Value::UNDEFINED, |era| {
-                                    self.allocate_string(era.into())
-                                }),
-                            _ => calendar_fields
-                                .and_then(|fields| fields.era_year)
-                                .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year))),
-                        });
-                    }
-                    Native::TemporalZonedDateTimeDayOfWeekGetter => i32::try_from(
-                        crate::temporal_date::iso_day_of_week(crate::temporal_date::IsoDate {
-                            year: fields[0],
-                            month: fields[1] as u32,
-                            day: fields[2] as u32,
-                        }),
-                    )
-                    .unwrap_or_default(),
-                    Native::TemporalZonedDateTimeDayOfYearGetter => {
-                        i32::try_from(calendar_fields.as_ref().map_or_else(
-                            || {
-                                crate::temporal_date::iso_day_of_year(
-                                    crate::temporal_date::IsoDate {
-                                        year: fields[0],
-                                        month: fields[1] as u32,
-                                        day: fields[2] as u32,
-                                    },
-                                )
-                            },
-                            |fields| fields.day_of_year,
-                        ))
-                        .unwrap_or_default()
-                    }
-                    Native::TemporalZonedDateTimeWeekOfYearGetter => {
-                        return Ok(crate::temporal_date::temporal_iso_week(
-                            crate::temporal_date::IsoDate {
-                                year: fields[0],
-                                month: fields[1] as u32,
-                                day: fields[2] as u32,
-                            },
-                            &calendar,
-                        )
-                        .map_or(Value::UNDEFINED, |(week, _)| Value::number(f64::from(week))));
-                    }
-                    Native::TemporalZonedDateTimeYearOfWeekGetter => {
-                        return Ok(crate::temporal_date::temporal_iso_week(
-                            crate::temporal_date::IsoDate {
-                                year: fields[0],
-                                month: fields[1] as u32,
-                                day: fields[2] as u32,
-                            },
-                            &calendar,
-                        )
-                        .map_or(Value::UNDEFINED, |(_, year)| Value::number(f64::from(year))));
-                    }
-                    Native::TemporalZonedDateTimeDaysInWeekGetter => {
-                        crate::temporal_date::ISO_DAYS_PER_WEEK as i32
-                    }
-                    Native::TemporalZonedDateTimeDaysInMonthGetter => {
-                        calendar_fields.as_ref().map_or_else(
-                            || {
-                                crate::temporal_date::iso_days_in_month(fields[0], fields[1])
-                                    .unwrap_or_default()
-                            },
-                            |fields| fields.days_in_month as i32,
-                        )
-                    }
-                    Native::TemporalZonedDateTimeDaysInYearGetter => {
-                        calendar_fields.as_ref().map_or_else(
-                            || crate::temporal_date::iso_days_in_year(fields[0]) as i32,
-                            |fields| fields.days_in_year as i32,
-                        )
-                    }
-                    Native::TemporalZonedDateTimeMonthsInYearGetter => calendar_fields
-                        .as_ref()
-                        .map_or(crate::temporal_date::ISO_MONTHS_PER_YEAR, |fields| {
-                            fields.months_in_year as i32
-                        }),
-                    Native::TemporalZonedDateTimeInLeapYearGetter => {
-                        return Ok(
-                            if calendar_fields.map_or_else(
-                                || crate::temporal_date::iso_is_leap_year(fields[0]),
-                                |fields| fields.is_leap_year,
-                            ) {
-                                Value::TRUE
-                            } else {
-                                Value::FALSE
-                            },
-                        );
-                    }
-                    _ => return Err(self.type_error(p, "Unsupported ZonedDateTime getter".into())),
-                };
-                Ok(Value::number(f64::from(value)))
+            _ => self.zoned_calendar_getter(p, native, epoch, &zone, &calendar),
+        }
+    }
+
+    fn zoned_hours_in_day(&mut self, p: &ResidualProgram, epoch: i128, zone: &str) -> Result<Value, JsError> {
+        let (start, next_start) = zoned_date_time_day_bounds(epoch, zone).ok_or_else(|| {
+            self.range_error(p, "ZonedDateTime day boundary is out of range".into())
+        })?;
+        if next_start.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
+            return Err(self.range_error(p, "ZonedDateTime day boundary is out of range".into()));
+        }
+        Ok(Value::number(
+            (next_start - start) as f64 / NANOSECONDS_PER_HOUR as f64,
+        ))
+    }
+
+    fn zoned_calendar_getter(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        epoch: i128,
+        zone: &str,
+        calendar: &str,
+    ) -> Result<Value, JsError> {
+        let fields = zoned_date_time_fields(epoch, zone)
+            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
+        let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        let iso = zoned_iso_date(year, month, day);
+        let calendar_fields =
+            quench_intl::calendar_fields_from_iso(year, month as u32, day as u32, calendar);
+        if native == Native::TemporalZonedDateTimeMonthCodeGetter {
+            let month_code = calendar_fields.map_or_else(
+                || format!("M{:0width$}", month, width = ISO_MONTH_DIGITS),
+                |fields| fields.month_code,
+            );
+            return Ok(self.allocate_string(month_code.into()));
+        }
+        if let Some(index) = ZONED_CLOCK_GETTERS.iter().position(|getter| *getter == native) {
+            let clock = [hour, minute, second, millisecond, microsecond, nanosecond];
+            return Ok(Value::number(f64::from(clock[index])));
+        }
+        let value = match native {
+            Native::TemporalZonedDateTimeYearGetter => {
+                calendar_fields.as_ref().map_or(year, |fields| fields.year)
             }
+            Native::TemporalZonedDateTimeMonthGetter => calendar_fields
+                .as_ref()
+                .map_or(month, |fields| fields.month as i32),
+            Native::TemporalZonedDateTimeDayGetter => {
+                calendar_fields.as_ref().map_or(day, |fields| fields.day as i32)
+            }
+            _ => {
+                return self.zoned_length_getter(
+                    p,
+                    native,
+                    (year, month, iso),
+                    calendar,
+                    calendar_fields,
+                )
+            }
+        };
+        Ok(Value::number(f64::from(value)))
+    }
+
+    fn zoned_length_getter(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        (year, month, iso): (i32, i32, crate::temporal_date::IsoDate),
+        calendar: &str,
+        calendar_fields: Option<quench_intl::CalendarDate>,
+    ) -> Result<Value, JsError> {
+        let value = match native {
+            Native::TemporalZonedDateTimeDaysInWeekGetter => {
+                crate::temporal_date::ISO_DAYS_PER_WEEK as i32
+            }
+            Native::TemporalZonedDateTimeDaysInMonthGetter => calendar_fields.as_ref().map_or_else(
+                || crate::temporal_date::iso_days_in_month(year, month).unwrap_or_default(),
+                |fields| fields.days_in_month as i32,
+            ),
+            Native::TemporalZonedDateTimeDaysInYearGetter => calendar_fields.as_ref().map_or_else(
+                || crate::temporal_date::iso_days_in_year(year) as i32,
+                |fields| fields.days_in_year as i32,
+            ),
+            Native::TemporalZonedDateTimeMonthsInYearGetter => calendar_fields
+                .as_ref()
+                .map_or(crate::temporal_date::ISO_MONTHS_PER_YEAR, |fields| {
+                    fields.months_in_year as i32
+                }),
+            Native::TemporalZonedDateTimeDayOfYearGetter => i32::try_from(
+                calendar_fields.as_ref().map_or_else(
+                    || crate::temporal_date::iso_day_of_year(iso),
+                    |fields| fields.day_of_year,
+                ),
+            )
+            .unwrap_or_default(),
+            Native::TemporalZonedDateTimeDayOfWeekGetter => {
+                i32::try_from(crate::temporal_date::iso_day_of_week(iso)).unwrap_or_default()
+            }
+            _ => {
+                return self.zoned_era_or_week_getter(p, native, iso, calendar, calendar_fields)
+            }
+        };
+        Ok(Value::number(f64::from(value)))
+    }
+
+    fn zoned_era_or_week_getter(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        iso: crate::temporal_date::IsoDate,
+        calendar: &str,
+        calendar_fields: Option<quench_intl::CalendarDate>,
+    ) -> Result<Value, JsError> {
+        match native {
+            Native::TemporalZonedDateTimeEraGetter => Ok(calendar_fields
+                .and_then(|fields| fields.era)
+                .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into()))),
+            Native::TemporalZonedDateTimeEraYearGetter => Ok(calendar_fields
+                .and_then(|fields| fields.era_year)
+                .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year)))),
+            Native::TemporalZonedDateTimeInLeapYearGetter => Ok(
+                if calendar_fields.map_or_else(
+                    || crate::temporal_date::iso_is_leap_year(iso.year),
+                    |fields| fields.is_leap_year,
+                ) {
+                    Value::TRUE
+                } else {
+                    Value::FALSE
+                },
+            ),
+            Native::TemporalZonedDateTimeWeekOfYearGetter => Ok(
+                crate::temporal_date::temporal_iso_week(iso, calendar)
+                    .map_or(Value::UNDEFINED, |(week, _)| Value::number(f64::from(week))),
+            ),
+            Native::TemporalZonedDateTimeYearOfWeekGetter => Ok(
+                crate::temporal_date::temporal_iso_week(iso, calendar)
+                    .map_or(Value::UNDEFINED, |(_, year)| Value::number(f64::from(year))),
+            ),
+            _ => Err(self.type_error(p, "Unsupported ZonedDateTime getter".into())),
         }
     }
 
@@ -788,18 +855,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let epoch_nanoseconds = instant.epoch_nanoseconds;
-        let time_zone = instant.time_zone.clone();
-        let calendar = calendar.to_string();
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        } = self.zoned_receiver(p, this)?;
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
@@ -857,10 +917,7 @@ impl Vm {
             .map(|(value, scale)| *value as i128 * scale)
             .sum::<i128>();
         let epoch_nanoseconds = date_epoch + time_delta;
-        let temporal_key = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_key)?;
-        let constructor_key = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_key)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -878,18 +935,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let epoch_nanoseconds = instant.epoch_nanoseconds;
-        let time_zone = instant.time_zone.clone();
-        let calendar = calendar.to_string();
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        } = self.zoned_receiver(p, this)?;
         let options = args
             .first()
             .copied()
@@ -917,10 +967,7 @@ impl Vm {
         else {
             return Ok(Value::NULL);
         };
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -937,18 +984,11 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let epoch_nanoseconds = instant.epoch_nanoseconds;
-        let time_zone = instant.time_zone.clone();
-        let calendar = calendar.to_string();
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        } = self.zoned_receiver(p, this)?;
         let at_epoch_limit = epoch_nanoseconds.unsigned_abs() >= MAX_EPOCH_NANOSECONDS as u128;
         if at_epoch_limit && !ZERO_OFFSET_TIME_ZONES.contains(&time_zone.as_str()) {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
@@ -958,10 +998,7 @@ impl Vm {
         }
         let midnight = round_zoned_date_time_day(epoch_nanoseconds, &time_zone, "trunc")
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -979,18 +1016,11 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let epoch_nanoseconds = instant.epoch_nanoseconds;
-        let time_zone = instant.time_zone.clone();
-        let calendar = calendar.to_string();
+        let ZonedDateTimeRecord {
+            epoch_nanoseconds,
+            time_zone,
+            calendar,
+        } = self.zoned_receiver(p, this)?;
         let options = args
             .first()
             .copied()
@@ -1061,10 +1091,7 @@ impl Vm {
             round_zoned_local_nanoseconds(epoch_nanoseconds, offset, quantum, &rounding_mode)
         }
         .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -1104,10 +1131,7 @@ impl Vm {
             Some(Cell::TemporalZonedDateTime { .. }) => "iso8601".to_owned(),
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -1178,10 +1202,7 @@ impl Vm {
         if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
         }
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
         self.make_temporal_zoned_date_time(
             p,
             constructor,
@@ -1199,27 +1220,63 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        enum FieldValue {
-            Undefined,
-            Number(f64),
-            String(String),
-        }
-
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let (epoch_nanoseconds, time_zone, calendar) = (
-            instant.epoch_nanoseconds,
-            instant.time_zone.clone(),
-            calendar.to_string(),
-        );
+        let receiver = self.zoned_receiver(p, this)?;
         let partial = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let supplied = self.zoned_with_partial_fields(p, partial, &receiver.calendar)?;
+        let options = self.zoned_with_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        if supplied
+            .iter()
+            .all(|(_, value)| matches!(value, ZonedFieldValue::Undefined))
+        {
+            return Err(self.type_error(p, "Insufficient date-time data".into()));
+        }
+        if let Some((_, ZonedFieldValue::String(offset))) =
+            supplied.iter().find(|(name, _)| *name == "offset")
+            && parse_offset_nanoseconds(offset).is_none()
+        {
+            return Err(self.range_error(p, "Invalid offset".into()));
+        }
+        let fields = zoned_date_time_fields(receiver.epoch_nanoseconds, &receiver.time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
+        let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        let date = self.zoned_with_date(p, &supplied, (year, month, day), &receiver.calendar, &options.overflow)?;
+        let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
+        let time = self.zoned_with_time(
+            p,
+            &supplied,
+            [hour, minute, second, millisecond, microsecond, nanosecond],
+            &options.overflow,
+        )?;
+        if options.primitive {
+            return Err(self.type_error(p, "Invalid options".into()));
+        }
+        let epoch_nanoseconds = self.zoned_with_epoch(
+            p,
+            &supplied,
+            crate::temporal_date::IsoDate { year, month, day },
+            time.map(|field| field as u32),
+            &receiver,
+            &options,
+        )?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        self.make_temporal_zoned_date_time(
+            p,
+            constructor,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds,
+                time_zone: receiver.time_zone,
+                calendar,
+            },
+        )
+    }
+
+    /// The fields a ZonedDateTime.with partial object supplies, in the order of the field names.
+    fn zoned_with_partial_fields(
+        &mut self,
+        p: &ResidualProgram,
+        partial: Value,
+        calendar: &str,
+    ) -> Result<Vec<(&'static str, ZonedFieldValue)>, JsError> {
         let is_plain_time = self
             .heap_reads()
             .object_record(partial)
@@ -1248,30 +1305,14 @@ impl Vm {
         if !self.get_property(p, partial, key)?.is_undefined() {
             return Err(self.type_error(p, "Invalid time zone".into()));
         }
-
-        let names = [
-            "day",
-            "era",
-            "eraYear",
-            "hour",
-            "microsecond",
-            "millisecond",
-            "minute",
-            "month",
-            "monthCode",
-            "nanosecond",
-            "offset",
-            "second",
-            "year",
-        ];
-        let mut supplied = Vec::with_capacity(names.len());
-        for name in names.into_iter().filter(|name| {
-            !matches!(*name, "era" | "eraYear") || quench_intl::calendar_uses_eras(&calendar)
+        let mut supplied = Vec::with_capacity(ZONED_WITH_FIELD_NAMES.len());
+        for name in ZONED_WITH_FIELD_NAMES.into_iter().filter(|name| {
+            !matches!(*name, "era" | "eraYear") || quench_intl::calendar_uses_eras(calendar)
         }) {
             let key = self.intern_atom(name);
             let value = self.get_property(p, partial, key)?;
             let value = if value.is_undefined() {
-                FieldValue::Undefined
+                ZonedFieldValue::Undefined
             } else if matches!(name, "monthCode" | "offset" | "era") {
                 if name == "offset"
                     && !self.heap_reads().is_string(value)
@@ -1279,85 +1320,96 @@ impl Vm {
                 {
                     return Err(self.type_error(p, "Invalid offset".into()));
                 }
-                let text = self.to_string(p, value)?.clone();
-                FieldValue::String(text)
+                ZonedFieldValue::String(self.to_string(p, value)?)
             } else {
-                FieldValue::Number(self.to_number(p, value)?)
+                ZonedFieldValue::Number(self.to_number(p, value)?)
             };
             supplied.push((name, value));
         }
-        let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let primitive_options = !options.is_undefined() && !self.is_object_like(options);
-        let option = |vm: &mut Self, name: &str, allowed: &[&str], default: &str| {
-            if options.is_undefined() || primitive_options {
-                return Ok(default.to_owned());
-            }
-            let key = vm.intern_atom(name);
-            let value = vm.get_property(p, options, key)?;
-            if value.is_undefined() {
-                return Ok(default.to_owned());
-            }
-            let value = vm.to_string(p, value)?;
-            if !allowed.contains(&value.as_str()) {
-                return Err(vm.range_error(p, "Invalid Temporal option".into()));
-            }
-            Ok(value)
-        };
-        let disambiguation = option(
-            self,
+        Ok(supplied)
+    }
+
+    fn zoned_with_options(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<ZonedWithOptions, JsError> {
+        let primitive = !options.is_undefined() && !self.is_object_like(options);
+        let disambiguation = self.read_zoned_with_option(
+            p,
+            (options, primitive),
             "disambiguation",
             &DISAMBIGUATION_OPTIONS,
             "compatible",
         )?;
-        let offset_mode = option(self, "offset", &OFFSET_OPTIONS, "prefer")?;
-        let overflow = option(self, "overflow", &OVERFLOW_OPTIONS, "constrain")?;
-        if supplied
-            .iter()
-            .all(|(_, value)| matches!(value, FieldValue::Undefined))
-        {
-            return Err(self.type_error(p, "Insufficient date-time data".into()));
-        }
-        if let Some((_, FieldValue::String(offset))) =
-            supplied.iter().find(|(name, _)| *name == "offset")
-            && parse_offset_nanoseconds(offset).is_none() {
-                return Err(self.range_error(p, "Invalid offset".into()));
-            }
+        let offset_mode =
+            self.read_zoned_with_option(p, (options, primitive), "offset", &OFFSET_OPTIONS, "prefer")?;
+        let overflow = self.read_zoned_with_option(
+            p,
+            (options, primitive),
+            "overflow",
+            &OVERFLOW_OPTIONS,
+            "constrain",
+        )?;
+        Ok(ZonedWithOptions {
+            disambiguation,
+            offset_mode,
+            overflow,
+            primitive,
+        })
+    }
 
-        let fields = zoned_date_time_fields(epoch_nanoseconds, &time_zone)
-            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let [
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            millisecond,
-            microsecond,
-            nanosecond,
-        ] = fields;
+    /// One string option of ZonedDateTime.with: the default when absent, else an allowed value.
+    fn read_zoned_with_option(
+        &mut self,
+        p: &ResidualProgram,
+        (options, primitive): (Value, bool),
+        name: &str,
+        allowed: &[&str],
+        default: &str,
+    ) -> Result<String, JsError> {
+        if options.is_undefined() || primitive {
+            return Ok(default.to_owned());
+        }
+        let key = self.intern_atom(name);
+        let value = self.get_property(p, options, key)?;
+        if value.is_undefined() {
+            return Ok(default.to_owned());
+        }
+        let value = self.to_string(p, value)?;
+        if !allowed.contains(&value.as_str()) {
+            return Err(self.range_error(p, "Invalid Temporal option".into()));
+        }
+        Ok(value)
+    }
+
+    /// The PlainDate that the date fields of a ZonedDateTime.with produce.
+    fn zoned_with_date(
+        &mut self,
+        p: &ResidualProgram,
+        supplied: &[(&str, ZonedFieldValue)],
+        (year, month, day): (i32, i32, i32),
+        calendar: &str,
+        overflow: &str,
+    ) -> Result<Value, JsError> {
         let base_date = self.allocate_cell(Cell::TemporalPlainDate {
             object: Box::new(Self::empty_object(self.temporal_plain_date_proto)),
             year,
             month: month as u32,
             day: day as u32,
-            calendar: Box::new(calendar.clone()),
+            calendar: Box::new(calendar.to_owned()),
         });
         let changes = self.object();
         let mut has_date_change = false;
-        for (name, value) in &supplied {
-            if matches!(
-                *name,
-                "year" | "month" | "monthCode" | "day" | "era" | "eraYear"
-            ) && !matches!(value, FieldValue::Undefined)
+        for (name, value) in supplied {
+            if matches!(*name, "year" | "month" | "monthCode" | "day" | "era" | "eraYear")
+                && !matches!(value, ZonedFieldValue::Undefined)
             {
                 let key = self.intern_atom(name);
                 let value = match value {
-                    FieldValue::Number(value) => Value::number(*value),
-                    FieldValue::String(value) => {
-                        self.allocate_string(value.clone().into())
-                    }
-                    FieldValue::Undefined => Value::UNDEFINED,
+                    ZonedFieldValue::Number(value) => Value::number(*value),
+                    ZonedFieldValue::String(value) => self.allocate_string(value.clone().into()),
+                    ZonedFieldValue::Undefined => Value::UNDEFINED,
                 };
                 self.set_property(changes, key, value)?;
                 has_date_change = true;
@@ -1365,27 +1417,31 @@ impl Vm {
         }
         let internal_options = self.object();
         let overflow_key = self.intern_atom("overflow");
-        let overflow_value = self.allocate_string(overflow.clone().into());
+        let overflow_value = self.allocate_string(overflow.to_owned().into());
         self.set_property(internal_options, overflow_key, overflow_value)?;
-        let date = if has_date_change {
-            self.temporal_plain_date_with(p, base_date, &[changes, internal_options])?
+        if has_date_change {
+            self.temporal_plain_date_with(p, base_date, &[changes, internal_options])
         } else {
-            base_date
-        };
-        let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
-        let mut time = [hour, minute, second, millisecond, microsecond, nanosecond];
-        for (name, value) in &supplied {
-            let index = match *name {
-                "hour" => Some(0),
-                "minute" => Some(1),
-                "second" => Some(2),
-                "millisecond" => Some(3),
-                "microsecond" => Some(4),
-                "nanosecond" => Some(5),
-                _ => None,
+            Ok(base_date)
+        }
+    }
+
+    /// The time fields of a ZonedDateTime.with, clamped or rejected by the overflow option.
+    fn zoned_with_time(
+        &mut self,
+        p: &ResidualProgram,
+        supplied: &[(&str, ZonedFieldValue)],
+        mut time: [i32; ZONED_TIME_FIELD_COUNT],
+        overflow: &str,
+    ) -> Result<[i32; ZONED_TIME_FIELD_COUNT], JsError> {
+        for (name, value) in supplied {
+            let Some(index) = ZONED_WITH_TIME_FIELD_NAMES
+                .iter()
+                .position(|field| field == name)
+            else {
+                continue;
             };
-            let Some(index) = index else { continue };
-            let FieldValue::Number(number) = value else {
+            let ZonedFieldValue::Number(number) = value else {
                 continue;
             };
             if !number.is_finite() {
@@ -1401,15 +1457,23 @@ impl Vm {
                 integer
             };
         }
-        if primitive_options {
-            return Err(self.type_error(p, "Invalid options".into()));
-        }
-        let date = crate::temporal_date::IsoDate { year, month, day };
-        let time = time.map(|field| field as u32);
+        Ok(time)
+    }
+
+    /// The epoch nanoseconds of a ZonedDateTime.with local date-time, resolved with its offset.
+    fn zoned_with_epoch(
+        &mut self,
+        p: &ResidualProgram,
+        supplied: &[(&str, ZonedFieldValue)],
+        date: crate::temporal_date::IsoDate,
+        time: [u32; ZONED_TIME_FIELD_COUNT],
+        receiver: &ZonedDateTimeRecord,
+        options: &ZonedWithOptions,
+    ) -> Result<i128, JsError> {
         let offset = supplied
             .iter()
             .find_map(|(name, value)| match (name, value) {
-                (&"offset", FieldValue::String(value)) => Some(value),
+                (&"offset", ZonedFieldValue::String(value)) => Some(value),
                 _ => None,
             })
             .map(|value| {
@@ -1418,36 +1482,23 @@ impl Vm {
             })
             .transpose()?;
         let offset = offset.or_else(|| {
-            (offset_mode != "ignore")
-                .then(|| timezone_offset_nanoseconds(&time_zone, epoch_nanoseconds))
+            (options.offset_mode != "ignore")
+                .then(|| timezone_offset_nanoseconds(&receiver.time_zone, receiver.epoch_nanoseconds))
                 .flatten()
         });
         let local_epoch = local_epoch_from_iso_fields(date, time);
-        let epoch_nanoseconds = resolve_zoned_local_epoch(
+        resolve_zoned_local_epoch(
             date,
             time,
-            &time_zone,
+            &receiver.time_zone,
             local_epoch,
             offset,
             false,
             false,
-            &offset_mode,
-            &disambiguation,
+            &options.offset_mode,
+            &options.disambiguation,
         )
-        .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))?;
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let constructor_atom = self.intern_atom("ZonedDateTime");
-        let constructor = self.get_property(p, temporal, constructor_atom)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone,
-                calendar,
-            },
-        )
+        .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))
     }
 
     fn temporal_zoned_date_time_difference(
