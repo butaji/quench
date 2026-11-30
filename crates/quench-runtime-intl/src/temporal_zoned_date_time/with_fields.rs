@@ -9,6 +9,20 @@ impl Vm {
         partial: Value,
         calendar: &str,
     ) -> Result<Vec<(&'static str, ZonedFieldValue)>, JsError> {
+        self.check_with_partial_object(p, partial)?;
+        let mut supplied = Vec::with_capacity(ZONED_WITH_FIELD_NAMES.len());
+        for name in ZONED_WITH_FIELD_NAMES.into_iter().filter(|name| {
+            !matches!(*name, "era" | "eraYear") || quench_intl::calendar_uses_eras(calendar)
+        }) {
+            let value = self.read_with_field(p, partial, name)?;
+            supplied.push((name, value));
+        }
+        Ok(supplied)
+    }
+
+    /// Rejects a ZonedDateTime.with partial object that is not a plain object of fields, or that
+    /// carries a calendar or time zone.
+    fn check_with_partial_object(&mut self, p: &ResidualProgram, partial: Value) -> Result<(), JsError> {
         let is_plain_time = self
             .heap_reads()
             .object_record(partial)
@@ -37,28 +51,32 @@ impl Vm {
         if !self.get_property(p, partial, key)?.is_undefined() {
             return Err(self.type_error(p, "Invalid time zone".into()));
         }
-        let mut supplied = Vec::with_capacity(ZONED_WITH_FIELD_NAMES.len());
-        for name in ZONED_WITH_FIELD_NAMES.into_iter().filter(|name| {
-            !matches!(*name, "era" | "eraYear") || quench_intl::calendar_uses_eras(calendar)
-        }) {
-            let key = self.intern_atom(name);
-            let value = self.get_property(p, partial, key)?;
-            let value = if value.is_undefined() {
-                ZonedFieldValue::Undefined
-            } else if matches!(name, "monthCode" | "offset" | "era") {
-                if name == "offset"
-                    && !self.heap_reads().is_string(value)
-                    && self.heap_reads().object_record(value).is_none()
-                {
-                    return Err(self.type_error(p, "Invalid offset".into()));
-                }
-                ZonedFieldValue::String(self.to_string(p, value)?)
-            } else {
-                ZonedFieldValue::Number(self.to_number(p, value)?)
-            };
-            supplied.push((name, value));
+        Ok(())
+    }
+
+    /// One field of a ZonedDateTime.with partial object: undefined, a string for the text
+    /// fields, or a number.
+    fn read_with_field(
+        &mut self,
+        p: &ResidualProgram,
+        partial: Value,
+        name: &str,
+    ) -> Result<ZonedFieldValue, JsError> {
+        let key = self.intern_atom(name);
+        let value = self.get_property(p, partial, key)?;
+        if value.is_undefined() {
+            return Ok(ZonedFieldValue::Undefined);
         }
-        Ok(supplied)
+        if matches!(name, "monthCode" | "offset" | "era") {
+            if name == "offset"
+                && !self.heap_reads().is_string(value)
+                && self.heap_reads().object_record(value).is_none()
+            {
+                return Err(self.type_error(p, "Invalid offset".into()));
+            }
+            return Ok(ZonedFieldValue::String(self.to_string(p, value)?));
+        }
+        Ok(ZonedFieldValue::Number(self.to_number(p, value)?))
     }
 
     fn zoned_with_options(
@@ -131,6 +149,25 @@ impl Vm {
             day: day as u32,
             calendar: Box::new(calendar.to_owned()),
         });
+        let changes = self.set_date_changes(supplied)?;
+        let internal_options = self.object();
+        let overflow_key = self.intern_atom("overflow");
+        let overflow_value = self.allocate_string(overflow.to_owned().into());
+        self.set_property(internal_options, overflow_key, overflow_value)?;
+        match changes {
+            Some(changes) => {
+                self.temporal_plain_date_with(p, base_date, &[changes, internal_options])
+            }
+            None => Ok(base_date),
+        }
+    }
+
+    /// The changes object of the date fields that the partial object supplies, or `None` when it
+    /// supplies none.
+    fn set_date_changes(
+        &mut self,
+        supplied: &[(&str, ZonedFieldValue)],
+    ) -> Result<Option<Value>, JsError> {
         let changes = self.object();
         let mut has_date_change = false;
         for (name, value) in supplied {
@@ -147,15 +184,7 @@ impl Vm {
                 has_date_change = true;
             }
         }
-        let internal_options = self.object();
-        let overflow_key = self.intern_atom("overflow");
-        let overflow_value = self.allocate_string(overflow.to_owned().into());
-        self.set_property(internal_options, overflow_key, overflow_value)?;
-        if has_date_change {
-            self.temporal_plain_date_with(p, base_date, &[changes, internal_options])
-        } else {
-            Ok(base_date)
-        }
+        Ok(has_date_change.then_some(changes))
     }
 
     /// The time fields of a ZonedDateTime.with, clamped or rejected by the overflow option.

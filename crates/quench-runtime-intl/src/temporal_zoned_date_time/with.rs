@@ -48,55 +48,13 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let (epoch_nanoseconds, time_zone, calendar) = (
-            instant.epoch_nanoseconds,
-            instant.time_zone.clone(),
-            calendar.to_string(),
-        );
+        let receiver = self.zoned_receiver(p, this)?;
         let argument = args.first().copied().unwrap_or(Value::UNDEFINED);
         let epoch = if argument.is_undefined() {
-            round_zoned_date_time_day(epoch_nanoseconds, &time_zone, "trunc")
+            round_zoned_date_time_day(receiver.epoch_nanoseconds, &receiver.time_zone, "trunc")
                 .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?
         } else {
-            if self.heap_reads().is_symbol(argument) {
-                return Err(self.type_error(p, "Invalid time".into()));
-            }
-            if !self.is_string(argument) && !self.is_object_like(argument) {
-                return Err(self.type_error(p, "Invalid time".into()));
-            }
-            let fields = zoned_date_time_fields(epoch_nanoseconds, &time_zone)
-                .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-            let time = if self.is_string(argument) {
-                crate::temporal_plain_date_time_conversion::parse_time_string(self, p, argument)
-                    .map_err(|_| self.range_error(p, "Invalid time".into()))?
-            } else {
-                crate::temporal_plain_date_time_conversion::to_time(self, p, argument)?
-            };
-            let resolved = self.make_zoned_date_time_from_local(
-                p,
-                crate::temporal_date::IsoDate {
-                    year: fields[ZONED_FIELD_YEAR],
-                    month: fields[ZONED_FIELD_MONTH] as u32,
-                    day: fields[ZONED_FIELD_DAY] as u32,
-                },
-                time.map(|field| field as u32),
-                calendar.clone(),
-                time_zone.clone(),
-                "compatible",
-            )?;
-            let Some(Cell::TemporalZonedDateTime { instant, .. }) = self.heap_reads().get(resolved) else {
-                return Err(self.type_error(p, "Invalid ZonedDateTime".into()));
-            };
-            instant.epoch_nanoseconds
+            self.zoned_epoch_with_plain_time(p, &receiver, argument)?
         };
         if epoch.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
             return Err(self.range_error(p, "Invalid epochNanoseconds".into()));
@@ -107,10 +65,51 @@ impl Vm {
             constructor,
             ZonedDateTimeRecord {
                 epoch_nanoseconds: epoch,
-                time_zone,
-                calendar,
+                time_zone: receiver.time_zone,
+                calendar: receiver.calendar,
             },
         )
+    }
+
+    /// The epoch nanoseconds of a ZonedDateTime whose time is replaced by a PlainTime or a time
+    /// string, keeping its date and time zone.
+    fn zoned_epoch_with_plain_time(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &ZonedDateTimeRecord,
+        argument: Value,
+    ) -> Result<i128, JsError> {
+        if self.heap_reads().is_symbol(argument) {
+            return Err(self.type_error(p, "Invalid time".into()));
+        }
+        if !self.is_string(argument) && !self.is_object_like(argument) {
+            return Err(self.type_error(p, "Invalid time".into()));
+        }
+        let fields = zoned_date_time_fields(receiver.epoch_nanoseconds, &receiver.time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
+        let time = if self.is_string(argument) {
+            crate::temporal_plain_date_time_conversion::parse_time_string(self, p, argument)
+                .map_err(|_| self.range_error(p, "Invalid time".into()))?
+        } else {
+            crate::temporal_plain_date_time_conversion::to_time(self, p, argument)?
+        };
+        let resolved = self.make_zoned_date_time_from_local(
+            p,
+            crate::temporal_date::IsoDate {
+                year: fields[ZONED_FIELD_YEAR],
+                month: fields[ZONED_FIELD_MONTH] as u32,
+                day: fields[ZONED_FIELD_DAY] as u32,
+            },
+            time.map(|field| field as u32),
+            receiver.calendar.clone(),
+            receiver.time_zone.clone(),
+            "compatible",
+        )?;
+        let Some(Cell::TemporalZonedDateTime { instant, .. }) = self.heap_reads().get(resolved)
+        else {
+            return Err(self.type_error(p, "Invalid ZonedDateTime".into()));
+        };
+        Ok(instant.epoch_nanoseconds)
     }
 
     fn temporal_zoned_date_time_with(
@@ -123,6 +122,27 @@ impl Vm {
         let partial = args.first().copied().unwrap_or(Value::UNDEFINED);
         let supplied = self.zoned_with_partial_fields(p, partial, &receiver.calendar)?;
         let options = self.zoned_with_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        self.check_zoned_with_fields(p, &supplied)?;
+        let (epoch_nanoseconds, calendar) =
+            self.zoned_with_resolved(p, &receiver, &supplied, &options)?;
+        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
+        self.make_temporal_zoned_date_time(
+            p,
+            constructor,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds,
+                time_zone: receiver.time_zone,
+                calendar,
+            },
+        )
+    }
+
+    /// Rejects a ZonedDateTime.with object that supplies no field, or an invalid offset.
+    fn check_zoned_with_fields(
+        &mut self,
+        p: &ResidualProgram,
+        supplied: &[(&str, ZonedFieldValue)],
+    ) -> Result<(), JsError> {
         if supplied
             .iter()
             .all(|(_, value)| matches!(value, ZonedFieldValue::Undefined))
@@ -135,14 +155,32 @@ impl Vm {
         {
             return Err(self.range_error(p, "Invalid offset".into()));
         }
+        Ok(())
+    }
+
+    /// The epoch nanoseconds and calendar of a ZonedDateTime.with result: the supplied date and
+    /// time fields replace the receiver's, and the offset resolves the local date-time.
+    fn zoned_with_resolved(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &ZonedDateTimeRecord,
+        supplied: &[(&str, ZonedFieldValue)],
+        options: &ZonedWithOptions,
+    ) -> Result<(i128, String), JsError> {
         let fields = zoned_date_time_fields(receiver.epoch_nanoseconds, &receiver.time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
-        let date = self.zoned_with_date(p, &supplied, (year, month, day), &receiver.calendar, &options.overflow)?;
+        let date = self.zoned_with_date(
+            p,
+            supplied,
+            (year, month, day),
+            &receiver.calendar,
+            &options.overflow,
+        )?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
         let time = self.zoned_with_time(
             p,
-            &supplied,
+            supplied,
             [hour, minute, second, millisecond, microsecond, nanosecond],
             &options.overflow,
         )?;
@@ -151,22 +189,12 @@ impl Vm {
         }
         let epoch_nanoseconds = self.zoned_with_epoch(
             p,
-            &supplied,
+            supplied,
             crate::temporal_date::IsoDate { year, month, day },
             time.map(|field| field as u32),
-            &receiver,
-            &options,
+            receiver,
+            options,
         )?;
-        let constructor = self.temporal_zoned_date_time_intrinsic_constructor(p)?;
-        self.make_temporal_zoned_date_time(
-            p,
-            constructor,
-            ZonedDateTimeRecord {
-                epoch_nanoseconds,
-                time_zone: receiver.time_zone,
-                calendar,
-            },
-        )
+        Ok((epoch_nanoseconds, calendar))
     }
 }
-
