@@ -104,10 +104,31 @@ impl Lowering<'_, '_> {
         let ready = self.construct_ready.iter()
             .find(|ready| ready.callee == plan.callee && (ready.header..=ready.end).contains(&pc))
             .map(|ready| ready.variable);
-        let holds = match ready {
-            // Tested on the loop's entering edge, or at an earlier construction, with only quiet
-            // instructions since (`ConstructReady`): the test runs here only where it was
-            // forgotten or refused, and its holding answer is remembered for the next one.
+        let holds = self.construct_plan_holds(ready, expected);
+        let held = self.raw_compare_imm(Relation::NotEqual, holds, 0);
+        emit_js_guard(&mut self.builder, held, exit);
+        let (arguments, types) = self.construct_argument_variables(state, &window);
+        let fields = plan.fields.iter().map(|(atom, field)| match *field {
+            ScalarField::Parameter(parameter) if parameter < window.count =>
+                (*atom, Some(arguments[usize::from(parameter)]), Value::UNDEFINED, types[usize::from(parameter)]),
+            ScalarField::Parameter(_) => (*atom, None, Value::UNDEFINED, Type::immediate(Value::UNDEFINED)),
+            ScalarField::Constant(value) => (*atom, None, value, Type::immediate(value)),
+        }).collect();
+        let result = instruction.result_register();
+        // Nothing reads this word as the object: every reader takes the kept values or
+        // allocates first. A Number's bits, so a frame slot written from it holds no reference.
+        let placeholder = self.raw_const(Lane::I64, 0);
+        self.define(state, result, placeholder, RegisterFact::definition(Type::ANY, Representation::Tagged));
+        state.virtuals.retain(|kept| kept.register != result);
+        state.virtuals.push(VirtualObject { register: result, callee: plan.callee, fields, arguments });
+        true
+    }
+
+    /// Whether the plan's constructor holds for the callee: tested on the loop's entering edge, or at an earlier construction
+    /// (`ready`), with only quiet instructions since (`ConstructReady`), the test runs here only where it was forgotten or
+    /// refused, and its holding answer is remembered for the next one.
+    fn construct_plan_holds(&mut self, ready: Option<Variable>, expected: ir::Value) -> ir::Value {
+        match ready {
             Some(variable) => {
                 let (slow, join) = (self.builder.create_block(), self.builder.create_block());
                 self.builder.set_cold_block(slow);
@@ -128,9 +149,13 @@ impl Lowering<'_, '_> {
                 let payload = self.payload;
                 self.helper_call(LaneHelper::ConstructPlanHolds, &[payload, expected])
             }
-        };
-        let held = self.raw_compare_imm(Relation::NotEqual, holds, 0);
-        emit_js_guard(&mut self.builder, held, exit);
+        }
+    }
+
+    /// The argument variables of a construction over `window`, each holding the register's tagged word, with the type each
+    /// register had.
+    fn construct_argument_variables(&mut self, state: &mut State, window: &quench_runtime::bytecode::RegisterWindow)
+        -> (smallvec::SmallVec<[Variable; 4]>, smallvec::SmallVec<[Type; 8]>) {
         let mut arguments = smallvec::SmallVec::new();
         let mut types = smallvec::SmallVec::<[Type; 8]>::new();
         for register in window.base..window.base + window.count {
@@ -140,20 +165,7 @@ impl Lowering<'_, '_> {
             arguments.push(variable);
             types.push(state.values[usize::from(register)].value.ty);
         }
-        let fields = plan.fields.iter().map(|(atom, field)| match *field {
-            ScalarField::Parameter(parameter) if parameter < window.count =>
-                (*atom, Some(arguments[usize::from(parameter)]), Value::UNDEFINED, types[usize::from(parameter)]),
-            ScalarField::Parameter(_) => (*atom, None, Value::UNDEFINED, Type::immediate(Value::UNDEFINED)),
-            ScalarField::Constant(value) => (*atom, None, value, Type::immediate(value)),
-        }).collect();
-        let result = instruction.result_register();
-        // Nothing reads this word as the object: every reader takes the kept values or
-        // allocates first. A Number's bits, so a frame slot written from it holds no reference.
-        let placeholder = self.raw_const(Lane::I64, 0);
-        self.define(state, result, placeholder, RegisterFact::definition(Type::ANY, Representation::Tagged));
-        state.virtuals.retain(|kept| kept.register != result);
-        state.virtuals.push(VirtualObject { register: result, callee: plan.callee, fields, arguments });
-        true
+        (arguments, types)
     }
 
     /// A plain read of a field of a kept receiver: the field's kept value.
