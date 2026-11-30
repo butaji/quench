@@ -88,8 +88,7 @@ fn richards_core_runs_standalone() {
 }
 
 #[test]
-fn richards_falls_back_cleanly() {
-    let base = std::fs::read_to_string("../../quench-bench/js-engine-benchmark/v8-v7/base.js").unwrap();
+fn richards_falls_back_cleanly() {    let base = std::fs::read_to_string("../../quench-bench/js-engine-benchmark/v8-v7/base.js").unwrap();
     let richards = std::fs::read_to_string("../../quench-bench/js-engine-benchmark/v8-v7/richards.js").unwrap();
     let program = quench_runtime::Engine::specialize(&format!("{base}\n{richards}"), "richards.js").unwrap();
     let facts = quench_runtime::compile::aot_facts::analyze(&program);
@@ -97,5 +96,18 @@ fn richards_falls_back_cleanly() {
     match quench_runtime_engine::residual::try_compile_standalone(&program, &facts, &out) {
         Ok(_) => panic!("richards is not inside the P0-P2 standalone subset yet"),
         Err(reason) => eprintln!("richards falls back: {reason}"),
+    }
+}
+
+/// A dynamic host value (the clock) has no standalone edge row: printing it must fall back to the
+/// runtime image instead of lowering the call as a print and leaving the value undefined.
+#[test]
+fn dynamic_host_value_falls_back() {
+    let program = quench_runtime::Engine::specialize("console.log(Date.now());", "date-now.js").unwrap();
+    let facts = quench_runtime::compile::aot_facts::analyze(&program);
+    let out = std::env::temp_dir().join("quench-residual-date-now");
+    match quench_runtime_engine::residual::try_compile_standalone(&program, &facts, &out) {
+        Ok(_) => panic!("the clock is not inside the standalone subset"),
+        Err(reason) => eprintln!("the clock falls back: {reason}"),
     }
 }

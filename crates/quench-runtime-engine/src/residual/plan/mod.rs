@@ -67,7 +67,6 @@ pub struct CallSite {
 /// A host call and whether its printed argument is a string.
 #[derive(Clone, Copy, Debug)]
 pub struct HostSite {
-    pub op: HostOp,
     pub string: bool,
 }
 

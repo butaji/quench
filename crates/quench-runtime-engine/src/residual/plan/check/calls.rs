@@ -18,18 +18,21 @@ impl Checker<'_> {
             return self.check_construct(id, pc, ins, reps, sites, state);
         }
         if let Some(host) = self.facts.host_operation(id, pc) {
-            return self.check_host(id, pc, ins, host, invocation, reps, sites, state);
+            return self.check_host(id, pc, ins, host, invocation, reps, sites);
         }
         self.check_call(id, pc, ins, invocation, reps, sites)
     }
 
-    fn check_host(&mut self, id: u32, pc: u32, ins: WideInstruction, op: HostOp, invocation: Invocation, reps: &mut [Rep], sites: &mut Sites, state: &mut State) -> Result<(), UnsupportedReason> {
-        if op == HostOp::Void && invocation.arguments.count() != 1 {
+    fn check_host(&mut self, id: u32, pc: u32, ins: WideInstruction, op: HostOp, invocation: Invocation, reps: &mut [Rep], sites: &mut Sites) -> Result<(), UnsupportedReason> {
+        if op != HostOp::Void {
+            return Err(UnsupportedReason::Op { function: id, pc, op: "a host value the standalone backend does not compute" });
+        }
+        if invocation.arguments.count() != 1 {
             return Err(UnsupportedReason::Op { function: id, pc, op: "a host print without one argument" });
         }
         let string = matches!(invocation.arguments, Arguments::Window { first, .. } if rep(reps, first) == Rep::String);
-        sites.hosts[pc as usize] = Some(HostSite { op, string });
-        set(reps, ins.a(), host_result(op, state));
+        sites.hosts[pc as usize] = Some(HostSite { string });
+        set(reps, ins.a(), Rep::Int);
         Ok(())
     }
 
@@ -76,16 +79,5 @@ impl Checker<'_> {
                 Some((self.fields[slot].1, fid))
             })
             .collect()
-    }
-}
-
-fn host_result(op: HostOp, state: &mut State) -> Rep {
-    match op {
-        HostOp::Number | HostOp::Length | HostOp::Push | HostOp::Void => Rep::Int,
-        HostOp::String => Rep::String,
-        HostOp::Object | HostOp::Array => {
-            state.allocates = true;
-            Rep::Allocated
-        }
     }
 }
