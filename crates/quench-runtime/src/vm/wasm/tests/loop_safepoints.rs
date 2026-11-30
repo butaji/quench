@@ -65,7 +65,6 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
             Ok(Vec::new())
         }
     }
-
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (finished_tx, finished_rx) = std::sync::mpsc::channel();
     let interrupt = crate::ExecutionInterrupt::default();
@@ -144,7 +143,6 @@ fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
             finished_tx.send(()).unwrap();
         })
         .unwrap();
-
     entered_rx
         .recv_timeout(std::time::Duration::from_secs(5))
         .expect("native loop reached its import callout");

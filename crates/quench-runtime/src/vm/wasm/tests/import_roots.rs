@@ -99,8 +99,7 @@ fn tag_import_roots_transfer_identity_without_retaining_exporter_environment() {
 #[test]
 fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environment() {
     let make = |import, maximum, shared| {
-        crate::Engine::lower_wasm_module_with_state(
-            "memory-import-owner",
+        crate::Engine::lower_wasm_module_with_state("memory-import-owner",
             [crate::WasmFunctionBody {
                 ty: crate::WasmCallableType::Embedded(crate::WasmSignature {
                     params: vec![],

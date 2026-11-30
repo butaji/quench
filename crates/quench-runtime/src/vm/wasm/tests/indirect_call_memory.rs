@@ -232,7 +232,6 @@ fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
         .unwrap();
     vm.wasm_memory_bulk(second_memory, |stage| crate::staged::wasm_memory::fill(stage, 0, 0x22, 4))
         .unwrap();
-
     // Point the second instance's table at the first instance's function.
     // It has the same ProgramId and signature, but must retain its own env.
     let first_function = vm.wasm_function(&first, 0).unwrap();
@@ -243,7 +242,6 @@ fn compiled_wasm_indirect_call_uses_foreign_instance_memory() {
         vm.invoke_wasm(&second, 1, &[]).unwrap(),
         Some(crate::WasmValue::I32(0x1111_1111))
     );
-
     let program = vm
         .programs
         .find_shared(&module.program)

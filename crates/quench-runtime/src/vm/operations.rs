@@ -304,10 +304,7 @@ mod numeric_instruction_tests {
             NumberArithmetic::from_js_instruction(Op::Binary, BinaryOperator::Division as u32),
             Some(NumberArithmetic::Divide)
         );
-        assert_eq!(
-            NumberArithmetic::from_js_instruction(Op::Return, BinaryOperator::Addition as u32),
-            None
-        );
+        assert_eq!(NumberArithmetic::from_js_instruction(Op::Return, BinaryOperator::Addition as u32), None);
     }
 
     #[test]

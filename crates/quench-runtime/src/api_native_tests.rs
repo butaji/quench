@@ -2,31 +2,32 @@ use super::*;
 use crate::{test_host::TestHost, Engine, ResidualProgram};
 use std::{cell::RefCell, rc::Rc};
 
+struct SplitHost(Rc<std::cell::Cell<usize>>);
+fn probe(c: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
+    Ok(c.number(42.0))
+}
+impl crate::Host for SplitHost {
+    // Its tests exercise no lane behaviour (`Host::runs_lane`).
+    fn runs_lane(&self) -> bool { false }
+    fn write_line(&mut self, _: &str) { panic!("unexpected output") }
+    fn clock_millis(&mut self) -> f64 { 0.0 }
+    fn functions(&self) -> &[HostFunction] { panic!("combined catalog must not be read") }
+    fn function_count(&self) -> usize { 2 }
+    fn function_descriptor(&self, index: usize) -> Option<HostFunctionDescriptor> {
+        crate::host_functions![@descriptors;
+            method "hidden" (0) => probe,
+            global "catalogProbe" (2) => probe,
+        ].get(index).copied()
+    }
+    fn function_callback(&self, index: usize) -> Option<HostCallback> {
+        assert_eq!(index, 1, "metadata reads must not resolve callback addresses");
+        self.0.set(self.0.get() + 1);
+        Some(probe)
+    }
+}
+
 #[test]
 fn split_host_catalog_preserves_descriptors_and_dispatch_indices() {
-    struct SplitHost(Rc<std::cell::Cell<usize>>);
-    fn probe(c: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-        Ok(c.number(42.0))
-    }
-    impl crate::Host for SplitHost {
-        // Its tests exercise no lane behaviour (`Host::runs_lane`).
-        fn runs_lane(&self) -> bool { false }
-        fn write_line(&mut self, _: &str) { panic!("unexpected output") }
-        fn clock_millis(&mut self) -> f64 { 0.0 }
-        fn functions(&self) -> &[HostFunction] { panic!("combined catalog must not be read") }
-        fn function_count(&self) -> usize { 2 }
-        fn function_descriptor(&self, index: usize) -> Option<HostFunctionDescriptor> {
-            crate::host_functions![@descriptors;
-                method "hidden" (0) => probe,
-                global "catalogProbe" (2) => probe,
-            ].get(index).copied()
-        }
-        fn function_callback(&self, index: usize) -> Option<HostCallback> {
-            assert_eq!(index, 1, "metadata reads must not resolve callback addresses");
-            self.0.set(self.0.get() + 1);
-            Some(probe)
-        }
-    }
     let source = "if (catalogProbe.name !== 'catalogProbe' || catalogProbe.length !== 2 || typeof hidden !== 'undefined') throw new Error('descriptor'); if (catalogProbe(1, 2) !== 42) throw new Error('dispatch');";
     for compile in [Engine::specialize, Engine::specialize_unspecialized] {
         let program = compile(source, "split-host-catalog.js").unwrap();
