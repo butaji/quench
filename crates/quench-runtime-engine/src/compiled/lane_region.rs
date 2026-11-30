@@ -2991,6 +2991,13 @@ fn language_set_bits(ty: Type) -> u16 {
         | CHECKED_FAMILIES.iter().copied().filter(|family| Type::languages(*family).is_subtype(ty)).fold(0u16, |set, family| set | family)
 }
 
+/// The staged store of `source` to `base`'s field named by `instruction`.
+fn set_field_operation(instruction: WideInstruction, source: Register, base: Option<Register>) -> quench_runtime::staged::Operation<ir::Value, EmitProof> {
+    quench_runtime::staged::Operation::SetField { value: source, base,
+        atom: instruction.atom_index(), site: instruction.cache_site_index(),
+        strict: matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { strict: true, .. })) }
+}
+
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
 /// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
 /// where this process's addresses mean nothing, so its loader fills the symbol (`aot_image::Symbol::NarrowUpperWords`,
@@ -5550,6 +5557,13 @@ impl Lowering<'_, '_> {
         // and the unknown count stays unknown under the store of a reference as under a Number.
         self.index_write(state, index, value, view, slow, in_bounds);
         self.goto(done, &[]);
+        self.dense_write_slow_paths(state, array, pc, (index, value, base, key), (slow, helper, done), exit);
+    }
+
+    /// The paths of a dense element write past the in-place store: the append of a store at the end, and the VM's store
+    /// that follows it, which an int32 loop leaves instead (`int32_loop`). Both continue at `done`.
+    fn dense_write_slow_paths(&mut self, state: &mut State, array: LoopArray, pc: u32, (index, value, base, key): (ir::Value, ir::Value, ir::Value, ir::Value),
+        (slow, helper, done): (ir::Block, ir::Block, ir::Block), exit: ir::Block) {
         self.builder.switch_to_block(slow);
         self.builder.seal_block(slow);
         self.dense_append(array, pc, index, value, base, done);
@@ -5837,14 +5851,9 @@ impl Lowering<'_, '_> {
             None => None,
         };
         let exit = self.guard_exit(state, pc as u32);
-        let carried_int = carried.filter(|read| read.representation == Representation::Int32)
-            .map(|_| self.int(state, source, exit))
-            .or_else(|| carried.filter(|read| read.representation == Representation::Float64)
-                .map(|_| self.number(state, source, exit)));
+        let carried_int = self.carried_source(state, source, carried, exit);
         let ty = state.values[usize::from(source)].value.ty;
-        let operation = quench_runtime::staged::Operation::SetField { value: source, base: register,
-            atom: instruction.atom_index(), site: instruction.cache_site_index(),
-            strict: matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { strict: true, .. })) };
+        let operation = set_field_operation(instruction, source, register);
         // A store a previous body left at may add its property (`compiled::field_add_in_lane`),
         // which changes the object's shape and may move the property arena: every proof of
         // an object retires, as another register may name it, and `this`'s facts are read
@@ -5852,12 +5861,7 @@ impl Lowering<'_, '_> {
         // The site's own shapes still store in place first: a body that left here once (before
         // the site cached a shape, say) keeps its arms, and only their miss adds.
         if self.inputs.generic.contains(&pc) && self.analysis.completion.status_and_pc() {
-            let (arms, _) = self.site_store_plan(instruction.cache_site_index(), ty);
-            let admitted = (!arms.is_empty()).then(|| self.store_atom_admitted(state, instruction.atom_index(), exit));
-            state.proofs.write_field(instruction.atom_index());
-            self.store_step(state, operation, (StorePlan::of(&arms, StoreJoin::Add), HeldRead { admitted, ..HeldRead::default() }), exit)?;
-            self.after_store(state, StoreJoin::Add);
-            return Some(true);
+            return self.add_site_store(state, instruction, operation, ty, exit);
         }
         let (atom, site) = (instruction.atom_index(), instruction.cache_site_index());
         let slot = self.projected_slot(state, pc, (register, ty));
@@ -5870,6 +5874,27 @@ impl Lowering<'_, '_> {
         if let Some(read) = carried {
             self.carry_store(state, source, (read, carried_int));
         }
+        Some(true)
+    }
+
+    /// The value a carried field's store stores, in the representation its loop-carried read holds: the int32 or Number
+    /// view of `source`, where the read is unboxed.
+    fn carried_source(&mut self, state: &mut State, source: Register, carried: Option<LoopRead>, exit: ir::Block) -> Option<ir::Value> {
+        carried.filter(|read| read.representation == Representation::Int32)
+            .map(|_| self.int(state, source, exit))
+            .or_else(|| carried.filter(|read| read.representation == Representation::Float64)
+                .map(|_| self.number(state, source, exit)))
+    }
+
+    /// A store a previous body left at, which may add its property: the site's own shapes still store in place, and only
+    /// their miss adds (`StoreJoin::Add`).
+    fn add_site_store(&mut self, state: &mut State, instruction: WideInstruction,
+        operation: quench_runtime::staged::Operation<ir::Value, EmitProof>, ty: Type, exit: ir::Block) -> Option<bool> {
+        let (arms, _) = self.site_store_plan(instruction.cache_site_index(), ty);
+        let admitted = (!arms.is_empty()).then(|| self.store_atom_admitted(state, instruction.atom_index(), exit));
+        state.proofs.write_field(instruction.atom_index());
+        self.store_step(state, operation, (StorePlan::of(&arms, StoreJoin::Add), HeldRead { admitted, ..HeldRead::default() }), exit)?;
+        self.after_store(state, StoreJoin::Add);
         Some(true)
     }
 
