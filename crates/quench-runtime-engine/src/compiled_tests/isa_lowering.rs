@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(target_arch = "aarch64")]
+use quench_runtime::vm::operations::NumberBitwise;
+
 #[test]
 fn native_narrow_store_encoding_matches_shared_values() {
     use quench_runtime::value::NarrowLayout as N;
@@ -77,6 +80,64 @@ fn native_narrow_decoder_matches_value_bits() {
 #[cfg(target_arch = "aarch64")]
 #[test]
 fn aarch64_logical_right_shift_selection_preserves_all_integer_widths() {
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    for ty in [types::I8, types::I16, types::I32, types::I64] {
+        let width = ty.bits();
+        for operation in [NumberBitwise::And, NumberBitwise::Or, NumberBitwise::Xor] { for signed in [false, true] { for reversed in [false, true] {
+            for count in [0_u64, 1, 17, 31, 32, 63, 64, u64::MAX] {
+                let bytes = compile_logical_shift(&*isa, ty, operation, signed, reversed, count);
+                if width >= u32::BITS && count == 17 {
+                    assert_right_shift_folds(&bytes, ty, operation, signed, reversed);
+                }
+                let memory = CodeMemory::new(&bytes).unwrap();
+                // SAFETY: this verified native function has exactly two
+                // u64 inputs and one u64 result under the host C ABI.
+                let entry = unsafe { std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64) -> u64>(memory.pointer()) };
+                assert_logical_shift_results(entry, ty, operation, signed, reversed, count);
+            }
+        }}}
+    }
+}
+
+/// The function of one logical operation over two `ty` inputs, with the right operand shifted by
+/// `count` (arithmetically when `signed`), as the machine code the backend emits for it.
+#[cfg(target_arch = "aarch64")]
+fn compile_logical_shift(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: ir::Type, operation: NumberBitwise, signed: bool,
+    reversed: bool, count: u64) -> Vec<u8> {
+    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLSH");
+    let mut signature = ir::Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]);
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut function = ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let block = builder.create_block();
+    builder.append_block_params_for_function_params(block);
+    builder.switch_to_block(block);
+    let args = builder.block_params(block).to_vec();
+    let left = if ty == types::I64 { args[0] } else { builder.ins().ireduce(ty, args[0]) };
+    let right = if ty == types::I64 { args[1] } else { builder.ins().ireduce(ty, args[1]) };
+    let shifted = if signed { builder.ins().sshr_imm_u(right, count as i64) }
+        else { builder.ins().ushr_imm_u(right, count as i64) };
+    let (left, right) = if reversed { (shifted, left) } else { (left, shifted) };
+    let result = match operation {
+        NumberBitwise::And => builder.ins().band(left, right),
+        NumberBitwise::Or => builder.ins().bor(left, right),
+        NumberBitwise::Xor => builder.ins().bxor(left, right),
+        _ => unreachable!("logical operation matrix"),
+    };
+    let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
+    builder.ins().return_(&[result]);
+    builder.seal_all_blocks();
+    builder.finalize(isa.frontend_config());
+    let mut compiler = cranelift_codegen::Context::for_function(function);
+    let compiled = compiler.compile(isa, &mut cranelift_codegen::control::ControlPlane::default()).unwrap();
+    compiled.buffer.data().to_vec()
+}
+
+/// Asserts that a 17-bit right shift folded into the shifted-register form of the logical operation.
+#[cfg(target_arch = "aarch64")]
+fn assert_right_shift_folds(bytes: &[u8], ty: ir::Type, operation: NumberBitwise, signed: bool, reversed: bool) {
     // A64 Logical (shifted register): fixed class bits, N=0; shift kind
     // occupies bits23:22. The test checks actual emitted instructions.
     const LOGICAL_CLASS_MASK: u32 = 0x1f20_0000;
@@ -85,69 +146,32 @@ fn aarch64_logical_right_shift_selection_preserves_all_integer_widths() {
     const SHIFT_KIND_MASK: u32 = 0b11 << SHIFT_KIND_OFFSET;
     const LSR_KIND: u32 = 0b01 << SHIFT_KIND_OFFSET;
     const ASR_KIND: u32 = 0b10 << SHIFT_KIND_OFFSET;
-    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLSH");
-    use quench_runtime::vm::operations::NumberBitwise;
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for ty in [types::I8, types::I16, types::I32, types::I64] {
-        let width = ty.bits();
-        let mask = u64::MAX >> (u64::BITS - width);
-        for operation in [NumberBitwise::And, NumberBitwise::Or, NumberBitwise::Xor] { for signed in [false, true] { for reversed in [false, true] {
-            for count in [0_u64, 1, 17, 31, 32, 63, 64, u64::MAX] {
-                let mut signature = ir::Signature::new(isa.default_call_conv());
-                signature.params.extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]);
-                signature.returns.push(AbiParam::new(types::I64));
-                let mut function = ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
-                let mut context = FunctionBuilderContext::new();
-                let mut builder = FunctionBuilder::new(&mut function, &mut context);
-                let block = builder.create_block();
-                builder.append_block_params_for_function_params(block);
-                builder.switch_to_block(block);
-                let args = builder.block_params(block).to_vec();
-                let left = if ty == types::I64 { args[0] } else { builder.ins().ireduce(ty, args[0]) };
-                let right = if ty == types::I64 { args[1] } else { builder.ins().ireduce(ty, args[1]) };
-                let shifted = if signed { builder.ins().sshr_imm_u(right, count as i64) }
-                    else { builder.ins().ushr_imm_u(right, count as i64) };
-                let (left, right) = if reversed { (shifted, left) } else { (left, shifted) };
-                let result = match operation {
-                    NumberBitwise::And => builder.ins().band(left, right),
-                    NumberBitwise::Or => builder.ins().bor(left, right),
-                    NumberBitwise::Xor => builder.ins().bxor(left, right),
-                    _ => unreachable!("logical operation matrix"),
-                };
-                let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
-                builder.ins().return_(&[result]);
-                builder.seal_all_blocks();
-                builder.finalize(isa.frontend_config());
-                let mut compiler = cranelift_codegen::Context::for_function(function);
-                let compiled = compiler.compile(&*isa, &mut cranelift_codegen::control::ControlPlane::default()).unwrap();
-                let bytes = compiled.buffer.data();
-                if width >= u32::BITS && count == 17 {
-                    let kind = if signed { ASR_KIND } else { LSR_KIND };
-                    assert!(bytes.as_chunks::<{ std::mem::size_of::<u32>() }>().0.iter().any(|bytes| {
-                        let word = u32::from_le_bytes(*bytes);
-                        word & LOGICAL_CLASS_MASK == LOGICAL_CLASS && word & SHIFT_KIND_MASK == kind
-                    }), "right shift must fold: {ty} operation{operation:?} signed{signed} reversed{reversed}");
-                }
-                let memory = CodeMemory::new(bytes).unwrap();
-                // SAFETY: this verified native function has exactly two
-                // u64 inputs and one u64 result under the host C ABI.
-                let entry = unsafe { std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64) -> u64>(memory.pointer()) };
-                for left in [0, 1, u64::MAX, 1_u64 << (width - 1)] {
-                    for right in [0, 1, u64::MAX, 1_u64 << (width - 1)] {
-                        let shift = count as u32 & (width - 1);
-                        let right = right & mask;
-                        let shifted = if signed {
-                            let widened = ((right << (u64::BITS - width)) as i64) >> (u64::BITS - width);
-                            (widened >> shift) as u64 & mask
-                        } else { right >> shift };
-                        let expected = match operation { NumberBitwise::And => left & shifted, NumberBitwise::Or => left | shifted,
-                            NumberBitwise::Xor => left ^ shifted, _ => unreachable!("logical operation matrix") } & mask;
-                        assert_eq!(unsafe { entry(left, right) }, expected,
-                            "{ty} operation{operation:?} signed{signed} reversed{reversed} shift{count}");
-                    }
-                }
-            }
-        }}}
+    let kind = if signed { ASR_KIND } else { LSR_KIND };
+    assert!(bytes.as_chunks::<{ std::mem::size_of::<u32>() }>().0.iter().any(|bytes| {
+        let word = u32::from_le_bytes(*bytes);
+        word & LOGICAL_CLASS_MASK == LOGICAL_CLASS && word & SHIFT_KIND_MASK == kind
+    }), "right shift must fold: {ty} operation{operation:?} signed{signed} reversed{reversed}");
+}
+
+/// Runs the compiled logical function on each operand pair and checks it against the reference shift.
+#[cfg(target_arch = "aarch64")]
+fn assert_logical_shift_results(entry: unsafe extern "C" fn(u64, u64) -> u64, ty: ir::Type, operation: NumberBitwise,
+    signed: bool, reversed: bool, count: u64) {
+    let width = ty.bits();
+    let mask = u64::MAX >> (u64::BITS - width);
+    for left in [0, 1, u64::MAX, 1_u64 << (width - 1)] {
+        for right in [0, 1, u64::MAX, 1_u64 << (width - 1)] {
+            let shift = count as u32 & (width - 1);
+            let right = right & mask;
+            let shifted = if signed {
+                let widened = ((right << (u64::BITS - width)) as i64) >> (u64::BITS - width);
+                (widened >> shift) as u64 & mask
+            } else { right >> shift };
+            let expected = match operation { NumberBitwise::And => left & shifted, NumberBitwise::Or => left | shifted,
+                NumberBitwise::Xor => left ^ shifted, _ => unreachable!("logical operation matrix") } & mask;
+            assert_eq!(unsafe { entry(left, right) }, expected,
+                "{ty} operation{operation:?} signed{signed} reversed{reversed} shift{count}");
+        }
     }
 }
 
