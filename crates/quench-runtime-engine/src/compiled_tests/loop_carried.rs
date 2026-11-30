@@ -2,6 +2,73 @@
 
 use super::*;
 
+fn narrow_to(builder: &mut FunctionBuilder<'_>, ty: ir::Type, value: ir::Value) -> ir::Value {
+    if ty == types::I32 { builder.ins().ireduce(ty, value) } else { value }
+}
+
+fn countdown_function(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: ir::Type, step: i64, bound_label: ir::ValueLabel, probe_location: ir::SourceLoc) -> ir::Function {
+    const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLCU");
+    let mut signature = ir::Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 4]);
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut function = ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
+    function.collect_debug_info();
+    let mut context = FunctionBuilderContext::new(); let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let entry = builder.create_block(); let header = builder.create_block();
+    let comparison = builder.create_block(); let backedge = builder.create_block();
+    let exit = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.append_block_param(header, ty); builder.append_block_param(exit, ty);
+    builder.switch_to_block(entry);
+    let args = builder.block_params(entry).to_vec();
+    let start = narrow_to(&mut builder, ty, args[0]);
+    let bound = narrow_to(&mut builder, ty, args[1]);
+    builder.set_srcloc(ir::SourceLoc::new(0)); builder.set_val_label(bound, bound_label);
+    let empty = builder.ins().icmp(IntCC::Equal, start, bound);
+    builder.ins().brif(empty, exit, &[start.into()], header, &[start.into()]);
+    builder.switch_to_block(header);
+    let previous = builder.block_params(header)[0]; let next = builder.ins().iadd_imm_u(previous, step);
+    let stop = builder.ins().atomic_load(types::I8, MemFlagsData::trusted(), args[2]);
+    builder.ins().brif(stop, exit, &[next.into()], comparison, &[]);
+    builder.switch_to_block(comparison);
+    let done = builder.ins().icmp(IntCC::Equal, next, bound);
+    builder.ins().brif(done, exit, &[next.into()], backedge, &[]);
+    builder.switch_to_block(backedge);
+    builder.set_srcloc(probe_location);
+    let observed = if ty == types::I32 { builder.ins().uextend(types::I64, bound) } else { bound };
+    builder.ins().store(MemFlagsData::trusted(), observed, args[3], 0);
+    builder.set_srcloc(ir::SourceLoc::new(0)); builder.ins().jump(header, &[next.into()]);
+    builder.switch_to_block(exit);
+    let result = builder.block_params(exit)[0]; let result = if ty == types::I32 { builder.ins().uextend(types::I64, result) } else { result };
+    builder.ins().return_(&[result]);
+    builder.seal_all_blocks();
+    builder.finalize(isa.frontend_config());
+
+    function
+}
+
+fn assert_countdown_results(memory: &CodeMemory, ty: ir::Type, step: i64) {
+    // SAFETY: the verified function has four word inputs and one word
+    // output; the pointers name a live atomic byte and writable probe.
+    let run = unsafe { std::mem::transmute::<*mut u8,
+        unsafe extern "C" fn(u64, u64, *const AtomicU8, *mut u64) -> u64>(memory.pointer()) };
+    let mask = u64::MAX >> (u64::BITS - ty.bits());
+    for seed in [0_u64, 1, u64::MAX, i32::MAX as u64, i64::MAX as u64] {
+        for trips in [0_u64, 1, 2, 17, 257] { for requested in [0_u8, 1] {
+            let seed = seed & mask;
+            let bound = seed.wrapping_add(trips.wrapping_mul(step as u64)) & mask;
+            let flag = AtomicU8::new(requested);
+            let expected = if trips == 0 { seed } else if requested != 0 {
+                seed.wrapping_add(step as u64) & mask
+            } else { bound };
+            let mut probe = 0;
+            assert_eq!(unsafe { run(seed, bound, &flag, &mut probe) }, expected,
+                "{ty} step{step} seed{seed} trips{trips} stop{requested}");
+            assert_eq!(probe, if trips > 1 && requested == 0 { bound } else { 0 });
+        }}
+    }
+}
+
 #[test]
 fn loop_carried_updates_reuse_the_comparison_value() {
     use std::sync::atomic::AtomicU8;
@@ -16,54 +83,8 @@ fn loop_carried_updates_reuse_the_comparison_value() {
     flags.set("machine_code_cfg_info", "true").unwrap();
     let isa = cranelift_native::builder().unwrap().finish(cranelift_codegen::settings::Flags::new(flags)).unwrap();
     for ty in [types::I32, types::I64] { for step in [1_i64, -1, 7, -7] {
-        let mut signature = ir::Signature::new(isa.default_call_conv());
-        signature.params.extend([AbiParam::new(types::I64); 4]);
-        signature.returns.push(AbiParam::new(types::I64));
-        let mut function = ir::Function::with_name_signature(UserFuncName::user(TEST_NAMESPACE, 0), signature);
-        function.collect_debug_info();
-        let mut context = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        let entry = builder.create_block();
-        let header = builder.create_block();
-        let comparison = builder.create_block();
-        let backedge = builder.create_block();
-        let exit = builder.create_block();
-        builder.append_block_params_for_function_params(entry);
-        builder.append_block_param(header, ty);
-        builder.append_block_param(exit, ty);
-        builder.switch_to_block(entry);
-        let args = builder.block_params(entry).to_vec();
-        let narrow = |builder: &mut FunctionBuilder<'_>, value| if ty == types::I32 {
-            builder.ins().ireduce(ty, value)
-        } else { value };
-        let start = narrow(&mut builder, args[0]);
-        let bound = narrow(&mut builder, args[1]);
-        builder.set_srcloc(ir::SourceLoc::new(0));
-        builder.set_val_label(bound, bound_label);
-        let empty = builder.ins().icmp(IntCC::Equal, start, bound);
-        builder.ins().brif(empty, exit, &[start.into()], header, &[start.into()]);
-        builder.switch_to_block(header);
-        let previous = builder.block_params(header)[0];
-        let next = builder.ins().iadd_imm_u(previous, step);
-        let stop = builder.ins().atomic_load(types::I8, MemFlagsData::trusted(), args[2]);
-        builder.ins().brif(stop, exit, &[next.into()], comparison, &[]);
-        builder.switch_to_block(comparison);
-        let done = builder.ins().icmp(IntCC::Equal, next, bound);
-        builder.ins().brif(done, exit, &[next.into()], backedge, &[]);
-        builder.switch_to_block(backedge);
-        builder.set_srcloc(probe_location);
-        let observed = if ty == types::I32 { builder.ins().uextend(types::I64, bound) } else { bound };
-        builder.ins().store(MemFlagsData::trusted(), observed, args[3], 0);
-        builder.set_srcloc(ir::SourceLoc::new(0));
-        builder.ins().jump(header, &[next.into()]);
-        builder.switch_to_block(exit);
-        let result = builder.block_params(exit)[0];
-        let result = if ty == types::I32 { builder.ins().uextend(types::I64, result) } else { result };
-        builder.ins().return_(&[result]);
-        builder.seal_all_blocks();
-        builder.finalize(isa.frontend_config());
-        let mut compiler = cranelift_codegen::Context::for_function(function);
-        compiler.set_disasm(true);
+        let function = countdown_function(&*isa, ty, step, bound_label, probe_location);
+        let mut compiler = cranelift_codegen::Context::for_function(function); compiler.set_disasm(true);
         let compiled = compiler.compile(&*isa, &mut cranelift_codegen::control::ControlPlane::default()).unwrap();
         let locations = compiled.value_labels_ranges.get(&bound_label).expect("live bound label");
         assert!(!locations.is_empty());
@@ -78,36 +99,14 @@ fn loop_carried_updates_reuse_the_comparison_value() {
         assert!(compiled.bb_starts.windows(2).all(|pair| pair[0] < pair[1]));
         #[cfg(target_arch = "aarch64")]
         assert_aarch64_cfg_edges(compiled);
-        let memory = CodeMemory::new(compiled.buffer.data()).unwrap();
-        let native = &compiler.func;
-        let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(native);
-        let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(native, &cfg);
-        let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
-        loops.compute(native, &cfg, &dom);
+        let memory = CodeMemory::new(compiled.buffer.data()).unwrap(); let native = &compiler.func;
+        let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(native); let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(native, &cfg);
+        let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new(); loops.compute(native, &cfg, &dom);
         assert_eq!(loops.loops().count(), 1);
-        let updates = native.layout.blocks().filter(|block| loops.innermost_loop(*block).is_some())
-            .flat_map(|block| native.layout.block_insts(block))
+        let updates = native.layout.blocks().filter(|block| loops.innermost_loop(*block).is_some()).flat_map(|block| native.layout.block_insts(block))
             .filter(|inst| native.dfg.insts[*inst].opcode() == ir::Opcode::Iadd).count();
         assert_eq!(updates, 1, "one update serves comparison and backedge: {ty} step{step}\n{native}");
-        // SAFETY: the verified function has four word inputs and one word
-        // output; the pointers name a live atomic byte and writable probe.
-        let run = unsafe { std::mem::transmute::<*mut u8,
-            unsafe extern "C" fn(u64, u64, *const AtomicU8, *mut u64) -> u64>(memory.pointer()) };
-        let mask = u64::MAX >> (u64::BITS - ty.bits());
-        for seed in [0_u64, 1, u64::MAX, i32::MAX as u64, i64::MAX as u64] {
-            for trips in [0_u64, 1, 2, 17, 257] { for requested in [0_u8, 1] {
-                let seed = seed & mask;
-                let bound = seed.wrapping_add(trips.wrapping_mul(step as u64)) & mask;
-                let flag = AtomicU8::new(requested);
-                let expected = if trips == 0 { seed } else if requested != 0 {
-                    seed.wrapping_add(step as u64) & mask
-                } else { bound };
-                let mut probe = 0;
-                assert_eq!(unsafe { run(seed, bound, &flag, &mut probe) }, expected,
-                    "{ty} step{step} seed{seed} trips{trips} stop{requested}");
-                assert_eq!(probe, if trips > 1 && requested == 0 { bound } else { 0 });
-            }}
-        }
+        assert_countdown_results(&memory, ty, step);
     }}
 }
 
