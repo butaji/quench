@@ -12,6 +12,9 @@ use wasmparser::{Encoding, ExternalKind, Parser, Payload, ValType};
 /// calls; a smaller module lowers at once, as compiled code always does.
 const LAZY_LOWERING_FUNCTIONS: usize = 64;
 
+mod sections;
+use sections::{decode_data_section, decode_elements, decode_import_section, decode_table_section};
+
 impl Module<'_> {
     /// Lower i32 module functions with one selected exported entry into the
     /// JavaScript VM's residual bytecode. Stateful modules and start functions
@@ -102,61 +105,7 @@ impl Module<'_> {
                     );
                 }
 
-                Payload::ImportSection(reader) => {
-                    for (index, import) in reader.into_imports().enumerate() {
-                        let import = import.map_err(parse_error)?;
-                        let name = quench_runtime::WasmImportName {
-                            index: u32::try_from(index)
-                                .map_err(|_| Error::Unsupported("too many Wasm imports".into()))?,
-                            module: import.module.to_owned(),
-                            name: import.name.to_owned(),
-                        };
-                        match import.ty {
-                            wasmparser::TypeRef::Func(index)
-                            | wasmparser::TypeRef::FuncExact(index) => {
-                                function_imports.push(quench_runtime::WasmFunctionImport {
-                                    exact: matches!(import.ty, wasmparser::TypeRef::FuncExact(_)),
-                                    ty: quench_runtime::WasmCallableType::Declared(index),
-                                    name,
-                                })
-                            }
-                            wasmparser::TypeRef::Tag(ty) => tags.push(quench_runtime::WasmTag {
-                                ty: ty.func_type_idx,
-                                import: Some(name),
-                            }),
-                            wasmparser::TypeRef::Table(ty) => {
-                                tables.push(quench_runtime::WasmTable {
-                                    ty,
-                                    initializer: quench_runtime::WasmTableInitializer::Import(name),
-                                })
-                            }
-                            wasmparser::TypeRef::Memory(ty) => memories.push(WasmMemory {
-                                ty,
-                                import: Some(name),
-                            }),
-                            wasmparser::TypeRef::Global(ty) if !ty.shared => {
-                                globals.push(WasmGlobal {
-                                    initial: WasmGlobalInitializer::Import {
-                                        ty: types.callable_value_type(ty.content_type).ok_or_else(
-                                            || {
-                                                Error::Unsupported(
-                                                    "unsupported Wasm global type".into(),
-                                                )
-                                            },
-                                        )?,
-                                        name,
-                                    },
-                                    mutable: ty.mutable,
-                                })
-                            }
-                            _ => {
-                                return Err(Error::Unsupported(
-                                    "unsupported shared Wasm import kind".into(),
-                                ));
-                            }
-                        }
-                    }
-                }
+                Payload::ImportSection(reader) => decode_import_section(reader, &mut function_imports, &mut tags, &mut tables, &mut memories, &mut globals, &types)?,
                 Payload::TagSection(reader) => {
                     for tag in reader {
                         tags.push(quench_runtime::WasmTag {
@@ -187,26 +136,7 @@ impl Module<'_> {
                 Payload::ElementSection(reader) => {
                     elements = decode_elements(reader, &globals, &tables, &types)?
                 }
-                Payload::TableSection(reader) => {
-                    for table in reader {
-                        let table = table.map_err(parse_error)?;
-                        let initializer = match table.init {
-                            wasmparser::TableInit::RefNull => {
-                                quench_runtime::WasmReferenceInitializer::Null
-                            }
-                            wasmparser::TableInit::Expr(expression) => reference_initializer(
-                                table.ty.element_type,
-                                expression,
-                                &globals,
-                                &types,
-                            )?,
-                        };
-                        tables.push(quench_runtime::WasmTable {
-                            ty: table.ty,
-                            initializer: initializer.into(),
-                        });
-                    }
-                }
+                Payload::TableSection(reader) => decode_table_section(reader, &mut tables, &globals, &types)?,
                 Payload::MemorySection(reader) => {
                     for memory in reader {
                         let memory = memory.map_err(parse_error)?;
@@ -216,42 +146,7 @@ impl Module<'_> {
                         });
                     }
                 }
-                Payload::DataSection(reader) => {
-                    for segment in reader {
-                        let segment = segment.map_err(parse_error)?;
-                        let mode = match segment.kind {
-                            wasmparser::DataKind::Passive => WasmDataMode::Passive,
-                            wasmparser::DataKind::Active {
-                                memory_index,
-                                offset_expr,
-                            } => {
-                                let offset = Engine::lower_wasm_constant_expression(
-                                    "wasm-data-offset",
-                                    value_type(
-                                        memories
-                                            .get(memory_index as usize)
-                                            .ok_or_else(|| {
-                                                Error::Unsupported("unknown data memory".into())
-                                            })?
-                                            .ty
-                                            .index_type(),
-                                    )?,
-                                    &globals,
-                                    offset_expr.get_operators_reader(),
-                                )
-                                .map_err(|error| Error::Unsupported(error.to_string()))?;
-                                WasmDataMode::Active {
-                                    memory: memory_index,
-                                    offset,
-                                }
-                            }
-                        };
-                        data.push(WasmData {
-                            mode,
-                            bytes: std::rc::Rc::new(segment.data.to_vec()),
-                        });
-                    }
-                }
+                Payload::DataSection(reader) => decode_data_section(reader, &mut data, &globals, &memories)?,
                 Payload::StartSection { func, .. } => start = Some(func),
                 Payload::DataCountSection { .. } => {}
                 Payload::CodeSectionEntry(body) => bodies.push(body),
@@ -350,107 +245,7 @@ impl Module<'_> {
     }
 }
 
-fn reference_initializer(
-    ty: wasmparser::RefType,
-    expression: wasmparser::ConstExpr<'_>,
-    globals: &[WasmGlobal],
-    types: &WasmTypes,
-) -> Result<quench_runtime::WasmReferenceInitializer, Error> {
-    let operators = expression
-        .get_operators_reader()
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(parse_error)?;
-    match operators.as_slice() {
-        [wasmparser::Operator::RefNull { .. }, wasmparser::Operator::End] => {
-            return Ok(quench_runtime::WasmReferenceInitializer::Null)
-        }
-        [wasmparser::Operator::RefFunc { function_index }, wasmparser::Operator::End] => {
-            return Ok(quench_runtime::WasmReferenceInitializer::Function(
-                *function_index,
-            ))
-        }
-        _ => {}
-    }
-    let expected = types
-        .callable_value_type(ValType::Ref(ty))
-        .ok_or_else(|| Error::Unsupported("unsupported Wasm reference initializer type".into()))?;
-    Engine::lower_wasm_constant_expression(
-        "wasm-reference-initializer",
-        expected,
-        globals,
-        operators.into_iter().map(Ok),
-    )
-    .map(quench_runtime::WasmReferenceInitializer::Expression)
-    .map_err(|error| Error::Unsupported(error.to_string()))
-}
-
-fn decode_elements(
-    reader: wasmparser::ElementSectionReader<'_>,
-    globals: &[WasmGlobal],
-    tables: &[quench_runtime::WasmTable],
-    types: &WasmTypes,
-) -> Result<Vec<quench_runtime::WasmElement>, Error> {
-    use quench_runtime::{WasmElement, WasmElementMode, WasmReferenceInitializer};
-    let mut elements = Vec::new();
-    for element in reader {
-        let element = element.map_err(parse_error)?;
-        let mode = match element.kind {
-            wasmparser::ElementKind::Declared => WasmElementMode::Declared,
-            wasmparser::ElementKind::Passive => WasmElementMode::Passive,
-            wasmparser::ElementKind::Active {
-                table_index,
-                offset_expr,
-            } => {
-                let offset = Engine::lower_wasm_constant_expression(
-                    "wasm-element-offset",
-                    value_type(
-                        tables
-                            .get(table_index.unwrap_or(0) as usize)
-                            .ok_or_else(|| Error::Unsupported("unknown element table".into()))?
-                            .ty
-                            .index_type(),
-                    )?,
-                    globals,
-                    offset_expr.get_operators_reader(),
-                )
-                .map_err(|error| Error::Unsupported(error.to_string()))?;
-                WasmElementMode::Active {
-                    table: table_index.unwrap_or(0),
-                    offset,
-                }
-            }
-        };
-        let (element_type, items) = match element.items {
-            wasmparser::ElementItems::Functions(functions) => (
-                wasmparser::RefType::FUNC,
-                functions
-                    .into_iter()
-                    .map(|index| {
-                        index
-                            .map(WasmReferenceInitializer::Function)
-                            .map_err(parse_error)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?,
-            ),
-            wasmparser::ElementItems::Expressions(ty, expressions) => {
-                let items = expressions
-                    .into_iter()
-                    .map(|expression| {
-                        reference_initializer(ty, expression.map_err(parse_error)?, globals, types)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                (ty, items)
-            }
-        };
-        elements.push(WasmElement {
-            mode,
-            element_type,
-            items: items.into(),
-        });
-    }
-    Ok(elements)
-}
+/// Decodes the import section: the function, tag, table, memory and global imports.
 
 /// Decode a global section into `globals` under `types`, checking each initializer.
 pub fn decode_globals(
