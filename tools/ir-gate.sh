@@ -36,6 +36,12 @@ jones() { { for f in $FIXTURES; do echo "${f#*:}"; done; for b in richards delta
       split($0, a, "static_rows="); split(a[2], b, " "); split($0, c, "static_trips="); split(c[2], d, " "); n = b[1] + d[1]; if (n) print "JONES " js ": " $0; t += n }
       END {print "jones " t+0}'; done; done | awk '/^JONES/ {print; next} {t += $2} END {print "jones total " t+0}'; }
 jones | tee "$OUT.jones"; echo "jones total $(awk '/^jones total/ {print $3}' "$OUT.jones")" >> "$OUT"
+# --record only lowers (rule R-e, 2026-11-30): a line above the baseline, beyond the same slack the gate allows, is
+# refused, a mismeasured old number included; that gap is closed in code, never by a higher baseline.
+if [ "$MODE" = --record ] && [ -f "$BASE" ]; then
+  raised=$(awk 'NR==FNR {old[$1" "$2]=$NF; next} {k=$1" "$2; if (k in old) { s=($2 ~ /:miss$/) ? old[k]/100+1000 : old[k]/10000; if ($NF > old[k]+s) print "RAISE " k " " old[k] " -> " $NF } }' "$BASE" "$OUT")
+  [ -z "$raised" ] || { echo "$raised"; echo "REFUSED: --record never raises a baseline line"; exit 4; }
+fi
 if [ "$MODE" = --record ] || [ ! -f "$BASE" ]; then cp "$OUT" "$BASE"; echo "baseline recorded: $BASE"; cat "$BASE"; exit 0; fi
 jnow=$(awk '/^jones total/ {print $3}' "$OUT"); jwas=$(awk '/^jones total/ {print $3}' "$BASE")
 if [ -n "$jwas" ] && [ "$jnow" -gt "$jwas" ]; then echo "JONES RATCHET: $jnow Static-only residual rows > baseline $jwas"; fail_jones=1; else echo "jones ratchet ok: $jnow <= ${jwas:-unrecorded}"; fi
