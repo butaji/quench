@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The list of `Reflect.apply(target, this, list)`, the window's third argument.
+const REFLECT_APPLY_LIST_INDEX: usize = 2;
+
 impl Vm {
     /// Whether the dispatch loop may not push a call made by frame `f` as an activation of its
     /// own: an eval is in progress, `p` is a Wasm program (its calls keep Wasm's own activation
@@ -394,7 +397,7 @@ impl Vm {
                     kind: FunctionKind::Native(Native::ReflectApply),
                     ..
                 }) => {
-                    let list = window.get(2).copied().unwrap_or(Value::UNDEFINED);
+                    let list = window.get(REFLECT_APPLY_LIST_INDEX).copied().unwrap_or(Value::UNDEFINED);
                     if !crate::staged::calls(i.op()) || self.heap.array(list).is_none() {
                         return None;
                     }

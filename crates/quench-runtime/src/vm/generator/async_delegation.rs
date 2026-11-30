@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The state array's slot of the delegate's `async_from_sync` flag (after the generator, the destination,
+/// the throwing and adapter flags).
+const ASYNC_FROM_SYNC_SLOT: usize = 4;
+
 impl Vm {
     pub(super) fn async_generator_delegate(
         &mut self,
@@ -192,7 +196,7 @@ impl Vm {
             .first()
             
             .ok_or_else(|| JsError("async delegate rejection state is malformed".into()))?;
-        let async_from_sync = elements.get(4).is_some_and(|value| self.truthy(value));
+        let async_from_sync = elements.get(ASYNC_FROM_SYNC_SLOT).is_some_and(|value| self.truthy(value));
         let error = JsError::thrown(reason, "delegated async iterator rejected".into());
         if async_from_sync {
             self.fail_async_generator_delegate(generator, error)
