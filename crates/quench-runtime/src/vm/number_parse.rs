@@ -91,7 +91,7 @@ fn scan_exponent(bytes: &[u8]) -> Option<(i64, usize)> {
     }
     let magnitude = unsigned[..digits]
         .iter()
-        .fold(0_i64, |value, byte| (value * 10 + i64::from(byte - b'0')).min(EXPONENT_LIMIT));
+        .fold(0_i64, |value, byte| (value * i64::from(DECIMAL_RADIX) + i64::from(byte - b'0')).min(EXPONENT_LIMIT));
     let value = if negative { -magnitude } else { magnitude };
     Some((value, bytes.len() - unsigned.len() + digits))
 }
@@ -201,7 +201,7 @@ fn short_mantissa(integer: &[u8], fraction: &[u8]) -> Option<u64> {
         if significant > MAX_MANTISSA_DIGITS {
             return None;
         }
-        mantissa = mantissa * 10 + digit;
+        mantissa = mantissa * u64::from(DECIMAL_RADIX) + digit;
     }
     Some(mantissa)
 }

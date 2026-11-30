@@ -79,11 +79,27 @@ impl JsString {
         if let Some(host) = self.unflattened_host() {
             return host.len();
         }
-        match self.flat() {
+        if let Some(bytes) = Self::ascii_capacity(self.flat()) {
+            return bytes;
+        }
+        self.wide_capacity(self.flat())
+    }
+
+    /// The storage of an ASCII flat string, or `None` for the other kinds.
+    fn ascii_capacity(flat: &FlatUnits) -> Option<usize> {
+        Some(match flat {
             FlatUnits::Short(_) => 0,
             FlatUnits::Ascii(text) => text.len(),
             // The storage belongs to the string sliced; the slice owns its record.
             FlatUnits::AsciiSlice(_) => std::mem::size_of::<AsciiSlice>(),
+            FlatUnits::AsciiPrefix(buffer, length) => buffer.charge(*length),
+            _ => return None,
+        })
+    }
+
+    /// The storage and host text of a flat string that is not ASCII.
+    fn wide_capacity(&self, flat: &FlatUnits) -> usize {
+        match flat {
             FlatUnits::Wide(units) => {
                 std::mem::size_of_val(&**units)
                     + self.existing_host().map_or(0, |host| host.len())
@@ -92,7 +108,6 @@ impl JsString {
             FlatUnits::WideSlice(_) => {
                 std::mem::size_of::<WideSlice>() + self.existing_host().map_or(0, |host| host.len())
             }
-            FlatUnits::AsciiPrefix(buffer, length) => buffer.charge(*length),
             FlatUnits::WidePrefix(buffer, length) => {
                 buffer.charge(*length) + self.existing_host().map_or(0, |host| host.len())
             }
@@ -103,6 +118,9 @@ impl JsString {
                 buffer.charge(*length) + self.existing_host().map_or(0, |host| host.len())
             }
             FlatUnits::Parts(_) => parts::not_written_out(),
+            FlatUnits::Short(_) | FlatUnits::Ascii(_) | FlatUnits::AsciiSlice(_) | FlatUnits::AsciiPrefix(..) => {
+                unreachable!("ASCII storage is counted by `ascii_capacity`")
+            }
         }
     }
 

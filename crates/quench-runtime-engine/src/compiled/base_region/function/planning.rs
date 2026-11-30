@@ -57,17 +57,21 @@ pub(crate) fn preludes(layout: &Layout, row: &Decoded, pc: u32) -> Result<Vec<Pl
     if let Some(address) = layout.invalidation.filter(|_| row.holds_stable()) {
         before.push(live_guard(pc, address)?);
     }
-    // A declared Number parameter of this body (not an inlined callee's register) is proved by the entry's guard.
-    let proven = !layout.inlined(pc) && row.a.and_then(register_of).is_some_and(|register| layout.numbers.contains(&register));
-    // A checked operand that is a Number on every path into the row needs no guard (`numbers::proven_operands`).
-    let held = layout.number_held.get(pc as usize).copied().unwrap_or(false);
-    if row.checked && place == Place::Mem && (body || layout.inlined(pc)) && !proven && !held {
+    if number_guard_needed(layout, row, pc, place, body) {
         before.push(number_guard(pc, slot)?);
     }
     if body && row.kind != Kind::Jump && row.target.is_some_and(|target| target <= pc) {
         before.push(poll_row(pc)?);
     }
     Ok(before)
+}
+
+/// Whether a checked operand at `place` needs its Number guard: it is none of a declared Number parameter of this body (not an
+/// inlined callee's register, which the entry's guard proves), nor a Number on every path into the row (`numbers::proven_operands`).
+fn number_guard_needed(layout: &Layout, row: &Decoded, pc: u32, place: Place, body: bool) -> bool {
+    let proven = !layout.inlined(pc) && row.a.and_then(register_of).is_some_and(|register| layout.numbers.contains(&register));
+    let held = layout.number_held.get(pc as usize).copied().unwrap_or(false);
+    row.checked && place == Place::Mem && (body || layout.inlined(pc)) && !proven && !held
 }
 
 /// Whether the register a heap row reads its array, object or callee through is held in its frame

@@ -66,11 +66,7 @@ fn declared_null_fields_seed_their_slot_type_at_the_first_add() {
     assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::ANY);
 }
 
-#[test]
-fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
-    // `x` and `y` are a layout (`DeclaredLayout`): receivers are made holding them. `Q`'s `b`
-    // initializer observes the receiver, so its layout is `a` alone and `c` is defined after it.
-    let source = r#"
+const DECLARED_LAYOUTS_SOURCE: &str = r#"
         class P { x: number; y: number; constructor(a: number) { this.y = a; this.x = a + 1; } }
         class Q { a: number; b: string = (globalThis.seen = Object.keys(this).join() + '|' + ('c' in this) + '|' + this.hasOwnProperty('a')); c: number; }
         class R extends P { z: number; constructor() { super(1); } }
@@ -82,6 +78,12 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
         globalThis.second = new P(2);
         globalThis.kept = [out[0], out[49], (globalThis as any).seen, Object.keys(r).join(), Object.keys(new Q()).join()].join(';');
     "#;
+
+#[test]
+fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
+    // `x` and `y` are a layout (`DeclaredLayout`): receivers are made holding them. `Q`'s `b`
+    // initializer observes the receiver, so its layout is `a` alone and `c` is defined after it.
+    let source = DECLARED_LAYOUTS_SOURCE;
     let program = Engine::specialize_typescript(source, "declared-layouts.ts").unwrap();
     let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
     let start = |name: &str| source.find(name).unwrap() as u32;
@@ -108,16 +110,7 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
     }
 }
 
-#[test]
-fn constant_class_fields_allocate_receivers_in_their_layout() {
-    // A base class's leading fields whose initializers are absent or primitive constants
-    // (`bytecode::ConstantField`) give its receivers their layout and values at allocation;
-    // their defines still run and find each in place. Exact for another `new.target` (a
-    // subclass's `super()`, `Reflect.construct`, a Proxy), a prototype setter, a throw in a
-    // later initializer that saved the receiver, classes evaluated many times, numeric,
-    // `__proto__`, repeated and string-literal keys, private elements, static fields and a
-    // receiver whose constructor adds more (its learned storage reserved first).
-    let source = r#"
+const CONSTANT_FIELDS_SOURCE: &str = r#"
         const out = [];
         class P { a = 1; b = "s"; c = null; d; e = -2.5; f = true; constructor(x) { this.g = x; } }
         let p; for (let i = 0; i < 200; i++) p = new P(i);
@@ -174,37 +167,70 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
         out.push(Object.keys(big).join(""), big.h + big.a);
         print(out.join(" "));
     "#;
-    // After collections, which evacuate the reserved runs of the survivors and forget the
-    // layouts, the survivors keep their values and new receivers take the layout again.
-    let after = r#"
+
+const CONSTANT_FIELDS_AFTER: &str = r#"
         const ok = bigs.length === 30
             && bigs.every((o, k) => o.d === k * 100 && o.h === k * 100 + 0.5 && o.c === "c" && Object.keys(o).join("") === "abcdefgh");
         const again = new P(4);
         print([ok, first.b + second.e, Object.keys(again).join(""), again.a, again.g].join(" "));
     "#;
-    let expected = concat!(
+
+const CONSTANT_FIELDS_EXPECTED: &str = concat!(
         "abcdefg 1snullundefined-2.5true199 0 1 true abcdefghi true 20 o abcdefg true false ",
         "prototype abcdefg o 9 50 abfalse ab 2 true true true 0,x __proto__,y 5 true a,b 2 ",
         "my-key,plain 1 a 1 ab 4 ab 3 abcdefgh 3000.5",
-    );
+);
+
+#[test]
+fn constant_class_fields_allocate_receivers_in_their_layout() {
+    // A base class's leading fields whose initializers are absent or primitive constants
+    // (`bytecode::ConstantField`) give its receivers their layout and values at allocation;
+    // their defines still run and find each in place. Exact for another `new.target` (a
+    // subclass's `super()`, `Reflect.construct`, a Proxy), a prototype setter, a throw in a
+    // later initializer that saved the receiver, classes evaluated many times, numeric,
+    // `__proto__`, repeated and string-literal keys, private elements, static fields and a
+    // receiver whose constructor adds more (its learned storage reserved first).
+    let source = CONSTANT_FIELDS_SOURCE;
+    // After collections, which evacuate the reserved runs of the survivors and forget the
+    // layouts, the survivors keep their values and new receivers take the layout again.
+    let after = CONSTANT_FIELDS_AFTER;
+    let expected = CONSTANT_FIELDS_EXPECTED;
     let program = Engine::specialize(source, "constant-fields.js").unwrap();
     let rest = Engine::specialize(after, "constant-fields-after.js").unwrap();
 
     // The layouts the compiler kept: each base class's leading run, which stops at a key or an
     // initializer outside it; a derived class has none. They survive the encoding.
-    let layouts = |program: &crate::ResidualProgram| {
-        program.compile_released();
-        (0..program.function_count())
-            .filter_map(|index| program.function_get(index))
-            .filter(|function| !function.constant_fields.is_empty())
-            .map(|function| function.constant_fields.iter().map(|field| program.atoms[field.atom as usize].to_string()).collect::<Vec<_>>().join(","))
-            .collect::<Vec<_>>()
-    };
-    let kept = layouts(&program);
+    let kept = constant_field_layouts(&program);
     for layout in ["a,b,c,d,e,f", "a,b", "a", "my-key,plain", "a,b,c"] {
         assert!(kept.iter().any(|kept| kept == layout), "{layout} in {kept:?}");
     }
     assert!(!kept.iter().any(|kept| kept.contains('h') || kept.contains('0') || kept.contains("__proto__")), "{kept:?}");
+    assert_constant_field_values(&program);
+    let bytes: crate::KeptBytes = Rc::new(program.encode_trusted());
+    let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
+    let mut round = constant_field_layouts(&decoded);
+    let mut original = kept.clone();
+    round.sort();
+    original.sort();
+    assert_eq!(round, original);
+
+    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        assert_constant_fields_in_mode(&program, &rest, expected, mode);
+    }
+}
+
+/// The layouts `program` keeps: the field atoms of each function with constant fields, joined.
+fn constant_field_layouts(program: &crate::ResidualProgram) -> Vec<String> {
+    program.compile_released();
+    (0..program.function_count())
+        .filter_map(|index| program.function_get(index))
+        .filter(|function| !function.constant_fields.is_empty())
+        .map(|function| function.constant_fields.iter().map(|field| program.atoms[field.atom as usize].to_string()).collect::<Vec<_>>().join(","))
+        .collect::<Vec<_>>()
+}
+
+/// The constant field values of the program's first class with six constant fields, in declaration order.
+fn assert_constant_field_values(program: &crate::ResidualProgram) {
     let p = (0..program.function_count())
         .filter_map(|index| program.function_get(index))
         .find(|function| function.constant_fields.len() == 6)
@@ -219,37 +245,32 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
         crate::bytecode::FieldConstant::Number(-2.5),
         crate::bytecode::FieldConstant::Boolean(true),
     ]);
-    let bytes: crate::KeptBytes = Rc::new(program.encode_trusted());
-    let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
-    let mut round = layouts(&decoded);
-    let mut original = kept.clone();
-    round.sort();
-    original.sort();
-    assert_eq!(round, original);
+}
 
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = |vm: &mut Vm, name: &str| {
-            let atom = vm.intern_atom(name);
-            vm.own_property(vm.realm.globals, atom).unwrap()
-        };
-        // One layout from birth.
-        let first = global(&mut vm, "first");
-        let second = global(&mut vm, "second");
-        let shape = |vm: &Vm, value| vm.object_data(value).map(|object| object.shape());
-        assert!(shape(&vm, first).is_some());
-        assert_eq!(shape(&vm, first), shape(&vm, second));
-        if mode == crate::ExecutionMode::Interpreted {
-            // The receiver's eight values, three of them its layout's, are what the next learns.
-            let big = global(&mut vm, "Big");
-            assert_eq!(vm.learned_receiver_slots(big), Some(8));
-        }
-        vm.collect_slow(&program, false);
-        vm.collect_slow(&program, true);
-        vm.execute(&rest).unwrap();
-        assert_eq!(output.borrow().as_slice(), [expected, "true s-2.5 abcdefg 1 4"]);
+/// One run of the program and its follow-up in `mode`: the values, layouts and output it must give.
+fn assert_constant_fields_in_mode(program: &crate::ResidualProgram, rest: &crate::ResidualProgram, expected: &str,
+    mode: crate::ExecutionMode) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_execution_mode(mode);
+    vm.execute(program).unwrap();
+    let global = |vm: &mut Vm, name: &str| {
+        let atom = vm.intern_atom(name);
+        vm.own_property(vm.realm.globals, atom).unwrap()
+    };
+    // One layout from birth.
+    let first = global(&mut vm, "first");
+    let second = global(&mut vm, "second");
+    let shape = |vm: &Vm, value| vm.object_data(value).map(|object| object.shape());
+    assert!(shape(&vm, first).is_some());
+    assert_eq!(shape(&vm, first), shape(&vm, second));
+    if mode == crate::ExecutionMode::Interpreted {
+        // The receiver's eight values, three of them its layout's, are what the next learns.
+        let big = global(&mut vm, "Big");
+        assert_eq!(vm.learned_receiver_slots(big), Some(8));
     }
+    vm.collect_slow(&program, false);
+    vm.collect_slow(&program, true);
+    vm.execute(rest).unwrap();
+    assert_eq!(output.borrow().as_slice(), [expected, "true s-2.5 abcdefg 1 4"]);
 }

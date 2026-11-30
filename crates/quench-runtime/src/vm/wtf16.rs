@@ -5,6 +5,8 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
+use crate::unicode::{HIGH_SURROGATE_END, HIGH_SURROGATE_START, LOW_SURROGATE_END, LOW_SURROGATE_START};
+
 mod append_buffer;
 mod short_ascii;
 pub mod native_string;
@@ -70,6 +72,20 @@ pub(crate) fn charge_materialized_beside(bytes: usize) {
 /// read unit by unit soon, which would keep both forms.
 const DEFERRED_DECODE_MIN_BYTES: usize = 64 << 10;
 
+/// The most UTF-16 units one character encodes to.
+const MAX_UNITS_PER_CHARACTER: usize = 2;
+/// The units of a surrogate pair, which one character takes in UTF-16.
+const UNITS_PER_PAIR: usize = 2;
+/// The first UTF-8 byte that is not a continuation byte, and the first lead byte of a four-byte
+/// character.
+const UTF8_LEAD_MIN: u8 = 0xC0;
+const UTF8_FOUR_BYTE_LEAD_MIN: u8 = 0xF0;
+/// The first unit whose UTF-8 encoding takes two bytes, and three bytes.
+const TWO_BYTE_UTF8_MIN: u16 = 0x80;
+const THREE_BYTE_UTF8_MIN: u16 = 0x800;
+/// The bits that tell a surrogate unit from the other units.
+const SURROGATE_CLASS_MASK: u16 = 0xF800;
+
 /// The `length` UTF-16 units of `text`, written straight into their shared allocation.
 fn wide_units(text: &str, length: usize) -> Rc<[u16]> {
     let mut storage = Rc::<[u16]>::new_uninit_slice(length);
@@ -97,7 +113,7 @@ fn wide_units(text: &str, length: usize) -> Rc<[u16]> {
         }
         written += run.len();
         let Some(character) = tail.chars().next() else { break };
-        let mut units = [0; 2];
+        let mut units = [0; MAX_UNITS_PER_CHARACTER];
         for &unit in character.encode_utf16(&mut units).iter() {
             output.get_mut(written).expect("the text has the units counted for it").write(unit);
             written += 1;
@@ -114,7 +130,7 @@ fn wide_units(text: &str, length: usize) -> Rc<[u16]> {
 /// The same count as `text.encode_utf16().count()`, without encoding.
 fn utf16_len(text: &str) -> usize {
     text.bytes()
-        .map(|byte| usize::from(byte.is_ascii() || byte >= 0xC0) + usize::from(byte >= 0xF0))
+        .map(|byte| usize::from(byte.is_ascii() || byte >= UTF8_LEAD_MIN) + usize::from(byte >= UTF8_FOUR_BYTE_LEAD_MIN))
         .sum()
 }
 
@@ -132,19 +148,19 @@ fn wide_utf8_len(units: &[u16]) -> usize {
     for block in units.chunks(BLOCK) {
         let mut sum = 0u16;
         for &unit in block {
-            sum += u16::from(unit >= 0x80) + u16::from(unit >= 0x800);
-            surrogates |= u16::from(unit & 0xF800 == 0xD800);
+            sum += u16::from(unit >= TWO_BYTE_UTF8_MIN) + u16::from(unit >= THREE_BYTE_UTF8_MIN);
+            surrogates |= u16::from(unit & SURROGATE_CLASS_MASK == HIGH_SURROGATE_START);
         }
         extra += usize::from(sum);
     }
     let pairs = if surrogates == 0 {
         0
     } else {
-        units.windows(2)
-            .filter(|pair| (0xD800..0xDC00).contains(&pair[0]) && (0xDC00..0xE000).contains(&pair[1]))
+        units.windows(UNITS_PER_PAIR)
+            .filter(|pair| (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&pair[0]) && (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&pair[1]))
             .count()
     };
-    units.len() + extra - 2 * pairs
+    units.len() + extra - UNITS_PER_PAIR * pairs
 }
 
 /// Text made on demand and not yet charged, which the caller now charges.
@@ -442,6 +458,13 @@ impl FlatUnits {
             (Self::Wide(left), Self::Wide(right)) => Rc::ptr_eq(left, right),
             (Self::Latin1(left), Self::Latin1(right)) => Rc::ptr_eq(left, right),
             (Self::WideSlice(left), Self::WideSlice(right)) => Rc::ptr_eq(left, right),
+            _ => self.same_prefix_storage(other),
+        }
+    }
+
+    /// Whether two prefixes share their storage and cover the same length.
+    fn same_prefix_storage(&self, other: &Self) -> bool {
+        match (self, other) {
             (Self::Latin1Prefix(left, left_length), Self::Latin1Prefix(right, right_length)) => {
                 Rc::ptr_eq(left, right) && left_length == right_length
             }
@@ -871,8 +894,8 @@ impl JsStringInner {
                     Units::Latin1(bytes) => text.push_str(&latin1_text(bytes)),
                     Units::Wide(units) => {
                         let host = part.cached_host()?;
-                        let pairs_at_ends = units.first().is_some_and(|&u| (0xDC00..=0xDFFF).contains(&u))
-                            || units.last().is_some_and(|&u| (0xD800..=0xDBFF).contains(&u));
+                        let pairs_at_ends = units.first().is_some_and(|&u| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(&u))
+                            || units.last().is_some_and(|&u| (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&u));
                         if pairs_at_ends {
                             return None;
                         }

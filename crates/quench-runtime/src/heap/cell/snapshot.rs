@@ -101,6 +101,9 @@ impl FunctionKind {
     }
 }
 
+/// The tag a Latin-1 string takes in a snapshot (ASCII takes 0 and wide units 1).
+const LATIN1_STRING_TAG: u8 = 2;
+
 impl JsString {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) {
         match self.units() {
@@ -109,7 +112,7 @@ impl JsString {
                 writer.bytes(bytes);
             }
             crate::vm::wtf16::Units::Latin1(bytes) => {
-                writer.u8(2);
+                writer.u8(LATIN1_STRING_TAG);
                 writer.bytes(bytes);
             }
             crate::vm::wtf16::Units::Wide(units) => {
@@ -129,7 +132,7 @@ impl JsString {
                 Self::from_unit_run(crate::vm::wtf16::Units::Ascii(bytes))
             }
             1 => Self::from_units(&reader.u16s()?),
-            2 => Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?)),
+            LATIN1_STRING_TAG => Self::from_unit_run(crate::vm::wtf16::Units::Latin1(reader.bytes()?)),
             _ => return Err(SnapshotError("invalid snapshot string".into())),
         })
     }
@@ -232,6 +235,15 @@ fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()
     Ok(())
 }
 
+/// An object's element facts: a byte of known flags.
+fn read_element_facts(reader: &mut Reader<'_>) -> SnapshotResult<ElementFacts> {
+    let element_facts = reader.u8()?;
+    if element_facts & !ElementFacts::ALL != 0 {
+        return Err(SnapshotError("invalid snapshot element facts".into()));
+    }
+    Ok(ElementFacts(element_facts))
+}
+
 fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     let prototype_lookup = prototype_lookup::read(reader)?;
     let inline = reader.values()?;
@@ -242,11 +254,7 @@ fn read_extras(reader: &mut Reader<'_>) -> SnapshotResult<ObjectExtras> {
     let arguments_map = if reader.bool()? { Some(reader.u16s()?) } else { None };
     let brand = ObjectBrand::from_u8(reader.u8()?).ok_or_else(|| SnapshotError("invalid snapshot object brand".into()))?;
     let structured_transfer_forbidden = reader.bool()?;
-    let element_facts = reader.u8()?;
-    if element_facts & !ElementFacts::ALL != 0 {
-        return Err(SnapshotError("invalid snapshot element facts".into()));
-    }
-    let element_facts = ElementFacts(element_facts);
+    let element_facts = read_element_facts(reader)?;
     let boxed_primitive = reader.option_value()?;
     let function_realm = if reader.bool()? { Some(reader.value()?) } else { None };
     let structured_serialization = structured_serialization::read(reader)?;

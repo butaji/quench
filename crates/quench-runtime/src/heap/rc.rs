@@ -32,7 +32,15 @@ fn locate(value: Value) -> Option<(RecordSpaceId, RecordId)> {
         Some((RecordSpaceId::Iterator, id))
     } else if let Some(id) = value.direct_collection_index() {
         Some((RecordSpaceId::Collection, id))
-    } else if let Some(id) = value.direct_string_index() {
+    } else {
+        locate_string_or_v128(value)
+    }
+}
+
+/// `locate` for a heap value that is neither a fixed-family record nor a collection: a string
+/// (a small one takes its own space) or a 128-bit vector.
+fn locate_string_or_v128(value: Value) -> Option<(RecordSpaceId, RecordId)> {
+    if let Some(id) = value.direct_string_index() {
         Some(match small_strings::small_string_local(id) {
             Some(local) => (RecordSpaceId::SmallString, local),
             None => (RecordSpaceId::String, id),
@@ -81,6 +89,26 @@ const RC_FREE_BUDGET: usize = 1 << 20;
 
 /// Records the cascade prefetches together (`Heap::rc_pre_mark`).
 const RC_CASCADE_BATCH: usize = 16;
+
+/// Carried records are sorted and deduplicated only past this many (`Heap::rc_pre_mark`).
+const RC_CARRIED_SORT_THRESHOLD: usize = 1024;
+
+/// Indices of `Heap::rc_trace`, the counters the collection trace line prints.
+const RC_TRACE_CANDIDATES: usize = 2;
+const RC_TRACE_CARRIED: usize = 3;
+const RC_TRACE_COUNTED: usize = 4;
+const RC_TRACE_YOUNG_CANDIDATES: usize = 5;
+const RC_TRACE_INCREMENT_MICROS: usize = 6;
+const RC_TRACE_CASCADE_MICROS: usize = 7;
+const RC_TRACE_PIN_MICROS: usize = 8;
+
+/// The suspects `rc_check_suspects` names, and the holders and cells it reports.
+const RC_VERIFY_SAMPLE: usize = 4;
+const RC_VERIFY_HOLDER_REPORTS: usize = 8;
+const RC_VERIFY_CELL_REPORTS: usize = 16;
+
+/// Under `QUENCH_DEV=rc-verify`, every eighth full collection is the backup trace.
+const RC_VERIFY_FULL_PERIOD: u64 = 8;
 
 /// Live records past this multiple of the last full collection's survivors (at least
 /// `RC_FULL_FLOOR`) make the next collection the backup trace, for cycles and stuck counts.
@@ -218,6 +246,37 @@ impl Heap {
     /// the candidates old legacy cells name, which a minor collection does not trace, are
     /// added to `work` here. The sweep frees the rest.
     pub(super) fn rc_pre_mark(&mut self, work: &mut Vec<Value>) {
+        let (decrements, logged) = self.take_epoch_writes();
+        let started = std::time::Instant::now();
+        let mut children = Vec::new();
+        self.rc_increment_children(logged, &mut children);
+        self.rc_trace[RC_TRACE_INCREMENT_MICROS] = started.elapsed().as_micros() as u64;
+        let mut zero = std::mem::take(&mut self.rc_zero);
+        for value in decrements {
+            if self.rc_decrement(value) {
+                zero.push(value);
+            }
+        }
+        let (mut carried, candidates) = self.rc_cascade(zero, &mut children);
+        if carried.len() > RC_CARRIED_SORT_THRESHOLD {
+            carried.sort_unstable_by_key(|value| value.to_bits());
+            carried.dedup();
+        }
+        self.rc_trace[RC_TRACE_CANDIDATES] = candidates.len() as u64;
+        self.rc_trace[RC_TRACE_CARRIED] = carried.len() as u64;
+        self.rc_trace[RC_TRACE_CASCADE_MICROS] = started.elapsed().as_micros() as u64 - self.rc_trace[RC_TRACE_INCREMENT_MICROS];
+        self.rc_zero = carried;
+        let started = std::time::Instant::now();
+        if !candidates.is_empty() {
+            self.rc_pin_cell_references(work);
+        }
+        self.rc_trace[RC_TRACE_PIN_MICROS] = started.elapsed().as_micros() as u64;
+        self.rc_candidates = candidates;
+    }
+
+    /// Takes each space's epoch: the values its barrier copied (to decrement), and the records it
+    /// logged (to count), as handles.
+    fn take_epoch_writes(&mut self) -> (Vec<Value>, Vec<Value>) {
         let mut decrements: Vec<Value> = Vec::new();
         let mut logged: Vec<Value> = Vec::new();
         for_each_space_mut!(self, |space, handle| {
@@ -225,16 +284,13 @@ impl Heap {
             decrements.extend(copied);
             logged.extend(written.into_iter().map(handle));
         });
-        let started = std::time::Instant::now();
-        let mut children = Vec::new();
-        self.rc_increment_children(logged, &mut children);
-        self.rc_trace[6] = started.elapsed().as_micros() as u64;
-        let mut zero = std::mem::take(&mut self.rc_zero);
-        for value in decrements {
-            if self.rc_decrement(value) {
-                zero.push(value);
-            }
-        }
+        (decrements, logged)
+    }
+
+    /// The cascade of `rc_pre_mark`: frees the records of `zero` whose counts reach 0, and each
+    /// candidate it finds, decrementing its children in turn. Returns the records it carries to
+    /// the next epoch and the candidates.
+    fn rc_cascade(&mut self, mut zero: Vec<Value>, children: &mut Vec<Value>) -> (Vec<Value>, Vec<Value>) {
         let mut carried = Vec::new();
         let mut candidates = Vec::new();
         // The cascade reads dead records, long out of cache: it takes them from the stack
@@ -252,45 +308,45 @@ impl Heap {
                 }
             }
             for index in 0..batch.len() {
-                let value = batch[index];
                 if candidates.len() >= RC_FREE_BUDGET {
                     carried.extend_from_slice(&batch[index..]);
                     carried.append(&mut zero);
                     break 'cascade;
                 }
-                let Some((family, id)) = locate(value) else { continue };
-                if !with_space!(self, family, |space| space.is_live(id) && space.rc_count(id) == 0) {
-                    continue;
-                }
-                if !with_space_mut!(self, family, |space| space.rc_unmark(id)) {
-                    // Logged this epoch, young, or a candidate already: tried again next epoch.
-                    carried.push(value);
-                    continue;
-                }
-                candidates.push(value);
-                self.rc_children(value, &mut children);
-                for child in children.drain(..) {
-                    if self.rc_decrement(child) {
-                        zero.push(child);
-                    }
-                }
+                self.cascade_value(batch[index], &mut zero, &mut carried, &mut candidates, children);
             }
             batch.clear();
         }
-        if carried.len() > 1024 {
-            carried.sort_unstable_by_key(|value| value.to_bits());
-            carried.dedup();
+        (carried, candidates)
+    }
+
+    /// One record of a cascade (`rc_cascade`): a dead record becomes a candidate and decrements its
+    /// children, those that reach 0 joining `zero`; one that cannot be unmarked is carried to the
+    /// next epoch.
+    fn cascade_value(
+        &mut self,
+        value: Value,
+        zero: &mut Vec<Value>,
+        carried: &mut Vec<Value>,
+        candidates: &mut Vec<Value>,
+        children: &mut Vec<Value>,
+    ) {
+        let Some((family, id)) = locate(value) else { return };
+        if !with_space!(self, family, |space| space.is_live(id) && space.rc_count(id) == 0) {
+            return;
         }
-        self.rc_trace[2] = candidates.len() as u64;
-        self.rc_trace[3] = carried.len() as u64;
-        self.rc_trace[7] = started.elapsed().as_micros() as u64 - self.rc_trace[6];
-        self.rc_zero = carried;
-        let started = std::time::Instant::now();
-        if !candidates.is_empty() {
-            self.rc_pin_cell_references(work);
+        if !with_space_mut!(self, family, |space| space.rc_unmark(id)) {
+            // Logged this epoch, young, or a candidate already: tried again next epoch.
+            carried.push(value);
+            return;
         }
-        self.rc_trace[8] = started.elapsed().as_micros() as u64;
-        self.rc_candidates = candidates;
+        candidates.push(value);
+        self.rc_children(value, children);
+        for child in children.drain(..) {
+            if self.rc_decrement(child) {
+                zero.push(child);
+            }
+        }
     }
 
     /// Adds to `work` each candidate a live legacy cell names, weakly or not, or a
@@ -350,127 +406,15 @@ impl Heap {
         let mut children = Vec::new();
         self.rc_increment_children(survivors.iter().copied(), &mut children);
         let candidates = std::mem::take(&mut self.rc_candidates);
-        self.rc_trace[4] = (counted + survivors.len()) as u64;
+        self.rc_trace[RC_TRACE_COUNTED] = (counted + survivors.len()) as u64;
         if crate::trace::Channel::Gc.on() {
-            self.rc_trace[5] = candidates.iter().filter(|&&value| !self.rc_is_old(value)).count() as u64;
+            self.rc_trace[RC_TRACE_YOUNG_CANDIDATES] = candidates.iter().filter(|&&value| !self.rc_is_old(value)).count() as u64;
         }
         // Every survivor has counted its children now; those left at 0, re-marked candidates
         // among them (aged), are found a word of counts at a time.
         let mut zero = std::mem::take(&mut self.rc_zero);
         for_each_space_mut!(self, |space, handle| space.rc_zero_survivors(|id| zero.push(handle(id))));
         self.rc_zero = zero;
-    }
-
-    /// A full collection's start under counts, before its marks are cleared: the epoch's
-    /// counts change as at a minor collection (no record is unmarked), and the records old
-    /// now are noted (`rc_old`) for `rc_full_end`.
-    pub(super) fn rc_full_start(&mut self) {
-        let mut decrements: Vec<Value> = Vec::new();
-        let mut logged: Vec<Value> = Vec::new();
-        let mut old = Vec::new();
-        for_each_space_mut!(self, |space, handle| {
-            let (copied, written) = space.take_rc_epoch();
-            old.push(space.rc_old_bits(&written));
-            decrements.extend(copied);
-            logged.extend(written.into_iter().map(handle));
-        });
-        let mut children = Vec::new();
-        self.rc_increment_children(logged, &mut children);
-        for value in decrements {
-            if self.rc_decrement(value) {
-                self.rc_zero.push(value);
-            }
-        }
-        self.rc_old = old;
-    }
-
-    /// A full collection's end under counts, after its mark and before its sweep, in place of
-    /// a recount: the old records it frees drop their references, and the young records it
-    /// keeps count theirs, as the survivors of a minor collection do. A record's count then
-    /// stands for its holders among the survivors, as a recount would make it, at the cost of
-    /// the records that changed age, not of every live one.
-    pub(super) fn rc_full_end(&mut self) {
-        let old = std::mem::take(&mut self.rc_old);
-        let mut survivors = Vec::new();
-        let mut dead = Vec::new();
-        let mut olds = old.iter();
-        for_each_space_mut!(self, |space, handle| {
-            space.rc_ensure();
-            if let Some(bits) = olds.next() {
-                space.rc_full_changes(bits, |id, survived| if survived { survivors.push(handle(id)) } else { dead.push(handle(id)) });
-            }
-        });
-        let mut children = Vec::new();
-        self.rc_increment_children(survivors.iter().copied(), &mut children);
-        let mut zero = std::mem::take(&mut self.rc_zero);
-        for owner in dead {
-            self.rc_children(owner, &mut children);
-            for child in children.drain(..) {
-                if self.rc_decrement(child) {
-                    zero.push(child);
-                }
-            }
-        }
-        zero.extend(survivors);
-        zero.retain(|&value| self.rc_is_old(value) && self.rc_count_of(value) == Some(0));
-        zero.sort_unstable_by_key(|value| value.to_bits());
-        zero.dedup();
-        self.rc_zero = zero;
-        self.rc_candidates.clear();
-    }
-
-    /// The candidates the minor mark left unmarked: what the sweep would free.
-    pub(super) fn rc_unmarked_candidates(&self) -> Vec<Value> {
-        self.rc_candidates.iter().copied().filter(|&value| !self.rc_is_old(value)).collect()
-    }
-
-    /// Reports, after a full collection's mark, each kept suspect (`rc_suspects`) the trace
-    /// reached, which counts would have freed while reachable, with the live holders that
-    /// name it: a count or a pin that missed an edge.
-    pub(super) fn rc_check_suspects(&mut self) {
-        let mut suspects = std::mem::take(&mut self.rc_suspects);
-        suspects.sort_unstable_by_key(|value| value.to_bits());
-        suspects.dedup();
-        let reached: rustc_hash::FxHashSet<Value> =
-            suspects.iter().copied().filter(|&value| self.rc_is_old(value)).collect();
-        eprintln!("rc-verify: {} suspects, {} reachable", suspects.len(), reached.len());
-        if reached.is_empty() {
-            return;
-        }
-        for value in reached.iter().take(4) {
-            eprintln!("rc-verify: reachable suspect {value:?} count {:?}", self.rc_count_of(*value));
-        }
-        let mut reported = 0;
-        let mut children = Vec::new();
-        for (family, handle) in self.record_families() {
-            family.for_each_live_id(&mut |id| {
-                let holder = handle(id);
-                if !self.rc_is_old(holder) {
-                    return;
-                }
-                self.rc_children(holder, &mut children);
-                for child in children.drain(..) {
-                    if reached.contains(&child) && reported < 8 {
-                        reported += 1;
-                        eprintln!("rc-verify: record {holder:?} (count {:?}) names {child:?}", self.rc_count_of(holder));
-                    }
-                }
-            });
-        }
-        let mut last_proto = PushedProtos::default();
-        for (index, slot) in self.slots.iter().enumerate() {
-            let Some(cell) = &slot.cell else { continue };
-            Self::children(Value::heap(index as u32), cell, &self.properties, &mut children, &mut |_, _, _, _, _| {}, GcTraceKind::Collection, &mut last_proto);
-            for child in children.drain(..) {
-                if reached.contains(&child) && reported < 16 {
-                    reported += 1;
-                    eprintln!("rc-verify: cell {index} ({:?}) names {child:?}", std::mem::discriminant(cell));
-                }
-            }
-        }
-        if self.roots.values().any(|value| reached.contains(&value)) {
-            eprintln!("rc-verify: the root table names a reachable suspect");
-        }
     }
 
     /// The next collection under counts: minor ones, the epochs, at the young budget, and the
@@ -480,7 +424,7 @@ impl Heap {
         pacing::NextCollection {
             threshold: pacing.young_budget(live),
             full: live > RC_FULL_GROWTH * self.live_after_full.max(RC_FULL_FLOOR)
-                || crate::trace::Dev::RcVerify.on() && self.collections % 8 == 7,
+                || crate::trace::Dev::RcVerify.on() && self.collections % RC_VERIFY_FULL_PERIOD == RC_VERIFY_FULL_PERIOD - 1,
         }
     }
 
@@ -514,35 +458,7 @@ impl Heap {
         self.rc_zero = zero;
         self.rc_candidates.clear();
     }
-
-    /// The records whose count differs from the references the live records' contents hold
-    /// with the count and the references: none when counting is right.
-    #[cfg(test)]
-    pub(super) fn rc_mismatches(&self) -> Vec<(Value, u32, usize)> {
-        let mut references: std::collections::HashMap<Value, usize> = std::collections::HashMap::new();
-        let mut children = Vec::new();
-        for (family, handle) in self.record_families() {
-            family.for_each_live_id(&mut |id| {
-                self.rc_children(handle(id), &mut children);
-                for child in children.drain(..) {
-                    if locate(child).is_some() {
-                        *references.entry(child).or_default() += 1;
-                    }
-                }
-            });
-        }
-        let mut mismatches = Vec::new();
-        for (family, handle) in self.record_families() {
-            family.for_each_live_id(&mut |id| {
-                let value = handle(id);
-                let (family, id) = locate(value).expect("a record");
-                let count = with_space!(self, family, |space| space.rc_exact_count(id));
-                let held = references.get(&value).copied().unwrap_or(0);
-                if count != u32::MAX && count as usize != held {
-                    mismatches.push((value, count, held));
-                }
-            });
-        }
-        mismatches
-    }
 }
+
+mod full;
+mod verify;

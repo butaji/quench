@@ -113,8 +113,30 @@ pub(super) fn declared_language_in(ty: &TSType<'_>, names: &TypeNames<'_>) -> u1
 const MAX_ALIAS_DEPTH: u8 = 8;
 
 fn languages(ty: &TSType<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
-    use crate::ValueType as V;
+    if let Some(set) = keyword_languages(ty).or_else(|| structural_languages(ty)) {
+        return set;
+    }
     match ty {
+        TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Readonly) => {
+            languages(&operator.type_annotation, names, depth)
+        }
+        TSType::TSParenthesizedType(inner) => languages(&inner.type_annotation, names, depth),
+        TSType::TSUnionType(union) => union.types.iter().fold(0, |set, member| set | languages(member, names, depth)),
+        TSType::TSIntersectionType(intersection) => intersection_languages(&intersection.types, names, depth),
+        // A conditional type is one of its branches. Its `infer` names are type-level bindings, which
+        // `TypeNames` already makes unknown wherever they appear, so a branch naming one stays open.
+        TSType::TSConditionalType(conditional) =>
+            languages(&conditional.true_type, names, depth) | languages(&conditional.false_type, names, depth),
+        TSType::TSTypeReference(reference) => reference_languages(reference, names, depth),
+        // `this`, `typeof x`, `T[K]`, `import()`, qualified names and the rest are DECLARED_ANY.
+        _ => DECLARED_ANY,
+    }
+}
+
+/// The language types of the keyword types, and of the array and tuple types.
+fn keyword_languages(ty: &TSType<'_>) -> Option<u16> {
+    use crate::ValueType as V;
+    Some(match ty {
         TSType::TSNumberKeyword(_) => language_bit(V::Number),
         TSType::TSStringKeyword(_) | TSType::TSTemplateLiteralType(_) => language_bit(V::String),
         TSType::TSBooleanKeyword(_) => language_bit(V::Boolean),
@@ -124,43 +146,58 @@ fn languages(ty: &TSType<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
         TSType::TSNullKeyword(_) => language_bit(V::Null),
         TSType::TSObjectKeyword(_) => language_bit(V::Object) | language_bit(V::Function),
         TSType::TSArrayType(_) | TSType::TSTupleType(_) => bits::ARRAY,
-        TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Readonly) =>
-            languages(&operator.type_annotation, names, depth),
+        _ => return None,
+    })
+}
+
+/// The language types of the structural types: a literal of properties and methods, a function
+/// type, a literal type, the `keyof` and `unique` operators, a mapped type that is an object, and
+/// the `Array` and `ReadonlyArray` names.
+fn structural_languages(ty: &TSType<'_>) -> Option<u16> {
+    use crate::ValueType as V;
+    Some(match ty {
+        // A literal of properties and methods is a plain object's type. A call or construct signature
+        // admits functions, and an empty literal admits every primitive: neither names the plain set.
+        TSType::TSTypeLiteral(literal) if is_plain_members(&literal.members) => bits::OBJECT_PLAIN,
+        TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => language_bit(V::Function),
+        TSType::TSLiteralType(literal) => literal_languages(&literal.literal),
         // `keyof X` is a property key: a string, a number or a symbol. `unique symbol` is a symbol.
         TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Keyof) =>
             language_bit(V::String) | language_bit(V::Number) | language_bit(V::Symbol),
         TSType::TSTypeOperatorType(operator) if matches!(operator.operator, TSTypeOperatorOperator::Unique) =>
             language_bit(V::Symbol),
-        // A literal of properties and methods is a plain object's type. A call or construct signature
-        // admits functions, and an empty literal admits every primitive: neither names the plain set.
-        TSType::TSTypeLiteral(literal) if !literal.members.is_empty() && literal.members.iter().all(|member|
-            !matches!(member, TSSignature::TSCallSignatureDeclaration(_) | TSSignature::TSConstructSignatureDeclaration(_))) => bits::OBJECT_PLAIN,
-        TSType::TSFunctionType(_) | TSType::TSConstructorType(_) => language_bit(V::Function),
-        TSType::TSLiteralType(literal) => match &literal.literal {
-            TSLiteral::NumericLiteral(_) => language_bit(V::Number),
-            TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_) => language_bit(V::String),
-            TSLiteral::BooleanLiteral(_) => language_bit(V::Boolean),
-            TSLiteral::BigIntLiteral(_) => language_bit(V::BigInt),
-            TSLiteral::UnaryExpression(_) => language_bit(V::Number) | language_bit(V::BigInt),
-        },
-        TSType::TSParenthesizedType(inner) => languages(&inner.type_annotation, names, depth),
-        TSType::TSUnionType(union) => union.types.iter().fold(0, |set, member| set | languages(member, names, depth)),
-        TSType::TSIntersectionType(intersection) => intersection_languages(&intersection.types, names, depth),
-        // A conditional type is one of its branches. Its `infer` names are type-level bindings, which
-        // `TypeNames` already makes unknown wherever they appear, so a branch naming one stays open.
-        TSType::TSConditionalType(conditional) =>
-            languages(&conditional.true_type, names, depth) | languages(&conditional.false_type, names, depth),
         // A mapped type is an object, unless it maps over `keyof T`: a homomorphic mapped type over a
         // primitive `T` is that primitive, and a key remapping (`as`) can produce `{}`.
         TSType::TSMappedType(mapped) if mapped.name_type.is_none() && !is_keyof(&mapped.constraint) =>
             language_bit(V::Object),
-        TSType::TSTypeReference(reference) => match &reference.type_name {
-            TSTypeName::IdentifierReference(name) if matches!(name.name.as_str(), "Array" | "ReadonlyArray") => bits::ARRAY,
-            _ => reference_languages(reference, names, depth),
-        },
-        // `this`, `typeof x`, `T[K]`, `import()`, qualified names and the rest are DECLARED_ANY.
-        _ => DECLARED_ANY,
+        TSType::TSTypeReference(reference) if is_array_reference(reference) => bits::ARRAY,
+        _ => return None,
+    })
+}
+
+/// Whether a type literal's members are properties and methods only, with at least one.
+fn is_plain_members(members: &[TSSignature<'_>]) -> bool {
+    !members.is_empty()
+        && members.iter().all(|member| {
+            !matches!(member, TSSignature::TSCallSignatureDeclaration(_) | TSSignature::TSConstructSignatureDeclaration(_))
+        })
+}
+
+/// The language types of a literal type.
+fn literal_languages(literal: &TSLiteral<'_>) -> u16 {
+    use crate::ValueType as V;
+    match literal {
+        TSLiteral::NumericLiteral(_) => language_bit(V::Number),
+        TSLiteral::StringLiteral(_) | TSLiteral::TemplateLiteral(_) => language_bit(V::String),
+        TSLiteral::BooleanLiteral(_) => language_bit(V::Boolean),
+        TSLiteral::BigIntLiteral(_) => language_bit(V::BigInt),
+        TSLiteral::UnaryExpression(_) => language_bit(V::Number) | language_bit(V::BigInt),
     }
+}
+
+/// Whether a type reference names the builtin `Array` or `ReadonlyArray`.
+fn is_array_reference(reference: &TSTypeReference<'_>) -> bool {
+    matches!(&reference.type_name, TSTypeName::IdentifierReference(name) if matches!(name.name.as_str(), "Array" | "ReadonlyArray"))
 }
 
 /// The object-family bits: `OBJECT`, `FUNCTION`, and the exact plain object and array bits.
@@ -206,19 +243,23 @@ fn reference_languages(reference: &TSTypeReference<'_>, names: &TypeNames<'_>, d
     use crate::ValueType as V;
     let TSTypeName::IdentifierReference(identifier) = &reference.type_name else { return DECLARED_ANY };
     match names.get(identifier.name.as_str()) {
-        Some(Named::Alias { annotation, open }) => {
-            if open || reference.type_arguments.is_some() || depth >= MAX_ALIAS_DEPTH {
-                DECLARED_ANY
-            } else {
-                languages(annotation, names, depth + 1)
-            }
-        }
+        Some(Named::Alias { annotation, open }) => alias_languages(annotation, open, reference, names, depth),
         Some(Named::Interface) => language_bit(V::Object) | language_bit(V::Function),
         Some(Named::Class(_)) => language_bit(V::Object),
         Some(Named::Enum(bits)) => bits,
         Some(Named::Resolved { languages, alias, .. }) => if alias && reference.type_arguments.is_some() { DECLARED_ANY } else { languages },
         Some(Named::Unknown) => DECLARED_ANY,
         None => builtin_languages(identifier.name.as_str(), reference.type_arguments.as_deref(), names, depth),
+    }
+}
+
+/// The language types of a type alias the program declares: its expansion, unless the alias is
+/// open, or is applied to type arguments, or nests too deep.
+fn alias_languages(annotation: &TSType<'_>, open: bool, reference: &TSTypeReference<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
+    if open || reference.type_arguments.is_some() || depth >= MAX_ALIAS_DEPTH {
+        DECLARED_ANY
+    } else {
+        languages(annotation, names, depth + 1)
     }
 }
 
@@ -321,614 +362,10 @@ fn tuple_element_languages(element: &TSTupleElement<'_>, names: &TypeNames<'_>) 
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::{Engine, ExecutionMode, Runtime, bytecode::Op, test_host::TestHost};
-
-    #[test]
-    fn typescript_annotations_and_assertions_do_not_override_runtime_values() {
-        let source = r#"
-            type Box<T> = { value: T };
-            interface Item { readonly value: number }
-            function identity<T>(value: T): T { return value; }
-            function add(value: number): number { return value + 1; }
-            const item: Item = { value: 7 };
-            (item as any).value = 'changed';
-            for (let i = 0; i < 256; i++) add(i);
-            console.log(item.value + 1);
-            console.log(add(('text' as unknown) as number));
-            console.log(identity<string>('typed'));
-            console.log((5 satisfies number) + 1);
-        "#;
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-            let program = Engine::specialize_typescript(source, "typed.cts").unwrap();
-            let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
-            let program = crate::ResidualProgram::decode_trusted(bytes).unwrap();
-            let host = TestHost::default();
-            let view = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.set_execution_mode(mode);
-            runtime.execute(&program).unwrap();
-            assert_eq!(&*view.lines(), &["changed1", "text1", "typed", "6"]);
-        }
-    }
-
-    #[test]
-    fn type_only_wrappers_keep_references_and_names() {
-        // TypeScript erases `!`, `as`, `satisfies` and `<T>` at run time: a call through one
-        // keeps `this`, `typeof` through one tolerates a missing name, and an anonymous
-        // function under one takes its binding's name.
-        let source = r#"
-            const obj = { v: 7, m() { return this?.v; } };
-            console.log(obj.m!(), (obj.m as any)(), (<any>obj.m)(), (obj.m satisfies Function)(), obj['m']!());
-            console.log(typeof (missingName as any), typeof missingName!, typeof (<any>missingName));
-            const f = (() => 1) as () => number;
-            const g = (function () {}) satisfies Function;
-            console.log(f.name, g.name);
-        "#;
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-            let program = Engine::specialize_typescript(source, "wrappers.cts").unwrap();
-            let host = TestHost::default();
-            let view = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.set_execution_mode(mode);
-            runtime.execute(&program).unwrap();
-            assert_eq!(&*view.lines(), &["7 7 7 7 7", "undefined undefined undefined", "f g"]);
-        }
-    }
-
-    #[test]
-    fn enums_run_as_typescript_defines_them() {
-        let source = r#"
-            enum Color { Red, Green = 5, Blue }
-            enum S { A = "a", C = A }
-            enum Bits { R = 1 << 0, W = 1 << 1, RW = R | W, Not = ~W }
-            const base = 10;
-            enum Dyn { X = base * 2, Y = X + 1 }
-            enum Color { Black = 100 }
-            declare enum Gone { Q }
-            const enum K { One = 1, Two }
-            function f() { enum Local { P, Q } return Local.Q + Local[0]; }
-            console.log(JSON.stringify(Color), JSON.stringify(S), JSON.stringify(Bits));
-            console.log(JSON.stringify(Dyn), K.Two, f(), typeof Gone);
-        "#;
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-            let program = Engine::specialize_typescript(source, "enums.cts").unwrap();
-            let host = TestHost::default();
-            let view = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.set_execution_mode(mode);
-            runtime.execute(&program).unwrap();
-            assert_eq!(&*view.lines(), &[
-                r#"{"0":"Red","5":"Green","6":"Blue","100":"Black","Red":0,"Green":5,"Blue":6,"Black":100} {"A":"a","C":"a"} {"1":"R","2":"W","3":"RW","R":1,"W":2,"RW":3,"Not":-3,"-3":"Not"}"#,
-                r#"{"20":"X","21":"Y","X":20,"Y":21} 2 1P undefined"#,
-            ]);
-        }
-        // TypeScript rejects a member without initializer after a computed one.
-        assert!(Engine::specialize_typescript("const b = 1; enum E { A = b, B }", "enum-error.cts").is_err());
-    }
-
-    #[test]
-    fn declared_parameter_types_are_kept_as_facts() {
-        let source = "function add(a: number, c: Shape, d: number | bigint, e, b?: string) { return a; }\nconst f = (x: boolean) => x;\nfunction g(p, q) { return p; }";
-        let program = Engine::specialize_typescript(source, "declared.cts").unwrap();
-        let declared = |name: &str| (0..program.functions.len()).filter_map(|index| program.function_get(index))
-            .find(|function| function.name.is_some_and(|atom| program.atoms.get(atom as usize) == Some(name)))
-            .map(|function| function.declared_parameters().to_vec());
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        assert_eq!(declared("add").unwrap(), vec![bit(V::Number), super::DECLARED_ANY,
-            bit(V::Number) | bit(V::BigInt), super::DECLARED_ANY, bit(V::String) | bit(V::Undefined)]);
-        assert_eq!(declared("g").unwrap(), Vec::<u16>::new());
-    }
-
-    #[test]
-    fn checked_parameter_types_narrow_the_declared_facts() {
-        let source = "type Meters = number;\nfunction move(by: Meters, label: string, extra) { return by; }\nconst twice = [1, 2].map(x => x * 2);\nfunction plain(p) { return p; }";
-        let sites = Engine::typescript_parameter_sites(source).unwrap();
-        let start = |needle: &str| source.find(needle).unwrap() as u32;
-        assert_eq!(sites, vec![
-            super::ParameterSite { formals_start: start("(by"), parameters: vec![start("by"), start("label"), start("extra")] },
-            super::ParameterSite { formals_start: start("x =>"), parameters: vec![start("x =>")] },
-            super::ParameterSite { formals_start: start("(p)"), parameters: vec![start("p)")] },
-        ]);
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        // What a checker answers: the alias is a number, the callback parameter is a number,
-        // and its `string` answer for `label` agrees with the annotation.
-        let mut checked = super::CheckedParameters::default();
-        checked.insert(start("(by"), vec![bit(V::Number), bit(V::String), super::DECLARED_ANY].into());
-        checked.insert(start("x =>"), vec![bit(V::Number)].into());
-        checked.insert(start("(p)"), vec![bit(V::Object) | bit(V::Function)].into());
-        Engine::register_checked_typescript_parameters(source, checked);
-        let program = Engine::specialize_typescript(source, "checked.cts").unwrap();
-        let declared = |name: Option<&str>| (0..program.functions.len()).filter_map(|index| program.function_get(index))
-            .find(|function| function.name.map(|atom| program.atoms.get(atom as usize).map(|text| &*text)) == name.map(Some)
-                && (name.is_some() || function.is_arrow))
-            .map(|function| function.declared_parameters().to_vec());
-        assert_eq!(declared(Some("move")).unwrap(), vec![bit(V::Number), bit(V::String), super::DECLARED_ANY]);
-        assert_eq!(declared(Some("plain")).unwrap(), vec![bit(V::Object) | bit(V::Function)]);
-        assert_eq!(declared(None).unwrap(), vec![bit(V::Number)]);
-        // Another text compiles without them.
-        let other = Engine::specialize_typescript(&format!("{source}\n"), "checked.cts").unwrap();
-        assert!(other.functions.iter().enumerate().filter_map(|(index, _)| other.function_get(index))
-            .filter(|function| function.is_arrow).all(|function| function.declared_parameters().is_empty()));
-    }
-
-    /// The declared return languages of the function `f` in `source` (`DECLARED_ANY` if undeclared).
-    fn declared_return(source: &str) -> u16 {
-        let program = Engine::specialize_typescript(source, "names.cts").unwrap();
-        let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
-        let start = source.find("function f").unwrap() as u32;
-        declared.declared_signature(start).map_or(super::DECLARED_ANY, |signature| signature.returns)
-    }
-
-    #[test]
-    fn named_types_declare_their_language_sets() {
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        assert_eq!(declared_return("type N = number;\nfunction f(): N { return 1; }"), bit(V::Number));
-        assert_eq!(declared_return("type N = number;\ntype M = N;\nfunction f(): M { return 1; }"), bit(V::Number));
-        assert_eq!(declared_return("interface I { x: number }\nfunction f(): I { return { x: 1 }; }"),
-            bit(V::Object) | bit(V::Function));
-        assert_eq!(declared_return("interface I { x: number }\ninterface I { y: string }\nfunction f(): I { return { x: 1, y: '' }; }"),
-            bit(V::Object) | bit(V::Function));
-        assert_eq!(declared_return("enum E { A, B }\nfunction f(): E { return E.A; }"), bit(V::Number));
-        assert_eq!(declared_return("enum E { A = 'a', B = 'b' }\nfunction f(): E { return E.A; }"), bit(V::String));
-        assert_eq!(declared_return("enum E { A = 'a', B = 2 }\nfunction f(): E { return E.B; }"),
-            bit(V::Number) | bit(V::String));
-        assert_eq!(declared_return("function f(): Map<string, number> { return new Map(); }"), bit(V::Object));
-        assert_eq!(declared_return("function f(): Function { return () => 1; }"), bit(V::Function));
-        assert_eq!(declared_return("function f(): String { return 'x'; }"), super::DECLARED_ANY);
-    }
-
-    #[test]
-    fn structural_and_library_forms_declare_their_language_sets() {
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        let (plain, array) = (crate::staged::value::language::OBJECT_PLAIN, crate::staged::value::language::ARRAY);
-        let any = super::DECLARED_ANY;
-        // Literal types and the type operators.
-        assert_eq!(declared_return("function f(): 1.5 { return 1.5; }"), bit(V::Number));
-        assert_eq!(declared_return("function f(): true { return true; }"), bit(V::Boolean));
-        assert_eq!(declared_return("function f(): 'a' { return 'a'; }"), bit(V::String));
-        assert_eq!(declared_return("function f(): `a${string}` { return 'ab'; }"), bit(V::String));
-        assert_eq!(declared_return("function f(): 10n { return 10n; }"), bit(V::BigInt));
-        assert_eq!(declared_return("function f(): keyof { a: 1 } { return 'a'; }"),
-            bit(V::String) | bit(V::Number) | bit(V::Symbol));
-        assert_eq!(declared_return("function f(): unique symbol { return null as any; }"), bit(V::Symbol));
-        assert_eq!(declared_return("function f(): readonly string[] { return []; }"), array);
-        assert_eq!(declared_return("function f(): (number | string) { return 1; }"), bit(V::Number) | bit(V::String));
-        // Intersections: all members known, a common set that is not empty.
-        assert_eq!(declared_return("function f(): string & 'a' { return 'a'; }"), bit(V::String));
-        assert_eq!(declared_return("function f(): number & string { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): string & { __brand: 'id' } { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): number & Unknown { return null as any; }"), any);
-        assert_eq!(declared_return("type P = { a: number } & { b: string };\nfunction f(): P { return null as any; }"),
-            plain | bit(V::Object));
-        assert_eq!(declared_return("interface I { x: number }\nfunction f(): I & { y: string } { return null as any; }"),
-            bit(V::Object));
-        // Conditional types are the union of their branches; `infer` names stay open.
-        assert_eq!(declared_return("type C = 1 extends 1 ? number : boolean;\nfunction f(): C { return 1; }"),
-            bit(V::Number) | bit(V::Boolean));
-        assert_eq!(declared_return("type U = string;\ntype C = number[] extends (infer U)[] ? U : boolean;\nfunction f(): C { return 1; }"), any);
-        // Mapped types are objects, unless they map over `keyof`.
-        assert_eq!(declared_return("function f(): { [K in 'a']: number } { return null as any; }"), bit(V::Object));
-        assert_eq!(declared_return("function f(): { [K in keyof string]: number } { return null as any; }"), any);
-        // Library generics by their arguments.
-        assert_eq!(declared_return("function f(): Partial<{ a: number }> { return {}; }"), plain | bit(V::Object));
-        assert_eq!(declared_return("function f(): Readonly<{ a: number }> { return { a: 1 }; }"), plain | bit(V::Object));
-        assert_eq!(declared_return("function f<T>(): Partial<T> { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): Partial<number> { return 1; }"), bit(V::Number) | bit(V::Object));
-        assert_eq!(declared_return("function f(): NonNullable<string | null | undefined> { return 'x'; }"), bit(V::String));
-        assert_eq!(declared_return("function f(): NonNullable<null> { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): Pick<{ a: number; b: string }, 'a'> { return null as any; }"),
-            plain | bit(V::Object));
-        assert_eq!(declared_return("function f(): Pick<{ a: number }, string> { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): Omit<{ a: number }, 'a'> { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): Record<string, number> { return null as any; }"), bit(V::Object));
-        assert_eq!(declared_return("function f(): Record<string, any> { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): Promise<number> { return null as any; }"), bit(V::Object));
-        assert_eq!(declared_return("function f(): ReturnType<typeof g> { return null as any; }"), any);
-        // Qualified names and import types are not resolved here.
-        assert_eq!(declared_return("function f(): NS.T { return null as any; }"), any);
-        assert_eq!(declared_return("function f(): import('./m').T { return null as any; }"), any);
-    }
-
-    /// The language sets of the elements an array or tuple type holds, parsed from `source`.
-    #[test]
-    fn array_and_tuple_elements_declare_their_language_sets() {
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        let elements = |source: &str| -> u16 {
-            let allocator = oxc_allocator::Allocator::default();
-            let parsed = oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::mjs().with_typescript(true)).parse();
-            let oxc_ast::ast::Statement::TSTypeAliasDeclaration(alias) = &parsed.program.body[0] else {
-                panic!("a type alias: {source}");
-            };
-            super::element_languages(&alias.type_annotation, &super::TypeNames::default())
-        };
-        assert_eq!(elements("type T = number[];"), bit(V::Number));
-        assert_eq!(elements("type T = Array<string>;"), bit(V::String));
-        assert_eq!(elements("type T = readonly (number | string)[];"), bit(V::Number) | bit(V::String));
-        assert_eq!(elements("type T = [number, string];"), bit(V::Number) | bit(V::String));
-        assert_eq!(elements("type T = [number, ...string[]];"), bit(V::Number) | bit(V::String));
-        assert_eq!(elements("type T = [number, boolean?];"), bit(V::Number) | bit(V::Boolean) | bit(V::Undefined));
-        assert_eq!(elements("type T = [head: number, ...tail: string[]];"), bit(V::Number) | bit(V::String));
-        assert_eq!(elements("type T = [];"), super::DECLARED_ANY);
-        assert_eq!(elements("type T = Foo[];"), super::DECLARED_ANY);
-    }
-
-    #[test]
-    fn duplicate_and_shadowed_type_names_stay_open() {
-        let open = super::DECLARED_ANY;
-        assert_eq!(declared_return("class D {}\ninterface D {}\nfunction f(): D { return null as any; }"), open);
-        assert_eq!(declared_return("type N = number;\nfunction f<N>(x: N): N { return x; }"), open);
-        assert_eq!(declared_return("type Box<T> = T;\nfunction f(): Box<number> { return 1; }"), open);
-        assert_eq!(declared_return("type A = B;\ntype B = A;\nfunction f(): A { return 1 as any; }"), open);
-        assert_eq!(declared_return("type Map = number;\nfunction f(): Map { return 1; }"),
-            crate::typed_ir::Languages::of(crate::ValueType::Number).bits());
-    }
-
-    #[test]
-    fn javascript_parse_goal_still_rejects_type_annotations() {
-        assert!(Engine::specialize("const value: number = 1;", "named.cts").is_err());
-    }
-
-    #[test]
-    fn a_rejected_construct_in_a_lazily_parsed_body_fails_at_load() {
-        // A decorator inside a function's body is released with that body; its check finds it,
-        // so the program's load reports it rather than the first call.
-        assert!(Engine::specialize_typescript("function f() { @dec class C {} return C; }\nf();", "lazy-decorator.cts").is_err());
-        assert!(Engine::specialize_typescript("function f() { const g = () => { @dec class D {} }; }", "lazy-arrow.cts").is_err());
-    }
-
-    #[test]
-    fn declared_parameters_of_a_lazily_parsed_function_are_kept() {
-        // `inner` is in a released body: its formals resolve against the program's top-level interface,
-        // alias and `Map`, as the eager compile (forced by an enum in a body) resolves them.
-        let body = "interface Shape { x: number }\ntype N = number;\nfunction outer() {\n  function inner(a: number, s: Shape, n: N, m: Map<string, number>) { return a; }\n  return inner;\n}\nouter();";
-        let eager_source = format!("{body}\nfunction eager() {{ enum E {{ A }} return E.A; }}");
-        let declared_of = |program: &crate::ResidualProgram| (0..program.functions.len()).filter_map(|index| program.function_get(index))
-            .find(|function| function.name.is_some_and(|atom| program.atoms.get(atom as usize) == Some("inner")))
-            .map(|function| function.declared_parameters().to_vec());
-        let before = crate::compile::REPARSED_BODIES.with(std::cell::Cell::get);
-        let lazy = Engine::specialize_typescript(body, "lazy-declared.cts").unwrap();
-        let reparsed = crate::compile::REPARSED_BODIES.with(std::cell::Cell::get) - before;
-        assert!(reparsed >= 2, "the program's bodies compile from their text parsed again");
-        let eager = Engine::specialize_typescript(&eager_source, "eager-declared.cts").unwrap();
-        use crate::ValueType as V;
-        let bit = |kind: V| crate::typed_ir::Languages::of(kind).bits();
-        let expected = vec![bit(V::Number), bit(V::Object) | bit(V::Function), bit(V::Number), bit(V::Object)];
-        assert_eq!(declared_of(&lazy).unwrap(), expected);
-        assert_eq!(declared_of(&eager).unwrap(), expected);
-    }
-
-    #[test]
-    fn lazily_parsed_typed_bodies_run() {
-        let lines = run_typescript(r#"
-            function sum(xs: number[]): number { let t: number = 0; for (const x of xs) t += x; return t; }
-            function outer(k: string): string { const join = (s: string): string => s + k; return join("!"); }
-            function typed(p: { x: number }): number { const local: number = p.x * 2; return local; }
-            console.log(String(sum([1, 2, 3])) + " " + outer("a") + " " + typed({ x: 4 }));
-        "#);
-        assert_eq!(lines, vec!["6 a! 8"]);
-    }
-
-    fn run_typescript(source: &str) -> Vec<String> {
-        let mut outputs = Vec::new();
-        for mode in [ExecutionMode::Interpreted, ExecutionMode::Compiled] {
-            let program = Engine::specialize_typescript(source, "admitted.cts").unwrap();
-            let host = TestHost::default();
-            let view = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.set_execution_mode(mode);
-            runtime.execute(&program).unwrap();
-            outputs.push(view.lines().join("|"));
-        }
-        assert_eq!(outputs[0], outputs[1]);
-        outputs.swap_remove(0).split('|').map(str::to_owned).collect()
-    }
-
-    #[test]
-    fn declarations_without_runtime_meaning_are_admitted() {
-        let lines = run_typescript(r#"
-            interface Point { x: number }
-            type Alias = Point | string;
-            declare const ambient: number;
-            declare function external(): void;
-            declare namespace Types { const t: number; }
-            function pick(value: string): string;
-            function pick(value: number): number;
-            function pick(value: any) { return value; }
-            abstract class Base {
-                abstract area(): number;
-                abstract readonly name: string;
-                declare tag: string;
-                [key: string]: unknown;
-                describe() { return this.area(); }
-            }
-            class Square extends Base { name = "sq"; constructor(private side: number) { super(); } area(): number; area() { return this.side ** 2; } }
-            function local() { interface Inner { y: number } type T = number; const v: T = 2; return v; }
-            const box: { v?: number } = { v: 1 };
-            let count: number | undefined = 1;
-            (box as any).v = 2; box.v!++; count! += 4; (<number>count) *= 2;
-            console.log([pick(1), pick("s"), new Square(3).describe(), local(), "tag" in new Square(1), box.v, count].join(" "));
-        "#);
-        assert_eq!(lines, ["1 s 9 2 false 3 10"]);
-    }
-
-    #[test]
-    fn enums_namespaces_and_parameter_properties_have_their_runtime_meaning() {
-        let lines = run_typescript(r#"
-            enum E { A, B, C = A + 10, D = "d" }
-            const enum Flags { X = 1 << 3, Y = X | 1 }
-            function shadow(Flags: { Y: number }) { return Flags.Y; }
-            enum Computed { Len = "abc".length, Next }
-            enum E { Late = 20 }
-            namespace N { export const k = 1; export function g() { return k + 1; } export namespace M { export enum Q { R } } }
-            namespace N { export const k2 = 2; }
-            namespace A.B.C { export const deep = "deep"; }
-            class P { constructor(public x: number, protected readonly y = 2, z?: number) {} sum() { return this.x + this.y; } }
-            class Q extends P { extra = 5; constructor(x: number, private w: string) { super(x); } }
-            const q = new Q(1, "w");
-            import alias = N.M;
-            console.log([E.A, E[1], E.C, E[10], E.D, E.Late, E[20], Flags.Y, Computed.Len, Computed.Next, Computed[4]].join(" "));
-            console.log([N.k, N.g(), N.M.Q.R, N.M.Q[0], N.k2, A.B.C.deep, alias.Q.R, shadow({ Y: 7 })].join(" "));
-            console.log([new P(3).sum(), q.sum(), Object.keys(q).join()].join(" "));
-        "#);
-        assert_eq!(lines, [
-            "0 B 10 C d 20 Late 9 3 4 Next",
-            "1 2 0 R 2 deep 0 7",
-            "5 3 x,y,extra,w",
-        ]);
-    }
-
-    #[test]
-    fn namespaces_nest_merge_and_export_as_typescript_defines_them() {
-        let lines = run_typescript(r#"
-            namespace Outer { export namespace Inner { export const x = 4; } }
-            namespace Outer { export const y = Outer.Inner.x + 1; }
-            namespace P.Q { export const r = "r"; const hidden = 1; export function s() { return hidden + 1; } }
-            console.log([Outer.Inner.x, Outer.y, P.Q.r, P.Q.s()].join(" "));
-        "#);
-        assert_eq!(lines, ["4 5 r 2"]);
-    }
-
-    #[test]
-    fn exported_namespaces_publish_on_their_module_binding() {
-        let source = "export namespace Util { export const twice = (x: number) => x * 2; }\nconsole.log(Util.twice(4));";
-        let program = Engine::specialize_typescript_module(source, "exported-namespace.mts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.execute(&program).unwrap();
-        assert_eq!(&*view.lines(), &["8"]);
-    }
-
-    #[test]
-    fn import_aliases_export_assignments_and_scoped_aliases_run() {
-        let lines = run_typescript(r#"
-            const require = (name: string) => "got " + name;
-            namespace Outer { export namespace Inner { export const v = 4; } }
-            import mod = require("m");
-            import alias = Outer.Inner;
-            namespace Wrap { import local = Outer.Inner; export const seen = local.v + 1; }
-            const module: any = { exports: {} };
-            const value = 41;
-            export = value + 1;
-            console.log([mod, alias.v, Wrap.seen, module.exports].join(" "));
-        "#);
-        assert_eq!(lines, ["got m 4 5 42"]);
-    }
-
-    #[test]
-    fn parameter_properties_assign_after_the_root_super_call() {
-        let lines = run_typescript(r#"
-            class Base { constructor(readonly a: number) {} }
-            class Child extends Base { constructor(a: number, private b: string) { super(a * 2); } show() { return this.a + this.b; } }
-            class Plain { constructor(public x = 1, protected y?: string) {} }
-            console.log([new Child(2, "x").show(), new Plain().x, Object.keys(new Plain(3, "q")).join()].join(" "));
-        "#);
-        assert_eq!(lines, ["4x 1 x,y"]);
-    }
-
-    #[test]
-    fn the_declared_environment_is_kept_with_the_program() {
-        use crate::bytecode::{DeclaredKind, EnumConstant};
-        let source = "interface Point { x: number }\ntype Id = string;\nfunction f(a: string): void;\nfunction f(a: any) {}\nenum E { A = 2, B, C = \"c\" }\nabstract class K { abstract m(): void; }";
-        let program = Engine::specialize_typescript(source, "declared.cts").unwrap();
-        let bytes: crate::KeptBytes = std::rc::Rc::new(program.encode_trusted());
-        let program = crate::ResidualProgram::decode_trusted(bytes).unwrap();
-        let declared = program.declared_types.as_deref().expect("a typed program keeps its declarations");
-        let kinds: Vec<(DeclaredKind, Option<&str>)> = declared.declared.iter().map(|entry| (entry.kind, entry.name.as_deref())).collect();
-        assert_eq!(kinds, [
-            (DeclaredKind::Interface, Some("Point")),
-            (DeclaredKind::TypeAlias, Some("Id")),
-            (DeclaredKind::FunctionSignature, Some("f")),
-            (DeclaredKind::Enum, Some("E")),
-            (DeclaredKind::ClassMember, Some("m")),
-        ]);
-        let point = &declared.declared[0];
-        assert_eq!(&source[point.start as usize..point.end as usize], "interface Point { x: number }");
-        assert_eq!(declared.enum_constant("E", "B"), Some(&EnumConstant::Number(3.0)));
-        assert_eq!(declared.enum_constant("E", "C"), Some(&EnumConstant::String("c".into())));
-        assert!(Engine::specialize("const plain = 1;", "plain.cjs").unwrap().declared_types.is_none());
-    }
-
-    #[test]
-    fn const_enum_reads_are_their_constants() {
-        let lines = run_typescript("const enum Dir { Up = 1, Down = Up * 2, Name = \"dir\" }\nconst read = () => Dir.Down + Dir[\"Up\"];\nconsole.log(read() + Dir.Name + read.toString().includes(\"Dir\"));");
-        assert_eq!(lines, ["3dirtrue"]);
-    }
-
-    /// The opcodes of the function named `name` in a compiled program.
-    fn function_ops(program: &crate::ResidualProgram, name: &str) -> Vec<Op> {
-        let function = (0..program.functions.len()).filter_map(|index| program.function_get(index))
-            .find(|function| function.name.is_some_and(|atom| program.atoms.get(atom as usize) == Some(name)))
-            .unwrap();
-        function.instructions().map(|instruction| instruction.op()).collect()
-    }
-
-    #[test]
-    fn plain_enum_reads_fold_to_their_constants() {
-        let source = "function run() { enum Color { Red, Green = 5, Name = \"n\" } let total = 0; for (let i = 0; i < 3; i++) total += Color.Green; return total + Color.Name; }\nconsole.log(run());";
-        let program = Engine::specialize_typescript(source, "plain-enum.cts").unwrap();
-        assert!(!function_ops(&program, "run").contains(&Op::GetField));
-        assert_eq!(run_typescript(source), ["15n"]);
-    }
-
-    #[test]
-    fn plain_enum_reads_stay_live_when_something_can_change_them() {
-        let source = r#"
-            function written() {
-                enum Color { Red, Green = 5 }
-                for (let i = 0; i < 2; i++) (Color as any).Green = i + 7;
-                return Color.Green;
-            }
-            function passed() {
-                enum Color { Green = 5 }
-                const show = (value: any) => value.Green;
-                let total = 0;
-                for (let i = 0; i < 2; i++) total += show(Color) + Color.Green;
-                return total;
-            }
-            console.log([written(), passed()].join(" "));
-        "#;
-        let control = "function w() { enum Color { Green = 5 } (Color as any).Green = 7; return Color.Green; }";
-        let program = Engine::specialize_typescript(control, "written.cts").unwrap();
-        assert!(function_ops(&program, "w").contains(&Op::GetField));
-        assert_eq!(run_typescript(source), ["8 20"]);
-    }
-
-    #[test]
-    fn exported_import_aliases_and_default_decorated_classes_run() {
-        let source = r#"
-            function tag(c: any) { console.log("tag " + c.name); return c; }
-            namespace Outer { export namespace Inner { export const v = 4; } }
-            export import alias = Outer.Inner;
-            @tag
-            export default class Service { hi() { return "hi"; } }
-            console.log([alias.v, new Service().hi()].join(" "));
-        "#;
-        let program = Engine::specialize_typescript_module(source, "exported-forms.mts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.execute(&program).unwrap();
-        assert_eq!(&*view.lines(), &["tag Service", "4 hi"]);
-    }
-
-    #[test]
-    fn exported_plain_enums_stay_live() {
-        let source = "export enum Color { Green = 5 }\n(Color as any).Green = 9;\nconsole.log(Color.Green);";
-        let program = Engine::specialize_typescript_module(source, "exported-enum.mts").unwrap();
-        let host = TestHost::default();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        runtime.execute(&program).unwrap();
-        assert_eq!(&*view.lines(), &["9"]);
-    }
-
-    #[test]
-    fn decorators_have_typescripts_meaning_and_metadata() {
-        let source = r#"
-const log: string[] = [];
-const meta: string[] = [];
-const named = (v: any): string => Array.isArray(v) ? v.map(named).join("/") : v === undefined ? "u" : v.name;
-(Reflect as any).metadata = (k: string, v: any) => (target: any, key?: any) => { meta.push(k + ":" + (key ?? "class") + ":" + named(v)); };
-function tag(name: string) { log.push("eval " + name); return (target: any, key?: any, desc?: any) => { log.push("apply " + name + " " + String(key)); }; }
-function sealed<T extends Function>(c: T): any { log.push("class " + c.name); return class extends (c as any) { extra = 1 }; }
-function inject(token: string) { return (target: any, key: any, index: number) => { log.push("param " + token + " " + index + " " + String(key)); }; }
-function upper(target: any, key: string, desc: PropertyDescriptor) { const f = desc.value; return { ...desc, value: function (this: any, ...a: any[]) { return String(f.apply(this, a)).toUpperCase(); } }; }
-class Dep {}
-interface Shape {}
-@sealed
-class Service {
-    @tag("field") name: string = "svc";
-    constructor(@inject("dep") private dep: Dep, count: number) {}
-    @tag("a") @tag("b") method(x: number, s: Shape): string { return "hi " + x; }
-    @upper greet(n: string) { return "hello " + n; }
-    @tag("static") static make(): Service { return new Service(new Dep(), 1); }
-}
-const s = new Service(new Dep(), 2);
-console.log([log.join(","), s.greet("x"), (s as any).extra, s.name, (s as any).dep instanceof Dep, meta.join(",")].join(" ; "));
-"#;
-        assert_eq!(run_typescript(source), vec![[
-            "eval field,apply field name,eval a,eval b,apply b method,apply a method,eval static,apply static make,param dep 0 undefined,class Service",
-            "HELLO X", "1", "svc", "true",
-            "design:type:name:String,design:returntype:method:String,design:paramtypes:method:Number/Object,design:type:method:Function,\
-design:returntype:greet:u,design:paramtypes:greet:String,design:type:greet:Function,\
-design:returntype:make:Service,design:paramtypes:make:,design:type:make:Function,design:paramtypes:class:Dep/Number",
-        ].join(" ; ")]);
-    }
-
-    #[test]
-    fn decorators_in_a_namespace_apply_members_then_the_class() {
-        // A namespace's exported class is published on its object after its decorations; a
-        // method's parameter decorators apply before its method decorators; an accessor and a
-        // static field are decorated by key, instance members before statics, then the class.
-        let source = r#"
-const log: string[] = [];
-function track(name: string) { return (target: any, key?: any, desc?: any) => { log.push(name + ":" + String(key)); }; }
-function cls(name: string) { return (target: any) => { log.push(name + ":class"); }; }
-namespace N {
-    @cls("K") export class K {
-        @track("m") m(@track("p") a: number) {}
-        @track("acc") accessor v = 1;
-        @track("f") static s = 1;
-    }
-}
-console.log(log.join(","), typeof N.K, N.K.name);
-"#;
-        assert_eq!(run_typescript(source), vec!["p:m,m:m,acc:v,f:s,K:class function K".to_owned()]);
-    }
-
-    #[test]
-    fn decorators_without_a_static_key_still_need_a_runtime_meaning() {
-        for source in ["const Box = @sealed class {}", "class Box { @log [key]() {} }", "class Box { @log #hidden() {} }"] {
-            assert!(Engine::specialize_typescript(source, "decorated.cts").is_err(), "{source}");
-        }
-    }
-}
+mod tests;
 
 #[cfg(test)]
-mod module_tests {
-    use crate::Engine;
+mod runtime_tests;
 
-    #[test]
-    fn typed_module_analysis_does_not_share_javascript_cache_entries() {
-        let source = "export type Shape = number; export const value: number = 1;";
-        for typed_first in [false, true] {
-            let name = if typed_first { "typed-first" } else { "javascript-first" };
-            for typescript in [typed_first, !typed_first, typed_first] {
-                let analysis = Engine::static_module_analysis_with(source, name, typescript, |analyze| analyze());
-                assert_eq!(analysis.early_error.is_none(), typescript);
-                assert_eq!(analysis.plan.is_some(), typescript);
-            }
-        }
-    }
-
-    #[test]
-    fn type_only_module_syntax_does_not_make_a_module() {
-        for (source, module) in [
-            ("export interface Café { value: '🙂' }\u{2028}export type Alias = string;\r\nconst value: number = 1;", false),
-            ("import type { Shape } from './side.mts'; import fs = require('fs'); export = fs;", false),
-            ("import { type Shape } from './side.mts';", true),
-            ("export { type Shape } from './side.mts';", true),
-            ("export const value: number = 1;", true),
-        ] {
-            assert_eq!(Engine::typescript_has_module_syntax(source), Some(module), "{source}");
-        }
-        assert!(Engine::typescript_has_module_syntax("export interface {").is_none());
-    }
-
-    #[test]
-    fn native_module_key_keeps_language_in_its_compile_goal() {
-        let source = "export const value: number = 1;";
-        let mut compiler = crate::NativeJsCompiler::new(true);
-        let javascript = crate::NativeSourceKey::new("same-name", &["specialized", crate::STATIC_MODULE_GOAL, source]).unwrap();
-        let typed = crate::NativeSourceKey::new("same-name", &["specialized", crate::STATIC_TYPESCRIPT_MODULE_GOAL, source]).unwrap();
-        assert!(compiler.compile_source(&javascript).is_err());
-        assert!(compiler.compile_source(&typed).is_ok());
-    }
-}
+#[cfg(test)]
+mod module_tests;

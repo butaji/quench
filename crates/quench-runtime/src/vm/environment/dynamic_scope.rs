@@ -7,6 +7,17 @@ impl Vm {
         self.outer_dynamic_binding_in(&NameLookup::new(caller, atom))
     }
 
+    /// The environment a captured name's binding is read from: the environment `named` reaches
+    /// `depth` out of `caller`, for a capture; `None` for a local or no binding.
+    pub(super) fn named_capture_owner(&self, caller: &dyn CallerView, named: Option<crate::bytecode::EvalBinding>) -> Option<Value> {
+        named.and_then(|binding| match binding.location {
+            crate::bytecode::EvalBindingLocation::Capture { depth, .. } => {
+                self.caller_capture_env(caller, depth)
+            }
+            _ => None,
+        })
+    }
+
     pub(super) fn outer_dynamic_binding_in(&self, lookup: &NameLookup) -> Option<(Value, usize)> {
         let (caller, atom) = (lookup.caller, lookup.atom);
         let mut env = self.captured_parent_environment(caller);
@@ -19,12 +30,7 @@ impl Vm {
         }) {
             return None;
         }
-        let named_owner = named.and_then(|binding| match binding.location {
-            crate::bytecode::EvalBindingLocation::Capture { depth, .. } => {
-                self.caller_capture_env(caller, depth)
-            }
-            _ => None,
-        });
+        let named_owner = self.named_capture_owner(caller, named);
         let lexical_capture = named.is_some_and(|binding| {
             binding.declaration != crate::bytecode::EvalBindingDeclaration::Variable
                 && binding.kind != crate::bytecode::LexicalBindingKind::FunctionName

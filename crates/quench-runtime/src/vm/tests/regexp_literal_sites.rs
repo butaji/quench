@@ -36,13 +36,7 @@ fn regexp_literal_sites_share_matchers_but_create_fresh_objects() {
     );
 }
 
-#[test]
-fn regexp_argument_literals_share_an_object_only_while_no_evaluation_can_tell() {
-    // `s.replace(/re/g, y)` and its siblings: while the callee is the realm's String method
-    // and the RegExp builtins are intact, the site answers one object per frame
-    // (`Vm::regexp_literal_argument_of`); each evaluation still behaves as a fresh one.
-    let program = Engine::specialize(
-        r#"
+const REGEXP_ARGUMENT_LITERAL_SOURCE: &str = r#"
         function strip(s) { return s.replace(/a/g, ''); }
         var out = '';
         for (var i = 0; i < 50; i++) out += strip('banana' + i);
@@ -74,10 +68,14 @@ fn regexp_argument_literals_share_an_object_only_while_no_evaluation_can_tell() 
         if (seen.length !== 2 || seen[0] === seen[1]) throw new Error('a replaced @@split saw a shared object');
         seen[0].lastIndex = 7;
         if (words('e,f').join('|') !== 'e|f' || seen[2].lastIndex !== 0) throw new Error('state leaked');
-        "#,
-        "regexp-argument-literal.js",
-    )
-    .unwrap();
+        "#;
+
+#[test]
+fn regexp_argument_literals_share_an_object_only_while_no_evaluation_can_tell() {
+    // `s.replace(/re/g, y)` and its siblings: while the callee is the realm's String method
+    // and the RegExp builtins are intact, the site answers one object per frame
+    // (`Vm::regexp_literal_argument_of`); each evaluation still behaves as a fresh one.
+    let program = Engine::specialize(REGEXP_ARGUMENT_LITERAL_SOURCE, "regexp-argument-literal.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
 }

@@ -171,13 +171,7 @@ fn lane_in_place_steps_keep_private_brands_and_field_definitions() {
     );
 }
 
-#[test]
-fn lane_private_class_factories_keep_other_classes_sites() {
-    // Class factories and mixins evaluated on every iteration share only their own names: a
-    // top-level class's sites, and an outer class's name read from a class nested in it and
-    // evaluated each time, keep answering from shapes, while each factory class still refuses
-    // another evaluation's objects. Eval code that sees a name shares that name alone.
-    let source = r#"
+const PRIVATE_FACTORIES_SOURCE: &str = r#"
       const out = [];
       class Solo {
         #solo = 1;
@@ -216,6 +210,14 @@ fn lane_private_class_factories_keep_other_classes_sites() {
       out.push(after);
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_private_class_factories_keep_other_classes_sites() {
+    // Class factories and mixins evaluated on every iteration share only their own names: a
+    // top-level class's sites, and an outer class's name read from a class nested in it and
+    // evaluated each time, keep answering from shapes, while each factory class still refuses
+    // another evaluation's objects. Eval code that sees a name shares that name alone.
+    let source = PRIVATE_FACTORIES_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-private-class-factories.js").unwrap()).unwrap();
@@ -231,16 +233,7 @@ fn lane_private_class_factories_keep_other_classes_sites() {
     assert!(!private_name_unique(&vm, "ev"));
 }
 
-#[test]
-fn constant_field_runs_are_skipped_only_on_receivers_that_hold_them() {
-    // A base class constructor's run of two or more leading constant fields is skipped
-    // (`Op::ConstantFieldsHeld` and a `JumpTrue` past its defines) where the receiver was made
-    // holding it; anything else runs the defines. Exact for a prototype setter of the same name, a
-    // throw in a later initializer that saved the receiver, another `new.target` (a subclass's
-    // `super()`, `Reflect.construct`, a Proxy), classes evaluated many times, a run longer than
-    // a receiver is given, a run of one, private brands, and a derived class's fields on an
-    // object its base returned, which already holds them.
-    let source = r#"
+const CONSTANT_FIELD_RUNS_SOURCE: &str = r#"
         const out = [];
         class A { a = 1; b = "two"; c; d = false; constructor(n) { this.n = n; } }
         let a; for (let i = 0; i < 300; i++) a = new A(i);
@@ -304,12 +297,41 @@ fn constant_field_runs_are_skipped_only_on_receivers_that_hold_them() {
         out.push(Object.keys(pb).join(""), pb.m);
         print(out.join(" "));
     "#;
-    let expected = concat!(
+
+const CONSTANT_FIELD_RUNS_EXPECTED: &str = concat!(
         "abcdn 1|two||false|299 abcdn 1 two 0 two true 100 abc 6 false o abcdn two true ",
         "abcdn o 1 99 abcdnefg 27 true xyz true 20 f19 190 onlyother 6 abcd 7 ab 1",
-    );
+);
+
+#[test]
+fn constant_field_runs_are_skipped_only_on_receivers_that_hold_them() {
+    // A base class constructor's run of two or more leading constant fields is skipped
+    // (`Op::ConstantFieldsHeld` and a `JumpTrue` past its defines) where the receiver was made
+    // holding it; anything else runs the defines. Exact for a prototype setter of the same name, a
+    // throw in a later initializer that saved the receiver, another `new.target` (a subclass's
+    // `super()`, `Reflect.construct`, a Proxy), classes evaluated many times, a run longer than
+    // a receiver is given, a run of one, private brands, and a derived class's fields on an
+    // object its base returned, which already holds them.
+    let source = CONSTANT_FIELD_RUNS_SOURCE;
+    let expected = CONSTANT_FIELD_RUNS_EXPECTED;
     let program = Engine::specialize(source, "constant-field-skips.js").unwrap();
 
+    assert_constant_field_skips(&program);
+
+    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
+        use super::super::call_out::counts::{take, CONSTANT_FIELD_SKIPS};
+        take(&CONSTANT_FIELD_SKIPS);
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        vm.set_execution_mode(mode);
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), [expected], "{mode:?}");
+        assert!(take(&CONSTANT_FIELD_SKIPS) > 0, "{mode:?}: no run was skipped");
+    }
+}
+
+/// The skip of each base class constructor's run of constant fields, as the residual program compiles it.
+fn assert_constant_field_skips(program: &crate::ResidualProgram) {
     // The skip opens each base class constructor's run of two or more, a test then a jump past
     // the run's last define; a run of one, a derived class's initializer and every function
     // without a run have none.
@@ -334,15 +356,4 @@ fn constant_field_runs_are_skipped_only_on_receivers_that_hold_them() {
     }
     // A, T, M, PB, the made class and L.
     assert_eq!(skips, 6);
-
-    for mode in [crate::ExecutionMode::Interpreted, crate::ExecutionMode::Compiled] {
-        use super::super::call_out::counts::{take, CONSTANT_FIELD_SKIPS};
-        take(&CONSTANT_FIELD_SKIPS);
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), [expected], "{mode:?}");
-        assert!(take(&CONSTANT_FIELD_SKIPS) > 0, "{mode:?}: no run was skipped");
-    }
 }

@@ -55,6 +55,13 @@ impl Vm {
         if requested > max_byte_length {
             return Err(self.range_error(p, "ArrayBuffer resize exceeds maxByteLength".into()));
         }
+        self.resize_bytes(p, this, requested)?;
+        Ok(Value::UNDEFINED)
+    }
+
+    /// Replaces the bytes of the resizable buffer `this` with a zeroed copy of `requested` bytes,
+    /// keeping the first bytes it had.
+    fn resize_bytes(&mut self, p: &ResidualProgram, this: Value, requested: usize) -> Result<(), JsError> {
         let can_resize = matches!(
             self.heap.get(this),
             Some(Cell::ArrayBuffer {
@@ -83,7 +90,7 @@ impl Vm {
         };
         *bytes = resized.into();
         self.heap.adjust_external_bytes(before, after);
-        Ok(Value::UNDEFINED)
+        Ok(())
     }
 
     pub(in crate::vm) fn shared_array_buffer_grow_native(
@@ -119,12 +126,19 @@ impl Vm {
         if requested < current_length || requested > max_length {
             return Err(self.range_error(p, "SharedArrayBuffer grow length is out of range".into()));
         }
+        self.grow_bytes(p, this, requested)?;
+        Ok(Value::UNDEFINED)
+    }
+
+    /// Grows the SharedArrayBuffer `this` to `requested` bytes through its shared backing, or
+    /// resizes an owned buffer's storage.
+    fn grow_bytes(&mut self, p: &ResidualProgram, this: Value, requested: usize) -> Result<(), JsError> {
         if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(this)
             && let Some(backing) = bytes.shared_backing() {
                 backing
                     .grow(requested)
                     .map_err(|_| self.range_error(p, "SharedArrayBuffer grow failed".into()))?;
-                return Ok(Value::UNDEFINED);
+                return Ok(());
             }
         let (before, after) = {
             let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(this) else {
@@ -135,6 +149,6 @@ impl Vm {
             (before, bytes.capacity())
         };
         self.heap.adjust_external_bytes(before, after);
-        Ok(Value::UNDEFINED)
+        Ok(())
     }
 }

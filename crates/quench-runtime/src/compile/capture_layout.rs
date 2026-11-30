@@ -2,6 +2,9 @@ use super::CompilerAtoms;
 
 use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, the_op, may_repeat};
 
+mod rewrite;
+use rewrite::{remove_unobservable_clones, rewrite_all_locals_to_environment, rewrite_local_ownership};
+
 const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
 const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
 const NOP_OP: Op = the_op(Traits::NO_OP);
@@ -56,34 +59,8 @@ impl FunctionFacts {
                 .get(atom)
                 .is_some_and(|name| name == WITH_ENTER_BINDING)
         };
-        let mut captures: Vec<(u32, u16)> = function
-            .code
-            .iter()
-            .filter(|instruction| instruction.op().addresses_capture())
-            .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
-            .chain(
-                function
-                    .wide
-                    .iter()
-                    .filter(|instruction| instruction.op().addresses_capture())
-                    .map(|instruction| (instruction.capture_depth(), instruction.capture_slot())),
-            )
-            .map(|(depth, slot)| (u32::from(depth) + 1, slot))
-            .collect();
-        captures.sort_unstable();
-        captures.dedup();
-        // `code` is the function's instructions (`Function::instructions` widens each); `wide` is an expansion of it.
-        let stores: Vec<(u32, u16)> = function.code.iter()
-            .filter_map(|instruction| {
-                if writes_local(instruction.op()) {
-                    Some((0, u16::try_from(instruction.local_slot()).ok()?))
-                } else if instruction.op() == Op::StoreCapture {
-                    Some((u32::from(instruction.capture_depth()) + 1, instruction.capture_slot()))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let captures = captured_addresses(function);
+        let stores = local_and_capture_stores(function);
         Self {
             parent: function.parent,
             is_arrow: function.is_arrow,
@@ -97,6 +74,44 @@ impl FunctionFacts {
             stores: stores.into(),
         }
     }
+}
+
+/// The captures a function's instructions address, as (depth, slot) with the depth counted from
+/// the function itself, each once and in order.
+fn captured_addresses(function: &Function) -> Vec<(u32, u16)> {
+    let mut captures: Vec<(u32, u16)> = function
+        .code
+        .iter()
+        .filter(|instruction| instruction.op().addresses_capture())
+        .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
+        .chain(
+            function
+                .wide
+                .iter()
+                .filter(|instruction| instruction.op().addresses_capture())
+                .map(|instruction| (instruction.capture_depth(), instruction.capture_slot())),
+        )
+        .map(|(depth, slot)| (u32::from(depth) + 1, slot))
+        .collect();
+    captures.sort_unstable();
+    captures.dedup();
+    captures
+}
+
+/// The stores of a function's code to a local slot (depth 0) or a capture, as (depth, slot).
+fn local_and_capture_stores(function: &Function) -> Vec<(u32, u16)> {
+    // `code` is the function's instructions (`Function::instructions` widens each); `wide` is an expansion of it.
+    function.code.iter()
+        .filter_map(|instruction| {
+            if writes_local(instruction.op()) {
+                Some((0, u16::try_from(instruction.local_slot()).ok()?))
+            } else if instruction.op() == Op::StoreCapture {
+                Some((u32::from(instruction.capture_depth()) + 1, instruction.capture_slot()))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Whether `op` stores to a local slot: an op whose immediate names one and that does not load it.
@@ -286,7 +301,7 @@ pub(super) fn apply_function(
     atoms: &CompilerAtoms<'_>,
 ) {
     function.declared_captures = crate::heap::ThinBoxSlice::from_slice(&inputs.declared_captures);
-    let mut captured = inputs.captured.clone();
+    let captured = inputs.captured.clone();
     // A module body's `captured` includes the bindings its module environment holds
     // (`Function::module_environment_slots`), closures or not, so it always splits.
     if !inputs.split_root && !has_closure(function) {
@@ -301,90 +316,35 @@ pub(super) fn apply_function(
 
     let can_split = selective_layout_is_safe(function, id, inputs, atoms);
     if can_split {
-        // The runtime finds compiler bindings such as class home objects by name in
-        // the environment, so they live there like captured bindings; the other
-        // locals stay in registers.
-        captured.extend(named_environment_slots(function, atoms));
-        captured.sort_unstable();
-        captured.dedup();
-        // An `arguments` binding that no instruction addresses and no closure captures is
-        // unobservable, as `Compiler::compile_function` finds for a closure-free body.
-        if let Some(slot) = function.arguments_slot
-            && captured.binary_search(&slot).is_err()
-            && !function
-                .instructions()
-                .any(|instruction| instruction.addressed_local_slots().any(|local| local == slot))
-        {
-            (function.arguments_slot, function.rest_alias) = (None, false);
-        }
-        function.selective_capture_slots = Some(crate::heap::ThinBoxSlice::from_slice(&captured));
-        rewrite_local_ownership(function, &captured);
-        remove_unobservable_clones(function, &captured);
+        split_activation(function, captured, atoms);
     } else {
         function.selective_capture_slots = None;
         rewrite_all_locals_to_environment(function);
     }
 }
 
-/// Functions whose name bindings a dynamic name lookup may consult: those enclosing dynamic
-/// name resolution (`dynamic_scope_ancestors`), whose environments such a lookup walks, and
-/// those it encloses, whose by-name loads no longer resolve statically.
-/// `dynamic` is `dynamic_name_resolution` of `functions`.
-pub(super) fn dynamic_name_scopes(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
-    let mut reachable = dynamic_scope_ancestors(functions, dynamic);
-    for (id, consults_dynamic) in reachable.iter_mut().enumerate() {
-        let mut current = Some(id);
-        while let Some(function) = current {
-            if dynamic[function] {
-                *consults_dynamic = true;
-                break;
-            }
-            current = functions[function].parent.map(|parent| parent as usize);
-        }
+/// Splits the activation of `function`: the environment keeps `captured` (and the compiler's
+/// named bindings), the other locals stay in registers.
+fn split_activation(function: &mut Function, mut captured: Vec<u16>, atoms: &CompilerAtoms<'_>) {
+    // The runtime finds compiler bindings such as class home objects by name in
+    // the environment, so they live there like captured bindings; the other
+    // locals stay in registers.
+    captured.extend(named_environment_slots(function, atoms));
+    captured.sort_unstable();
+    captured.dedup();
+    // An `arguments` binding that no instruction addresses and no closure captures is
+    // unobservable, as `Compiler::compile_function` finds for a closure-free body.
+    if let Some(slot) = function.arguments_slot
+        && captured.binary_search(&slot).is_err()
+        && !function
+            .instructions()
+            .any(|instruction| instruction.addressed_local_slots().any(|local| local == slot))
+    {
+        (function.arguments_slot, function.rest_alias) = (None, false);
     }
-    reachable
-}
-
-/// Functions resolving names dynamically themselves: direct eval, by-name resolution, a
-/// `with` statement, or an enclosing function's binding sites.
-pub(super) fn dynamic_name_resolution(functions: &[FunctionFacts]) -> Vec<bool> {
-    let inherited_dynamic_scope = inherited_dynamic_scope(functions);
-    functions
-        .iter()
-        .enumerate()
-        .map(|(id, function)| {
-            function.dynamic_access || inherited_dynamic_scope[id] || function.contains_with
-        })
-        .collect()
-}
-
-/// Functions enclosing dynamic name resolution, including a `with` body's by-name
-/// loads, which may denote any ancestor's binding and so need every ancestor's
-/// locals in its environment.
-fn dynamic_scope_ancestors(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
-    let mut unsafe_layout = vec![false; functions.len()];
-    for (id, &is_dynamic) in dynamic.iter().enumerate().take(functions.len()) {
-        if !is_dynamic {
-            continue;
-        }
-        let mut current = Some(id);
-        while let Some(owner) = current {
-            unsafe_layout[owner] = true;
-            current = functions[owner].parent.map(|parent| parent as usize);
-        }
-    }
-    unsafe_layout
-}
-
-fn inherited_dynamic_scope(functions: &[FunctionFacts]) -> Vec<bool> {
-    let mut inherited = vec![false; functions.len()];
-    for (id, function) in functions.iter().enumerate() {
-        let Some(parent) = function.parent.map(|parent| parent as usize) else {
-            continue;
-        };
-        inherited[id] = inherited[parent] || functions[parent].binding_sites;
-    }
-    inherited
+    function.selective_capture_slots = Some(crate::heap::ThinBoxSlice::from_slice(&captured));
+    rewrite_local_ownership(function, &captured);
+    remove_unobservable_clones(function, &captured);
 }
 
 /// Whether the function's activation may keep its uncaptured locals out of its environment:
@@ -428,88 +388,70 @@ fn has_closure(function: &Function) -> bool {
             .any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
 }
 
-/// The environment twin of a relocatable frame-local access, `LoadLocal` or `StoreLocal`.
-fn env_local_twin(access: Op) -> Op {
-    if access.traits().has(Traits::FRAME_LOCAL_LOAD) {
-        ENV_LOCAL_LOAD_OP
-    } else {
-        ENV_LOCAL_STORE_OP
-    }
-}
-
-fn rewrite_local_ownership(function: &mut Function, captured: &[u16]) {
-    for instruction in &mut function.code {
-        rewrite_if_captured(instruction, captured);
-    }
-    for instruction in &mut function.wide {
-        if instruction.op().is_relocatable_local_access()
-            && u16::try_from(instruction.local_slot())
-                .is_ok_and(|slot| captured.binary_search(&slot).is_ok())
-        {
-            instruction.set_op(env_local_twin(instruction.op()));
-        }
-    }
-}
-
-/// A per-iteration environment copy is observable only through a closure holding one of its
-/// fresh bindings. At a site that runs again in the same activation (`may_repeat`), a closure
-/// made in one run must keep the bindings the next run replaces. At a site that runs at most
-/// once, a closure made before it (a `for (let ...)` initializer's) keeps the bindings the copy
-/// leaves behind, which later writes to the copy must not reach. When no fresh binding of a
-/// clone site is captured, or the site runs once with no closure made before it, every closure
-/// sees the same binding objects with or without the copy, so the site does nothing. A copy
-/// that stays would also be the environment every later closure of the activation captures.
-fn remove_unobservable_clones(function: &mut Function, captured: &[u16]) {
-    let observable = |plan: &crate::bytecode::EnvironmentClone| {
-        plan.fresh
-            .iter()
-            .any(|slot| captured.binary_search(slot).is_ok())
-    };
-    let backward = function.backward_transfers();
-    // A site that runs once runs after every instruction before it in code order: only
-    // forward transfers reach it.
-    let first_closure = function
-        .code
-        .iter()
-        .position(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
-        .unwrap_or(usize::MAX)
-        .min(if function.wide.iter().any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE)) { 0 } else { usize::MAX });
-    for (pc, instruction) in function.code.iter_mut().enumerate() {
-        if instruction.op().traits().has(Traits::ENVIRONMENT_CLONE)
-            && (!observable(&function.environment_clones[instruction.environment_clone_index()])
-                || (!may_repeat(&backward, pc) && first_closure > pc))
-        {
-            *instruction = crate::bytecode::Instr::new(NOP_OP, 0, 0, 0, 0);
-        }
-    }
-}
-
-fn rewrite_if_captured(instruction: &mut crate::bytecode::Instr, captured: &[u16]) {
-    if !instruction.op().is_relocatable_local_access()
-        || !u16::try_from(instruction.local_slot())
-            .is_ok_and(|slot| captured.binary_search(&slot).is_ok())
-    {
-        return;
-    }
-    instruction.set_op(env_local_twin(instruction.op()));
-}
-
-fn rewrite_all_locals_to_environment(function: &mut Function) {
-    for instruction in &mut function.code {
-        if instruction.op().is_relocatable_local_access() {
-            instruction.set_op(env_local_twin(instruction.op()));
-        }
-    }
-    for instruction in &mut function.wide {
-        if instruction.op().is_relocatable_local_access() {
-            instruction.set_op(env_local_twin(instruction.op()));
-        }
-    }
-}
-
 fn ancestor(functions: &[FunctionFacts], mut function: usize, distance: usize) -> Option<usize> {
     for _ in 0..distance {
         function = functions.get(function)?.parent? as usize;
     }
     Some(function)
+}
+
+/// Functions whose name bindings a dynamic name lookup may consult: those enclosing dynamic
+/// name resolution (`dynamic_scope_ancestors`), whose environments such a lookup walks, and
+/// those it encloses, whose by-name loads no longer resolve statically.
+/// `dynamic` is `dynamic_name_resolution` of `functions`.
+pub(in crate::compile) fn dynamic_name_scopes(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
+    let mut reachable = dynamic_scope_ancestors(functions, dynamic);
+    for (id, consults_dynamic) in reachable.iter_mut().enumerate() {
+        let mut current = Some(id);
+        while let Some(function) = current {
+            if dynamic[function] {
+                *consults_dynamic = true;
+                break;
+            }
+            current = functions[function].parent.map(|parent| parent as usize);
+        }
+    }
+    reachable
+}
+
+/// Functions resolving names dynamically themselves: direct eval, by-name resolution, a
+/// `with` statement, or an enclosing function's binding sites.
+pub(in crate::compile) fn dynamic_name_resolution(functions: &[FunctionFacts]) -> Vec<bool> {
+    let inherited_dynamic_scope = inherited_dynamic_scope(functions);
+    functions
+        .iter()
+        .enumerate()
+        .map(|(id, function)| {
+            function.dynamic_access || inherited_dynamic_scope[id] || function.contains_with
+        })
+        .collect()
+}
+
+/// Functions enclosing dynamic name resolution, including a `with` body's by-name
+/// loads, which may denote any ancestor's binding and so need every ancestor's
+/// locals in its environment.
+fn dynamic_scope_ancestors(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
+    let mut unsafe_layout = vec![false; functions.len()];
+    for (id, &is_dynamic) in dynamic.iter().enumerate().take(functions.len()) {
+        if !is_dynamic {
+            continue;
+        }
+        let mut current = Some(id);
+        while let Some(owner) = current {
+            unsafe_layout[owner] = true;
+            current = functions[owner].parent.map(|parent| parent as usize);
+        }
+    }
+    unsafe_layout
+}
+
+fn inherited_dynamic_scope(functions: &[FunctionFacts]) -> Vec<bool> {
+    let mut inherited = vec![false; functions.len()];
+    for (id, function) in functions.iter().enumerate() {
+        let Some(parent) = function.parent.map(|parent| parent as usize) else {
+            continue;
+        };
+        inherited[id] = inherited[parent] || functions[parent].binding_sites;
+    }
+    inherited
 }

@@ -25,8 +25,12 @@ use oxc_span::{GetSpan, SourceType, Span};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::bytecode::{DeclaredKind, DeclaredTypes, EnumConstant};
+use namespaces::namespace_instantiated;
 
 mod decorators;
+mod enumerations;
+mod visit;
+mod namespaces;
 
 /// Admit a typed tree: the declared environment out, run-time meaning in.
 pub(in crate::compile) fn admit<'a>(allocator: &'a Allocator, program: &mut Program<'a>, declarations: &mut DeclaredTypes) {
@@ -157,23 +161,7 @@ impl<'a> Admit<'a, '_> {
 
     /// Record a declaration that has no run-time meaning; false when it has one.
     fn type_declaration(&mut self, declaration: &Declaration<'a>) -> bool {
-        let (kind, name, span) = match declaration {
-            Declaration::TSTypeAliasDeclaration(alias) => (DeclaredKind::TypeAlias, Some(alias.id.name.as_str()), alias.span),
-            Declaration::TSInterfaceDeclaration(interface) => (DeclaredKind::Interface, Some(interface.id.name.as_str()), interface.span),
-            Declaration::TSGlobalDeclaration(global) => (DeclaredKind::Ambient, None, global.span),
-            Declaration::TSExternalModuleDeclaration(module) => (DeclaredKind::Ambient, Some(module.id.value.as_str()), module.span),
-            Declaration::VariableDeclaration(variables) if variables.declare => (DeclaredKind::Ambient, None, variables.span),
-            Declaration::FunctionDeclaration(function) if function.declare || function.body.is_none() => {
-                (DeclaredKind::FunctionSignature, function.id.as_ref().map(|id| id.name.as_str()), function.span)
-            }
-            Declaration::ClassDeclaration(class) if class.declare => (DeclaredKind::Ambient, class.id.as_ref().map(|id| id.name.as_str()), class.span),
-            Declaration::TSEnumDeclaration(enumeration) if enumeration.declare => (DeclaredKind::Ambient, Some(enumeration.id.name.as_str()), enumeration.span),
-            Declaration::TSNamespaceDeclaration(namespace) if namespace.declare || !namespace_instantiated(namespace) => {
-                (DeclaredKind::Namespace, Some(namespace.id.name.as_str()), namespace.span)
-            }
-            Declaration::TSImportEqualsDeclaration(alias) if alias.import_kind.is_type() => (DeclaredKind::ModuleType, Some(alias.id.name.as_str()), alias.span),
-            _ => return false,
-        };
+        let Some((kind, name, span)) = declared_kind(declaration) else { return false };
         if let Some(name) = name
             && matches!(kind, DeclaredKind::Interface | DeclaredKind::TypeAlias | DeclaredKind::Namespace)
         {
@@ -358,148 +346,6 @@ impl<'a> VisitMut<'a> for SetSpans {
 }
 
 impl<'a> Admit<'a, '_> {
-    /// An enum: one object literal with fixed keys when every member folds (a stable
-    /// shape, member reads are field reads), else tsc's member-by-member emit.
-    fn enumeration(&mut self, mut enumeration: ArenaBox<'a, TSEnumDeclaration<'a>>, how: Export<'_>, seen: &mut FxHashSet<String>) -> Vec<Produced<'a>> {
-        let name = enumeration.id.name.to_string();
-        let first = seen.insert(name.clone());
-        let (members, values) = self.enum_members(&mut enumeration, &name);
-        let constants: Vec<(String, EnumConstant)> = members.iter().filter_map(|(member, value)| match value {
-            Member::Constant(Value::Number(number)) => Some((member.clone(), EnumConstant::Number(*number))),
-            Member::Constant(Value::String(text)) => Some((member.clone(), EnumConstant::String(text.as_str().into()))),
-            Member::Computed(_) => None,
-        }).collect();
-        self.declarations.enum_constants.extend(constants.into_iter().map(|(member, value)| (Box::from(name.as_str()), Box::from(member), value)));
-        self.declare(DeclaredKind::Enum, Some(&name), enumeration.span);
-        let inline = if enumeration.r#const {
-            self.bindings.get(&name) == Some(&1)
-        } else {
-            self.folded.contains(&name) && members.iter().all(|(_, value)| matches!(value, Member::Constant(_)))
-        };
-        if inline {
-            let literals = members.iter().filter_map(|(member, value)| match value {
-                Member::Constant(value) => enums::display(value).map(|_| (member.clone(), value.clone())),
-                Member::Computed(_) => None,
-            });
-            self.const_enums.entry(name.clone()).or_default().extend(literals);
-        }
-        let statements = enum_ast::statements(self.allocator, &name, &members, values, first, how, self.lexical, enumeration.span);
-        statements.into_iter().map(|statement| (statement, false)).collect()
-    }
-
-    /// Each member's value: folded, or a placeholder for its initializer with earlier
-    /// members qualified (`A` → `E["A"]`).
-    fn enum_members(&self, enumeration: &mut TSEnumDeclaration<'a>, enum_name: &str) -> (Vec<(String, Member)>, Vec<Expression<'a>>) {
-        let mut known: FxHashMap<String, Value> = FxHashMap::default();
-        let mut names: Vec<String> = Vec::new();
-        let mut members = Vec::new();
-        let mut values = Vec::new();
-        let mut previous: Option<(String, Option<f64>)> = None;
-        for member in enumeration.body.members.iter_mut() {
-            let Some(name) = enums::member_name(&member.id) else { continue };
-            let value = match (&mut member.initializer, &previous) {
-                (Some(initializer), _) => match enums::fold(initializer, enum_name, &known) {
-                    Some(value) => Member::Constant(value),
-                    None => {
-                        let mut expression = initializer.take_in(&self.allocator);
-                        Qualify { allocator: self.allocator, enum_name, names: &names }.visit_expression(&mut expression);
-                        values.push(expression);
-                        Member::Computed(Computed::Initializer(values.len() - 1))
-                    }
-                },
-                (None, None) => Member::Constant(Value::Number(0.0)),
-                (None, Some((_, Some(number)))) => Member::Constant(Value::Number(number + 1.0)),
-                (None, Some((previous_name, None))) => Member::Computed(Computed::Successor(previous_name.clone())),
-            };
-            let number = match &value { Member::Constant(Value::Number(number)) => Some(*number), _ => None };
-            if let Member::Constant(constant) = &value { known.insert(name.clone(), constant.clone()); }
-            previous = Some((name.clone(), number));
-            names.push(name.clone());
-            members.push((name, value));
-        }
-        (members, values)
-    }
-}
-
-/// Earlier members named bare inside an initializer read the enum object.
-struct Qualify<'s, 'a> {
-    allocator: &'a Allocator,
-    enum_name: &'s str,
-    names: &'s [String],
-}
-
-impl<'a> VisitMut<'a> for Qualify<'_, 'a> {
-    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
-        if let Expression::Identifier(identifier) = expression
-            && self.names.iter().any(|name| name == identifier.name.as_str())
-        {
-            *expression = enum_ast::read(self.allocator, identifier.span, self.enum_name, identifier.name.as_str());
-            return;
-        }
-        walk_mut::walk_expression(self, expression);
-    }
-}
-
-impl<'a> Admit<'a, '_> {
-    /// `namespace A.B { … }`: the namespace objects, then the body as a block in which
-    /// each export is published on its object after its declaration.
-    fn namespace(&mut self, namespace: ArenaBox<'a, TSNamespaceDeclaration<'a>>, span: Span, how: Export<'_>, seen: &mut FxHashSet<String>) -> Vec<Produced<'a>> {
-        let mut names = vec![namespace.id.name.to_string()];
-        let mut body = namespace.unbox().body;
-        let block = loop {
-            match body {
-                TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => {
-                    names.push(inner.id.name.to_string());
-                    body = inner.unbox().body;
-                }
-                TSNamespaceDeclarationBody::TSModuleBlock(block) => break block,
-            }
-        };
-        let first = seen.insert(names[0].clone());
-        let kind = if self.lexical { VariableDeclarationKind::Let } else { VariableDeclarationKind::Var };
-        let mut produced: Vec<Produced<'a>> = namespace_ast::head(self.allocator, span, &names[0], first, how, kind)
-            .into_iter().map(|statement| (statement, true)).collect();
-        let innermost = names.last().cloned().unwrap_or_default();
-        let lexical = std::mem::replace(&mut self.lexical, true);
-        let statements = self.statements(block.unbox().body, Some(&innermost));
-        self.lexical = lexical;
-        produced.push((namespace_ast::body(self.allocator, span, &names, statements), true));
-        produced
-    }
-}
-
-/// Whether a namespace has run-time content (tsc's "instantiated" namespace).
-fn namespace_instantiated(namespace: &TSNamespaceDeclaration<'_>) -> bool {
-    match &namespace.body {
-        TSNamespaceDeclarationBody::TSModuleBlock(block) => block.body.iter().any(statement_instantiated),
-        TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => !inner.declare && namespace_instantiated(inner),
-    }
-}
-
-fn statement_instantiated(statement: &Statement<'_>) -> bool {
-    match statement {
-        Statement::EmptyStatement(_) => false,
-        Statement::ImportDeclaration(import) => !import.import_kind.is_type(),
-        Statement::ExportDeclaration(export) => declaration_instantiated(&export.declaration),
-        Statement::ExportNamedDeclaration(export) => !export.export_kind.is_type(),
-        _ => statement.as_declaration().is_none_or(declaration_instantiated),
-    }
-}
-
-fn declaration_instantiated(declaration: &Declaration<'_>) -> bool {
-    match declaration {
-        Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
-        | Declaration::TSGlobalDeclaration(_) | Declaration::TSExternalModuleDeclaration(_) => false,
-        Declaration::VariableDeclaration(variables) => !variables.declare,
-        Declaration::FunctionDeclaration(function) => !function.declare && function.body.is_some(),
-        Declaration::ClassDeclaration(class) => !class.declare,
-        Declaration::TSEnumDeclaration(enumeration) => !enumeration.declare,
-        Declaration::TSNamespaceDeclaration(namespace) => !namespace.declare && namespace_instantiated(namespace),
-        Declaration::TSImportEqualsDeclaration(alias) => !alias.import_kind.is_type(),
-    }
-}
-
-impl<'a> Admit<'a, '_> {
     /// Class members: signature-only ones move to the declared environment; parameter
     /// properties become `this.x = x;` at the constructor's start (after its root
     /// `super(…)` call when derived), their annotations kept on their parameters.
@@ -604,52 +450,6 @@ fn root_super_call(body: &FunctionBody<'_>) -> Option<usize> {
             Expression::CallExpression(call) if matches!(call.callee, Expression::Super(_)))))
 }
 
-impl<'a> VisitMut<'a> for Admit<'a, '_> {
-    fn visit_statements(&mut self, statements: &mut ArenaVec<'a, Statement<'a>>) {
-        let input = std::mem::replace(statements, ArenaVec::new_in(&self.allocator));
-        *statements = self.statements(input, None);
-    }
-
-    fn visit_class(&mut self, class: &mut Class<'a>) {
-        self.class_members(class);
-        walk_mut::walk_class(self, class);
-    }
-
-    fn visit_expression(&mut self, expression: &mut Expression<'a>) {
-        if !self.const_enums.is_empty()
-            && let Some((enumeration, member)) = enum_member_read(expression)
-            && let Some(value) = self.const_enums.get(enumeration).and_then(|members| members.get(member))
-        {
-            let span = expression.span();
-            *expression = enum_ast::constant(self.allocator, span, value);
-            return;
-        }
-        walk_mut::walk_expression(self, expression);
-    }
-
-    /// `x! = v`, `(x as T) = v`: the target is the expression the assertion wraps.
-    fn visit_simple_assignment_target(&mut self, target: &mut SimpleAssignmentTarget<'a>) {
-        if let Some(inner) = target.get_expression_mut() {
-            match plain_target(inner.take_in(&self.allocator)) {
-                Ok(plain) => *target = plain,
-                Err(expression) => *inner = expression,
-            }
-        }
-        walk_mut::walk_simple_assignment_target(self, target);
-    }
-
-    fn visit_block_statement(&mut self, block: &mut BlockStatement<'a>) {
-        let lexical = std::mem::replace(&mut self.lexical, true);
-        walk_mut::walk_block_statement(self, block);
-        self.lexical = lexical;
-    }
-
-    fn visit_function_body(&mut self, body: &mut FunctionBody<'a>) {
-        let lexical = std::mem::replace(&mut self.lexical, false);
-        walk_mut::walk_function_body(self, body);
-        self.lexical = lexical;
-    }
-}
 
 /// Drops the type-only specifiers of an export list (`export { type T }`), declaring each as a
 /// module type; the export keeps its other specifiers and its evaluation edge.
@@ -659,4 +459,32 @@ fn strip_type_only_exports(declared: &mut DeclaredTypes, specifiers: &mut ArenaV
         declared.declare(DeclaredKind::ModuleType, Some(&specifier.exported.name()), specifier.span);
         false
     });
+}
+
+/// The kind, name and span of a type-level or ambient declaration, None for any other declaration.
+fn declared_kind<'d>(declaration: &'d Declaration<'_>) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    Some(match declaration {
+        Declaration::TSTypeAliasDeclaration(alias) => (DeclaredKind::TypeAlias, Some(alias.id.name.as_str()), alias.span),
+        Declaration::TSInterfaceDeclaration(interface) => (DeclaredKind::Interface, Some(interface.id.name.as_str()), interface.span),
+        Declaration::TSGlobalDeclaration(global) => (DeclaredKind::Ambient, None, global.span),
+        Declaration::TSExternalModuleDeclaration(module) => (DeclaredKind::Ambient, Some(module.id.value.as_str()), module.span),
+        Declaration::VariableDeclaration(variables) if variables.declare => (DeclaredKind::Ambient, None, variables.span),
+        _ => return ambient_kind(declaration),
+    })
+}
+
+/// The kind, name and span of an ambient function, class, enum, namespace or import-type alias.
+fn ambient_kind<'d>(declaration: &'d Declaration<'_>) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    Some(match declaration {
+        Declaration::FunctionDeclaration(function) if function.declare || function.body.is_none() => {
+            (DeclaredKind::FunctionSignature, function.id.as_ref().map(|id| id.name.as_str()), function.span)
+        }
+        Declaration::ClassDeclaration(class) if class.declare => (DeclaredKind::Ambient, class.id.as_ref().map(|id| id.name.as_str()), class.span),
+        Declaration::TSEnumDeclaration(enumeration) if enumeration.declare => (DeclaredKind::Ambient, Some(enumeration.id.name.as_str()), enumeration.span),
+        Declaration::TSNamespaceDeclaration(namespace) if namespace.declare || !namespace_instantiated(namespace) => {
+            (DeclaredKind::Namespace, Some(namespace.id.name.as_str()), namespace.span)
+        }
+        Declaration::TSImportEqualsDeclaration(alias) if alias.import_kind.is_type() => (DeclaredKind::ModuleType, Some(alias.id.name.as_str()), alias.span),
+        _ => return None,
+    })
 }

@@ -94,30 +94,14 @@ impl Vm {
         };
         let (generator, promise) = (*generator, *promise);
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let resume_body = {
-            let record = self
-                .generator_record_mut(generator)
-                .ok_or_else(|| JsError("async generator receiver is invalid".into()))?;
-            record.stop();
-            record.continuation().is_some_and(|continuation| {
-                !matches!(continuation.completion, Completion::GeneratorStart)
-            })
-        };
+        let resume_body = self.stop_for_return(generator)?;
         if resume_body && self.prepare_generator_return(generator, value)? {
             self.async_generator_next_with_promise(p, generator, Value::UNDEFINED, promise, None)?;
             self.resume_async_generator_queue(p, generator)?;
             return Ok(Value::UNDEFINED);
         }
-        let continuation = self
-            .generator_record_mut(generator)
-            .and_then(|record| record.take_suspended());
-        if resume_body && let Some(continuation) = continuation {
-            let cleanup = self.close_suspended_iterators(p, &continuation);
-            if let Err(error) = cleanup {
-                self.fail_async_generator(p, generator, promise, error)?;
-                self.resume_async_generator_queue(p, generator)?;
-                return Ok(Value::UNDEFINED);
-            }
+        if self.close_return_iterators(p, generator, promise, resume_body)? {
+            return Ok(Value::UNDEFINED);
         }
         if let Some(record) = self.generator_record_mut(generator) {
             record.complete();
@@ -126,6 +110,35 @@ impl Vm {
         self.promise_settle(p, promise, PromiseState::Fulfilled, result)?;
         self.resume_async_generator_queue(p, generator)?;
         Ok(Value::UNDEFINED)
+    }
+
+    /// Stops the generator for a return request and reports whether its body must resume (it has a
+    /// suspended continuation that has started).
+    fn stop_for_return(&mut self, generator: Value) -> Result<bool, JsError> {
+        let record = self
+            .generator_record_mut(generator)
+            .ok_or_else(|| JsError("async generator receiver is invalid".into()))?;
+        record.stop();
+        Ok(record.continuation().is_some_and(|continuation| {
+            !matches!(continuation.completion, Completion::GeneratorStart)
+        }))
+    }
+
+    /// Closes the iterators a suspended body holds before it completes for a return. `Ok(true)` when
+    /// closing failed: the request is then rejected and the queue resumed, and the caller stops.
+    fn close_return_iterators(&mut self, p: &ResidualProgram, generator: Value, promise: Value, resume_body: bool) -> Result<bool, JsError> {
+        let continuation = self
+            .generator_record_mut(generator)
+            .and_then(|record| record.take_suspended());
+        if resume_body && let Some(continuation) = continuation {
+            let cleanup = self.close_suspended_iterators(p, &continuation);
+            if let Err(error) = cleanup {
+                self.fail_async_generator(p, generator, promise, error)?;
+                self.resume_async_generator_queue(p, generator)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(in crate::vm) fn async_generator_return_rejected(

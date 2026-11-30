@@ -53,6 +53,19 @@ const LITERAL_STEP_OBJECT: u8 = 2;
 const LITERAL_STEP_INT: u8 = 3;
 const LITERAL_STEP_JSON: u8 = 4;
 
+/// A packed (LEB128) integer's payload bits per byte, its continuation bit, and its payload mask.
+const PACKED_PAYLOAD_BITS: usize = 7;
+const PACKED_CONTINUATION: u8 = 0x80;
+const PACKED_PAYLOAD_MASK: u8 = 0x7f;
+/// The bits a packed `u32` may span: five payloads of `PACKED_PAYLOAD_BITS`.
+const PACKED_MAX_BITS: usize = 35;
+/// An unlowered record's buffer reserve, before its estimate per instruction.
+const PACKED_RESERVE_BYTES: usize = 64;
+const PACKED_BYTES_PER_RECORD: usize = 6;
+/// Bytes an instruction's packed record takes at most: the opcode and three fields, each up to
+/// three bytes, and an immediate of up to five.
+const PACKED_INSTRUCTION_MAX_BYTES: usize = 2 * 3 + 3 * 3 + 5;
+
 fn read_eval_binding(input: &mut BinaryReader<'_>) -> Result<EvalBinding, String> {
     Ok(EvalBinding {
         atom: input.atom()?,
@@ -1003,7 +1016,7 @@ impl std::fmt::Debug for LoadRecords {
 pub(crate) fn pack_unlowered(function: &Function) -> Box<PackedUnlowered> {
     let mut out = BinaryWriter::new();
     out.packed = true;
-    out.bytes.reserve(64 + 6 * (function.code.len() + function.wide.len()));
+    out.bytes.reserve(PACKED_RESERVE_BYTES + PACKED_BYTES_PER_RECORD * (function.code.len() + function.wide.len()));
     write_function(&mut out, function, &[], 0);
     Box::new(PackedUnlowered { bytes: out.bytes.into_boxed_slice(), name_bindings: function.name_bindings.clone() })
 }
@@ -1582,7 +1595,8 @@ pub(super) fn deferred_record_bytes(records: &super::EncodedRecords, index: usiz
 }
 
 /// A lowered instruction's fixed-width record: four `u16` fields and a `u32` immediate.
-const INSTRUCTION_BYTES: usize = 4 * size_of::<u16>() + size_of::<u32>();
+const INSTRUCTION_FIELDS: usize = 4;
+const INSTRUCTION_BYTES: usize = INSTRUCTION_FIELDS * size_of::<u16>() + size_of::<u32>();
 
 /// The bytes a function record takes on average, which `encode_program` reserves for the body
 /// up front. An estimate: a larger record grows the buffer as it always did.
@@ -1621,7 +1635,7 @@ struct CompactAtoms {
 impl BinaryWriter {
     pub(super) fn new() -> Self { Self::with_atoms(AtomEncoding::Program) }
     fn with_atoms(atoms: AtomEncoding) -> Self { Self { bytes: Vec::new(), atoms, packed: false, unlowered: false } }
-    fn leb(&mut self, mut value: u32) { while value >= 0x80 { self.bytes.push(value as u8 | 0x80); value >>= 7; } self.bytes.push(value as u8); }
+    fn leb(&mut self, mut value: u32) { while value >= u32::from(PACKED_CONTINUATION) { self.bytes.push(value as u8 | PACKED_CONTINUATION); value >>= PACKED_PAYLOAD_BITS; } self.bytes.push(value as u8); }
     fn atom(&mut self, atom: u32) {
         let encoded = self.encoded_atom(atom);
         self.u32(encoded);
@@ -1647,21 +1661,21 @@ impl BinaryWriter {
         }
         let imm = if op.immediate_names_atom(b) { self.encoded_atom(imm) } else { imm };
         let mut record = [0u8; INSTRUCTION_BYTES];
-        record[0..2].copy_from_slice(&(op as u16).to_le_bytes());
-        record[2..4].copy_from_slice(&a.to_le_bytes());
-        record[4..6].copy_from_slice(&b.to_le_bytes());
-        record[6..8].copy_from_slice(&c.to_le_bytes());
-        record[8..].copy_from_slice(&imm.to_le_bytes());
+        let fields = [op as u16, a, b, c];
+        for (chunk, field) in record.chunks_exact_mut(size_of::<u16>()).zip(fields) {
+            chunk.copy_from_slice(&field.to_le_bytes());
+        }
+        record[INSTRUCTION_FIELDS * size_of::<u16>()..].copy_from_slice(&imm.to_le_bytes());
         self.bytes.extend_from_slice(&record);
     }
     /// An instruction's LEB128 record, for a packed writer (`pack_unlowered`).
     fn packed_instruction(&mut self, op: Op, a: u16, b: u16, c: u16, imm: u32) {
         let imm = if op.immediate_names_atom(b) { self.encoded_atom(imm) } else { imm };
-        let mut record = [0u8; 2 * 3 + 3 * 3 + 5];
+        let mut record = [0u8; PACKED_INSTRUCTION_MAX_BYTES];
         let mut at = 0;
         for value in [op as u32, u32::from(a), u32::from(b), u32::from(c), imm] {
             let mut value = value;
-            while value >= 0x80 { record[at] = value as u8 | 0x80; at += 1; value >>= 7; }
+            while value >= u32::from(PACKED_CONTINUATION) { record[at] = value as u8 | PACKED_CONTINUATION; at += 1; value >>= PACKED_PAYLOAD_BITS; }
             record[at] = value as u8;
             at += 1;
         }
@@ -1822,7 +1836,7 @@ impl<'a> BinaryReader<'a> {
     pub(super) fn u32(&mut self) -> Result<u32, String> { if self.packed { self.leb() } else { Ok(u32::from_le_bytes(self.array()?)) } }
     #[inline(always)]
     fn leb(&mut self) -> Result<u32, String> {
-        if let Some(&byte) = self.bytes.get(self.cursor) && byte < 0x80 {
+        if let Some(&byte) = self.bytes.get(self.cursor) && byte < PACKED_CONTINUATION {
             self.cursor += 1;
             return Ok(u32::from(byte));
         }
@@ -1830,10 +1844,10 @@ impl<'a> BinaryReader<'a> {
     }
     fn leb_long(&mut self) -> Result<u32, String> {
         let mut value = 0u32;
-        for shift in (0..35).step_by(7) {
+        for shift in (0..PACKED_MAX_BITS).step_by(PACKED_PAYLOAD_BITS) {
             let byte = self.u8()?;
-            value |= u32::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 { return Ok(value); }
+            value |= u32::from(byte & PACKED_PAYLOAD_MASK) << shift;
+            if byte & PACKED_CONTINUATION == 0 { return Ok(value); }
         }
         Err("invalid packed integer".into())
     }
@@ -1939,6 +1953,16 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
         return;
     };
     out.u8(1);
+    write_declared_entries(out, declared);
+    write_declared_members(out, declared);
+    write_declared_parameters(out, declared);
+    write_declared_docs(out, &declared.docs);
+    write_declared_layouts(out, declared);
+    write_type_names(out, declared.type_names.as_deref());
+}
+
+/// The declarations and enum constants of a declared environment.
+fn write_declared_entries(out: &mut BinaryWriter, declared: &super::DeclaredTypes) {
     out.u32(declared.declared.len() as u32);
     for entry in &declared.declared {
         out.u8(entry.kind as u8);
@@ -1962,6 +1986,10 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
             }
         }
     }
+}
+
+/// The class fields, signatures, locals and parameter members of a declared environment.
+fn write_declared_members(out: &mut BinaryWriter, declared: &super::DeclaredTypes) {
     out.u32(declared.fields.len() as u32);
     for field in &declared.fields {
         out.u32(field.class_start);
@@ -1991,6 +2019,10 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
         out.string(&member.name);
         out.u16(member.languages);
     }
+}
+
+/// The parameter classes and parameter language sets of a declared environment.
+fn write_declared_parameters(out: &mut BinaryWriter, declared: &super::DeclaredTypes) {
     out.u32(declared.parameter_classes.len() as u32);
     for parameter in &declared.parameter_classes {
         out.u32(parameter.function);
@@ -2003,7 +2035,10 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
         out.u16(parameter.parameter);
         out.u16(parameter.languages);
     }
-    write_declared_docs(out, &declared.docs);
+}
+
+/// The receiver layouts and local members of a declared environment.
+fn write_declared_layouts(out: &mut BinaryWriter, declared: &super::DeclaredTypes) {
     out.u32(declared.layouts.len() as u32);
     for layout in &declared.layouts {
         out.u32(layout.class_start);
@@ -2019,7 +2054,11 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
         out.string(&member.member);
         out.u16(member.languages);
     }
-    match &declared.type_names {
+}
+
+/// The declared type names, or none (0) when the environment has none (1 otherwise).
+fn write_type_names(out: &mut BinaryWriter, type_names: Option<&[super::declared_types::SavedTypeName]>) {
+    match type_names {
         None => out.u8(0),
         Some(names) => {
             out.u8(1);
@@ -2045,13 +2084,25 @@ fn write_declared_types(out: &mut BinaryWriter, declared: Option<&super::Declare
 
 fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super::DeclaredTypes>>, String> {
     if input.u8()? == 0 { return Ok(None); }
-    let declared = input.list(|input| {
+    let mut declared = super::DeclaredTypes::default();
+    read_declared_entries(input, &mut declared)?;
+    read_declared_members(input, &mut declared)?;
+    read_declared_parameters(input, &mut declared)?;
+    declared.docs = read_declared_docs(input)?;
+    read_declared_layouts(input, &mut declared)?;
+    declared.type_names = read_type_names(input)?;
+    Ok(Some(Box::new(declared)))
+}
+
+/// The declarations and enum constants of a declared environment (`write_declared_entries`).
+fn read_declared_entries(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+    declared.declared = input.list(|input| {
         let kind = super::DeclaredKind::from_binary_tag(input.u8()?).ok_or_else(|| "invalid declared kind".to_string())?;
         let name = input.string()?;
         let named = input.bool()?;
         Ok(super::Declared { kind, name: named.then(|| name.into_boxed_str()), start: input.u32()?, end: input.u32()? })
     })?;
-    let enum_constants = input.list(|input| {
+    declared.enum_constants = input.list(|input| {
         let enumeration = input.string()?.into_boxed_str();
         let member = input.string()?.into_boxed_str();
         let value = match input.u8()? {
@@ -2061,7 +2112,12 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
         };
         Ok((enumeration, member, value))
     })?;
-    let fields = input.list(|input| {
+    Ok(())
+}
+
+/// The class fields, signatures, locals and parameter members (`write_declared_members`).
+fn read_declared_members(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+    declared.fields = input.list(|input| {
         let class_start = input.u32()?;
         let name = input.string()?.into_boxed_str();
         let languages = input.u16()?;
@@ -2073,7 +2129,7 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
         };
         Ok(super::declared_types::DeclaredField { class_start, name, languages, elements, is_static })
     })?;
-    let signatures = input.list(|input| {
+    declared.signatures = input.list(|input| {
         Ok(super::DeclaredSignature {
             start: input.u32()?,
             returns: input.u16()?,
@@ -2081,7 +2137,7 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
             this: input.u16()?,
         })
     })?;
-    let locals = input.list(|input| {
+    declared.locals = input.list(|input| {
         Ok(super::DeclaredLocal {
             function: input.u32()?,
             name: input.string()?.into_boxed_str(),
@@ -2089,7 +2145,7 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
             elements: input.u16()?,
         })
     })?;
-    let members = input.list(|input| {
+    declared.members = input.list(|input| {
         Ok(super::DeclaredMember {
             function: input.u32()?,
             parameter: input.u16()?,
@@ -2097,19 +2153,28 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
             languages: input.u16()?,
         })
     })?;
-    let parameter_classes = input.list(|input| {
+    Ok(())
+}
+
+/// The parameter classes and parameter language sets (`write_declared_parameters`).
+fn read_declared_parameters(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+    declared.parameter_classes = input.list(|input| {
         Ok(super::DeclaredParameterClass { function: input.u32()?, parameter: input.u16()?, class: input.u32()? })
     })?;
-    let parameters = input.list(|input| {
+    declared.parameters = input.list(|input| {
         Ok(super::DeclaredParameter { function: input.u32()?, parameter: input.u16()?, languages: input.u16()? })
     })?;
-    let docs = read_declared_docs(input)?;
-    let layouts = input.list(|input| {
+    Ok(())
+}
+
+/// The receiver layouts and local members (`write_declared_layouts`).
+fn read_declared_layouts(input: &mut BinaryReader<'_>, declared: &mut super::DeclaredTypes) -> Result<(), String> {
+    declared.layouts = input.list(|input| {
         let class_start = input.u32()?;
         let names = input.list(|input| Ok(input.string()?.into_boxed_str()))?;
         Ok(super::declared_types::DeclaredLayout { class_start, names: names.into_boxed_slice() })
     })?;
-    let local_members = input.list(|input| {
+    declared.local_members = input.list(|input| {
         Ok(super::DeclaredLocalMember {
             function: input.u32()?,
             local: input.string()?.into_boxed_str(),
@@ -2117,8 +2182,13 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
             languages: input.u16()?,
         })
     })?;
-    let type_names = match input.u8()? {
-        0 => None,
+    Ok(())
+}
+
+/// The declared type names, if the environment has any (`write_type_names`).
+fn read_type_names(input: &mut BinaryReader<'_>) -> Result<Option<std::rc::Rc<[super::SavedTypeName]>>, String> {
+    match input.u8()? {
+        0 => Ok(None),
         1 => {
             let names = input.list(|input| {
                 let name = input.string()?.into_boxed_str();
@@ -2133,13 +2203,10 @@ fn read_declared_types(input: &mut BinaryReader<'_>) -> Result<Option<Box<super:
                 };
                 Ok(super::SavedTypeName { name, languages, alias, class: has_class.then_some(class), members })
             })?;
-            Some(names.into())
+            Ok(Some(names.into()))
         }
-        _ => return Err("invalid saved type names tag".to_string()),
-    };
-    Ok(Some(Box::new(super::DeclaredTypes {
-        declared, enum_constants, fields, signatures, locals, members, local_members, parameter_classes, parameters, layouts, docs, type_names,
-    })))
+        _ => Err("invalid saved type names tag".to_string()),
+    }
 }
 
 /// The JSDoc comments that type functions from outside their text (`DeclaredDoc`).

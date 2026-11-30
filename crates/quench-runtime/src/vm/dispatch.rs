@@ -93,12 +93,22 @@ const fn runner_of(op: Op) -> Runner {
         return Runner::Owner;
     }
     if op.owned_step().is_some() {
-        return if op.staged().is_some() || traits.has(crate::bytecode::Traits::ROW_HANDLER) {
-            Runner::OwnedRow
-        } else {
-            Runner::Owner
-        };
+        return owned_runner(op);
     }
+    decoder_runner(op)
+}
+
+/// The runner of an owned step (`Op::owned_step`): its row first when the catalog has one, else the owner alone.
+const fn owned_runner(op: Op) -> Runner {
+    if op.staged().is_some() || op.traits().has(crate::bytecode::Traits::ROW_HANDLER) {
+        Runner::OwnedRow
+    } else {
+        Runner::Owner
+    }
+}
+
+/// The runner of an opcode no earlier attribute claims, by its staged decoder.
+const fn decoder_runner(op: Op) -> Runner {
     match op.staged() {
         Some(crate::bytecode::Decoder::Literal) => Runner::Literal,
         Some(

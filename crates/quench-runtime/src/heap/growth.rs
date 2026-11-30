@@ -43,13 +43,16 @@ pub(crate) enum GrowthPolicy {
     PropertyBuffer { threshold: usize, divisor: usize, minimum: usize },
 }
 
+/// The factor a `Double` container grows by.
+const DOUBLING_FACTOR: usize = 2;
+
 /// The capacity a container of `current` capacity grows to so that it holds `needed` values,
 /// under `policy`: the larger of `needed`, the policy's growth, and its floor.
 #[inline]
 pub(crate) fn grown_capacity(current: usize, needed: usize, policy: GrowthPolicy) -> usize {
     match policy {
         GrowthPolicy::Half { minimum } => needed.max(current + (current >> 1)).max(minimum),
-        GrowthPolicy::Double { minimum } => needed.max(current * 2).max(minimum),
+        GrowthPolicy::Double { minimum } => needed.max(current * DOUBLING_FACTOR).max(minimum),
         GrowthPolicy::SizeClass => capacity_class(needed),
         GrowthPolicy::PropertyBuffer { threshold, divisor, minimum } => {
             let extra = if current < threshold { current } else { current / divisor };

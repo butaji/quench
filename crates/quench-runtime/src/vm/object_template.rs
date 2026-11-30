@@ -98,6 +98,36 @@ impl Vm {
         probes: &[(Value, Value)],
         parameters: &[Value],
     ) -> Option<ObjectTemplateId> {
+        let slots = self.template_parameter_slots(template, parameters)?;
+        let mut nodes = Vec::new();
+        let mut seen = Vec::new();
+        self.template_node(template, witness, &slots, &mut nodes, &mut seen)?;
+        let mut layouts: Vec<TemplateLayout> = Vec::new();
+        for node in &nodes {
+            self.guard_template_chain(node.prototype, &mut layouts)?;
+        }
+        let captured = self.capture_template_probes(probes, &mut layouts)?;
+        // Watched prototypes retire their cells on any change to their layout.
+        for layout in &layouts {
+            self.heap.mark_prototype(layout.object);
+        }
+        let layouts_proved = self.template_layouts_cell(&layouts).map(std::cell::Cell::new);
+        let roots = self.root_template_objects(template, &layouts, &captured);
+        let id = ObjectTemplateId::try_from(self.object_templates.len()).ok()?;
+        self.object_templates.push(ObjectTemplate {
+            nodes: nodes.into_boxed_slice(),
+            layouts: layouts.into_boxed_slice(),
+            probes: captured.into_boxed_slice(),
+            parameters: slots.into_boxed_slice(),
+            layouts_proved,
+            _roots: roots,
+        });
+        Some(id)
+    }
+
+    /// The slot of each own data property of `template` that `parameters` names, in order.
+    /// `None` when one is absent, an accessor, or out of range.
+    fn template_parameter_slots(&mut self, template: Value, parameters: &[Value]) -> Option<Vec<u32>> {
         let mut slots = Vec::with_capacity(parameters.len());
         for &key in parameters {
             let key = self.template_probe_key(key)?;
@@ -109,19 +139,22 @@ impl Vm {
             }
             slots.push(u32::try_from(slot).ok()?);
         }
-        let mut nodes = Vec::new();
-        let mut seen = Vec::new();
-        self.template_node(template, witness, &slots, &mut nodes, &mut seen)?;
-        let mut layouts: Vec<TemplateLayout> = Vec::new();
-        for node in &nodes {
-            self.guard_template_chain(node.prototype, &mut layouts)?;
-        }
+        Some(slots)
+    }
+
+    /// Guards each probe's holder and its prototype chain in `layouts`, and reads each probe's
+    /// captured slot and value.
+    fn capture_template_probes(
+        &mut self,
+        probes: &[(Value, Value)],
+        layouts: &mut Vec<TemplateLayout>,
+    ) -> Option<Vec<TemplateProbe>> {
         let mut captured = Vec::with_capacity(probes.len());
         for &(holder, key) in probes {
             let key = self.template_probe_key(key)?;
-            self.guard_template_layout(holder, &mut layouts)?;
+            self.guard_template_layout(holder, layouts)?;
             let prototype = self.template_layout_object(holder)?.proto();
-            self.guard_template_chain(prototype, &mut layouts)?;
+            self.guard_template_chain(prototype, layouts)?;
             let data = self.template_layout_object(holder)?;
             let shape = data.shape();
             let slot = self.property_shape_slot(shape, key);
@@ -136,25 +169,21 @@ impl Vm {
             };
             captured.push(TemplateProbe { holder, slot: slot.map(u32::try_from).transpose().ok()?, value });
         }
-        // Watched prototypes retire their cells on any change to their layout.
-        for layout in &layouts {
-            self.heap.mark_prototype(layout.object);
-        }
-        let layouts_proved = self.template_layouts_cell(&layouts).map(std::cell::Cell::new);
+        Some(captured)
+    }
+
+    /// Roots the template, each guarded object and each probed value, so each compares by
+    /// identity for the template's lifetime.
+    fn root_template_objects(
+        &mut self,
+        template: Value,
+        layouts: &[TemplateLayout],
+        captured: &[TemplateProbe],
+    ) -> Box<[RootId]> {
         let mut kept = vec![template];
         kept.extend(layouts.iter().map(|layout| layout.object));
         kept.extend(captured.iter().map(|probe| probe.value));
-        let roots = kept.into_iter().map(|value| self.root(value)).collect();
-        let id = ObjectTemplateId::try_from(self.object_templates.len()).ok()?;
-        self.object_templates.push(ObjectTemplate {
-            nodes: nodes.into_boxed_slice(),
-            layouts: layouts.into_boxed_slice(),
-            probes: captured.into_boxed_slice(),
-            parameters: slots.into_boxed_slice(),
-            layouts_proved,
-            _roots: roots,
-        });
-        Some(id)
+        kept.into_iter().map(|value| self.root(value)).collect()
     }
 
     /// A copy of template `id`'s graph with `arguments` in its parameters, or `None` when a
@@ -255,25 +284,59 @@ impl Vm {
             return (paired == witness).then_some(index);
         }
         let (object, other) = (self.heap.object(template)?, self.heap.object(witness)?);
-        let shape = object.exact_shape();
-        let prototype = object.proto();
-        if shape != other.exact_shape()
-            || prototype != other.proto()
-            || self.shape_is_dictionary(shape)
-            || !self.template_record(template)
-            || !self.template_record(witness)
-        {
+        if !self.template_pair_is_plain(template, witness, object, other) {
             return None;
         }
         let array = object.is_array();
-        let len = self.shapes[shape as usize].storage_len();
-        if array && (len != 0 || !self.empty_array(template) || !self.empty_array(witness)) {
+        let len = self.shapes[object.exact_shape() as usize].storage_len();
+        if array && !self.template_arrays_empty(template, witness, len) {
             return None;
         }
+        let (values, fresh) = self.template_node_slots(template, witness, parameters, len, nodes, seen)?;
+        let index = u32::try_from(nodes.len()).ok()?;
+        nodes.push(TemplateNode {
+            source: template,
+            prototype: object.proto(),
+            values: values.into_boxed_slice(),
+            fresh: fresh.into_boxed_slice(),
+            array,
+        });
+        seen.push((template, witness, index));
+        Some(index)
+    }
+
+    /// Whether `template` and `witness` (`object` and `other`) share a shape and a prototype,
+    /// are not dictionaries, and are both records a template copies.
+    fn template_pair_is_plain(&self, template: Value, witness: Value, object: &crate::heap::Object, other: &crate::heap::Object) -> bool {
+        let shape = object.exact_shape();
+        shape == other.exact_shape()
+            && object.proto() == other.proto()
+            && !self.shape_is_dictionary(shape)
+            && self.template_record(template)
+            && self.template_record(witness)
+    }
+
+    /// Whether an array node is empty in both `template` and `witness`, which has `len` slots.
+    fn template_arrays_empty(&self, template: Value, witness: Value, len: usize) -> bool {
+        len == 0 && self.empty_array(template) && self.empty_array(witness)
+    }
+
+    /// The slot values of a node's `len` slots (`template`'s, each of which copies take as
+    /// is), and the slots holding objects each copy makes anew, recorded as
+    /// (slot, node of the object). Slots in `parameters` are compared to nothing.
+    fn template_node_slots(
+        &self,
+        template: Value,
+        witness: Value,
+        parameters: &[u32],
+        len: usize,
+        nodes: &mut Vec<TemplateNode>,
+        seen: &mut Vec<(Value, Value, u32)>,
+    ) -> Option<(Vec<Value>, Vec<(u32, u32)>)> {
+        let (object, other) = (self.heap.object(template)?, self.heap.object(witness)?);
         let mut values = Vec::with_capacity(len);
         let mut fresh = Vec::new();
         for slot in 0..len {
-            let (object, other) = (self.heap.object(template)?, self.heap.object(witness)?);
             let (value, paired) = (self.heap.property_get(object, slot)?, self.heap.property_get(other, slot)?);
             let parameter = parameters.iter().any(|&parameter| parameter as usize == slot);
             if value != paired && !parameter {
@@ -281,16 +344,7 @@ impl Vm {
             }
             values.push(value);
         }
-        let index = u32::try_from(nodes.len()).ok()?;
-        nodes.push(TemplateNode {
-            source: template,
-            prototype,
-            values: values.into_boxed_slice(),
-            fresh: fresh.into_boxed_slice(),
-            array,
-        });
-        seen.push((template, witness, index));
-        Some(index)
+        Some((values, fresh))
     }
 
     /// Guards `object` and each object on its prototype chain (`TemplateLayout`).

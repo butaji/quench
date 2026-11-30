@@ -44,21 +44,7 @@ impl Vm {
             let key = self.embedding_value(key)?;
             let key = self.to_property_key(&program, key)?;
             key_root = Some(self.heap.root(key));
-            let record = if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
-                let descriptor = self.object_get_own_property_descriptor(&program, &[target, key])?;
-                if descriptor.is_undefined() {
-                    None
-                } else {
-                    Some(self.to_property_descriptor(&program, descriptor)?)
-                }
-            } else {
-                self.ordinary_get_own_property(&program, target, key)?
-                    .map(|(value, attributes)| {
-                        super::super::object_descriptors::PropertyDescriptorRecord::from_attributes(
-                            value, attributes,
-                        )
-                    })
-            };
+            let record = self.own_property_record(&program, target, key)?;
             Ok(record.map(|record| crate::api::DescriptorFields {
                 value: record.value,
                 writable: record.writable,
@@ -72,6 +58,32 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The descriptor record of `key` on `target` (already an object): a Proxy answers through its
+    /// `getOwnPropertyDescriptor` trap, any other object from its own properties.
+    fn own_property_record(
+        &mut self,
+        program: &ResidualProgram,
+        target: Value,
+        key: Value,
+    ) -> Result<Option<super::super::object_descriptors::PropertyDescriptorRecord>, JsError> {
+        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) {
+            let descriptor = self.object_get_own_property_descriptor(program, &[target, key])?;
+            if descriptor.is_undefined() {
+                Ok(None)
+            } else {
+                Ok(Some(self.to_property_descriptor(program, descriptor)?))
+            }
+        } else {
+            Ok(self
+                .ordinary_get_own_property(program, target, key)?
+                .map(|(value, attributes)| {
+                    super::super::object_descriptors::PropertyDescriptorRecord::from_attributes(
+                        value, attributes,
+                    )
+                }))
+        }
     }
 
     pub(crate) fn embedding_enumerable_own_keys(
@@ -110,34 +122,55 @@ impl Vm {
         .map(|key| self.root(key))
         .collect::<Vec<_>>();
         let mut retained = vec![false; keys.len()];
-        let outcome = (|| {
-            let mut enumerable = Vec::with_capacity(keys.len());
-            for (index, key) in keys.iter().enumerate() {
-                let property = self.root_value(*key).expect("own key root is live");
-                if !include_indices
-                    && let Some(text) = self.heap.string(property)
-                        && super::super::object_static::array_index(text.host_string()).is_some() {
-                            continue;
-                        }
-                if !include_symbols && self.heap.is_symbol(property) {
-                    continue;
-                }
-                // As `Object.keys` asks: a pending lazy data property answers from its
-                // attributes without materializing, and a Proxy through its descriptor trap.
-                let found = self.own_property_enumerable(&program, value, property)?;
-                if found.is_some_and(|enumerable| enumerable || !enumerable_only) {
-                    enumerable.push(*key);
-                    retained[index] = true;
-                }
-            }
-            Ok(enumerable)
-        })();
+        let outcome = self.retain_enumerable_keys(
+            &program,
+            value,
+            &keys,
+            &mut retained,
+            include_symbols,
+            include_indices,
+            enumerable_only,
+        );
         for (key, retained) in keys.into_iter().zip(retained) {
             if outcome.is_err() || !retained {
                 self.release_root(key);
             }
         }
         outcome
+    }
+
+    /// Keeps the keys of `value` that `embedding_filtered_own_keys` retains, marking each in
+    /// `retained`, and returns them in order.
+    fn retain_enumerable_keys(
+        &mut self,
+        program: &ResidualProgram,
+        value: Value,
+        keys: &[RootId],
+        retained: &mut [bool],
+        include_symbols: bool,
+        include_indices: bool,
+        enumerable_only: bool,
+    ) -> Result<Vec<RootId>, JsError> {
+        let mut enumerable = Vec::with_capacity(keys.len());
+        for (index, key) in keys.iter().enumerate() {
+            let property = self.root_value(*key).expect("own key root is live");
+            if !include_indices
+                && let Some(text) = self.heap.string(property)
+                    && super::super::object_static::array_index(text.host_string()).is_some() {
+                        continue;
+                    }
+            if !include_symbols && self.heap.is_symbol(property) {
+                continue;
+            }
+            // As `Object.keys` asks: a pending lazy data property answers from its
+            // attributes without materializing, and a Proxy through its descriptor trap.
+            let found = self.own_property_enumerable(program, value, property)?;
+            if found.is_some_and(|enumerable| enumerable || !enumerable_only) {
+                enumerable.push(*key);
+                retained[index] = true;
+            }
+        }
+        Ok(enumerable)
     }
 
     pub(crate) fn embedding_has_property(

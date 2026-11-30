@@ -9,7 +9,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
-use super::call_plan::{CallForm, CallShape};
+use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
 
 /// A field read folded into the call that invokes it: the read's PC, the call's, the call's row (which leaves at the read) and a
 /// returning call's completion.
@@ -61,12 +61,26 @@ fn fold_at(region: &LoopRegion, known: Known<'_>, plans: &impl Fn(WideInstructio
     let at = region.header + j as u32;
     let (plain, returning) = code[j].split_return();
     let shape = CallShape { returning, ..CallShape::of(at, plain, CallForm::Plain) };
-    // One or two arguments: `row_of` takes exactly the arity the native's operation reads (`Math.sqrt(x)`, `Math.min(i, 777)`).
-    (shape.callee == callee && shape.this == receiver && (1..=2).contains(&shape.argc) && j + 1 < code.len() && !region.is_live(at + 1, callee)).then_some(())?;
-    (reads.iter().all(|register| !writes.contains(register)) && !writes.contains(&receiver) && !writes.contains(&callee) && !reads.contains(&callee)).then_some(())?;
+    is_read_call(region, &shape, j, callee, receiver).then_some(())?;
+    moves_are_independent(&reads, &writes, callee, receiver).then_some(())?;
     let row = Decoded { holder: Some(holder), cell, ..row_of(native, &shape)? };
     let completion = shape.returning.then(|| Decoded { a: Some(Source::Register(shape.result)), ..Decoded::step(Step::Return, None) });
     Some(Fold { read: pc, call: region.header + j as u32, row, completion, arithmetic })
+}
+
+/// Whether the call `shape` at the local index `j` is the one the read's value (`callee`, of `receiver`) is called by: its
+/// callee and `this` those registers, one or two arguments (`row_of` takes exactly the arity the native's operation reads,
+/// `Math.sqrt(x)`, `Math.min(i, 777)`), a later instruction, and the callee dead after it.
+fn is_read_call(region: &LoopRegion, shape: &CallShape, j: usize, callee: Register, receiver: Register) -> bool {
+    let at = region.header + j as u32;
+    shape.callee == callee && shape.this == receiver && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc) && j + 1 < region.instructions().len()
+        && !region.is_live(at + 1, callee)
+}
+
+/// Whether the moves and Number rows between the read and the call write neither the receiver nor the callee, and read
+/// nothing they write (so the read's own effects are not seen by them).
+fn moves_are_independent(reads: &[Register], writes: &[Register], callee: Register, receiver: Register) -> bool {
+    reads.iter().all(|register| !writes.contains(register)) && !writes.contains(&receiver) && !writes.contains(&callee) && !reads.contains(&callee)
 }
 
 /// The instructions between the read at `k` and the call they lead to: the call's index `call`, the registers the moves and
@@ -117,22 +131,29 @@ fn leaving_number(region: &LoopRegion, instruction: WideInstruction) -> Option<D
 /// `MathCall` read as the base tier's `Kind`. The libm and two-Number functions are no row.
 pub(crate) fn math_kind(native: quench_runtime::tier_surface::Native) -> Option<Kind> {
     use quench_runtime::staged::call_native::MathCall;
-    use quench_runtime::staged::math::FloatUnary;
     Some(match quench_runtime::vm::number::math_call(native)? {
-        MathCall::Unary(FloatUnary::Sqrt) => Kind::Sqrt,
-        MathCall::Unary(FloatUnary::Floor) => Kind::Floor,
-        MathCall::Unary(FloatUnary::Ceil) => Kind::Ceil,
-        MathCall::Unary(FloatUnary::Trunc) => Kind::Trunc,
-        MathCall::Unary(FloatUnary::Abs) => Kind::Abs,
-        MathCall::Unary(FloatUnary::Round) => Kind::Round,
-        MathCall::Unary(FloatUnary::Fround) => Kind::Fround,
-        MathCall::Unary(FloatUnary::Sign) => Kind::Sign,
+        MathCall::Unary(unary) => unary_kind(unary),
         MathCall::Extreme(true) => Kind::Max,
         MathCall::Extreme(false) => Kind::Min,
         MathCall::Imul => Kind::Imul,
         MathCall::LeadingZeros => Kind::Clz32,
         MathCall::Libm(_) | MathCall::Binary(_) => return None,
     })
+}
+
+/// The Number operation of a one-argument Math function.
+fn unary_kind(unary: quench_runtime::staged::math::FloatUnary) -> Kind {
+    use quench_runtime::staged::math::FloatUnary;
+    match unary {
+        FloatUnary::Sqrt => Kind::Sqrt,
+        FloatUnary::Floor => Kind::Floor,
+        FloatUnary::Ceil => Kind::Ceil,
+        FloatUnary::Trunc => Kind::Trunc,
+        FloatUnary::Abs => Kind::Abs,
+        FloatUnary::Round => Kind::Round,
+        FloatUnary::Fround => Kind::Fround,
+        FloatUnary::Sign => Kind::Sign,
+    }
 }
 
 /// The row a call of `native` with `shape` runs: `charCodeAt`'s `Heap::CharCodeAt` on the receiver and argument, or a Math

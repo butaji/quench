@@ -85,13 +85,24 @@ fn number_guard(kind: Kind, dst: Place, offset: u64, register: Register) -> Resu
 /// `at` is the row the entry enters at (0 for the body's entry, a stub's PC for a resume stub): a Mem
 /// slot's Number guard is emitted only where `layout.entry_reads` says a row reads its entry value.
 pub(crate) fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
-    let orig = |web: Register| layout.homes.orig[usize::from(web)];
-    let slot = |web: Register| u64::from(orig(web)) * SLOT;
     let mut rows = Vec::new();
     if let Some(realm) = layout.realm {
         let row = HeapRow { heap: Heap::Realm, dst: Place::Mem, a: Place::Mem, b: Place::Mem, entry: false };
         rows.push(EntryRow { stencil: base_rows::stencil(row)?, holes: padded_holes([0, realm.offset, realm.global]), declared: false, number: None, int32: None, unbox: None });
     }
+    rows.extend(number_rows(layout, entered, at)?);
+    rows.extend(object_rows(layout)?);
+    let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = rows.into_iter().partition(EntryRow::guards);
+    numbers.extend(rest);
+    Ok(numbers)
+}
+
+/// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots
+/// (`number_guard`), and the entered webs the entry reads as guarded.
+fn number_rows(layout: &Layout, entered: &[usize], at: usize) -> Result<Vec<EntryRow>, String> {
+    let orig = |web: Register| layout.homes.orig[usize::from(web)];
+    let slot = |web: Register| u64::from(orig(web)) * SLOT;
+    let mut rows = Vec::new();
     for (pin, web) in layout.homes.pins.iter().filter(|(_, web)| entered.contains(&usize::from(*web))) {
         rows.push(number_guard(Kind::Guard, Place::Pin(*pin as u8), slot(*web), orig(*web))?);
     }
@@ -107,6 +118,13 @@ pub(crate) fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Resul
             rows.push(number_guard(Kind::Guard, Place::Mem, slot(web), orig(web))?);
         }
     }
+    Ok(rows)
+}
+
+/// The entry rows of the body's objects: the declared guards, the prototypes and shapes it checks, its stores word, and the
+/// captured identities it tests.
+fn object_rows(layout: &Layout) -> Result<Vec<EntryRow>, String> {
+    let mut rows = Vec::new();
     let test = HeapRow { heap: Heap::Declared, dst: Place::Mem, a: Place::Mem, b: Place::Mem, entry: false };
     for EntryGuard { register, languages } in &layout.guards {
         rows.push(EntryRow { stencil: base_rows::stencil(test)?, holes: padded_holes([u64::from(*register) * SLOT, u64::from(*languages), 0]), declared: true, number: None, int32: None, unbox: None });
@@ -129,7 +147,5 @@ pub(crate) fn entry_rows(layout: &Layout, entered: &[usize], at: usize) -> Resul
     for (slot, callee) in &layout.identities {
         rows.push(EntryRow { stencil: base_rows::stencil(identity)?, holes: padded_holes([u64::from(*slot), u64::from(*slot) * SLOT, *callee]), declared: true, number: None, int32: None, unbox: None });
     }
-    let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = rows.into_iter().partition(EntryRow::guards);
-    numbers.extend(rest);
-    Ok(numbers)
+    Ok(rows)
 }

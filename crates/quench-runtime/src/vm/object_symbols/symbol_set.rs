@@ -176,27 +176,7 @@ impl Vm {
             return Err(self.wasm_gc_opaque_error(p));
         }
         if self.is_host_private_symbol(key) {
-            if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) { return Ok(false); }
-            let own = self.ordinary_own_property(p, target, key)?;
-            if let Some((_, attributes)) = own {
-                if attributes.accessor {
-                    if let Some(setter) = attributes.setter.filter(|value| !value.is_undefined()) {
-                        self.call_value(p, setter, receiver, &[value])?;
-                        return Ok(true);
-                    }
-                    return Ok(false);
-                }
-                if !attributes.writable { return Ok(false); }
-            }
-            if !self.is_object_like(receiver) || matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) { return Ok(false); }
-            let descriptor = if self.symbol_property(receiver, key).is_some() {
-                super::super::object_descriptors::PropertyDescriptorRecord::value(value)
-            } else {
-                let mut descriptor = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
-                descriptor.enumerable = Some(false);
-                descriptor
-            };
-            return self.define_own_property_record(p, receiver, key, descriptor);
+            return self.set_host_private_symbol(p, target, key, value, receiver);
         }
         if target == receiver
             && let Some(succeeded) = self.set_plain_symbol_property(target, key, value)
@@ -208,74 +188,149 @@ impl Vm {
         let value_root = self.heap.root(value);
         let receiver_root = self.heap.root(receiver);
         let outcome = (|| {
-            let mut current = target;
-            loop {
-                if let Some((target, handler)) = self.proxy_parts(current) {
-                    return self.proxy_set(
-                        p,
-                        target,
-                        handler,
-                        self.heap.root_value(receiver_root).unwrap(),
-                        PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
-                        self.heap.root_value(value_root).unwrap(),
-                    );
-                }
-                // A symbol key on a non-Proxy object: the own property's value and
-                // attributes, without the descriptor object `[[GetOwnProperty]]` would build.
-                if let Some((_, attributes)) = self.ordinary_own_property(p, current, key)? {
-                    if attributes.accessor {
-                        let Some(setter) =
-                            attributes.setter.filter(|setter| !setter.is_undefined())
-                        else {
-                            return Ok(false);
-                        };
-                        self.call_value(
-                            p,
-                            setter,
-                            self.heap.root_value(receiver_root).unwrap(),
-                            &[self.heap.root_value(value_root).unwrap()],
-                        )?;
-                        return Ok(true);
-                    }
-                    if !attributes.writable {
-                        return Ok(false);
-                    }
-                    break;
-                }
-                current = self.object_get_prototype_of(p, current)?;
-                if current.is_null() {
-                    break;
-                }
-            }
-
-            if !self.is_object_like(receiver) {
-                return Ok(false);
-            }
-            if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
-                return self.set_receiver_proxy_data_property(
-                    p,
-                    self.heap.root_value(receiver_root).unwrap(),
-                    PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
-                    self.heap.root_value(value_root).unwrap(),
-                );
-            }
-            if let Some(attributes) = self.property_attributes(receiver, PropertyKey::symbol(key)) {
-                if attributes.accessor || !attributes.writable {
-                    return Ok(false);
-                }
-            } else if self.symbol_property(receiver, key).is_none()
-                && !self
-                    .object_data(receiver)
-                    .is_some_and(Object::is_extensible)
+            if let Some(result) =
+                self.set_symbol_on_chain(p, target, key, key_root, value_root, receiver_root)?
             {
-                return Ok(false);
+                return Ok(result);
             }
-            self.set_symbol_property(receiver, key, value)?;
-            Ok(true)
+            self.set_symbol_on_receiver(p, receiver, key, value, key_root, value_root, receiver_root)
         })();
         for root in [target_root, key_root, value_root, receiver_root] {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// `[[Set]]` of a host-private symbol `key`: the own property of `target` decides when it
+    /// has one, and the value is then defined on the receiver.
+    fn set_host_private_symbol(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+        value: Value,
+        receiver: Value,
+    ) -> Result<bool, JsError> {
+        if matches!(self.heap.get(target), Some(Cell::Proxy { .. })) { return Ok(false); }
+        let own = self.ordinary_own_property(p, target, key)?;
+        if let Some((_, attributes)) = own {
+            if attributes.accessor {
+                if let Some(setter) = attributes.setter.filter(|value| !value.is_undefined()) {
+                    self.call_value(p, setter, receiver, &[value])?;
+                    return Ok(true);
+                }
+                return Ok(false);
+            }
+            if !attributes.writable { return Ok(false); }
+        }
+        if !self.is_object_like(receiver) || matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) { return Ok(false); }
+        let descriptor = if self.symbol_property(receiver, key).is_some() {
+            super::super::object_descriptors::PropertyDescriptorRecord::value(value)
+        } else {
+            let mut descriptor = super::super::object_descriptors::PropertyDescriptorRecord::data(value);
+            descriptor.enumerable = Some(false);
+            descriptor
+        };
+        self.define_own_property_record(p, receiver, key, descriptor)
+    }
+
+    /// Walks the prototype chain from `target` for the symbol `key`. `Some` is the result the
+    /// set already reached (a Proxy's `[[Set]]`, a setter's call, or a read-only property);
+    /// `None` leaves the write to the receiver, at a writable own data property or past the chain.
+    fn set_symbol_on_chain(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        key: Value,
+        key_root: crate::heap::RootId,
+        value_root: crate::heap::RootId,
+        receiver_root: crate::heap::RootId,
+    ) -> Result<Option<bool>, JsError> {
+        let mut current = target;
+        loop {
+            if let Some((target, handler)) = self.proxy_parts(current) {
+                let receiver = self.heap.root_value(receiver_root).unwrap();
+                let key = PropertyKey::symbol(self.heap.root_value(key_root).unwrap());
+                let value = self.heap.root_value(value_root).unwrap();
+                return self.proxy_set(p, target, handler, receiver, key, value).map(Some);
+            }
+            // A symbol key on a non-Proxy object: the own property's value and
+            // attributes, without the descriptor object `[[GetOwnProperty]]` would build.
+            if let Some((_, attributes)) = self.ordinary_own_property(p, current, key)? {
+                if attributes.accessor {
+                    return self
+                        .call_symbol_setter(p, attributes.setter, receiver_root, value_root)
+                        .map(Some);
+                }
+                if !attributes.writable {
+                    return Ok(Some(false));
+                }
+                return Ok(None);
+            }
+            current = self.object_get_prototype_of(p, current)?;
+            if current.is_null() {
+                return Ok(None);
+            }
+        }
+    }
+
+    /// Calls the setter of an accessor a symbol `[[Set]]` met, with the receiver and the value;
+    /// `false` when the accessor has no setter.
+    fn call_symbol_setter(
+        &mut self,
+        p: &ResidualProgram,
+        setter: Option<Value>,
+        receiver_root: crate::heap::RootId,
+        value_root: crate::heap::RootId,
+    ) -> Result<bool, JsError> {
+        let Some(setter) = setter.filter(|setter| !setter.is_undefined()) else {
+            return Ok(false);
+        };
+        self.call_value(
+            p,
+            setter,
+            self.heap.root_value(receiver_root).unwrap(),
+            &[self.heap.root_value(value_root).unwrap()],
+        )?;
+        Ok(true)
+    }
+
+    /// The write of `set_symbol_property_with_receiver` once the chain leaves it to the
+    /// receiver: a Proxy receiver takes the data property, an ordinary one only where its own
+    /// property is writable, or absent and extensible.
+    fn set_symbol_on_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        key: Value,
+        value: Value,
+        key_root: crate::heap::RootId,
+        value_root: crate::heap::RootId,
+        receiver_root: crate::heap::RootId,
+    ) -> Result<bool, JsError> {
+        if !self.is_object_like(receiver) {
+            return Ok(false);
+        }
+        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+            return self.set_receiver_proxy_data_property(
+                p,
+                self.heap.root_value(receiver_root).unwrap(),
+                PropertyKey::symbol(self.heap.root_value(key_root).unwrap()),
+                self.heap.root_value(value_root).unwrap(),
+            );
+        }
+        if let Some(attributes) = self.property_attributes(receiver, PropertyKey::symbol(key)) {
+            if attributes.accessor || !attributes.writable {
+                return Ok(false);
+            }
+        } else if self.symbol_property(receiver, key).is_none()
+            && !self
+                .object_data(receiver)
+                .is_some_and(Object::is_extensible)
+        {
+            return Ok(false);
+        }
+        self.set_symbol_property(receiver, key, value)?;
+        Ok(true)
     }
 }

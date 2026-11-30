@@ -110,13 +110,7 @@ print(log + " " + hole + " " + a.length + " " + inherited + " " + fill([], 40)[7
     }
 }
 
-/// Per-prototype validity (`heap::ChainCell`): a layout change to one prototype retires only
-/// the cells of chains that hold it, so proofs about other prototypes stay proved, while a
-/// change anywhere on a proof's chain (an add, a delete, a redefinition, a freeze, a
-/// `setPrototypeOf` of a link or a write of `__proto__`) retires it.
-#[test]
-fn a_prototype_change_retires_only_the_chains_that_hold_it() {
-    let program = Engine::specialize(r#"
+const PROTOTYPE_VALIDITY_SOURCE: &str = r#"
         class A { m() { return 1; } }
         class B { m() { return 2; } }
         class C extends A {}
@@ -132,25 +126,18 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
         globalThis.protoWriteC = () => { C.prototype.__proto__ = B.prototype; };
         globalThis.addToObject = () => { Object.prototype.everywhere = 1; };
         globalThis.makeUnrelated = () => { const p = { q: 1 }; const o = Object.create(p); p.r = 2; return o; };
-    "#, "prototype-validity-cells.js").unwrap();
-    let mut vm = Vm::new(TestHost::default());
-    vm.execute(&program).unwrap();
-    let global = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    };
-    let call = |vm: &mut Vm, name: &str| {
-        let function = global(vm, name);
-        vm.call_value(&program, function, Value::UNDEFINED, &[]).unwrap();
-    };
-    let prototype = |vm: &mut Vm, name: &str| {
-        let object = global(vm, name);
-        vm.heap.object(object).unwrap().proto()
-    };
-    let (a_proto, b_proto, c_proto) = (prototype(&mut vm, "a"), prototype(&mut vm, "b"), prototype(&mut vm, "c"));
-    let cells = |vm: &mut Vm| {
-        [a_proto, b_proto, c_proto].map(|proto| vm.chain_cell_to_end(proto).expect("an ordinary chain has a cell"))
-    };
+    "#;
+
+/// Per-prototype validity (`heap::ChainCell`): a layout change to one prototype retires only
+/// the cells of chains that hold it, so proofs about other prototypes stay proved, while a
+/// change anywhere on a proof's chain (an add, a delete, a redefinition, a freeze, a
+/// `setPrototypeOf` of a link or a write of `__proto__`) retires it.
+
+#[test]
+fn a_prototype_change_retires_only_the_chains_that_hold_it() {
+    let (program, mut vm, protos) = prototype_fixture();
+    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name);
+    let cells = |vm: &mut Vm| chain_cells(vm, protos);
 
     let [a, b, c] = cells(&mut vm);
     assert_eq!(vm.chain_cell_to_end(a_proto), Some(a), "proofs about one chain share its cell");
@@ -176,6 +163,13 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
         assert!(a.holds() && c.holds(), "{change} keeps the chains without B.prototype");
         assert!(!b.holds(), "{change} retires B.prototype's chain");
     }
+}
+
+#[test]
+fn prototype_writes_and_retirement_reach_only_the_chains_through_them() {
+    let (program, mut vm, protos) = prototype_fixture();
+    let call = |vm: &mut Vm, name: &str| call_global(vm, &program, name);
+    let cells = |vm: &mut Vm| chain_cells(vm, protos);
 
     let [a, b, c] = cells(&mut vm);
     call(&mut vm, "protoWriteC");
@@ -189,4 +183,34 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
     let [a, ..] = cells(&mut vm);
     vm.heap.dependencies_mut().retire_cells();
     assert!(!a.holds(), "an event no prototype names retires every cell");
+}
+
+/// The program of `PROTOTYPE_VALIDITY_SOURCE`, run in a fresh VM, and the prototypes of `a`, `b`
+/// and `c` it leaves there.
+fn prototype_fixture() -> (crate::ResidualProgram, Vm, [Value; 3]) {
+    let program = Engine::specialize(PROTOTYPE_VALIDITY_SOURCE, "prototype-validity-cells.js").unwrap();
+    let mut vm = Vm::new(TestHost::default());
+    vm.execute(&program).unwrap();
+    let protos = ["a", "b", "c"].map(|name| {
+        let object = global_value(&mut vm, name);
+        vm.heap.object(object).unwrap().proto()
+    });
+    (program, vm, protos)
+}
+
+/// The global `name` of `vm`.
+fn global_value(vm: &mut Vm, name: &str) -> Value {
+    let atom = vm.intern_atom(name);
+    vm.own_property(vm.realm.globals, atom).unwrap()
+}
+
+/// Calls the global function `name` of `program` in `vm`.
+fn call_global(vm: &mut Vm, program: &crate::ResidualProgram, name: &str) {
+    let function = global_value(vm, name);
+    vm.call_value(program, function, Value::UNDEFINED, &[]).unwrap();
+}
+
+/// The chain cell of each of `protos`, an ordinary chain's.
+fn chain_cells(vm: &mut Vm, protos: [Value; 3]) -> [crate::heap::ChainCell; 3] {
+    protos.map(|proto| vm.chain_cell_to_end(proto).expect("an ordinary chain has a cell"))
 }

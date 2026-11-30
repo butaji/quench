@@ -124,17 +124,7 @@ impl FunctionCompiler<'_, '_> {
         // into its slot. The expressions' temporaries are allocated past the window, so they
         // never occupy a slot of it. A primitive literal has no evaluation effect and loads
         // into its slot as a constant.
-        let expressions = values
-            .iter()
-            .filter_map(|argument| {
-                let Some(expression) = argument.as_expression() else {
-                    self.owner
-                        .reject(argument.span(), "spread arguments unsupported");
-                    return None;
-                };
-                Some(expression)
-            })
-            .collect::<Vec<_>>();
+        let expressions = self.argument_expressions(values);
         let base = self.next_reg;
         let targets: Vec<_> = (0..expressions.len()).map(|_| self.reg()).collect();
         let count = targets.len() as u16;
@@ -159,5 +149,20 @@ impl FunctionCompiler<'_, '_> {
         // The arguments' temporaries are dead once their values sit in the window.
         self.next_reg = base + count;
         (base, count)
+    }
+
+    /// The expression of each argument in order; a spread argument is rejected and left out.
+    fn argument_expressions<'v, 'a>(&mut self, values: &'v [Argument<'a>]) -> Vec<&'v Expression<'a>> {
+        values
+            .iter()
+            .filter_map(|argument| {
+                let Some(expression) = argument.as_expression() else {
+                    self.owner
+                        .reject(argument.span(), "spread arguments unsupported");
+                    return None;
+                };
+                Some(expression)
+            })
+            .collect::<Vec<_>>()
     }
 }

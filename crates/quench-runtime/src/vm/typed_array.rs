@@ -1,6 +1,13 @@
 use super::*;
 
+/// The index of the third argument, the optional end of a range.
+const END_ARGUMENT_INDEX: usize = 2;
+/// The width of a swapped pair in `reverse`.
+const REVERSE_SWAP_WIDTH: usize = 2;
+
 mod geometry;
+mod search_join;
+mod copy_slice;
 mod installation;
 mod bulk_operations;
 mod sorting;
@@ -73,27 +80,50 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
+        if let Some(result) = self.typed_array_delegated_native(p, native, this, args) {
+            return result;
+        }
+        let buffer = self.validate_typed_array_method(p, native, this)?;
+        let length = self.typed_array_length(this).unwrap_or_default();
+        self.reject_immutable_backing(p, native, buffer)?;
+        match native {
+            Native::Uint8ArrayReverse => self.typed_array_reverse(p, this, length),
+            Native::Uint8ArrayFill => self.typed_array_fill_native(p, this, args, length),
+            Native::Uint8ArrayCopyWithin => self.typed_array_copy_within(p, this, args, length),
+            Native::Uint8ArraySet => unreachable!("set handled before common validation"),
+            Native::Uint8ArraySubarray => unreachable!("subarray handled before common validation"),
+            Native::Uint8ArraySlice => self.typed_array_slice(p, this, args, length, buffer),
+            Native::Uint8ArrayIncludes | Native::Uint8ArrayIndexOf => {
+                self.typed_array_search(p, native, this, args, length, buffer)
+            }
+            Native::Uint8ArrayJoin | Native::Uint8ArrayToString => {
+                self.typed_array_join(p, native, this, args, length)
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn typed_array_delegated_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Option<Result<Value, JsError>> {
         if native == Native::TypedArrayLastIndexOf {
-            return self.typed_array_last_index_of_native(p, this, args);
+            return Some(self.typed_array_last_index_of_native(p, this, args));
         }
         if native == Native::TypedArraySort {
-            return self.typed_array_sort_native(p, this, args);
+            return Some(self.typed_array_sort_native(p, this, args));
         }
         if native == Native::TypedArrayToLocaleString {
-            let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-                return Err(self.type_error(p, "typed array receiver is invalid".into()));
-            };
-            if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
-                return Err(self.type_error(p, "typed array receiver is invalid".into()));
-            }
-            let length = self.typed_array_length(this).unwrap_or_default();
-            return self.array_to_locale_string_with_length(p, this, length, args);
+            return Some(self.typed_array_to_locale_string(p, this, args));
         }
         if native == Native::Uint8ArraySet {
-            return self.typed_array_set_native(p, this, args);
+            return Some(self.typed_array_set_native(p, this, args));
         }
         if native == Native::Uint8ArraySubarray {
-            return self.typed_array_subarray_native(p, this, args);
+            return Some(self.typed_array_subarray_native(p, this, args));
         }
         if matches!(
             native,
@@ -102,17 +132,20 @@ impl Vm {
                 | Native::TypedArrayToSorted
                 | Native::TypedArrayWith
         ) {
-            return self.typed_array_modern_native(p, native, this, args);
+            return Some(self.typed_array_modern_native(p, native, this, args));
         }
         if let Some(array_native) = super::native_rows::shared_array_native(native) {
-            return self.typed_array_callback_native(p, array_native, this, args);
+            return Some(self.typed_array_callback_native(p, array_native, this, args));
         }
         if native == Native::ArrayBufferIsView {
             let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-            return Ok(Value::boolean(self.is_array_buffer_view(value)));
+            return Some(Ok(Value::boolean(self.is_array_buffer_view(value))));
         }
-        let buffer = self.validate_typed_array_method(p, native, this)?;
-        let length = self.typed_array_length(this).unwrap_or_default();
+        None
+    }
+
+    /// Refuses a write of `native` into a typed array whose backing buffer is immutable.
+    fn reject_immutable_backing(&mut self, p: &ResidualProgram, native: Native, buffer: Value) -> Result<(), JsError> {
         if matches!(
             native,
             Native::Uint8ArrayReverse | Native::Uint8ArrayFill | Native::Uint8ArrayCopyWithin
@@ -125,189 +158,107 @@ impl Vm {
         ) {
             return Err(self.type_error(p, "typed array backing buffer is immutable".into()));
         }
-        match native {
-            Native::Uint8ArrayReverse => {
-                for index in 0..length / 2 {
-                    let other = length - index - 1;
-                    let left = self
-                        .typed_array_get(this, index)
-                        .unwrap_or(Value::UNDEFINED);
-                    let right = self
-                        .typed_array_get(this, other)
-                        .unwrap_or(Value::UNDEFINED);
-                    self.typed_array_set(p, this, index, right)?;
-                    self.typed_array_set(p, this, other, left)?;
-                }
-                Ok(this)
-            }
-            Native::Uint8ArrayFill => self.typed_array_fill_native(p, this, args, length),
-            Native::Uint8ArrayCopyWithin => {
-                let target = self.typed_array_relative_index(p, args.first(), length)?;
-                let start = self.typed_array_relative_index(p, args.get(1), length)?;
-                let end_arg = args.get(2).filter(|value| !value.is_undefined());
-                let end = match end_arg {
-                    Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
-                    None => length,
-                };
-                let count = end.saturating_sub(start).min(length - target);
-                if count > 0 {
-                    self.typed_array_validate_current_write(p, this)?;
-                    let current_length = self.typed_array_length(this).unwrap_or_default();
-                    let count = count
-                        .min(current_length.saturating_sub(target))
-                        .min(current_length.saturating_sub(start));
-                    let (buffer, offset, width) = match self.heap.get(this) {
-                        Some(Cell::TypedArray { buffer, object, .. }) => (*buffer, object.offset, object.native.kind().width()),
-                        _ => unreachable!("typed array receiver was validated"),
-                    };
-                    let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer) else {
-                        unreachable!("typed array backing buffer was validated");
-                    };
-                    let from = offset + start * width;
-                    let to = offset + target * width;
-                    // Copy backing bytes directly to preserve NaN payloads and overlap.
-                    if count > 0 {
-                        bytes.make_mut().copy_within(from..from + count * width, to);
-                    }
-                }
-                Ok(this)
-            }
-            Native::Uint8ArraySet => unreachable!("set handled before common validation"),
-            Native::Uint8ArraySubarray => unreachable!("subarray handled before common validation"),
-            Native::Uint8ArraySlice => {
-                let begin = self.typed_array_relative_index(p, args.first(), length)?;
-                let end_arg = args.get(1).filter(|value| !value.is_undefined());
-                let end = self.typed_array_relative_index(p, end_arg, length)?;
-                let end = if end_arg.is_none() { length } else { end };
-                let start = begin.min(end);
-                let count = end.saturating_sub(begin);
-                let target = self.typed_array_species_create_for_writing(p, this, count)?;
-                let target_buffer = match self.heap.get(target) {
-                    Some(Cell::TypedArray { buffer, .. }) => *buffer,
-                    _ => unreachable!("species result was validated as a typed array"),
-                };
-                let current_length = self.typed_array_length(this).unwrap_or_default();
-                if count > 0
-                    && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
-                {
-                    return Err(self.type_error(p, "typed array receiver is invalid".into()));
-                }
-                let copy_count = count.min(current_length.saturating_sub(start));
-                let source_kind = self.typed_array_kind(this).unwrap();
-                if copy_count > 0 && self.typed_array_kind(target) == Some(source_kind) {
-                    let source_offset =
-                        self.typed_array_byte_offset(this).unwrap() + start * source_kind.width();
-                    let target_offset = self.typed_array_byte_offset(target).unwrap();
-                    let byte_count = copy_count * source_kind.width();
-                    if buffer == target_buffer {
-                        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer)
-                        else {
-                            unreachable!("validated typed array backing buffer");
-                        };
-                        let mut bytes = bytes.make_mut();
-                        // Slice copies forward even when species returns an overlapping view.
-                        for index in 0..byte_count {
-                            bytes[target_offset + index] = bytes[source_offset + index];
-                        }
-                    } else {
-                        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
-                            unreachable!("validated typed array backing buffer");
-                        };
-                        let source_bytes = bytes.read()[source_offset..source_offset + byte_count].to_vec();
-                        let Some(Cell::ArrayBuffer { bytes, .. }) =
-                            self.heap.get_mut(target_buffer)
-                        else {
-                            unreachable!("validated species backing buffer");
-                        };
-                        bytes.make_mut()[target_offset..target_offset + byte_count]
-                            .copy_from_slice(&source_bytes);
-                    }
-                } else {
-                    for index in 0..copy_count {
-                        let value = self
-                            .typed_array_get(this, start + index)
-                            .unwrap_or(Value::UNDEFINED);
-                        self.typed_array_set(p, target, index, value)?;
-                    }
-                }
-                Ok(target)
-            }
-            Native::Uint8ArrayIncludes | Native::Uint8ArrayIndexOf => {
-                if length == 0 {
-                    return Ok(if native == Native::Uint8ArrayIncludes {
-                        Value::FALSE
-                    } else {
-                        Value::number(-1.0)
-                    });
-                }
-                let search = args.first().copied().unwrap_or(Value::UNDEFINED);
-                let from = self.typed_array_relative_index(p, args.get(1), length)?;
-                let invalid_view =
-                    self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer);
-                if native == Native::Uint8ArrayIndexOf && invalid_view {
-                    return Ok(Value::number(-1.0));
-                }
-                let current_length = if native == Native::Uint8ArrayIncludes {
-                    length
-                } else {
-                    self.typed_array_length(this)
-                        .unwrap_or_default()
-                        .min(length)
-                };
-                // A Number search over a Number kind is the staged search over the elements
-                // (`typed_array_find_number`); any other search takes the general comparison.
-                let found = match search.as_number() {
-                    Some(number) if self.typed_array_kind(this).is_some_and(|kind| !kind.is_bigint()) => {
-                        self.typed_array_find_number(this, from, current_length, number, native == Native::Uint8ArrayIncludes)
-                    }
-                    _ => (from..current_length).find(|index| {
-                        let Some(value) = self.typed_array_get(this, *index) else {
-                            return false;
-                        };
-                        if native == Native::Uint8ArrayIncludes {
-                            self.same_value_zero(value, search)
-                        } else {
-                            self.strict_equal(value, search)
-                        }
-                    }),
-                };
-                if native == Native::Uint8ArrayIncludes {
-                    Ok(if found.is_some() {
-                        Value::TRUE
-                    } else {
-                        Value::FALSE
-                    })
-                } else {
-                    Ok(Value::number(found.map_or(-1.0, |index| index as f64)))
-                }
-            }
-            Native::Uint8ArrayJoin | Native::Uint8ArrayToString => {
-                let separator = if native == Native::Uint8ArrayToString {
-                    ",".to_owned()
-                } else {
-                    match args.first().copied() {
-                        Some(value) if !value.is_undefined() => self.to_string(p, value)?,
-                        None => ",".to_owned(),
-                        Some(_) => ",".to_owned(),
-                    }
-                };
-                let mut result = String::new();
-                for index in 0..length {
-                    if index > 0 {
-                        result.push_str(&separator);
-                    }
-                    let value = self
-                        .typed_array_get(this, index)
-                        .unwrap_or(Value::UNDEFINED);
-                    if value.is_null() || value.is_undefined() {
-                        continue;
-                    }
-                    result.push_str(&self.to_string(p, value)?);
-                }
-                Ok(self.heap.alloc_string(result.into()))
-            }
-            _ => unreachable!(),
+        Ok(())
+    }
+
+    /// `toLocaleString` of a typed array: its elements' locale strings, joined.
+    fn typed_array_to_locale_string(&mut self, p: &ResidualProgram, this: Value, args: &[Value]) -> Result<Value, JsError> {
+        let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
+            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+        };
+        if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(*buffer) {
+            return Err(self.type_error(p, "typed array receiver is invalid".into()));
         }
+        let length = self.typed_array_length(this).unwrap_or_default();
+        self.array_to_locale_string_with_length(p, this, length, args)
+    }
+
+    fn typed_array_reverse(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        length: usize,
+    ) -> Result<Value, JsError> {
+        for index in 0..length / REVERSE_SWAP_WIDTH {
+            let other = length - index - 1;
+            let left = self
+                .typed_array_get(this, index)
+                .unwrap_or(Value::UNDEFINED);
+            let right = self
+                .typed_array_get(this, other)
+                .unwrap_or(Value::UNDEFINED);
+            self.typed_array_set(p, this, index, right)?;
+            self.typed_array_set(p, this, other, left)?;
+        }
+        Ok(this)
+    }
+
+    fn typed_array_copy_within(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+        length: usize,
+    ) -> Result<Value, JsError> {
+        let target = self.typed_array_relative_index(p, args.first(), length)?;
+        let start = self.typed_array_relative_index(p, args.get(1), length)?;
+        let end_arg = args.get(END_ARGUMENT_INDEX).filter(|value| !value.is_undefined());
+        let end = match end_arg {
+            Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
+            None => length,
+        };
+        let count = end.saturating_sub(start).min(length - target);
+        if count > 0 {
+            self.typed_array_validate_current_write(p, this)?;
+            let current_length = self.typed_array_length(this).unwrap_or_default();
+            let count = count
+                .min(current_length.saturating_sub(target))
+                .min(current_length.saturating_sub(start));
+            let (buffer, offset, width) = match self.heap.get(this) {
+                Some(Cell::TypedArray { buffer, object, .. }) => (*buffer, object.offset, object.native.kind().width()),
+                _ => unreachable!("typed array receiver was validated"),
+            };
+            let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(buffer) else {
+                unreachable!("typed array backing buffer was validated");
+            };
+            let from = offset + start * width;
+            let to = offset + target * width;
+            // Copy backing bytes directly to preserve NaN payloads and overlap.
+            if count > 0 {
+                bytes.make_mut().copy_within(from..from + count * width, to);
+            }
+        }
+        Ok(this)
+    }
+
+    fn typed_array_slice(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+        length: usize,
+        buffer: Value,
+    ) -> Result<Value, JsError> {
+        let begin = self.typed_array_relative_index(p, args.first(), length)?;
+        let end_arg = args.get(1).filter(|value| !value.is_undefined());
+        let end = self.typed_array_relative_index(p, end_arg, length)?;
+        let end = if end_arg.is_none() { length } else { end };
+        let start = begin.min(end);
+        let count = end.saturating_sub(begin);
+        let target = self.typed_array_species_create_for_writing(p, this, count)?;
+        let target_buffer = match self.heap.get(target) {
+            Some(Cell::TypedArray { buffer, .. }) => *buffer,
+            _ => unreachable!("species result was validated as a typed array"),
+        };
+        let current_length = self.typed_array_length(this).unwrap_or_default();
+        if count > 0
+            && (self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer))
+        {
+            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+        }
+        let copy_count = count.min(current_length.saturating_sub(start));
+        self.typed_array_copy_slice(p, this, target, target_buffer, buffer, start, copy_count)?;
+        Ok(target)
     }
 
     fn typed_array_modern_native(
@@ -326,48 +277,81 @@ impl Vm {
         }
         let length = self.typed_array_length(this).unwrap_or_default();
         if native == Native::TypedArrayAt {
-            let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-            let index = crate::units::to_integer_or_infinity(index);
-            return Ok(crate::staged::typed_elements::element_at(index, length)
-                .and_then(|position| self.typed_array_get(this, position))
-                .unwrap_or(Value::UNDEFINED));
+            return self.typed_array_at(p, this, args, length);
         }
         if native == Native::TypedArrayWith {
-            let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-            let index = crate::units::to_integer_or_infinity(index);
-            let relative = if index < 0.0 {
-                length as f64 + index
-            } else {
-                index
-            };
-            let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-            let converted = if kind.is_bigint()
-            {
-                let value = self.to_bigint(p, value)?;
-                self.heap.alloc(Cell::bigint(value))
-            } else {
-                Value::number(self.to_number(p, value)?)
-            };
-            let current_length = self.typed_array_length(this).unwrap_or_default();
-            if relative < 0.0 || relative >= current_length as f64 || !relative.is_finite() {
-                return Err(self.range_error(p, "typed array index is out of range".into()));
-            }
-            let values = (0..length)
-                .map(|item| {
-                    if item == relative as usize {
-                        converted
-                    } else {
-                        self.typed_array_get(this, item).unwrap_or(Value::UNDEFINED)
-                    }
-                })
-                .collect::<Vec<_>>();
-            let target = self.new_typed_array_of_kind(p, kind, length)?;
-            for (item, value) in values.into_iter().enumerate() {
-                self.typed_array_set(p, target, item, value)?;
-            }
-            return Ok(target);
+            return self.typed_array_with(p, this, args, kind, length);
         }
+        self.typed_array_sorted_copy(p, native, this, args, kind, length)
+    }
 
+    /// `at`: the element at a relative index, `undefined` past either end.
+    fn typed_array_at(&mut self, p: &ResidualProgram, this: Value, args: &[Value], length: usize) -> Result<Value, JsError> {
+        let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let index = crate::units::to_integer_or_infinity(index);
+        return Ok(crate::staged::typed_elements::element_at(index, length)
+            .and_then(|position| self.typed_array_get(this, position))
+            .unwrap_or(Value::UNDEFINED));
+    }
+
+    /// The value `value` takes as an element of a typed array of `kind`: a BigInt or a Number.
+    fn converted_element(&mut self, p: &ResidualProgram, kind: TypedArrayKind, value: Value) -> Result<Value, JsError> {
+        if kind.is_bigint() {
+            let value = self.to_bigint(p, value)?;
+            Ok(self.heap.alloc(Cell::bigint(value)))
+        } else {
+            Ok(Value::number(self.to_number(p, value)?))
+        }
+    }
+
+    /// `with`: a copy of the array with the element at a relative index replaced.
+    fn typed_array_with(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+        kind: TypedArrayKind,
+        length: usize,
+    ) -> Result<Value, JsError> {
+        let index = self.to_number(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let index = crate::units::to_integer_or_infinity(index);
+        let relative = if index < 0.0 {
+            length as f64 + index
+        } else {
+            index
+        };
+        let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
+        let converted = self.converted_element(p, kind, value)?;
+        let current_length = self.typed_array_length(this).unwrap_or_default();
+        if relative < 0.0 || relative >= current_length as f64 || !relative.is_finite() {
+            return Err(self.range_error(p, "typed array index is out of range".into()));
+        }
+        let values = (0..length)
+            .map(|item| {
+                if item == relative as usize {
+                    converted
+                } else {
+                    self.typed_array_get(this, item).unwrap_or(Value::UNDEFINED)
+                }
+            })
+            .collect::<Vec<_>>();
+        let target = self.new_typed_array_of_kind(p, kind, length)?;
+        for (item, value) in values.into_iter().enumerate() {
+            self.typed_array_set(p, target, item, value)?;
+        }
+        return Ok(target);
+    }
+
+    /// `toSorted` and `toReversed`: a sorted or reversed copy, built from rooted values.
+    fn typed_array_sorted_copy(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+        kind: TypedArrayKind,
+        length: usize,
+    ) -> Result<Value, JsError> {
         let comparator = args.first().copied().filter(|value| !value.is_undefined());
         if native == Native::TypedArrayToSorted
             && let Some(value) = comparator
@@ -383,29 +367,7 @@ impl Vm {
         };
         let mut values = Vec::new();
         let mut target = None;
-        let outcome = (|| {
-            for index in 0..length {
-                let this = self.heap.root_value(source).unwrap();
-                let value = self
-                    .typed_array_get(this, index)
-                    .unwrap_or(Value::UNDEFINED);
-                values.push(self.heap.root(value));
-            }
-            if native == Native::TypedArrayToReversed {
-                values.reverse();
-            } else {
-                self.typed_array_sort_values(p, &mut values, comparator)?;
-            }
-            let result = self.new_typed_array_of_kind(p, kind, length)?;
-            let result = self.heap.root(result);
-            target = Some(result);
-            for (index, value) in values.iter().enumerate() {
-                let target = self.heap.root_value(result).unwrap();
-                let value = self.heap.root_value(*value).unwrap();
-                self.typed_array_set(p, target, index, value)?;
-            }
-            Ok(self.heap.root_value(result).unwrap())
-        })();
+        let outcome = self.sorted_copy_outcome(p, native, source, comparator, &mut values, &mut target, kind, length);
         if let Some(target) = target {
             self.heap.release_root(target);
         }
@@ -417,6 +379,42 @@ impl Vm {
         }
         self.heap.release_root(source);
         outcome
+    }
+
+    /// Fills `values` with the source's elements, sorts or reverses them, and writes them into a
+    /// new array (`target`), returning it.
+    fn sorted_copy_outcome(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        source: RootId,
+        comparator: Option<RootId>,
+        values: &mut Vec<RootId>,
+        target: &mut Option<RootId>,
+        kind: TypedArrayKind,
+        length: usize,
+    ) -> Result<Value, JsError> {
+        for index in 0..length {
+            let this = self.heap.root_value(source).unwrap();
+            let value = self
+                .typed_array_get(this, index)
+                .unwrap_or(Value::UNDEFINED);
+            values.push(self.heap.root(value));
+        }
+        if native == Native::TypedArrayToReversed {
+            values.reverse();
+        } else {
+            self.typed_array_sort_values(p, values, comparator)?;
+        }
+        let result = self.new_typed_array_of_kind(p, kind, length)?;
+        let result = self.heap.root(result);
+        *target = Some(result);
+        for (index, value) in values.iter().enumerate() {
+            let target = self.heap.root_value(result).unwrap();
+            let value = self.heap.root_value(*value).unwrap();
+            self.typed_array_set(p, target, index, value)?;
+        }
+        Ok(self.heap.root_value(result).unwrap())
     }
 
     fn new_typed_array_of_kind(

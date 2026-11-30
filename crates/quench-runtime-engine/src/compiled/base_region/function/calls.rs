@@ -4,6 +4,13 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
+use crate::compiled::base_region::call_plan::MAX_NATIVE_ARGUMENTS;
+
+/// The argument count of `parseInt(s, radix)`.
+const PARSE_INT_WITH_RADIX_ARGC: u16 = 2;
+
+/// The Number `parseInt`'s radix is when the radix is ten.
+const PARSE_INT_RADIX_TEN: f64 = 10.0;
 
 /// The row that completes the activation with the register `register` holds.
 pub(crate) fn returned(register: Register) -> Decoded {
@@ -58,7 +65,7 @@ pub(crate) fn method_call_inlined(region: &LoopRegion, pc: u32, sites: &mut Site
 /// evaluation of the call on the callee the site proves.
 pub(crate) fn math_call(region: &LoopRegion, sites: &Sites, shape: &CallShape) -> Option<Vec<Decoded>> {
     use quench_runtime::vm::global_facts::GlobalRead;
-    (shape.form == CallForm::Plain && (1..=2).contains(&shape.argc)).then_some(())?;
+    (shape.form == CallForm::Plain && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc)).then_some(())?;
     let local = (shape.call_pc - region.header) as usize;
     let defined = (0..local).rev().find(|at| region.instructions()[*at].written_registers().any(|register| register == shape.callee))?;
     let GlobalRead::NativeMember { value, native, holder, cell, .. } = *sites.known.globals?.get(&(region.header as usize + defined))? else { return None };
@@ -105,7 +112,7 @@ pub(crate) fn native_call(region: &LoopRegion, sites: &Sites, shape: &CallShape)
         _ => return None,
     };
     let row = match native {
-        Native::ParseInt if shape.argc == 1 || (shape.argc == 2 && radix_is_ten(region, sites, local, shape.window + 1)) =>
+        Native::ParseInt if shape.argc == 1 || (shape.argc == PARSE_INT_WITH_RADIX_ARGC && radix_is_ten(region, sites, local, shape.window + 1)) =>
             Decoded::heap(Heap::ParseInt, Some(shape.result), Some(Source::Register(shape.window)), None),
         Native::StringCharCodeAt if shape.argc == 1 =>
             Decoded::heap(Heap::CharCodeAt, Some(shape.result), Some(Source::Register(shape.this)), Some(Source::Register(shape.window))),
@@ -120,5 +127,5 @@ pub(crate) fn native_call(region: &LoopRegion, sites: &Sites, shape: &CallShape)
 pub(crate) fn radix_is_ten(region: &LoopRegion, sites: &Sites, local: usize, register: Register) -> bool {
     let Some(at) = (0..local).rev().find(|at| region.instructions()[*at].written_registers().any(|written| written == register)) else { return false };
     let load = region.instructions()[at];
-    quench_runtime::staged::meaning::means(load, quench_runtime::staged::meaning::Meaning::LoadConst) && sites.known.constants.get(load.constant_index()).and_then(|value| value.as_number()) == Some(10.0)
+    quench_runtime::staged::meaning::means(load, quench_runtime::staged::meaning::Meaning::LoadConst) && sites.known.constants.get(load.constant_index()).and_then(|value| value.as_number()) == Some(PARSE_INT_RADIX_TEN)
 }

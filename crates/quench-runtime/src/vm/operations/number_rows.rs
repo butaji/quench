@@ -378,6 +378,12 @@ impl<T: PartialOrd> NumberRelationStage<T> for PartialOrderStage {
 /// they admit the same operands.
 pub const SAFE_INTEGER_LIMIT: i64 = 1 << 53;
 
+/// The sign bit of a binary64 word, the one bit a zero remainder keeps from its dividend.
+const BINARY64_SIGN_BIT: u64 = 1 << 63;
+
+/// The magnitude from which the portable truncation returns `i64::MIN`: just under 2^63, the i64 range's edge.
+const PORTABLE_TRUNCATION_BOUND: f64 = 9.2e18;
+
 /// The truncation of a binary64 word to an i64, `i64::MIN` where it is out of range or NaN. `cvttsd2si` (SSE2, the x86-64
 /// baseline) is one instruction with no constant pool, so a stencil may hold it, as it may not a saturating `as`.
 #[cfg(target_arch = "x86_64")]
@@ -391,7 +397,7 @@ pub(crate) fn truncate_i64(value: f64) -> i64 {
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) fn truncate_i64(value: f64) -> i64 {
-    if value.is_nan() || value.abs() >= 9.2e18 { i64::MIN } else { value as i64 }
+    if value.is_nan() || value.abs() >= PORTABLE_TRUNCATION_BOUND { i64::MIN } else { value as i64 }
 }
 
 /// The integer the Number `value` is, of magnitude at most `SAFE_INTEGER_LIMIT` (`-0` as `0`): its
@@ -418,7 +424,7 @@ pub fn integral_remainder(left: f64, right: f64) -> Option<f64> {
         return None;
     }
     let remainder = dividend % divisor;
-    Some(if remainder == 0 { f64::from_bits(left.to_bits() & (1 << 63)) } else { remainder as f64 })
+    Some(if remainder == 0 { f64::from_bits(left.to_bits() & BINARY64_SIGN_BIT) } else { remainder as f64 })
 }
 
 /// Number remainder after operand conversion, the slow path compiled code calls
@@ -441,160 +447,8 @@ pub fn remainder(left: f64, right: f64) -> f64 {
     integral_remainder(left, right).unwrap_or_else(#[inline(always)] || left % right)
 }
 
-/// The parser's binary and unary operator codes, as an instruction's operator field holds them
-/// (oxc's `BinaryOperator` and `UnaryOperator` discriminants), named as the parser names them.
-/// Plain numbers, so the rows that build or test an operator field read them in the stencil build
-/// too; `vm::operations` asserts each equals the parser's.
-#[allow(non_upper_case_globals)]
-pub mod binary_operator {
-    pub const Equality: u32 = 0;
-    pub const Inequality: u32 = 1;
-    pub const StrictEquality: u32 = 2;
-    pub const StrictInequality: u32 = 3;
-    pub const LessThan: u32 = 4;
-    pub const LessEqualThan: u32 = 5;
-    pub const GreaterThan: u32 = 6;
-    pub const GreaterEqualThan: u32 = 7;
-    pub const Addition: u32 = 8;
-    pub const Subtraction: u32 = 9;
-    pub const Multiplication: u32 = 10;
-    pub const Division: u32 = 11;
-    pub const Remainder: u32 = 12;
-    pub(crate) const Exponential: u32 = 13;
-    pub const ShiftLeft: u32 = 14;
-    pub const ShiftRight: u32 = 15;
-    pub const ShiftRightZeroFill: u32 = 16;
-    pub const BitwiseOR: u32 = 17;
-    pub const BitwiseXOR: u32 = 18;
-    pub const BitwiseAnd: u32 = 19;
-    pub(crate) const In: u32 = 20;
-    pub(crate) const Instanceof: u32 = 21;
-}
+#[path = "number_rows/operator_codes.rs"]
+mod operator_codes;
+pub use operator_codes::{binary_operator, equality_binary_operator, equality_operator};
+pub(crate) use operator_codes::unary_operator;
 
-/// The unary operator codes (`binary_operator`'s).
-#[allow(non_upper_case_globals)]
-pub(crate) mod unary_operator {
-    pub(crate) const UnaryPlus: u32 = 0;
-    pub(crate) const UnaryNegation: u32 = 1;
-    pub(crate) const LogicalNot: u32 = 2;
-    pub(crate) const BitwiseNot: u32 = 3;
-    pub(crate) const Typeof: u32 = 4;
-    pub(crate) const Void: u32 = 5;
-    pub(crate) const Delete: u32 = 6;
-}
-
-/// The relations' operator codes: the first of each group (`Equal` and `NotEqual` name two operators each,
-/// `==` and `===`, so a caller that needs one of them must not ask), and the relation a code denotes.
-macro_rules! number_relation_codes {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {
-        impl NumberRelation {
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$relation => [$(binary_operator::$operator),+][0],)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(op: u32) -> Option<Self> {
-                $(
-                    if $(op == binary_operator::$operator)||+ {
-                        return Some(Self::$relation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_relation_rows!(number_relation_codes);
-
-/// The arithmetic operations' operator codes, both ways.
-macro_rules! number_arithmetic_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $specialized_instruction:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        impl NumberArithmetic {
-            /// The binary operator this arithmetic operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline(always)]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_arithmetic_rows!(number_arithmetic_codes);
-
-impl NumberArithmetic {
-    /// Whether the result of two integers is an integer: all but a division.
-    #[inline(always)]
-    pub const fn integral(self) -> bool {
-        !matches!(self, Self::Divide)
-    }
-}
-
-/// The bitwise operations' operator codes, both ways.
-macro_rules! number_bitwise_codes {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        impl NumberBitwise {
-            /// The binary operator this bitwise operation denotes (`from_operator`'s inverse).
-            #[inline]
-            pub fn binary_operator(self) -> u32 {
-                match self {
-                    $(Self::$operation => binary_operator::$operator,)+
-                }
-            }
-
-            #[inline]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == binary_operator::$operator {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-        }
-    };
-}
-number_bitwise_rows!(number_bitwise_codes);
-
-/// Whether an equality operator is strict and whether it is negated; `None` for any other.
-#[inline(always)]
-pub fn equality_operator(op: u32) -> Option<(bool, bool)> {
-    const EQUALITY: u32 = binary_operator::Equality;
-    // The four operators are consecutive from an aligned first, each negation right after
-    // its test and the strict pair after the loose one, so two bits of the offset decide
-    // them, with no table of branches.
-    const NEGATED: u32 = binary_operator::Inequality - EQUALITY;
-    const STRICT: u32 = binary_operator::StrictEquality - EQUALITY;
-    const _: () = assert!(
-        NEGATED == 1
-            && STRICT == 2
-            && binary_operator::StrictInequality - EQUALITY == STRICT | NEGATED
-            && EQUALITY.is_multiple_of(STRICT << 1)
-    );
-    let offset = op.wrapping_sub(EQUALITY);
-    (offset <= STRICT | NEGATED).then_some((offset & STRICT != 0, offset & NEGATED != 0))
-}
-
-/// The equality operator code of `(strict, negated)` (`equality_operator`'s inverse).
-#[inline(always)]
-pub fn equality_binary_operator(strict: bool, negated: bool) -> u32 {
-    match (strict, negated) {
-        (false, false) => binary_operator::Equality,
-        (false, true) => binary_operator::Inequality,
-        (true, false) => binary_operator::StrictEquality,
-        (true, true) => binary_operator::StrictInequality,
-    }
-}

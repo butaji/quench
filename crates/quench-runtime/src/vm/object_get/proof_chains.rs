@@ -2,6 +2,34 @@
 
 use super::*;
 
+/// The answer of a data slot `slot` that the walk found `depth` prototypes up: an own slot for the
+/// receiver, an inherited one otherwise.
+fn data_slot_answer(depth: u8, slot: u32) -> super::super::symbol_load_proof::SymbolLoadAnswer {
+    if depth == 0 {
+        super::super::symbol_load_proof::SymbolLoadAnswer::Own(slot)
+    } else {
+        super::super::symbol_load_proof::SymbolLoadAnswer::Inherited { hops: depth, slot }
+    }
+}
+
+/// The step past a link with no own answer: a null prototype ends the walk absent, any other
+/// prototype is walked to.
+fn proto_link_step(next: Value) -> LinkStep {
+    if next.is_null() {
+        LinkStep::Found(super::super::symbol_load_proof::SymbolLoadAnswer::Absent, Value::UNDEFINED)
+    } else {
+        LinkStep::Next(next)
+    }
+}
+
+/// One link of the proving walk (`prove_load_walk`): a verdict, an answer, or the prototype to
+/// walk to next.
+enum LinkStep {
+    Stop(ProvedLoad),
+    Found(super::super::symbol_load_proof::SymbolLoadAnswer, Value),
+    Next(Value),
+}
+
 impl Vm {
     /// Whether every object from `object` up its prototype chain is ordinary and no arguments
     /// object, so an index key is a string key of its shape like any other.
@@ -138,61 +166,17 @@ impl Vm {
         let mut current = object;
         let mut depth = 0u8;
         let (answer, value) = loop {
-            // Every link, the receiver and each prototype alike, is one whose shape alone
-            // answers the key: an ordinary object or builtin, or an array for a name that is
-            // no index and not `length` (`Array.prototype` holding `constructor` or a
-            // method). A prototype's subject retires the proof on any change to its layout,
-            // whatever its kind (`Object::note_prototype_layout_change`).
-            let Some(link) = self.proved_read_receiver(current, key) else {
-                return Some(ProvedLoad::Unproved);
-            };
-            let link_shape = link.shape();
-            if link.is_module_namespace()
-                || link.deferred_module().is_some()
-                || link.is_arguments_object()
-                || self.shape_is_dictionary(link_shape)
-            {
-                return Some(ProvedLoad::Unproved);
-            }
-            if let Some(slot) = self.property_shape_slot(link_shape, key) {
-                let accessors = self.shape_may_have_accessors(link_shape);
-                let attributes = if accessors { Some(self.slot_attributes(link, slot)?) } else { None };
-                if let Some(attributes) = attributes.filter(|attributes| attributes.accessor) {
-                    // An own accessor is a fact of the receiver's layout as an own data slot
-                    // is (a non-dictionary shape fixes each slot's kind); an inherited one
-                    // is held under the prototypes passed.
-                    if let Ok(slot) = u32::try_from(slot) {
-                        let getter = SymbolLoadAnswer::Getter { hops: depth, slot };
-                        // Only an entry the chain's subjects hold is refined.
-                        if self.prove_symbol_chain(layout, key, prototype, depth, getter, current) {
-                            self.refine_getter_fact(layout, key, depth, slot, current);
-                        }
-                    }
-                    return Some(ProvedLoad::Getter(attributes.getter));
+            match self.prove_link_step(layout, key, prototype, depth, current)? {
+                LinkStep::Stop(verdict) => return Some(verdict),
+                LinkStep::Found(answer, value) => break (answer, value),
+                LinkStep::Next(next) => {
+                    let Some(deeper) = depth.checked_add(1) else {
+                        return Some(ProvedLoad::Unproved);
+                    };
+                    depth = deeper;
+                    current = next;
                 }
-                let value = self.heap.property_get(link, slot)?;
-                let slot = u32::try_from(slot).ok()?;
-                // A non-dictionary shape fixes each slot's kind, so an own data slot is
-                // provable for the shape even where the shape has accessors elsewhere.
-                let answer = if depth == 0 {
-                    SymbolLoadAnswer::Own(slot)
-                } else {
-                    SymbolLoadAnswer::Inherited { hops: depth, slot }
-                };
-                break (answer, value);
             }
-            if link.has_side_descriptors() {
-                return Some(ProvedLoad::Unproved);
-            }
-            let next = link.proto();
-            if next.is_null() {
-                break (SymbolLoadAnswer::Absent, Value::UNDEFINED);
-            }
-            let Some(deeper) = depth.checked_add(1) else {
-                return Some(ProvedLoad::Unproved);
-            };
-            depth = deeper;
-            current = next;
         };
         // The walk's answer stands whether or not it is recorded; an unrecorded one is walked
         // again at its next miss.
@@ -201,6 +185,87 @@ impl Vm {
             SymbolLoadAnswer::Absent => ProvedLoad::Absent,
             _ => ProvedLoad::Value(value),
         })
+    }
+
+    /// One link of `prove_load_walk`, the receiver or a prototype: its shape alone answers `key`
+    /// (`Found`), the walk ends with a verdict (`Stop`), or the walk goes on to the prototype
+    /// `next` (`Next`). `None` where a read the walk needs is missing.
+    fn prove_link_step(
+        &mut self,
+        layout: u32,
+        key: PropertyKey,
+        prototype: Value,
+        depth: u8,
+        current: Value,
+    ) -> Option<LinkStep> {
+        // Every link, the receiver and each prototype alike, is one whose shape alone
+        // answers the key: an ordinary object or builtin, or an array for a name that is
+        // no index and not `length` (`Array.prototype` holding `constructor` or a
+        // method). A prototype's subject retires the proof on any change to its layout,
+        // whatever its kind (`Object::note_prototype_layout_change`).
+        let Some(link) = self.proved_read_receiver(current, key) else {
+            return Some(LinkStep::Stop(ProvedLoad::Unproved));
+        };
+        if self.link_is_opaque(link) {
+            return Some(LinkStep::Stop(ProvedLoad::Unproved));
+        }
+        let link_shape = link.shape();
+        if let Some(slot) = self.property_shape_slot(link_shape, key) {
+            let accessors = self.shape_may_have_accessors(link_shape);
+            let attributes = if accessors { Some(self.slot_attributes(link, slot)?) } else { None };
+            if let Some(attributes) = attributes.filter(|attributes| attributes.accessor) {
+                let verdict = self.prove_accessor_link(layout, key, prototype, depth, current, slot, attributes.getter);
+                return Some(LinkStep::Stop(verdict));
+            }
+            return self.prove_data_link(link, slot, depth);
+        }
+        if link.has_side_descriptors() {
+            return Some(LinkStep::Stop(ProvedLoad::Unproved));
+        }
+        Some(proto_link_step(link.proto()))
+    }
+
+    /// The step of `prove_link_step` on the data slot `slot` of the link `link`, found `depth`
+    /// prototypes up. `None` where the slot's value or index cannot be read.
+    fn prove_data_link(&self, link: &crate::heap::Object, slot: usize, depth: u8) -> Option<LinkStep> {
+        let value = self.heap.property_get(link, slot)?;
+        let slot = u32::try_from(slot).ok()?;
+        Some(LinkStep::Found(data_slot_answer(depth, slot), value))
+    }
+
+    /// Whether the walk must stop at the link `link`: a namespace, a deferred module, an arguments
+    /// object, or a dictionary shape, whose layout does not fix the answer for a key.
+    fn link_is_opaque(&self, link: &crate::heap::Object) -> bool {
+        link.is_module_namespace()
+            || link.deferred_module().is_some()
+            || link.is_arguments_object()
+            || self.shape_is_dictionary(link.shape())
+    }
+
+    /// The verdict of `prove_link_step` on an accessor at `slot` of the link `current`, whose
+    /// `getter` the walk returns. The accessor's getter is recorded for the chain when the
+    /// `depth`-th prototype holds it and the chain's subjects hold the entry.
+    fn prove_accessor_link(
+        &mut self,
+        layout: u32,
+        key: PropertyKey,
+        prototype: Value,
+        depth: u8,
+        current: Value,
+        slot: usize,
+        getter: Option<Value>,
+    ) -> ProvedLoad {
+        // An own accessor is a fact of the receiver's layout as an own data slot
+        // is (a non-dictionary shape fixes each slot's kind); an inherited one
+        // is held under the prototypes passed.
+        if let Ok(slot) = u32::try_from(slot) {
+            let answer = super::super::symbol_load_proof::SymbolLoadAnswer::Getter { hops: depth, slot };
+            // Only an entry the chain's subjects hold is refined.
+            if self.prove_symbol_chain(layout, key, prototype, depth, answer, current) {
+                self.refine_getter_fact(layout, key, depth, slot, current);
+            }
+        }
+        ProvedLoad::Getter(getter)
     }
 
     /// Records `answer` for `key` on receivers of `layout`, held under the subjects of the

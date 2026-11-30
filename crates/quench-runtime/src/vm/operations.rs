@@ -399,24 +399,26 @@ fn numeric_integer_arithmetic_result(operation: NumberArithmetic, left: i32, rig
 mod integer_arithmetic_tests {
     use super::*;
 
+    fn check_integer_operator<const OP: u32>(left: i32, right: i32) {
+        let actual = integer_operator::<OP>(Value::integer(left), Value::integer(right)).unwrap();
+        let expected =
+            Value::number(number_operator::<OP>(f64::from(left), f64::from(right)).unwrap());
+        assert_eq!(actual, expected, "operator={OP} left={left} right={right}");
+        if let Some(raw) = int32_operator::<OP>(left, right) {
+            assert_eq!(Value::integer(raw), actual, "int32 operator={OP} left={left} right={right}");
+        } else {
+            assert!(actual.as_int().is_none(), "int32 declined operator={OP} left={left} right={right}");
+        }
+    }
+
+    fn check_operator_pair(left: i32, right: i32) {
+        check_integer_operator::<ADDITION>(left, right);
+        check_integer_operator::<SUBTRACTION>(left, right);
+        check_integer_operator::<MULTIPLICATION>(left, right);
+    }
+
     #[test]
     fn checked_integer_results_match_general_number_arithmetic() {
-        fn check<const OP: u32>(left: i32, right: i32) {
-            let actual = integer_operator::<OP>(Value::integer(left), Value::integer(right)).unwrap();
-            let expected =
-                Value::number(number_operator::<OP>(f64::from(left), f64::from(right)).unwrap());
-            assert_eq!(actual, expected, "operator={OP} left={left} right={right}");
-            if let Some(raw) = int32_operator::<OP>(left, right) {
-                assert_eq!(Value::integer(raw), actual, "int32 operator={OP} left={left} right={right}");
-            } else {
-                assert!(actual.as_int().is_none(), "int32 declined operator={OP} left={left} right={right}");
-            }
-        }
-        fn pair(left: i32, right: i32) {
-            check::<ADDITION>(left, right);
-            check::<SUBTRACTION>(left, right);
-            check::<MULTIPLICATION>(left, right);
-        }
         let square_boundary = i32::MAX.isqrt();
         let edges = [
             i32::MIN,
@@ -433,7 +435,7 @@ mod integer_arithmetic_tests {
         ];
         for left in edges {
             for right in edges {
-                pair(left, right);
+                check_operator_pair(left, right);
             }
         }
         const SAMPLE_COUNT: usize = 100_000;
@@ -441,7 +443,7 @@ mod integer_arithmetic_tests {
         let mut bits = 0_u64;
         for _ in 0..SAMPLE_COUNT {
             bits = bits.wrapping_add(SAMPLE_STEP);
-            pair(bits as i32, (bits >> i32::BITS) as i32);
+            check_operator_pair(bits as i32, (bits >> i32::BITS) as i32);
         }
     }
 }
@@ -1417,68 +1419,85 @@ impl Vm {
 /// `native`'s family, by the families' own membership tests in their precedence order: the
 /// string, RegExp and Math methods belong to none of the families after them.
 fn native_family(native: Native) -> NativeFamily {
+    Self::native_family_head(native)
+        .or_else(|| Self::native_family_middle(native))
+        .or_else(|| Self::native_family_tail(native))
+        .unwrap_or(NativeFamily::Table)
+}
+
+fn native_family_head(native: Native) -> Option<NativeFamily> {
     use NativeFamily as F;
     match native {
-        Native::WasmExportedFunction => return F::WasmExport,
-        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => return F::Generator,
+        Native::WasmExportedFunction => return Some(F::WasmExport),
+        Native::GeneratorNext | Native::GeneratorReturn | Native::GeneratorThrow => return Some(F::Generator),
         _ => {}
     }
     if native.is_string_regexp_or_math() {
-        return F::Table;
+        return Some(F::Table);
     }
     if native.is_array_callback() {
-        return F::ArrayCallback;
+        return Some(F::ArrayCallback);
     }
     if super::string::is_string_html_method(native) {
-        return F::StringHtml;
+        return Some(F::StringHtml);
     }
     if Self::is_finalization_native(native) {
-        return F::Finalization;
+        return Some(F::Finalization);
     }
     if Self::is_disposal_native(native) {
-        return F::Disposal;
+        return Some(F::Disposal);
     }
     if Self::is_collection_native(native) {
-        return F::Collection;
+        return Some(F::Collection);
     }
     #[cfg(feature = "wasm")]
     if super::wasm_js::is_wasm_js_native(native) {
-        return F::WasmJs;
+        return Some(F::WasmJs);
     }
+    None
+}
+
+fn native_family_middle(native: Native) -> Option<NativeFamily> {
+    use NativeFamily as F;
     match native {
         Native::ShadowRealmEvaluate
         | Native::ShadowRealmImportValue
         | Native::ShadowRealmImportValueFulfilled
-        | Native::ShadowRealmWrappedFunction => return F::ShadowRealm,
-        Native::ShadowRealm => return F::ShadowRealmCalled,
-        Native::WeakMap | Native::WeakSet | Native::WeakRef => return F::WeakCalled,
+        | Native::ShadowRealmWrappedFunction => return Some(F::ShadowRealm),
+        Native::ShadowRealm => return Some(F::ShadowRealmCalled),
+        Native::WeakMap | Native::WeakSet | Native::WeakRef => return Some(F::WeakCalled),
         _ => {}
     }
     if native.is_typed_array_method() || native.is_typed_array_iterator() {
-        return F::TypedArray;
+        return Some(F::TypedArray);
     }
     if native.is_typed_array_constructor() {
-        return F::TypedArrayCalled;
+        return Some(F::TypedArrayCalled);
     }
     if native.is_atomics_native() {
-        return F::Atomics;
+        return Some(F::Atomics);
     }
+    None
+}
+
+fn native_family_tail(native: Native) -> Option<NativeFamily> {
+    use NativeFamily as F;
     match native {
-        Native::Test262Agent => return F::Test262Agent,
-        _ if native.is_bigint_native() => return F::BigInt,
-        _ if native.is_promise_native() => return F::Promise,
+        Native::Test262Agent => return Some(F::Test262Agent),
+        _ if native.is_bigint_native() => return Some(F::BigInt),
+        _ if native.is_promise_native() => return Some(F::Promise),
         Native::AsyncFromSyncValue
         | Native::AsyncFromSyncValueRejected
         | Native::AsyncGeneratorReturnFulfilled
         | Native::AsyncGeneratorReturnRejected
-        | Native::AsyncGeneratorDelegateReturnStart => return F::AsyncReaction,
-        _ if native.is_object_static() => return F::ObjectStatic,
-        Native::LazyDataProperty => return F::LazyDataProperty,
-        Native::ProxyRevoke => return F::ProxyRevoke,
-        _ if native.is_data_view_native() => return F::DataView,
+        | Native::AsyncGeneratorDelegateReturnStart => return Some(F::AsyncReaction),
+        _ if native.is_object_static() => return Some(F::ObjectStatic),
+        Native::LazyDataProperty => return Some(F::LazyDataProperty),
+        Native::ProxyRevoke => return Some(F::ProxyRevoke),
+        _ if native.is_data_view_native() => return Some(F::DataView),
         _ => {}
     }
-    F::Table
+    None
 }
 }
 

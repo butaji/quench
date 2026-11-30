@@ -161,14 +161,20 @@ impl Vm {
         self.bind_activation_registers(&mut frame, function, context, args, captured_this, observable);
         self.frames.push(frame);
         let frame_index = self.frames.len() - 1;
-        if id == super::super::ROOT_FUNCTION_ID
-            && self.programs.is_module(self.frames.last().unwrap().program)
-        {
+        if id == super::super::ROOT_FUNCTION_ID {
+            self.promote_module_frame(frame_index);
+        }
+        Ok(frame_index)
+    }
+
+    /// Promotes the environment of the module root activation `frame_index` to its program's module
+    /// environment, when its program is a module.
+    fn promote_module_frame(&mut self, frame_index: usize) {
+        if self.programs.is_module(self.frames[frame_index].program) {
             let environment = self.promote_frame_environment(frame_index);
             self.programs
                 .set_module_environment(self.frames[frame_index].program, environment);
         }
-        Ok(frame_index)
     }
 
     /// Binds an activation's implicit bindings, then its registers and parameters, once its

@@ -104,15 +104,7 @@ fn shape_hit(row: &Decoded, held: &Proved) -> bool {
 fn after(row: &Decoded, before: &Proved) -> Proved {
     let mut proved = before.clone();
     if may_reshape(row) {
-        if !shape_hit(row, before) {
-            proved.shapes.clear();
-            proved.flats.clear();
-            proved.loop_held.clear();
-        } else if matches!(row.heap, Some(Heap::SiteStore)) {
-            // A store writes a slot a folded prototype read (`constant_read`) may hold, so the class shapes go; the
-            // loop receivers' flat shapes stay, the write changing no shape or form.
-            proved.shapes.clear();
-        }
+        reshape(row, before, &mut proved);
     }
     if clears_stores(row) {
         proved.stores = false;
@@ -133,11 +125,28 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
     if let (Some(dst), Some(source)) = (row.dst, source) && dst != source {
         proved.copies.push((dst, source));
     }
-    // A held read checked its receiver's shape and link, which hold after it (the check left the body otherwise).
+    shape_read(row, &mut proved);
+    proved
+}
+
+/// The shapes a row that may reshape an object leaves proved: all of them where its receiver's shape is not the one proved,
+/// and the class shapes where it stores (a store writes a slot a folded prototype read (`constant_read`) may hold, the loop
+/// receivers' flat shapes staying, the write changing no shape or form).
+fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
+    if !shape_hit(row, before) {
+        proved.shapes.clear();
+        proved.flats.clear();
+        proved.loop_held.clear();
+    } else if matches!(row.heap, Some(Heap::SiteStore)) {
+        proved.shapes.clear();
+    }
+}
+
+/// A held read checked its receiver's shape and link, which hold after it (the check left the body otherwise).
+fn shape_read(row: &Decoded, proved: &mut Proved) {
     if row.class_read && let Some(register) = row.a.and_then(register_of) && !proved.shapes.contains(&register) {
         proved.shapes.push(register);
     }
-    proved
 }
 
 /// The receiver an inline-cache access names is a direct object after it, established by the body.

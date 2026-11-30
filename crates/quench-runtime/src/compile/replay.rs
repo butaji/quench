@@ -802,43 +802,77 @@ pub(crate) fn recompile_source(
     program: &crate::bytecode::ResidualProgram,
     id: u32,
 ) -> Result<Recompiled, String> {
-    use super::{Compiler, Constant, SpecializationMode, capture_layout, liveness};
     let replay = program.replay.as_deref().ok_or("the program keeps no replay")?;
-    let function_replay = replay
-        .functions
-        .get(&id)
-        .ok_or("the function is not replayable")?;
+    let function_replay = replay.functions.get(&id).ok_or("the function is not replayable")?;
     let source = program.source.as_ref().ok_or("the program keeps no source")?;
     if source.base != 0 {
         return Err("the program keeps part of its compiled source".into());
     }
     let text: &str = &source.text;
-    let header = program
-        .functions
-        .get(id as usize)
-        .ok_or("no such function")?
-        .header();
+    let header = program.functions.get(id as usize).ok_or("no such function")?.header();
     let (start, end) = function_replay
         .call
         .source_span(header.source_span)
         .ok_or("the function has no source span")?;
+    let snippet = replay_snippet(program, text, replay, &function_replay.call, start, end)?;
+    // Sized as a program's parse is (`lazy_bodies::arena`, 32 bytes per source byte), so a large
+    // function's tree fits its first chunk instead of adding chunks past the 6 bytes per byte here.
+    let allocator = super::lazy_bodies::arena(&snippet.wrapped);
+    let mut parsed = parse_wrapped(&allocator, &snippet.wrapped, replay.source_type)?;
+    oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(snippet.delta), &mut parsed.program);
+    let lazy_bodies = lazy_bodies_within(&replay.lazy_bodies, start, end);
+    super::lazy_bodies::stand_in(&allocator, &mut parsed.program, &lazy_bodies);
+    let atoms = ReplayAtoms { table: &program.atoms, index: &replay.atoms, specialized: replay.specialized };
+    let mut compiler = replay_compiler(program, replay, text, &atoms);
+    configure_replay(&mut compiler, program, replay, &parsed.program, snippet.delta);
+    configure_sites(&mut compiler, program, id, replay);
+    compiler.lazy_bodies = lazy_bodies;
+    compiler.seek(function_replay.entry);
+    compile_replayed_call(&mut compiler, &function_replay.call, &parsed.program, id)?;
+    let mut function = finish_replayed(&mut compiler, program, id, function_replay)?;
+    // The function making this one named it after compiling it.
+    function.inferred_name = header.inferred_name;
+    let entries = replay_entries(&compiler, program);
+    Ok(Recompiled { function, entries })
+}
+
+/// The source a replay of one function parses: its span wrapped as the call needs, and the
+/// shift that puts the parsed spans back at the source's offsets.
+struct ReplaySnippet {
+    wrapped: String,
+    delta: u32,
+}
+
+fn replay_snippet(
+    program: &crate::bytecode::ResidualProgram,
+    text: &str,
+    replay: &ProgramReplay,
+    call: &ReplayCall,
+    start: u32,
+    end: u32,
+) -> Result<ReplaySnippet, String> {
     let snippet = text
         .get(start as usize..end as usize)
         .ok_or("the source span lies outside the source")?;
     let strict = replay.module_goal
-        || match &function_replay.call {
+        || match call {
             ReplayCall::Plain(context) => context.inherited_strict,
             ReplayCall::Arrow(context) => context.inherited_strict,
             ReplayCall::ObjectMethod(context) => context.inherited_strict,
             ReplayCall::ClassMethod(_) => true,
         };
-    let (prefix, suffix) = replay_wrapper(&function_replay.call, strict);
+    let (prefix, suffix) = replay_wrapper(call, strict);
     let prefix = documented_prefix(program, text, start, prefix);
-    let wrapped = format!("{prefix}{snippet}{suffix}");
-    // Sized as a program's parse is (`lazy_bodies::arena`, 32 bytes per source byte), so a large
-    // function's tree fits its first chunk instead of adding chunks past the 6 bytes per byte here.
-    let allocator = super::lazy_bodies::arena(&wrapped);
-    let mut parsed = super::annex_b_targets::parse_program(&allocator, &wrapped, replay.source_type);
+    let delta = start.wrapping_sub(prefix.len() as u32);
+    Ok(ReplaySnippet { wrapped: format!("{prefix}{snippet}{suffix}"), delta })
+}
+
+fn parse_wrapped<'a>(
+    allocator: &'a oxc_allocator::Allocator,
+    wrapped: &'a str,
+    source_type: oxc_span::SourceType,
+) -> Result<oxc_parser::ParserReturn<'a>, String> {
+    let parsed = super::annex_b_targets::parse_program(allocator, wrapped, source_type);
     if parsed.stack_exhausted || !parsed.diagnostics.is_empty() {
         return Err(format!(
             "the function's source does not parse alone: {}",
@@ -848,30 +882,41 @@ pub(crate) fn recompile_source(
                 .map_or_else(String::new, ToString::to_string)
         ));
     }
-    let delta = start.wrapping_sub(prefix.len() as u32);
-    oxc_ast_visit::VisitMut::visit_program(&mut ShiftSpans(delta), &mut parsed.program);
-    // The bodies in the function's source the load compiled from their source parsed again,
-    // its own included.
-    let lazy_bodies: rustc_hash::FxHashSet<u32> = {
-        let from = replay.lazy_bodies.partition_point(|body| *body < start);
-        let to = replay.lazy_bodies.partition_point(|body| *body < end);
-        replay.lazy_bodies[from..to].iter().copied().collect()
-    };
-    super::lazy_bodies::stand_in(&allocator, &mut parsed.program, &lazy_bodies);
-    let views = &replay.views;
-    let atoms = ReplayAtoms {
-        table: &program.atoms,
-        index: &replay.atoms,
-        specialized: replay.specialized,
-    };
+    Ok(parsed)
+}
+
+/// The bodies in the function's source (`start..end`) the load compiled from their source parsed
+/// again, its own included.
+fn lazy_bodies_within(all: &[u32], start: u32, end: u32) -> rustc_hash::FxHashSet<u32> {
+    let from = all.partition_point(|body| *body < start);
+    let to = all.partition_point(|body| *body < end);
+    all[from..to].iter().copied().collect()
+}
+
+/// A compiler replaying one function of the program, over the program's atoms.
+fn replay_compiler<'a>(
+    program: &'a crate::bytecode::ResidualProgram,
+    replay: &ProgramReplay,
+    text: &'a str,
+    atoms: &'a ReplayAtoms<'a>,
+) -> super::Compiler<'a> {
     let mode = if replay.specialized {
-        SpecializationMode::Enabled
+        super::SpecializationMode::Enabled
     } else {
-        SpecializationMode::Disabled
+        super::SpecializationMode::Disabled
     };
-    let mut compiler = Compiler::new(&program.source_name, text, mode, &atoms, FxHashMap::default());
+    super::Compiler::new(&program.source_name, text, mode, atoms, FxHashMap::default())
+}
+
+/// Points a replay compiler at the function's parsed source and the program's type and atom facts.
+fn configure_replay<'p>(
+    compiler: &mut super::Compiler<'p>,
+    program: &'p crate::bytecode::ResidualProgram,
+    replay: &'p ProgramReplay,
+    parsed: &oxc_ast::ast::Program<'_>,
+    delta: u32,
+) {
     compiler.source_comments = parsed
-        .program
         .comments
         .iter()
         .map(|comment| {
@@ -886,11 +931,17 @@ pub(crate) fn recompile_source(
     compiler.root_strict = replay.root_strict;
     compiler.module_goal = replay.module_goal;
     compiler.constant_index = ConstantIndex::Replay {
-        hashes: views
+        hashes: replay
+            .views
             .constants
             .get_or_init(|| constant_hashes(&program.constants)),
         constants: &program.constants,
     };
+}
+
+/// Points a replay compiler at the program's tables: each site table reads the entries the
+/// function's replay continues from, and the function table reads the function's record.
+fn configure_sites<'p>(compiler: &mut super::Compiler<'p>, program: &'p crate::bytecode::ResidualProgram, id: u32, replay: &'p ProgramReplay) {
     compiler.constants = SiteTable::replay(&program.constants, 0);
     // A replay reads method sites from the program (`Compiler::method_arguments`).
     compiler.method_sites = SiteTable::replay(&[], 0);
@@ -907,25 +958,32 @@ pub(crate) fn recompile_source(
         record: None,
     };
     compiler.replay_target = Some((id, &replay.exits));
-    compiler.lazy_bodies = lazy_bodies;
     compiler.name_shared_sites = super::NameSharedSites::Replay(&replay.name_shared_sites);
-    compiler.seek(function_replay.entry);
-    let made = match &function_replay.call {
+}
+
+/// Compiles the wrapped source's function as `call` says the load compiled it: it must be
+/// function `id`, and compile without errors.
+fn compile_replayed_call(
+    compiler: &mut super::Compiler<'_>,
+    call: &ReplayCall,
+    program: &oxc_ast::ast::Program<'_>,
+    id: u32,
+) -> Result<(), String> {
+    let made = match call {
         ReplayCall::Plain(context) => {
-            let function = wrapped_function(&parsed.program)
-                .ok_or("the wrapped source holds no function")?;
+            let function = wrapped_function(program).ok_or("the wrapped source holds no function")?;
             compiler.compile_plain_function(function, context.clone())
         }
         ReplayCall::Arrow(context) => {
-            let arrow = wrapped_arrow(&parsed.program).ok_or("the wrapped source holds no arrow")?;
+            let arrow = wrapped_arrow(program).ok_or("the wrapped source holds no arrow")?;
             compiler.compile_replayable_arrow(arrow, context.clone())
         }
         ReplayCall::ObjectMethod(context) => {
-            let function = wrapped_object_method(&parsed.program).ok_or("the wrapped source holds no method")?;
+            let function = wrapped_object_method(program).ok_or("the wrapped source holds no method")?;
             compiler.compile_replayable_object_method(function, context.clone())
         }
         ReplayCall::ClassMethod(context) => {
-            let method = wrapped_class_method(&parsed.program).ok_or("the wrapped source holds no method")?;
+            let method = wrapped_class_method(program).ok_or("the wrapped source holds no method")?;
             compiler.compile_replayable_class_method(method, context.clone())
         }
     };
@@ -935,6 +993,17 @@ pub(crate) fn recompile_source(
     if let Some(error) = compiler.errors.first() {
         return Err(format!("the replay failed to compile: {}", error.message));
     }
+    Ok(())
+}
+
+/// The record of the replayed function, lowered and with its captures and rewrites applied.
+fn finish_replayed<'p>(
+    compiler: &mut super::Compiler<'p>,
+    program: &'p crate::bytecode::ResidualProgram,
+    id: u32,
+    function_replay: &FunctionReplay,
+) -> Result<crate::bytecode::Function, String> {
+    use super::{Constant, capture_layout, liveness};
     let mut function = std::mem::take(&mut compiler.functions)
         .into_replayed()
         .ok_or("the replay made no record")?;
@@ -951,12 +1020,15 @@ pub(crate) fn recompile_source(
         solved,
     );
     function.shrink_to_fit();
-    // The function making this one named it after compiling it.
-    function.inferred_name = header.inferred_name;
-    #[cfg_attr(not(feature = "verify-replay"), allow(unused_mut))]
+    Ok(function)
+}
+
+#[cfg(feature = "verify-replay")]
+fn replay_entries(
+    compiler: &super::Compiler<'_>,
+    program: &crate::bytecode::ResidualProgram,
+) -> Vec<(&'static str, usize, String, String)> {
     let mut entries = Vec::new();
-    #[cfg(feature = "verify-replay")]
-    {
     fn written<T: Clone + std::fmt::Debug>(
         entries: &mut Vec<(&'static str, usize, String, String)>,
         table: &'static str,
@@ -989,8 +1061,15 @@ pub(crate) fn recompile_source(
     written(&mut entries, "regexp_literal_sites", &compiler.regexp_literal_sites);
     written(&mut entries, "literal_templates", &compiler.literal_templates);
     written(&mut entries, "superinstructions", &compiler.superinstructions);
-    }
-    Ok(Recompiled { function, entries })
+    entries
+}
+
+#[cfg(not(feature = "verify-replay"))]
+fn replay_entries(
+    _compiler: &super::Compiler<'_>,
+    _program: &crate::bytecode::ResidualProgram,
+) -> Vec<(&'static str, usize, String, String)> {
+    Vec::new()
 }
 
 impl ShiftSpans {

@@ -2,6 +2,40 @@
 
 use super::*;
 
+/// What one environment record's scope says about a name.
+enum ScopeName {
+    /// The scope binds the name.
+    Bound(crate::bytecode::EvalBinding),
+    /// The scope declares the name as an environment atom without a binding: the walk stops.
+    Opaque,
+    /// The scope does not mention the name.
+    Unbound,
+}
+
+/// The binding of `atom` that the binding site `site_pc` of `metadata` declares, if any.
+fn site_binding(metadata: &crate::bytecode::Function, site_pc: u32, atom: Atom) -> Option<crate::bytecode::EvalBinding> {
+    let index = metadata.binding_sites.binary_search_by_key(&site_pc, |site| site.resume_pc).ok()?;
+    metadata.binding_sites[index].bindings.iter().find(|binding| binding.atom == atom).copied()
+}
+
+/// `binding` as seen `depth` environments out: a local becomes a capture of that depth, and a capture's
+/// depth grows by it. `None` when the depth overflows.
+fn binding_from_depth(mut binding: crate::bytecode::EvalBinding, depth: u16) -> Option<crate::bytecode::EvalBinding> {
+    binding.location = match binding.location {
+        crate::bytecode::EvalBindingLocation::Local(slot) => {
+            crate::bytecode::EvalBindingLocation::Capture { depth, slot }
+        }
+        crate::bytecode::EvalBindingLocation::Capture {
+            depth: inherited,
+            slot,
+        } => crate::bytecode::EvalBindingLocation::Capture {
+            depth: depth.checked_add(1)?.checked_add(inherited)?,
+            slot,
+        },
+    };
+    Some(binding)
+}
+
 impl Vm {
     pub(in crate::vm) fn name_binding(
         &self,
@@ -10,16 +44,8 @@ impl Vm {
     ) -> Option<crate::bytecode::EvalBinding> {
         let program = self.programs.get(caller.program())?;
         let metadata = program.function_get(caller.function() as usize)?;
-        if let Some(site_pc) = caller.binding_site()
-            && let Ok(index) = metadata
-                .binding_sites
-                .binary_search_by_key(&site_pc, |site| site.resume_pc)
-            && let Some(binding) = metadata.binding_sites[index]
-                .bindings
-                .iter()
-                .find(|binding| binding.atom == atom)
-        {
-            return Some(*binding);
+        if let Some(binding) = caller.binding_site().and_then(|site_pc| site_binding(metadata, site_pc, atom)) {
+            return Some(binding);
         }
         if let Some(binding) = metadata.name_bindings.get(atom) {
             return Some(binding);
@@ -38,50 +64,34 @@ impl Vm {
             ..
         }) = self.heap.environment(environment)
         {
-            let (program, binding_site_pc) = (&scope.program(), &scope.binding_site_pc());
-            if let Some(program) = program.and_then(|id| {
-                self.programs
-                    .get(super::super::program_store::ProgramId::from_raw(id))
-            }) && let Some(metadata) = program.function_get(*function as usize)
-            {
-                let scoped_binding = binding_site_pc
-                    .and_then(|pc| {
-                        metadata
-                            .binding_sites
-                            .binary_search_by_key(&pc, |site| site.resume_pc)
-                            .ok()
-                    })
-                    .and_then(|index| {
-                        metadata.binding_sites[index]
-                            .bindings
-                            .iter()
-                            .find(|binding| binding.atom == atom)
-                    })
-                    .copied();
-                if scoped_binding.is_none() && metadata.declares_environment_atom(atom) {
-                    return None;
-                }
-                let binding = scoped_binding.or_else(|| metadata.name_bindings.get(atom));
-                if let Some(mut binding) = binding {
-                    binding.location = match binding.location {
-                        crate::bytecode::EvalBindingLocation::Local(slot) => {
-                            crate::bytecode::EvalBindingLocation::Capture { depth, slot }
-                        }
-                        crate::bytecode::EvalBindingLocation::Capture {
-                            depth: inherited,
-                            slot,
-                        } => crate::bytecode::EvalBindingLocation::Capture {
-                            depth: depth.checked_add(1)?.checked_add(inherited)?,
-                            slot,
-                        },
-                    };
-                    return Some(binding);
-                }
+            match self.record_scope_name(scope.program(), *function, scope.binding_site_pc(), atom) {
+                ScopeName::Bound(binding) => return binding_from_depth(binding, depth),
+                ScopeName::Opaque => return None,
+                ScopeName::Unbound => {}
             }
             environment = self.skip_with_environment_layers(*parent)?;
             depth = depth.checked_add(1)?;
         }
         None
+    }
+
+    /// What the scope of an environment record, its program `program` and function `function`, says
+    /// about `atom`, at the record's binding site `binding_site_pc` when it has one.
+    fn record_scope_name(&self, program: Option<u32>, function: u32, binding_site_pc: Option<u32>, atom: Atom) -> ScopeName {
+        let Some(program) = program.and_then(|id| self.programs.get(super::super::program_store::ProgramId::from_raw(id))) else {
+            return ScopeName::Unbound;
+        };
+        let Some(metadata) = program.function_get(function as usize) else {
+            return ScopeName::Unbound;
+        };
+        let scoped_binding = binding_site_pc.and_then(|pc| site_binding(metadata, pc, atom));
+        if scoped_binding.is_none() && metadata.declares_environment_atom(atom) {
+            return ScopeName::Opaque;
+        }
+        match scoped_binding.or_else(|| metadata.name_bindings.get(atom)) {
+            Some(binding) => ScopeName::Bound(binding),
+            None => ScopeName::Unbound,
+        }
     }
 
     pub(super) fn name_not_defined(&mut self, p: &ResidualProgram, atom: Atom) -> JsError {

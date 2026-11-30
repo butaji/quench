@@ -87,12 +87,12 @@
 ../../quench-runtime-engine/src/compiled/base_body.rs Operation:Throw 1
 ../../quench-runtime-engine/src/compiled/base_region/adds.rs Operation:Protocol 1
 ../../quench-runtime-engine/src/compiled/base_region/adds.rs Operation:SetField 1
-../../quench-runtime-engine/src/compiled/base_region/call_plan.rs Meaning:MethodCall 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs Meaning:Binary 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs Operation:ElementRead 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs Operation:SetField 1
 ../../quench-runtime-engine/src/compiled/base_region/call_plan/inline.rs op:Return 1
+../../quench-runtime-engine/src/compiled/base_region/call_plan/shape.rs Meaning:MethodCall 1
 ../../quench-runtime-engine/src/compiled/base_region/callees.rs Meaning:MethodCall 1
 ../../quench-runtime-engine/src/compiled/base_region/callees.rs Operation:CompareJump 1
 ../../quench-runtime-engine/src/compiled/base_region/declared.rs Meaning:CompareJump 1
@@ -375,10 +375,8 @@
 ../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Unary 1
 ../../quench-runtime-engine/src/compiled/meaning_compiled.rs Operation:Void 1
 ../../quench-runtime-engine/src/compiled/osr_compile.rs Operation:ElementRead 1
-../../quench-runtime-engine/src/compiled/osr_loop.rs Operation:JumpIf 2
-../../quench-runtime-engine/src/compiled/osr_loop.rs Operation:LoadCapture 2
-../../quench-runtime-engine/src/compiled/osr_loop.rs Operation:Move 3
-../../quench-runtime-engine/src/compiled/osr_loop.rs Operation:StoreCapture 1
+../../quench-runtime-engine/src/compiled/osr_loop/checks.rs Operation:StoreCapture 1
+../../quench-runtime-engine/src/compiled/osr_loop/helpers.rs Operation:Move 1
 ../../quench-runtime-engine/src/compiled/osr_loop/lifetime.rs Operation:ElementRead 1
 ../../quench-runtime-engine/src/compiled/osr_loop/lifetime.rs Operation:ElementWrite 1
 ../../quench-runtime-engine/src/compiled/osr_loop/lifetime.rs Operation:Move 1
@@ -389,6 +387,9 @@
 ../../quench-runtime-engine/src/compiled/osr_loop/stores.rs Operation:GlobalWrite 1
 ../../quench-runtime-engine/src/compiled/osr_loop/stores.rs Operation:SetField 1
 ../../quench-runtime-engine/src/compiled/osr_loop/stores.rs Operation:StoreCapture 2
+../../quench-runtime-engine/src/compiled/osr_loop/webs_flow.rs Operation:JumpIf 2
+../../quench-runtime-engine/src/compiled/osr_loop/webs_flow.rs Operation:LoadCapture 2
+../../quench-runtime-engine/src/compiled/osr_loop/webs_flow.rs Operation:Move 2
 ../../quench-runtime-engine/src/compiled/residuals.rs is:is_call 1
 ../../quench-runtime-engine/src/compiled/static_loops.rs Operation:CompareJump 4
 ../../quench-runtime-engine/src/compiled/static_loops.rs Operation:Jump 2

@@ -32,23 +32,33 @@ impl Vm {
         }
         let descriptor_root = self.heap.root(descriptor);
         let mut field_roots = [None; DESCRIPTOR_FIELDS];
-        let result = (|| {
-            for (index, key) in keys.into_iter().enumerate() {
-                let descriptor = self.heap.root_value(descriptor_root).unwrap();
-                let field = self.descriptor_field(p, descriptor, key)?;
-                if key == self.runtime_atoms.get {
-                    // The getter is checked before `set` is read, which may run code.
-                    self.checked_accessor(p, field)?;
-                }
-                field_roots[index] = field.map(|value| self.heap.root(value));
-            }
-            let fields = field_roots.map(|root| root.map(|root| self.heap.root_value(root).unwrap()));
-            self.descriptor_record(p, fields)
-        })();
+        let result = self.read_rooted_descriptor_fields(p, descriptor_root, keys, &mut field_roots);
         for root in [Some(descriptor_root)].into_iter().chain(field_roots).flatten() {
             self.heap.release_root(root);
         }
         result
+    }
+
+    /// Reads each field of `keys` from the descriptor object rooted `descriptor_root`, rooting the
+    /// present ones into `field_roots`, and makes the record of them. The getter is checked before
+    /// `set` is read, which may run code.
+    fn read_rooted_descriptor_fields(
+        &mut self,
+        p: &ResidualProgram,
+        descriptor_root: crate::heap::RootId,
+        keys: [Atom; DESCRIPTOR_FIELDS],
+        field_roots: &mut [Option<crate::heap::RootId>; DESCRIPTOR_FIELDS],
+    ) -> Result<PropertyDescriptorRecord, JsError> {
+        for (index, key) in keys.into_iter().enumerate() {
+            let descriptor = self.heap.root_value(descriptor_root).unwrap();
+            let field = self.descriptor_field(p, descriptor, key)?;
+            if key == self.runtime_atoms.get {
+                self.checked_accessor(p, field)?;
+            }
+            field_roots[index] = field.map(|value| self.heap.root(value));
+        }
+        let fields = field_roots.map(|root| root.map(|root| self.heap.root_value(root).unwrap()));
+        self.descriptor_record(p, fields)
     }
 
     /// The fields of `descriptor` read through its shape's `DescriptorLayout`, or `None` when
@@ -149,30 +159,38 @@ impl Vm {
             .unwrap_or(self.object_proto);
         let descriptor = self.heap.alloc_object(Self::empty_object(prototype));
         let descriptor = self.heap.root(descriptor);
-        let outcome = (|| {
-            let fields = record.resolve(&self.heap);
-            for (name, field) in [
-                ("value", fields.value),
-                ("writable", fields.writable.map(Self::integrity_bool)),
-                ("get", fields.getter),
-                ("set", fields.setter),
-                ("enumerable", fields.enumerable.map(Self::integrity_bool)),
-                (
-                    "configurable",
-                    fields.configurable.map(Self::integrity_bool),
-                ),
-            ] {
-                if let Some(field) = field {
-                    let atom = self.intern_atom(name);
-                    let object = self.heap.root_value(descriptor).unwrap();
-                    self.set_property(object, atom, field)?;
-                }
-            }
-            Ok(self.heap.root_value(descriptor).unwrap())
-        })();
+        let outcome = self.write_descriptor_fields(&record, descriptor);
         self.heap.release_root(descriptor);
         record.release(&mut self.heap);
         outcome
+    }
+
+    /// Sets each present field of the rooted `record` as a property of the object rooted
+    /// `descriptor`, in `from_property_descriptor`'s order, and returns that object.
+    fn write_descriptor_fields(
+        &mut self,
+        record: &super::super::property_definition::RootedPropertyDescriptor,
+        descriptor: crate::heap::RootId,
+    ) -> Result<Value, JsError> {
+        let fields = record.resolve(&self.heap);
+        for (name, field) in [
+            ("value", fields.value),
+            ("writable", fields.writable.map(Self::integrity_bool)),
+            ("get", fields.getter),
+            ("set", fields.setter),
+            ("enumerable", fields.enumerable.map(Self::integrity_bool)),
+            (
+                "configurable",
+                fields.configurable.map(Self::integrity_bool),
+            ),
+        ] {
+            if let Some(field) = field {
+                let atom = self.intern_atom(name);
+                let object = self.heap.root_value(descriptor).unwrap();
+                self.set_property(object, atom, field)?;
+            }
+        }
+        Ok(self.heap.root_value(descriptor).unwrap())
     }
 
     /// FromPropertyDescriptor of a property's complete descriptor: a data or an accessor

@@ -40,63 +40,17 @@ impl Vm {
                 "ArrayBuffer accessor called on incompatible receiver".into(),
             ));
         };
-        let result = match native {
-            Native::ArrayBufferByteLengthGetter if !*shared => {
-                Value::number(if *detached { 0.0 } else { bytes.len() as f64 })
-            }
-            Native::SharedArrayBufferByteLengthGetter if *shared => {
-                Value::number(bytes.len() as f64)
-            }
-            Native::ArrayBufferDetachedGetter if !*shared => {
-                if *detached {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                }
-            }
-            Native::ArrayBufferImmutableGetter if !*shared => {
-                if *immutable {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                }
-            }
-            Native::ArrayBufferMaxByteLengthGetter if !*shared => Value::number(if *detached {
-                0.0
-            } else if *resizable {
-                *max_byte_length as f64
-            } else {
-                bytes.len() as f64
-            }),
-            Native::SharedArrayBufferMaxByteLengthGetter if *shared => {
-                Value::number(if *resizable {
-                    *max_byte_length as f64
-                } else {
-                    bytes.len() as f64
-                })
-            }
-            Native::ArrayBufferResizableGetter if !*shared => {
-                if *resizable {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                }
-            }
-            Native::SharedArrayBufferGrowableGetter if *shared => {
-                if *resizable && !*detached {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                }
-            }
-            _ => {
-                return Err(self.type_error(
-                    p,
-                    "ArrayBuffer accessor called on incompatible receiver".into(),
-                ));
-            }
-        };
-        Ok(result)
+        let length = bytes.len() as f64;
+        let max_length = *max_byte_length as f64;
+        let result = array_buffer_length_value(native, *shared, *detached, length, max_length, *resizable)
+            .or_else(|| array_buffer_flag_value(native, *shared, *detached, *immutable, *resizable));
+        match result {
+            Some(result) => Ok(result),
+            None => Err(self.type_error(
+                p,
+                "ArrayBuffer accessor called on incompatible receiver".into(),
+            )),
+        }
     }
 
     pub(super) fn construct_buffer_native(
@@ -110,37 +64,18 @@ impl Vm {
         let length =
             self.array_buffer_to_index(p, args.first().copied().unwrap_or_else(|| Value::number(0.0)))?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let max_byte_length_option =
-            if options.is_undefined() || self.object_data(options).is_none() {
-                None
-            } else {
-                let atom = self.intern_atom("maxByteLength");
-                let value = self.get_property(p, options, atom)?;
-                (!value.is_undefined())
-                    .then(|| self.array_buffer_to_index(p, value))
-                    .transpose()?
-            };
+        let max_byte_length_option = self.array_buffer_max_byte_length_option(p, options)?;
         let resizable = max_byte_length_option.is_some();
         let max_byte_length = max_byte_length_option.unwrap_or(length);
         if max_byte_length < length {
             return Err(self.range_error(p, "maxByteLength is less than byteLength".into()));
         }
         if resizable {
-            let mut reservation = Vec::<u8>::new();
-            reservation
-                .try_reserve_exact(max_byte_length)
-                .map_err(|_| {
-                    self.range_error(p, "ArrayBuffer maxByteLength is too large".into())
-                })?;
+            self.reserve_resizable_array_buffer(p, max_byte_length)?;
         }
         let prototype = self.array_buffer_prototype_from_new_target(p, new_target, shared)?;
         let bytes = if shared {
-            crate::heap::BufferBytes::from_shared(
-                crate::shared_backing::SharedBacking::new(length, max_byte_length, resizable)
-                    .map_err(|_| {
-                        self.range_error(p, "SharedArrayBuffer allocation failed".into())
-                    })?,
-            )
+            self.shared_array_buffer_bytes(p, length, max_byte_length, resizable)?
         } else {
             self.array_buffer_zeroed_bytes(p, length)?.into()
         };
@@ -155,6 +90,51 @@ impl Vm {
         });
         self.intern_atom("byteLength");
         Ok(buffer)
+    }
+
+    /// The `maxByteLength` option of the ArrayBuffer constructor, `None` when it is absent
+    /// (`options` not an object, or its `maxByteLength` undefined).
+    fn array_buffer_max_byte_length_option(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<Option<usize>, JsError> {
+        if options.is_undefined() || self.object_data(options).is_none() {
+            return Ok(None);
+        }
+        let atom = self.intern_atom("maxByteLength");
+        let value = self.get_property(p, options, atom)?;
+        (!value.is_undefined())
+            .then(|| self.array_buffer_to_index(p, value))
+            .transpose()
+    }
+
+    /// Reserves the capacity of a resizable buffer up front, failing with a RangeError when it
+    /// cannot be had.
+    fn reserve_resizable_array_buffer(&mut self, p: &ResidualProgram, max_byte_length: usize) -> Result<(), JsError> {
+        let mut reservation = Vec::<u8>::new();
+        reservation
+            .try_reserve_exact(max_byte_length)
+            .map_err(|_| {
+                self.range_error(p, "ArrayBuffer maxByteLength is too large".into())
+            })?;
+        Ok(())
+    }
+
+    /// The storage of a new SharedArrayBuffer of `length` bytes that may grow to `max_byte_length`.
+    fn shared_array_buffer_bytes(
+        &mut self,
+        p: &ResidualProgram,
+        length: usize,
+        max_byte_length: usize,
+        resizable: bool,
+    ) -> Result<crate::heap::BufferBytes, JsError> {
+        Ok(crate::heap::BufferBytes::from_shared(
+            crate::shared_backing::SharedBacking::new(length, max_byte_length, resizable)
+                .map_err(|_| {
+                    self.range_error(p, "SharedArrayBuffer allocation failed".into())
+                })?,
+        ))
     }
 
     fn array_buffer_prototype_from_new_target(
@@ -261,4 +241,50 @@ pub(crate) fn zeroed_byte_vec(length: usize) -> Option<Vec<u8>> {
         let ptr = std::alloc::alloc_zeroed(layout);
         (!ptr.is_null()).then(|| Vec::from_raw_parts(ptr, length, length))
     }
+}
+
+/// The value of a byte-length getter of an ArrayBuffer or SharedArrayBuffer (`byteLength`,
+/// `maxByteLength`), `None` for any other native. `length` is the current byte length.
+fn array_buffer_length_value(
+    native: Native,
+    shared: bool,
+    detached: bool,
+    length: f64,
+    max_length: f64,
+    resizable: bool,
+) -> Option<Value> {
+    Some(match native {
+        Native::ArrayBufferByteLengthGetter if !shared => Value::number(if detached { 0.0 } else { length }),
+        Native::SharedArrayBufferByteLengthGetter if shared => Value::number(length),
+        Native::ArrayBufferMaxByteLengthGetter if !shared => Value::number(if detached {
+            0.0
+        } else if resizable {
+            max_length
+        } else {
+            length
+        }),
+        Native::SharedArrayBufferMaxByteLengthGetter if shared => {
+            Value::number(if resizable { max_length } else { length })
+        }
+        _ => return None,
+    })
+}
+
+/// The value of a flag getter of an ArrayBuffer or SharedArrayBuffer (`detached`, `immutable`,
+/// `resizable`, `growable`), `None` for any other native.
+fn array_buffer_flag_value(
+    native: Native,
+    shared: bool,
+    detached: bool,
+    immutable: bool,
+    resizable: bool,
+) -> Option<Value> {
+    let flag = match native {
+        Native::ArrayBufferDetachedGetter if !shared => detached,
+        Native::ArrayBufferImmutableGetter if !shared => immutable,
+        Native::ArrayBufferResizableGetter if !shared => resizable,
+        Native::SharedArrayBufferGrowableGetter if shared => resizable && !detached,
+        _ => return None,
+    };
+    Some(if flag { Value::TRUE } else { Value::FALSE })
 }

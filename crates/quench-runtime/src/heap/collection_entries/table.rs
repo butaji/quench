@@ -8,6 +8,9 @@ use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::marker::PhantomData;
 use std::ptr::NonNull;
 
+/// The fewest slots a table allocates when it first grows (a table grows only when full).
+const TABLE_MINIMUM_CAPACITY: usize = 2;
+
 pub(super) struct Table<T> {
     block: NonNull<u8>,
     len: u32,
@@ -143,7 +146,7 @@ impl<T> Table<T> {
     #[inline(never)]
     fn grow(&mut self) {
         // Called only when full, so `len + 1` is `capacity + 1`: the doubling still decides.
-        let grown = grown_capacity(self.capacity(), self.len() + 1, GrowthPolicy::Double { minimum: 2 });
+        let grown = grown_capacity(self.capacity(), self.len() + 1, GrowthPolicy::Double { minimum: TABLE_MINIMUM_CAPACITY });
         self.reallocate(Self::fitted(grown));
     }
 

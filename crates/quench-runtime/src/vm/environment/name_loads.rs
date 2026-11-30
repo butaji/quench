@@ -35,16 +35,8 @@ impl Vm {
         if let Some((environment, slot, _)) = self.binding_reference(object) {
             return self.load_environment_binding(p, environment, slot);
         }
-        if let Some(dynamic_bindings) = self.heap.environment_bindings(object) {
-            let value = dynamic_bindings
-                .iter()
-                .rev()
-                .find_map(|(candidate, value)| (*candidate == atom).then_some(*value));
-            return match value {
-                Some(value) => self.checked_binding_read(p, atom, value),
-                None if !strict => Ok(Value::UNDEFINED),
-                None => Err(self.name_not_defined(p, atom)),
-            };
+        if let Some(loaded) = self.load_dynamic_scope_name(p, object, atom, strict) {
+            return loaded;
         }
         if object == self.realm.globals {
             let owner = self.running_owner();
@@ -59,6 +51,21 @@ impl Vm {
             return Ok(Value::UNDEFINED);
         }
         self.get_property(p, object, atom)
+    }
+
+    /// A load of a name a dynamic scope record (`eval`'s var scope) holds: its binding, `undefined` (or a
+    /// reference error when strict) for a missing one. `None` when `object` is no such record.
+    fn load_dynamic_scope_name(&mut self, p: &ResidualProgram, object: Value, atom: Atom, strict: bool) -> Option<Result<Value, JsError>> {
+        let dynamic_bindings = self.heap.environment_bindings(object)?;
+        let value = dynamic_bindings
+            .iter()
+            .rev()
+            .find_map(|(candidate, value)| (*candidate == atom).then_some(*value));
+        Some(match value {
+            Some(value) => self.checked_binding_read(p, atom, value),
+            None if !strict => Ok(Value::UNDEFINED),
+            None => Err(self.name_not_defined(p, atom)),
+        })
     }
 
     #[inline(always)]
@@ -100,13 +107,14 @@ impl Vm {
             .environment(env)
             .ok_or_else(|| JsError("invalid capture".into()))?;
         let program = scope.program();
+        let function = *function;
         let slot = usize::from(slot);
         let owner_id = program
             .map(super::super::ProgramId::from_raw)
             .unwrap_or(self.active_program);
         let owner = self.programs.residual(owner_id).unwrap_or(p);
-        let atom = self.root_global_var_atom(owner, owner_id, *function, slot);
-        let lexical_atom = self.root_global_lexical_atom(owner, *function, slot);
+        let atom = self.root_global_var_atom(owner, owner_id, function, slot);
+        let lexical_atom = self.root_global_lexical_atom(owner, function, slot);
         if let Some(atom) = atom {
             return self.get_property(p, self.realm.globals, atom);
         }
@@ -115,37 +123,48 @@ impl Vm {
         {
             return self.checked_binding_read(p, atom, value);
         }
-        let value = program
+        let value = self.projected_value(env, program, function, slot)?;
+        if value.is_deleted() {
+            let atom = self.projected_local_atom(p, program, function, slot);
+            return Err(self.uninitialized_binding_error(p, atom));
+        }
+        Ok(value)
+    }
+
+    /// The value of a projected slot: a module import's value, else the environment's own slot.
+    fn projected_value(&mut self, env: Value, program: Option<u32>, function: u32, slot: usize) -> Result<Value, JsError> {
+        program
             .and_then(|program| {
                 self.module_import_value(
                     super::super::program_store::ProgramId::from_raw(program),
-                    *function,
+                    function,
                     slot,
                 )
             })
             .or_else(|| self.heap.environment_slot(env, slot))
-            .ok_or_else(|| JsError("invalid capture slot".into()))?;
-        if value.is_deleted() {
-            let atom = program
-                .and_then(|program| {
-                    self.programs
-                        .get(super::super::program_store::ProgramId::from_raw(program))
-                })
-                .and_then(|program| {
-                    program
-                        .function_get(*function as usize)
-                        .and_then(|metadata| metadata.local_atoms.get(slot))
-                        .copied()
-                })
-                .or_else(|| {
-                    p.function_get(*function as usize)
-                        .and_then(|metadata| metadata.local_atoms.get(slot))
-                        .copied()
-                })
-                .unwrap_or_default();
-            return Err(self.uninitialized_binding_error(p, atom));
-        }
-        Ok(value)
+            .ok_or_else(|| JsError("invalid capture slot".into()))
+    }
+
+    /// The name of local `slot` of `function`, read from the environment's program (or `p` when that
+    /// program is gone); the default name when neither has the local.
+    fn projected_local_atom(&self, p: &ResidualProgram, program: Option<u32>, function: u32, slot: usize) -> Atom {
+        program
+            .and_then(|program| {
+                self.programs
+                    .get(super::super::program_store::ProgramId::from_raw(program))
+            })
+            .and_then(|program| {
+                program
+                    .function_get(function as usize)
+                    .and_then(|metadata| metadata.local_atoms.get(slot))
+                    .copied()
+            })
+            .or_else(|| {
+                p.function_get(function as usize)
+                    .and_then(|metadata| metadata.local_atoms.get(slot))
+                    .copied()
+            })
+            .unwrap_or_default()
     }
 
     pub(in crate::vm) fn load_name(

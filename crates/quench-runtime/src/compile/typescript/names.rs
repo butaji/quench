@@ -120,6 +120,20 @@ impl<'a> TypeNames<'a> {
 
     /// The members of the object type `ty` denotes, following named links at `depth`; `path` holds
     /// the names being resolved, so a cycle ends.
+    /// The members of every known part of an intersection, merged.
+    fn intersection_members(&self, parts: &[TSType<'_>], depth: u8, path: &mut Vec<String>) -> Option<Members> {
+        let mut members: Option<Members> = None;
+        for part in parts {
+            if let Some(part) = self.type_members(part, depth, path) {
+                let accumulated = members.get_or_insert_with(Members::new);
+                for entry in part {
+                    merge(accumulated, entry);
+                }
+            }
+        }
+        members
+    }
+
     fn type_members(&self, ty: &TSType<'_>, depth: u8, path: &mut Vec<String>) -> Option<Members> {
         match ty {
             TSType::TSTypeLiteral(literal) => {
@@ -138,18 +152,7 @@ impl<'a> TypeNames<'a> {
             TSType::TSParenthesizedType(inner) => self.type_members(&inner.type_annotation, depth, path),
             // A value of `A & B` has each part's members, so every known part's fact holds; parts that
             // disagree on a name are open.
-            TSType::TSIntersectionType(intersection) => {
-                let mut members: Option<Members> = None;
-                for part in &intersection.types {
-                    if let Some(part) = self.type_members(part, depth, path) {
-                        let accumulated = members.get_or_insert_with(Members::new);
-                        for entry in part {
-                            merge(accumulated, entry);
-                        }
-                    }
-                }
-                members
-            }
+            TSType::TSIntersectionType(intersection) => self.intersection_members(&intersection.types, depth, path),
             _ => None,
         }
     }
@@ -238,18 +241,21 @@ impl<'a> TypeNames<'a> {
                     self.class(class, top);
                 }
             }
-            Statement::ImportDeclaration(import) => {
-                for specifier in import.specifiers.iter().flatten() {
-                    let local = match specifier {
-                        ImportDeclarationSpecifier::ImportSpecifier(specifier) => &specifier.local,
-                        ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => &specifier.local,
-                        ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => &specifier.local,
-                    };
-                    self.declare(local.name.as_str(), Named::Unknown);
-                }
-            }
+            Statement::ImportDeclaration(import) => self.import_bindings(import),
             Statement::TSImportEqualsDeclaration(import) => self.declare(import.id.name.as_str(), Named::Unknown),
             _ => {}
+        }
+    }
+
+    /// Each local an import declares, unknown: its type is another module's.
+    fn import_bindings(&mut self, import: &'a ImportDeclaration<'a>) {
+        for specifier in import.specifiers.iter().flatten() {
+            let local = match specifier {
+                ImportDeclarationSpecifier::ImportSpecifier(specifier) => &specifier.local,
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => &specifier.local,
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => &specifier.local,
+            };
+            self.declare(local.name.as_str(), Named::Unknown);
         }
     }
 

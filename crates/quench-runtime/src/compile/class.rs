@@ -923,7 +923,7 @@ impl FunctionCompiler<'_, '_> {
     /// initializer runs no code and its define (CreateDataPropertyOrThrow on the fresh,
     /// extensible receiver) can neither fail nor run code; `None` ends the run.
     fn leading_constant_field(&mut self, field: ClassField<'_>, atom: Atom) -> Option<crate::bytecode::ConstantField> {
-        use crate::bytecode::{ConstantField, FieldConstant};
+        use crate::bytecode::ConstantField;
         let ClassField::Property(property) = field else { return None };
         if property.computed || property.r#static || !property.decorators.is_empty() {
             return None;
@@ -935,18 +935,25 @@ impl FunctionCompiler<'_, '_> {
         if key == "__proto__" || numeric_like_key(key) || self.constant_fields.iter().any(|constant| constant.atom == atom) {
             return None;
         }
-        let value = match class_field_value(field) {
-            None => FieldConstant::Undefined,
-            Some(initializer) => match super::binding_time::expression(initializer)? {
-                Constant::Undefined => FieldConstant::Undefined,
-                Constant::Null => FieldConstant::Null,
-                Constant::Boolean(value) => FieldConstant::Boolean(value),
-                Constant::Number(value) => FieldConstant::Number(value),
-                Constant::String(text) => FieldConstant::String(self.owner.atom(&text)),
-                _ => return None,
-            },
-        };
+        let value = self.field_constant(field)?;
         Some(ConstantField { atom, value })
+    }
+
+    /// The constant a field's initializer is (`undefined` when it has none), or None when the
+    /// initializer is not a constant the field can hold.
+    fn field_constant(&mut self, field: ClassField<'_>) -> Option<crate::bytecode::FieldConstant> {
+        use crate::bytecode::FieldConstant;
+        let Some(initializer) = class_field_value(field) else {
+            return Some(FieldConstant::Undefined);
+        };
+        Some(match super::binding_time::expression(initializer)? {
+            Constant::Undefined => FieldConstant::Undefined,
+            Constant::Null => FieldConstant::Null,
+            Constant::Boolean(value) => FieldConstant::Boolean(value),
+            Constant::Number(value) => FieldConstant::Number(value),
+            Constant::String(text) => FieldConstant::String(self.owner.atom(&text)),
+            _ => return None,
+        })
     }
 
     fn set_class_field_function_name(&mut self, field: ClassField<'_>, value: Register) {

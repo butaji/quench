@@ -3,17 +3,24 @@
 //! (captures, name reads and writes, `typeof`, suspensions, completions). A row the frame does not
 //! decide is `Step::Unresolved`, and the general path takes it under the VM's own rules.
 
-use crate::bytecode::{Operand, Register, ResidualProgram, WideInstruction};
+use crate::bytecode::{FieldLookup, Operand, Register, ResidualProgram, WideInstruction};
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::value::TypeofKind;
-use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, NumericFrame, Operation, Step};
-use crate::staged::Frame as _;
+use crate::staged::{Allocation, CallOut, Concrete, Constant, Edge, Operation, Step};
 use crate::staged::CallFrame as _;
 use crate::staged::invoke::CallForm;
 use crate::vm::call_out::{CallSite, Loaded};
 use crate::vm::var_owner::VarOwner;
-use crate::vm::{StepResult, Suspended, Vm};
+use crate::vm::{ProgramId, StepResult, Suspended, Vm};
 use crate::{JsError, Value};
+
+mod allocation;
+mod call_out_steps;
+mod load_rows;
+mod numeric_rows;
+mod setup;
+use allocation::make_allocation;
+use call_out_steps::{answered_by_frame, read_call_out_operands, template_object_value};
 
 /// The fact the interpreter keeps about a register: how its word becomes a `Value`. A staged
 /// numeric row defines a binary64 result as its raw bits, which the write boxes.
@@ -84,32 +91,6 @@ pub(in crate::vm) struct InterpreterFrame<'a> {
 }
 
 impl<'a> InterpreterFrame<'a> {
-    /// The frame over the running activation `frame` of the VM `vm`, its registers and locals read and written in
-    /// place; `pc` is the resume PC the row's effects are made at.
-    #[inline(always)]
-    fn over(vm: *mut Vm, program: &'a ResidualProgram, frame: usize, pc: usize, allow_inline_calls: bool) -> Self {
-        // SAFETY: `vm` is the running VM, live for the row. The register and local pointers are the
-        // running activation's, which stay allocated for the activation's run.
-        let (registers, locals, locals_len, function) = unsafe {
-            let running = &mut (&mut *vm).frames[frame];
-            (running.registers.as_mut_ptr(), running.locals.as_mut_ptr(), running.locals.len(), running.function)
-        };
-        let site = CallSite { owner: VarOwner::Frame(frame), function, resume: pc };
-        Self {
-            vm,
-            program,
-            site,
-            registers,
-            locals,
-            locals_len,
-            raised: None,
-            stashed: Value::UNDEFINED,
-            resume: None,
-            allow_inline_calls,
-            pushed: None,
-        }
-    }
-
     /// The general call `form` of the call-family record `instruction` at resume PC `pc` on frame `frame`, run
     /// after the record's staged row declined (`CallFrame::call_general`). Its completion is `Done` where the
     /// call completed its result, else the step the VM's call ends in (`Stop`).
@@ -177,21 +158,6 @@ impl<'a> InterpreterFrame<'a> {
         // SAFETY: `vm` is the running VM, live for the row (`step_row`), and the row holds no other
         // reference into it while its calls run.
         unsafe { &mut *self.vm }
-    }
-
-    /// The value of a read the VM made, or the activation its getter pushed, which the run stops on (`pushed`).
-    fn loaded(&mut self, loaded: Result<Loaded, JsError>) -> Option<(u64, InterpreterFact)> {
-        match loaded {
-            Ok(Loaded::Value(value)) => Some((value.to_bits(), InterpreterFact::Value)),
-            Ok(Loaded::Pushed(step)) => {
-                self.pushed = Some(step);
-                None
-            }
-            Err(error) => {
-                self.raised = Some(error);
-                None
-            }
-        }
     }
 
     /// The register `register` of the file.
@@ -317,47 +283,18 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     /// iterator and a template object (`CallOut`), at the frame's site. A raise is stashed for the runner.
     #[inline(always)]
     fn vm_step(&mut self, _stage: &mut Concrete, operation: CallOut, result: Option<Register>) -> Option<(u64, InterpreterFact)> {
-        // A named read at the running frame: its getter may run in place, so the read is the VM's `load_field_step`.
         if let CallOut::LoadField { lookup } = operation {
-            let VarOwner::Frame(frame) = self.site.owner else { return None };
-            let (program, site, allow) = (self.program, self.site, self.allow_inline_calls);
-            let loaded = self.vm().load_field_step(program, frame, site.resume, lookup, result, allow);
-            return self.loaded(loaded);
+            return self.load_field_row(lookup, result);
         }
-        // An indexed read: the same, for a proved symbol key's getter.
         if let CallOut::LoadElement { base, key } = operation {
-            let VarOwner::Frame(frame) = self.site.owner else { return None };
-            let (program, site, allow) = (self.program, self.site, self.allow_inline_calls);
-            let vm = self.vm();
-            let value = |operand: Operand| match operand.register_index() {
-                Some(register) => vm.owner_register(site.owner, register),
-                None => vm.active_constant(usize::from(operand.payload())).expect("a call-out's constant is in its program"),
-            };
-            let operands = (value(base), value(key));
-            let loaded = vm.load_element_step(program, frame, site.resume, operands, result, allow);
-            return self.loaded(loaded);
+            return self.load_element_row(base, key, result);
         }
-        if !matches!(operation,
-            CallOut::LoadName { .. } | CallOut::GlobalTypeof { .. } | CallOut::GlobalWrite { .. } | CallOut::ForInNext { .. }
-                | CallOut::Binary { .. } | CallOut::Equality { .. } | CallOut::PropertyKey { .. } | CallOut::Decide { .. }
-                | CallOut::DecideOperand { .. } | CallOut::ToNumeric { .. } | CallOut::IncDec { .. } | CallOut::Unary { .. }
-                | CallOut::StoreField { .. } | CallOut::StoreElement { .. }
-                | CallOut::Protocol { step: crate::staged::Protocol::Value(crate::staged::protocol_values::ValueStep::GetAsyncIterator)
-                    | crate::staged::Protocol::Literal(crate::staged::protocol_literals::LiteralStep::CacheTemplate { .. }
-                        | crate::staged::protocol_literals::LiteralStep::LoadTemplate { .. }), .. })
-        {
+        if !answered_by_frame(&operation) {
             return None;
         }
         let (program, site) = (self.program, self.site);
         let vm = self.vm();
-        let mut failure = None;
-        let operands = operation.operands().read(&program.method_arguments, |operand| match vm.call_out_operand(program, site.owner, operand) {
-            Ok(value) => value,
-            Err(error) => {
-                failure.get_or_insert(error);
-                Value::UNDEFINED
-            }
-        });
+        let (operands, failure) = read_call_out_operands(vm, program, site, &operation);
         if let Some(error) = failure {
             self.raised = Some(error);
             return None;
@@ -366,17 +303,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         // rather than the VM's innermost one (`call_out` makes the step over its own frame).
         if let CallOut::Protocol { step: crate::staged::Protocol::Literal(step @ (LiteralStep::CacheTemplate { .. } | LiteralStep::LoadTemplate { .. })), .. } = operation {
             let VarOwner::Frame(frame) = site.owner else { return None };
-            let (program, function) = (vm.frames[frame].program, vm.frames[frame].function);
-            let value = match step {
-                LiteralStep::CacheTemplate { site } => {
-                    let first = operands.fixed[0].expect("CacheTemplateObject names its template object");
-                    *vm.realm.template_objects.entry((program, function, site)).or_insert(first)
-                }
-                LiteralStep::LoadTemplate { site } => {
-                    vm.realm.template_objects.get(&(program, function, site)).copied().unwrap_or(Value::UNDEFINED)
-                }
-                _ => unreachable!("{step:?} is no template object step"),
-            };
+            let value = template_object_value(vm, frame, step, operands.fixed[0]);
             return Some((value.to_bits(), InterpreterFact::Value));
         }
         match vm.call_out(program, site, operation, operands) {
@@ -508,48 +435,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     fn allocate_value(&mut self, stage: &mut Concrete, destination: Register, allocation: Allocation, _proof: ()) -> Option<u64> {
         let (program, call_site) = (self.program, self.site);
         let VarOwner::Frame(frame) = call_site.owner else { return None };
-        let owner = VarOwner::Frame(frame);
-        let vm = self.vm();
-        let program_id = vm.frames[frame].program;
-        let made: Result<Value, JsError> = match allocation {
-            Allocation::Empty => Ok(vm.object()),
-            Allocation::Array { length, numbers: false } => Ok(vm.hole_array(length as usize)),
-            // A Number-element array: its element kind is the allocation's (`Vm::make_array`).
-            Allocation::Array { length, numbers: true } => Ok(vm.make_array(length as usize, true)),
-            // A regexp literal that is a call's first argument: the site's shared object while the callee
-            // is the realm's String method (`Vm::regexp_literal_argument_of`), else a fresh one.
-            Allocation::RegExp { site, callee: Some(callee) } => {
-                let callee = vm.read(frame, callee);
-                vm.regexp_literal_argument_of(program, program_id, frame, site as usize, callee)
-            }
-            // An array literal's elements are defined after it (`DefineElement`), so `decode_literal` never makes it whole.
-            Allocation::ArrayOf { .. } => return None,
-            Allocation::RegExp { site, callee: None } => vm.regexp_literal(program, frame, site as usize),
-            Allocation::ConstArray { constant, count } => vm
-                .const_array_value(program_id, constant as usize, usize::from(count))
-                .ok_or_else(|| JsError::validation("constant array is outside program".into())),
-            Allocation::ObjectPair { site, first, second } => {
-                let (first, second) = (vm.read(frame, first), vm.read(frame, second));
-                Ok(vm.object_pair(program, site as usize, first, second))
-            }
-            Allocation::ObjectLiteral { site, window } => {
-                let shape = vm.object_site_shape(program, site as usize);
-                let prototype = vm.object_proto;
-                let start = usize::from(window.base);
-                let end = start + usize::from(window.count);
-                let properties = &vm.frames[frame].registers[start..end];
-                Ok(vm.heap.alloc_object_with_properties(prototype, shape, properties))
-            }
-            Allocation::Closure { function } => {
-                // The closure's environment is captured at the instruction's resume PC, as the binding site.
-                let previous = vm.replace_binding_site(owner, Some(call_site.resume as u32));
-                let environment = vm.capture_binding_environment(owner);
-                vm.replace_binding_site(owner, previous);
-                environment.and_then(|env| vm.closure_over_environment(program, owner, function, env))
-            }
-            Allocation::Template { template } => vm.literal_template(program, frame, template as usize),
-            Allocation::Concat { window } => vm.frame_string_concat(program, frame, window),
-        };
+        let made = make_allocation(self.vm(), program, call_site, frame, allocation)?;
         match made {
             Ok(value) => {
                 self.write(stage, destination, value.to_bits(), InterpreterFact::Value);
@@ -594,69 +480,4 @@ impl crate::staged::PropertyFrame<Concrete> for InterpreterFrame<'_> {
     type Plans = crate::staged::NoPlans;
 
     fn plans(&self) -> crate::staged::NoPlans { crate::staged::NoPlans }
-}
-
-impl NumericFrame<Concrete> for InterpreterFrame<'_> {
-    /// An int32 operand's word, from its register's tagged word.
-    #[inline(always)]
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<crate::staged::Int32<u64>> {
-        let word = self.operand_word(stage, operand)?;
-        crate::staged::Int32::checked(Value::from_bits(word))
-    }
-
-    #[inline(always)]
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<crate::staged::Float64<u64>> {
-        let word = self.operand_word(stage, operand)?;
-        crate::staged::Float64::checked(Value::from_bits(word))
-    }
-
-    #[inline(always)]
-    fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {
-        Value::from_bits(self.read(stage, register)).as_number().map(|_| ())
-    }
-
-    #[inline(always)]
-    fn int_result(&mut self, _stage: &mut Concrete, word: u64) -> u64 {
-        Value::integer(word as u32 as i32).to_bits()
-    }
-
-    #[inline(always)]
-    fn miss(&self) {}
-
-    #[inline(always)]
-    fn int_fact(&self) -> InterpreterFact { InterpreterFact::Value }
-
-    /// The interpreter's registers hold tagged words, so a Number is defined as its boxed word.
-    #[inline(always)]
-    fn tagged_number_fact(&self) -> Option<InterpreterFact> { Some(InterpreterFact::Value) }
-
-    #[inline(always)]
-    fn number_fact(&self) -> InterpreterFact { InterpreterFact::Double }
-
-    /// The interpreter takes the VM's general operator in place: a Number row its words leave is the VM's.
-    #[inline(always)]
-    fn general_operators(&self) -> bool { true }
-
-    /// The interpreter takes the VM's named and keyed stores in place, where a store row's plan leaves them.
-    #[inline(always)]
-    fn general_stores(&self) -> bool { true }
-
-    /// The interpreter takes the VM's named and indexed reads in place, where a read row's plan leaves them.
-    #[inline(always)]
-    fn general_loads(&self) -> bool { true }
-
-    /// The local `local` takes `word` as `fact` boxes it: an int32 word as its value, a binary64 word as a Number.
-    #[inline(always)]
-    fn store_numeric_local(&mut self, _stage: &mut Concrete, local: Register, word: u64, fact: InterpreterFact) -> bool {
-        if usize::from(local) >= self.locals_len {
-            return false;
-        }
-        let value = match fact {
-            InterpreterFact::Value => Value::from_bits(word),
-            InterpreterFact::Double => Value::number(f64::from_bits(word)),
-        };
-        // SAFETY: `local` is inside the frame's local slots.
-        unsafe { *self.locals.add(usize::from(local)) = value };
-        true
-    }
 }

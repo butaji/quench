@@ -66,20 +66,7 @@ impl Vm {
             let error = self.type_error(p, "iterator return result is not an object".into());
             return self.resume_generator(p, generator, &[], Some(error));
         }
-        let done_atom = self.runtime_atoms.done;
-        let done = match self.get_property(p, result, done_atom) {
-            Ok(done) => done,
-            Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
-        };
-        if !self.truthy(done) {
-            return Ok(result);
-        }
-        let value_atom = self.runtime_atoms.value;
-        let value = match self.get_property(p, result, value_atom) {
-            Ok(value) => value,
-            Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
-        };
-        self.complete_generator_return(p, generator, value)
+        self.finish_yield_star_return(p, generator, result)
     }
 
     pub(super) fn return_from_async_from_sync(
@@ -96,8 +83,7 @@ impl Vm {
         let method = match self.get_property(p, iterator, atom) {
             Ok(method) => method,
             Err(error) => {
-                self.fail_async_generator(p, generator, promise, error)?;
-                return Ok(promise);
+                return self.fail_return_delegate(p, generator, promise, error);
             }
         };
         if method.is_undefined() || method.is_null() {
@@ -106,33 +92,61 @@ impl Vm {
         }
         if !self.is_function(method) {
             let error = self.type_error(p, "iterator return method is not callable".into());
-            self.fail_async_generator(p, generator, promise, error)?;
-            return Ok(promise);
+            return self.fail_return_delegate(p, generator, promise, error);
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
             Ok(result) => result,
             Err(error) => {
-                self.fail_async_generator(p, generator, promise, error)?;
-                return Ok(promise);
+                return self.fail_return_delegate(p, generator, promise, error);
             }
         };
         if !self.is_object_like(result) {
             let error = self.type_error(p, "iterator return result is not an object".into());
-            self.fail_async_generator(p, generator, promise, error)?;
-            return Ok(promise);
+            return self.fail_return_delegate(p, generator, promise, error);
         }
         let unwrapped = self.async_from_sync_result(p, adapter, result, false)?;
+        self.then_return_reaction(p, generator, destination, unwrapped)
+    }
+
+    /// Fails an async-from-sync `return` delegate's request `promise` with `error`.
+    fn fail_return_delegate(&mut self, p: &ResidualProgram, generator: Value, promise: Value, error: JsError) -> Result<Value, JsError> {
+        self.fail_async_generator(p, generator, promise, error)?;
+        Ok(promise)
+    }
+
+    /// Settles an async-from-sync `return` delegate's `unwrapped` promise through the generator's return
+    /// reactions, which resume the generator with `destination` and the value.
+    fn then_return_reaction(&mut self, p: &ResidualProgram, generator: Value, destination: u16, unwrapped: Value) -> Result<Value, JsError> {
         let env = self.heap.alloc_array(crate::heap::ArrayObject::new(
-                Self::empty_object(self.array_proto),
-                vec![
-                    generator,
-                    Value::number(f64::from(destination)),
-                    Value::FALSE,
-                    Value::FALSE,
-                    Value::TRUE,
-                ],
-            ));
+            Self::empty_object(self.array_proto),
+            vec![
+                generator,
+                Value::number(f64::from(destination)),
+                Value::FALSE,
+                Value::FALSE,
+                Value::TRUE,
+            ],
+        ));
         self.then_with_natives(p, unwrapped, ASYNC_GENERATOR_DELEGATE_REACTIONS, env, ThenCapability::Species)
+    }
+
+    /// A delegate's `return` that produced `result`: the generator completes with its `value` once it is
+    /// done, and the `yield*` yields the result otherwise.
+    fn finish_yield_star_return(&mut self, p: &ResidualProgram, generator: Value, result: Value) -> Result<Value, JsError> {
+        let done_atom = self.runtime_atoms.done;
+        let done = match self.get_property(p, result, done_atom) {
+            Ok(done) => done,
+            Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
+        };
+        if !self.truthy(done) {
+            return Ok(result);
+        }
+        let value_atom = self.runtime_atoms.value;
+        let value = match self.get_property(p, result, value_atom) {
+            Ok(value) => value,
+            Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
+        };
+        self.complete_generator_return(p, generator, value)
     }
 
     pub(super) fn close_suspended_iterators(
@@ -201,6 +215,12 @@ impl Vm {
         if !done {
             return Ok(result);
         }
+        self.complete_yield_star_throw(p, generator, destination, result)
+    }
+
+    /// A delegate's `throw` that reported done with `result`: the `yield*` completes with its `value`, and
+    /// the generator resumes after the `yield*` with that value written to `destination`.
+    fn complete_yield_star_throw(&mut self, p: &ResidualProgram, generator: Value, destination: u16, result: Value) -> Result<Value, JsError> {
         let value_atom = self.runtime_atoms.value;
         let value = match self.get_property(p, result, value_atom) {
             Ok(value) => value,
