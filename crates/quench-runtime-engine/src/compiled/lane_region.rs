@@ -1601,25 +1601,37 @@ fn stays_native(constants: &[Constant], instruction: WideInstruction, intrinsic:
 /// A sole native entry at the header can supply the same entry proofs.
 fn local_loops(unit: &super::lane_unit::Unit, constants: &[quench_runtime::bytecode::Constant], start: usize,
     intrinsics: &native_calls::Intrinsics, global_reads: &quench_runtime::vm::global_facts::GlobalReads) -> Vec<(usize, usize)> {
-    let instructions = &unit.instructions;
-    let target = |instruction: &WideInstruction| quench_runtime::bytecode::jump_edge(*instruction);
     let mut loops = Vec::new();
-    for (back, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {
+    for (back, header) in quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied()) {
         let entry_header = start == header;
-        let body = &instructions[header..=back];
-        let entries = usize::from(header > 0 && quench_runtime::bytecode::falls_into_next(header - 1, instructions[header - 1]))
-            + instructions[..header].iter().filter(|candidate| target(candidate) == Some(header)).count();
-        let side = instructions.iter().enumerate().any(|(pc, candidate)| !(header..=back).contains(&pc)
-            && target(candidate).is_some_and(|to| (header + 1..=back).contains(&to) || (to == header && pc > back)));
-        if (entries != 1 && !entry_header) || side
+        if (loop_entries(unit, header) != 1 && !entry_header) || loop_has_side_edge(unit, (header, back))
             || (header + 1..=back).contains(&start)
-            || !body.iter().enumerate().all(|(offset, candidate)| {
-                let pc = header + offset;
-                stays_native(constants, *candidate, native_calls::holds_in_loop(intrinsics, pc) || native_calls::scalar_name_read(global_reads, pc))
-            }) { continue }
+            || !loop_stays_native(unit, constants, (header, back), intrinsics, global_reads) { continue }
         loops.push((header, back));
     }
     loops
+}
+
+/// The edges that enter the loop at `header`: the fall-through into it and the jumps before it that name it.
+fn loop_entries(unit: &super::lane_unit::Unit, header: usize) -> usize {
+    let instructions = &unit.instructions;
+    usize::from(header > 0 && quench_runtime::bytecode::falls_into_next(header - 1, instructions[header - 1]))
+        + instructions[..header].iter().filter(|candidate| quench_runtime::bytecode::jump_edge(**candidate) == Some(header)).count()
+}
+
+/// Whether an instruction outside the loop `(header, back)` jumps into its body, or a later one to its header.
+fn loop_has_side_edge(unit: &super::lane_unit::Unit, (header, back): (usize, usize)) -> bool {
+    unit.instructions.iter().enumerate().any(|(pc, candidate)| !(header..=back).contains(&pc)
+        && quench_runtime::bytecode::jump_edge(*candidate).is_some_and(|to| (header + 1..=back).contains(&to) || (to == header && pc > back)))
+}
+
+/// Whether every instruction of the loop `(header, back)` stays native (`stays_native`).
+fn loop_stays_native(unit: &super::lane_unit::Unit, constants: &[quench_runtime::bytecode::Constant], (header, back): (usize, usize),
+    intrinsics: &native_calls::Intrinsics, global_reads: &quench_runtime::vm::global_facts::GlobalReads) -> bool {
+    unit.instructions[header..=back].iter().enumerate().all(|(offset, candidate)| {
+        let pc = header + offset;
+        stays_native(constants, *candidate, native_calls::holds_in_loop(intrinsics, pc) || native_calls::scalar_name_read(global_reads, pc))
+    })
 }
 
 fn invariant_reads(program: &ResidualProgram, unit: &super::lane_unit::Unit, loops: &[(usize, usize)],
@@ -1629,6 +1641,37 @@ fn invariant_reads(program: &ResidualProgram, unit: &super::lane_unit::Unit, loo
     let boundaries = leaders(&unit.instructions);
     for &(header, back) in loops {
         let body = &unit.instructions[header..=back];
+        let scan = LoopScan::of((program, unit, global_reads), header, body, (intrinsics, quiet_store), &boundaries);
+        let mut reads: Vec<InvariantRead> = body.iter().enumerate()
+            .filter_map(|(offset, candidate)| scan.read_at(header + offset, candidate)).collect();
+        // An inlined capture belongs to the actual closure admitted at its
+        // marker, not merely to a function body or an observed environment.
+        // Its invariant callee read must run first on the entry edge.
+        let captures: Vec<_> = body.iter().enumerate()
+            .filter_map(|(offset, instruction)| scan.capture_at(header + offset, instruction, body, &reads)).collect();
+        reads.extend(captures);
+        if !reads.is_empty() { hoists.insert(header, reads); }
+    }
+    hoists
+}
+
+/// What `invariant_reads` knows of one loop while it scans the loop's body: the registers and atoms the body writes
+/// and stores, and whether it may resize an array.
+struct LoopScan<'a> {
+    program: &'a ResidualProgram,
+    unit: &'a super::lane_unit::Unit,
+    global_reads: &'a quench_runtime::vm::global_facts::GlobalReads,
+    header: usize,
+    boundaries: &'a BitSet,
+    written: BTreeSet<Register>,
+    stored: BTreeSet<Atom>,
+    resizes: bool,
+}
+
+impl<'a> LoopScan<'a> {
+    /// The scan of the loop at `header` over `body`: `quiet_store` proves a store through a typed view changes no length.
+    fn of((program, unit, global_reads): (&'a ResidualProgram, &'a super::lane_unit::Unit, &'a quench_runtime::vm::global_facts::GlobalReads),
+        header: usize, body: &[WideInstruction], (intrinsics, quiet_store): (&native_calls::Intrinsics, &dyn Fn(usize) -> bool), boundaries: &'a BitSet) -> Self {
         let written: BTreeSet<Register> = body.iter().flat_map(|candidate| writes(*candidate)).collect();
         let stored: BTreeSet<Atom> = body.iter().filter(|candidate| stores_own(**candidate))
             .map(|candidate| candidate.atom_index()).collect();
@@ -1638,39 +1681,49 @@ fn invariant_reads(program: &ResidualProgram, unit: &super::lane_unit::Unit, loo
             let pc = header + offset;
             (stores_element(*candidate) && !quiet_store(pc)) || native_calls::resizes(intrinsics, pc)
         });
-        let mut reads: Vec<InvariantRead> = body.iter().enumerate().filter_map(|(offset, candidate)| {
-            let pc = header + offset;
-            if matches!(crate::compiled::performed(candidate), Some(quench_runtime::staged::Operation::LoadCapture { .. }))
-                && matches!(unit.origins[pc], super::lane_unit::Origin::Caller(_)) {
-                return Some(InvariantRead { pc, owner: None, rooted: stored.is_empty(), callee: None });
-            }
-            if !matches!(crate::compiled::performed(candidate), Some(quench_runtime::staged::Operation::GetField { .. })) { return None; }
-            // A native method's read folds to the function its holder holds (`fold_native_member`): its receiver,
-            // a string primitive for `charCodeAt`, is no object whose field the entry would hoist.
-            if matches!(global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) { return None; }
-            match candidate.field_lookup() {
-            Some(FieldLookup::Atom { atom, base, .. }) if !stored.contains(&atom) && !(resizes && names_length(program, atom)) => {
-                let owner = invariant_field_owner(unit, header, pc, base.register_index()?, &written, &boundaries)?;
+        Self { program, unit, global_reads, header, boundaries, written, stored, resizes }
+    }
+
+    /// The invariant read the loop's instruction `candidate` at `pc` makes: a caller's capture read, or a field read
+    /// of a receiver the loop neither writes nor stores through.
+    fn read_at(&self, pc: usize, candidate: &WideInstruction) -> Option<InvariantRead> {
+        let unit = self.unit;
+        if matches!(crate::compiled::performed(candidate), Some(quench_runtime::staged::Operation::LoadCapture { .. }))
+            && matches!(unit.origins[pc], super::lane_unit::Origin::Caller(_)) {
+            return Some(InvariantRead { pc, owner: None, rooted: self.stored.is_empty(), callee: None });
+        }
+        if !matches!(crate::compiled::performed(candidate), Some(quench_runtime::staged::Operation::GetField { .. })) { return None; }
+        // A native method's read folds to the function its holder holds (`fold_native_member`): its receiver,
+        // a string primitive for `charCodeAt`, is no object whose field the entry would hoist.
+        if matches!(self.global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) { return None; }
+        match candidate.field_lookup() {
+            Some(FieldLookup::Atom { atom, base, .. }) if !self.stored.contains(&atom) && !(self.resizes && names_length(self.program, atom)) => {
+                let owner = invariant_field_owner(unit, self.header, pc, base.register_index()?, &self.written, self.boundaries)?;
                 Some(InvariantRead { pc, owner: Some(owner), rooted: false, callee: None })
             }
             _ => None,
-        }}).collect();
-        // An inlined capture belongs to the actual closure admitted at its
-        // marker, not merely to a function body or an observed environment.
-        // Its invariant callee read must run first on the entry edge.
-        let captures: Vec<_> = body.iter().enumerate().filter_map(|(offset, instruction)| {
-            let pc = header + offset;
-            let super::lane_unit::Origin::Inlined { frame, .. } = unit.origins[pc] else { return None };
-            if !matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { return None; }
-            let read = invariant_callee_read(unit, reads.iter().map(|read| read.pc), frame, &boundaries).is_some();
-            // A function-bound callee the loop neither writes nor reads again is held at entry.
-            let callee = (!read).then(|| entry_callee(unit, frame, &written, body)).flatten();
-            (read || callee.is_some()).then_some(InvariantRead { pc, owner: None, rooted: false, callee })
-        }).collect();
-        reads.extend(captures);
-        if !reads.is_empty() { hoists.insert(header, reads); }
+        }
     }
-    hoists
+
+    /// The inlined capture read of `instruction` at `pc`, where the callee it belongs to is read invariantly among `reads`
+    /// or held at entry.
+    fn capture_at(&self, pc: usize, instruction: &WideInstruction, body: &[WideInstruction], reads: &[InvariantRead]) -> Option<InvariantRead> {
+        let unit = self.unit;
+        let super::lane_unit::Origin::Inlined { frame, .. } = unit.origins[pc] else { return None };
+        if !matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { return None; }
+        let read = invariant_callee_read(unit, reads.iter().map(|read| read.pc), frame, self.boundaries).is_some();
+        // A function-bound callee the loop neither writes nor reads again is held at entry.
+        let callee = (!read).then(|| entry_callee(unit, frame, &self.written, body)).flatten();
+        (read || callee.is_some()).then_some(InvariantRead { pc, owner: None, rooted: false, callee })
+    }
+}
+
+/// The register that holds, before `instruction`, what `register` holds after it, where `instruction` leaves it alone
+/// or only copies into it (a `Move`); `None` where it writes it any other way.
+fn before_copy(instruction: WideInstruction, register: Register) -> Option<Register> {
+    if !writes(instruction).contains(&register) { return Some(register); }
+    if !matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) || instruction.result_register() != register { return None; }
+    Some(instruction.register_b())
 }
 
 /// Resolve only block-local receiver copies to a caller home unchanged by the
@@ -1682,10 +1735,7 @@ fn invariant_field_owner(unit: &super::lane_unit::Unit, header: usize, pc: usize
         let instruction = unit.instructions[at];
         if boundaries.contains(at + 1) || unit.markers.contains(&at)
             || instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { return None; }
-        if writes(instruction).contains(&owner) {
-            if !matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) || instruction.result_register() != owner { return None; }
-            owner = instruction.register_b();
-        }
+        owner = before_copy(instruction, owner)?;
     }
     (owner < unit.caller_registers && !written.contains(&owner)).then_some(owner)
 }
@@ -1715,20 +1765,20 @@ fn invariant_callee_read(unit: &super::lane_unit::Unit, reads: impl IntoIterator
     if call.alternative.is_some() || unit.frames.iter().any(|other| other.alternative == Some(marker)) {
         return None;
     }
-    reads.into_iter().find(|&pc| {
-        if pc >= marker || (pc + 1..=marker).any(|at| boundaries.contains(at)) { return false; }
-        let mut source = call.callee_register;
-        for at in (pc + 1..marker).rev() {
-            let instruction = unit.instructions[at];
-            if unit.markers.contains(&at)
-                || instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { return false; }
-            if writes(instruction).contains(&source) {
-                if !matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) || instruction.result_register() != source { return false; }
-                source = instruction.register_b();
-            }
-        }
-        unit.instructions[pc].result_register() == source
-    })
+    reads.into_iter().find(|&pc| callee_read_reaches(unit, boundaries, pc, (marker, call.callee_register)))
+}
+
+/// Whether the read at `pc` is the value the register `source` holds at the call's `marker`, through block-local copies.
+fn callee_read_reaches(unit: &super::lane_unit::Unit, boundaries: &BitSet, pc: usize, (marker, mut source): (usize, Register)) -> bool {
+    if pc >= marker || (pc + 1..=marker).any(|at| boundaries.contains(at)) { return false; }
+    for at in (pc + 1..marker).rev() {
+        let instruction = unit.instructions[at];
+        if unit.markers.contains(&at)
+            || instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { return false; }
+        let Some(before) = before_copy(instruction, source) else { return false };
+        source = before;
+    }
+    unit.instructions[pc].result_register() == source
 }
 
 #[cfg(test)]
@@ -1767,66 +1817,9 @@ fn loop_fields(program: &ResidualProgram, unit: &super::lane_unit::Unit,
     loops: &[(usize, usize)]) -> Vec<LoopField> {
     let mut fields: Vec<LoopField> = Vec::new();
     for &(header, back) in loops {
-        if loops.iter().any(|&(other, end)| (other, end) != (header, back) && other <= back && header <= end)
-            || (header..=back).any(|pc| successors(pc, unit.instructions[pc]).into_iter()
-                .any(|target| target <= pc && (pc, target) != (back, header)))
-            || unit.markers.iter().zip(&unit.frames).any(|(marker, frame)|
-                (header..=back).contains(marker) && frame.alternative.is_some()) { continue; }
-        let mut written: BitSet = BitSet::with_capacity(usize::from(unit.registers));
-        for instruction in &unit.instructions[header..=back] {
-            for register in writes(*instruction) { written.insert(usize::from(register)); }
-        }
-        let roots: Vec<Option<Register>> = (0..unit.registers)
-            .map(|register| (register < unit.caller_registers && !written.contains(usize::from(register))).then_some(register)).collect();
-        let mut incoming = vec![None; back - header + 1];
-        incoming[0] = Some(roots);
+        if !loop_admits_aliases(unit, loops, (header, back)) { continue; }
         let first_field = fields.len();
-        let mut stores = Vec::new();
-        for pc in header..=back {
-            let Some(mut aliases) = incoming[pc - header].take() else { continue };
-            if let Some(frame) = unit.markers.iter().position(|marker| *marker == pc).map(|index| unit.frames[index]) {
-                for register in frame.base..frame.base + frame.registers { aliases[usize::from(register)] = None; }
-                for (destination, source) in frame.passed_registers(program.function(frame.target.function as usize)) {
-                    aliases[usize::from(destination)] = aliases[usize::from(source)];
-                }
-            }
-            let instruction = unit.instructions[pc];
-            if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) && instruction.result_flags() == 0
-                && let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup()
-                && let Some(owner) = base.register_index().and_then(|register| aliases[usize::from(register)]) {
-                if let Some(field) = fields[first_field..].iter_mut().find(|field| field.owner == owner && field.atom == atom) {
-                    field.reads.push(pc);
-                } else {
-                    fields.push(LoopField { header, owner, atom, reads: smallvec::smallvec![pc],
-                        stores: smallvec::SmallVec::new(), store_ranges: smallvec::SmallVec::new() });
-                }
-            }
-            if stores_own(instruction) {
-                let receiver = match instruction.field_store_register() {
-                    Some(register) => Some(register),
-                    None => match unit.origins[pc] {
-                        super::lane_unit::Origin::Inlined { frame, .. } => Some(unit.frames[frame].receiver),
-                        _ => None,
-                    },
-                };
-                stores.push((receiver.and_then(|register| aliases[usize::from(register)]), instruction.atom_index(), pc));
-            }
-            let copied = (matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. }))).then(|| aliases[usize::from(instruction.register_b())]).flatten();
-            for register in writes(instruction) { aliases[usize::from(register)] = None; }
-            if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) { aliases[usize::from(instruction.result_register())] = copied; }
-            let mut targets = successors(pc, instruction).into_iter().filter(|target| *target > pc && *target <= back).peekable();
-            while let Some(target) = targets.next() {
-                // Linear control transfers ownership of its flat state; only a
-                // branch needs a second copy for the second successor.
-                let incoming_roots = if targets.peek().is_some() { aliases.clone() } else { std::mem::take(&mut aliases) };
-                let slot = &mut incoming[target - header];
-                if let Some(known) = slot {
-                    for (known, root) in known.iter_mut().zip(incoming_roots) {
-                        if *known != root { *known = None; }
-                    }
-                } else { *slot = Some(incoming_roots); }
-            }
-        }
+        let stores = walk_loop_aliases(program, unit, (header, back), &mut fields);
         for field in &mut fields[first_field..] {
             if stores.iter().any(|(owner, atom, _)| *atom == field.atom && *owner != Some(field.owner)) { continue; }
             field.stores.extend(stores.iter().filter_map(|(_, atom, pc)| (*atom == field.atom).then_some(*pc)));
@@ -1837,6 +1830,106 @@ fn loop_fields(program: &ResidualProgram, unit: &super::lane_unit::Unit,
         }
     }
     fields
+}
+
+/// Whether the loop `(header, back)` has the shape `loop_fields` follows: no overlapping loop, no backedge but its own,
+/// and no alternative frame inside.
+fn loop_admits_aliases(unit: &super::lane_unit::Unit, loops: &[(usize, usize)], (header, back): (usize, usize)) -> bool {
+    !(loops.iter().any(|&(other, end)| (other, end) != (header, back) && other <= back && header <= end)
+        || (header..=back).any(|pc| successors(pc, unit.instructions[pc]).into_iter()
+            .any(|target| target <= pc && (pc, target) != (back, header)))
+        || unit.markers.iter().zip(&unit.frames).any(|(marker, frame)|
+            (header..=back).contains(marker) && frame.alternative.is_some()))
+}
+
+/// The registers' aliases through the loop `(header, back)`, in program order: the field reads it adds to `fields` and
+/// the own-field stores it returns, each with its receiver's root, atom and PC.
+fn walk_loop_aliases(program: &ResidualProgram, unit: &super::lane_unit::Unit, (header, back): (usize, usize),
+    fields: &mut Vec<LoopField>) -> Vec<(Option<Register>, Atom, usize)> {
+    let mut written: BitSet = BitSet::with_capacity(usize::from(unit.registers));
+    for instruction in &unit.instructions[header..=back] {
+        for register in writes(*instruction) { written.insert(usize::from(register)); }
+    }
+    let roots: Vec<Option<Register>> = (0..unit.registers)
+        .map(|register| (register < unit.caller_registers && !written.contains(usize::from(register))).then_some(register)).collect();
+    let mut incoming = vec![None; back - header + 1];
+    incoming[0] = Some(roots);
+    let first_field = fields.len();
+    let mut stores = Vec::new();
+    for pc in header..=back {
+        let Some(mut aliases) = incoming[pc - header].take() else { continue };
+        enter_frame_aliases(program, unit, pc, &mut aliases);
+        let instruction = unit.instructions[pc];
+        note_field_read(unit, fields, first_field, (header, pc), &aliases);
+        if stores_own(instruction) { stores.push(own_field_store(unit, pc, &aliases)); }
+        copy_aliases(instruction, &mut aliases);
+        join_successor_aliases(&mut incoming, (header, back), (pc, instruction), aliases);
+    }
+    stores
+}
+
+/// The aliases an inlined call's marker at `pc` makes: its frame's registers are none, then the passed registers copy
+/// their sources'.
+fn enter_frame_aliases(program: &ResidualProgram, unit: &super::lane_unit::Unit, pc: usize, aliases: &mut [Option<Register>]) {
+    if let Some(frame) = unit.markers.iter().position(|marker| *marker == pc).map(|index| unit.frames[index]) {
+        for register in frame.base..frame.base + frame.registers { aliases[usize::from(register)] = None; }
+        for (destination, source) in frame.passed_registers(program.function(frame.target.function as usize)) {
+            aliases[usize::from(destination)] = aliases[usize::from(source)];
+        }
+    }
+}
+
+/// Notes the named read at `pc` of a receiver the loop at `header` keeps an alias of: a read of a field already found, or a new field.
+fn note_field_read(unit: &super::lane_unit::Unit, fields: &mut Vec<LoopField>, first_field: usize, (header, pc): (usize, usize),
+    aliases: &[Option<Register>]) {
+    let instruction = unit.instructions[pc];
+    if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) && instruction.result_flags() == 0
+        && let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup()
+        && let Some(owner) = base.register_index().and_then(|register| aliases[usize::from(register)]) {
+        if let Some(field) = fields[first_field..].iter_mut().find(|field| field.owner == owner && field.atom == atom) {
+            field.reads.push(pc);
+        } else {
+            fields.push(LoopField { header, owner, atom, reads: smallvec::smallvec![pc],
+                stores: smallvec::SmallVec::new(), store_ranges: smallvec::SmallVec::new() });
+        }
+    }
+}
+
+/// The own-field store at `pc`: the root of its receiver, its atom and its PC.
+fn own_field_store(unit: &super::lane_unit::Unit, pc: usize, aliases: &[Option<Register>]) -> (Option<Register>, Atom, usize) {
+    let instruction = unit.instructions[pc];
+    let receiver = match instruction.field_store_register() {
+        Some(register) => Some(register),
+        None => match unit.origins[pc] {
+            super::lane_unit::Origin::Inlined { frame, .. } => Some(unit.frames[frame].receiver),
+            _ => None,
+        },
+    };
+    (receiver.and_then(|register| aliases[usize::from(register)]), instruction.atom_index(), pc)
+}
+
+/// The aliases after `instruction`: its writes are none, but a `Move` copies its source's.
+fn copy_aliases(instruction: WideInstruction, aliases: &mut [Option<Register>]) {
+    let copied = (matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. }))).then(|| aliases[usize::from(instruction.register_b())]).flatten();
+    for register in writes(instruction) { aliases[usize::from(register)] = None; }
+    if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) { aliases[usize::from(instruction.result_register())] = copied; }
+}
+
+/// Passes `aliases` to the successors of `instruction` at `pc` within the loop, meeting those they already have.
+fn join_successor_aliases(incoming: &mut [Option<Vec<Option<Register>>>], (header, back): (usize, usize),
+    (pc, instruction): (usize, WideInstruction), mut aliases: Vec<Option<Register>>) {
+    let mut targets = successors(pc, instruction).into_iter().filter(|target| *target > pc && *target <= back).peekable();
+    while let Some(target) = targets.next() {
+        // Linear control transfers ownership of its flat state; only a
+        // branch needs a second copy for the second successor.
+        let incoming_roots = if targets.peek().is_some() { aliases.clone() } else { std::mem::take(&mut aliases) };
+        let slot = &mut incoming[target - header];
+        if let Some(known) = slot {
+            for (known, root) in known.iter_mut().zip(incoming_roots) {
+                if *known != root { *known = None; }
+            }
+        } else { *slot = Some(incoming_roots); }
+    }
 }
 
 /// What a region specializer is asked to produce: how much of the unit must run, how its
