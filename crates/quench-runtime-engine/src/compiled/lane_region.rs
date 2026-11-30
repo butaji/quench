@@ -4046,33 +4046,50 @@ impl Lowering<'_, '_> {
     /// (in)equality of operands not both Numbers (`equality`), every other relation of Numbers.
     fn relation(&mut self, state: &mut State, pc: u32, operator: u32,
         left: Operand, right: Operand) -> Option<ir::Value> {
-        let numbers = [left, right].iter().all(|operand| super::facts::operand_type(
-            &self.inputs.program.constants, *operand, |register| state.values[usize::from(register)].value.ty)
-            .is_subtype(Type::NUMBER));
+        let numbers = self.is_number_operand(state, left) && self.is_number_operand(state, right);
         // A frameless Number region has no VM helper capability (`LaneHelpers::Numeric`).
         let helpers = !self.inputs.helpers.is_numeric();
         if operator == oxc_ast::ast::BinaryOperator::Instanceof as u32 {
             return helpers.then(|| self.instance_of(state, pc, left, right)).flatten();
         }
-        let typed = |operand: Operand| super::facts::operand_type(&self.inputs.program.constants, operand,
-            |register| state.values[usize::from(register)].value.ty).is_subtype(Type::NUMBER);
+        if !numbers && self.operand_supported(left) && self.operand_supported(right)
+            && let Some(relation) = self.mixed_relation(state, pc, operator, (left, right), helpers) {
+            return relation;
+        }
+        self.number_relation(state, pc, operator, left, right)
+    }
+
+    /// Whether `operand` is a Number in the facts `state` holds.
+    fn is_number_operand(&self, state: &State, operand: Operand) -> bool {
+        super::facts::operand_type(&self.inputs.program.constants, operand,
+            |register| state.values[usize::from(register)].value.ty).is_subtype(Type::NUMBER)
+    }
+
+    /// The predicate of a relation of operands not both Numbers, both supported: a strict equality with a Number, another
+    /// (in)equality, or the interpreter's own rule for strings and `in`. `None` where none of these is the relation.
+    fn mixed_relation(&mut self, state: &mut State, pc: u32, operator: u32, (left, right): (Operand, Operand),
+        helpers: bool) -> Option<Option<ir::Value>> {
         match super::operations::equality_operator(operator) {
-            Some((true, negated)) if !numbers && (typed(left) || typed(right)) && self.operand_supported(left) && self.operand_supported(right) => {
-                let (number, other) = if typed(left) { (left, right) } else { (right, left) };
-                let equal = self.number_strict_equality(state, pc, number, other)?;
-                Some(if negated { self.raw_binary_imm(Binary::Xor, equal, 1) } else { equal })
+            Some((true, negated)) if self.is_number_operand(state, left) || self.is_number_operand(state, right) => {
+                let (number, other) = if self.is_number_operand(state, left) { (left, right) } else { (right, left) };
+                let equal = self.number_strict_equality(state, pc, number, other);
+                Some(equal.map(|equal| self.negated_if(equal, negated)))
             }
-            Some((strict, negated)) if !numbers && helpers && self.operand_supported(left) && self.operand_supported(right) => {
-                let equal = self.equality(state, pc, left, right, strict)?;
-                Some(if negated { self.raw_binary_imm(Binary::Xor, equal, 1) } else { equal })
+            Some((strict, negated)) if helpers => {
+                let equal = self.equality(state, pc, left, right, strict);
+                Some(equal.map(|equal| self.negated_if(equal, negated)))
             }
             // A relation of operands not both Numbers (strings, `in`): the interpreter's own
             // rule (`lane_decision`) through the pure `Decide` helper; where only the full step
             // decides (a coercion that may run guest code), the region leaves at the test.
-            None if !numbers && helpers && self.operand_supported(left) && self.operand_supported(right) =>
-                self.decided_relation(state, pc, operator, left, right),
-            _ => self.number_relation(state, pc, operator, left, right),
+            None if helpers => Some(self.decided_relation(state, pc, operator, left, right)),
+            _ => None,
         }
+    }
+
+    /// `equal` negated where `negated`.
+    fn negated_if(&mut self, equal: ir::Value, negated: bool) -> ir::Value {
+        if negated { self.raw_binary_imm(Binary::Xor, equal, 1) } else { equal }
     }
 
     /// A helper's call, by its address in the running image's table (`LaneHelpers::address`).
@@ -4109,13 +4126,40 @@ impl Lowering<'_, '_> {
     /// (`typeof_is_in_lane`). A returning test completes the activation with its Boolean.
     fn typeof_test(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let (index, negated) = quench_runtime::bytecode::typeof_test(instruction.unary_operator())?;
-        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
-            (false, _) if instruction.result_flags() == 0 => None,
-            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(record),
-            _ => return None,
-        };
+        let completes = self.test_completion(pc, instruction)?;
         let value = self.tagged(state, instruction.register_b());
-        // The immediate classes whose name is the tested one, by the VM's own rule.
+        let immediate = self.immediate_typeof(value, index);
+        let heap = quench_runtime::staged::value::is_heap(&mut emit(&mut self.builder), value);
+        let (cell, join) = (self.builder.create_block(), self.builder.create_block());
+        let holds = self.builder.append_block_param(join, types::I8);
+        self.branch_if(heap, (cell, &[]), (join, &[immediate]));
+        self.builder.switch_to_block(cell);
+        let tested = self.raw_const(Lane::I64, index as i64);
+        let is = self.helper_call(LaneHelper::TypeofIs, &[value, tested]);
+        let is = self.raw_unary(Unary::Narrow(Lane::I8), is);
+        self.goto(join, &[is]);
+        self.builder.switch_to_block(join);
+        let holds = self.negated_if(holds, negated);
+        let boolean = self.boolean(holds);
+        if let Some(record) = completes {
+            self.return_value(record, boolean);
+            return Some(false);
+        }
+        self.set_boolean(state, instruction.result_register(), boolean);
+        Some(true)
+    }
+
+    /// The record a returning test completes the activation at (`Some(None)` for a test that does not return), where it lowers.
+    fn test_completion(&self, pc: usize, instruction: WideInstruction) -> Option<Option<u32>> {
+        match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
+            (false, _) if instruction.result_flags() == 0 => Some(None),
+            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(Some(record)),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is an immediate the `typeof` name `index` names, by the VM's own rule.
+    fn immediate_typeof(&mut self, value: ir::Value, index: usize) -> ir::Value {
         let named = |sample: Value| quench_runtime::vm::coercion::immediate_typeof_index(sample) == Some(index);
         let mut immediate = self.raw_const(Lane::I8, 0);
         if named(Value::number(0.0)) {
@@ -4134,24 +4178,7 @@ impl Lowering<'_, '_> {
             let boolean = quench_runtime::staged::value::is_boolean(&mut emit(&mut self.builder), value);
             immediate = self.raw_binary(Binary::Or, immediate, boolean);
         }
-        let heap = quench_runtime::staged::value::is_heap(&mut emit(&mut self.builder), value);
-        let (cell, join) = (self.builder.create_block(), self.builder.create_block());
-        let holds = self.builder.append_block_param(join, types::I8);
-        self.branch_if(heap, (cell, &[]), (join, &[immediate]));
-        self.builder.switch_to_block(cell);
-        let tested = self.raw_const(Lane::I64, index as i64);
-        let is = self.helper_call(LaneHelper::TypeofIs, &[value, tested]);
-        let is = self.raw_unary(Unary::Narrow(Lane::I8), is);
-        self.goto(join, &[is]);
-        self.builder.switch_to_block(join);
-        let holds = if negated { self.raw_binary_imm(Binary::Xor, holds, 1) } else { holds };
-        let boolean = self.boolean(holds);
-        if let Some(record) = completes {
-            self.return_value(record, boolean);
-            return Some(false);
-        }
-        self.set_boolean(state, instruction.result_register(), boolean);
-        Some(true)
+        immediate
     }
 
     /// `operation` by the interpreter's semantics (`staged::step`) on the emit stage, with
