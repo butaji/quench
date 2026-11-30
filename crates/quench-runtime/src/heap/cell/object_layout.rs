@@ -111,11 +111,11 @@ impl Object {
             }
             // A Wasm GC object is a prototype past every window: its link is an overflow link.
             Some(HeapReference::WasmGcRecord(_)) => overflow_link(proto),
-            Some(HeapReference::SymbolRecord(_)) => unreachable!("a symbol is never a prototype"),
-            Some(HeapReference::AwaitRecord(_)) => unreachable!("an await state is never a prototype"),
-            Some(HeapReference::StringRecord(_)) => unreachable!("a string is never a prototype"),
-            Some(HeapReference::V128Record(_)) => unreachable!("a Wasm vector is never a prototype"),
-            Some(HeapReference::EnvironmentRecord(_)) => unreachable!("an environment is never a prototype"),
+            Some(reference @ (HeapReference::SymbolRecord(_)
+            | HeapReference::AwaitRecord(_)
+            | HeapReference::StringRecord(_)
+            | HeapReference::V128Record(_)
+            | HeapReference::EnvironmentRecord(_))) => unreachable_prototype(reference),
             None if proto.is_null() => PROTO_NULL,
             None => {
                 debug_assert!(proto.is_undefined(), "a prototype is an object or null");
@@ -424,5 +424,17 @@ impl Object {
         let word = self.payload;
         (word & EXTRAS_TAG_MASK == EXTRAS_TAG)
             .then_some((word & !EXTRAS_TAG_MASK) as usize as *mut ObjectExtras)
+    }
+}
+
+/// The heap references that are never a prototype: a symbol, an await state, a string, a Wasm
+/// vector or an environment.
+fn unreachable_prototype(reference: HeapReference) -> u32 {
+    match reference {
+        HeapReference::SymbolRecord(_) => unreachable!("a symbol is never a prototype"),
+        HeapReference::AwaitRecord(_) => unreachable!("an await state is never a prototype"),
+        HeapReference::StringRecord(_) => unreachable!("a string is never a prototype"),
+        HeapReference::V128Record(_) => unreachable!("a Wasm vector is never a prototype"),
+        _ => unreachable!("an environment is never a prototype"),
     }
 }
