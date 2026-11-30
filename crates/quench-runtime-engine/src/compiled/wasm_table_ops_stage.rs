@@ -163,7 +163,15 @@ impl Vm {
         let (first, source) = if op == TableOp::MemoryInit { (self.read(f, i.a()), first) } else { (first, source) };
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| self.read(f, word)));
         let value = op.value(i).map_or(super::Value::UNDEFINED, |value| self.read(f, value));
-        let words: [u64; 3] = match op {
+        let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
+        let word = self.wasm_table_op(op, [first, source], words, value)?;
+        self.write_table_result(f, i, op, first, word)
+    }
+
+    /// The operands `wasm_table_op` takes after the first and source values: indexes and lengths,
+    /// each converted by the table or memory or index type it names.
+    fn table_op_words(&mut self, op: TableOp, first: super::Value, source: super::Value, [w0, w1, w2]: [Option<super::Value>; 3]) -> Result<[u64; 3], super::JsError> {
+        Ok(match op {
             TableOp::Size | TableOp::SegmentDrop => [0, 0, 0],
             TableOp::Get | TableOp::Set => {
                 let index = self.wasm_table_index(first, w0.unwrap_or(first))?;
@@ -176,19 +184,7 @@ impl Vm {
                 let length = self.wasm_index_operand(w1.unwrap_or(first), length_type)?;
                 [index, length, 0]
             }
-            TableOp::Copy => {
-                let destination = self.wasm_table_index(first, w0.unwrap_or(first))?;
-                let source_index = self.wasm_table_index(source, w1.unwrap_or(first))?;
-                let length_type = match (
-                    self.wasm_table_index_type(first)?,
-                    self.wasm_table_index_type(source)?,
-                ) {
-                    (quench_runtime::WasmType::I64, quench_runtime::WasmType::I64) => quench_runtime::WasmType::I64,
-                    _ => quench_runtime::WasmType::I32,
-                };
-                let length = self.wasm_index_operand(w2.unwrap_or(first), length_type)?;
-                [destination, source_index, length]
-            }
+            TableOp::Copy => self.table_copy_words(first, source, [w0, w1, w2])?,
             TableOp::Init => {
                 let output = self.wasm_table_index(first, w0.unwrap_or(first))?;
                 let input = self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
@@ -201,8 +197,28 @@ impl Vm {
                 let length = self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
                 [output, input, length]
             }
+        })
+    }
+
+    /// The operands of a table copy: the destination and source indexes, and the length, which
+    /// is an i64 only where both tables index by i64.
+    fn table_copy_words(&mut self, first: super::Value, source: super::Value, [w0, w1, w2]: [Option<super::Value>; 3]) -> Result<[u64; 3], super::JsError> {
+        let destination = self.wasm_table_index(first, w0.unwrap_or(first))?;
+        let source_index = self.wasm_table_index(source, w1.unwrap_or(first))?;
+        let length_type = match (
+            self.wasm_table_index_type(first)?,
+            self.wasm_table_index_type(source)?,
+        ) {
+            (quench_runtime::WasmType::I64, quench_runtime::WasmType::I64) => quench_runtime::WasmType::I64,
+            _ => quench_runtime::WasmType::I32,
         };
-        let word = self.wasm_table_op(op, [first, source], words, value)?;
+        let length = self.wasm_index_operand(w2.unwrap_or(first), length_type)?;
+        Ok([destination, source_index, length])
+    }
+
+    /// Writes the result of table operation `op` on instruction `i` of frame `f`: the element a get
+    /// reads, or the size a size or grow reports.
+    fn write_table_result(&mut self, f: usize, i: WideInstruction, op: TableOp, first: super::Value, word: u64) -> Result<(), super::JsError> {
         match op {
             TableOp::Get => self.write(f, i.result_register(), super::Value::from_bits(word)),
             TableOp::Size => {
