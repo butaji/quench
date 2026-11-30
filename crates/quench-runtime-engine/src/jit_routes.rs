@@ -53,7 +53,7 @@ fn quench_layer_enable_jit() {
         body: <quench_runtime::vm::Vm as crate::compiled::lane_compile::CompiledLaneCompileVm>::compile_body_work,
         numeric: crate::js_compiled::start_numeric,
         region: crate::compiled::compile_osr_region,
-        wasm: <quench_runtime::vm::Vm as crate::compiled::CompiledVm4>::compile_wasm_program,
+        wasm: <quench_runtime::vm::Vm as crate::compiled::WasmCompileVm>::compile_wasm_program,
         regexp: crate::regexp_native::enable_compiler,
         // Chains, the target back edges, then pairs (`derive_lane_view`); an image, whose bodies leave to the
         // lane only at misses, links no fused row.

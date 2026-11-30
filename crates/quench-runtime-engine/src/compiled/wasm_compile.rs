@@ -1,0 +1,272 @@
+//! Compiling and linking Wasm: the u-jit Wasm tier, built functions, entries and their link.
+
+use super::*;
+
+/// The u-jit as a Wasm tier (`staged::wasm_step::WasmTier`): each family emits its staged
+/// rules over the compiled frame and answers whether control falls through.
+pub(super) struct UjitTier<'t, 'e, 'f> {
+    pub(super) emitter: &'t mut Emitter<'e, 'f>,
+    pub(super) function: &'t Function,
+}
+
+impl quench_runtime::staged::wasm_step::WasmTier for UjitTier<'_, '_, '_> {
+    type Out = bool;
+
+    fn numeric(&mut self, pc: usize, instruction: WideInstruction, operation: quench_runtime::staged::wasm_operation::WasmOperation) -> bool {
+        self.emitter.operation(pc, instruction, operation)
+    }
+
+    fn instance(&mut self, pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_instance::Instance) -> bool {
+        self.emitter.instance(pc, instruction, step);
+        true
+    }
+
+    fn memory(&mut self, _pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_memory::Memory) -> bool {
+        self.emitter.memory(instruction, step);
+        true
+    }
+
+    fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: quench_runtime::staged::wasm_flow::Flow) -> bool {
+        self.emitter.flow(self.function, pc, instruction, flow)
+    }
+
+    fn call(&mut self, pc: usize, instruction: WideInstruction, call: quench_runtime::staged::wasm_call::Call) -> bool {
+        self.emitter.call(pc, instruction, call);
+        // A tail call returns from the function with its result: nothing follows it.
+        !wasm_call_stage::is_tail_call(instruction)
+    }
+
+    fn table(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_table_ops::TableOp) -> bool {
+        self.emitter.table_op(pc, instruction, op);
+        true
+    }
+
+    fn simd(&mut self, pc: usize, instruction: WideInstruction, step: quench_runtime::staged::wasm_simd::Simd) -> bool {
+        self.emitter.simd(pc, instruction, step);
+        true
+    }
+
+    fn gc(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_gc::GcOp) -> bool {
+        self.emitter.gc(pc, instruction, op);
+        true
+    }
+
+    fn exception(&mut self, pc: usize, instruction: WideInstruction, op: quench_runtime::staged::wasm_exception::Exception) -> bool {
+        self.emitter.exception_op(pc, instruction, op)
+    }
+
+    fn atomic(&mut self, _pc: usize, _instruction: WideInstruction, _op: quench_runtime::staged::wasm_atomic::Atomic) -> bool {
+        unreachable!("the analysis rejects atomic steps")
+    }
+}
+
+/// The machine code of a built function and its calls to other compiled functions; `None`
+/// when Cranelift refuses it or its code needs a relocation other than such a call. It reads
+/// only the function and the target, so any thread may run it.
+fn compile_built(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    func: ir::Function,
+) -> Option<(Vec<u8>, Vec<Call>)> {
+    quench_runtime::vm::jit_backend::compile_function(func, isa, None, |compiled, function| {
+        let code = compiled.code_buffer().to_vec();
+        let names = function.params.user_named_funcs();
+        let calls = compiled.buffer
+            .relocs()
+            .iter()
+            .map(|relocation| {
+                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(
+                    name,
+                )) = &relocation.target
+                else {
+                    return None;
+                };
+                let name = names.get(*name)?;
+                (name.namespace == FUNCTION_NAMESPACE).then_some(Call {
+                    offset: relocation.offset as usize,
+                    kind: relocation.kind,
+                    addend: relocation.addend,
+                    callee: name.index as usize,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or(NativeCompileRejection::Relocations)?;
+        Ok((code, calls))
+    })
+    .ok()
+}
+
+/// Built functions queued for each compile worker: one compiling and one ready keeps every
+/// worker busy while the building thread stays ahead, and bounds the Cranelift functions
+/// alive at once (each holds its whole body's IR) to a few per worker.
+const BUILT_FUNCTIONS_QUEUED_PER_WORKER: usize = 2;
+
+/// A function's compiled body with its calls, and its compiled entry (`build_entry`).
+type CompiledBody = (Vec<u8>, Vec<Call>, Vec<u8>);
+
+/// The compile result of the function at an index, with its instruction count, which leaves
+/// the in-flight bound when the result arrives.
+type CompiledBuilt = (usize, usize, Option<CompiledBody>);
+
+/// A built function's body and entry, compiled (`compile_built`, `compile_entry`).
+fn compile_body_and_entry(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    func: ir::Function,
+    entry: ir::Function,
+) -> Option<CompiledBody> {
+    let (code, calls) = compile_built(isa, func)?;
+    Some((code, calls, compile_entry(isa, entry)?))
+}
+
+/// Each of `count` functions' compiled body, by index, from the built functions `build`
+/// yields in any order: the building stays on this thread, which owns the VM, and the
+/// compiling, which needs only the function and the target, runs on one worker per
+/// available CPU, holding at most `policy`'s `WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT`. `None`
+/// when any function fails to build or compile, as the sequential artifact fails.
+pub(super) fn compile_built_functions(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    count: usize,
+    policy: quench_runtime::MemoryPolicy,
+    build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
+) -> Option<Vec<Option<CompiledBody>>> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(count);
+    let mut bodies: Vec<Option<CompiledBody>> = std::iter::repeat_with(|| None).take(count).collect();
+    if workers <= 1 {
+        for built in build {
+            let (index, func, entry) = built?;
+            bodies[index] = Some(compile_body_and_entry(isa, func, entry)?);
+        }
+        return Some(bodies);
+    }
+    let bound = WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT[policy as usize];
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let (work, queue) =
+        std::sync::mpsc::sync_channel::<(usize, ir::Function, ir::Function)>(workers * BUILT_FUNCTIONS_QUEUED_PER_WORKER);
+    let queue = std::sync::Mutex::new(queue);
+    let (done, results) = std::sync::mpsc::channel::<CompiledBuilt>();
+    let mut place = |(index, _, body): CompiledBuilt| bodies[index] = body;
+    let built_all = std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let (queue, done, failed) = (&queue, done.clone(), &failed);
+            scope.spawn(move || {
+                loop {
+                    let next = queue.lock().ok().and_then(|queue| queue.recv().ok());
+                    let Some((index, func, entry)) = next else { break };
+                    let instructions = func.dfg.num_insts();
+                    let body = if failed.load(std::sync::atomic::Ordering::Relaxed) {
+                        None
+                    } else {
+                        compile_body_and_entry(isa, func, entry)
+                    };
+                    if body.is_none() {
+                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let _ = done.send((index, instructions, body));
+                }
+            });
+        }
+        drop(done);
+        let mut built_all = true;
+        // The instructions and the count of the functions sent and not yet compiled.
+        let (mut in_flight, mut pending) = (0, 0);
+        for built in build {
+            let Some((index, func, entry)) = built else {
+                built_all = false;
+                break;
+            };
+            let instructions = func.dfg.num_insts();
+            while pending > 0 && bound.is_some_and(|bound| in_flight + instructions > bound) {
+                let Ok(result) = results.recv() else { break };
+                in_flight -= result.1;
+                pending -= 1;
+                place(result);
+            }
+            if failed.load(std::sync::atomic::Ordering::Relaxed) || work.send((index, func, entry)).is_err() {
+                break;
+            }
+            in_flight += instructions;
+            pending += 1;
+        }
+        drop(work);
+        built_all
+    });
+    if !built_all || failed.into_inner() {
+        return None;
+    }
+    results.into_iter().for_each(place);
+    Some(bodies)
+}
+
+/// The compiled code of an entry `build_entry` built, which calls only through the table.
+fn compile_entry(isa: &dyn cranelift_codegen::isa::TargetIsa, func: ir::Function) -> Option<Vec<u8>> {
+    let mut context = cranelift_codegen::Context::for_function(func);
+    let compiled = context.compile(isa, &mut cranelift_codegen::control::ControlPlane::default()).ok()?;
+    if !compiled.buffer.relocs().is_empty() {
+        return None;
+    }
+    Some(compiled.code_buffer().to_vec())
+}
+
+/// A memory base an x86-64 addressing mode can carry as its signed 32-bit
+/// displacement.
+pub(super) fn displacement_base(base: *mut u8) -> Option<i32> {
+    i32::try_from(base as usize).ok()
+}
+
+/// The guard reservation of a direct memory binding.
+pub(super) fn guarded_memory(vm: &Vm, binding: Value) -> Option<(*mut u8, usize)> {
+    crate::dispatch_fast::direct_memory_and_guard(vm, binding)?.1
+}
+
+/// The name namespace of compiled function bodies; their C entries use
+/// `ENTRY_NAMESPACE`.
+const FUNCTION_NAMESPACE: u32 = 0;
+
+pub(super) const ENTRY_NAMESPACE: u32 = 1;
+
+pub(super) fn function_name(index: usize) -> ir::UserExternalName {
+    ir::UserExternalName::new(FUNCTION_NAMESPACE, index as u32)
+}
+
+/// A direct call in a function body, linked once bodies are placed.
+pub(super) struct Call {
+    /// The relocated field, from the start of the body.
+    offset: usize,
+    kind: cranelift_codegen::binemit::Reloc,
+    addend: i64,
+    pub(super) callee: usize,
+}
+
+/// Point `call` in the body at `body` to the callee placed at `callee`; all
+/// are offsets in one buffer, so the relative displacement is final.
+pub(super) fn link(bytes: &mut [u8], body: usize, call: &Call, callee: usize) -> Option<()> {
+    use cranelift_codegen::binemit::Reloc;
+    let site = body + call.offset;
+    let displacement = callee as i64 - site as i64 + call.addend;
+    match call.kind {
+        Reloc::X86CallPCRel4 => {
+            let field = i32::try_from(displacement).ok()?;
+            bytes
+                .get_mut(site..site + size_of::<i32>())?
+                .copy_from_slice(&field.to_le_bytes());
+        }
+        Reloc::Arm64Call => {
+            /// A BL immediate: a signed word displacement in the low bits.
+            const IMMEDIATE_BITS: u32 = 26;
+            const WORD_SHIFT: u32 = 2;
+            let words = displacement >> WORD_SHIFT;
+            let range = 1i64 << (IMMEDIATE_BITS - 1);
+            if displacement & ((1 << WORD_SHIFT) - 1) != 0 || !(-range..range).contains(&words) {
+                return None;
+            }
+            let field = bytes.get_mut(site..site + size_of::<u32>())?;
+            let mask = (1u32 << IMMEDIATE_BITS) - 1;
+            let instruction = u32::from_le_bytes(field.try_into().ok()?);
+            let instruction = (instruction & !mask) | (words as u32 & mask);
+            field.copy_from_slice(&instruction.to_le_bytes());
+        }
+        _ => return None,
+    }
+    Some(())
+}
