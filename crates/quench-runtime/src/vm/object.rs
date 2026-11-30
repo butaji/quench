@@ -3108,73 +3108,25 @@ impl Vm {
         if let Some(receiver) =
             heap_reference.and_then(|reference| self.heap.record_object(reference))
         {
-            if self.specialized && p.specialized && !receiver.is_module_namespace() {
-                let index = self.field_cache_index(site);
-                if let Some(hit) = self
-                    .cached_field_value(index, receiver)
-                    .or_else(|| self.cached_holder_field_value(index, receiver, atom))
-                {
-                    self.profile
-                        .field_cache_hit(usize::from(hit.tier), hit.depth);
-                    return Ok(hit.value);
-                }
+            if let Some(hit) = self.receiver_cache_hit(p, atom, site, receiver) {
+                self.profile
+                    .field_cache_hit(usize::from(hit.tier), hit.depth);
+                return Ok(hit.value);
             }
             self.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, self.field_cache_index(site));
         }
         if heap_reference.is_none() && object.as_number().is_some() && self.number_proto.is_heap() {
-            let lookup = if self.specialized && p.specialized {
-                match self.primitive_field_cache_read(self.number_proto, atom, site) {
-                    Some(Some(hit)) => FieldCacheRead::Hit(hit),
-                    Some(None) => FieldCacheRead::StringMiss {
-                        prototype: self.number_proto,
-                        site: self.field_cache_index(site),
-                    },
-                    None => FieldCacheRead::Generic,
-                }
-            } else {
-                FieldCacheRead::Generic
-            };
+            let lookup = self.number_field_lookup(p, atom, site);
             return self.finish_field_cache_read(p, object, atom, lookup);
         }
         let legacy_cell = match heap_reference {
             Some(HeapReference::LegacySlot(index)) => self.heap.get_legacy(index),
-            // Function, iterator and collection records have no cell; their shape answers like
-            // the slot forms' (`shape_property_lookup`).
-            Some(HeapReference::FunctionRecord(_) | HeapReference::IteratorRecord(_) | HeapReference::CollectionRecord(_)) => {
-                let lookup = if self.specialized && p.specialized {
-                    self.receiver_field_cache_read(self.shape_property_lookup(object, atom), atom, site)
-                } else {
-                    FieldCacheRead::Generic
-                };
-                return self.finish_field_cache_read(p, object, atom, lookup);
-            }
-            Some(HeapReference::StringRecord(_)) => {
-                let lookup = if self.specialized && p.specialized {
-                    match self.string_field_cache_read(atom, site) {
-                        Some(Some(hit)) => FieldCacheRead::Hit(hit),
-                        Some(None) => FieldCacheRead::StringMiss {
-                            prototype: self.string_proto,
-                            site: self.field_cache_index(site),
-                        },
-                        None => FieldCacheRead::StringGeneric,
-                    }
-                } else {
-                    FieldCacheRead::Generic
-                };
-                return self.finish_field_cache_read(p, object, atom, lookup);
-            }
-            Some(
-                HeapReference::ObjectRecord(_)
-                | HeapReference::ArrayRecord(_)
-                | HeapReference::PromiseRecord(_)
-                | HeapReference::AwaitRecord(_)
-                | HeapReference::V128Record(_)
-                | HeapReference::EnvironmentRecord(_)
-                | HeapReference::SymbolRecord(_)
-                | HeapReference::WasmGcRecord(_),
-            )
-            | None => None,
+            Some(reference) => match self.reference_field_lookup(p, object, atom, site, reference) {
+                Some(lookup) => return self.finish_field_cache_read(p, object, atom, lookup),
+                None => None,
+            },
+            None => None,
         };
         if matches!(legacy_cell, Some(Cell::TypedArray { .. }))
             && self.atom_class(atom).contains(AtomClass::VIRTUAL_FIELD)
@@ -3192,6 +3144,61 @@ impl Vm {
             Some(_) | None => FieldCacheRead::Generic,
         };
         self.finish_field_cache_read(p, object, atom, lookup)
+    }
+
+    /// The cache hit a record receiver's own or holder field answers `get_field_uncached` with,
+    /// when the program is specialized and the receiver is not a module namespace.
+    fn receiver_cache_hit(&self, p: &ResidualProgram, atom: Atom, site: u16, receiver: &Object) -> Option<FieldCacheHit> {
+        if !(self.specialized && p.specialized && !receiver.is_module_namespace()) {
+            return None;
+        }
+        let index = self.field_cache_index(site);
+        self.cached_field_value(index, receiver)
+            .or_else(|| self.cached_holder_field_value(index, receiver, atom))
+    }
+
+    /// The field cache's answer for a read of `atom` from a number, through `Number.prototype`.
+    fn number_field_lookup(&self, p: &ResidualProgram, atom: Atom, site: u16) -> FieldCacheRead {
+        if !(self.specialized && p.specialized) {
+            return FieldCacheRead::Generic;
+        }
+        match self.primitive_field_cache_read(self.number_proto, atom, site) {
+            Some(Some(hit)) => FieldCacheRead::Hit(hit),
+            Some(None) => FieldCacheRead::StringMiss {
+                prototype: self.number_proto,
+                site: self.field_cache_index(site),
+            },
+            None => FieldCacheRead::Generic,
+        }
+    }
+
+    /// The field cache's answer for a read of `atom` from a heap reference that has no cell:
+    /// a function, iterator or collection record answers by its shape (`shape_property_lookup`),
+    /// and a string by its own table. `None` for the other references.
+    fn reference_field_lookup(&self, p: &ResidualProgram, object: Value, atom: Atom, site: u16, reference: HeapReference) -> Option<FieldCacheRead> {
+        let specialized = self.specialized && p.specialized;
+        match reference {
+            HeapReference::FunctionRecord(_) | HeapReference::IteratorRecord(_) | HeapReference::CollectionRecord(_) => {
+                Some(if specialized {
+                    self.receiver_field_cache_read(self.shape_property_lookup(object, atom), atom, site)
+                } else {
+                    FieldCacheRead::Generic
+                })
+            }
+            HeapReference::StringRecord(_) => Some(if specialized {
+                match self.string_field_cache_read(atom, site) {
+                    Some(Some(hit)) => FieldCacheRead::Hit(hit),
+                    Some(None) => FieldCacheRead::StringMiss {
+                        prototype: self.string_proto,
+                        site: self.field_cache_index(site),
+                    },
+                    None => FieldCacheRead::StringGeneric,
+                }
+            } else {
+                FieldCacheRead::Generic
+            }),
+            _ => None,
+        }
     }
 
     /// Completes a field read from the field cache's answer for its receiver.
@@ -3813,70 +3820,95 @@ impl Vm {
         let receiver = self.shape_property_lookup(object, atom)?;
         let function_receiver = object.direct_object_index().is_none() && self.heap.function(object).is_some();
         if let Some((hit, _, proof)) = self.cached_inherited_field_value(site, receiver, function_receiver) {
-            if let Some(proof) = proof {
-                self.prove_inherited_chain(proof);
-            }
-            self.profile
-                .field_cache_hit(usize::from(hit.tier), hit.depth);
+            let value = self.finish_inherited_field_hit(hit, proof);
             #[cfg(feature = "profile-lane-exits")]
             self.record_field_probe_path(site, atom, PROBE_INHERITED_HIT);
-            return Some(hit.value);
+            return Some(value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
         if self.own_field_accessor(object, receiver, own, atom) {
             return None;
         }
-        if let Some(slot) = own
-            && let Some(value) = self.heap.property_get(receiver, slot)
-        {
+        if let Some((entry, slot, value)) = self.shaped_data_entry(object, receiver, own, atom) {
             #[cfg(feature = "profile-lane-exits")]
             self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
-            if slot < FIELD_CACHE_SLOT_CAPACITY {
-                self.record_field_cache(
-                    site,
-                    FieldCache {
-                        receiver: receiver.shape(),
-                        holder: NO_FIELD_HOLDER,
-                        slot: slot as u16,
-                        holder_id: NO_FIELD_HOLDER_LAYOUT,
-                    },
-                );
-            }
-            return Some(value);
+            return Some(self.record_data_field_hit(site, slot, entry, value));
         }
-        if let Some((holder_shape, holder_id, slot, value)) = self.immediate_prototype_data_field(object, atom)
-            && slot < FIELD_CACHE_SLOT_CAPACITY
-        {
-            #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
-            self.record_field_cache(
-                site,
-                FieldCache {
-                    receiver: receiver.shape(),
-                    holder: holder_shape,
-                    slot: slot as u16,
-                    holder_id,
-                },
-            );
-            return Some(value);
-        }
-        // A shape holds every own name of an ordinary object, every named own property of a
-        // direct array (whose elements and virtual length the caller's shape lookup excludes),
-        // every own name `function_links_answer` admits of a function, and every own name of
-        // a collection, date, regexp, promise or iterator (`ordinary_builtin_object`).
-        let shape_holds_own = self.heap.ordinary_object(object).is_some()
-            || self.heap.array(object).is_some()
-            || self.heap.function(object).is_some() && self.function_links_answer(atom)
-            || self.heap.ordinary_builtin_object(object).is_some();
+        let shape_holds_own = self.shape_holds_own_name(object, atom);
         let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
         #[cfg(feature = "profile-lane-exits")]
         self.record_field_probe_path(site, atom, PROBE_INHERITED_LOOKUP);
+        self.record_walked_inherited_field(site, cache, &shapes);
+        Some(value)
+    }
+
+    /// The entry and value of a data field of `object` that `own` (the receiver's own slot of
+    /// `atom`, if any) or its immediate prototype holds in a slot a field cache entry can name.
+    fn shaped_data_entry(&self, object: Value, receiver: &Object, own: Option<usize>, atom: Atom) -> Option<(FieldCache, usize, Value)> {
+        if let Some(slot) = own
+            && let Some(value) = self.heap.property_get(receiver, slot)
+        {
+            let entry = FieldCache {
+                receiver: receiver.shape(),
+                holder: NO_FIELD_HOLDER,
+                slot: slot as u16,
+                holder_id: NO_FIELD_HOLDER_LAYOUT,
+            };
+            return Some((entry, slot, value));
+        }
+        let (holder_shape, holder_id, slot, value) = self.immediate_prototype_data_field(object, atom)?;
+        if slot >= FIELD_CACHE_SLOT_CAPACITY {
+            return None;
+        }
+        let entry = FieldCache {
+            receiver: receiver.shape(),
+            holder: holder_shape,
+            slot: slot as u16,
+            holder_id,
+        };
+        Some((entry, slot, value))
+    }
+
+    /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
+    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache, shapes: &[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]) {
         if self.field_cache_records(site) {
             self.note_field_cache_write(site);
             let depth = usize::from(cache.depth);
             self.record_inherited_field(site, cache, &shapes[..depth]);
         }
-        Some(value)
+    }
+
+    /// The inherited data field `field_miss_data_value` answers from a recorded entry: its
+    /// walk's proof is kept, and the hit is counted.
+    fn finish_inherited_field_hit(&mut self, hit: FieldCacheHit, proof: Option<InheritedChainProof>) -> Value {
+        if let Some(proof) = proof {
+            self.prove_inherited_chain(proof);
+        }
+        self.profile
+            .field_cache_hit(usize::from(hit.tier), hit.depth);
+        hit.value
+    }
+
+    /// Records the data field `field_miss_data_value` read at `slot` as `entry`, for the next
+    /// read, when `slot` fits a field cache slot, and returns the value.
+    fn record_data_field_hit(&mut self, site: usize, slot: usize, entry: FieldCache, value: Value) -> Value {
+        if slot < FIELD_CACHE_SLOT_CAPACITY {
+            self.record_field_cache(site, entry);
+        }
+        value
+    }
+
+    /// Whether a shape of `object` holds its own `atom` (`field_miss_data_value` reads an inherited
+    /// name through the walk only when the shape does not).
+    fn shape_holds_own_name(&self, object: Value, atom: Atom) -> bool {
+        // A shape holds every own name of an ordinary object, every named own property of a
+        // direct array (whose elements and virtual length the caller's shape lookup excludes),
+        // every own name `function_links_answer` admits of a function, and every own name of
+        // a collection, date, regexp, promise or iterator (`ordinary_builtin_object`).
+        self.heap.ordinary_object(object).is_some()
+            || self.heap.array(object).is_some()
+            || self.heap.function(object).is_some() && self.function_links_answer(atom)
+            || self.heap.ordinary_builtin_object(object).is_some()
     }
 
     /// Whether `object`'s own `atom`, at `slot` of `receiver`'s shape where it has one, is an
