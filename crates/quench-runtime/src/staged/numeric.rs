@@ -983,13 +983,17 @@ fn general_update<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mu
 fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
     destination: Register, left_value: S::Word, right_value: S::Word,
     operation: NumberArithmetic, (overflow, zero): (Overflow, NegativeZero), miss: S::Miss) -> Step<S::Word, F::Control> {
+    if matches!(overflow, Overflow::Wrap | Overflow::Impossible) {
+        // No overflow is read: the wrapped result alone (`int_wrapping`), then the zero test.
+        let result = stage.int_wrapping(operation, left_value, right_value);
+        return int_result_unless_negative_zero(stage, frame, destination, (left_value, right_value, result), operation, zero, miss);
+    }
     let (result, overflowed) = stage.int_arithmetic(operation, left_value, right_value);
     if overflow == Overflow::Exit && stage.guard_false(overflowed, miss).is_none() {
         return Step::Unresolved;
     }
-    let negative_zero = negative_zero(stage, operation, left_value, right_value, result)
-        .filter(|_| zero == NegativeZero::Exit || overflow == Overflow::Widen);
     if overflow == Overflow::Widen {
+        let negative_zero = negative_zero(stage, operation, left_value, right_value, result);
         let widen = match negative_zero {
             Some(negative_zero) => stage.either(overflowed, negative_zero),
             None => overflowed,
@@ -1022,7 +1026,16 @@ fn int_arithmetic_result<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, fra
         frame.write(stage, destination, number, fact);
         return Step::Value(number);
     }
-    if let Some(negative_zero) = negative_zero
+    int_result_unless_negative_zero(stage, frame, destination, (left_value, right_value, result), operation, zero, miss)
+}
+
+/// Defines `destination` with the int32 `result` of `operation`, leaving to `miss` where it is a `-0` product
+/// and `zero` asks for the exit.
+#[inline(always)]
+fn int_result_unless_negative_zero<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, destination: Register,
+    (left, right, result): (S::Word, S::Word, S::Word), operation: NumberArithmetic, zero: NegativeZero, miss: S::Miss) -> Step<S::Word, F::Control> {
+    if zero == NegativeZero::Exit
+        && let Some(negative_zero) = negative_zero(stage, operation, left, right, result)
         && stage.guard_false(negative_zero, miss).is_none() {
         return Step::Unresolved;
     }
