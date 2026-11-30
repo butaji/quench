@@ -491,6 +491,17 @@ struct NumberReturn {
     fact: VerifiedFact,
 }
 
+/// One invariant read `hoist_reads` makes on its loop's entry edge: its instruction, the loop-field it carries, and the
+/// exit its admissions leave through.
+struct HoistSite {
+    pc: usize,
+    instruction: WideInstruction,
+    owner: Option<Register>,
+    field: Option<usize>,
+    exit: ir::Block,
+    header: usize,
+}
+
 #[derive(Clone, Copy)]
 struct LoopRead {
     value: Variable,
@@ -4851,156 +4862,217 @@ impl Lowering<'_, '_> {
     fn hoist_reads(&mut self, state: &mut State, header: usize) {
         let Some(reads) = self.hoists.hoists.get(&header).cloned() else { return };
         let boundaries = leaders(&self.inputs.unit.instructions);
-        for InvariantRead { pc, owner, rooted, callee } in reads.iter().copied() {
-            let instruction = self.inputs.unit.instructions[pc];
-            if self.hoisted_by_enclosing_loop(pc, owner) { continue; }
-            let field = self.loops.loop_fields.iter().position(|field| field.reads[0] == pc);
-            let exit = self.guard_exit(state, header as u32);
-            let (value, int32) = if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
-                let Ok(admitted_callee) = self.admitted_callee_read(state, pc, &reads, &boundaries, exit, callee) else { continue };
-                let value = self.load_capture(state, pc, instruction, exit, admitted_callee, if rooted { RootedRead::OnEntry } else { RootedRead::No });
-                let int32 = self.capture_int32_use(pc, &boundaries) || self.capture_observed_int(instruction);
-                (value, int32)
-            } else {
-                let Some(FieldLookup::Atom { atom, base, cache_site }) = instruction.field_lookup() else { continue };
-                let register = owner.or_else(|| base.register_index());
-                // A `length` read is made once, natively where its base is a direct array.
-                match register.filter(|_| super::names_length(self.inputs.program, atom)) {
-                    Some(register) => {
-                        let length = self.length_read(state, pc, register, (atom, cache_site), exit, Some(header));
-                        (int_tagged(&mut self.builder, length), true)
-                    }
-                    None => {
-                        let base = register.map_or(quench_runtime::bytecode::FieldBase::THIS, quench_runtime::bytecode::FieldBase::register);
-                        let lookup = FieldLookup::Atom { atom, base, cache_site };
-                        let Some(value) = self.field_value(state, (base, lookup), &[(atom, cache_site)], HeldRead::default(), exit) else { continue };
-                        (value, field_reads::int32_read(self.inputs.program, self.inputs.fields, instruction))
-                    }
-                }
-            };
-            let carried = field.is_some();
-            let int32 = if carried {
-                self.loops.loop_fields[field.unwrap()].stores.iter().all(|store| {
-                    self.analysis.facts.before(*store, self.inputs.unit.instructions[*store].register_a(),
-                        &self.inputs.unit.instructions, &boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls).is_int32()
-                })
-            } else { int32 };
-            let number = carried && !int32 && self.carries_number(&self.loops.loop_fields[field.unwrap()], instruction, &boundaries);
-            if int32 {
-                let integer = is_int_tagged(&mut self.builder, value);
-                emit_js_guard(&mut self.builder, integer, exit);
-            }
-            let mut ty = if int32 { Type::INT32 } else if number { Type::NUMBER } else { Type::ANY };
-            if !int32 && !number {
-                // This is a candidate, never a proof from source syntax. Admit the
-                // loaded closure on the same entry edge that already hoists its
-                // immutable read. A failed admission exits before loop effects.
-                let target = self.inputs.unit.markers.iter().enumerate().find_map(|(frame, marker)| {
-                    let call = self.inputs.unit.frames[frame];
-                    let supplies = if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
-                        // Preserve the existing caller-capture admission, including
-                        // function-bound alternatives. Hoisting a callee's own
-                        // captures additionally requires the monomorphic proof below.
-                        let destination = instruction.result_register();
-                        *marker > pc && call.callee_register == destination
-                            && (call.target.callee == CalleeBinding::Function
-                                || (call.alternative.is_none() && !self.inputs.unit.frames.iter()
-                                    .any(|other| other.alternative == Some(*marker))))
-                            && !self.inputs.unit.instructions[pc + 1..*marker].iter()
-                                .any(|instruction| writes(*instruction).contains(&destination))
-                    } else { invariant_callee_read(self.inputs.unit, [pc], frame, &boundaries) == Some(pc) };
-                    supplies.then_some(call.target)
-                });
-                if let Some(target) = target {
-                    let (matched, admitted) = match target.callee {
-                        CalleeBinding::Function => (self.function_binding(value, target.function),
-                            Type::function_body(target.function)),
-                        CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => (
-                            self.is_identity(value, identity),
-                            Type::function(identity).expect("admitted callee locator")),
-                    };
-                    emit_js_guard(&mut self.builder, matched, exit);
-                    ty = admitted;
-                }
-            }
-            let representation = if int32 { Representation::Int32 } else if number { Representation::Float64 } else { Representation::Tagged };
-            let raw = match representation {
-                Representation::Int32 => self.raw_unary(Unary::Narrow(Lane::I32), value),
-                Representation::Float64 => {
-                    frame::number_word(&mut self.builder, state, value, exit)
-                }
-                _ => value,
-            };
-            let variable = self.builder.declare_var(match representation {
-                Representation::Int32 => types::I32,
-                Representation::Float64 => types::F64,
-                _ => types::I64,
-            });
-            self.builder.def_var(variable, raw);
-            let receiver = if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) {
-                match instruction.field_lookup() {
-                    Some(FieldLookup::Atom { base, .. }) => owner.or_else(|| base.register_index())
-                        .map(|owner| (owner, state.values[usize::from(owner)].value.ty)),
-                    _ => None,
-                }
-            } else { None };
-            let stores: smallvec::SmallVec<[(usize, Option<FieldSlotBinding>); INLINE_FIELD_BINDINGS]> =
-                field.into_iter().flat_map(|index| self.loops.loop_fields[index].stores.iter()).filter_map(|store| {
-                    if !int32 && !number { return None; }
-                    let site = self.inputs.unit.instructions[*store].cache_site_index();
-                    let binding = self.flow.entry.as_ref()?.fields.iter().find_map(|(known, binding)|
-                        (*known == site).then_some(*binding));
-                    Some((*store, binding))
-                }).collect();
-            let object_header = if !stores.is_empty() {
-                receiver.map(|(owner, _)| self.object_header(state, Some(owner), false, exit))
-            } else { None };
-            if let (Some((owner, _)), Some(object_header)) = (receiver, object_header) {
-                let object = self.tagged(state, owner);
-                for (store, binding) in stores {
-                    let instruction = self.inputs.unit.instructions[store];
-                    let site = instruction.cache_site_index();
-                    let mut binding = binding.unwrap_or_else(|| emit_js_field_binding(
-                        &mut self.builder, self.values.payload, site, exit, None));
-                    if number {
-                        // The slot keeps raw doubles, which the carried Number stores as they are.
-                        let shape = self.raw_unary(Unary::ZeroExtend(Lane::I64), binding.receiver);
-                        let slot = binding.slot.read(&mut self.builder);
-                        self.admit_slot_writes_as((shape, slot), Type::NUMBER, true, exit);
-                    } else {
-                        self.admit_field_writes(&mut binding, Type::INT32, exit);
-                    }
-                    let allowed = self.store_atom_admitted(state, instruction.atom_index(), exit);
-                    emit_js_guard(&mut self.builder, allowed, exit);
-                    let packed = self.builder.create_block();
-                    let packed_address = self.builder.append_block_param(packed, types::I64);
-                    let done = self.builder.create_block();
-                    let address = self.builder.append_block_param(done, types::I64);
-                    let (arena_address, _) = emit_js_cached_field_slot(&mut self.builder,
-                        self.values.payload, object, site,
-                        false, exit, Some(binding), Some(object_header), Some(packed));
-                    self.goto(done, &[arena_address]);
-                    self.builder.switch_to_block(packed);
-                    if number {
-                        // A packed record holds narrow values, never a double: the loop runs in the lane.
-                        self.goto(exit, &[]);
-                    } else {
-                        self.goto(done, &[packed_address]);
-                    }
-                    self.builder.switch_to_block(done);
-                    let packed_range = field.and_then(|index| {
-                        let field = &self.loops.loop_fields[index];
-                        field.stores.iter().position(|pc| *pc == store).and_then(|index| field.store_ranges[index])
-                    });
-                    let domain = if number { Type::NUMBER } else { Type::INT32 };
-                    self.loops.loop_stores.insert(store, LoopStore { header: object_header, address, packed_range, domain });
-                }
-            }
-            let read = LoopRead { value: variable, ty, representation, receiver, header: object_header, step: None };
-            if let Some(index) = field {
-                for pc in &self.loops.loop_fields[index].reads { self.hoists.hoisted.insert(*pc, read); }
-            } else { self.hoists.hoisted.insert(pc, read); }
+        for read in reads.iter().copied() {
+            self.hoist_read(state, header, read, &reads, &boundaries);
         }
+    }
+
+    /// One invariant read of the loop at `header`, made on its entry edge: its value, the type and representation its
+    /// loop holds it in, and the stores of a field the loop carries.
+    fn hoist_read(&mut self, state: &mut State, header: usize, read: InvariantRead, reads: &[InvariantRead], boundaries: &BitSet) {
+        let InvariantRead { pc, owner, .. } = read;
+        let instruction = self.inputs.unit.instructions[pc];
+        if self.hoisted_by_enclosing_loop(pc, owner) { return; }
+        let field = self.loops.loop_fields.iter().position(|field| field.reads[0] == pc);
+        let exit = self.guard_exit(state, header as u32);
+        let site = HoistSite { pc, instruction, owner, field, exit, header };
+        let Some((value, int32)) = self.hoist_value(state, &site, read, reads, boundaries) else { return };
+        let (int32, number) = self.carried_kind(&site, int32, boundaries);
+        if int32 {
+            let integer = is_int_tagged(&mut self.builder, value);
+            emit_js_guard(&mut self.builder, integer, exit);
+        }
+        let ty = self.hoisted_type(&site, value, (int32, number), boundaries);
+        let (variable, representation) = self.hoisted_variable(state, value, (int32, number), exit);
+        let receiver = self.hoisted_receiver(state, &site);
+        let object_header = self.hoist_field_stores(state, &site, receiver, (int32, number));
+        let read = LoopRead { value: variable, ty, representation, receiver, header: object_header, step: None };
+        if let Some(index) = field {
+            for pc in &self.loops.loop_fields[index].reads { self.hoists.hoisted.insert(*pc, read); }
+        } else { self.hoists.hoisted.insert(pc, read); }
+    }
+
+    /// The value an invariant read makes on the entry edge, and whether it is an int32; `None` where the read does not hoist.
+    fn hoist_value(&mut self, state: &mut State, site: &HoistSite, read: InvariantRead, reads: &[InvariantRead], boundaries: &BitSet) -> Option<(ir::Value, bool)> {
+        let (pc, instruction, exit) = (site.pc, site.instruction, site.exit);
+        if !matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
+            return self.hoist_field_value(state, site);
+        }
+        let admitted_callee = self.admitted_callee_read(state, pc, reads, boundaries, exit, read.callee).ok()?;
+        let value = self.load_capture(state, pc, instruction, exit, admitted_callee, if read.rooted { RootedRead::OnEntry } else { RootedRead::No });
+        let int32 = self.capture_int32_use(pc, boundaries) || self.capture_observed_int(instruction);
+        Some((value, int32))
+    }
+
+    /// The value a named field read makes on the entry edge, and whether it is an int32.
+    fn hoist_field_value(&mut self, state: &mut State, site: &HoistSite) -> Option<(ir::Value, bool)> {
+        let Some(FieldLookup::Atom { atom, base, cache_site }) = site.instruction.field_lookup() else { return None };
+        let register = site.owner.or_else(|| base.register_index());
+        // A `length` read is made once, natively where its base is a direct array.
+        match register.filter(|_| super::names_length(self.inputs.program, atom)) {
+            Some(register) => {
+                let length = self.length_read(state, site.pc, register, (atom, cache_site), site.exit, Some(site.header));
+                Some((int_tagged(&mut self.builder, length), true))
+            }
+            None => {
+                let base = register.map_or(quench_runtime::bytecode::FieldBase::THIS, quench_runtime::bytecode::FieldBase::register);
+                let lookup = FieldLookup::Atom { atom, base, cache_site };
+                let value = self.field_value(state, (base, lookup), &[(atom, cache_site)], HeldRead::default(), site.exit)?;
+                Some((value, field_reads::int32_read(self.inputs.program, self.inputs.fields, site.instruction)))
+            }
+        }
+    }
+
+    /// Whether the read is an int32 or a Number: a carried field is an int32 where every store of it is, a Number where
+    /// it is not and the stores carry one. Others keep `int32`.
+    fn carried_kind(&self, site: &HoistSite, int32: bool, boundaries: &BitSet) -> (bool, bool) {
+        let Some(index) = site.field else { return (int32, false) };
+        let int32 = self.loops.loop_fields[index].stores.iter().all(|store| {
+            self.analysis.facts.before(*store, self.inputs.unit.instructions[*store].register_a(),
+                &self.inputs.unit.instructions, boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls).is_int32()
+        });
+        let number = !int32 && self.carries_number(&self.loops.loop_fields[index], site.instruction, boundaries);
+        (int32, number)
+    }
+
+    /// The type the loop holds the read in: an int32 or a Number, else the callee its closure is admitted to be.
+    fn hoisted_type(&mut self, site: &HoistSite, value: ir::Value, (int32, number): (bool, bool), boundaries: &BitSet) -> Type {
+        if int32 { return Type::INT32; }
+        if number { return Type::NUMBER; }
+        // This is a candidate, never a proof from source syntax. Admit the
+        // loaded closure on the same entry edge that already hoists its
+        // immutable read. A failed admission exits before loop effects.
+        let target = self.inputs.unit.markers.iter().enumerate().find_map(|(frame, marker)|
+            self.supplies_callee(site, frame, *marker, boundaries).then_some(self.inputs.unit.frames[frame].target));
+        let Some(target) = target else { return Type::ANY };
+        let (matched, admitted) = match target.callee {
+            CalleeBinding::Function => (self.function_binding(value, target.function),
+                Type::function_body(target.function)),
+            CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => (
+                self.is_identity(value, identity),
+                Type::function(identity).expect("admitted callee locator")),
+        };
+        emit_js_guard(&mut self.builder, matched, site.exit);
+        admitted
+    }
+
+    /// Whether the call of `frame`, marked at `marker`, supplies the callee the read at `site` loads.
+    fn supplies_callee(&self, site: &HoistSite, frame: usize, marker: usize, boundaries: &BitSet) -> bool {
+        let (pc, instruction) = (site.pc, site.instruction);
+        let call = self.inputs.unit.frames[frame];
+        if !matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
+            return invariant_callee_read(self.inputs.unit, [pc], frame, boundaries) == Some(pc);
+        }
+        // Preserve the existing caller-capture admission, including
+        // function-bound alternatives. Hoisting a callee's own
+        // captures additionally requires the monomorphic proof below.
+        let destination = instruction.result_register();
+        marker > pc && call.callee_register == destination
+            && (call.target.callee == CalleeBinding::Function
+                || (call.alternative.is_none() && !self.inputs.unit.frames.iter()
+                    .any(|other| other.alternative == Some(marker))))
+            && !self.inputs.unit.instructions[pc + 1..marker].iter()
+                .any(|instruction| writes(*instruction).contains(&destination))
+    }
+
+    /// The variable the loop holds the read in, defined from `value` in the representation its kind takes.
+    fn hoisted_variable(&mut self, state: &mut State, value: ir::Value, (int32, number): (bool, bool), exit: ir::Block) -> (Variable, Representation) {
+        let representation = if int32 { Representation::Int32 } else if number { Representation::Float64 } else { Representation::Tagged };
+        let raw = match representation {
+            Representation::Int32 => self.raw_unary(Unary::Narrow(Lane::I32), value),
+            Representation::Float64 => {
+                frame::number_word(&mut self.builder, state, value, exit)
+            }
+            _ => value,
+        };
+        let variable = self.builder.declare_var(match representation {
+            Representation::Int32 => types::I32,
+            Representation::Float64 => types::F64,
+            _ => types::I64,
+        });
+        self.builder.def_var(variable, raw);
+        (variable, representation)
+    }
+
+    /// The receiver and its type that a hoisted field read's entry proof holds.
+    fn hoisted_receiver(&self, state: &State, site: &HoistSite) -> Option<(Register, Type)> {
+        if !matches!(crate::compiled::performed(site.instruction), Some(quench_runtime::staged::Operation::GetField { .. })) { return None; }
+        match site.instruction.field_lookup() {
+            Some(FieldLookup::Atom { base, .. }) => site.owner.or_else(|| base.register_index())
+                .map(|owner| (owner, state.values[usize::from(owner)].value.ty)),
+            _ => None,
+        }
+    }
+
+    /// The stores of the field the read carries, each with the binding the entry bound for its site, where the read is
+    /// an int32 or a Number.
+    fn hoisted_stores(&self, field: Option<usize>, (int32, number): (bool, bool)) -> smallvec::SmallVec<[(usize, Option<FieldSlotBinding>); INLINE_FIELD_BINDINGS]> {
+        field.into_iter().flat_map(|index| self.loops.loop_fields[index].stores.iter()).filter_map(|store| {
+            if !int32 && !number { return None; }
+            let site = self.inputs.unit.instructions[*store].cache_site_index();
+            let binding = self.flow.entry.as_ref()?.fields.iter().find_map(|(known, binding)|
+                (*known == site).then_some(*binding));
+            Some((*store, binding))
+        }).collect()
+    }
+
+    /// Admits the stores of the carried field the loop makes through its receiver, on the entry edge; the receiver's
+    /// object header, where it has stores.
+    fn hoist_field_stores(&mut self, state: &mut State, site: &HoistSite, receiver: Option<(Register, Type)>, kind: (bool, bool)) -> Option<ObjectHeader> {
+        let stores = self.hoisted_stores(site.field, kind);
+        let object_header = if !stores.is_empty() {
+            receiver.map(|(owner, _)| self.object_header(state, Some(owner), false, site.exit))
+        } else { None };
+        if let (Some((owner, _)), Some(object_header)) = (receiver, object_header) {
+            let object = self.tagged(state, owner);
+            for (store, binding) in stores {
+                self.hoist_store(state, site, (store, binding), (object, object_header), kind.1);
+            }
+        }
+        object_header
+    }
+
+    /// Admits one store of a carried field on the entry edge: its slot's writes, its atom, and the address it stores
+    /// through, which the loop's stores take (`LoopStore`).
+    fn hoist_store(&mut self, state: &mut State, site: &HoistSite, (store, binding): (usize, Option<FieldSlotBinding>),
+        (object, object_header): (ir::Value, ObjectHeader), number: bool) {
+        let exit = site.exit;
+        let instruction = self.inputs.unit.instructions[store];
+        let cache_site = instruction.cache_site_index();
+        let mut binding = binding.unwrap_or_else(|| emit_js_field_binding(
+            &mut self.builder, self.values.payload, cache_site, exit, None));
+        if number {
+            // The slot keeps raw doubles, which the carried Number stores as they are.
+            let shape = self.raw_unary(Unary::ZeroExtend(Lane::I64), binding.receiver);
+            let slot = binding.slot.read(&mut self.builder);
+            self.admit_slot_writes_as((shape, slot), Type::NUMBER, true, exit);
+        } else {
+            self.admit_field_writes(&mut binding, Type::INT32, exit);
+        }
+        let allowed = self.store_atom_admitted(state, instruction.atom_index(), exit);
+        emit_js_guard(&mut self.builder, allowed, exit);
+        let packed = self.builder.create_block();
+        let packed_address = self.builder.append_block_param(packed, types::I64);
+        let done = self.builder.create_block();
+        let address = self.builder.append_block_param(done, types::I64);
+        let (arena_address, _) = emit_js_cached_field_slot(&mut self.builder,
+            self.values.payload, object, cache_site,
+            false, exit, Some(binding), Some(object_header), Some(packed));
+        self.goto(done, &[arena_address]);
+        self.builder.switch_to_block(packed);
+        if number {
+            // A packed record holds narrow values, never a double: the loop runs in the lane.
+            self.goto(exit, &[]);
+        } else {
+            self.goto(done, &[packed_address]);
+        }
+        self.builder.switch_to_block(done);
+        let packed_range = site.field.and_then(|index| {
+            let field = &self.loops.loop_fields[index];
+            field.stores.iter().position(|pc| *pc == store).and_then(|index| field.store_ranges[index])
+        });
+        let domain = if number { Type::NUMBER } else { Type::INT32 };
+        self.loops.loop_stores.insert(store, LoopStore { header: object_header, address, packed_range, domain });
     }
 
     /// Nested sites retain callee coordinates; atom operands are already renamed by lane_unit.
