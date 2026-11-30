@@ -1018,6 +1018,8 @@ const LOOKAHEAD_UNITS: usize = 8;
 /// The scanned starts a search tests against its `Lookahead` before it gives up on the
 /// scan and runs `Lookahead::find` over the rest.
 const LOOKAHEAD_SCAN_MISSES: usize = 4;
+/// The fewest units a lookahead tests: one unit is what the start scan already finds.
+const MIN_LOOKAHEAD_UNITS: usize = 2;
 
 /// The mask of an ASCII unit's bits.
 const ASCII_MAX_UNIT: u8 = 0x7f;
@@ -1038,7 +1040,7 @@ impl Lookahead {
         let mut units = Vec::new();
         lookahead_units(expr, flags, &mut units)?;
         units.truncate(LOOKAHEAD_UNITS);
-        if units.len() < 2 || units[1..].iter().all(|set| *set == u128::MAX) {
+        if units.len() < MIN_LOOKAHEAD_UNITS || units[1..].iter().all(|set| *set == u128::MAX) {
             return None;
         }
         let mut table = [0u8; ASCII_UNITS as usize];
@@ -1090,60 +1092,79 @@ fn lookahead_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) -> Option<K
         return Some(Known::Partly);
     }
     match expr {
-        Expr::Literal(value) if flags.ignore_case && *value >= ASCII_UNITS => None,
-        Expr::Literal(_) | Expr::Dot | Expr::Class(_) => {
-            if let Expr::Class(class) = expr {
-                if !class_is_single_unit(class) {
-                    return Some(Known::Partly);
-                }
-            }
-            units.push(consuming_starts(expr, flags)?.units.ascii);
-            Some(Known::Whole)
-        }
-        Expr::Sequence(parts) => {
-            for part in parts {
-                if lookahead_units(part, flags, units)? == Known::Partly {
-                    return Some(Known::Partly);
-                }
-            }
-            Some(Known::Whole)
-        }
-        Expr::Alternation(alternatives) => {
-            let start = units.len();
-            let mut common: Option<Vec<u128>> = None;
-            let mut whole = true;
-            for alternative in alternatives {
-                let mut own = units[..start].to_vec();
-                whole &= lookahead_units(alternative, flags, &mut own)? == Known::Whole;
-                let own = own.split_off(start);
-                common = Some(match common {
-                    None => own,
-                    Some(mut all) => {
-                        whole &= all.len() == own.len();
-                        all.truncate(own.len());
-                        for (set, more) in all.iter_mut().zip(own) {
-                            *set |= more;
-                        }
-                        all
-                    }
-                });
-            }
-            units.extend(common?);
-            Some(if whole { Known::Whole } else { Known::Partly })
-        }
+        Expr::Literal(_) | Expr::Dot | Expr::Class(_) => single_unit_units(expr, flags, units),
+        Expr::Sequence(parts) => sequence_units(parts, flags, units),
+        Expr::Alternation(alternatives) => alternation_units(alternatives, flags, units),
         Expr::Capture { body, .. } => lookahead_units(body, flags, units),
         Expr::Mode { body, flags: local } => lookahead_units(body, merge_flags(flags, *local), units),
-        Expr::Repeat { body, min, max, .. } => {
-            for _ in 0..*min {
-                if lookahead_units(body, flags, units)? == Known::Partly {
-                    return Some(Known::Partly);
-                }
-            }
-            Some(if *max == Some(*min) { Known::Whole } else { Known::Partly })
-        }
+        Expr::Repeat { body, min, max, .. } => repeat_units(body, (*min, *max), flags, units),
         Expr::Assertion(_) | Expr::Lookaround { .. } => Some(Known::Whole),
         Expr::Backreference(_) => Some(Known::Partly),
     }
+}
+
+/// `lookahead_units` for a one-unit expression: its ASCII set, unless a class is not one unit, or
+/// a non-ASCII literal under case folding has no set at all.
+fn single_unit_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+    if let Expr::Literal(value) = expr {
+        if flags.ignore_case && *value >= ASCII_UNITS {
+            return None;
+        }
+    }
+    if let Expr::Class(class) = expr {
+        if !class_is_single_unit(class) {
+            return Some(Known::Partly);
+        }
+    }
+    units.push(consuming_starts(expr, flags)?.units.ascii);
+    Some(Known::Whole)
+}
+
+/// `lookahead_units` for a sequence: its parts in turn, until one is not known whole.
+fn sequence_units(parts: &[Expr], flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+    for part in parts {
+        if lookahead_units(part, flags, units)? == Known::Partly {
+            return Some(Known::Partly);
+        }
+    }
+    Some(Known::Whole)
+}
+
+/// `lookahead_units` for an alternation: the sets every alternative shares, each position's
+/// union over them, and whole only if every alternative is.
+fn alternation_units(alternatives: &[Expr], flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+    let start = units.len();
+    let mut common: Option<Vec<u128>> = None;
+    let mut whole = true;
+    for alternative in alternatives {
+        let mut own = units[..start].to_vec();
+        whole &= lookahead_units(alternative, flags, &mut own)? == Known::Whole;
+        let own = own.split_off(start);
+        common = Some(match common {
+            None => own,
+            Some(mut all) => {
+                whole &= all.len() == own.len();
+                all.truncate(own.len());
+                for (set, more) in all.iter_mut().zip(own) {
+                    *set |= more;
+                }
+                all
+            }
+        });
+    }
+    units.extend(common?);
+    Some(if whole { Known::Whole } else { Known::Partly })
+}
+
+/// `lookahead_units` for a repeat of `body` between `bounds` (`min`, `max`): its `min` copies,
+/// and whole only for a fixed count.
+fn repeat_units(body: &Expr, (min, max): (usize, Option<usize>), flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+    for _ in 0..min {
+        if lookahead_units(body, flags, units)? == Known::Partly {
+            return Some(Known::Partly);
+        }
+    }
+    Some(if max == Some(min) { Known::Whole } else { Known::Partly })
 }
 
 /// Whether `lookahead_units` knew every unit of an expression's matches (a fixed number of
@@ -1304,6 +1325,14 @@ fn scanned_sets(mut sets: Vec<MatchSet>, instructions: &[Inst]) -> Box<[MatchSet
     sets.into_boxed_slice()
 }
 
+/// The entry a search starts at past its literal prefix: the prefix's length when it is unanchored,
+/// non-empty and its first instructions are all units.
+fn prefix_entry(prefix_length: usize, anchored: bool, instructions: &[Inst]) -> Option<u32> {
+    u32::try_from(prefix_length).ok().filter(|length| {
+        !anchored && *length > 0 && instructions[..prefix_length].iter().all(|instruction| matches!(instruction, Inst::Unit(_)))
+    })
+}
+
 impl Program {
     /// The program for `expr`, or `None` when it uses a construct this matcher does not run.
     pub(crate) fn compile(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Self> {
@@ -1314,11 +1343,7 @@ impl Program {
         let whole_literal = literal_prefix(expr, flags, &mut prefix);
         let starts = starts(expr, flags);
         let anchored = starts.as_ref().is_some_and(|starts| starts.only_at_start);
-        let entry = u32::try_from(prefix.len()).ok().filter(|length| {
-            !anchored
-                && *length > 0
-                && compiler.instructions[..prefix.len()].iter().all(|instruction| matches!(instruction, Inst::Unit(_)))
-        });
+        let entry = prefix_entry(prefix.len(), anchored, &compiler.instructions);
         let class_run = class_run_of(&compiler.instructions, &compiler.sets, capture_count);
         possessive::mark(&mut compiler.instructions, &compiler.sets);
         let restart_skip = possessive::restart_skip(&compiler.instructions, anchored || !prefix.is_empty());
