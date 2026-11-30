@@ -44,6 +44,11 @@ use run::State;
 #[thread_local]
 static KERNELS: std::cell::UnsafeCell<Vec<*const LoopKernel>> = std::cell::UnsafeCell::new(Vec::new());
 
+/// The registry shrinks once its capacity exceeds this many times its slots in use...
+const REGISTRY_SHRINK_FACTOR: usize = 4;
+/// ...counting at least this many slots.
+const REGISTRY_MIN_SLOTS: usize = 8;
+
 use crate::compiled::tier_policy::KERNEL_SHORT_DECLINES;
 /// A loop's kernel: its shape, the test record's own handler, and its run state.
 pub(crate) struct LoopKernel {
@@ -268,7 +273,7 @@ impl Drop for LoopKernel {
         while kernels.last().is_some_and(|entry| entry.is_null()) {
             kernels.pop();
         }
-        if kernels.capacity() > 4 * kernels.len().max(8) {
+        if kernels.capacity() > REGISTRY_SHRINK_FACTOR * kernels.len().max(REGISTRY_MIN_SLOTS) {
             kernels.shrink_to_fit();
         }
     }

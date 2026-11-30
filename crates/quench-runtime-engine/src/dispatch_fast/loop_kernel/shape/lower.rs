@@ -132,29 +132,39 @@ fn sequential(nodes: &mut [Node], phis: &[(u16, Arg)]) -> Vec<u16> {
     let mut lagged: Vec<Option<(u16, u8)>> = vec![None; phis.len()];
     loop {
         for id in 0..nodes.len() {
-            let node = nodes[id];
-            let reads = |arg: Arg| match arg {
-                Arg::Phi(p) => !lagged[usize::from(p)].is_some_and(|(n, _)| lag_ready(nodes, n, id)),
-                Arg::Col(n) => nodes[usize::from(n)].seq,
-                _ => false,
-            };
-            let seq = !node.dead && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_)) && (reads(node.a) || reads(node.b));
-            nodes[id].seq = seq;
+            nodes[id].seq = reads_recurrence(nodes, &lagged, id);
         }
-        let next: Vec<Option<(u16, u8)>> = phis
-            .iter()
-            .map(|&(_, last)| match last {
-                Arg::Col(n) if !nodes[usize::from(n)].seq => Some((n, 1)),
-                Arg::Phi(q) => lagged[usize::from(q)].filter(|&(_, depth)| depth < MAX_LAG).map(|(n, depth)| (n, depth + 1)),
-                _ => None,
-            })
-            .collect();
+        let next = lagged_next(nodes, phis, &lagged);
         if next == lagged {
             break;
         }
         lagged = next;
     }
     (0..nodes.len() as u16).filter(|&id| nodes[usize::from(id)].seq).collect()
+}
+
+/// Whether node `id` is a sequential node (`sequential`): an arithmetic or relational node that
+/// reads a recurrence, or a column computed in the pass, given the lags so far.
+fn reads_recurrence(nodes: &[Node], lagged: &[Option<(u16, u8)>], id: usize) -> bool {
+    let node = nodes[id];
+    let reads = |arg: Arg| match arg {
+        Arg::Phi(p) => !lagged[usize::from(p)].is_some_and(|(n, _)| lag_ready(nodes, n, id)),
+        Arg::Col(n) => nodes[usize::from(n)].seq,
+        _ => false,
+    };
+    !node.dead && matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_)) && (reads(node.a) || reads(node.b))
+}
+
+/// The lags of the recurrences after one more round of `sequential`: each recurrence whose value
+/// is a column the pass does not compute, or an older recurrence's lagged column.
+fn lagged_next(nodes: &[Node], phis: &[(u16, Arg)], lagged: &[Option<(u16, u8)>]) -> Vec<Option<(u16, u8)>> {
+    phis.iter()
+        .map(|&(_, last)| match last {
+            Arg::Col(n) if !nodes[usize::from(n)].seq => Some((n, 1)),
+            Arg::Phi(q) => lagged[usize::from(q)].filter(|&(_, depth)| depth < MAX_LAG).map(|(n, depth)| (n, depth + 1)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `value`, reporting what has no kernel model when it is `None` (`Channel::LoopKernel`).
