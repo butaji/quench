@@ -139,90 +139,7 @@ impl Vm {
         let handler = self.heap.root(handler);
         let mut keys = Vec::new();
         let mut target_keys = Vec::new();
-        let outcome = (|| {
-            let trap_atom = self.trap_atom(ProxyTrap::OwnKeys);
-            let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), trap_atom)?;
-            if trap.is_undefined() || trap.is_null() {
-                return self.object_own_key_values(p, self.heap.root_value(target).unwrap());
-            }
-            if !self.is_function(trap) {
-                return Err(self.type_error(p, "proxy ownKeys trap is not callable".into()));
-            }
-            let result = self.call_value(
-                p,
-                trap,
-                self.heap.root_value(handler).unwrap(),
-                &[self.heap.root_value(target).unwrap()],
-            )?;
-            keys = self
-                .create_list_from_array_like(p, result, ArrayLikeElementKind::PropertyKey)?
-                .into_iter()
-                .map(|key| self.heap.root(key))
-                .collect();
-            for (index, key) in keys.iter().enumerate() {
-                if keys[..index].iter().any(|previous| {
-                    self.same_property_key(
-                        self.heap.root_value(*previous).unwrap(),
-                        self.heap.root_value(*key).unwrap(),
-                    )
-                }) {
-                    return Err(
-                        self.type_error(p, "proxy ownKeys result contains duplicate keys".into())
-                    );
-                }
-            }
-            let extensible =
-                self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
-            let extensible = self.truthy(extensible);
-            target_keys = self
-                .object_own_key_values(p, self.heap.root_value(target).unwrap())?
-                .into_iter()
-                .map(|key| self.heap.root(key))
-                .collect();
-            let mut required = Vec::new();
-            for key in &target_keys {
-                let descriptor = self.object_get_own_property_descriptor(
-                    p,
-                    &[
-                        self.heap.root_value(target).unwrap(),
-                        self.heap.root_value(*key).unwrap(),
-                    ],
-                )?;
-                if !extensible
-                    || (!descriptor.is_undefined()
-                        && !self.descriptor_flag(descriptor, self.runtime_atoms.configurable))
-                {
-                    required.push(*key);
-                }
-            }
-            for key in required {
-                if !keys.iter().any(|listed| {
-                    self.same_property_key(
-                        self.heap.root_value(*listed).unwrap(),
-                        self.heap.root_value(key).unwrap(),
-                    )
-                }) {
-                    let key_text = self
-                        .coerce_js_string(p, self.heap.root_value(key).unwrap())?
-                        .to_string();
-                    return Err(self.type_error(
-                        p,
-                        format!("'ownKeys' on proxy: trap result did not include '{key_text}'"),
-                    ));
-                }
-            }
-            if !extensible && keys.len() != target_keys.len() {
-                return Err(self.type_error(
-                    p,
-                    "proxy ownKeys trap changed the keys of a sealed target".into(),
-                ));
-            }
-            Ok(keys
-                .iter()
-                .map(|key| self.heap.root_value(*key).unwrap())
-                .filter(|key| !self.is_host_private_symbol(*key))
-                .collect())
-        })();
+        let outcome = self.proxy_own_keys_outcome(p, handler, target, &mut keys, &mut target_keys);
         for root in keys
             .into_iter()
             .chain(target_keys)
@@ -231,6 +148,143 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The keys `proxy_own_keys` returns: the `ownKeys` trap's result checked against the
+    /// target, or the target's own keys when there is no trap. `keys` and `target_keys` hold the
+    /// rooted keys of the trap's result and of the target, which the caller releases.
+    fn proxy_own_keys_outcome(
+        &mut self,
+        p: &ResidualProgram,
+        handler: crate::heap::RootId,
+        target: crate::heap::RootId,
+        keys: &mut Vec<crate::heap::RootId>,
+        target_keys: &mut Vec<crate::heap::RootId>,
+    ) -> Result<Vec<Value>, JsError> {
+        let trap_atom = self.trap_atom(ProxyTrap::OwnKeys);
+        let trap = self.get_property(p, self.heap.root_value(handler).unwrap(), trap_atom)?;
+        if trap.is_undefined() || trap.is_null() {
+            return self.object_own_key_values(p, self.heap.root_value(target).unwrap());
+        }
+        if !self.is_function(trap) {
+            return Err(self.type_error(p, "proxy ownKeys trap is not callable".into()));
+        }
+        *keys = self.call_proxy_own_keys_trap(p, trap, handler, target)?;
+        self.check_proxy_own_keys_duplicates(p, keys)?;
+        let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
+        let extensible = self.truthy(extensible);
+        let own = self.object_own_key_values(p, self.heap.root_value(target).unwrap())?;
+        *target_keys = own.into_iter().map(|key| self.heap.root(key)).collect();
+        let required = self.proxy_required_own_keys(p, target, extensible, target_keys)?;
+        self.check_proxy_required_keys(p, keys, &required)?;
+        if !extensible && keys.len() != target_keys.len() {
+            return Err(self.type_error(
+                p,
+                "proxy ownKeys trap changed the keys of a sealed target".into(),
+            ));
+        }
+        Ok(keys
+            .iter()
+            .map(|key| self.heap.root_value(*key).unwrap())
+            .filter(|key| !self.is_host_private_symbol(*key))
+            .collect())
+    }
+
+    /// Calls the `ownKeys` `trap` on `handler` with `target` and roots the keys of its
+    /// array-like result.
+    fn call_proxy_own_keys_trap(
+        &mut self,
+        p: &ResidualProgram,
+        trap: Value,
+        handler: crate::heap::RootId,
+        target: crate::heap::RootId,
+    ) -> Result<Vec<crate::heap::RootId>, JsError> {
+        let result = self.call_value(
+            p,
+            trap,
+            self.heap.root_value(handler).unwrap(),
+            &[self.heap.root_value(target).unwrap()],
+        )?;
+        Ok(self
+            .create_list_from_array_like(p, result, ArrayLikeElementKind::PropertyKey)?
+            .into_iter()
+            .map(|key| self.heap.root(key))
+            .collect())
+    }
+
+    /// The `ownKeys` invariant of a trap result: no key is listed twice.
+    fn check_proxy_own_keys_duplicates(
+        &mut self,
+        p: &ResidualProgram,
+        keys: &[crate::heap::RootId],
+    ) -> Result<(), JsError> {
+        for (index, key) in keys.iter().enumerate() {
+            if keys[..index].iter().any(|previous| {
+                self.same_property_key(
+                    self.heap.root_value(*previous).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
+                )
+            }) {
+                return Err(
+                    self.type_error(p, "proxy ownKeys result contains duplicate keys".into())
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The target keys the `ownKeys` invariant requires a trap result to list: each non-configurable
+    /// own key of the target, and every own key of a non-extensible target.
+    fn proxy_required_own_keys(
+        &mut self,
+        p: &ResidualProgram,
+        target: crate::heap::RootId,
+        extensible: bool,
+        target_keys: &[crate::heap::RootId],
+    ) -> Result<Vec<crate::heap::RootId>, JsError> {
+        let mut required = Vec::new();
+        for key in target_keys {
+            let descriptor = self.object_get_own_property_descriptor(
+                p,
+                &[
+                    self.heap.root_value(target).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
+                ],
+            )?;
+            if !extensible
+                || (!descriptor.is_undefined()
+                    && !self.descriptor_flag(descriptor, self.runtime_atoms.configurable))
+            {
+                required.push(*key);
+            }
+        }
+        Ok(required)
+    }
+
+    /// Throws when a required key of the target is missing from the trap result `keys`.
+    fn check_proxy_required_keys(
+        &mut self,
+        p: &ResidualProgram,
+        keys: &[crate::heap::RootId],
+        required: &[crate::heap::RootId],
+    ) -> Result<(), JsError> {
+        for &key in required {
+            if !keys.iter().any(|listed| {
+                self.same_property_key(
+                    self.heap.root_value(*listed).unwrap(),
+                    self.heap.root_value(key).unwrap(),
+                )
+            }) {
+                let key_text = self
+                    .coerce_js_string(p, self.heap.root_value(key).unwrap())?
+                    .to_string();
+                return Err(self.type_error(
+                    p,
+                    format!("'ownKeys' on proxy: trap result did not include '{key_text}'"),
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn object_own_key_values(
