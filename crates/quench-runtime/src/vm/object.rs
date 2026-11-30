@@ -3032,14 +3032,7 @@ impl Vm {
             return Some((value, PolymorphicHit::Hint));
         }
         let shape = receiver.exact_shape();
-        let index = self.field_cache_index(site);
-        // SAFETY: compiler-produced sites index exactly-sized cache vectors;
-        // every non-sentinel index was installed together with its table.
-        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(index) };
-        if table_index == NO_MEGAMORPHIC_FIELD {
-            return None;
-        }
-        let set = unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) };
+        let set = self.site_megamorphic_set(site)?;
         let (value, hit, depth) = if set.overflow.is_some() {
             self.hashed_polymorphic_hit::<HASHED>(receiver, set, shape)?
         } else {
@@ -3047,6 +3040,19 @@ impl Vm {
         };
         self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, depth);
         Some((value, hit))
+    }
+
+    /// The megamorphic table of the field cache site `site`, if the site has one.
+    fn site_megamorphic_set(&self, site: u16) -> Option<&FieldCacheSet> {
+        let index = self.field_cache_index(site);
+        // SAFETY: compiler-produced sites index exactly-sized cache vectors;
+        // every non-sentinel index was installed together with its table.
+        let table_index = unsafe { self.megamorphic_field_indices.get_unchecked(index) };
+        if table_index == NO_MEGAMORPHIC_FIELD {
+            return None;
+        }
+        // SAFETY: as for the index above, a non-sentinel index was installed together with its table.
+        Some(unsafe { self.megamorphic_fields.get_unchecked(table_index as usize) })
     }
 
     /// The hashed entries of a site whose records overflowed (`polymorphic_field_entries_hit`),
@@ -3207,6 +3213,19 @@ impl Vm {
             self.profile.field_cache(false);
             return self.get_field_miss(p, object, atom, self.field_cache_index(site));
         }
+        self.get_non_record_field_uncached(p, object, atom, site, heap_reference)
+    }
+
+    /// The part of `get_field_uncached` for a receiver that is no record: a number through
+    /// `Number.prototype`, and a legacy cell, a string, a function-like record or a proxy.
+    fn get_non_record_field_uncached(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        site: u16,
+        heap_reference: Option<HeapReference>,
+    ) -> Result<Value, JsError> {
         if heap_reference.is_none() && object.as_number().is_some() && self.number_proto.is_heap() {
             let lookup = self.number_field_lookup(p, atom, site);
             return self.finish_field_cache_read(p, object, atom, lookup);
@@ -3703,6 +3722,23 @@ impl Vm {
         let Some((holder, slot, depth)) = self.accessor_holder_walk(atom, prototype) else {
             return;
         };
+        self.record_inherited_accessor(site, object, atom, (receiver_shape, receiver_layout, prototype), (holder, slot, depth), stores);
+    }
+
+    /// The entry of an accessor `slot` of the prototype `holder`, `depth` links above the receiver
+    /// `(shape, layout, prototype)`, that `record_accessor_field_cache` records for `site`, when the
+    /// holder's slot holds an accessor a cache entry can name.
+    fn record_inherited_accessor(
+        &mut self,
+        site: usize,
+        object: Value,
+        atom: Atom,
+        receiver: (u32, u32, Value),
+        holder: (Value, usize, u8),
+        stores: bool,
+    ) {
+        let (receiver_shape, receiver_layout, prototype) = receiver;
+        let (holder, slot, depth) = holder;
         let Some(holder_object) = self.heap.ordinary_object(holder) else {
             return;
         };
@@ -4235,6 +4271,13 @@ impl Vm {
         self.heap.property_get(data, slot)
     }
 
+    /// Whether an absence of `atom` down the chain of `object` may be cached: shapes alone prove a
+    /// name absent only for a receiver whose shape holds every own property of that name
+    /// (`shape_holds_own`); an arguments object's indices and other index names stay uncached.
+    fn inherited_absence_cacheable(&self, object: &Object, shape_holds_own: bool, atom: Atom) -> bool {
+        shape_holds_own && !object.is_arguments_object() && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+    }
+
     /// The entry `inherited_field` starts from for a receiver of `shape` reading `atom`: no chain
     /// and no answer yet.
     fn inherited_field_entry(shape: u32, atom: Atom, function_links: bool) -> InheritedFieldCache {
@@ -4273,12 +4316,7 @@ impl Vm {
         // The chain's shapes, which `record_inherited_field` interns as the entry's `chain`.
         let mut shapes = [NO_FIELD_HOLDER; INHERITED_FIELD_CACHE_MAX_DEPTH];
         let mut cache = Self::inherited_field_entry(object.shape(), atom, function_links);
-        // Shapes alone prove a name absent only for a receiver whose shape holds every own
-        // property of that name (`shape_holds_own`); an arguments object's indices and other
-        // index names, and any exotic receiver's own answers, stay uncached.
-        let absence_cacheable = shape_holds_own
-            && !object.is_arguments_object()
-            && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX);
+        let absence_cacheable = self.inherited_absence_cacheable(object, shape_holds_own, atom);
         let mut prototype = object.proto();
         for depth in 0..INHERITED_FIELD_CACHE_MAX_DEPTH {
             if prototype.is_null() {
@@ -5172,6 +5210,13 @@ impl Vm {
         if self.is_array_length_store(object, atom) {
             return self.set_array_length_field(p, object, value, strict);
         }
+        self.set_field_store(p, object, atom, value, site)
+    }
+
+    /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name
+    /// is stored directly, an unspecialized program writes generically, and a specialized one writes
+    /// through the field caches.
+    fn set_field_store(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, site: u16) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             self.set_property(object, atom, value)?;
             return Ok(());
@@ -5267,12 +5312,7 @@ impl Vm {
         own: bool,
     ) -> Result<bool, JsError> {
         if let Some(attributes) = self.property_accessor(object, atom) {
-            if let Some(setter) = attributes.setter {
-                self.call_stored_setter(p, site, setter, object, value)?;
-            } else if strict || self.is_private_name(atom) {
-                return Err(self.rejected_assignment_error(p, object, atom, false));
-            }
-            return Ok(true);
+            return self.write_accessor(p, object, atom, value, site, strict, attributes);
         }
         if own
             && self
@@ -5292,6 +5332,26 @@ impl Vm {
             return self.refuse_assignment(p, object, atom, strict);
         }
         Ok(false)
+    }
+
+    /// The write of `set_accessor_or_refusal` to an accessor: its setter is called, or the write is
+    /// refused where it has none and must throw. Always settles.
+    fn write_accessor(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: u16,
+        strict: bool,
+        attributes: PropertyAttributes,
+    ) -> Result<bool, JsError> {
+        if let Some(setter) = attributes.setter {
+            self.call_stored_setter(p, site, setter, object, value)?;
+        } else if strict || self.is_private_name(atom) {
+            return Err(self.rejected_assignment_error(p, object, atom, false));
+        }
+        Ok(true)
     }
 
     /// A refused write: an error where `throws`, and otherwise a write that is settled silently.
@@ -5872,16 +5932,7 @@ impl Vm {
             return Err(self.nullish_assignment_error(p, object, &key));
         }
         if !self.is_object_like(object) {
-            if self.is_private_name(atom) {
-                self.check_private_brand(p, object, atom)?;
-            }
-            let boxed = self.box_primitive_object(object)?;
-            let written = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-            return if written || !strict {
-                Ok(())
-            } else {
-                Err(self.primitive_assignment_error(p, object, atom))
-            };
+            return self.set_field_on_primitive(p, object, atom, value, strict);
         }
         let written = if let Some((target, handler)) = self.proxy_parts(object) {
             self.proxy_set_mode(
