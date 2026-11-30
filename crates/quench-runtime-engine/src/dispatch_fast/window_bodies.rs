@@ -72,18 +72,10 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
     }
     // SAFETY: the caller's contract; the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
-    // The window past the register file of `function`, which holds its locals only where it has any.
-    let window = |function: u32| code.function_get(function as usize)
-        .filter(|body| body.locals != 0)
-        // SAFETY: the activation's window follows its register file.
-        .map_or(none, |body| BodyLocals {
-            locals: unsafe { registers.add(usize::from(body.registers) + usize::from(WINDOW_LOCALS)) },
-            count: usize::from(body.locals),
-            environment: absent,
-        });
     if let Some(activation) = vm.lane_stack.top_frame() {
         return match activation.script() {
-            Some(script) if script.environment => window(activation.function()),
+            // SAFETY: as the caller's contract.
+            Some(script) if script.environment => unsafe { osr_window(code, registers, none, activation.function()) },
             _ => none,
         };
     }
@@ -98,8 +90,24 @@ unsafe fn osr_locals(cx: *mut LaneContext, registers: *mut Value) -> BodyLocals 
         },
         // No record of the function addresses a local (`context_locals_in_window_in_lane`).
         Some(body) if !body.call_plan(code).addresses_locals => none,
-        _ => window(function),
+        // SAFETY: as the caller's contract.
+        _ => unsafe { osr_window(code, registers, none, function) },
     }
+}
+
+/// The locals of `function` in the window past the register file, which holds them only where it has any.
+///
+/// # Safety
+/// As `osr_locals`: `registers` is the register file of the running activation.
+unsafe fn osr_window(code: &ResidualProgram, registers: *mut Value, none: BodyLocals, function: u32) -> BodyLocals {
+    code.function_get(function as usize)
+        .filter(|body| body.locals != 0)
+        // SAFETY: the activation's window follows its register file.
+        .map_or(none, |body| BodyLocals {
+            locals: unsafe { registers.add(usize::from(body.registers) + usize::from(WINDOW_LOCALS)) },
+            count: usize::from(body.locals),
+            environment: none.environment,
+        })
 }
 
 /// The locals of an environment activation (`activation_window`), as a lane body reads them.

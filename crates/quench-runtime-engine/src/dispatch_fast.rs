@@ -5223,26 +5223,32 @@ impl Vm {
             }
         }
         for index in 0..self.programs.len() {
-            let id = ProgramId::from_raw(index as u32);
-            let Some(residual) = self.programs.get(id) else { continue };
-            residual.compile_released();
-            for function in 0..residual.functions.len() as u32 {
-                let Some(code) = residual.function_get(function as usize) else { continue };
-                let name = code.name.map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
-                let proper_tail_calls = self.host.proper_tail_calls();
-                let plan = self.programs.plan_lane_view(id, function, |code, constants, kind, live, sites| {
-                    derive_lane_view(function, code, constants, self.heap_reads(), kind, live, sites, crate::compiled::admission::record_plan(false), false,
-                        proper_tail_calls, self.programs.tiers())
-                });
-                let Some((fresh, settled)) = plan else { continue };
-                eprintln!("LANEPLAN-FUNCTION {index} {function} {name}");
-                for (pc, instruction) in code.instructions().enumerate() {
-                    // SAFETY: `pc` names a record of each view (both derived from `code`); no
-                    // lane runs while the report reads them.
-                    let handler = unsafe { (*fresh.records[pc].get()).handler };
-                    let settled = settled.map_or_else(|| "-".to_owned(), |view| format!("{:x}", unsafe { (*view.records[pc].get()).handler }.addr()));
-                    eprintln!("LANEPLAN {index} {function} {pc} {:x} {settled} | {}", handler.addr(), instruction.text()); // merge: HEAD-only fused_width column dropped.
-                }
+            self.report_program_plans(index);
+        }
+    }
+
+    /// The plans of each function of the program at `index`, reported one line per record (`LANEPLAN`).
+    #[cfg(feature = "jit")]
+    fn report_program_plans(&mut self, index: usize) {
+        let id = ProgramId::from_raw(index as u32);
+        let Some(residual) = self.programs.get(id) else { return };
+        residual.compile_released();
+        for function in 0..residual.functions.len() as u32 {
+            let Some(code) = residual.function_get(function as usize) else { continue };
+            let name = code.name.map_or("<anonymous>", |atom| residual.atoms[atom as usize].as_ref());
+            let proper_tail_calls = self.host.proper_tail_calls();
+            let plan = self.programs.plan_lane_view(id, function, |code, constants, kind, live, sites| {
+                derive_lane_view(function, code, constants, self.heap_reads(), kind, live, sites, crate::compiled::admission::record_plan(false), false,
+                    proper_tail_calls, self.programs.tiers())
+            });
+            let Some((fresh, settled)) = plan else { continue };
+            eprintln!("LANEPLAN-FUNCTION {index} {function} {name}");
+            for (pc, instruction) in code.instructions().enumerate() {
+                // SAFETY: `pc` names a record of each view (both derived from `code`); no
+                // lane runs while the report reads them.
+                let handler = unsafe { (*fresh.records[pc].get()).handler };
+                let settled = settled.map_or_else(|| "-".to_owned(), |view| format!("{:x}", unsafe { (*view.records[pc].get()).handler }.addr()));
+                eprintln!("LANEPLAN {index} {function} {pc} {:x} {settled} | {}", handler.addr(), instruction.text()); // merge: HEAD-only fused_width column dropped.
             }
         }
     }

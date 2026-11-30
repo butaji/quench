@@ -115,25 +115,36 @@ pub(crate) fn offer_body(cx: *mut LaneContext, r: Registers, site: &LoopSite) ->
     // enters the inner loop's region on every pass: a body runs both natively, its calls
     // whatever they are, which the tier model prices.
     if site.analysis_failure.is_some() {
-        let nests = (site.header as usize + 1..site.backedge as usize).any(|pc| function.code.get(pc).is_some_and(|packed| {
-            let instruction = function.widened(*packed);
-            instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                && (instruction.imm() as usize) <= pc && instruction.imm() as usize > site.header as usize
-        }));
+        let nests = nests_inner_loop(function, site);
         // Without one, a body pays where the loop runs long per entry of its function and its
         // calls run inline: its entry from the header is paid once per run, and the body runs
         // natively the rows the region cannot (a dense `switch`, `instanceof`). A loop of a few
         // trips per entry is its function's body's to run, and one whose calls leave interprets as well.
-        // SAFETY: the program's views outlive the lane run.
-        let entries = unsafe { &*(*cx).views }.get(site.function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view)
-            .and_then(|own| own.body_detail_in_lane().1);
-        let long = entries.is_some_and(|entries| site.body_iterations() / u64::from(entries.max(1)) >= u64::from(site.tiers.loops.warmup_taken) * LONG_TRIP_WARMUPS);
+        let long = long_per_entry(cx, site);
         if !nests && (!long || !calls.into_iter().all(inline)) { return false; }
     } else if !calls.into_iter().all(inline) { return false; }
     let mut body = site.body.borrow_mut();
     if !matches!(*body, LoopBody::Declined) { return false; }
     *body = LoopBody::IDLE;
     true
+}
+
+/// Whether the loop of `site` holds an inner loop: a jump in its body back to a pc past its header.
+fn nests_inner_loop(function: &Function, site: &LoopSite) -> bool {
+    (site.header as usize + 1..site.backedge as usize).any(|pc| function.code.get(pc).is_some_and(|packed| {
+        let instruction = function.widened(*packed);
+        instruction.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::JumpTarget
+            && (instruction.imm() as usize) <= pc && instruction.imm() as usize > site.header as usize
+    }))
+}
+
+/// Whether the loop of `site` runs long per entry of its function: its iterations per entry reach the
+/// warm-up trips times `LONG_TRIP_WARMUPS`.
+fn long_per_entry(cx: *mut LaneContext, site: &LoopSite) -> bool {
+    // SAFETY: the program's views outlive the lane run.
+    let entries = unsafe { &*(*cx).views }.get(site.function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view)
+        .and_then(|own| own.body_detail_in_lane().1);
+    entries.is_some_and(|entries| site.body_iterations() / u64::from(entries.max(1)) >= u64::from(site.tiers.loops.warmup_taken) * LONG_TRIP_WARMUPS)
 }
 
 /// Plans or polls the body of `site`'s loop (its state is `Idle` or `Compiling` and due).

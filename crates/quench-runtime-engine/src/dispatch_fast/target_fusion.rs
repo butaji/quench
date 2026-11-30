@@ -191,22 +191,35 @@ pub(crate) fn fuse_target_backedges(records: &mut [LaneInstruction], osr_loop: b
         let Some(target) = back_edge_target(records, jump) else {
             continue;
         };
-        let Some(head) = jump.checked_sub(1) else {
-            // No record before the jump: a lone back jump.
-            fuse_lone_back_edge(records, jump, target, &lone, &lone_copy);
-            continue;
-        };
-        let first = records[head].handler;
-        if let Some((_, forms)) = pairs.iter().find(|(first_row, _)| first_row(first)) {
-            fuse_pair_back_edge(records, head, jump, target, forms, osr_loop);
-            continue;
-        }
-        // The window pair (`fuse_rows`' `window_pairs`) whose first row is a window local's stores before a jump: leave its jump.
-        if lane_frame::is_window_row::<{ quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0 }>(first) {
-            continue;
-        }
-        fuse_lone_back_edge(records, jump, target, &lone, &lone_copy);
+        fuse_back_edge(records, jump, target, &pairs, &lone, &lone_copy, osr_loop);
     }
+}
+
+/// Fuses the back jump `jump`, which jumps to `target`, with the record before it, a pair's or a lone back edge.
+fn fuse_back_edge(
+    records: &mut [LaneInstruction],
+    jump: usize,
+    target: usize,
+    pairs: &[(fn(*const ()) -> bool, [TargetForm; 12]); 3],
+    lone: &[TargetForm],
+    lone_copy: &[TargetForm],
+    osr_loop: bool,
+) {
+    let Some(head) = jump.checked_sub(1) else {
+        // No record before the jump: a lone back jump.
+        fuse_lone_back_edge(records, jump, target, lone, lone_copy);
+        return;
+    };
+    let first = records[head].handler;
+    if let Some((_, forms)) = pairs.iter().find(|(first_row, _)| first_row(first)) {
+        fuse_pair_back_edge(records, head, jump, target, forms, osr_loop);
+        return;
+    }
+    // The window pair (`fuse_rows`' `window_pairs`) whose first row is a window local's stores before a jump: leave its jump.
+    if lane_frame::is_window_row::<{ quench_runtime::staged::FUSED_ROWS[WINDOW_STORE_PAIR].0 }>(first) {
+        return;
+    }
+    fuse_lone_back_edge(records, jump, target, lone, lone_copy);
 }
 
 /// The back edge pairs (`FUSED_ROWS` entries 31, 32 and 37), each with its first row's test and its `FUSED_TARGET` forms.
