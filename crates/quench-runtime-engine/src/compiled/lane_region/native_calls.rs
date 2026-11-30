@@ -259,7 +259,7 @@ impl Lowering<'_, '_> {
         let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
         let count = self.raw_const(Lane::I64, i64::from(argc));
         let first = if argc >= 1 { self.tagged(state, window) } else { undefined };
-        let second = if argc == 2 { self.tagged(state, window + 1) } else { undefined };
+        let second = if argc == BINARY_ARGUMENTS { self.tagged(state, window + 1) } else { undefined };
         // An in-place native's receiver (`Inline::InPlace`), and its flag to the helper in the count's high bit.
         let (this, count) = match receiver {
             Some(register) => {
@@ -376,7 +376,7 @@ impl Lowering<'_, '_> {
         }
         let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
         let count = self.raw_const(Lane::I64, i64::from(argc));
-        let second = if argc == 2 { values[1] } else { undefined };
+        let second = if argc == BINARY_ARGUMENTS { values[1] } else { undefined };
         let value = self.helper_call(LaneHelper::ScalarNative, &[self.payload, entry, count, undefined, values[0], second]);
         let done = self.raw_compare_imm(Relation::NotEqual, value, Value::DELETED.to_bits() as i64);
         emit_js_guard(&mut self.builder, done, exit);

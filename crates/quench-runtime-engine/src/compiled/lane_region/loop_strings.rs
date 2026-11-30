@@ -12,6 +12,9 @@ use quench_runtime::staged::{string_length, strings, Comparison, Operation};
 use super::*;
 use super::builtin_calls::continues;
 
+/// The words of a flat string record: its record, form and width.
+const FLAT_RECORD_WORDS: usize = 3;
+
 /// A loop-invariant register whose flat facts the loop holds: one a `charCodeAt` of the loop reads
 /// (`reads_units`), or one a strict equality of the loop compares (`held_strings_equal`).
 #[derive(Clone, Copy)]
@@ -124,7 +127,7 @@ impl Lowering<'_, '_> {
         for string in held {
             let bits = self.tagged(state, string.register);
             let ready = self.builder.create_block();
-            let parts = [(); 3].map(|()| self.builder.append_block_param(ready, types::I64));
+            let parts = [(); FLAT_RECORD_WORDS].map(|()| self.builder.append_block_param(ready, types::I64));
             let rope = cold_block(&mut self.builder);
             let records = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
             let flat = self.flat_record_words(records, bits, rope);

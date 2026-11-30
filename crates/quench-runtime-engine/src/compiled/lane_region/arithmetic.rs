@@ -10,6 +10,9 @@ use super::super::operations::NumberArithmetic;
 use quench_runtime::staged::number_machine;
 use quench_runtime::staged::{Domain, NegativeZero, NumberOperation, Operation, Overflow};
 
+/// The magnitude bits of an int32 factor whose product with another int32 is exact in binary64.
+const SMALL_FACTOR_BITS: u32 = 21;
+
 /// What a Number arithmetic step reads and writes: its result register and its operands.
 type Operands = (Register, [Operand; 2]);
 
@@ -86,7 +89,7 @@ impl Lowering<'_, '_> {
     fn small_int32_factor(&self, operands: [Operand; 2]) -> bool {
         operands.iter().any(|operand| operand.kind() == Some(OperandKind::Constant)
             && self.program.constants.get(usize::from(operand.payload())).and_then(super::super::facts::immediate)
-                .and_then(|value| value.as_int()).is_some_and(|factor| factor.unsigned_abs() <= 1 << 21))
+                .and_then(|value| value.as_int()).is_some_and(|factor| factor.unsigned_abs() <= 1 << SMALL_FACTOR_BITS))
     }
 
     /// The staged Number arithmetic of `operation` over `operands`, in a domain with its overflow

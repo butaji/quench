@@ -6,23 +6,26 @@
 use crate::ext_traits::*;
 use cranelift_codegen::ir::{self, InstBuilder, InstructionData, Opcode};
 
+/// The width of a 64-bit integer type.
+const U64_BITS: u32 = 64;
+
 /// The integer constant `value` names, at its type's width: (zero-extended, sign-extended).
 fn known(function: &ir::Function, value: ir::Value) -> Option<(u64, i64)> {
     let value = function.dfg.resolve_aliases(value);
     let InstructionData::UnaryImm { opcode: Opcode::Iconst, imm } = function.dfg.insts[function.dfg.value_def(value).inst()?] else { return None };
     let bits = function.dfg.value_type(value).bits();
     let raw = imm.bits() as u64;
-    let unsigned = if bits >= 64 { raw } else { raw & ((1u64 << bits) - 1) };
-    let signed = if bits >= 64 { raw as i64 } else { ((unsigned << (64 - bits)) as i64) >> (64 - bits) };
+    let unsigned = if bits >= U64_BITS { raw } else { raw & ((1u64 << bits) - 1) };
+    let signed = if bits >= U64_BITS { raw as i64 } else { ((unsigned << (U64_BITS - bits)) as i64) >> (U64_BITS - bits) };
     Some((unsigned, signed))
 }
 
 /// `value` cut to `ty`'s width, sign-extended as the frontend writes an immediate.
 fn fit(ty: ir::Type, value: u64) -> i64 {
     let bits = ty.bits();
-    if bits >= 64 { return value as i64; }
+    if bits >= U64_BITS { return value as i64; }
     let unsigned = value & ((1u64 << bits) - 1);
-    ((unsigned << (64 - bits)) as i64) >> (64 - bits)
+    ((unsigned << (U64_BITS - bits)) as i64) >> (U64_BITS - bits)
 }
 
 /// Decides the comparisons of known constants and takes the one edge of each branch on a
@@ -53,7 +56,7 @@ pub(crate) fn decide(function: &mut ir::Function) -> usize {
                 InstructionData::Binary { opcode, args } => {
                     let (Some((a, _)), Some((b, _))) = (known(function, args[0]), known(function, args[1])) else { continue };
                     let ty = function.dfg.value_type(function.dfg.first_result(inst));
-                    if !ty.is_int() || ty.bits() > 64 { continue; }
+                    if !ty.is_int() || ty.bits() > U64_BITS { continue; }
                     let width = ty.bits();
                     let shift = |b: u64| (b % u64::from(width)) as u32;
                     let value = match opcode {

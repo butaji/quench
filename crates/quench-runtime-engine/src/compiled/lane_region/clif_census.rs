@@ -6,6 +6,9 @@
 use crate::ext_traits::*;
 use std::collections::BTreeMap;
 
+/// The first ops of each kind a census prints.
+const CENSUS_SAMPLES_PER_OP: u32 = 2;
+
 /// The parts of a lowering that no single bytecode op owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Part { Entry, Edges, Leaves, Exits, Tail }
@@ -37,7 +40,7 @@ impl Census {
     /// `QUENCH_CLIF_CENSUS=sample`.
     pub(crate) fn sample(&self, name: impl std::fmt::Debug) -> bool {
         quench_runtime::vm::switches::clif_census_sample()
-            && self.ops.get(&format!("{name:?}")).is_none_or(|(count, _)| *count < 2)
+            && self.ops.get(&format!("{name:?}")).is_none_or(|(count, _)| *count < CENSUS_SAMPLES_PER_OP)
     }
 
     pub(crate) fn blocks(&mut self, name: impl std::fmt::Debug, made: usize) {

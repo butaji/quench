@@ -12,6 +12,9 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::data_view::{self, DataViewElement, DataViewWords};
 use super::builtin_calls::continues;
 
+/// The arguments a DataView setter takes: its offset and its value.
+const SETTER_ARGUMENTS: u16 = 2;
+
 /// A DataView getter or setter of a fixed-width element, by its element kind and direction.
 #[derive(Clone, Copy)]
 pub(crate) struct DataViewCall {
@@ -46,7 +49,7 @@ impl DataViewCall {
 
     /// The arguments the call takes at least: an offset, and for a setter the value after it.
     pub(crate) const fn required(self) -> u16 {
-        if self.setter { 2 } else { 1 }
+        if self.setter { SETTER_ARGUMENTS } else { 1 }
     }
 
     /// Whether a call passing `count` arguments runs inline: the required ones, and the endianness flag after them.
@@ -66,7 +69,7 @@ impl Lowering<'_, '_> {
         let index = self.int(state, window, exit);
         let index = self.raw_unary(Unary::ZeroExtend(Lane::I64), index);
         let value = call.setter.then(|| self.number(state, window + 1, exit));
-        let flag = (argc == call.required() + 1).then(|| self.tagged(state, window + if call.setter { 2 } else { 1 }));
+        let flag = (argc == call.required() + 1).then(|| self.tagged(state, window + if call.setter { SETTER_ARGUMENTS } else { 1 }));
         let bits = self.tagged(state, receiver);
         let writable = call.setter;
 

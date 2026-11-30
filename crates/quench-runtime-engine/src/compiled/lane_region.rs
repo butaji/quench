@@ -137,6 +137,15 @@ const INLINE_NUMBER_PROJECTIONS: usize = 4;
 /// A loop body usually indexes only a few arrays; more spill without a limit.
 const INLINE_ARRAY_VIEWS: usize = 4;
 
+/// The most numbers a block's projection list keeps before the oldest goes.
+const NUMBER_LIST_LIMIT: usize = 4 * INLINE_NUMBER_PROJECTIONS;
+/// The callees at which a register call is polymorphic.
+const MIN_POLYMORPHIC_CALLEES: usize = 2;
+/// The arms at which a register call with no callees is a closed set.
+const MIN_CLOSED_SET_ARMS: usize = 2;
+/// The PC of the instruction after the one that follows `pc`: `pc + 1` is `next`.
+const AFTER_NEXT_PC: usize = 2;
+
 /// Per block leader that a later PC enters (a loop's header, or a rotated body a latch enters), its forward edges and
 /// the last PC that enters it (`Lowering::carry_typed_views`). The entry `start` has edges no instruction names: none.
 fn loop_carries(instructions: &[WideInstruction], leaders: &BitSet, start: usize) -> BTreeMap<usize, (usize, usize)> {
@@ -301,7 +310,7 @@ impl LocalProofs {
     /// Notes that tagged `bits` read as the double `number`: the most recent views win a full
     /// list (a loop body that proves many Numbers keeps the ones its next reads name).
     pub(crate) fn note_number(&mut self, bits: ir::Value, number: quench_runtime::staged::Float64<ir::Value>) {
-        if self.numbers.len() >= 4 * INLINE_NUMBER_PROJECTIONS { self.numbers.remove(0); }
+        if self.numbers.len() >= NUMBER_LIST_LIMIT { self.numbers.remove(0); }
         self.numbers.push((bits, number));
     }
 
@@ -3856,9 +3865,9 @@ impl Lowering<'_, '_> {
         // the word, and the helper's completion tests it (`typed_completion`).
         let mut typed = None;
         match site.callee {
-            quench_runtime::staged::forms::Callee::Register(register) if callees.len() >= 2 && !site.constructs() =>
+            quench_runtime::staged::forms::Callee::Register(register) if callees.len() >= MIN_POLYMORPHIC_CALLEES && !site.constructs() =>
                 self.polymorphic_call(state, site, record, register, &callees, (completed, missed, raised)),
-            quench_runtime::staged::forms::Callee::Register(register) if callees.is_empty() && arms.len() >= 2 =>
+            quench_runtime::staged::forms::Callee::Register(register) if callees.is_empty() && arms.len() >= MIN_CLOSED_SET_ARMS =>
                 self.closed_set_call(state, site, record, register, arms, (completed, missed, raised)),
             _ => {
                 let owned = callees.first().copied();
@@ -5237,7 +5246,7 @@ impl Lowering<'_, '_> {
             && next.operand_b().register_index() == Some(destination)
             && super::facts::constant_number(&self.program.constants, next.operand_c()) == Some(0.0)
             && self.blocks[pc + 1].is_none()
-            && (next.result_register() == destination || !self.is_live(pc + 2, destination))
+            && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))
         {
             // No source edge or observer can see the intermediate Number.
             // A failed input proof resumes before the arithmetic, and the

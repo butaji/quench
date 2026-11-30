@@ -13,6 +13,9 @@ use quench_runtime::staged::region::Region;
 use quench_runtime::staged::{Domain, builtins, elements, strings};
 use quench_runtime::tier_surface::Native;
 
+/// The bytes of one dense element word, which the scans step by.
+const DENSE_ELEMENT_BYTES: u32 = 8;
+
 /// A builtin a call runs on its staged row.
 #[derive(Clone, Copy)]
 pub(crate) enum Builtin {
@@ -289,7 +292,7 @@ impl Lowering<'_, '_> {
         let zero = stage.constant(0);
         // Pass 1: the first word equal to the key, or `length`.
         let words = [key];
-        let at = scan_dense(&mut stage, values, zero, length, DenseNeedle { words: &words, number: None, hole: None }, 8);
+        let at = scan_dense(&mut stage, values, zero, length, DenseNeedle { words: &words, number: None, hole: None }, DENSE_ELEMENT_BYTES);
         let hit = stage.ult(at, length);
         // What the search answers when no double is equal: the word hit, else -1.
         let fallback = {
@@ -299,7 +302,7 @@ impl Lowering<'_, '_> {
         // Pass 2, over [0, end): the first double equal to the int, else `fallback`.
         let end = stage.select(hit, at, length);
         let index = stage.choose(ints_only, |_| fallback, |stage| {
-            let double = scan_dense(stage, values, zero, end, DenseNeedle { words: &[], number: Some(search), hole: None }, 8);
+            let double = scan_dense(stage, values, zero, end, DenseNeedle { words: &[], number: Some(search), hole: None }, DENSE_ELEMENT_BYTES);
             let none = stage.eq(double, end);
             stage.select(none, fallback, double)
         });

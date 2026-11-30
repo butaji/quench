@@ -117,7 +117,7 @@ impl Lowering<'_, '_> {
         };
         let target = instruction.jump_target() as usize;
         let string_base = self.loop_array(pc, Some(base)).is_none_or(|array| self.string_base(&array));
-        let unread = !self.is_live(pc + 2, destination) && !self.is_live(target, destination);
+        let unread = !self.is_live(pc + AFTER_NEXT_PC, destination) && !self.is_live(target, destination);
         if !string_base || !unread || self.hoisted.contains_key(&next) || self.unit_leaders().contains(next) { return None; }
         let within = self.ranges.string_in_bounds(pc);
         let bits = self.tagged(state, base);
