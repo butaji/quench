@@ -376,21 +376,27 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now, with the
     // `FUSED_TARGET` record where the header's target run holds (`update_fusion`'s `target`).
     if site.backedge > site.header {
-        // A header comparison that ran while the site held its loop took its formed instance (`row_jump`),
-        // which no target run names: it goes back to its plain row (and its record's `mode` to the zero of an
-        // unfused record), as the loader's `fuse_rows` saw it, so the back edge fuses the test again.
-        // SAFETY: the header is a record of the running view, on this thread.
-        if let Some(plain) = lane_frame::unformed_compare_jump(unsafe { (*header).handler }) {
-            unsafe { (*header.cast_mut()).mode = 0 };
-            requicken(header, plain);
-        }
-        // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
-        let update = unsafe { ip.sub(1) };
-        if let Some((fused, mode)) = update_fusion(unsafe { &*update }, unsafe { &*ip }, Some(header)) {
-            // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
-            unsafe { (*update.cast_mut()).mode = mode };
-            requicken(update, int_steps::retired_step(cx, site, update, unsafe { &*header }, fused));
-        }
+        refuse_fused_back_edge(cx, site, ip, header);
+    }
+}
+
+/// Retires the fusion of a retired loop's forward-written back edge at `ip` to its header at `header`:
+/// the header's comparison goes back to its plain row, and the update before the back edge fuses again.
+fn refuse_fused_back_edge(cx: *mut LaneContext, site: &LoopSite, ip: Ip, header: Ip) {
+    // A header comparison that ran while the site held its loop took its formed instance (`row_jump`),
+    // which no target run names: it goes back to its plain row (and its record's `mode` to the zero of an
+    // unfused record), as the loader's `fuse_rows` saw it, so the back edge fuses the test again.
+    // SAFETY: the header is a record of the running view, on this thread.
+    if let Some(plain) = lane_frame::unformed_compare_jump(unsafe { (*header).handler }) {
+        unsafe { (*header.cast_mut()).mode = 0 };
+        requicken(header, plain);
+    }
+    // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
+    let update = unsafe { ip.sub(1) };
+    if let Some((fused, mode)) = update_fusion(unsafe { &*update }, unsafe { &*ip }, Some(header)) {
+        // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
+        unsafe { (*update.cast_mut()).mode = mode };
+        requicken(update, int_steps::retired_step(cx, site, update, unsafe { &*header }, fused));
     }
 }
 
