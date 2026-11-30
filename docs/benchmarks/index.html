@@ -73,7 +73,7 @@
 <h2 id="not-measured">What is not measured yet</h2>
 <ul><li><b>Deno.</b> Not in our harness yet, so no Deno numbers are published.</li>
 <li><b>JIT tiers.</b> b-jit and u-jit are not yet competitive with V8 or JavaScriptCore with their JITs on; no comparison is published.</li>
-<li><b>AOT executables.</b> No speed numbers are published for AOT-compiled programs. The goals are within 5x of equivalent C, executables under 1 MB, and 1 ms startup. Strict AOT compiles console.log(1) to a 9,160-byte static executable starting in 0.17 ms, against 0.81 ms for C (29 November 2026).</li></ul>
+<li><b>AOT executables.</b> No speed numbers are published for AOT-compiled programs. The goals are within 5x of equivalent C, executables under 1 MB, and 1 ms startup. No AOT result counts as a win yet: the 9,160-byte console.log(1) image replays build-time output rather than compiling code, and the residual images on three primitive kernels are hand-written, being rebuilt (purity certificates 57%, 77%, 80%).</li></ul>
 <h2 id="method">Method</h2>
 <p>One 4-core Linux machine, each test pinned to a core. Peak memory is the maximum resident set size of the process. The harness and raw results are in the repository; every number on this page can be rerun from it.</p>
 <h2 id="about">About Quench</h2>
