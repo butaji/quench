@@ -7,6 +7,9 @@ use crate::staged::typed_elements::{
 use std::time::Instant;
 
 mod installation;
+mod operands;
+use operands::AtomicOperands;
+
 mod atomic_validation;
 mod atomic_values;
 mod wait_notify;
@@ -137,69 +140,61 @@ impl Vm {
         native: Native,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        use crate::shared_backing::{Rmw, WaitResult};
         let view = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.atomic_array_kind(p, view)?;
-        if waits_or_notifies(native) && !kind.is_waitable()
-        {
-            return Err(self.type_error(
-                p,
-                "Atomics wait/notify requires Int32Array or BigInt64Array".into(),
-            ));
+        if waits_or_notifies(native) && !kind.is_waitable() {
+            return Err(self.type_error(p, "Atomics wait/notify requires Int32Array or BigInt64Array".into()));
         }
         // ValidateAtomicAccess compares against the length read before ToIndex.
-        let length = self.typed_array_length(view).unwrap_or(0);
-        let index = self.atomic_index(p, args.get(1).copied())?;
-        self.atomic_validate_index(p, length, index)?;
-        let big = kind.is_bigint();
-        let mut store_result = None;
-        let mut convert = |vm: &mut Self, value: Value| -> Result<u64, JsError> {
-            if big {
-                let n = vm.to_bigint(p, value)?;
-                store_result = Some(vm.heap.alloc(Cell::bigint(n.clone())));
-                u64::try_from(vm.normalize_atomic_bigint(n))
-                    .map_err(|_| vm.type_error(p, "Invalid atomic BigInt".into()))
-            } else {
-                let n = vm.to_number(p, value)?;
-                let integer = if n.is_nan() || n == 0.0 {
-                    0.0
-                } else {
-                    n.trunc()
-                };
-                store_result = Some(Value::number(integer));
-                Ok(field_bits(&element_word(kind, n)[..kind.width()], NATIVE_LITTLE_ENDIAN))
-            }
-        };
-        let mut first = 0;
-        let mut replacement = 0;
-        let mut timeout = None;
-        let mut count = usize::MAX;
+        let index = self.atomic_access_index(p, view, args.get(1).copied())?;
+        let operands = self.atomic_operands(p, native, kind, args)?;
+        let (backing, offset) = self.atomic_backing_offset(p, view, kind, index)?;
         if native == Native::AtomicsNotify {
-            if let Some(v) = args.get(2).copied()
-                && !v.is_undefined() {
-                    let n = self.to_number(p, v)?;
-                    count = if n.is_nan() || n <= 0.0 {
-                        0
-                    } else if n.is_infinite() {
-                        usize::MAX
-                    } else {
-                        n.trunc() as usize
-                    }
-                }
-        } else if native != Native::AtomicsLoad {
-            first = convert(self, args.get(2).copied().unwrap_or(Value::UNDEFINED))?;
-            if native == Native::AtomicsCompareExchange {
-                replacement = convert(self, args.get(3).copied().unwrap_or(Value::UNDEFINED))?
-            }
+            return self.atomic_notify(p, &backing, offset, operands.count);
         }
         if waits(native) {
-            let n = self.to_number(p, args.get(3).copied().unwrap_or(Value::UNDEFINED))?;
-            timeout = if n.is_nan() || n == f64::INFINITY {
-                None
-            } else {
-                Some(std::time::Duration::from_secs_f64((n.max(0.0) / 1000.0).min(u64::MAX as f64 / 2.0)))
-            }
+            return self.atomic_wait_at(p, native, &backing, offset, kind, &operands);
         }
+        let operation = self.atomic_rmw(p, native, operands.first)?;
+        let operand = if native == Native::AtomicsCompareExchange {
+            operands.replacement
+        } else {
+            operands.first
+        };
+        let old = self.atomic_access(p, &backing, offset, kind, operation, operand)?;
+        if native == Native::AtomicsStore {
+            return Ok(operands.stored.unwrap());
+        }
+        Ok(match kind {
+            TypedArrayKind::BigInt64 => self.heap.alloc(Cell::bigint((old as i64).into())),
+            TypedArrayKind::BigUint64 => self.heap.alloc(Cell::bigint(old.into())),
+            _ => Value::number(element_bits_number(kind, old)),
+        })
+    }
+
+    /// The element index `Atomics` reads from `index_arg`, validated against the length the array
+    /// had before ToIndex ran (ValidateAtomicAccess compares against that length).
+    fn atomic_access_index(
+        &mut self,
+        p: &ResidualProgram,
+        view: Value,
+        index_arg: Option<Value>,
+    ) -> Result<usize, JsError> {
+        let length = self.typed_array_length(view).unwrap_or(0);
+        let index = self.atomic_index(p, index_arg)?;
+        self.atomic_validate_index(p, length, index)?;
+        Ok(index)
+    }
+
+    /// The shared backing of the typed array `view` and the byte offset of its element `index`.
+    /// The array is validated again here, as converting the operands may have changed it.
+    fn atomic_backing_offset(
+        &mut self,
+        p: &ResidualProgram,
+        view: Value,
+        kind: TypedArrayKind,
+        index: usize,
+    ) -> Result<(std::sync::Arc<crate::shared_backing::SharedBacking>, usize), JsError> {
         self.atomic_array_kind(p, view)?;
         self.atomic_validate_index(p, self.typed_array_length(view).unwrap_or(0), index)?;
         let (backing, base, _) = self
@@ -212,72 +207,126 @@ impl Vm {
                     .ok_or_else(|| self.range_error(p, "Atomic index overflow".into()))?,
             )
             .ok_or_else(|| self.range_error(p, "Atomic index overflow".into()))?;
-        let operation = if native == Native::AtomicsNotify {
-            return backing
-                .notify(offset, count)
-                .map(|n| Value::number(n as f64))
-                .map_err(|_| self.type_error(p, "Shared notify failed".into()));
-        } else if waits(native) {
-            if native == Native::AtomicsWaitAsync {
-                return self.shared_wait_async(p, &backing, offset, kind.width(), first, timeout);
-            }
-            if !self.host.can_block() {
-                return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
-            }
-            let result = backing
-                .wait_with_interrupt(offset, kind.width(), first, timeout, &self.execution_interrupt_handle())
-                .map_err(|_| self.type_error(p, "Shared wait failed".into()))?;
-            if result == WaitResult::Cancelled {
-                self.check_execution_interrupt()?;
-                return Err(JsError::validation(
-                    "Cancelled wait without interrupt".into(),
-                ));
-            }
-            return Ok(self.heap.alloc_string(
-                match result {
-                    WaitResult::Cancelled => unreachable!("checked above"),
-                    WaitResult::Ok => "ok",
-                    WaitResult::NotEqual => "not-equal",
-                    WaitResult::TimedOut => "timed-out",
-                }
-                .into(),
-            ));
-        } else {
-            match native {
-                Native::AtomicsLoad => None,
-                Native::AtomicsStore | Native::AtomicsExchange => Some(Rmw::Exchange),
-                Native::AtomicsAdd => Some(Rmw::Add),
-                Native::AtomicsSub => Some(Rmw::Sub),
-                Native::AtomicsAnd => Some(Rmw::And),
-                Native::AtomicsOr => Some(Rmw::Or),
-                Native::AtomicsXor => Some(Rmw::Xor),
-                Native::AtomicsCompareExchange => Some(Rmw::CompareExchange(first)),
-                _ => return Err(self.type_error(p, "Unsupported shared atomic operation".into())),
-            }
-        };
-        let old = if let Some(op) = operation {
-            backing.rmw(
+        Ok((backing, offset))
+    }
+
+    /// `Atomics.wait` and `Atomics.waitAsync` on the element at `offset`.
+    fn atomic_wait_at(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        backing: &std::sync::Arc<crate::shared_backing::SharedBacking>,
+        offset: usize,
+        kind: TypedArrayKind,
+        operands: &AtomicOperands,
+    ) -> Result<Value, JsError> {
+        if native == Native::AtomicsWaitAsync {
+            return self.shared_wait_async(
+                p,
+                backing,
                 offset,
                 kind.width(),
-                if native == Native::AtomicsCompareExchange {
-                    replacement
-                } else {
-                    first
-                },
-                op,
+                operands.first,
+                operands.timeout,
+            );
+        }
+        self.atomic_sync_wait(p, backing, offset, kind, operands)
+    }
+
+    /// `Atomics.wait` on the element at `offset`, blocking this thread until the wait ends.
+    fn atomic_sync_wait(
+        &mut self,
+        p: &ResidualProgram,
+        backing: &std::sync::Arc<crate::shared_backing::SharedBacking>,
+        offset: usize,
+        kind: TypedArrayKind,
+        operands: &AtomicOperands,
+    ) -> Result<Value, JsError> {
+        use crate::shared_backing::WaitResult;
+        if !self.host.can_block() {
+            return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
+        }
+        let result = backing
+            .wait_with_interrupt(
+                offset,
+                kind.width(),
+                operands.first,
+                operands.timeout,
+                &self.execution_interrupt_handle(),
             )
+            .map_err(|_| self.type_error(p, "Shared wait failed".into()))?;
+        if result == WaitResult::Cancelled {
+            self.check_execution_interrupt()?;
+            return Err(JsError::validation(
+                "Cancelled wait without interrupt".into(),
+            ));
+        }
+        Ok(self.heap.alloc_string(wait_result_name(result).into()))
+    }
+
+    /// `Atomics.notify` on the element at `offset`: the number of waiters it woke.
+    fn atomic_notify(
+        &mut self,
+        p: &ResidualProgram,
+        backing: &std::sync::Arc<crate::shared_backing::SharedBacking>,
+        offset: usize,
+        count: usize,
+    ) -> Result<Value, JsError> {
+        backing
+            .notify(offset, count)
+            .map(|n| Value::number(n as f64))
+            .map_err(|_| self.type_error(p, "Shared notify failed".into()))
+    }
+
+    /// The old bits of the element at `offset` after a plain load, or a read-modify-write of
+    /// `operand` by `operation`.
+    fn atomic_access(
+        &mut self,
+        p: &ResidualProgram,
+        backing: &std::sync::Arc<crate::shared_backing::SharedBacking>,
+        offset: usize,
+        kind: TypedArrayKind,
+        operation: Option<crate::shared_backing::Rmw>,
+        operand: u64,
+    ) -> Result<u64, JsError> {
+        if let Some(op) = operation {
+            backing.rmw(offset, kind.width(), operand, op)
         } else {
             backing.load(offset, kind.width())
         }
-        .map_err(|_| self.type_error(p, "Shared atomic access failed".into()))?;
-        if native == Native::AtomicsStore {
-            return Ok(store_result.unwrap());
-        }
-        Ok(match kind {
-            TypedArrayKind::BigInt64 => self.heap.alloc(Cell::bigint((old as i64).into())),
-            TypedArrayKind::BigUint64 => self.heap.alloc(Cell::bigint(old.into())),
-            _ => Value::number(element_bits_number(kind, old)),
+        .map_err(|_| self.type_error(p, "Shared atomic access failed".into()))
+    }
+
+    /// The read-modify-write `native` performs on a shared element; `None` for a plain load.
+    fn atomic_rmw(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        first: u64,
+    ) -> Result<Option<crate::shared_backing::Rmw>, JsError> {
+        use crate::shared_backing::Rmw;
+        Ok(match native {
+            Native::AtomicsLoad => None,
+            Native::AtomicsStore | Native::AtomicsExchange => Some(Rmw::Exchange),
+            Native::AtomicsAdd => Some(Rmw::Add),
+            Native::AtomicsSub => Some(Rmw::Sub),
+            Native::AtomicsAnd => Some(Rmw::And),
+            Native::AtomicsOr => Some(Rmw::Or),
+            Native::AtomicsXor => Some(Rmw::Xor),
+            Native::AtomicsCompareExchange => Some(Rmw::CompareExchange(first)),
+            _ => return Err(self.type_error(p, "Unsupported shared atomic operation".into())),
         })
+    }
+}
+
+/// The name `Atomics.wait` returns for a wait's result.
+fn wait_result_name(result: crate::shared_backing::WaitResult) -> &'static str {
+    use crate::shared_backing::WaitResult;
+    match result {
+        WaitResult::Cancelled => unreachable!("checked above"),
+        WaitResult::Ok => "ok",
+        WaitResult::NotEqual => "not-equal",
+        WaitResult::TimedOut => "timed-out",
     }
 }
 
@@ -285,7 +334,7 @@ impl Vm {
 /// bytes, as `field_bits` reads them): the element's load (`element_number`) of those bytes in
 /// native order.
 fn element_bits_number(kind: TypedArrayKind, bits: u64) -> f64 {
-    let mut word = [0; 8];
+    let mut word = [0; std::mem::size_of::<u64>()];
     store_field_bits(&mut word[..kind.width()], bits, NATIVE_LITTLE_ENDIAN);
     element_number(kind, &word[..kind.width()], NATIVE_LITTLE_ENDIAN)
 }
@@ -326,6 +375,11 @@ impl Vm {
                 (true, promise)
             }
         };
+        self.async_wait_result(p, is_async, value)
+    }
+
+    /// The `{ async, value }` result `Atomics.waitAsync` returns.
+    fn async_wait_result(&mut self, p: &ResidualProgram, is_async: bool, value: Value) -> Result<Value, JsError> {
         let value_root = self.heap.root(value);
         let result = self.object();
         let result_root = self.heap.root(result);

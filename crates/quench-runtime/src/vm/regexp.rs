@@ -290,29 +290,35 @@ impl Vm {
             }
             FlatUnits::Parts(_) => unreachable!("a string of parts is written out before it is read"),
         };
-        let fresh = || match text {
-            // Wide storage always holds a non-ASCII unit (`FlatUnits::Wide`).
-            FlatUnits::Wide(units) => quench_regexp::Subject::from_non_ascii(Rc::clone(units)),
-            ascii => {
-                let (text, range) = ascii.shared_ascii().expect("short subjects returned above");
-                quench_regexp::Subject::from_ascii(Rc::clone(text), range)
-            }
-        };
+        let fresh = || whole_storage_subject(text);
         if matcher.searches_undecoded(!matches!(text, FlatUnits::Wide(_))) {
             return PreparedSubject::Local(fresh());
         }
-        let cached = self.regexp_subjects.whole.iter().position(|subject| match text {
+        // The cache is ordered by recency: a hit moves to the front, and a miss takes the
+        // least recent entry's place, reusing its allocation when no match holds it.
+        if let Some(position) = self.whole_subject_position(text) {
+            self.regexp_subjects.whole[..=position].rotate_right(1);
+            return PreparedSubject::Shared(Rc::clone(&self.regexp_subjects.whole[0]));
+        }
+        PreparedSubject::Shared(self.store_whole_subject(fresh))
+    }
+
+    /// The position of the whole-storage subject the cache holds for `text`, if any.
+    fn whole_subject_position(&self, text: &FlatUnits) -> Option<usize> {
+        self.regexp_subjects.whole.iter().position(|subject| match text {
             FlatUnits::Wide(units) => subject.is_text_of(units),
             ascii => ascii
                 .shared_ascii()
                 .is_some_and(|(text, range)| subject.is_ascii_text_of(text, &range)),
-        });
-        // The cache is ordered by recency: a hit moves to the front, and a miss takes the
-        // least recent entry's place, reusing its allocation when no match holds it.
-        if let Some(position) = cached {
-            self.regexp_subjects.whole[..=position].rotate_right(1);
-            return PreparedSubject::Shared(Rc::clone(&self.regexp_subjects.whole[0]));
-        }
+        })
+    }
+
+    /// Makes the subject `fresh` builds the most recent whole-storage entry, reusing the least
+    /// recent entry's allocation when no match holds it, and returns it.
+    fn store_whole_subject(
+        &mut self,
+        fresh: impl FnOnce() -> quench_regexp::Subject,
+    ) -> Rc<quench_regexp::Subject> {
         if self.regexp_subjects.whole.len() < REGEXP_SUBJECT_CACHE_ENTRIES {
             self.regexp_subjects.whole.push(Rc::new(fresh()));
         } else {
@@ -323,9 +329,21 @@ impl Vm {
             }
         }
         self.regexp_subjects.whole.rotate_right(1);
-        PreparedSubject::Shared(Rc::clone(&self.regexp_subjects.whole[0]))
+        Rc::clone(&self.regexp_subjects.whole[0])
     }
 
+}
+
+/// The matcher subject over the whole storage of `text`, which is not a short subject.
+fn whole_storage_subject(text: &FlatUnits) -> quench_regexp::Subject {
+    match text {
+        // Wide storage always holds a non-ASCII unit (`FlatUnits::Wide`).
+        FlatUnits::Wide(units) => quench_regexp::Subject::from_non_ascii(Rc::clone(units)),
+        ascii => {
+            let (text, range) = ascii.shared_ascii().expect("short subjects returned above");
+            quench_regexp::Subject::from_ascii(Rc::clone(text), range)
+        }
+    }
 }
 
 fn regexp_parser_source(
@@ -626,6 +644,12 @@ pub(super) const REGEXP_FLAG_ACCESSORS: &[(&str, Native, char)] = &[
 /// allocation, so the cache is capped; reaching the cap drops every entry and recompiles on demand.
 const REGEXP_MATCHER_CACHE_LIMIT: usize = 64;
 
+/// The fewest entries a weak matcher table holds before its first sweep of dead ones.
+const MATCHER_SWEEP_FLOOR: usize = 64;
+
+/// How many times the entries of the last sweep a weak matcher table grows before its next sweep.
+const MATCHER_SWEEP_GROWTH: usize = 2;
+
 thread_local! {
     /// The matchers of RegExps that compile on first match (literals, snapshot patterns), by
     /// pattern and flags, held weakly: a program evaluated again (a module loaded per test, a
@@ -649,7 +673,7 @@ impl LazyMatchers {
     }
 
     fn insert(&mut self, source: &JsString, flags: RegExpFlags, matcher: &Rc<quench_regexp::Regex>) {
-        if self.by_pattern.len() >= 2 * self.swept.max(64) {
+        if self.by_pattern.len() >= MATCHER_SWEEP_GROWTH * self.swept.max(MATCHER_SWEEP_FLOOR) {
             self.by_pattern.retain(|_, matcher| matcher.strong_count() > 0);
             self.swept = self.by_pattern.len();
         }
@@ -686,7 +710,7 @@ impl RegExpMatcherCache {
         }
         if self.live.len() >= self.prune_live_at {
             self.live.retain(|_, matcher| matcher.strong_count() > 0);
-            self.prune_live_at = (self.live.len() * 2).max(REGEXP_MATCHER_CACHE_LIMIT);
+            self.prune_live_at = (self.live.len() * MATCHER_SWEEP_GROWTH).max(REGEXP_MATCHER_CACHE_LIMIT);
         }
         self.live.insert((source.clone(), flags.to_owned()), Rc::downgrade(&matcher));
         self.by_source
