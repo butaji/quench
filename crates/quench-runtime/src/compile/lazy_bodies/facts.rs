@@ -98,9 +98,7 @@ impl BodyFacts {
         } else {
             self.streamed.extend(crate::compile::statement_stream::streamable_start(program));
         }
-        if verify_early() && crate::trace::Dev::EarlyVerify.value() == Some("stat") {
-            eprintln!("early-stat: {} {} {} deferred={} at_load={}", if early.is_some() { "sure" } else { "unsure" }, program.span.start, program.span.end - program.span.start, self.call_only_deferred, crate::compile::call_only::compiles_at_load(program, false, false));
-        }
+        self.trace_early_stat(program, early.is_some());
         if let Some(early) = early
             && self.takes_parse_verdict()
             && self.checked_by_parse(program, call_assignment_targets, in_function, early, true)
@@ -129,17 +127,37 @@ impl BodyFacts {
         if verify_early()
             && let Some(early) = early
         {
-            let semantic = inner.bounded.then(|| crate::compile::first_call::free_names(program, built.semantic.scoping(), &inner.free, &|start| self.bounds_names(start))).flatten();
-            let tracked = parse_free_names(program, early, &|start| self.bounds_names(start));
-            if semantic.as_ref().map(|names| &names.1) != tracked.as_ref().map(|names| &names.1) {
-                eprintln!("early-verify: free names differ at {}: semantic {:?} parse {:?}", program.span.start, semantic.map(|names| names.1), tracked.map(|names| names.1));
-            }
+            self.verify_free_names(program, early, built.semantic.scoping(), &inner);
         }
-        if let Some((specialized, requests)) = &mut self.native_source_requests {
-            requests.extend(crate::compile::Engine::native_source_requests(program, built.semantic.scoping(), *specialized, global_script_calls));
-        }
+        self.record_native_requests(program, built.semantic.scoping(), global_script_calls);
         self.add_facts(&built.semantic, program, in_function, &inner);
         true
+    }
+
+    /// The `stat` trace of a body the parse checked: whether its parse is sure, and what its
+    /// compile-time facts say.
+    fn trace_early_stat(&self, program: &Program<'_>, sure: bool) {
+        if verify_early() && crate::trace::Dev::EarlyVerify.value() == Some("stat") {
+            eprintln!("early-stat: {} {} {} deferred={} at_load={}", if sure { "sure" } else { "unsure" }, program.span.start, program.span.end - program.span.start, self.call_only_deferred, crate::compile::call_only::compiles_at_load(program, false, false));
+        }
+    }
+
+    /// Under `verify_early`, reports where the free names the parse tracked differ from the
+    /// semantic ones.
+    fn verify_free_names(&self, program: &Program<'_>, early: &[&str], scoping: &oxc_semantic::Scoping, inner: &Released) {
+        let semantic = inner.bounded.then(|| crate::compile::first_call::free_names(program, scoping, &inner.free, &|start| self.bounds_names(start))).flatten();
+        let tracked = parse_free_names(program, early, &|start| self.bounds_names(start));
+        if semantic.as_ref().map(|names| &names.1) != tracked.as_ref().map(|names| &names.1) {
+            eprintln!("early-verify: free names differ at {}: semantic {:?} parse {:?}", program.span.start, semantic.map(|names| names.1), tracked.map(|names| names.1));
+        }
+    }
+
+    /// Records the native source requests of a body whose scoping is `scoping`, when the
+    /// program collects them.
+    fn record_native_requests(&mut self, program: &Program<'_>, scoping: &oxc_semantic::Scoping, global_script_calls: &[(String, String)]) {
+        if let Some((specialized, requests)) = &mut self.native_source_requests {
+            requests.extend(crate::compile::Engine::native_source_requests(program, scoping, *specialized, global_script_calls));
+        }
     }
 
     /// Takes a function whose body the parser skimmed (`ParseOptions::lazy_body_skim`, given where

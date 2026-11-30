@@ -4397,14 +4397,7 @@ impl ResidualProgram {
     }
 
     fn build_record(&self, index: usize, purpose: RecordUse) -> Function {
-        let unlowered = {
-            let header = self.functions[index].header();
-            let slot = &self.functions[index].unlowered;
-            match purpose {
-                RecordUse::Kept => slot.take().map(|unlowered| unlowered.into_function(header)),
-                RecordUse::Transient => slot.with(|unlowered| unlowered.map(|unlowered| unlowered.function(header))),
-            }
-        };
+        let unlowered = self.take_unlowered(index, purpose);
         if let Some(unlowered) = unlowered {
             if !crate::DYNAMIC_EXECUTION_ENABLED {
                 panic!("native function {index} of {} was not lowered before linking", self.source_name);
@@ -4428,42 +4421,59 @@ impl ResidualProgram {
         }
         let deferred = self.encoded_records.as_deref().and_then(|records| binary::decode_deferred_function(records, index));
         let function = match deferred {
-            Some(decoded) => {
-                let function = decoded.unwrap_or_else(|error| {
-                    panic!("function {index} of {} does not decode: {error}", self.source_name)
-                });
-                let entry = self.encoded_records.as_deref().and_then(|records| records.ranges.get(index).copied().flatten());
-                let function = match entry {
-                    Some(record) if record.unlowered() => self.lower_unlowered(index, function, record.rewrites_pending()),
-                    _ => function,
-                };
-                if let (Some(action), Some(bytes)) = (
-                    RECORD_READ.get(),
-                    self.encoded_records.as_deref().and_then(|records| binary::deferred_record_bytes(records, index)),
-                ) {
-                    action(bytes);
-                }
-                function
-            }
-            None => {
-                #[cfg(not(feature = "jit"))]
-                panic!("native function {index} of {} has no archived record and this build compiles no source", self.source_name);
-                #[cfg(feature = "jit")]
-                {
-                    if !crate::DYNAMIC_EXECUTION_ENABLED {
-                        panic!("native function {index} of {} has no archived record", self.source_name);
-                    }
-                    crate::compile::replay::recompile(self, index as u32)
-                    .unwrap_or_else(|error| {
-                        panic!("function {index} of {} does not compile again: {error}", self.source_name)
-                    })
-                    .function
-                }
-            },
+            Some(decoded) => self.archived_record(index, decoded),
+            None => self.recompile_record(index),
         };
         // As `ResidualProgram::prime_loop_decoding` primes an installed program's records.
         function.decoded.prime_loop(&function.code, &function.wide);
         function
+    }
+
+    /// The unlowered record `index` for a load of `purpose`, taken from its slot.
+    fn take_unlowered(&self, index: usize, purpose: RecordUse) -> Option<Function> {
+        let header = self.functions[index].header();
+        let slot = &self.functions[index].unlowered;
+        match purpose {
+            RecordUse::Kept => slot.take().map(|unlowered| unlowered.into_function(header)),
+            RecordUse::Transient => slot.with(|unlowered| unlowered.map(|unlowered| unlowered.function(header))),
+        }
+    }
+
+    /// The archived record `index`, decoded: lowered again when its load deferred lowering.
+    fn archived_record<E: std::fmt::Display>(&self, index: usize, decoded: Result<Function, E>) -> Function {
+        let function = decoded.unwrap_or_else(|error| {
+            panic!("function {index} of {} does not decode: {error}", self.source_name)
+        });
+        let entry = self.encoded_records.as_deref().and_then(|records| records.ranges.get(index).copied().flatten());
+        let function = match entry {
+            Some(record) if record.unlowered() => self.lower_unlowered(index, function, record.rewrites_pending()),
+            _ => function,
+        };
+        if let (Some(action), Some(bytes)) = (
+            RECORD_READ.get(),
+            self.encoded_records.as_deref().and_then(|records| binary::deferred_record_bytes(records, index)),
+        ) {
+            action(bytes);
+        }
+        function
+    }
+
+    /// A record with no archived bytes: compiled again from the source, which only a build
+    /// with `jit` carries.
+    fn recompile_record(&self, index: usize) -> Function {
+        #[cfg(not(feature = "jit"))]
+        panic!("native function {index} of {} has no archived record and this build compiles no source", self.source_name);
+        #[cfg(feature = "jit")]
+        {
+            if !crate::DYNAMIC_EXECUTION_ENABLED {
+                panic!("native function {index} of {} has no archived record", self.source_name);
+            }
+            crate::compile::replay::recompile(self, index as u32)
+            .unwrap_or_else(|error| {
+                panic!("function {index} of {} does not compile again: {error}", self.source_name)
+            })
+            .function
+        }
     }
 
     /// An unlowered record lowered against the finished program's tables, as its load

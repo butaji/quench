@@ -1,5 +1,7 @@
 mod abi;
 mod closure_tables;
+pub(super) mod load_records;
+pub(crate) use load_records::*;
 use closure_tables::{read_closure_tables, write_closure_tables};
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
@@ -16,6 +18,18 @@ const THROWN_VALUE_DISCARDED: u8 = 0;
 /// A function entry's flag for a deferred record encoded unlowered, its rewrites run (flag 0 is
 /// the record in place, 1 a deferred record lowered).
 const DEFERRED_UNLOWERED: u8 = 2;
+/// The width of a superinstruction, in instructions.
+const SUPERINSTRUCTION_WIDTH: usize = 4;
+/// The number of table counts a kept chunk room carries, per kind (spares, then lengths).
+const KEPT_CHUNK_ROOM_TABLES: usize = 9;
+const CONSTANT_NUMBER_TAG: u8 = 0;
+const CONSTANT_STRING_TAG: u8 = 1;
+const CONSTANT_BOOLEAN_TRUE_TAG: u8 = 2;
+const CONSTANT_BOOLEAN_FALSE_TAG: u8 = 3;
+const CONSTANT_NULL_TAG: u8 = 4;
+const CONSTANT_UNDEFINED_TAG: u8 = 5;
+const CONSTANT_BIGINT_TAG: u8 = 6;
+const CONSTANT_STRING_UNITS_TAG: u8 = 7;
 /// A function entry's flag for a deferred record encoded unlowered and unrewritten: its rewrites
 /// wait for its first read (`RewriteRanges::deferred`), which settles them before it lowers.
 const DEFERRED_UNREWRITTEN: u8 = 3;
@@ -222,6 +236,22 @@ enum SourceEncoding {
 }
 
 fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_encoding: SourceEncoding) -> (Vec<u8>, Vec<u32>) {
+    let mut header = encode_program_header(program, source_encoding);
+    let mut out = BinaryWriter::with_atoms(atoms);
+    out.bytes.reserve(program.functions.len() * ESTIMATED_RECORD_BYTES);
+    write_constants(&mut out, program);
+    let (mut region, load_records) = take_load_records(program, &mut out.atoms);
+    write_function_records(&mut out, program, &mut region, &load_records);
+    write_site_tables(&mut out, program);
+    write_closure_and_room(&mut out, program);
+    let order = write_atom_table(&mut header, out.atoms, program);
+    header.bytes.extend_from_slice(&out.bytes);
+    header.bytes.extend_from_slice(&region);
+    header.u32(u32::try_from(region.len()).expect("deferred records fit u32 bytes"));
+    (header.bytes, order)
+}
+
+fn encode_program_header(program: &super::ResidualProgram, source_encoding: SourceEncoding) -> BinaryWriter {
     let mut out = BinaryWriter::new();
     out.bytes.extend_from_slice(RESIDUAL_MAGIC);
     out.u64(super::ResidualProgram::RUNTIME_ABI_FINGERPRINT);
@@ -233,24 +263,7 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
         source => write_optional_string(&mut out, source.as_ref().map(|source| source.text.as_ref())),
     }
     if let Some(source) = &program.source {
-        out.bool(source.typescript);
-        out.u32(source.base);
-        out.u32(source.line_offset);
-        out.u32(source.column_offset);
-        out.bool(source.call_sites.get().is_some());
-        if let Some(sites) = source.call_sites.get() {
-            out.u32(sites.len() as u32);
-            for site in sites.iter() {
-                out.u32(site.offset);
-                out.bool(site.construct);
-                out.string(&site.callee);
-                out.bool(site.expression.is_some());
-                if let Some(span) = site.expression {
-                    out.u32(span.start);
-                    out.u32(span.end);
-                }
-            }
-        }
+        write_program_source(&mut out, source);
     }
     write_module_requests(&mut out, &program.module_requests);
     out.u32(program.module_imports.len() as u32);
@@ -267,126 +280,239 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
     }
     write_module_link_plan(&mut out, program.module_link_plan.as_ref());
     write_declared_types(&mut out, program.declared_types.as_deref());
-    let mut header = out;
-    let mut out = BinaryWriter::with_atoms(atoms);
-    out.bytes.reserve(program.functions.len() * ESTIMATED_RECORD_BYTES);
-    out.u32(program.constants.len() as u32);
-    for value in &program.constants {
-        match value {
-            Constant::WasmV128(bits) => {
-                out.u8(WASM_V128_TAG);
-                out.bytes.extend_from_slice(bits);
+    out
+}
+
+fn write_program_source(out: &mut BinaryWriter, source: &super::ProgramSource) {
+    out.bool(source.typescript);
+    out.u32(source.base);
+    out.u32(source.line_offset);
+    out.u32(source.column_offset);
+    out.bool(source.call_sites.get().is_some());
+    if let Some(sites) = source.call_sites.get() {
+        out.u32(sites.len() as u32);
+        for site in sites.iter() {
+            out.u32(site.offset);
+            out.bool(site.construct);
+            out.string(&site.callee);
+            out.bool(site.expression.is_some());
+            if let Some(span) = site.expression {
+                out.u32(span.start);
+                out.u32(span.end);
             }
-            Constant::WasmBits64(bits) => {
-                out.u8(WASM_BITS64_TAG);
-                out.u64(*bits);
-            }
-            Constant::Number(value) => {
-                out.u8(0);
-                out.u64(value.to_bits());
-            }
-            Constant::String(value) => {
-                out.u8(1);
-                out.string(value);
-            }
-            Constant::StringUnits(value) => {
-                out.u8(7);
-                out.u16s(value);
-            }
-            Constant::BigInt(value) => {
-                out.u8(6);
-                out.string(&value.to_string());
-            }
-            Constant::Boolean(value) => {
-                out.u8(if *value { 2 } else { 3 });
-            }
-            Constant::Null => out.u8(4),
-            Constant::Undefined => out.u8(5),
         }
     }
-    // Every record but the root's goes to the region after the body, which a decoder leaves
-    // in place until the function's first read; the body names each by its place and checksum.
-    // The records the load encoded are that region already, in the order their functions
-    // finished; the others follow them.
+}
+
+fn write_constants(out: &mut BinaryWriter, program: &super::ResidualProgram) {
+    out.u32(program.constants.len() as u32);
+    for value in &program.constants {
+        write_constant(out, value);
+    }
+}
+
+fn write_constant(out: &mut BinaryWriter, value: &Constant) {
+    match value {
+        Constant::WasmV128(bits) => {
+            out.u8(WASM_V128_TAG);
+            out.bytes.extend_from_slice(bits);
+        }
+        Constant::WasmBits64(bits) => {
+            out.u8(WASM_BITS64_TAG);
+            out.u64(*bits);
+        }
+        Constant::Number(value) => {
+            out.u8(CONSTANT_NUMBER_TAG);
+            out.u64(value.to_bits());
+        }
+        Constant::String(value) => {
+            out.u8(CONSTANT_STRING_TAG);
+            out.string(value);
+        }
+        Constant::StringUnits(value) => {
+            out.u8(CONSTANT_STRING_UNITS_TAG);
+            out.u16s(value);
+        }
+        Constant::BigInt(value) => {
+            out.u8(CONSTANT_BIGINT_TAG);
+            out.string(&value.to_string());
+        }
+        Constant::Boolean(value) => {
+            out.u8(if *value { CONSTANT_BOOLEAN_TRUE_TAG } else { CONSTANT_BOOLEAN_FALSE_TAG });
+        }
+        Constant::Null => out.u8(CONSTANT_NULL_TAG),
+        Constant::Undefined => out.u8(CONSTANT_UNDEFINED_TAG),
+    }
+}
+
+/// Takes the records a load encoded: `region` is their bytes, which the encoding continues, and
+/// `load_records` names each record by its function. The encoding takes them only when its atoms are
+/// compact, as the load's were.
+fn take_load_records(
+    program: &super::ResidualProgram,
+    atoms: &mut AtomEncoding,
+) -> (Vec<u8>, rustc_hash::FxHashMap<u32, std::ops::Range<u32>>) {
     let mut region = Vec::new();
     let mut load_records = rustc_hash::FxHashMap::default();
-    if let AtomEncoding::Compact(compact) = &mut out.atoms
+    if let AtomEncoding::Compact(compact) = atoms
         && let Some(load) = program.load_encoding.take()
     {
         let LoadEncoding { out: load, records } = *load;
-        let AtomEncoding::Compact(atoms) = load.atoms else {
+        let AtomEncoding::Compact(loaded) = load.atoms else {
             unreachable!("a load encodes records under compact atom ids")
         };
-        *compact = atoms;
+        *compact = loaded;
         region = load.bytes;
         load_records = records;
     }
+    (region, load_records)
+}
+
+// Every record but the root's goes to the region after the body, which a decoder leaves
+// in place until the function's first read; the body names each by its place and checksum.
+// The records the load encoded are that region already, in the order their functions
+// finished; the others follow them.
+fn write_function_records(
+    out: &mut BinaryWriter,
+    program: &super::ResidualProgram,
+    region: &mut Vec<u8>,
+    load_records: &rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
+) {
     // Whether names resolve statically in each function encoded so far, which reads its
     // enclosing functions' (`Function::names_resolve_statically`), each encoded before it.
     let mut static_names = Vec::with_capacity(program.functions.len());
     out.u32(program.functions.len() as u32);
     for (index, function) in program.functions.iter().enumerate() {
-        let deferred = index != ROOT_FUNCTION;
-        // A record still unlowered is encoded so, and lowered at its first read as the
-        // program would have lowered it (`ResidualProgram::lower_unlowered`): most functions
-        // of a loaded script never run, and lowering each only to encode it cost about a
-        // tenth of a cold load (babel: 3.7K records, 200M instructions). A record whose rewrites
-        // the load deferred is encoded unrewritten too, and its first read runs them first,
-        // against the room the entry restores (`RewriteRanges::deferred`, the rewrite room below).
-        let unlowered = (deferred
-            && crate::DYNAMIC_EXECUTION_ENABLED
-            && !load_records.contains_key(&(index as u32))
-            && function.record.get().is_none())
-        .then(|| function.unlowered.with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header()))))
-        .flatten();
-        let rewrites_pending = program.rewrite_ranges.defers(index);
-        out.u8(match (deferred, unlowered.is_some(), rewrites_pending) {
-            (false, _, _) => 0,
-            (true, false, _) => 1,
-            (true, true, false) => DEFERRED_UNLOWERED,
-            (true, true, true) => DEFERRED_UNREWRITTEN,
-        });
-        write_function_header(&mut out, &function.header());
-        if let Some(record) = unlowered {
-            let enclosing = enclosing_names_static(program, &static_names, record.parent);
-            let names_static = record.own_names_resolve_statically(program) && enclosing;
-            out.unlowered = true;
-            let span = append_to(&mut out, &mut region, |out| write_function(out, &record, &program.superinstructions, 0));
-            out.unlowered = false;
-            write_deferred_entry(&mut out, &region, span);
-            static_names.push(names_static);
-            continue;
-        }
-        let names_static = match load_records.get(&(index as u32)) {
-            Some(range) => {
-                debug_assert!(deferred, "a load never releases its root");
-                let record = range.start as usize..range.end as usize;
-                let enclosing = enclosing_names_static(program, &static_names, function.header().parent);
-                let names_static = settle_static_name_scope(&mut region[record.clone()], enclosing);
-                write_deferred_entry(&mut out, &region, record);
-                names_static
-            }
-            None if deferred => {
-                let mut names_static = false;
-                let span = append_to(&mut out, &mut region, |out| {
-                    names_static = write_record(program, index, &static_names, out);
-                });
-                write_deferred_entry(&mut out, &region, span);
-                names_static
-            }
-            None => {
-                // The root's record follows its length, which is backpatched once it is written.
-                let length_at = out.bytes.len();
-                out.u32(0);
-                let names_static = write_record(program, index, &static_names, &mut out);
-                let length = u32::try_from(out.bytes.len() - length_at - size_of::<u32>()).expect("a function record fits u32 bytes");
-                out.bytes[length_at..length_at + size_of::<u32>()].copy_from_slice(&length.to_le_bytes());
-                names_static
-            }
-        };
+        let names_static = write_function_entry(out, program, index, function, region, load_records, &static_names);
         static_names.push(names_static);
     }
+}
+
+/// Writes the body's entry for function `index` and its record (in place, or in `region`), and
+/// returns whether names resolve statically in it.
+fn write_function_entry(
+    out: &mut BinaryWriter,
+    program: &super::ResidualProgram,
+    index: usize,
+    function: &FunctionSlot,
+    region: &mut Vec<u8>,
+    load_records: &rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
+    static_names: &[bool],
+) -> bool {
+    let deferred = index != ROOT_FUNCTION;
+    // A record still unlowered is encoded so, and lowered at its first read as the
+    // program would have lowered it (`ResidualProgram::lower_unlowered`): most functions
+    // of a loaded script never run, and lowering each only to encode it cost about a
+    // tenth of a cold load (babel: 3.7K records, 200M instructions). A record whose rewrites
+    // the load deferred is encoded unrewritten too, and its first read runs them first,
+    // against the room the entry restores (`RewriteRanges::deferred`, the rewrite room below).
+    let unlowered = (deferred
+        && crate::DYNAMIC_EXECUTION_ENABLED
+        && !load_records.contains_key(&(index as u32))
+        && function.record.get().is_none())
+    .then(|| function.unlowered.with(|unlowered| unlowered.map(|unlowered| unlowered.function(function.header()))))
+    .flatten();
+    let rewrites_pending = program.rewrite_ranges.defers(index);
+    out.u8(entry_flag(deferred, unlowered.is_some(), rewrites_pending));
+    write_function_header(out, &function.header());
+    if let Some(record) = unlowered {
+        return write_unlowered_entry(out, program, &record, region, static_names);
+    }
+    match load_records.get(&(index as u32)) {
+        Some(range) => write_loaded_entry(out, program, index, function, region, range, static_names),
+        None if deferred => write_deferred_record(out, program, index, region, static_names),
+        None => write_root_record(out, program, index, static_names),
+    }
+}
+
+/// The flag that starts a function's entry: whether it is deferred, and if so whether it is
+/// encoded unlowered, and with its rewrites pending.
+fn entry_flag(deferred: bool, unlowered: bool, rewrites_pending: bool) -> u8 {
+    match (deferred, unlowered, rewrites_pending) {
+        (false, _, _) => 0,
+        (true, false, _) => 1,
+        (true, true, false) => DEFERRED_UNLOWERED,
+        (true, true, true) => DEFERRED_UNREWRITTEN,
+    }
+}
+
+/// Writes the entry of a deferred record the load encoded: its record is in `region` already.
+fn write_loaded_entry(
+    out: &mut BinaryWriter,
+    program: &super::ResidualProgram,
+    index: usize,
+    function: &FunctionSlot,
+    region: &mut [u8],
+    range: &std::ops::Range<u32>,
+    static_names: &[bool],
+) -> bool {
+    debug_assert!(index != ROOT_FUNCTION, "a load never releases its root");
+    let record = range.start as usize..range.end as usize;
+    let enclosing = enclosing_names_static(program, static_names, function.header().parent);
+    let names_static = settle_static_name_scope(&mut region[record.clone()], enclosing);
+    write_deferred_entry(out, region, record);
+    names_static
+}
+
+/// Encodes a record still unlowered as it is, its lowering left to its first read.
+fn write_unlowered_entry(
+    out: &mut BinaryWriter,
+    program: &super::ResidualProgram,
+    record: &Function,
+    region: &mut Vec<u8>,
+    static_names: &[bool],
+) -> bool {
+    let enclosing = enclosing_names_static(program, static_names, record.parent);
+    let names_static = record.own_names_resolve_statically(program) && enclosing;
+    out.unlowered = true;
+    let span = append_to(out, region, |out| write_function(out, record, &program.superinstructions, 0));
+    out.unlowered = false;
+    write_deferred_entry(out, region.as_slice(), span);
+    names_static
+}
+
+fn write_deferred_record(
+    out: &mut BinaryWriter,
+    program: &super::ResidualProgram,
+    index: usize,
+    region: &mut Vec<u8>,
+    static_names: &[bool],
+) -> bool {
+    let mut names_static = false;
+    let span = append_to(out, region, |out| {
+        names_static = write_record(program, index, static_names, out);
+    });
+    write_deferred_entry(out, region.as_slice(), span);
+    names_static
+}
+
+fn write_root_record(out: &mut BinaryWriter, program: &super::ResidualProgram, index: usize, static_names: &[bool]) -> bool {
+    // The root's record follows its length, which is backpatched once it is written.
+    let length_at = out.bytes.len();
+    out.u32(0);
+    let names_static = write_record(program, index, static_names, out);
+    let length = u32::try_from(out.bytes.len() - length_at - size_of::<u32>()).expect("a function record fits u32 bytes");
+    out.bytes[length_at..length_at + size_of::<u32>()].copy_from_slice(&length.to_le_bytes());
+    names_static
+}
+
+fn write_site_tables(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u16(program.cache_sites.get());
+    write_method_sites(out, program);
+    out.u16s(&program.method_arguments);
+    write_field_sites(out, program);
+    write_object_sites(out, program);
+    write_regexp_literal_sites(out, program);
+    write_literal_templates(out, program);
+    out.u32(program.superinstructions.len() as u32);
+    for site in &program.superinstructions {
+        for instruction in site.wide {
+            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
+        }
+    }
+}
+
+fn write_method_sites(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u32(program.method_sites.len() as u32);
     for site in &program.method_sites {
         out.atom(site.atom);
@@ -395,7 +521,9 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
         out.u16(site.argument_count);
         out.optional_atom_pair(site.receiver_path.get());
     }
-    out.u16s(&program.method_arguments);
+}
+
+fn write_field_sites(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u32(program.field_sites.len() as u32);
     for site in &program.field_sites {
         out.u16(site.base.0);
@@ -409,6 +537,9 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             }
         }
     }
+}
+
+fn write_object_sites(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u32(program.object_sites.len() as u32);
     for site in &program.object_sites {
         out.u32(site.atoms.len() as u32);
@@ -416,12 +547,18 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             out.atom(*atom);
         }
     }
+}
+
+fn write_regexp_literal_sites(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u32(program.regexp_literal_sites.len() as u32);
     for site in &program.regexp_literal_sites {
         out.u32(site.pattern_constant);
         out.u32(site.flags_constant);
         out.bool(site.receiver);
     }
+}
+
+fn write_literal_templates(out: &mut BinaryWriter, program: &super::ResidualProgram) {
     out.u32(program.literal_templates.len() as u32);
     for template in &program.literal_templates {
         out.u32(template.len() as u32);
@@ -437,13 +574,10 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             out.u32(operand);
         }
     }
-    out.u32(program.superinstructions.len() as u32);
-    for site in &program.superinstructions {
-        for instruction in site.wide {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
-        }
-    }
-    write_closure_tables(&mut out, program);
+}
+
+fn write_closure_and_room(out: &mut BinaryWriter, program: &super::ResidualProgram) {
+    write_closure_tables(out, program);
     match program.kept_chunk_room() {
         Some(room) => {
             out.bool(true);
@@ -472,7 +606,12 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             out.u32(u32::try_from(spare).expect("table headroom fits u32"));
         }
     }
-    let order = match out.atoms {
+}
+
+/// Writes the atom table into `header`, and returns the order of its compact atoms (empty when
+/// the table is the program's or shared).
+fn write_atom_table(header: &mut BinaryWriter, atoms: AtomEncoding, program: &super::ResidualProgram) -> Vec<u32> {
+    match atoms {
         AtomEncoding::Program => {
             header.strings(&program.atoms);
             Vec::new()
@@ -493,11 +632,7 @@ fn encode_program(program: &super::ResidualProgram, atoms: AtomEncoding, source_
             header.u32(program.atoms.len() as u32);
             Vec::new()
         }
-    };
-    header.bytes.extend_from_slice(&out.bytes);
-    header.bytes.extend_from_slice(&region);
-    header.u32(u32::try_from(region.len()).expect("deferred records fit u32 bytes"));
-    (header.bytes, order)
+    }
 }
 
 pub(super) fn read_program(path: &std::path::Path) -> Result<super::ResidualProgram, String> {
@@ -603,143 +738,25 @@ fn decode_program(
     let kind = super::ProgramKind::from_binary_tag(input.u8()?)
         .ok_or_else(|| "invalid residual program kind".to_owned())?;
     let source_name = input.string()?;
-    let text = match input.u8()? {
-        OPTIONAL_STRING_NONE => None,
-        OPTIONAL_STRING_SOME => Some(kept_residual_text(encoded, input.str_ref()?)?),
-        OPTIONAL_STRING_ELIDED => Some(elided.take().ok_or("residual source text is not supplied")?),
-        _ => return Err("invalid optional residual string".into()),
-    };
-    let source = match text {
-        Some(text) => Some(super::ProgramSource {
-            text,
-            typescript: input.bool()?,
-            base: input.u32()?,
-            line_offset: input.u32()?,
-            column_offset: input.u32()?,
-            call_sites: if input.bool()? {
-                std::cell::OnceCell::from(std::sync::Arc::from(input.list(|input| {
-                    Ok(super::CallSiteDescription {
-                        offset: input.u32()?,
-                        construct: input.bool()?,
-                        callee: input.string()?,
-                        expression: if input.bool()? {
-                            Some(super::SourceSpan { start: input.u32()?, end: input.u32()? })
-                        } else { None },
-                    })
-                })?))
-            } else {
-                Default::default()
-            },
-            layout: Default::default(),
-        }),
-        None => None,
-    };
+    let text = read_source_text(encoded, &mut input, &mut elided)?;
+    let source = read_program_source(&mut input, text)?;
     let module_requests = read_module_requests(&mut input)?;
-    let module_imports = input.list(|input| {
-        let ModuleRequest { source, phase, module_type } = read_module_request(input)?;
-        let imported = match ModuleImportNameKind::from_binary_tag(input.u8()?)
-            .ok_or_else(|| "invalid residual module import name".to_string())?
-        {
-            ModuleImportNameKind::Namespace => ModuleImportName::Namespace,
-            ModuleImportNameKind::Named => ModuleImportName::Named(input.string()?),
-        };
-        let local = input.string()?;
-        Ok(ModuleImportBinding {
-            source,
-            phase,
-            module_type,
-            imported,
-            local,
-        })
-    })?;
+    let module_imports = read_module_imports(&mut input)?;
     let module_link_plan = read_module_link_plan(&mut input)?;
     let declared_types = read_declared_types(&mut input)?;
-    let atoms = match &mut read_atoms {
-        ReadAtoms::Program => input.strings()?,
-        ReadAtoms::Shared(count) => {
-            **count = input.u32()? as usize;
-            AtomTable::default()
-        }
-        ReadAtoms::Interned(intern) => {
-            let count = input.u32()? as usize;
-            let mut ids = Vec::with_capacity(count);
-            for _ in 0..count {
-                let len = input.u32()? as usize;
-                let name = std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
-                ids.push(intern(name));
-            }
-            input.atoms = Some(ids.into());
-            AtomTable::default()
-        }
-        ReadAtoms::Compact(intern) => {
-            let count = input.u32()? as usize;
-            let lengths = (0..count).map(|_| input.u32().map(|len| len as usize)).collect::<Result<Vec<_>, _>>()?;
-            let total = lengths.iter().try_fold(0usize, |total, &len| total.checked_add(len));
-            let text = std::str::from_utf8(input.take(total.ok_or("invalid residual string")?)?)
-                .map_err(|_| "invalid residual string")?;
-            let mut ids = Vec::with_capacity(count);
-            let mut start = 0;
-            for len in lengths {
-                let name = text.get(start..start + len).ok_or("invalid residual string")?;
-                ids.push(intern(name));
-                start += len;
-            }
-            input.atoms = Some(ids.into());
-            AtomTable::default()
-        }
-    };
-    let constants = input.list(|input| match input.u8()? {
-        WASM_BITS64_TAG => Ok(Constant::WasmBits64(input.u64()?)),
-        WASM_V128_TAG => Ok(Constant::WasmV128(
-            input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
-        )),
-        0 => Ok(Constant::Number(f64::from_bits(input.u64()?))),
-        1 => Ok(Constant::String(input.string()?.into())),
-        7 => Ok(Constant::StringUnits(input.u16s()?.into())),
-        6 => Ok(Constant::BigInt(Box::new(input
-            .string()?
-            .parse()
-            .map_err(|_| "invalid residual BigInt constant")?))),
-        2 => Ok(Constant::Boolean(true)),
-        3 => Ok(Constant::Boolean(false)),
-        4 => Ok(Constant::Null),
-        5 => Ok(Constant::Undefined),
-        _ => Err("invalid residual constant".into()),
-    })?;
+    let atoms = read_atom_table(&mut input, &mut read_atoms)?;
+    let constants = read_constants(&mut input)?;
     let function_count = input.u32()? as usize;
     let mut functions = Vec::with_capacity(function_count);
     let mut ranges = Vec::with_capacity(function_count);
     let mut deferred_rewrites = Vec::new();
     for index in 0..function_count {
-        let entry = input.u8()?;
-        if entry > DEFERRED_UNREWRITTEN {
-            return Err("invalid residual deferred record flag".into());
-        }
-        if entry == DEFERRED_UNREWRITTEN {
+        let (slot, range, rewritten) = read_function_slot(&mut input, region, region_length)?;
+        if rewritten {
             deferred_rewrites.push(index as u32);
         }
-        let encoded_deferred = entry != 0;
-        let header = read_function_header(&mut input)?;
-        let length = input.u32()?;
-        if encoded_deferred {
-            let offset = input.u32()? as usize;
-            let checksum = input.u64()?;
-            if offset.checked_add(length as usize).is_none_or(|end| end > region_length) {
-                return Err("deferred record outside its region".into());
-            }
-            let start = u32::try_from(region + offset).map_err(|_| "residual records exceed u32")?;
-            let record = super::DeferredRecord::new(start, length, checksum, entry >= DEFERRED_UNLOWERED, entry == DEFERRED_UNREWRITTEN)
-                .ok_or("deferred record exceeds the encoding's record length")?;
-            ranges.push(Some(record));
-            functions.push(FunctionSlot::released(header));
-            continue;
-        }
-        let record = input.take(length as usize)?;
-        let mut reader = input.sub_reader(record);
-        let function = read_function(&mut reader, None)?;
-        reader.finish()?;
-        ranges.push(None);
-        functions.push(FunctionSlot::compiled(function));
+        functions.push(slot);
+        ranges.push(range);
     }
     let encoded_records = ranges.iter().any(Option::is_some).then(|| {
         std::rc::Rc::new(super::EncodedRecords {
@@ -749,92 +766,15 @@ fn decode_program(
         })
     });
     let cache_sites = input.u16()?;
-    let method_sites = input.list(|input| {
-        Ok(MethodSite {
-            atom: input.atom()?,
-            cache: input.u16()?,
-            argument_start: input.u32()?,
-            argument_count: input.u16()?,
-            receiver_path: input.optional_atom_pair()?.into(),
-        })
-    })?;
+    let method_sites = read_method_sites(&mut input)?;
     let method_arguments = input.u16s()?;
-    let field_sites = input.list(|input| {
-        Ok(FieldSite {
-            base: FieldBase(input.u16()?),
-            first: input.atom_pair()?,
-            second: input.optional_atom_pair()?,
-            sink: input.optional_atom_pair()?,
-            sources: [
-                field_source_word(input)?,
-                field_source_word(input)?,
-                field_source_word(input)?,
-            ],
-        })
-    })?;
-    let object_sites = input.list(|input| {
-        Ok(ObjectSite {
-            atoms: input.list(|input| input.atom())?.into(),
-        })
-    })?;
-    let regexp_literal_sites = input.list(|input| {
-        Ok(RegExpLiteralSite {
-            pattern_constant: input.u32()?,
-            flags_constant: input.u32()?,
-            receiver: input.bool()?,
-        })
-    })?;
-    let literal_templates = input.list(|input| {
-        Ok(input
-            .list(|input| {
-                let tag = input.u8()?;
-                let operand = input.u32()?;
-                Ok(match tag {
-                    LITERAL_STEP_CONSTANT => LiteralStep::Constant(operand),
-                    LITERAL_STEP_ARRAY => LiteralStep::Array(operand),
-                    LITERAL_STEP_OBJECT => LiteralStep::Object(operand),
-                    LITERAL_STEP_INT => LiteralStep::Int(operand.cast_signed()),
-                    LITERAL_STEP_JSON => LiteralStep::Json(operand),
-                    _ => return Err("invalid residual literal template step".into()),
-                })
-            })?
-            .into_boxed_slice())
-    })?;
-    let superinstructions = input.list(|input| {
-        let mut code = [Instr::new(Op::Nop, 0, 0, 0, 0); 4];
-        for instruction in &mut code {
-            let opcode = input.u16()?;
-            if usize::from(opcode) >= Op::COUNT {
-                return Err("invalid residual superinstruction opcode".into());
-            }
-            // SAFETY: same contiguous repr(u16) invariant as normal code.
-            let op = unsafe { std::mem::transmute::<u16, Op>(opcode) };
-            let (a, b, c) = (input.u16()?, input.u16()?, input.u16()?);
-            *instruction =
-                Instr::try_new(op, a, b, c, input.immediate(op, b)?)
-                    .ok_or_else(|| {
-                        String::from("residual superinstruction exceeds packed domain")
-                    })?;
-        }
-        if code.map(|instruction| instruction.op())
-            != [Op::MakeConstArray, Op::Binary, Op::Binary, Op::MakeObject2]
-        {
-            return Err("invalid residual superinstruction pattern".into());
-        }
-        Ok(Superinstruction::new(code))
-    })?;
+    let field_sites = read_field_sites(&mut input)?;
+    let object_sites = read_object_sites(&mut input)?;
+    let regexp_literal_sites = read_regexp_literal_sites(&mut input)?;
+    let literal_templates = read_literal_templates(&mut input)?;
+    let superinstructions = read_superinstructions(&mut input)?;
     let (closure_reads, first_call_scopes) = read_closure_tables(&mut input, functions.len())?;
-    let chunk_room = if input.bool()? {
-        let (mut spares, mut lengths) = ([0; 9], [0; 9]);
-        for value in spares.iter_mut().chain(lengths.iter_mut()) {
-            *value = input.u32()?;
-        }
-        let (site_capacity, direct_stubs, next_site) = (input.u16()?, input.bool()?, input.u16()?);
-        let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?, input.u16()?)))?;
-        Some(super::chunk_append::KeptChunkRoom { spares, lengths, site_capacity, direct_stubs, next_site, name_shared })
-    } else {
-        None
-    };
+    let chunk_room = read_chunk_room(&mut input)?;
     // The rewrite room of `encode_program`, present when the program defers rewrites.
     let rewrite_room = if input.bool()? { Some([input.u32()? as usize, input.u32()? as usize]) } else { None };
     input.finish()?;
@@ -876,6 +816,277 @@ fn decode_program(
         program.restore_chunk_room(room);
     }
     Ok(program)
+}
+
+/// The text a residual's source is read from: kept in the encoding, or supplied by the caller
+/// when the encoding elides it.
+fn read_source_text(
+    encoded: &super::KeptBytes,
+    input: &mut BinaryReader<'_>,
+    elided: &mut Option<super::SourceText>,
+) -> Result<Option<super::SourceText>, String> {
+    match input.u8()? {
+        OPTIONAL_STRING_NONE => Ok(None),
+        OPTIONAL_STRING_SOME => Ok(Some(kept_residual_text(encoded, input.str_ref()?)?)),
+        OPTIONAL_STRING_ELIDED => Ok(Some(elided.take().ok_or("residual source text is not supplied")?)),
+        _ => Err("invalid optional residual string".into()),
+    }
+}
+
+fn read_program_source(input: &mut BinaryReader<'_>, text: Option<super::SourceText>) -> Result<Option<super::ProgramSource>, String> {
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    Ok(Some(super::ProgramSource {
+        text,
+        typescript: input.bool()?,
+        base: input.u32()?,
+        line_offset: input.u32()?,
+        column_offset: input.u32()?,
+        call_sites: if input.bool()? {
+            std::cell::OnceCell::from(std::sync::Arc::from(input.list(|input| {
+                Ok(super::CallSiteDescription {
+                    offset: input.u32()?,
+                    construct: input.bool()?,
+                    callee: input.string()?,
+                    expression: if input.bool()? {
+                        Some(super::SourceSpan { start: input.u32()?, end: input.u32()? })
+                    } else { None },
+                })
+            })?))
+        } else {
+            Default::default()
+        },
+        layout: Default::default(),
+    }))
+}
+
+fn read_module_imports(input: &mut BinaryReader<'_>) -> Result<Vec<ModuleImportBinding>, String> {
+    input.list(|input| {
+        let ModuleRequest { source, phase, module_type } = read_module_request(input)?;
+        let imported = match ModuleImportNameKind::from_binary_tag(input.u8()?)
+            .ok_or_else(|| "invalid residual module import name".to_string())?
+        {
+            ModuleImportNameKind::Namespace => ModuleImportName::Namespace,
+            ModuleImportNameKind::Named => ModuleImportName::Named(input.string()?),
+        };
+        let local = input.string()?;
+        Ok(ModuleImportBinding {
+            source,
+            phase,
+            module_type,
+            imported,
+            local,
+        })
+    })
+}
+
+/// The atom table, in the form `read_atoms` asks for; a compact or interned table gives the
+/// reader the ids of its names.
+fn read_atom_table(input: &mut BinaryReader<'_>, read_atoms: &mut ReadAtoms<'_>) -> Result<AtomTable, String> {
+    match read_atoms {
+        ReadAtoms::Program => input.strings(),
+        ReadAtoms::Shared(count) => {
+            **count = input.u32()? as usize;
+            Ok(AtomTable::default())
+        }
+        ReadAtoms::Interned(intern) => {
+            let count = input.u32()? as usize;
+            let mut ids = Vec::with_capacity(count);
+            for _ in 0..count {
+                let len = input.u32()? as usize;
+                let name = std::str::from_utf8(input.take(len)?).map_err(|_| "invalid residual string")?;
+                ids.push(intern(name));
+            }
+            input.atoms = Some(ids.into());
+            Ok(AtomTable::default())
+        }
+        ReadAtoms::Compact(intern) => {
+            let count = input.u32()? as usize;
+            let lengths = (0..count).map(|_| input.u32().map(|len| len as usize)).collect::<Result<Vec<_>, _>>()?;
+            let total = lengths.iter().try_fold(0usize, |total, &len| total.checked_add(len));
+            let text = std::str::from_utf8(input.take(total.ok_or("invalid residual string")?)?)
+                .map_err(|_| "invalid residual string")?;
+            let mut ids = Vec::with_capacity(count);
+            let mut start = 0;
+            for len in lengths {
+                let name = text.get(start..start + len).ok_or("invalid residual string")?;
+                ids.push(intern(name));
+                start += len;
+            }
+            input.atoms = Some(ids.into());
+            Ok(AtomTable::default())
+        }
+    }
+}
+
+fn read_constants(input: &mut BinaryReader<'_>) -> Result<Vec<Constant>, String> {
+    input.list(|input| read_constant(input))
+}
+
+fn read_constant(input: &mut BinaryReader<'_>) -> Result<Constant, String> {
+    match input.u8()? {
+        WASM_BITS64_TAG => Ok(Constant::WasmBits64(input.u64()?)),
+        WASM_V128_TAG => Ok(Constant::WasmV128(
+            input.take(crate::wasm::V128_BYTES)?.try_into().unwrap(),
+        )),
+        CONSTANT_NUMBER_TAG => Ok(Constant::Number(f64::from_bits(input.u64()?))),
+        CONSTANT_STRING_TAG => Ok(Constant::String(input.string()?.into())),
+        CONSTANT_STRING_UNITS_TAG => Ok(Constant::StringUnits(input.u16s()?.into())),
+        tag => read_marker_constant(input, tag),
+    }
+}
+
+fn read_marker_constant(input: &mut BinaryReader<'_>, tag: u8) -> Result<Constant, String> {
+    match tag {
+        CONSTANT_BIGINT_TAG => Ok(Constant::BigInt(Box::new(input
+            .string()?
+            .parse()
+            .map_err(|_| "invalid residual BigInt constant")?))),
+        CONSTANT_BOOLEAN_TRUE_TAG => Ok(Constant::Boolean(true)),
+        CONSTANT_BOOLEAN_FALSE_TAG => Ok(Constant::Boolean(false)),
+        CONSTANT_NULL_TAG => Ok(Constant::Null),
+        CONSTANT_UNDEFINED_TAG => Ok(Constant::Undefined),
+        _ => Err("invalid residual constant".into()),
+    }
+}
+
+/// Reads a function's entry: its slot, and its deferred record's range when it has one.
+/// The flag returned is whether its rewrites were deferred.
+fn read_function_slot(
+    input: &mut BinaryReader<'_>,
+    region: usize,
+    region_length: usize,
+) -> Result<(FunctionSlot, Option<super::DeferredRecord>, bool), String> {
+    let entry = input.u8()?;
+    if entry > DEFERRED_UNREWRITTEN {
+        return Err("invalid residual deferred record flag".into());
+    }
+    let rewritten = entry == DEFERRED_UNREWRITTEN;
+    let header = read_function_header(input)?;
+    let length = input.u32()?;
+    if entry == 0 {
+        let record = input.take(length as usize)?;
+        let mut reader = input.sub_reader(record);
+        let function = read_function(&mut reader, None)?;
+        reader.finish()?;
+        return Ok((FunctionSlot::compiled(function), None, rewritten));
+    }
+    let offset = input.u32()? as usize;
+    let checksum = input.u64()?;
+    if offset.checked_add(length as usize).is_none_or(|end| end > region_length) {
+        return Err("deferred record outside its region".into());
+    }
+    let start = u32::try_from(region + offset).map_err(|_| "residual records exceed u32")?;
+    let record = super::DeferredRecord::new(start, length, checksum, entry >= DEFERRED_UNLOWERED, rewritten)
+        .ok_or("deferred record exceeds the encoding's record length")?;
+    Ok((FunctionSlot::released(header), Some(record), rewritten))
+}
+
+fn read_method_sites(input: &mut BinaryReader<'_>) -> Result<Vec<MethodSite>, String> {
+    input.list(|input| {
+        Ok(MethodSite {
+            atom: input.atom()?,
+            cache: input.u16()?,
+            argument_start: input.u32()?,
+            argument_count: input.u16()?,
+            receiver_path: input.optional_atom_pair()?.into(),
+        })
+    })
+}
+
+fn read_field_sites(input: &mut BinaryReader<'_>) -> Result<Vec<FieldSite>, String> {
+    input.list(|input| {
+        Ok(FieldSite {
+            base: FieldBase(input.u16()?),
+            first: input.atom_pair()?,
+            second: input.optional_atom_pair()?,
+            sink: input.optional_atom_pair()?,
+            sources: [
+                field_source_word(input)?,
+                field_source_word(input)?,
+                field_source_word(input)?,
+            ],
+        })
+    })
+}
+
+fn read_object_sites(input: &mut BinaryReader<'_>) -> Result<Vec<ObjectSite>, String> {
+    input.list(|input| {
+        Ok(ObjectSite {
+            atoms: input.list(|input| input.atom())?.into(),
+        })
+    })
+}
+
+fn read_regexp_literal_sites(input: &mut BinaryReader<'_>) -> Result<Vec<RegExpLiteralSite>, String> {
+    input.list(|input| {
+        Ok(RegExpLiteralSite {
+            pattern_constant: input.u32()?,
+            flags_constant: input.u32()?,
+            receiver: input.bool()?,
+        })
+    })
+}
+
+fn read_literal_templates(input: &mut BinaryReader<'_>) -> Result<Vec<Box<[LiteralStep]>>, String> {
+    input.list(|input| {
+        Ok(input
+            .list(|input| {
+                let tag = input.u8()?;
+                let operand = input.u32()?;
+                Ok(match tag {
+                    LITERAL_STEP_CONSTANT => LiteralStep::Constant(operand),
+                    LITERAL_STEP_ARRAY => LiteralStep::Array(operand),
+                    LITERAL_STEP_OBJECT => LiteralStep::Object(operand),
+                    LITERAL_STEP_INT => LiteralStep::Int(operand.cast_signed()),
+                    LITERAL_STEP_JSON => LiteralStep::Json(operand),
+                    _ => return Err("invalid residual literal template step".into()),
+                })
+            })?
+            .into_boxed_slice())
+    })
+}
+
+fn read_superinstructions(input: &mut BinaryReader<'_>) -> Result<Vec<Superinstruction>, String> {
+    input.list(|input| read_superinstruction(input))
+}
+
+fn read_superinstruction(input: &mut BinaryReader<'_>) -> Result<Superinstruction, String> {
+    let mut code = [Instr::new(Op::Nop, 0, 0, 0, 0); SUPERINSTRUCTION_WIDTH];
+    for instruction in &mut code {
+        let opcode = input.u16()?;
+        if usize::from(opcode) >= Op::COUNT {
+            return Err("invalid residual superinstruction opcode".into());
+        }
+        // SAFETY: same contiguous repr(u16) invariant as normal code.
+        let op = unsafe { std::mem::transmute::<u16, Op>(opcode) };
+        let (a, b, c) = (input.u16()?, input.u16()?, input.u16()?);
+        *instruction =
+            Instr::try_new(op, a, b, c, input.immediate(op, b)?)
+                .ok_or_else(|| {
+                    String::from("residual superinstruction exceeds packed domain")
+                })?;
+    }
+    if code.map(|instruction| instruction.op())
+        != [Op::MakeConstArray, Op::Binary, Op::Binary, Op::MakeObject2]
+    {
+        return Err("invalid residual superinstruction pattern".into());
+    }
+    Ok(Superinstruction::new(code))
+}
+
+fn read_chunk_room(input: &mut BinaryReader<'_>) -> Result<Option<super::chunk_append::KeptChunkRoom>, String> {
+    if !input.bool()? {
+        return Ok(None);
+    }
+    let (mut spares, mut lengths) = ([0; KEPT_CHUNK_ROOM_TABLES], [0; KEPT_CHUNK_ROOM_TABLES]);
+    for value in spares.iter_mut().chain(lengths.iter_mut()) {
+        *value = input.u32()?;
+    }
+    let (site_capacity, direct_stubs, next_site) = (input.u16()?, input.bool()?, input.u16()?);
+    let name_shared = input.list(|input| Ok((input.bool()?, input.atom()?, input.u16()?)))?;
+    Ok(Some(super::chunk_append::KeptChunkRoom { spares, lengths, site_capacity, direct_stubs, next_site, name_shared }))
 }
 
 /// The body's entry for a deferred record, `record` of `region`: its length, its place and its
@@ -936,128 +1147,6 @@ fn settle_static_name_scope(record: &mut [u8], enclosing: bool) -> bool {
     facts & DerivedFact::StaticNameScope.bit() != 0
 }
 
-/// The compile-cache records of the functions a compilation finishes and releases during its
-/// load (`Compiler::finish_early`), each encoded as its function is finished: the program's
-/// compact encoding extends their region (`encode_program`) instead of compiling every
-/// released function again to write it.
-pub(crate) struct LoadEncoding {
-    /// The records, one after another in the order their functions finished, under compact
-    /// atom ids, which the program's encoding continues.
-    out: BinaryWriter,
-    /// Each encoded function's record in the region.
-    records: rustc_hash::FxHashMap<u32, std::ops::Range<u32>>,
-}
-
-impl Default for LoadEncoding {
-    fn default() -> Self {
-        Self {
-            out: BinaryWriter::with_atoms(AtomEncoding::Compact(CompactAtoms::default())),
-            records: Default::default(),
-        }
-    }
-}
-
-impl LoadEncoding {
-    /// Encodes the record of finished function `id`. Whether names resolve statically in it
-    /// reads its enclosing functions, which are not finished yet: the record holds the
-    /// function's own fact, which the program's encoding settles.
-    pub(crate) fn add(&mut self, id: u32, function: &Function, tables: &impl FactTables) {
-        let start = self.out.bytes.len();
-        let facts = function.derived_facts(tables, function.own_names_resolve_statically(tables));
-        write_function(&mut self.out, function, tables.superinstructions(), facts);
-        let range = u32::try_from(start).ok().zip(u32::try_from(self.out.bytes.len()).ok());
-        let (start, end) = range.expect("encoded records fit u32 bytes");
-        self.records.insert(id, start..end);
-    }
-
-    /// Names function `id`'s record by `atom`, as its load names a function it released
-    /// before naming it (`FunctionTable::name_released`).
-    pub(crate) fn name(&mut self, id: u32, atom: u32) {
-        let Some(range) = self.records.get(&id) else {
-            return;
-        };
-        let at = range.start as usize + RECORD_INFERRED_NAME_AT;
-        let encoded = self.out.encoded_atom(atom);
-        self.out.bytes[at..at + size_of::<u32>()].copy_from_slice(&encoded.to_le_bytes());
-    }
-}
-
-/// A program's `LoadEncoding` until its first compact encoding takes it. A clone, which its
-/// owner may change, starts without one: its encoding compiles its released records again.
-#[derive(Default)]
-pub(crate) struct LoadRecords(std::cell::Cell<Option<Box<LoadEncoding>>>);
-
-impl LoadRecords {
-    pub(crate) fn new(encoding: Option<LoadEncoding>) -> Self {
-        Self(std::cell::Cell::new(encoding.map(Box::new)))
-    }
-
-    fn take(&self) -> Option<Box<LoadEncoding>> {
-        self.0.take()
-    }
-}
-
-impl Clone for LoadRecords {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
-impl std::fmt::Debug for LoadRecords {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("LoadRecords").finish_non_exhaustive()
-    }
-}
-
-/// An unlowered record in the compact form its slot keeps until the function's first read
-/// (`FunctionSlot::unlowered`): LEB128 integers under the program's own atom ids, without the
-/// memos a lowered record's encoding carries. Most loaded functions never run, and this form
-/// takes about half the bytes of the record.
-pub(crate) fn pack_unlowered(function: &Function) -> Box<PackedUnlowered> {
-    let mut out = BinaryWriter::new();
-    out.packed = true;
-    out.bytes.reserve(PACKED_RESERVE_BYTES + PACKED_BYTES_PER_RECORD * (function.code.len() + function.wide.len()));
-    write_function(&mut out, function, &[], 0);
-    Box::new(PackedUnlowered { bytes: out.bytes.into_boxed_slice(), name_bindings: function.name_bindings.clone() })
-}
-
-/// Whether `a` and `b` pack to the same bytes: a debug check that two records agree.
-pub(crate) fn packs_alike(a: &Function, b: &Function) -> bool {
-    pack_unlowered(a).bytes == pack_unlowered(b).bytes
-}
-
-/// `pack_unlowered`'s record, over `header`: the slot's header, which holds the fields a packed
-/// record leaves out (`write_function`).
-pub(crate) fn unpack_unlowered(packed: &PackedUnlowered, header: &super::FunctionHeader) -> Function {
-    let mut input = BinaryReader::new(&packed.bytes);
-    input.packed = true;
-    let mut function = read_function(&mut input, Some(header)).unwrap_or_else(|error| panic!("a packed unlowered record decodes: {error}"));
-    function.name_bindings = packed.name_bindings.clone();
-    function
-}
-
-/// An unlowered record's packed bytes and its name bindings, which share their captured scopes
-/// with the records of the functions around it.
-#[derive(Clone)]
-pub(crate) struct PackedUnlowered {
-    bytes: Box<[u8]>,
-    name_bindings: super::NameBindings,
-}
-
-impl std::fmt::Debug for PackedUnlowered {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("PackedUnlowered").field("bytes", &self.bytes.len()).finish_non_exhaustive()
-    }
-}
-
-
-/// Where `write_function` writes a record's inferred name: after its parent and its name,
-/// one u32 each.
-const RECORD_INFERRED_NAME_AT: usize = 2 * size_of::<u32>();
-
-/// The size of the derived facts `write_function` ends a record with.
-const RECORD_DERIVED_FACTS_SIZE: usize = size_of::<u32>();
-
 /// A base class constructor's leading constant fields (`Function::constant_fields`): their
 /// count, then each field's atom and its primitive's tag, with the number's bits or the string's
 /// atom after the tags that carry one.
@@ -1110,168 +1199,191 @@ const CONSTANT_FIELD_STRING: u8 = 5;
 /// `derived_facts`: a decoder sets the memos instead of running the analyses again in every
 /// process.
 fn write_function(out: &mut BinaryWriter, function: &Function, superinstructions: &[Superinstruction], derived_facts: u32) {
-        let start = out.bytes.len();
-        // A packed record leaves out the fields its slot's header holds (`unpack_unlowered`).
-        if !out.packed {
-            out.option_u32(function.parent);
-            out.option_atom(function.name);
-            debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
-            out.option_atom(function.inferred_name);
-            out.u8(u8::from(function.is_arrow));
+    let start = out.bytes.len();
+    write_function_head(out, function, start);
+    write_function_parameters(out, function);
+    write_function_flags(out, function);
+    write_function_slots(out, function);
+    write_function_bindings(out, function);
+    write_function_code(out, function);
+    out.source_positions(&function.source_positions);
+    // The memos below are a lowered record's, which an unlowered one derives once lowered.
+    if out.packed || out.unlowered {
+        return;
+    }
+    let computed;
+    let plain: &[u64] = match function.plain_locals.get() {
+        Some(words) => &words[..],
+        None => {
+            computed = function.plain_local_slots(superinstructions);
+            computed.words()
         }
-        out.u16(function.self_binding_slot.unwrap_or(u16::MAX));
-        if !out.packed {
-            out.u8(u8::from(function.source_span.is_some()));
-            if let Some(span) = function.source_span {
-                out.u32(span.start);
-                out.u32(span.end);
-            }
+    };
+    for byte in 0..usize::from(function.locals).div_ceil(u8::BITS as usize) {
+        out.u8((plain[byte / 8] >> (byte % 8 * 8)) as u8);
+    }
+    out.u32(derived_facts);
+}
+fn write_function_head(out: &mut BinaryWriter, function: &Function, start: usize) {
+    // A packed record leaves out the fields its slot's header holds (`unpack_unlowered`).
+    if !out.packed {
+        out.option_u32(function.parent);
+        out.option_atom(function.name);
+        debug_assert!(out.bytes.len() - start == RECORD_INFERRED_NAME_AT);
+        out.option_atom(function.inferred_name);
+        out.u8(u8::from(function.is_arrow));
+    }
+    out.u16(function.self_binding_slot.unwrap_or(u16::MAX));
+    if !out.packed {
+        out.u8(u8::from(function.source_span.is_some()));
+        if let Some(span) = function.source_span {
+            out.u32(span.start);
+            out.u32(span.end);
         }
-        out.u16(function.params);
-        if !out.packed {
-            out.u16(function.length);
+    }
+    out.u16(function.params);
+    if !out.packed {
+        out.u16(function.length);
+    }
+}
+
+fn write_function_parameters(out: &mut BinaryWriter, function: &Function) {
+    out.u32(function.parameter_end_pc);
+    out.u32(function.parameter_atoms.len() as u32);
+    for atom in &function.parameter_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.declared_parameters().len() as u32);
+    for declared in function.declared_parameters() {
+        out.u16(*declared);
+    }
+}
+
+fn write_function_flags(out: &mut BinaryWriter, function: &Function) {
+    out.u8(u8::from(function.rest));
+    out.u8(u8::from(function.is_async));
+    out.u8(u8::from(function.is_generator));
+    out.u8(u8::from(function.is_class_constructor));
+    out.u8(u8::from(function.derived_constructor));
+    out.option_u32(function.instance_initializer());
+    write_constant_fields(out, &function.constant_fields);
+    out.option_atom(function.super_home_atom);
+    out.u8(u8::from(function.constructible));
+    out.u8(u8::from(function.class_initializer));
+    out.u8(u8::from(function.prototype_unobservable));
+    out.u8(u8::from(function.parameter_eval_arguments_error));
+    out.u8(u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT | u8::from(function.rest_alias) * REST_ALIAS_BIT);
+    out.u8(u8::from(function.simple_parameters));
+    out.u8(u8::from(function.strict));
+}
+
+fn write_function_slots(out: &mut BinaryWriter, function: &Function) {
+    out.u16(function.arguments_slot.unwrap_or(u16::MAX));
+    out.u16(function.locals);
+    out.u32(function.local_atoms.len() as u32);
+    for atom in &function.local_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.local_registers.len() as u32);
+    for local_register in &function.local_registers {
+        out.u16(local_register.local);
+        out.u16(local_register.register);
+    }
+    out.u32(function.environment_atoms.len() as u32);
+    for atom in &function.environment_atoms {
+        out.atom(*atom);
+    }
+}
+
+fn write_function_bindings(out: &mut BinaryWriter, function: &Function) {
+    // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
+    let name_bindings = if out.packed { Vec::new() } else { function.name_bindings.resolved() };
+    out.u32(name_bindings.len() as u32);
+    for binding in &name_bindings {
+        write_eval_binding(out, binding);
+    }
+    function.environment_clones.write(out);
+    match &function.selective_capture_slots {
+        Some(slots) => {
+            out.u8(1);
+            out.u16s(slots);
         }
-        out.u32(function.parameter_end_pc);
-        out.u32(function.parameter_atoms.len() as u32);
-        for atom in &function.parameter_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.declared_parameters().len() as u32);
-        for declared in function.declared_parameters() {
-            out.u16(*declared);
-        }
-        out.u8(u8::from(function.rest));
-        out.u8(u8::from(function.is_async));
-        out.u8(u8::from(function.is_generator));
-        out.u8(u8::from(function.is_class_constructor));
-        out.u8(u8::from(function.derived_constructor));
-        out.option_u32(function.instance_initializer());
-        write_constant_fields(out, &function.constant_fields);
-        out.option_atom(function.super_home_atom);
-        out.u8(u8::from(function.constructible));
-        out.u8(u8::from(function.class_initializer));
-        out.u8(u8::from(function.prototype_unobservable));
-        out.u8(u8::from(function.parameter_eval_arguments_error));
-        out.u8(u8::from(function.unaliased_arguments) * UNALIASED_ARGUMENTS_BIT | u8::from(function.rest_alias) * REST_ALIAS_BIT);
-        out.u8(u8::from(function.simple_parameters));
-        out.u8(u8::from(function.strict));
-        out.u16(function.arguments_slot.unwrap_or(u16::MAX));
-        out.u16(function.locals);
-        out.u32(function.local_atoms.len() as u32);
-        for atom in &function.local_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.local_registers.len() as u32);
-        for local_register in &function.local_registers {
-            out.u16(local_register.local);
-            out.u16(local_register.register);
-        }
-        out.u32(function.environment_atoms.len() as u32);
-        for atom in &function.environment_atoms {
-            out.atom(*atom);
-        }
-        // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
-        let name_bindings = if out.packed { Vec::new() } else { function.name_bindings.resolved() };
-        out.u32(name_bindings.len() as u32);
-        for binding in &name_bindings {
+        None => out.u8(0),
+    }
+    out.u16s(&function.declared_functions);
+    out.u16s(&function.declared_captures);
+    out.u8(u8::from(function.inherited_with_scope));
+    out.u32(function.lexical_atoms.len() as u32);
+    for atom in &function.lexical_atoms {
+        out.atom(*atom);
+    }
+    out.u32(function.global_lexical_atoms().len() as u32);
+    for atom in function.global_lexical_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_var_atoms().len() as u32);
+    for atom in function.global_var_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_function_atoms().len() as u32);
+    for atom in function.global_function_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_annex_b_var_atoms().len() as u32);
+    for atom in function.global_annex_b_var_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.global_immutable_atoms().len() as u32);
+    for atom in function.global_immutable_atoms() {
+        out.atom(*atom);
+    }
+    out.u32(function.binding_sites.len() as u32);
+    for site in &function.binding_sites {
+        out.u32(site.resume_pc);
+        out.u32(site.bindings.len() as u32);
+        for binding in &site.bindings {
             write_eval_binding(out, binding);
         }
-        function.environment_clones.write(out);
-        match &function.selective_capture_slots {
-            Some(slots) => {
-                out.u8(1);
-                out.u16s(slots);
-            }
-            None => out.u8(0),
-        }
-        out.u16s(&function.declared_functions);
-        out.u16s(&function.declared_captures);
-        out.u8(u8::from(function.inherited_with_scope));
-        out.u32(function.lexical_atoms.len() as u32);
-        for atom in &function.lexical_atoms {
-            out.atom(*atom);
-        }
-        out.u32(function.global_lexical_atoms().len() as u32);
-        for atom in function.global_lexical_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_var_atoms().len() as u32);
-        for atom in function.global_var_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_function_atoms().len() as u32);
-        for atom in function.global_function_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_annex_b_var_atoms().len() as u32);
-        for atom in function.global_annex_b_var_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.global_immutable_atoms().len() as u32);
-        for atom in function.global_immutable_atoms() {
-            out.atom(*atom);
-        }
-        out.u32(function.binding_sites.len() as u32);
-        for site in &function.binding_sites {
-            out.u32(site.resume_pc);
-            out.u32(site.bindings.len() as u32);
-            for binding in &site.bindings {
-                write_eval_binding(out, binding);
-            }
-        }
-        out.u16(function.registers);
-        if !out.packed {
-            out.u8(function.dispatch as u8);
-        }
-        out.u8(u8::from(function.register_roots.covered()));
-        out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
-        out.u16(
-            function
-                .parameter_registers
-                .unwrap_or(NO_PARAMETER_REGISTERS),
-        );
-        out.u8(function.initial_register as u8);
-        out.u32(function.code.len() as u32);
-        for instruction in &function.code {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
-        }
-        out.u32(function.wide.len() as u32);
-        for instruction in &function.wide {
-            out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
-        }
-        out.u32(function.handlers.len() as u32);
-        for handler in &function.handlers {
-            out.u32(handler.start);
-            out.u32(handler.end);
-            out.u32(handler.target);
-            let (kind, slot) = match handler.slot {
-                None => (THROWN_VALUE_DISCARDED, u16::MAX),
-                Some(super::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
-                Some(super::ThrownValueSlot::Register(register)) => (THROWN_VALUE_IN_REGISTER, register),
-            };
-            out.u8(kind);
-            out.u16(slot);
-            out.u32(handler.return_target.unwrap_or(u32::MAX));
-            out.u16(handler.return_slot.unwrap_or(u16::MAX));
-            out.u16(handler.with_depth);
-        }
-        out.source_positions(&function.source_positions);
-        // The memos below are a lowered record's, which an unlowered one derives once lowered.
-        if out.packed || out.unlowered {
-            return;
-        }
-        let computed;
-        let plain: &[u64] = match function.plain_locals.get() {
-            Some(words) => &words[..],
-            None => {
-                computed = function.plain_local_slots(superinstructions);
-                computed.words()
-            }
+    }
+}
+
+fn write_function_code(out: &mut BinaryWriter, function: &Function) {
+    out.u16(function.registers);
+    if !out.packed {
+        out.u8(function.dispatch as u8);
+    }
+    out.u8(u8::from(function.register_roots.covered()));
+    out.u16(function.undefined_register.unwrap_or(NO_UNDEFINED_REGISTER));
+    out.u16(
+        function
+            .parameter_registers
+            .unwrap_or(NO_PARAMETER_REGISTERS),
+    );
+    out.u8(function.initial_register as u8);
+    out.u32(function.code.len() as u32);
+    for instruction in &function.code {
+        out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
+    }
+    out.u32(function.wide.len() as u32);
+    for instruction in &function.wide {
+        out.instruction(instruction.op(), instruction.a(), instruction.b(), instruction.c(), instruction.imm());
+    }
+    out.u32(function.handlers.len() as u32);
+    for handler in &function.handlers {
+        out.u32(handler.start);
+        out.u32(handler.end);
+        out.u32(handler.target);
+        let (kind, slot) = match handler.slot {
+            None => (THROWN_VALUE_DISCARDED, u16::MAX),
+            Some(super::ThrownValueSlot::Local(slot)) => (THROWN_VALUE_IN_LOCAL, slot),
+            Some(super::ThrownValueSlot::Register(register)) => (THROWN_VALUE_IN_REGISTER, register),
         };
-        for byte in 0..usize::from(function.locals).div_ceil(u8::BITS as usize) {
-            out.u8((plain[byte / 8] >> (byte % 8 * 8)) as u8);
-        }
-        out.u32(derived_facts);
+        out.u8(kind);
+        out.u16(slot);
+        out.u32(handler.return_target.unwrap_or(u32::MAX));
+        out.u16(handler.return_slot.unwrap_or(u16::MAX));
+        out.u16(handler.with_depth);
+    }
 }
 
 /// The header a decoder keeps for a function whose record stays encoded (`FunctionHeader`).

@@ -50,29 +50,7 @@ pub(super) fn forward_move_sources(
         let Some(forwarding) = scan_move(function, &analysis, &scope, pc, (&uses, &definitions), &mut readers) else {
             continue;
         };
-        for &(at, rewritten) in &readers {
-            function.code[at] = rewritten;
-            rewritten_readers.insert(at);
-            changed.push(at);
-        }
-        // Why the live sets this scan leaves stale are safe for the next scans. Each rewritten
-        // reader now reads the source where it read the destination, so the source is live from
-        // the move through the last reader: the loop adds it over that range, the only bit a
-        // rewrite could leave under-approximated. The destination is only over-approximated
-        // there, since no reader reads it any more and keeping it live is conservative. Nothing
-        // before the move changes: the move read the source and wrote the destination itself.
-        // Each later scan takes its masks from the code as it now stands (`liveness::uses` and
-        // `definitions` of each instruction), so a rewritten reader or a dropped move is seen at
-        // once, and `hand_on` re-derives the transfer masks of the changed positions.
-        if let Some(&(last, _)) = readers.last() {
-            for live in &mut analysis.live[pc + 1..=last] {
-                *live |= forwarding.source;
-            }
-        }
-        if forwarding.dead && !readers.is_empty() {
-            function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
-            changed.push(pc);
-        }
+        apply_forwarding(function, &mut analysis, pc, &forwarding, &readers, &mut rewritten_readers, &mut changed);
     }
     scratch.readers = readers;
     scratch.rewritten_readers = rewritten_readers;
@@ -81,6 +59,42 @@ pub(super) fn forward_move_sources(
     let rewrote = hand_on(analysis, &changed, function, methods, field_sites, superinstructions, current);
     scratch.changed = changed;
     rewrote
+}
+
+/// Rewrites the readers one scan forwarded, extends the source's liveness over the span they
+/// cover, and drops the move itself when it is dead and forwarded something.
+fn apply_forwarding(
+    function: &mut BcFunction,
+    analysis: &mut CodeLiveness,
+    pc: usize,
+    forwarding: &Forwarding,
+    readers: &[(usize, Instr)],
+    rewritten_readers: &mut crate::bitset::BitSet,
+    changed: &mut Vec<usize>,
+) {
+    for &(at, rewritten) in readers {
+        function.code[at] = rewritten;
+        rewritten_readers.insert(at);
+        changed.push(at);
+    }
+    // Why the live sets this scan leaves stale are safe for the next scans. Each rewritten
+    // reader now reads the source where it read the destination, so the source is live from
+    // the move through the last reader: the loop adds it over that range, the only bit a
+    // rewrite could leave under-approximated. The destination is only over-approximated
+    // there, since no reader reads it any more and keeping it live is conservative. Nothing
+    // before the move changes: the move read the source and wrote the destination itself.
+    // Each later scan takes its masks from the code as it now stands (`liveness::uses` and
+    // `definitions` of each instruction), so a rewritten reader or a dropped move is seen at
+    // once, and `hand_on` re-derives the transfer masks of the changed positions.
+    if let Some(&(last, _)) = readers.last() {
+        for live in &mut analysis.live[pc + 1..=last] {
+            *live |= forwarding.source;
+        }
+    }
+    if forwarding.dead && !readers.is_empty() {
+        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+        changed.push(pc);
+    }
 }
 
 /// What copy propagation may not cross or rewrite in a function.

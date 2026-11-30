@@ -24,7 +24,7 @@ impl NativeRow {
         match self {
             NativeRow::Pop => 0,
             NativeRow::CharCodeAt | NativeRow::CharAt | NativeRow::IsInteger | NativeRow::Push => 1,
-            NativeRow::Imul => 2,
+            NativeRow::Imul => super::call_native::MATH_BINARY_ARITY,
         }
     }
 }
