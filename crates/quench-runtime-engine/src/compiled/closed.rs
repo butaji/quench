@@ -55,10 +55,12 @@ pub enum FieldAt { Sealed(staged::sealed::Place), Known(Option<(ir::Value, Rep)>
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
 
-/// Where an element read of a closed array literal is: its word in the sealed array, or the value the
-/// caller already holds (an element it keeps in a variable, defined once and never written after).
+/// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
+/// the place past the word the key's int32 indexes (a key its fact bounds into the literal: `Indexed`, the
+/// place's offset from that word), or the value the caller already holds (an element it keeps in a
+/// variable, defined once and never written after).
 #[derive(Debug, Clone, Copy)]
-pub enum ElementAt { Sealed(staged::sealed::Place), Known(ir::Value, Rep) }
+pub enum ElementAt { Sealed(staged::sealed::Place), Indexed(staged::sealed::Place), Known(ir::Value, Rep) }
 
 /// An element definition of a closed array literal: its word in the sealed array, whether the value is an
 /// int32 the element holds as a binary64, and the variable the caller keeps the element in, if any.
@@ -115,7 +117,7 @@ impl ClosedPlans {
         // A Number row defines its destination itself, in the representation of its domain.
         if self.number.is_some() { return None }
         match self.element_read {
-            Some(ElementAt::Sealed(place)) => return Some((word, held_rep(place.held))),
+            Some(ElementAt::Sealed(place) | ElementAt::Indexed(place)) => return Some((word, held_rep(place.held))),
             Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
             None => {}
         }
@@ -252,12 +254,18 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
-    fn planned_element(&mut self, stage: &mut Emit<'_, '_>, base: Register, _key: Operand) -> Option<ir::Value> {
+    fn planned_element(&mut self, stage: &mut Emit<'_, '_>, base: Register, key: Operand) -> Option<ir::Value> {
         match self.plans.element_read? {
             ElementAt::Known(word, _) => Some(word),
             ElementAt::Sealed(place) => {
                 let array = self.word(stage, base);
                 Some(staged::sealed::read(stage, array, place))
+            }
+            ElementAt::Indexed(place) => {
+                let array = self.word(stage, base);
+                let (index, Rep::Int32) = self.operand(stage, key)? else { return None };
+                let address = staged::sealed::element(stage, array, index);
+                Some(staged::sealed::read(stage, address, place))
             }
         }
     }

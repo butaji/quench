@@ -20,15 +20,6 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// An element of the array literal `array` of kind `element` (`union::masked_element`) at the
-    /// index the register `index` holds, which a mask keeps below its length.
-    pub(super) fn masked_element(&mut self, array: ir::Value, index: u16, element: &Val, state: &[Val]) -> Result<Held, String> {
-        let kind = kinds::register(state, index)?;
-        let Held::Number(index, _) = self.read(usize::from(index), &kind) else { return Err("a masked index that is no number".into()) };
-        let address = closed::element(self.b, array, index);
-        self.load_word(address, 0, element)
-    }
-
     /// A call of method `atom` of the union the receiver register holds: one direct call per class,
     /// picked by its class word, each with the receiver as `this`.
     pub(super) fn dispatch(&mut self, pc: usize, state: &[Val], instruction: WideInstruction, atom: u32) -> Result<Held, String> {

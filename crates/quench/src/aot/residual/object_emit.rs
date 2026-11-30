@@ -8,7 +8,7 @@ use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_layers::engine::closed::{self, ClosedPlans, ElementAt, ElementWrite};
+use quench_layers::engine::closed::{ClosedPlans, ElementAt, ElementWrite};
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 use quench_runtime::staged::{sealed, Allocation};
 
@@ -113,7 +113,12 @@ impl Emitter<'_, '_> {
     /// variable it stays in, or its sealed word. Any other read has none (`index`).
     pub(super) fn element_plan(&mut self, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
         let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return Ok(ClosedPlans::default()) };
-        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else { return Ok(ClosedPlans::default()) };
+        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
+            // A key whose range is masked into the literal reads the union of the elements it reaches.
+            let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Ok(ClosedPlans::default()) };
+            let element = super::union::masked_element(&self.context(), (function, pc), ops::masked(range)?)?;
+            return Ok(ClosedPlans { element_read: Some(ElementAt::Indexed(place(0, &element)?)), ..ClosedPlans::default() });
+        };
         let (offset, element) = self.element_at((function, pc), index)?;
         let at = match self.element_key((function, pc), index, &element) {
             Some(key) => {
@@ -126,24 +131,9 @@ impl Emitter<'_, '_> {
         Ok(ClosedPlans { element_read: Some(at), ..ClosedPlans::default() })
     }
 
-    /// `GetIndex` its plan leaves: an argument of `process.argv`, or an array literal's element at an index masked
-    /// into its length (a union of the elements' kinds).
+    /// `GetIndex` its plan leaves: an argument of `process.argv`.
     pub(super) fn index(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return self.argument(state, instruction) };
-        let register = usize::from(instruction.operand_b().register_index().ok_or("an array in no register")?);
-        let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
-        let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
-        let mask = ops::masked(range)?;
-        let element = super::union::masked_element(&self.context(), (function, pc), mask)?;
-        let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
-        self.masked_element(array, index, &element, state)
-    }
-
-    /// The word at byte `offset` of the sealed record or array at `record`, as a value of `kind`
-    /// (`staged::sealed::read` at its place).
-    pub(super) fn load_word(&mut self, record: ir::Value, offset: usize, kind: &Val) -> Result<Held, String> {
-        let value = closed::field_read(self.b, record, place(offset, kind)?);
-        Ok(match kind.rank() { Some(rank) => Held::Number(value, rank), None => Held::Pointer(value) })
+        self.argument(state, instruction)
     }
 
     /// A call of a known closure, the receiver register `receiver` its `this`: an object's address
