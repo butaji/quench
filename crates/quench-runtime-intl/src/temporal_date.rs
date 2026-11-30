@@ -28,12 +28,12 @@ const ISO_MONTH_DAY_DIGITS: usize = 2;
 pub(super) const ISO_MONTH_CODE_DIGITS: usize = 2;
 const MONTHS_BEFORE_ISO_YEAR: i32 = 1;
 const ISO_FEBRUARY_LEAP_DAYS: i32 = 29;
-const LONGEST_ISO_MONTH_DAYS: i32 = 31;
+pub(crate) const LONGEST_ISO_MONTH_DAYS: i32 = 31;
 const MIN_ISO_DATE_MONTH: u32 = 4;
 const MIN_ISO_DATE_DAY: u32 = 19;
 const MAX_ISO_DATE_MONTH: u32 = 9;
 const MAX_ISO_DATE_DAY: u32 = 13;
-const PLAIN_DATE_DAY_ARGUMENT_INDEX: usize = 2;
+pub(crate) const PLAIN_DATE_DAY_ARGUMENT_INDEX: usize = 2;
 const PLAIN_DATE_CALENDAR_ARGUMENT_INDEX: usize = 3;
 
 pub(super) fn parse_iso_month_code(code: &str) -> Option<i32> {

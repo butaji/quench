@@ -128,6 +128,11 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_date_difference::TemporalDateDifferenceVm;
     pub use crate::temporal_date_projection::TemporalDateProjectionVm;
     pub use crate::temporal_date_time::TemporalDateTimeVm;
+    pub use crate::temporal_date_time::arithmetic::TemporalDateTimeArithmeticVm;
+    pub use crate::temporal_date_time::fields::TemporalDateTimeFieldsVm;
+    pub use crate::temporal_date_time::from::TemporalDateTimeFromVm;
+    pub use crate::temporal_date_time::install::TemporalDateTimeInstallVm;
+    pub use crate::temporal_date_time::native::TemporalDateTimeNativeVm;
     pub use crate::temporal_date_time_difference::TemporalDateTimeDifferenceVm;
     pub use crate::temporal_instant::TemporalInstantVm;
     pub use crate::temporal_plain_time::TemporalPlainTimeVm;
