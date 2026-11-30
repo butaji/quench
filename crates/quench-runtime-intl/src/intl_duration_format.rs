@@ -108,11 +108,11 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DurationFormat")?;
-        self.install_duration_methods(global, prototype, constructor)?;
+        self.install_duration_format_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "DurationFormat", constructor)
     }
 
-    fn install_duration_methods(
+    fn install_duration_format_methods(
         &mut self,
         global: Value,
         prototype: Value,

@@ -97,7 +97,20 @@ pub(crate) mod intl_prelude {
     pub use crate::temporal_date_time::native::TemporalDateTimeNativeVm;
     pub use crate::temporal_plain_time::TemporalPlainTimeVm;
     pub use crate::temporal_zoned_date_time;
-    pub use crate::temporal_zoned_date_time::TemporalZonedDateTimeVm;
+    pub use crate::temporal::now::TemporalNowVm;
+    pub use crate::temporal::native::TemporalDurationNativeVm;
+    pub use crate::temporal_zoned_date_time::construct::TemporalZonedDateTimeConstructVm;
+    pub use crate::temporal_zoned_date_time::native::TemporalZonedDateTimeNativeVm;
+    pub use crate::temporal_zoned_date_time::getters::TemporalZonedDateTimeGettersVm;
+    pub use crate::temporal_zoned_date_time::arithmetic::TemporalZonedDateTimeArithmeticVm;
+    pub use crate::temporal_zoned_date_time::round::TemporalZonedDateTimeRoundVm;
+    pub use crate::temporal_zoned_date_time::with::TemporalZonedDateTimeWithVm;
+    pub use crate::temporal_zoned_date_time::with_fields::TemporalZonedDateTimeWithFieldsVm;
+    pub use crate::temporal_zoned_date_time::difference::TemporalZonedDateTimeDifferenceVm;
+    pub use crate::temporal_zoned_date_time::difference_options::TemporalZonedDateTimeDifferenceOptionsVm;
+    pub use crate::temporal_zoned_date_time::options::TemporalZonedDateTimeOptionsVm;
+    pub use crate::temporal_zoned_date_time::string::TemporalZonedDateTimeStringVm;
+    pub use crate::temporal_zoned_date_time::property_bag::TemporalZonedDateTimePropertyBagVm;
     pub use quench_runtime::Value;
     pub use quench_runtime::bytecode::MAX_ARRAY_LENGTH;
     pub use quench_runtime::bytecode::{

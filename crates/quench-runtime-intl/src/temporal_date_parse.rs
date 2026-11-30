@@ -1,5 +1,11 @@
 use crate::temporal_date::{IsoDate, checked_iso_date};
 
+mod time_text;
+use time_text::{
+    has_empty_time_designator, has_excess_fraction, has_fractional_minutes, has_invalid_time,
+    has_time_junk, has_utc_designator,
+};
+
 const ISO_CALENDAR: &str = "iso8601";
 const GREGORIAN_CALENDAR: &str = "gregory";
 pub(crate) const DEFAULT_REFERENCE_ISO_YEAR: i32 = 1972;
@@ -10,6 +16,34 @@ pub(crate) const ISO_MONTH_DIGITS: usize = 2;
 pub(crate) const ISO_DAY_DIGITS: usize = 2;
 const COMPACT_ISO_TIME_SECONDS_DIGITS: usize = ISO_DAY_DIGITS * 3;
 pub(crate) const MAX_FRACTION_DIGITS: usize = 9;
+const TIME_FIELD_DIGITS: usize = 2;
+const SECOND_FIELD_INDEX: usize = 2;
+const COMPACT_TIME_MINUTE_END: usize = 2 * TIME_FIELD_DIGITS;
+const COMPACT_TIME_SECOND_END: usize = 3 * TIME_FIELD_DIGITS;
+const MAX_CLOCK_HOUR: u32 = 23;
+const MAX_CLOCK_MINUTE: u32 = 59;
+const MAX_CLOCK_SECOND: u32 = 59;
+const MAX_LEAP_SECOND: u32 = 60;
+const MAX_MONTH: u32 = 12;
+const MAX_DAY: u32 = 31;
+
+/// The text-level checks that reject a plain date string, in the order they are tried.
+const PLAIN_DATE_STRING_REJECTIONS: [fn(&str) -> bool; 14] = [
+    has_annotation_junk,
+    has_uppercase_annotation_key,
+    has_unknown_critical_annotation,
+    has_invalid_calendar_annotation,
+    has_multiple_time_zones,
+    has_calendar_annotation_conflict,
+    has_unicode_minus,
+    has_time_junk,
+    has_empty_time_designator,
+    has_fractional_minutes,
+    has_invalid_time,
+    has_utc_designator,
+    has_excess_fraction,
+    has_invalid_offset,
+];
 
 pub(super) fn parse_plain_date_string(text: &str) -> Option<(IsoDate, String)> {
     if !valid_plain_date_string(text) {
@@ -34,13 +68,7 @@ pub(super) fn parse_plain_month_day_string(text: &str) -> Option<(IsoDate, Strin
     let (year, month, day, partial) = if let Some((month, day)) = parse_iso_month_day_part(date) {
         (None, month, day, true)
     } else {
-        if base.contains(['T', 't', ' '])
-            || has_unknown_critical_annotation(text)
-            || has_invalid_calendar_annotation(text)
-            || has_multiple_time_zones(text)
-            || (text.contains("[!u-ca=") && text.matches("[u-ca=").count() > 0)
-            || has_invalid_offset(text)
-        {
+        if has_full_date_disqualifier(text, base) {
             return None;
         }
         let (year, month, day) = parse_iso_month_day_from_full_date(date)?;
@@ -56,6 +84,16 @@ pub(super) fn parse_plain_month_day_string(text: &str) -> Option<(IsoDate, Strin
     }
     let date = checked_iso_date(DEFAULT_REFERENCE_ISO_YEAR, month as i32, day as i32)?;
     Some((date, calendar))
+}
+
+/// Text that a month-day string carrying a full date may not contain.
+fn has_full_date_disqualifier(text: &str, base: &str) -> bool {
+    base.contains(['T', 't', ' '])
+        || has_unknown_critical_annotation(text)
+        || has_invalid_calendar_annotation(text)
+        || has_multiple_time_zones(text)
+        || has_calendar_annotation_conflict(text)
+        || has_invalid_offset(text)
 }
 
 pub(super) fn parse_calendar_identifier(text: &str) -> Option<String> {
@@ -153,7 +191,11 @@ fn parse_calendar_time(text: &str) -> Option<()> {
     } else {
         0
     };
-    if fields.next().is_some() || hour > 23 || minute > 59 || second > 59 {
+    if fields.next().is_some()
+        || hour > MAX_CLOCK_HOUR
+        || minute > MAX_CLOCK_MINUTE
+        || second > MAX_CLOCK_SECOND
+    {
         return None;
     }
     Some(())
@@ -166,22 +208,16 @@ fn parse_two_digits(value: &str) -> Option<u32> {
 }
 
 fn valid_plain_date_string(text: &str) -> bool {
-    let annotations_well_formed = !has_annotation_junk(text);
-    annotations_well_formed
-        && !has_uppercase_annotation_key(text)
-        && !has_unknown_critical_annotation(text)
-        && !has_invalid_calendar_annotation(text)
-        && !has_multiple_time_zones(text)
-        && !(text.contains("[!u-ca=") && text.matches("[u-ca=").count() > 0)
-        && !text.contains('−')
-        && !has_time_junk(text)
-        && !has_empty_time_designator(text)
-        && !has_fractional_minutes(text)
-        && !has_invalid_time(text)
-        && !has_utc_designator(text)
-        && !has_excess_fraction(text)
-        && !has_invalid_offset(text)
+    !PLAIN_DATE_STRING_REJECTIONS.iter().any(|rejects| rejects(text))
         && parse_iso_date_part(date_part(text)).is_some()
+}
+
+fn has_calendar_annotation_conflict(text: &str) -> bool {
+    text.contains("[!u-ca=") && text.matches("[u-ca=").count() > 0
+}
+
+fn has_unicode_minus(text: &str) -> bool {
+    text.contains('−')
 }
 
 fn has_invalid_offset(text: &str) -> bool {
@@ -208,81 +244,83 @@ fn parse_iso_date_part(date: &str) -> Option<IsoDate> {
     if date.len() == ISO_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS
         && date.bytes().all(|byte| byte.is_ascii_digit())
     {
-        return checked_iso_date(
-            date[..ISO_YEAR_DIGITS].parse().ok()?,
-            date[ISO_YEAR_DIGITS..ISO_YEAR_DIGITS + ISO_MONTH_DIGITS]
-                .parse()
-                .ok()?,
-            date[ISO_YEAR_DIGITS + ISO_MONTH_DIGITS..].parse().ok()?,
-        );
+        return parse_basic_iso_date(date);
     }
     if date.len() == 1 + EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS + ISO_DAY_DIGITS
         && date.starts_with(['+', '-'])
         && date[1..].bytes().all(|byte| byte.is_ascii_digit())
     {
-        let year = date[..=EXTENDED_YEAR_DIGITS].parse::<i32>().ok()?;
-        if year == 0 {
-            return None;
-        }
-        let month_start = 1 + EXTENDED_YEAR_DIGITS;
-        let day_start = month_start + ISO_MONTH_DIGITS;
-        return checked_iso_date(
-            year,
-            date[month_start..day_start].parse().ok()?,
-            date[day_start..].parse().ok()?,
-        );
+        return parse_signed_extended_iso_date(date);
     }
+    parse_hyphenated_iso_date(date)
+}
+
+/// `YYYYMMDD`.
+fn parse_basic_iso_date(date: &str) -> Option<IsoDate> {
+    checked_iso_date(
+        date[..ISO_YEAR_DIGITS].parse().ok()?,
+        date[ISO_YEAR_DIGITS..ISO_YEAR_DIGITS + ISO_MONTH_DIGITS]
+            .parse()
+            .ok()?,
+        date[ISO_YEAR_DIGITS + ISO_MONTH_DIGITS..].parse().ok()?,
+    )
+}
+
+/// `+YYYYYYMMDD` or `-YYYYYYMMDD`.
+fn parse_signed_extended_iso_date(date: &str) -> Option<IsoDate> {
+    let year = date[..=EXTENDED_YEAR_DIGITS].parse::<i32>().ok()?;
+    if year == 0 {
+        return None;
+    }
+    let month_start = 1 + EXTENDED_YEAR_DIGITS;
+    let day_start = month_start + ISO_MONTH_DIGITS;
+    checked_iso_date(
+        year,
+        date[month_start..day_start].parse().ok()?,
+        date[day_start..].parse().ok()?,
+    )
+}
+
+/// `YYYY-MM-DD`, with the extended year forms `+YYYYYY-MM-DD`, `-YYYYYY-MM-DD` and `-YYYYYY`
+/// written with a leading empty field.
+fn parse_hyphenated_iso_date(date: &str) -> Option<IsoDate> {
     let fields = date.split('-').collect::<Vec<_>>();
     let (year, month, day) = match fields.as_slice() {
         [year, month, day]
-            if year.len() == ISO_YEAR_DIGITS
-                && month.len() == ISO_MONTH_DIGITS
-                && day.len() == ISO_DAY_DIGITS =>
+            if (year.len() == ISO_YEAR_DIGITS
+                || (year.len() == EXTENDED_YEAR_DIGITS + 1 && year.starts_with('+')))
+                && has_month_and_day_widths(month, day) =>
         {
-            (
-                (*year).parse().ok()?,
-                (*month).parse().ok()?,
-                (*day).parse().ok()?,
-            )
-        }
-        [year, month, day]
-            if year.len() == EXTENDED_YEAR_DIGITS + 1
-                && year.starts_with('+')
-                && month.len() == ISO_MONTH_DIGITS
-                && day.len() == ISO_DAY_DIGITS =>
-        {
-            (
-                (*year).parse().ok()?,
-                (*month).parse().ok()?,
-                (*day).parse().ok()?,
-            )
+            (year.parse::<i32>().ok()?, (*month).parse().ok()?, (*day).parse().ok()?)
         }
         [year, month, day]
             if year.len() == EXTENDED_YEAR_DIGITS + 1
                 && year.starts_with('-')
-                && month.len() == ISO_MONTH_DIGITS
-                && day.len() == ISO_DAY_DIGITS =>
+                && has_month_and_day_widths(month, day) =>
         {
-            let year = year.parse::<i32>().ok()?;
-            if year == 0 {
-                return None;
-            }
-            (year, (*month).parse().ok()?, (*day).parse().ok()?)
+            (negative_year(year)?, (*month).parse().ok()?, (*day).parse().ok()?)
         }
         ["", year, month, day]
-            if year.len() == EXTENDED_YEAR_DIGITS
-                && month.len() == ISO_MONTH_DIGITS
-                && day.len() == ISO_DAY_DIGITS =>
+            if year.len() == EXTENDED_YEAR_DIGITS && has_month_and_day_widths(month, day) =>
         {
-            let year = format!("-{year}").parse::<i32>().ok()?;
-            if year == 0 {
-                return None;
-            }
-            (year, (*month).parse().ok()?, (*day).parse().ok()?)
+            (negative_year(&format!("-{year}"))?, (*month).parse().ok()?, (*day).parse().ok()?)
         }
         _ => return None,
     };
     checked_iso_date(year, month, day)
+}
+
+fn has_month_and_day_widths(month: &str, day: &str) -> bool {
+    month.len() == ISO_MONTH_DIGITS && day.len() == ISO_DAY_DIGITS
+}
+
+/// A year written with its minus sign, which must not be zero.
+fn negative_year(signed_year: &str) -> Option<i32> {
+    let year = signed_year.parse::<i32>().ok()?;
+    if year == 0 {
+        return None;
+    }
+    Some(year)
 }
 
 fn parse_calendar_partial_date(date: &str) -> Option<()> {
@@ -292,7 +330,7 @@ fn parse_calendar_partial_date(date: &str) -> Option<()> {
         [month, day] if month.len() == ISO_MONTH_DIGITS && day.len() == ISO_DAY_DIGITS => {
             let month = month.parse::<u32>().ok()?;
             let day = day.parse::<u32>().ok()?;
-            if (1..=12).contains(&month) && (1..=31).contains(&day) {
+            if (1..=MAX_MONTH).contains(&month) && (1..=MAX_DAY).contains(&day) {
                 Some(())
             } else {
                 None
@@ -300,7 +338,7 @@ fn parse_calendar_partial_date(date: &str) -> Option<()> {
         }
         [year, month] if year.len() == ISO_YEAR_DIGITS && month.len() == ISO_MONTH_DIGITS => {
             let month = month.parse::<u32>().ok()?;
-            (1..=12).contains(&month).then_some(())
+            (1..=MAX_MONTH).contains(&month).then_some(())
         }
         _ => None,
     }
@@ -319,7 +357,7 @@ fn parse_iso_month_day_part(date: &str) -> Option<(u32, u32)> {
     let [month, day] = fields.as_slice() else {
         return None;
     };
-    if month.len() != ISO_MONTH_DIGITS || day.len() != ISO_DAY_DIGITS {
+    if !has_month_and_day_widths(month, day) {
         return None;
     }
     Some((month.parse().ok()?, day.parse().ok()?))
@@ -345,25 +383,30 @@ fn parse_iso_month_day_from_full_date(date: &str) -> Option<(i32, u32, u32)> {
             &date[1 + EXTENDED_YEAR_DIGITS + ISO_MONTH_DIGITS..],
         )
     } else {
-        match fields.as_slice() {
-            [year, month, day] if year.len() == ISO_YEAR_DIGITS => {
-                (year.parse::<i32>().ok()?, *month, *day)
-            }
-            [year, month, day]
-                if year.len() == EXTENDED_YEAR_DIGITS + 1 && year.starts_with(['+', '-']) =>
-            {
-                (year.parse::<i32>().ok()?, *month, *day)
-            }
-            ["", year, month, day] if year.len() == EXTENDED_YEAR_DIGITS => {
-                (format!("-{year}").parse::<i32>().ok()?, *month, *day)
-            }
-            _ => return None,
-        }
+        hyphenated_year_month_day(&fields)?
     };
-    if year == 0 || month.len() != ISO_MONTH_DIGITS || day.len() != ISO_DAY_DIGITS {
+    if year == 0 || !has_month_and_day_widths(month, day) {
         return None;
     }
     Some((year, month.parse().ok()?, day.parse().ok()?))
+}
+
+/// The year, month and day text of a hyphenated date, with the year parsed.
+fn hyphenated_year_month_day<'a>(fields: &[&'a str]) -> Option<(i32, &'a str, &'a str)> {
+    match fields {
+        [year, month, day] if year.len() == ISO_YEAR_DIGITS => {
+            Some((year.parse::<i32>().ok()?, *month, *day))
+        }
+        [year, month, day]
+            if year.len() == EXTENDED_YEAR_DIGITS + 1 && year.starts_with(['+', '-']) =>
+        {
+            Some((year.parse::<i32>().ok()?, *month, *day))
+        }
+        ["", year, month, day] if year.len() == EXTENDED_YEAR_DIGITS => {
+            Some((format!("-{year}").parse::<i32>().ok()?, *month, *day))
+        }
+        _ => None,
+    }
 }
 
 fn date_part(text: &str) -> &str {
@@ -391,13 +434,6 @@ fn has_invalid_calendar_annotation(text: &str) -> bool {
     first_calendar_annotation(text).is_some_and(|value| temporal_calendar_alias(value).is_none())
 }
 
-fn has_time_junk(text: &str) -> bool {
-    let base = text.split('[').next().unwrap_or("");
-    base.split_once(['T', 't']).is_some_and(|(_, time)| {
-        time.chars()
-            .any(|ch| !ch.is_ascii_digit() && !":.,+-Zz".contains(ch))
-    })
-}
 
 fn has_annotation_junk(text: &str) -> bool {
     let mut remainder = text;
@@ -421,114 +457,4 @@ fn has_multiple_time_zones(text: &str) -> bool {
         .filter(|part| !part.contains('=') && !part.is_empty())
         .count()
         > 1
-}
-
-fn has_excess_fraction(text: &str) -> bool {
-    text.split('[')
-        .next()
-        .and_then(|base| base.find('.').map(|index| &base[index + 1..]))
-        .is_some_and(|digits| {
-            digits.bytes().take_while(u8::is_ascii_digit).count() > MAX_FRACTION_DIGITS
-        })
-}
-
-fn has_utc_designator(text: &str) -> bool {
-    text.split('[')
-        .next()
-        .is_some_and(|base| base.ends_with(['Z', 'z']))
-}
-
-fn has_empty_time_designator(text: &str) -> bool {
-    text.split('[')
-        .next()
-        .is_some_and(|base| base.ends_with(['T', 't']))
-}
-
-fn has_fractional_minutes(text: &str) -> bool {
-    let Some(time) = text
-        .split('[')
-        .next()
-        .unwrap_or(text)
-        .split(['T', 't', ' '])
-        .nth(1)
-        .and_then(|time| time.split('[').next())
-    else {
-        return false;
-    };
-    let time = time
-        .get(1..)
-        .and_then(|tail| tail.find(['+', '-']).map(|index| &time[..index + 1]))
-        .unwrap_or(time);
-    if !time.contains(':') {
-        return time.contains(['.', ','])
-            && time
-                .split(['.', ','])
-                .next()
-                .is_some_and(|clock| clock.len() != COMPACT_ISO_TIME_SECONDS_DIGITS);
-    }
-    let mut fields = time.split(':');
-    let hours = fields.next().unwrap_or("");
-    let minutes = fields.next().unwrap_or("");
-    hours.contains(['.', ',']) || minutes.contains(['.', ','])
-}
-
-fn has_invalid_time(text: &str) -> bool {
-    let Some(time) = text
-        .split('[')
-        .next()
-        .unwrap_or(text)
-        .split(['T', 't', ' '])
-        .nth(1)
-    else {
-        return false;
-    };
-    let time = time.trim_end_matches(['Z', 'z']);
-    let clock = time
-        .get(1..)
-        .and_then(|tail| tail.find(['+', '-']).map(|index| &time[..index + 1]))
-        .unwrap_or(time);
-    let fields = clock.split(':').collect::<Vec<_>>();
-    let parse_field = |field: &str| field.parse::<u32>().ok();
-    if fields.len() == 1 {
-        return invalid_compact_time(fields[0]);
-    }
-    if fields.len() > 1 && (fields[0].len() != 2 || fields[1].len() != 2) {
-        return true;
-    }
-    let hour_text = fields[0].split(['.', ',']).next().unwrap_or(fields[0]);
-    let Some(hour) = parse_field(hour_text) else {
-        return true;
-    };
-    if hour > 23 {
-        return true;
-    }
-    let minute_text = fields[1].split(['.', ',']).next().unwrap_or(fields[1]);
-    let Some(minute) = parse_field(minute_text) else {
-        return true;
-    };
-    if minute > 59 {
-        return true;
-    }
-    fields.get(2).is_some_and(|second| {
-        let second = second.split(['.', ',']).next().unwrap_or(second);
-        second.len() != 2 || parse_field(second).is_none_or(|second| second > 60)
-    })
-}
-
-fn invalid_compact_time(value: &str) -> bool {
-    let clock = value.split(['.', ',']).next().unwrap_or(value);
-    let valid_length = matches!(clock.len(), 2 | 4 | 6);
-    if !valid_length || !clock.bytes().all(|byte| byte.is_ascii_digit()) {
-        return true;
-    }
-    let hour = clock[..2].parse::<u32>().unwrap_or(u32::MAX);
-    let minute = clock
-        .get(2..4)
-        .and_then(|field| field.parse::<u32>().ok())
-        .unwrap_or(0);
-    let second = clock
-        .get(4..6)
-        .and_then(|field| field.parse::<u32>().ok())
-        .unwrap_or(0);
-    hour > 23 || minute > 59 || second > 60
 }
