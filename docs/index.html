@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>Strict AOT runs your program at build time up to its first real input and ships only what is left, as a static executable with no engine and no C library. <code>console.log(1)</code> compiles to <b>9,160 bytes</b> that start in <b>0.17 ms</b>, faster than the same program in C (0.81 ms). Programs that read input compile to a residual image specialized over the whole program; on three primitive kernels its instruction counts reach <code>cc -O2</code> level, but that code is hand-written, being rebuilt (57 to 80% from shared rows; a win counts only at 100%). The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program. On three primitive kernels its instruction counts reach <code>cc -O2</code> level, but that code is hand-written, being rebuilt: purity certificates 57%, 77% and 80%, and a win counts only at 100% (30 November 2026). The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1116,7 +1116,7 @@
                     </details>
                     <details>
                         <summary>What does AOT compilation mean in Quench?</summary>
-                        <p>Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that starts in 0.17 ms, against 0.81 ms for the same program in C.</p>
+                        <p>Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that replays the output computed at build time (replay, not compiled code).</p>
                     </details>
                     <details>
                         <summary>How does Quench compare to Node.js and Bun?</summary>
@@ -1241,7 +1241,7 @@
         "name": "What does AOT compilation mean in Quench?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that starts in 0.17 ms, against 0.81 ms for the same program in C."
+          "text": "Quench can compile an entry file and the modules it imports into a single native executable ahead of time. The AOT compiler is derived from the interpreter by specialization, so a compiled program follows the same semantics as an interpreted one. In strict mode the build evaluates the program up to its first run-time input and keeps only what is left: console.log(1) becomes a 9,160-byte static executable with no C library that replays the output computed at build time (replay, not compiled code)."
         }
       },
       {
