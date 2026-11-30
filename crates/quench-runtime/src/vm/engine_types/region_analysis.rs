@@ -201,7 +201,25 @@ impl RegionDecline {
 
     /// The name the report and the trace give this decline.
     pub fn name(self) -> &'static str {
+        if let Some(name) = self.early_name() {
+            return name;
+        }
         match self {
+            Self::Inlined => "inlined",
+            Self::Views => "views",
+            Self::NoCompile => "no-compile",
+            Self::Frame => "frame",
+            Self::Room => "room",
+            Self::Locals => "locals",
+            Self::EntryContract => "entry-contract",
+            Self::Stub => "stub",
+            _ => unreachable!("`early_name` names every other decline"),
+        }
+    }
+
+    /// The names of the declines `name` matches first, `None` for the rest.
+    fn early_name(self) -> Option<&'static str> {
+        Some(match self {
             Self::Awaiting => "awaiting",
             Self::Compiling => "compiling",
             Self::CalleeCapture => "callee-capture",
@@ -211,15 +229,8 @@ impl RegionDecline {
             Self::EntryFull => "entry-full",
             Self::Array => "array",
             Self::FieldStore => "field-store",
-            Self::Inlined => "inlined",
-            Self::Views => "views",
-            Self::NoCompile => "no-compile",
-            Self::Frame => "frame",
-            Self::Room => "room",
-            Self::Locals => "locals",
-            Self::EntryContract => "entry-contract",
-            Self::Stub => "stub",
-        }
+            _ => return None,
+        })
     }
 }
 

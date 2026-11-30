@@ -177,41 +177,7 @@ impl LaneView {
 
     /// OSR tier coverage and outcomes, for opt-in JIT diagnostics.
     pub fn osr_diagnostics(&self) -> OsrDiagnostics {
-        let mut sites = self.loops.iter().map(|site| {
-            let call_boundary_pcs = site.active_region().map_or_else(
-                || site.call_boundary_pcs.to_vec(),
-                LoopRegion::call_boundary_pcs,
-            );
-            let deferred_call = !call_boundary_pcs.is_empty();
-            OsrSiteDiagnostics {
-                header_pc: site.header,
-                backedge_pc: site.backedge,
-                status: if site.promotion_only {
-                    OsrSiteStatus::PromotionOnly
-                } else if site.analysis_failure.is_some_and(|failure| failure.is_call_boundary()) {
-                    OsrSiteStatus::CallBoundary
-                } else if site.analysis_failure.is_some() {
-                    OsrSiteStatus::Rejected
-                } else {
-                    OsrSiteStatus::Admitted
-                },
-                failure: site.analysis_failure,
-                call_boundary_pcs,
-                admitted: site.is_admitted(),
-                deferred_call,
-                tier_threshold_reached: site.is_hot(),
-                lane_backedge_count: site.lane_backedge_count.get(),
-                analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
-                compile_attempts: site.compile_attempts.get(),
-                compile_successes: site.compile_successes.get(),
-                native_entry_attempts: site.native_entry_attempts.get(),
-                native_region_runs: site.native_region_runs.get(),
-                entry_guard_misses: site.entry_guard_misses.get(),
-                exits: site.native_exits.get(),
-                widenings: site.widenings.get(),
-                declines: std::array::from_fn(|index| site.declines[index].get()),
-            }
-        }).collect::<Vec<_>>();
+        let mut sites: Vec<OsrSiteDiagnostics> = self.loops.iter().map(osr_site_diagnostics).collect();
         sites.sort_unstable_by_key(|site| (site.header_pc, site.backedge_pc));
         OsrDiagnostics {
             plain_backward_jump_sites: self.plain_backward_jump_sites,
@@ -235,6 +201,43 @@ impl LaneView {
                 .to_vec(),
             sites,
         }
+    }
+}
+
+/// One loop site's OSR diagnostics: its region, status, and counters.
+fn osr_site_diagnostics(site: &LoopSite) -> OsrSiteDiagnostics {
+    let call_boundary_pcs = site.active_region().map_or_else(
+        || site.call_boundary_pcs.to_vec(),
+        LoopRegion::call_boundary_pcs,
+    );
+    let deferred_call = !call_boundary_pcs.is_empty();
+    OsrSiteDiagnostics {
+        header_pc: site.header,
+        backedge_pc: site.backedge,
+        status: if site.promotion_only {
+            OsrSiteStatus::PromotionOnly
+        } else if site.analysis_failure.is_some_and(|failure| failure.is_call_boundary()) {
+            OsrSiteStatus::CallBoundary
+        } else if site.analysis_failure.is_some() {
+            OsrSiteStatus::Rejected
+        } else {
+            OsrSiteStatus::Admitted
+        },
+        failure: site.analysis_failure,
+        call_boundary_pcs,
+        admitted: site.is_admitted(),
+        deferred_call,
+        tier_threshold_reached: site.is_hot(),
+        lane_backedge_count: site.lane_backedge_count.get(),
+        analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
+        compile_attempts: site.compile_attempts.get(),
+        compile_successes: site.compile_successes.get(),
+        native_entry_attempts: site.native_entry_attempts.get(),
+        native_region_runs: site.native_region_runs.get(),
+        entry_guard_misses: site.entry_guard_misses.get(),
+        exits: site.native_exits.get(),
+        widenings: site.widenings.get(),
+        declines: std::array::from_fn(|index| site.declines[index].get()),
     }
 }
 
