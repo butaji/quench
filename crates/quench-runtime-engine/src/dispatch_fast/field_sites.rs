@@ -22,7 +22,7 @@ const EXTRAS_TAGGED_OFFSET: usize = 33;
 /// Hops of a nested read, each of two storage-form classes (`nested_hop_class`).
 const NESTED_HOP_CLASSES: usize = 2;
 /// Arguments of the two-argument Math call sites (`math_arity`).
-const MATH_CALL2_ARITY: usize = 2;
+pub(super) const MATH_CALL2_ARITY: usize = 2;
 
 /// The value the primary own entry of site `site` reads in `object`, in whatever storage form
 /// the object keeps it: the site row (`primary_own_field_hit`) reads arena runs and packed

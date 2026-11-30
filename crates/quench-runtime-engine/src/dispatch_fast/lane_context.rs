@@ -2,6 +2,12 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The hash multiplier, the numeric shards' first index and count, and the other shards' count (`handler_shard`).
+const SHARD_HASH_MULTIPLIER: u64 = 31;
+const NUMERIC_FIRST_SHARD: usize = 8;
+const NUMERIC_SHARDS: u64 = 4;
+const PLAIN_SHARDS: u64 = 8;
+
 /// Drops the storage pointers a lane context resolved before a collection, as
 /// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
 /// capture storage (whose `CAPTURE_STORES` tag let stores skip the barrier until the next
@@ -353,10 +359,10 @@ pub(crate) const fn handler_shard(params: &[u64], numeric: bool) -> usize {
     let mut hash = 0u64;
     let mut index = 0;
     while index < params.len() {
-        hash = hash.wrapping_mul(31).wrapping_add(params[index]);
+        hash = hash.wrapping_mul(SHARD_HASH_MULTIPLIER).wrapping_add(params[index]);
         index += 1;
     }
-    if numeric { 8 + (hash % 4) as usize } else { (hash % 8) as usize }
+    if numeric { NUMERIC_FIRST_SHARD + (hash % NUMERIC_SHARDS) as usize } else { (hash % PLAIN_SHARDS) as usize }
 }
 
 /// Whether a row of opcodes `ops` runs the Number step (`staged::row_step`: Number, Arith, or Generic, whose

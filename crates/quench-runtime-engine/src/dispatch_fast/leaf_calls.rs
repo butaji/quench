@@ -2,6 +2,9 @@
 //! activation (`CallEntry::leaf`), and its return completes the call.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+
+/// The bytes one register of a frame's window spans (`lane_return_leaf`).
+const REG_SLOT_BYTES: u64 = 8;
 use super::*;
 use quench_runtime::staged::call_leaf::LeafWindow;
 use quench_runtime::staged::Concrete;
@@ -297,7 +300,7 @@ fn lane_return_leaf(cx: *mut LaneContext, value: Value, form: LeafForm) -> Optio
     // SAFETY: a running leaf's call record belongs to the caller's live view.
     let result_at = |_: &mut Concrete, call: u64| unsafe {
         let call: Ip = std::ptr::with_exposed_provenance(call as usize);
-        u64::from((*call).a & quench_runtime::bytecode::REGISTER_MASK) * 8
+        u64::from((*call).a & quench_runtime::bytecode::REGISTER_MASK) * REG_SLOT_BYTES
     };
     let caller = quench_runtime::staged::call_leaf::step_leaf_return_of(
         &mut Concrete::new(std::ptr::null()), leaf.expose_provenance() as u64, value.to_bits(), result_at, (),

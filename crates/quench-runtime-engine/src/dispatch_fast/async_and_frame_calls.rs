@@ -2,6 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 
+/// The caller depth a wasm export's return checks (`return_frame_in_lane`): the export's caller frame sits two below.
+const EXPORT_CALLER_GAP: usize = 2;
+
 /// `frame_call_in_lane` of an async function the general loop would push as a settling call
 /// (`Vm::in_loop_settling_target`): the callee starts as a job (`Vm::start_async_call`) beside
 /// the caller's activations, as a native that runs beside them does (`call_native_out_in_lane`),
@@ -415,7 +418,7 @@ pub(super) fn return_frame_in_lane(r: Registers, ip: Ip) -> Resumed {
     #[cfg(feature = "wasm")]
     if unsafe { (*cx).inline_calls }
         && pending.last().is_some_and(|call| {
-            matches!(call.completion, CallCompletion::WasmExport(_)) && call.caller + 2 == vm.frames.len()
+            matches!(call.completion, CallCompletion::WasmExport(_)) && call.caller + EXPORT_CALLER_GAP == vm.frames.len()
         })
     {
         return lane_return_wasm_export(cx, r.get(i.a));

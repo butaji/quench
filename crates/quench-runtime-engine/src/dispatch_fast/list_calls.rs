@@ -1,6 +1,9 @@
 //! Calls whose arguments come from a list: applied calls and spread calls.
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+
+/// The argument list of a `Reflect.apply`-style call, its third argument (`apply_activation_in_lane`).
+const ARRAYLIKE_ARGUMENT: usize = 2;
 use super::*;
 
 /// `f.apply(thisArg, list)` (`native` `FunctionApply`, `f` the receiver) or
@@ -22,7 +25,7 @@ pub(crate) fn apply_activation_in_lane(
     let argument = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
     let (callee, receiver, list) = match native {
         Native::FunctionApply => (r.get(i.c), argument(0), argument(1)),
-        _ => (argument(0), argument(1), *args.get(2)?),
+        _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
     #[cfg(feature = "profile-lane-exits")]
     {

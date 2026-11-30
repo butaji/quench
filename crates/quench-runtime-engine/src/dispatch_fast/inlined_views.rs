@@ -6,6 +6,10 @@
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
+
+/// Where a call's passed-argument count and receiver sit in its record's `imm` word (`mark_call`).
+const FILL_SHIFT: u32 = 8;
+const RECEIVER_SHIFT: u32 = 16;
 #[allow(unused_imports)]
 use super::*;
 use crate::compiled::lane_unit::{InlinedCall, Origin};
@@ -191,7 +195,7 @@ fn mark_call(record: &mut quench_runtime::vm::engine_types::LaneInstruction, fra
             record.a = frame.callee_register;
             record.b = frame.window;
             record.c = frame.base;
-            record.operand.imm = passed as u32 | u32::from(fill) << 8 | u32::from(frame.receiver) << 16;
+            record.operand.imm = passed as u32 | u32::from(fill) << FILL_SHIFT | u32::from(frame.receiver) << RECEIVER_SHIFT;
             record.mode = identity.to_bits();
         }
         _ => record.handler = leave(),
