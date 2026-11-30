@@ -8,6 +8,7 @@ use quench_runtime::cranelift_codegen::ir::{self, types, AbiParam};
 use quench_runtime::cranelift_codegen::isa::TargetIsa;
 use quench_runtime::cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use quench_runtime::vm::jit_backend::NativeTarget;
+use quench_runtime::bytecode::Op;
 use quench_runtime::ResidualProgram;
 use std::collections::BTreeMap;
 
@@ -23,7 +24,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 20] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 22] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -44,6 +45,8 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 20] = [
     ("quench_text_equal", &[T::P, T::I64, T::P, T::I64], &[T::I8]),
     ("quench_readline_history_join", &[T::P, T::I64, T::P], &[T::P]),
     ("quench_text_starts_with", &[T::P, T::I64, T::P, T::I64], &[T::I8]),
+    ("quench_readline_on", &[T::I32, T::P], &[]),
+    ("quench_readline_run", &[], &[]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -69,6 +72,8 @@ pub(super) enum Edge {
     TextEqual,
     ReadlineHistoryJoin,
     TextStartsWith,
+    ReadlineOn,
+    ReadlineRun,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -88,6 +93,13 @@ pub(super) struct Module<'a> {
     pub(super) pointer: ir::Type,
     pub(super) entry_path: Vec<u8>,
     pub(super) frontend: quench_runtime::cranelift_codegen::isa::TargetFrontendConfig,
+    /// Whether the program registers a readline listener, so its entry runs the host's line
+    /// loop after the module body (`quench_readline_run`).
+    pub(super) runs_readline: bool,
+    /// The entry's environment slots a listener reads at runtime, each with the writable record
+    /// the entry fills when it stores the slot and the listener loads it from: a caller's frame
+    /// is not the listener's, so the module's top-level values live in the image's data.
+    pub(super) captured: Vec<Option<u32>>,
 }
 
 impl Module<'_> {
@@ -125,10 +137,16 @@ impl Module<'_> {
                 value => Ok(value.rank().map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };
-        let this = kinds.this.is_pointer().then_some(T::P);
-        let params = kinds.params.iter().map(abi).collect::<Result<Vec<_>, _>>()?;
+        let mut params: Vec<T> = kinds.this.is_pointer().then_some(T::P).into_iter().collect();
+        for value in &kinds.params {
+            // A line parameter is its bytes and their length: what the host's listener call passes.
+            if *value == Val::Line {
+                params.extend([T::P, T::I64]);
+            } else {
+                params.extend(abi(value)?);
+            }
+        }
         let returns = abi(&kinds.returns)?;
-        let params: Vec<T> = this.into_iter().chain(params.into_iter().flatten()).collect();
         Ok(self.signature(&params, &returns.into_iter().collect::<Vec<_>>()))
     }
 }
@@ -143,9 +161,13 @@ pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path:
 /// The functions of `program` for `isa`, the support object's edge rows first as imports
 /// (`EDGES`), then each reached function, the entry as `main`; and the data they address.
 pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, isa: &dyn TargetIsa) -> Result<(Vec<NativeFunction>, Vec<NativeData>), String> {
+    let runs_readline = analysis.functions.iter().flatten().any(|kinds| kinds.states.iter().flatten()
+        .any(|state| state.iter().any(|value| matches!(value, Val::HostFunction(super::kinds::HostFunction::ReadlineOn)))));
+    let mut data = crate::aot::replay::Data::default();
+    let captured = captured_slots(program, analysis, &mut data);
     let mut module = Module {
         program, analysis, declared: vec![None; analysis.functions.len()], call_conv: isa.default_call_conv(),
-        pointer: isa.pointer_type(), entry_path: entry_path.as_bytes().to_vec(), frontend: isa.frontend_config(),
+        pointer: isa.pointer_type(), entry_path: entry_path.as_bytes().to_vec(), frontend: isa.frontend_config(), runs_readline, captured,
     };
     let reached: Vec<(u32, &FunctionKinds)> = analysis.functions.iter().enumerate()
         .filter_map(|(index, kinds)| Some((index as u32, kinds.as_ref()?))).collect();
@@ -156,7 +178,6 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
     let mut functions: Vec<NativeFunction> = EDGES.iter()
         .map(|(name, params, returns)| NativeFunction::Import { name: (*name).to_owned(), signature: module.signature(params, returns) })
         .collect();
-    let mut data = crate::aot::replay::Data::default();
     let mut context = FunctionBuilderContext::new();
     for (index, kinds) in &reached {
         let (declared, signature) = module.declaration(*index)?.clone();
@@ -169,6 +190,43 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
         functions.push(NativeFunction::Definition { name: symbol, function });
     }
     Ok((functions, data.records))
+}
+
+/// The bytes of a writable module slot: the bytes of a line and their length, the widest value
+/// a listener captures.
+pub(super) const SLOT_BYTES: usize = 16;
+
+/// The entry's environment slots a listener (a function whose parent is the entry) captures at
+/// runtime, each with a writable record of `SLOT_BYTES` the entry fills and the listener loads.
+/// A constant capture (a closure, a text, a host object) needs no record: the build knows it.
+fn captured_slots(program: &ResidualProgram, analysis: &Analysis, data: &mut crate::aot::replay::Data) -> Vec<Option<u32>> {
+    let entry = analysis.entry;
+    let mut captured = vec![None; usize::from(program.function(entry as usize).locals)];
+    for (index, parent) in analysis.facts.parents.iter().enumerate() {
+        if *parent == Some(entry) && analysis.functions.get(index).is_some_and(Option::is_some) {
+            capture_slots_of(analysis, index as u32, &mut captured, data);
+        }
+    }
+    captured
+}
+
+/// The entry slots the listener `function` (whose parent is the entry) captures at runtime.
+fn capture_slots_of(analysis: &Analysis, function: u32, captured: &mut [Option<u32>], data: &mut crate::aot::replay::Data) {
+    for instruction in analysis.bodies.code(function) {
+        if instruction.op() != Op::LoadCapture || instruction.capture_depth() != 0 {
+            continue;
+        }
+        let slot = usize::from(instruction.capture_slot());
+        let runtime = analysis.facts.env.get(analysis.entry as usize).and_then(|locals| locals.get(slot));
+        if !matches!(runtime, Some(Val::Line | Val::Argument)) {
+            continue;
+        }
+        if let Some(record) = captured.get_mut(slot) {
+            if record.is_none() {
+                *record = Some(data.mutable(vec![0; SLOT_BYTES]));
+            }
+        }
+    }
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric

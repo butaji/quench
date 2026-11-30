@@ -4,6 +4,7 @@
 use super::emit::{Emitter, Held};
 use super::kinds::{self, HostFunction, Piece, Val};
 use super::lower::{Edge, Key};
+use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 
@@ -11,6 +12,12 @@ use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, typ
 const LENGTH_BYTES: u32 = 8;
 /// The alignment of that slot as a power of two: a 64-bit word.
 const LENGTH_ALIGN_SHIFT: u8 = 3;
+/// The `on` events the support numbers: a line's listener and the interface's close.
+const EVENT_LINE: i64 = 0;
+const EVENT_CLOSE: i64 = 1;
+/// A listener call's arguments: the event, then the callback.
+const CALLBACK_ARGUMENT: u16 = 1;
+const LISTENER_ARGUMENTS: u16 = 2;
 
 impl Emitter<'_, '_> {
     /// A call of a host function the readline namespace exports.
@@ -18,6 +25,7 @@ impl Emitter<'_, '_> {
         match function {
             HostFunction::ReadlineCreateInterface => Ok(Held::Known),
             HostFunction::ReadlineQuestion => self.question(state, instruction),
+            HostFunction::ReadlineOn => self.listen(state, instruction),
             HostFunction::ReadlineClose => {
                 self.edge_call(Edge::ReadlineClose, &[]);
                 Ok(Held::Known)
@@ -29,8 +37,38 @@ impl Emitter<'_, '_> {
                 self.edge_call(Edge::ReadlinePrompt, &[]);
                 Ok(Held::Known)
             }
-            other => Err(format!("a host call of {other:?} this projection does not emit")),
         }
+    }
+
+    /// `on(event, listener)`: the host keeps the compiled listener for the event, and the
+    /// entry runs its loop after the module body (`lower::Module::runs_readline`).
+    fn listen(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+        let window = instruction.call_window();
+        if window.count < LISTENER_ARGUMENTS {
+            return Err("a listener without its callback".into());
+        }
+        let (event, callback) = (kinds::register(state, window.base)?, kinds::register(state, window.base + CALLBACK_ARGUMENT)?);
+        let (Val::Text(event), Val::Closure(function)) = (&event, &callback) else {
+            return Err(format!("a listener of {event:?} and {callback:?}"));
+        };
+        let event = match event.as_ref() {
+            "line" => EVENT_LINE,
+            "close" => EVENT_CLOSE,
+            other => return Err(format!("a readline event {other:?}")),
+        };
+        let handler = self.function_address(*function)?;
+        let event = self.b.ins().iconst(types::I32, event);
+        self.edge_call(Edge::ReadlineOn, &[event, handler]);
+        Ok(Held::Known)
+    }
+
+    /// The address of the compiled function `function`, which the host calls as a listener.
+    fn function_address(&mut self, function: u32) -> Result<ir::Value, String> {
+        let (declared, signature) = self.module.declaration(function)?.clone();
+        let name = self.b.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, declared));
+        let signature = self.b.import_signature(signature);
+        let callee = self.b.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: true, patchable: false });
+        Ok(self.b.ins().func_addr(self.module.pointer, callee))
     }
 
     /// `text.startsWith(prefix)`: the receiver and its first argument as runtime texts.

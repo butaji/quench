@@ -119,13 +119,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             Op::JumpBinaryFalse => return self.compare_jump(pc, &state, instruction),
             Op::StoreEnvLocal => {
-                let kind = kinds::register(&state, instruction.register_a())?;
-                let held = self.read(usize::from(instruction.register_a()), &kind);
-                self.write(self.registers + instruction.local_slot(), &kind, held);
+                self.store_env_local(&state, instruction)?;
                 return self.jump(pc, pc + 1);
             }
             Op::InitializeTdz => return self.jump(pc, pc + 1),
-            Op::SetThisField | Op::SetField => {
+            Op::SetThisField | Op::SetField | Op::DefineField => {
                 self.store_field(&state, instruction)?;
                 return self.jump(pc, pc + 1);
             }
@@ -150,6 +148,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.edge_call(Edge::ArenaRelease, &[mark]);
         }
         if self.index == self.module.analysis.entry {
+            // The host's line loop runs after the module body, where Node's interface reads on.
+            if self.module.runs_readline {
+                self.edge_call(Edge::ReadlineRun, &[]);
+            }
             let status = self.b.ins().iconst(types::I32, 0);
             self.b.ins().return_(&[status]);
             return Ok(());
@@ -371,6 +373,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(match instruction.op() {
             Op::LoadConst => self.load_const(instruction),
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
+            Op::LoadCapture => self.load_capture(pc, state, instruction)?,
             Op::GetField => self.get_field(pc, state, instruction)?,
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),

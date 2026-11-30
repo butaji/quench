@@ -21,7 +21,7 @@ static GLOBAL_ALLOCATOR: quench_alloc::QuenchAlloc = quench_alloc::QuenchAlloc::
 include!(env!("QUENCH_NATIVE_CATALOG"));
 
 /// One read from the input descriptor asks for at most this many bytes.
-const CHUNK_BYTES: usize = 65_536;
+const INPUT_CHUNK_BYTES: usize = 65_536;
 
 /// The mini host: the process inputs a program's `process` global reads, and the compiled
 /// module texts its imports resolve against.
@@ -45,7 +45,7 @@ impl MiniHost {
             return None;
         }
         use std::io::Read;
-        let mut bytes = [0u8; CHUNK_BYTES];
+        let mut bytes = [0u8; INPUT_CHUNK_BYTES];
         let count = std::io::stdin().lock().read(&mut bytes).unwrap_or(0);
         if count == 0 {
             self.eof = true;

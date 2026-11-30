@@ -150,6 +150,9 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
         Op::MakeArray => Val::Array(cx.function, pc as u32),
+        // A literal site: the object site a `MakeObjectLiteral`/`MakeObject2` builds whole, or the
+        // plain object `MakeObject` leaves for the field stores that follow it (`heap::store_field`).
+        Op::MakeObject => Val::Literal(pc as u32),
         Op::MakeObjectLiteral | Op::MakeObject2 => Val::Literal(instruction.object_site_index() as u32),
         Op::StringConcat => string_concat(pc, instruction, state)?,
         _ => host_value(cx, state, instruction)?,

@@ -137,6 +137,9 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
     emit_native_module_for("quench_strict_image", functions, data.records, target)
 }
 
+/// The alignment of a writable module slot: a word.
+pub(super) const SLOT_ALIGN: u64 = 8;
+
 /// The bytes the entry names, each once.
 #[derive(Default)]
 pub(super) struct Data {
@@ -145,6 +148,33 @@ pub(super) struct Data {
 }
 
 impl Data {
+    /// The address of the writable record `index` in `builder`: a module slot the program fills
+    /// as it runs (`mutable`).
+    pub(super) fn record(&mut self, builder: &mut FunctionBuilder<'_>, index: u32, pointer: ir::Type) -> ir::Value {
+        let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(NATIVE_DATA_NAMESPACE, index));
+        let symbol = builder.create_global_value(ir::GlobalValueData::Symbol {
+            name: ir::ExternalName::user(name),
+            offset: ir::immediates::Imm64::new(0),
+            colocated: true,
+            tls: false,
+        });
+        builder.ins().symbol_value(pointer, symbol)
+    }
+
+    /// A writable record of `bytes`, never shared: a module slot a residual program fills.
+    pub(super) fn mutable(&mut self, bytes: Vec<u8>) -> u32 {
+        let records = &mut self.records;
+        records.push(NativeData {
+            name: format!("quench_residual_slot_{}", records.len()),
+            bytes,
+            alignment: SLOT_ALIGN,
+            writable: true,
+            function_addresses: Vec::new(),
+            data_addresses: Vec::new(),
+        });
+        (records.len() - 1) as u32
+    }
+
     /// The address of `bytes` in the entry `builder` emits.
     pub(super) fn address(&mut self, builder: &mut FunctionBuilder<'_>, bytes: Vec<u8>, pointer: ir::Type) -> ir::Value {
         let records = &mut self.records;

@@ -6,6 +6,8 @@
 //! analysis keeps falls back to the engine image, and the report names why.
 #[path = "residual/arith_emit.rs"]
 mod arith_emit;
+#[path = "residual/capture_emit.rs"]
+mod capture_emit;
 #[path = "residual/emit.rs"]
 mod emit;
 #[path = "residual/heap.rs"]

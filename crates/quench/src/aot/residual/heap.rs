@@ -150,6 +150,10 @@ pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInst
     match store_target(cx, state, instruction)? {
         _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
+        // A literal site's fields: a plain object's constant-key stores define its shape, and
+        // no read names one (a read of a literal's field is refused), so the object and its
+        // stores are dead and the site builds nothing.
+        Val::Literal(_) => {}
         Val::Union(classes) => super::union::store_field(facts, &classes, instruction.atom_index(), &value),
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => facts.store_method(class, instruction.atom_index(), &value),
         Val::Unset | Val::Null => {}

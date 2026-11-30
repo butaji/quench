@@ -69,8 +69,10 @@ pub(super) enum Val {
     /// The standard input and output streams a host module is made over.
     Stdin,
     Stdout,
-    /// An object literal, by its object site: its fields are the site's, and a host call that
-    /// takes it reads none of them.
+    /// A literal site's object: the object site a `MakeObjectLiteral`/`MakeObject2` builds whole,
+    /// or the pc a `MakeObject` allocates at for the constant-key stores that follow. A read of
+    /// its fields is refused, and a host call that takes it reads none, so a site nothing reads
+    /// builds nothing (`emit`).
     Literal(u32),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
@@ -505,7 +507,7 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
             *state.get_mut(cx.registers + instruction.local_slot()).ok_or("an environment local past the frame")? = Val::Undefined;
             return Ok(None);
         }
-        Op::SetThisField | Op::SetField => {
+        Op::SetThisField | Op::SetField | Op::DefineField => {
             super::heap::store_field(cx, state, instruction, &mut out.facts)?;
             return Ok(None);
         }

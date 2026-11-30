@@ -25,6 +25,13 @@ impl Emitter<'_, '_> {
             self.b.def_var(var, this);
         }
         for (slot, kind) in self.kinds.params.clone().iter().enumerate() {
+            if *kind == Val::Line {
+                // A line parameter is its bytes and their length, as a listener's caller passes it.
+                let bytes = next.next().ok_or("a line parameter without its bytes")?;
+                let length = next.next().ok_or("a line parameter without its length")?;
+                self.write(slot, kind, Held::Bytes(bytes, length));
+                continue;
+            }
             let held = match (kind.rank(), kind.is_pointer()) {
                 (Some(rank), _) => Held::Number(next.next().ok_or("a parameter without its value")?, rank),
                 (None, true) => Held::Pointer(next.next().ok_or("a parameter without its value")?),
@@ -56,7 +63,7 @@ impl Emitter<'_, '_> {
             }
             _ => {
                 let kind = kinds::register(state, instruction.register_b())?;
-                if matches!(kind, Val::Prototype(_)) { return Ok(()); }
+                if matches!(kind, Val::Prototype(_) | Val::Literal(_)) { return Ok(()); }
                 let Held::Pointer(base) = self.read(usize::from(instruction.register_b()), &kind) else { return Err("a field store to no object".into()) };
                 (base, kind)
             }
