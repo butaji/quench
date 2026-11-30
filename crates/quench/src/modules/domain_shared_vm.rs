@@ -5,7 +5,7 @@
 use crate::modules::js::{arg, call_method, define, define_method, functions, get, put, Context};
 use quench_runtime::{RootId, RootedError};
 
-use crate::modules::keys::STATE;
+use crate::{modules::keys::STATE, modules::js::node_state};
 const STATE_STACK: &str = "stack";
 const STATE_EXPORTS: &str = "exports";
 const STATE_SET_CAPTURE: &str = "setCapture";
@@ -56,11 +56,11 @@ fn nullish(c: &Context<'_>, value: RootId) -> bool {
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 fn state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(STATE).copied().ok_or_else(|| RootedError::host("node:domain is not loaded"))
+    node_state(c).borrow().builtin_cache.get(STATE).copied().ok_or_else(|| RootedError::host("node:domain is not loaded"))
 }
 
 fn intrinsic(c: &mut Context<'_>, constructor: &str, member: &str) -> Result<RootId, RootedError> {
@@ -167,12 +167,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let error = c.error_rooted(
             "A callback was registered through process.setUncaughtExceptionCaptureCallback(), which is mutually exclusive with using the `domain` module",
         )?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_DOMAIN_CALLBACK_NOT_AVAILABLE")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CALLBACK_NOT_AVAILABLE)?;
         return Err(c.throw(error));
     }
     let state = c.null_object_rooted()?;
     let state = c.retain(state)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(STATE.into(), state);
+    node_state(c).borrow_mut().builtin_cache.insert(STATE.into(), state);
     let exports = c.object_rooted()?;
     define(c, state, STATE_EXPORTS, exports)?;
     let stack = c.array_rooted(&[])?;
@@ -501,7 +501,7 @@ pub(crate) fn emitter_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             provided
         } else {
             let error = c.error_rooted("Unhandled error.")?;
-            super::node_errors_shared_vm::decorate_error(c, error, "ERR_UNHANDLED_ERROR")?;
+            super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::UNHANDLED_ERROR)?;
             error
         };
         if c.is_object_rooted(error)? {
@@ -593,7 +593,7 @@ pub(crate) fn refuse_capture(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Re
     let error = c.error_rooted(
         "The `domain` module is in use, which is mutually exclusive with calling process.setUncaughtExceptionCaptureCallback()",
     )?;
-    super::node_errors_shared_vm::decorate_error(c, error, "ERR_DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE")?;
+    super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE)?;
     let stack = get(c, error, "stack")?;
     let stack = c.to_string(stack)?;
     let require_stack = get(c, state, STATE_REQUIRE_STACK)?;

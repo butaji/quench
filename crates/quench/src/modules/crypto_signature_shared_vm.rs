@@ -9,7 +9,7 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define, functions, Context};
+use crate::modules::js::{Context, define, functions, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
@@ -22,21 +22,21 @@ struct Handle {
 
 fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
-        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Invalid digest"),
-        Error::NotInitialized => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_INVALID_STATE", "Not initialised"),
-        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNSUPPORTED_OPERATION", "Unsupported crypto operation"),
+        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Invalid digest"),
+        Error::NotInitialized => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_INVALID_STATE, "Not initialised"),
+        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_UNSUPPORTED_OPERATION, "Unsupported crypto operation"),
         Error::Digest(super::crypto_digest::DigestError::OpenSsl(stack))
         | Error::Key(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
         Error::Key(super::crypto_asymmetric::KeyError::Unsupported("Malformed signature")) => {
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Malformed signature")
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Malformed signature")
         }
-        _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Signature operation failed"),
+        _ => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Signature operation failed"),
     }
 }
 fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let identities = shared
         .borrow()
         .crypto_signatures
@@ -51,14 +51,14 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
             }
         }
     }
-    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", "Invalid native signature receiver"))
+    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_THIS, "Invalid native signature receiver"))
 }
 pub(crate) fn new(
     c: &mut Context<'_>,
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let dead = shared
         .borrow()
         .crypto_signatures
@@ -89,7 +89,7 @@ pub(crate) fn init(
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
     let name = c.to_string(args[0])?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = shared.borrow_mut().crypto_signatures.handles[index]
         .value
         .initialize(&name);
@@ -103,7 +103,7 @@ pub(crate) fn update(
 ) -> Result<RootId, RootedError> {
     let index = index(c, receiver)?;
     let bytes = super::crypto_hash_shared_vm::input(c, args[0], args.get(1).copied())?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = shared.borrow_mut().crypto_signatures.handles[index]
         .value
         .update(&bytes);
@@ -146,7 +146,7 @@ pub(crate) fn sign(
     let input = [target, args[0], args[1], args[2], args[3], args[4]];
     let key = super::crypto_asymmetric_shared_vm::import_input(c, KeyKind::Private, &input)?;
     let options = options(c, args, 5)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = shared.borrow_mut().crypto_signatures.handles[index]
         .value
         .sign(&key, &options);
@@ -166,7 +166,7 @@ pub(crate) fn verify(
         .bytes_prefix_rooted(args[5], usize::MAX)
         .ok_or_else(|| RootedError::host("Native signature is not a BufferSource"))?;
     let options = options(c, args, 6)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = shared.borrow_mut().crypto_signatures.handles[index]
         .value
         .verify(&key, &signature, &options);

@@ -2,7 +2,7 @@
 //! through: the WHATWG classes (`url_whatwg_shared_vm`), the legacy API
 //! (`url_legacy_shared_vm`) and the file URL conversions.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, get, Context};
+use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
@@ -96,7 +96,7 @@ pub(crate) fn is_url_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
     // The intrinsic `String.prototype`, read once: every path argument asks.
     const CACHE_KEY: &str = "\0url:String.prototype";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let cached = shared.borrow().builtin_cache.get(CACHE_KEY).copied();
     let prototype = match cached {
         Some(prototype) => prototype,
@@ -145,7 +145,7 @@ fn windows_option(c: &mut Context<'_>, options: RootId) -> Result<bool, RootedEr
 fn invalid_file_url_path(c: &mut Context<'_>, reason: &str, given: RootId, url: &url::Url) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted(&format!("File URL path {reason}"))?;
     let input = if c.is_object_rooted(given)? { given } else { super::url_whatwg_shared_vm::url_object(c, url)? };
-    super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_FILE_URL_PATH")?;
+    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_FILE_URL_PATH)?;
     c.assign_named_property_rooted(error, "input", input)?;
     Ok(c.throw(error))
 }
@@ -171,7 +171,7 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
         return Err(super::util_shared_vm::argument_type_error_with_expected(c, input, "path", "of type string or an instance of URL")?);
     };
     if url.scheme() != "file" {
-        return Err(coded_type_error(c, "The URL must be of scheme file", "ERR_INVALID_URL_SCHEME")?);
+        return Err(coded_type_error(c, "The URL must be of scheme file", crate::modules::codes::INVALID_URL_SCHEME)?);
     }
     let hostname = url::quirks::hostname(&url).to_owned();
     let pathname = url::quirks::pathname(&url).to_owned();
@@ -197,7 +197,7 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
     }
     if !hostname.is_empty() {
         let platform = super::process_state::platform();
-        return Err(coded_type_error(c, &format!("File URL host must be \"localhost\" or empty on {platform}"), "ERR_INVALID_FILE_URL_HOST")?);
+        return Err(coded_type_error(c, &format!("File URL host must be \"localhost\" or empty on {platform}"), crate::modules::codes::INVALID_FILE_URL_HOST)?);
     }
     if encoded_separator(&pathname, false) {
         return Err(invalid_file_url_path(c, "must not include encoded / characters", input, &url)?);
@@ -343,7 +343,7 @@ pub(crate) fn url_to_http_options(c: &mut Context<'_>, _: RootId, args: &[RootId
 fn domain(c: &mut Context<'_>, args: &[RootId], name: &str) -> Result<RootId, RootedError> {
     if args.is_empty() {
         let error = c.type_error_rooted("The \"domain\" argument must be specified")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
         return Err(c.throw(error));
     }
     let text = c.to_string(args[0])?;

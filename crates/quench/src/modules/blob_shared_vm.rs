@@ -5,7 +5,7 @@
 //! handle's parts own the bytes, so slices share them.
 
 use crate::modules::blob_binding_shared_vm as binding;
-use crate::modules::host_members::{captured, current, function, members};
+use crate::{modules::host_members::{captured, current, function, members}, modules::js::node_state};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::webstreams_shared_vm::{
     self as web, custom_inspect, deferred, install, literal, record, rejected_with, throw, Brand, ClassMember, WebError,
@@ -94,13 +94,13 @@ const FILE_MEMBERS: [ClassMember<Member>; 2] =
 
 /// `[Blob, File]`, built once.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
-    let cached = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(CLASSES).copied();
+    let cached = node_state(c).borrow().builtin_cache.get(CLASSES).copied();
     let table = match cached {
         Some(table) => table,
         None => {
             let table = c.with_startup_intrinsics(build)?;
             let retained = c.retain(table)?;
-            c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
+            node_state(c).borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
             table
         }
     };
@@ -570,7 +570,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             web::require_new(c, FILE)?;
             if args.len() < 2 {
                 let error = c.type_error_rooted("The \"fileBits\" and \"fileName\" arguments must be specified")?;
-                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
                 return Err(c.throw(error));
             }
             let (bits, name, options) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
@@ -693,7 +693,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::RevokeObjectUrl => {
             if args.is_empty() {
                 let error = c.type_error_rooted("The \"url\" argument must be specified")?;
-                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
                 return Err(c.throw(error));
             }
             let url = arg(c, args, 0);

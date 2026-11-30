@@ -50,7 +50,7 @@ fn extra_roots() -> &'static [openssl::x509::X509] {
     })
 }
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 fn absent(context: &NativeContext<'_>, value: RootId) -> bool {
     context
         .rooted_value(value)
@@ -301,7 +301,7 @@ pub(crate) fn method(
     let action = context.to_string(action)?;
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let index = super::contexts::owner(context, receiver)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     match action.as_str() {
         "setClientCertEngine" | "setEngineKey" => {
             let name = context
@@ -358,7 +358,7 @@ pub(crate) fn method(
                         .is_some_and(|error| error.reason_code() == SSL_R_NO_CIPHER_MATCH);
                 if !cleared {
                     return Err(if action == "setECDHCurve" {
-                        throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to set ECDH curve")
+                        throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve")
                     } else {
                         super::super::crypto_error_shared_vm::decorated(context, error)
                     });
@@ -583,7 +583,7 @@ pub(crate) fn method(
                     super::super::node_errors_shared_vm::decorate_type_error(
                         context,
                         error,
-                        "ERR_INVALID_ARG_VALUE",
+                        crate::modules::codes::INVALID_ARG_VALUE,
                     )?;
                     return Err(context.throw(error));
                 }
@@ -593,7 +593,7 @@ pub(crate) fn method(
                     .configuration(index)?
                     .set_tmp_dh(&dh);
                 let message = "Error setting temp DH parameter";
-                result.map_err(|_| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message))?;
+                result.map_err(|_| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message))?;
                 if bits < RECOMMENDED_DH_BITS {
                     return Ok(context.string_rooted("DH parameter is less than 2048 bits"));
                 }
@@ -606,7 +606,7 @@ pub(crate) fn method(
             let mut chain = chain.into_iter();
             let cert = chain
                 .next()
-                .ok_or_else(|| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to parse certificate"))?;
+                .ok_or_else(|| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to parse certificate"))?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let configuration = state.tls_contexts.configuration(index)?;
@@ -703,7 +703,7 @@ pub(crate) fn method(
         "addCRL" => {
             let bytes = super::material_bytes(context, value, "options.crl")?;
             let crl = openssl::x509::X509Crl::from_pem(&bytes)
-                .map_err(|_| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failed to parse CRL"))?;
+                .map_err(|_| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failed to parse CRL"))?;
             let result = {
                 let mut state = shared.borrow_mut();
                 let store = state.tls_contexts.configuration(index)?.cert_store_mut();

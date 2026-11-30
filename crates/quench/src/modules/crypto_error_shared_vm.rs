@@ -163,9 +163,9 @@ fn create_message(
                     .find(|(code, _)| *code == first.library_code())
                     .map(|(_, name)| *name);
                 let prefix = match library {
-                    Some("SSL") => "ERR_SSL_".to_owned(),
+                    Some("SSL") => crate::modules::codes::SSL_.to_owned(),
                     Some(library) => format!("ERR_OSSL_{library}_"),
-                    None => "ERR_OSSL_".to_owned(),
+                    None => crate::modules::codes::OSSL_.to_owned(),
                 };
                 let value = context.string_rooted(&format!(
                     "{prefix}{}",

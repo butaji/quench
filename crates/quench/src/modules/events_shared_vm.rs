@@ -3,7 +3,7 @@
 //! family on first use.
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, get, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The `events` module's static functions: (property, function name, operation, length).
@@ -107,7 +107,7 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     set(context, data, "disposeFactory", dispose_factory)?;
     set(context, data, "brandKey", brand_key)?;
     let retained = context.retain(data)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().event_targets_api = Some(retained);
+    node_state(context).borrow_mut().event_targets_api = Some(retained);
     // The DOM event family is built on first use.
     let initialize = context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;
     context.define_lazy_data_properties_rooted(global, EVENT_GLOBALS, false, initialize)?;

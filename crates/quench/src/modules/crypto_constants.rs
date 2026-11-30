@@ -1,6 +1,7 @@
 //! Native ABI constants shared by the public and internal crypto namespaces.
 //! Padding values come from the linked OpenSSL headers; the salt/check flags
 //! below are the literal ABI definitions in openssl/rsa.h and openssl/dh.h.
+use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 // node_constants.cc retains this historical ABI when OpenSSL removes its macro.
 const RSA_SSLV23_PADDING: i32 = 2;
@@ -82,7 +83,7 @@ fn openssl_version_number() -> u64 {
 }
 
 pub(crate) fn binding(c: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(root) = shared.borrow().builtin_cache.get(CACHE).copied() {
         return Ok(root);
     }

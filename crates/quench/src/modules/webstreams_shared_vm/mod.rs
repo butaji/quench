@@ -17,7 +17,7 @@ pub(crate) mod strategies;
 pub(crate) mod transform;
 pub(crate) mod writable;
 
-use crate::modules::host_members::{self, Members};
+use crate::{modules::host_members::{self, Members}, modules::js::node_state};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Done, Outcome};
 use quench_runtime::{DescriptorFields, PromiseSnapshot, RootId, RootedError};
 
@@ -283,12 +283,12 @@ pub(crate) mod list {
 
 /// The realm's intrinsics record, built on first use from the startup intrinsics.
 pub(crate) fn intrinsics(c: &mut Context<'_>) -> Outcome {
-    if let Some(root) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(INTRINSICS).copied() {
+    if let Some(root) = node_state(c).borrow().builtin_cache.get(INTRINSICS).copied() {
         return Ok(root);
     }
     let built = c.with_startup_intrinsics(build_intrinsics)?;
     let retained = c.retain(built)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(INTRINSICS.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(INTRINSICS.to_owned(), retained);
     Ok(built)
 }
 
@@ -660,28 +660,28 @@ pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome 
         }
     };
     match error {
-        WebError::InvalidState(message) => coded(c, &format!("Invalid state: {message}"), "ERR_INVALID_STATE", false),
-        WebError::InvalidStateRange(message) => coded(c, &format!("Invalid state: {message}"), "ERR_INVALID_STATE", true),
-        WebError::InvalidThis(name) => coded(c, &format!("Value of \"this\" must be of type {name}"), "ERR_INVALID_THIS", false),
-        WebError::IllegalConstructor => coded(c, "Illegal constructor", "ERR_ILLEGAL_CONSTRUCTOR", false),
-        WebError::MissingOption(name) => coded(c, &format!("{name} is required"), "ERR_MISSING_OPTION", false),
+        WebError::InvalidState(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, false),
+        WebError::InvalidStateRange(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, true),
+        WebError::InvalidThis(name) => coded(c, &format!("Value of \"this\" must be of type {name}"), crate::modules::codes::INVALID_THIS, false),
+        WebError::IllegalConstructor => coded(c, "Illegal constructor", crate::modules::codes::ILLEGAL_CONSTRUCTOR, false),
+        WebError::MissingOption(name) => coded(c, &format!("{name} is required"), crate::modules::codes::MISSING_OPTION, false),
         WebError::ArgValue(name, value) => caught(argument_value_error(c, value, name, "is invalid")?),
         WebError::ArgValueBecause(name, value, reason) => caught(argument_value_error(c, value, name, reason)?),
         WebError::ArgValueRange(name, value) => {
             let thrown = caught(argument_value_error(c, value, name, "is invalid")?)?;
             let message = get(c, thrown, "message")?;
             let message = c.to_string(message)?;
-            coded(c, &message, "ERR_INVALID_ARG_VALUE", true)
+            coded(c, &message, crate::modules::codes::INVALID_ARG_VALUE, true)
         }
         WebError::ArgType(name, expected, value) => caught(argument_type_error(c, value, name, expected)?),
         WebError::OutOfRange(name, range, value) => {
             let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
             let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-            coded(c, &message, "ERR_OUT_OF_RANGE", true)
+            coded(c, &message, crate::modules::codes::OUT_OF_RANGE, true)
         }
         WebError::NotIterable(value) => {
             let text = crate::modules::console_format_shared_vm::inspect(c, value, Default::default())?;
-            coded(c, &format!("{text} must be iterable"), "ERR_ARG_NOT_ITERABLE", false)
+            coded(c, &format!("{text} must be iterable"), crate::modules::codes::ARG_NOT_ITERABLE, false)
         }
     }
 }

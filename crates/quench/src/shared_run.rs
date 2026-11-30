@@ -719,7 +719,7 @@ pub fn run_shared_cli(arguments: impl IntoIterator<Item = String>) -> Result<Exi
             .iter()
             .any(|(name, _)| *name == signal)
         {
-            eprintln!("TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: {signal}");
+            eprintln!("TypeError [{}]: Unknown signal: {signal}", crate::modules::codes::UNKNOWN_SIGNAL);
             return Ok(ExitCode::FAILURE);
         }
     }
@@ -1187,7 +1187,7 @@ fn validate_permission_cli_args(args: &[String]) -> Option<ExitCode> {
         .take_while(|arg| arg.as_str() != "--")
         .any(|arg| arg == "--permission" || arg == "--permission-audit");
     (requires_permission && !has_permission).then(|| {
-        eprintln!("TypeError [ERR_MISSING_OPTION]: --permission is required");
+        eprintln!("TypeError [{}]: --permission is required", crate::modules::codes::MISSING_OPTION);
         ExitCode::FAILURE
     })
 }

@@ -13,7 +13,7 @@ use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use crate::host::NodeHost;
 use answers::{Answer, Field, Item, QueryKind, Reply, Status, QUERIES};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{arg, define, functions, Context};
+use crate::modules::js::{Context, arg, define, functions, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -68,7 +68,7 @@ impl State {
 }
 
 fn state(c: &mut Context<'_>) -> std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>> {
-    c.host_as::<crate::host::NodeHost>().shared_state()
+    node_state(c)
 }
 
 pub(crate) fn has_work(shared_state: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>) -> bool {
@@ -501,7 +501,7 @@ pub(crate) fn set_servers(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
 pub(crate) fn set_local_address(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let primary = text(c, args, 1)?;
     let Some(primary) = system::parse_ip(&primary) else {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE", "Invalid IP address."));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, "Invalid IP address."));
     };
     let secondary = arg(c, args, 2);
     let secondary = if c.rooted_value(secondary).is_some_and(Value::is_undefined) {
@@ -511,10 +511,10 @@ pub(crate) fn set_local_address(c: &mut Context<'_>, _: RootId, args: &[RootId])
         match system::parse_ip(&text) {
             Some(address) if address.is_ipv4() == primary.is_ipv4() => {
                 let message = if primary.is_ipv4() { "Cannot specify two IPv4 addresses." } else { "Cannot specify two IPv6 addresses." };
-                return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE", message));
+                return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, message));
             }
             Some(address) => Some(address),
-            None => return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_VALUE", "Invalid IP address.")),
+            None => return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, "Invalid IP address.")),
         }
     };
     with_channel(c, args, |config| {

@@ -11,7 +11,7 @@
 //! JavaScript exceptions raised while an addon runs become the environment's pending
 //! exception; the trampoline rethrows it when the addon returns, as Node does.
 
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::{
     cell::{Cell, RefCell},
@@ -155,7 +155,7 @@ impl Env {
         });
         let env = Box::into_raw(env);
         ENVS.with(|envs| envs.borrow_mut().push(env));
-        c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut()
+        node_state(c).borrow_mut()
             .poll_on(crate::host::node_host::PollSlot::Napi, |runtime, program, _| work::poll(runtime, program));
         Ok(env)
     }
@@ -363,7 +363,7 @@ pub(crate) fn dlopen(
             "{filename}: native addons need a dynamically linked quench; this build links \
              the C runtime statically, and the addon's libc would run beside it"
         );
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     }
     REGISTERED.with(|registered| registered.set(None));
     // SAFETY: loading a native library runs its constructors, which is the purpose of dlopen.
@@ -378,7 +378,7 @@ pub(crate) fn dlopen(
                 .to_string_lossy()
                 .into_owned()
         };
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     }
     let register = REGISTERED.with(Cell::take).or_else(|| {
         // SAFETY: dlsym on the live handle; the symbol is the documented registration entry.
@@ -388,7 +388,7 @@ pub(crate) fn dlopen(
     });
     let Some(register) = register else {
         let message = format!("Module did not self-register: '{filename}'.");
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     };
     let env = Env::new(c, &filename, declared_api_version(library))?;
     let returned = enter(c, env, |env| {

@@ -1,6 +1,6 @@
 //! `process.permission`, Node's Permission Model API: present only under `--permission`
 //! or `--permission-audit`, answering from the grants of Node's normalized startup options.
-use crate::modules::js::{arg, get, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
 
@@ -139,7 +139,7 @@ fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result
         let protocol = get(c, reference, "protocol")?;
         if c.string_text(protocol)?.as_deref() != Some(FILE_SCHEME) {
             let error = c.type_error_rooted("The URL must use the file: scheme")?;
-            super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_URL_SCHEME")?;
+            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_URL_SCHEME)?;
             return Err(c.throw(error));
         }
         let undefined = c.undefined();
@@ -157,7 +157,7 @@ fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result
 }
 
 fn resolve(c: &mut Context<'_>, path: &str) -> String {
-    let cwd = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.path();
+    let cwd = node_state(c).borrow().cwd.path();
     super::path_algorithms::posix::resolve_strings(&[path.to_owned()], &cwd.to_string_lossy())
 }
 
@@ -190,7 +190,7 @@ fn granted(c: &mut Context<'_>, scope: &'static Scope, target: Option<String>) -
         (Some(Grant::Paths(paths)), None) => paths.iter().any(|path| path == ANY_PATH),
         (paths, Some(target)) if path_scope(scope.name) => {
             let target = resolve(c, &target);
-            let process = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module;
+            let process = node_state(c).borrow().process_module;
             let entry = match process {
                 Some(process) => {
                     let argv = get(c, process, "argv")?;
@@ -271,7 +271,7 @@ pub(crate) fn drop_permission(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let target = reference_path(c, &name, reference)?;
     if !MODEL.with_borrow(|model| model.enabled || model.audit) {
         let error = c.error_rooted("Cannot drop permissions when permission is not enabled")?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_ACCESS_DENIED")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::ACCESS_DENIED)?;
         return Err(c.throw(error));
     }
     let scopes: Vec<&'static Scope> = if name == FILESYSTEM {

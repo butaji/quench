@@ -112,7 +112,7 @@ pub(crate) fn construct_dir(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
     let handle = arg(c, args, 0);
     if crate::modules::js::is_nullish(c, handle) {
         let error = c.type_error_rooted("The \"handle\" argument must be specified")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
         return Err(c.throw(error));
     }
     let error = c.type_error_rooted("Illegal constructor")?;
@@ -184,14 +184,14 @@ fn state(c: &mut Context<'_>, this: RootId) -> Outcome {
     let state = if c.is_object_rooted(this)? { c.get_property_rooted(this, key)? } else { c.undefined() };
     if is_undefined(c, state) {
         let error = c.type_error_rooted("Value of \"this\" must be of type Dir")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
         return Err(c.throw(error));
     }
     Ok(state)
 }
 
 fn closed_error(c: &mut Context<'_>) -> RootedError {
-    failure::plain(c, "ERR_DIR_CLOSED", "Directory handle was closed", false)
+    failure::plain(c, crate::modules::codes::DIR_CLOSED, "Directory handle was closed", false)
 }
 
 /// The open state of `this`, or `ERR_DIR_CLOSED`.
@@ -275,7 +275,7 @@ fn idle_state(c: &mut Context<'_>, this: RootId) -> Outcome {
     if !is_undefined(c, count) && c.to_number(count)? > 0.0 {
         return Err(failure::plain(
             c,
-            "ERR_DIR_CONCURRENT_OPERATION",
+            crate::modules::codes::DIR_CONCURRENT_OPERATION,
             "Cannot do synchronous work on directory handle with concurrent asynchronous operations",
             false,
         ));
@@ -296,7 +296,7 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     let outcome = if is_undefined(c, entries) {
         match closed_error(c).exception {
             Some(error) => Err(error),
-            None => return Err(RootedError::host("ERR_DIR_CLOSED lost its exception")),
+            None => return Err(RootedError::host(format!("{} lost its exception", crate::modules::codes::DIR_CLOSED))),
         }
     } else {
         close_state(c, state)?;

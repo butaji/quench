@@ -73,7 +73,7 @@ impl Internal {
 }
 
 fn internal(c: &mut Context<'_>, which: Internal) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     let found = shared.borrow().builtin_cache.get(which.key()).copied();
     found.ok_or_else(|| RootedError::host("zlib module is not initialized"))
 }
@@ -257,7 +257,7 @@ fn plain_error(c: &mut Context<'_>, message: &str, code: &'static str) -> Outcom
 fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> RootedError {
     let built = super::util_shared_vm::range_error_received(c, value).and_then(|received| {
         let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-        range_error(c, &message, "ERR_OUT_OF_RANGE")
+        range_error(c, &message, crate::modules::codes::OUT_OF_RANGE)
     });
     thrown(c, built)
 }
@@ -274,7 +274,7 @@ fn internal_assertion(c: &mut Context<'_>, message: Option<&str>) -> RootedError
         Some(message) => format!("{message}\n{INTERNAL_ASSERTION_NOTE}"),
         None => INTERNAL_ASSERTION_NOTE.to_owned(),
     };
-    let built = plain_error(c, &text, "ERR_INTERNAL_ASSERTION");
+    let built = plain_error(c, &text, crate::modules::codes::INTERNAL_ASSERTION);
     thrown(c, built)
 }
 
@@ -534,7 +534,7 @@ fn parameters(
 /// `Brotli(opts, mode)`.
 fn initialize_brotli(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mode) -> Result<(), RootedError> {
     let largest = constants::largest_with_prefix(BROTLI_PARAMETERS);
-    let params = parameters(c, options, largest, |key| format!("{key} is not a valid Brotli parameter"), "ERR_BROTLI_INVALID_PARAM")?;
+    let params = parameters(c, options, largest, |key| format!("{key} is not a valid Brotli parameter"), crate::modules::codes::BROTLI_INVALID_PARAM)?;
     let class = if mode == Mode::BrotliDecompress { "BrotliDecoder" } else { "BrotliEncoder" };
     let handle = binding_handle(c, class, mode)?;
     let state = write_state(c)?;
@@ -549,7 +549,7 @@ fn initialize_brotli(c: &mut Context<'_>, this: RootId, options: RootId, mode: M
 fn initialize_zstd(c: &mut Context<'_>, this: RootId, options: RootId, mode: Mode) -> Result<(), RootedError> {
     let prefix = if mode == Mode::ZstdCompress { ZSTD_COMPRESS_PARAMETERS } else { ZSTD_DECOMPRESS_PARAMETERS };
     let largest = constants::largest_with_prefix(prefix);
-    let params = parameters(c, options, largest, |key| format!("{key} is not a valid zstd parameter"), "ERR_ZSTD_INVALID_PARAM")?;
+    let params = parameters(c, options, largest, |key| format!("{key} is not a valid zstd parameter"), crate::modules::codes::ZSTD_INVALID_PARAM)?;
     let class = if mode == Mode::ZstdCompress { "ZstdCompress" } else { "ZstdDecompress" };
     let handle = binding_handle(c, class, mode)?;
     let undefined = c.undefined();
@@ -762,7 +762,7 @@ fn buffer_too_large(c: &mut Context<'_>, maximum: f64) -> RootedError {
 fn create_buffer_too_large(c: &mut Context<'_>, maximum: f64) -> Outcome {
     let maximum = c.number(maximum);
     let maximum = c.to_string(maximum)?;
-    range_error(c, &format!("Cannot create a Buffer larger than {maximum} bytes"), "ERR_BUFFER_TOO_LARGE")
+    range_error(c, &format!("Cannot create a Buffer larger than {maximum} bytes"), crate::modules::codes::BUFFER_TOO_LARGE)
 }
 
 /// `processChunk(self, chunk, flushFlag, cb)`: start an asynchronous write; the handle
@@ -858,7 +858,7 @@ pub(crate) fn process_callback(c: &mut Context<'_>, handle: RootId, _: &[RootId]
             let error = plain_error(
                 c,
                 "Trailing junk found after the end of the compressed stream",
-                "ERR_TRAILING_JUNK_AFTER_STREAM_END",
+                crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
             )?;
             call_method(c, engine, "destroy", &[error])?;
             return finish_handle_callback(c, handle, &[error]);
@@ -1291,7 +1291,7 @@ fn base_class(c: &mut Context<'_>, transform: RootId) -> Outcome {
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
         return Ok(module);
     }

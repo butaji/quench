@@ -2,7 +2,7 @@
 
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, get, is_undefined};
+use crate::modules::js::{arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn arguments(context: &mut NativeContext<'_>, args: &[RootId]) -> (RootId, RootId) {
     let undefined = context.undefined();
@@ -50,9 +50,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let global = context.global_root()?;
     let emitter = get(context, global, "__nodeEventEmitter")?;
     let prototype = get(context, emitter, "prototype")?;
-    let data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let data = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
@@ -165,7 +163,7 @@ fn listener_arguments(
 
 /// The retained string `"error"` (`SharedNodeState::error_event_name`).
 fn error_event_name(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(name) = shared.borrow().error_event_name {
         return Ok(name);
     }
@@ -726,7 +724,7 @@ fn unhandled_or_dispatch(
         return Err(context.throw(error));
     }
     let detail = super::console_format_shared_vm::inspect(context, error, Default::default())?;
-    let unhandled = plain_coded(context, Plain::Error, "ERR_UNHANDLED_ERROR", &format!("Unhandled error. ({detail})"))?;
+    let unhandled = plain_coded(context, Plain::Error, crate::modules::codes::UNHANDLED_ERROR, &format!("Unhandled error. ({detail})"))?;
     context.assign_named_property_rooted(unhandled, "context", error)?;
     Err(context.throw(unhandled))
 }

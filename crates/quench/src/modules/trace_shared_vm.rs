@@ -5,7 +5,7 @@
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{call_method, get, is_undefined};
+use crate::modules::js::{call_method, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const MAX_ENABLED_TRACING_WITHOUT_WARNING: usize = 10;
@@ -104,8 +104,8 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     // Node disables trace_events inside Worker isolates because the tracing
     // provider is owned by the process main thread. Keep the module unavailable
     // in the same way instead of exposing an isolated per-worker trace facade.
-    if context.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.is_worker() {
-        return Err(throw_plain_coded(context, Plain::Error, "ERR_TRACE_EVENTS_UNAVAILABLE", "Trace events are unavailable"));
+    if node_state(context).borrow().messaging.is_worker() {
+        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::TRACE_EVENTS_UNAVAILABLE, "Trace events are unavailable"));
     }
     let api = context.null_object_rooted()?;
     let slot = context.private_symbol_rooted(Some("Tracing"));
@@ -172,7 +172,7 @@ pub(crate) fn create(
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
     if !context.greater_than_rooted(length, zero)? {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_TRACE_EVENTS_CATEGORY_REQUIRED", "At least one category is required"));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED, "At least one category is required"));
     }
     let original = get(context, options, "categories")?;
     let api = context.host_function_data()?;
@@ -191,7 +191,7 @@ pub(crate) fn initialize(
     let snapshot = string_array(context, original, false)?;
     let roots: Vec<_> = snapshot.iter().map(|s| context.string_rooted(s)).collect();
     let snapshot = context.array_rooted(&roots)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let id = {
         let mut shared = shared.borrow_mut();
         let id = shared.trace.next_handle;
@@ -220,7 +220,7 @@ pub(crate) fn enable(
     let absent = context.undefined();
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if shared.borrow().trace.enabled.contains_key(&id) {
         return Ok(absent);
     }
@@ -255,7 +255,7 @@ pub(crate) fn disable(
     let absent = context.undefined();
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let removed = shared.borrow_mut().trace.enabled.remove(&id);
     if let Some(entry) = removed {
         context.release_root(entry.retained);
@@ -270,9 +270,7 @@ pub(crate) fn enabled(
 ) -> Result<RootId, RootedError> {
     let state = brand(context, object, "enabled")?;
     let id = handle(context, state)?;
-    let enabled = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let enabled = node_state(context)
         .borrow()
         .trace
         .enabled
@@ -296,9 +294,7 @@ pub(crate) fn get_enabled_categories(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let categories = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let categories = node_state(context)
         .borrow()
         .trace
         .enabled_categories();
@@ -341,7 +337,7 @@ pub(crate) fn internal_binding(
     let absent = context.undefined();
     let name = context.to_string(args.first().copied().unwrap_or(absent))?;
     let key = format!("\0binding:{name}");
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(value) = shared.borrow().builtin_cache.get(&key).copied() {
         return Ok(value);
     }
@@ -371,7 +367,7 @@ fn build_internal_binding(
     match built {
         Some(binding) => Ok(binding),
         None => {
-            Err(throw_plain_coded(context, Plain::Error, "ERR_INVALID_MODULE", &format!("No such binding: {name}")))
+            Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::INVALID_MODULE, &format!("No such binding: {name}")))
         }
     }
 }
@@ -769,9 +765,7 @@ pub(crate) fn category_enabled(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let category = required_string(context, args.first().copied().unwrap_or(absent), "category")?;
-    let enabled = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let enabled = node_state(context)
         .borrow()
         .trace
         .category_enabled(&category);
@@ -785,9 +779,7 @@ pub(crate) fn record(
     use super::trace_state::Phase;
     let absent = context.undefined();
     let category = required_string(context, args.get(1).copied().unwrap_or(absent), "category")?;
-    if !context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if !node_state(context)
         .borrow()
         .trace
         .category_enabled(&category)
@@ -819,7 +811,7 @@ pub(crate) fn record(
                 serde_json::from_str(&serialized).map_err(|e| RootedError::host(e.to_string()))?;
         }
     }
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().trace.record(
+    node_state(context).borrow_mut().trace.record(
         &category,
         &name,
         Phase::from_code(phase),
@@ -836,17 +828,13 @@ pub(crate) fn category_buffer(
 ) -> Result<RootId, RootedError> {
     let absent = context.undefined();
     let category = required_string(context, args.first().copied().unwrap_or(absent), "category")?;
-    let enabled = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let enabled = node_state(context)
         .borrow()
         .trace
         .category_enabled(&category);
     let buffer = context.uint8_array_rooted(&[u8::from(enabled)])?;
     let weak = context.host_weak_root(buffer)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .trace
         .category_buffers
@@ -854,7 +842,7 @@ pub(crate) fn category_buffer(
     Ok(buffer)
 }
 fn refresh_category_buffers(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut buffers = std::mem::take(&mut shared.borrow_mut().trace.category_buffers);
     let key = context.string_rooted("0");
     let mut result = Ok(());

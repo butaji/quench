@@ -3,7 +3,7 @@ use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use super::zlib_constants::Mode;
 use crate::host::NodeHost;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 const CACHE: &str = "\0binding:zlib/native";
@@ -46,7 +46,7 @@ fn number(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<usize, R
     }
 }
 fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let keys = shared
         .borrow()
         .zlib_native
@@ -72,7 +72,7 @@ fn payload(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<RootId, R
     c.weak_map_get_rooted(map, handle)
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(v) = shared.borrow().builtin_cache.get(CACHE).copied() {
         return Ok(v);
     }
@@ -176,8 +176,7 @@ fn create_handle(c: &mut Context<'_>, handle: RootId, mode: Mode) -> Result<Root
     let set = get(c, api, "set")?;
     c.call_rooted(set, map, &[handle, data])?;
     let identity = c.host_weak_root(handle)?;
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow_mut()
         .zlib_native
         .entries
@@ -195,7 +194,7 @@ pub(crate) fn initialize(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let i = index(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mode = shared.borrow().zlib_native.entries[i].mode;
     if !matches!(shared.borrow().zlib_native.entries[i].phase, Phase::New) {
         return Err(fail(c, "Compression handle already initialized"));
@@ -228,7 +227,7 @@ pub(crate) fn initialize(
             } else {
                 "Initialization failed"
             };
-            return Err(throw_plain_coded(c, Plain::Error, "ERR_ZLIB_INITIALIZATION_FAILED", init_message));
+            return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::ZLIB_INITIALIZATION_FAILED, init_message));
         }
     };
     let data = payload(c, api, handle)?;
@@ -250,7 +249,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         return Ok(None);
     };
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "pledgedSrcSize must be a number"));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "pledgedSrcSize must be a number"));
     };
     let message =
         if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_JS_INTEGER {
@@ -260,7 +259,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         } else {
             return Ok(Some(number as u64));
         };
-    Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", message))
+    Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, message))
 }
 fn dictionary_bytes(
     c: &mut Context<'_>,
@@ -273,7 +272,7 @@ fn dictionary_bytes(
     if let Some(bytes) = c.view_bytes_rooted(value) {
         return Ok(Some(bytes));
     }
-    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "dictionary must be an ArrayBufferView if provided"))
+    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "dictionary must be an ArrayBufferView if provided"))
 }
 fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, RootedError> {
     let params = args
@@ -412,7 +411,7 @@ pub(crate) fn write_sync(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let i = index(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let write = arguments(c, args)?;
     let api = c.host_function_data()?;
     let phase = std::mem::replace(&mut shared.borrow_mut().zlib_native.entries[i].phase, Phase::New);
@@ -440,7 +439,7 @@ pub(crate) fn write_sync(
 fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let callback =
         c.host_function_with_data(crate::host::shared_vm::operation!("zlibNativePoll"), data)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let id = shared
         .borrow_mut()
         .scheduler
@@ -468,7 +467,7 @@ pub(crate) fn write(
     let i = index(c, handle)?;
     let write = arguments(c, args)?;
     let api = c.host_function_data()?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let phase = std::mem::replace(&mut shared.borrow_mut().zlib_native.entries[i].phase, Phase::New);
     let mut engine = match phase {
         Phase::Ready(engine) => engine,
@@ -509,7 +508,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let api = get(c, data, "0")?;
     let handle = get(c, data, "1")?;
     let i = index(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let completed = {
         let state = shared.borrow();
         match &state.zlib_native.entries[i].phase {
@@ -578,7 +577,7 @@ fn close_handle(c: &mut Context<'_>, api: RootId, handle: RootId) -> Result<(), 
     let Some(i) = find_index(c, handle)? else {
         return Ok(());
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if matches!(shared.borrow().zlib_native.entries[i].phase, Phase::Busy(_)) {
         shared.borrow_mut().zlib_native.entries[i].close_requested = true;
         return Ok(());
@@ -620,7 +619,7 @@ fn with_engine(
     operation: impl FnOnce(&mut Engine) -> Result<(), Failure>,
 ) -> Result<RootId, RootedError> {
     let i = index(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = match &mut shared.borrow_mut().zlib_native.entries[i].phase {
         Phase::Ready(engine) => Some(operation(engine)),
         Phase::Busy(_) => None,

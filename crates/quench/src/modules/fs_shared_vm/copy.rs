@@ -4,7 +4,7 @@
 use super::api::{Call, Reply};
 use super::args::{self, FsPath};
 use super::failure::{self, Coded, Syscall};
-use crate::modules::js::{Context, get, is_undefined};
+use crate::modules::js::{Context, get, is_undefined, node_state};
 use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ fn options(c: &mut Context<'_>, value: RootId, sync: bool) -> Result<Options, Ro
     options.mode = super::ops::valid_mode(c, mode, super::ops::MAX_COPY_MODE, 0)?;
     if options.dereference && options.verbatim_symlinks {
         let error = c.type_error_rooted("The 'dereference' and 'verbatimSymlinks' options are mutually exclusive")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INCOMPATIBLE_OPTION_PAIR")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INCOMPATIBLE_OPTION_PAIR)?;
         return Err(c.throw(error));
     }
     let filter = get(c, value, "filter")?;
@@ -100,14 +100,14 @@ impl Copy {
     fn refuse(&self, c: &mut Context<'_>, refusal: Refusal, source: &str, destination: &str) -> RootedError {
         if self.options.sync {
             let (code, message) = match refusal {
-                Refusal::Same => ("ERR_FS_CP_EINVAL", format!("src and dest cannot be the same {destination}")),
-                Refusal::DirectoryToNonDirectory => ("ERR_FS_CP_DIR_TO_NON_DIR", format!("Cannot overwrite non-directory {destination} with directory {source}")),
-                Refusal::NonDirectoryToDirectory => ("ERR_FS_CP_NON_DIR_TO_DIR", format!("Cannot overwrite directory {destination} with non-directory {source}")),
-                Refusal::Subdirectory => ("ERR_FS_CP_EINVAL", format!("Cannot copy {} to a subdirectory of self {destination}", directory_text(source))),
-                Refusal::Directory => ("ERR_FS_EISDIR", format!("Recursive option not enabled, cannot copy a directory: {}", directory_text(source))),
-                Refusal::Socket => ("ERR_FS_CP_SOCKET", format!("Cannot copy a socket file: {destination}")),
-                Refusal::Fifo => ("ERR_FS_CP_FIFO_PIPE", format!("Cannot copy a FIFO pipe: {destination}")),
-                Refusal::Unknown => ("ERR_FS_CP_UNKNOWN", format!("Cannot copy an unknown file type: {destination}")),
+                Refusal::Same => (crate::modules::codes::FS_CP_EINVAL, format!("src and dest cannot be the same {destination}")),
+                Refusal::DirectoryToNonDirectory => (crate::modules::codes::FS_CP_DIR_TO_NON_DIR, format!("Cannot overwrite non-directory {destination} with directory {source}")),
+                Refusal::NonDirectoryToDirectory => (crate::modules::codes::FS_CP_NON_DIR_TO_DIR, format!("Cannot overwrite directory {destination} with non-directory {source}")),
+                Refusal::Subdirectory => (crate::modules::codes::FS_CP_EINVAL, format!("Cannot copy {} to a subdirectory of self {destination}", directory_text(source))),
+                Refusal::Directory => (crate::modules::codes::FS_EISDIR, format!("Recursive option not enabled, cannot copy a directory: {}", directory_text(source))),
+                Refusal::Socket => (crate::modules::codes::FS_CP_SOCKET, format!("Cannot copy a socket file: {destination}")),
+                Refusal::Fifo => (crate::modules::codes::FS_CP_FIFO_PIPE, format!("Cannot copy a FIFO pipe: {destination}")),
+                Refusal::Unknown => (crate::modules::codes::FS_CP_UNKNOWN, format!("Cannot copy an unknown file type: {destination}")),
             };
             return failure::plain(c, code, &message, false);
         }
@@ -140,7 +140,7 @@ impl Copy {
         if c.is_promise_rooted(verdict)? {
             if self.options.sync {
                 let error = c.type_error_rooted("Expected a boolean to be returned from the \"filter\" function but got an instance of Promise.")?;
-                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_RETURN_VALUE")?;
+                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_RETURN_VALUE)?;
                 return Err(c.throw(error));
             }
             if let Some(PromiseSnapshot::Fulfilled(value)) = c.promise_snapshot_rooted(verdict)? {
@@ -276,7 +276,7 @@ impl Copy {
     fn link(&self, c: &mut Context<'_>, source: &FsPath, destination: &FsPath) -> Result<(), RootedError> {
         let target = std::fs::read_link(&source.io);
         let mut target = failure::check(c, target, Syscall::at("readlink", &source.shown))?;
-        let cwd = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+        let cwd = node_state(c).borrow().cwd.clone();
         let cwd = cwd.current_path().map_err(|error| RootedError::host(error.to_string()))?;
         let cwd = cwd.to_string_lossy();
         if !self.options.verbatim_symlinks && target.is_relative() {

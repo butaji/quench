@@ -75,11 +75,11 @@ impl Codec {
                     .get(index)
                     .is_some_and(|parameter| encoder.set_parameter(*parameter, value));
                 if !accepted {
-                    return Err(failure("Setting parameter failed", "ERR_BROTLI_PARAM_SET_FAILED"));
+                    return Err(failure("Setting parameter failed", crate::modules::codes::BROTLI_PARAM_SET_FAILED));
                 }
             }
             if dictionary.is_some() {
-                return Err(failure("Failed to attach brotli dictionary", "ERR_ZLIB_DICTIONARY_LOAD_FAILED"));
+                return Err(failure("Failed to attach brotli dictionary", crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED));
             }
             return Ok(Self::Encoder(encoder));
         }
@@ -96,7 +96,7 @@ impl Codec {
             if index == DECODER_PARAM_LARGE_WINDOW {
                 decoder.large_window = value != 0;
             } else if index > DECODER_PARAM_LARGE_WINDOW {
-                return Err(failure("Setting parameter failed", "ERR_BROTLI_PARAM_SET_FAILED"));
+                return Err(failure("Setting parameter failed", crate::modules::codes::BROTLI_PARAM_SET_FAILED));
             }
         }
         Ok(Self::Decoder(decoder))
@@ -113,7 +113,7 @@ impl Codec {
         match self {
             Self::Encoder(encoder) => {
                 let operation = operation(flush)
-                    .ok_or_else(|| failure("Compression failed", "ERR_BROTLI_COMPRESSION_FAILED"))?;
+                    .ok_or_else(|| failure("Compression failed", crate::modules::codes::BROTLI_COMPRESSION_FAILED))?;
                 let compressed = encoder.compress_stream(
                     operation,
                     &mut available_in,
@@ -126,7 +126,7 @@ impl Codec {
                     &mut |_, _, _, _| (),
                 );
                 if !compressed {
-                    return Err(failure("Compression failed", "ERR_BROTLI_COMPRESSION_FAILED"));
+                    return Err(failure("Compression failed", crate::modules::codes::BROTLI_COMPRESSION_FAILED));
                 }
             }
             Self::Decoder(decoder) => {

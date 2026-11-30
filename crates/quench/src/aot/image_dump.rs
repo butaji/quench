@@ -546,15 +546,20 @@ pub(crate) fn finish(
             }
             let now = &bytes[(start - base) as usize..(stop - base) as usize];
             let then = before(start, now.len());
-            for (index, (a, b)) in now.iter().zip(&then).enumerate() {
-                if a == b {
-                    continue;
+            // Whole aligned words: a changed word whose byte happens to equal its initial one (a
+            // random seed's, say) would otherwise split its patch, and the image's shape, and the
+            // cost of adopting it, would differ from one build to the next.
+            let mut at = start;
+            while at < stop {
+                let next = (at + 1).next_multiple_of(8).min(stop);
+                let range = (at - start) as usize..(next - start) as usize;
+                if now[range.clone()] != then[range.clone()] {
+                    match patches.last_mut() {
+                        Some((place, patch)) if *place + patch.len() as u64 == at => patch.extend_from_slice(&now[range]),
+                        _ => patches.push((at, now[range].to_vec())),
+                    }
                 }
-                let at = start + index as u64;
-                match patches.last_mut() {
-                    Some((place, patch)) if *place + patch.len() as u64 == at => patch.push(*a),
-                    _ => patches.push((at, vec![*a])),
-                }
+                at = next;
             }
         }
         patches

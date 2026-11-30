@@ -295,7 +295,7 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
         return Err(throw_coded(
             c,
             ErrorClass::TypeError,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
             &format!("The argument 'scheduling' must be one of: 'fifo', 'lifo'. Received {shown}"),
         ));
     }
@@ -312,7 +312,7 @@ fn construct(c: &mut Context<'_>, this: RootId, options: RootId) -> Outcome {
             return Err(throw_coded(
                 c,
                 ErrorClass::RangeError,
-                "ERR_OUT_OF_RANGE",
+                crate::modules::codes::OUT_OF_RANGE,
                 &format!("The value of \"maxTotalSockets\" is out of range. It must be >= 1. Received {received}"),
             ));
         }

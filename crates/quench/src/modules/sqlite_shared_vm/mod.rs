@@ -7,7 +7,7 @@ pub(crate) mod values;
 
 use crate::modules::host_members::{accessors, function, Members};
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
-use crate::modules::js::{get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, get, node_state, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use turso_core::{Connection, LimboError};
@@ -110,12 +110,12 @@ pub(crate) fn define_accessors<M: Members>(c: &mut Context<'_>, target: RootId, 
 /// The hidden private symbol that keys `kind`'s index, created once per process.
 fn key(c: &mut Context<'_>, kind: Kind) -> Result<RootId, RootedError> {
     let slot = kind as usize;
-    if let Some(key) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().sqlite.get::<State>().and_then(|state| state.keys[slot]) {
+    if let Some(key) = node_state(c).borrow().sqlite.get::<State>().and_then(|state| state.keys[slot]) {
         return Ok(key);
     }
     let symbol = c.private_symbol_rooted(Some("sqlite"));
     let key = c.retain(symbol)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().sqlite.get_or_default::<State>().keys[slot] = Some(key);
+    node_state(c).borrow_mut().sqlite.get_or_default::<State>().keys[slot] = Some(key);
     Ok(key)
 }
 
@@ -145,7 +145,7 @@ pub(crate) fn iterator_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError
 
 /// Runs `f` over the process's engine state. `f` must not call into the guest.
 pub(crate) fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut guard = shared.borrow_mut();
     f(guard.sqlite.get_or_default())
 }
@@ -191,7 +191,7 @@ pub(crate) fn throw(c: &mut Context<'_>, failure: Failure) -> RootedError {
 /// `ERR_INVALID_THIS` for a method called on something that is not a `class` instance.
 pub(crate) fn invalid_this(c: &mut Context<'_>, class: &'static str) -> RootedError {
     let message = format!("Value of \"this\" must be of type {class}");
-    throw(c, Failure::Type("ERR_INVALID_THIS", message))
+    throw(c, Failure::Type(crate::modules::codes::INVALID_THIS, message))
 }
 
 /// The string `value` holds, or `ERR_INVALID_ARG_TYPE` naming `name`.
@@ -216,7 +216,7 @@ pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<RootId, Roo
         Some(target) => Ok(target),
         None => {
             let message = format!("Class constructor {name} cannot be invoked without 'new'");
-            Err(throw(c, Failure::Type("ERR_CONSTRUCT_CALL_REQUIRED", message)))
+            Err(throw(c, Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message)))
         }
     }
 }

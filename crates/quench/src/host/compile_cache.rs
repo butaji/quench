@@ -71,8 +71,8 @@ impl CompileCache {
             }
             hasher.finish()
         };
-        let build = directory.join(format!("{:016x}", self.build));
-        Some(CacheEntry { path: build.join(format!("{:016x}{:016x}.{ENTRY_EXTENSION}", hash(KEY_SEEDS[0]), hash(KEY_SEEDS[1]))) })
+        let build = directory.join(hex16(self.build));
+        Some(CacheEntry { path: build.join(format!("{}{}.{ENTRY_EXTENSION}", hex16(hash(KEY_SEEDS[0])), hex16(hash(KEY_SEEDS[1])))) })
     }
 }
 
@@ -179,6 +179,17 @@ const MINIMUM_PAGE_BYTES: usize = 4096;
 #[cfg(not(unix))]
 pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptBytes> {
     std::fs::read(path).ok().map(|bytes| std::rc::Rc::new(bytes) as quench_runtime::KeptBytes)
+}
+
+/// `value` as 16 lowercase hex digits, the name a cache file or directory takes: a fixed
+/// amount of work whatever the value, unlike `{:016x}`, whose padding costs per leading zero.
+pub(crate) fn hex16(value: u64) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = [0; 16];
+    for (at, digit) in text.iter_mut().enumerate() {
+        *digit = DIGITS[(value >> (60 - 4 * at)) as usize & 0xf];
+    }
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// The running executable's path, size and modification time with the runtime ABI: a rebuild

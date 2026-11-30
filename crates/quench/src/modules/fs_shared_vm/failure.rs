@@ -90,14 +90,14 @@ pub(crate) enum Coded {
 impl Coded {
     fn describe(self) -> (&'static str, &'static str, &'static str, i32) {
         match self {
-            Self::IsDirectory => ("ERR_FS_EISDIR", "Path is a directory", "EISDIR", libc::EISDIR),
-            Self::CopyInvalid => ("ERR_FS_CP_EINVAL", "Invalid src or dest", "EINVAL", libc::EINVAL),
-            Self::CopyDirectoryToNonDirectory => ("ERR_FS_CP_DIR_TO_NON_DIR", "Cannot overwrite non-directory with directory", "EISDIR", libc::EISDIR),
-            Self::CopyNonDirectoryToDirectory => ("ERR_FS_CP_NON_DIR_TO_DIR", "Cannot overwrite directory with non-directory", "ENOTDIR", libc::ENOTDIR),
-            Self::CopyExists => ("ERR_FS_CP_EEXIST", "Target already exists", "EEXIST", libc::EEXIST),
-            Self::CopySocket => ("ERR_FS_CP_SOCKET", "Cannot copy a socket file", "EINVAL", libc::EINVAL),
-            Self::CopyFifo => ("ERR_FS_CP_FIFO_PIPE", "Cannot copy a FIFO pipe", "EINVAL", libc::EINVAL),
-            Self::CopyUnknown => ("ERR_FS_CP_UNKNOWN", "Cannot copy an unknown file type", "EINVAL", libc::EINVAL),
+            Self::IsDirectory => (crate::modules::codes::FS_EISDIR, "Path is a directory", "EISDIR", libc::EISDIR),
+            Self::CopyInvalid => (crate::modules::codes::FS_CP_EINVAL, "Invalid src or dest", "EINVAL", libc::EINVAL),
+            Self::CopyDirectoryToNonDirectory => (crate::modules::codes::FS_CP_DIR_TO_NON_DIR, "Cannot overwrite non-directory with directory", "EISDIR", libc::EISDIR),
+            Self::CopyNonDirectoryToDirectory => (crate::modules::codes::FS_CP_NON_DIR_TO_DIR, "Cannot overwrite directory with non-directory", "ENOTDIR", libc::ENOTDIR),
+            Self::CopyExists => (crate::modules::codes::FS_CP_EEXIST, "Target already exists", "EEXIST", libc::EEXIST),
+            Self::CopySocket => (crate::modules::codes::FS_CP_SOCKET, "Cannot copy a socket file", "EINVAL", libc::EINVAL),
+            Self::CopyFifo => (crate::modules::codes::FS_CP_FIFO_PIPE, "Cannot copy a FIFO pipe", "EINVAL", libc::EINVAL),
+            Self::CopyUnknown => (crate::modules::codes::FS_CP_UNKNOWN, "Cannot copy an unknown file type", "EINVAL", libc::EINVAL),
         }
     }
 }
@@ -143,7 +143,7 @@ pub(crate) fn out_of_range(c: &mut Context<'_>, name: &str, requirement: &str, v
     let built = (|| -> Result<RootedError, RootedError> {
         let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
         let message = format!("The value of \"{name}\" is out of range. It must be {requirement}. Received {received}");
-        Ok(plain(c, "ERR_OUT_OF_RANGE", &message, true))
+        Ok(plain(c, crate::modules::codes::OUT_OF_RANGE, &message, true))
     })();
     match built {
         Ok(error) | Err(error) => error,

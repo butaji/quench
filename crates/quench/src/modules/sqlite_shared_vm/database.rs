@@ -116,7 +116,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let [label] = captured::<1>(c)?;
             let name = c.string_text(label)?.unwrap_or_else(|| "this feature".to_owned());
             let message = format!("{name} is not supported by this SQLite engine");
-            Err(throw(c, Failure::Coded("ERR_INVALID_STATE", message)))
+            Err(throw(c, Failure::Coded(crate::modules::codes::INVALID_STATE, message)))
         }
     }
 }
@@ -195,7 +195,7 @@ fn open_index(c: &mut Context<'_>, index: usize) -> Result<(), RootedError> {
     let result = with_state(c, |state| -> Result<(), Failure> {
         let handle = &mut state.databases[index];
         if handle.connection.is_some() {
-            return Err(Failure::Coded("ERR_INVALID_STATE", "database is already open".to_owned()));
+            return Err(Failure::Coded(crate::modules::codes::INVALID_STATE, "database is already open".to_owned()));
         }
         handle.connection = Some(open_connection_for(handle)?);
         Ok(())
@@ -280,5 +280,5 @@ pub(crate) fn open_connection(c: &mut Context<'_>, index: usize) -> Result<Arc<C
 
 /// The error for a closed database.
 pub(crate) fn not_open() -> Failure {
-    Failure::Coded("ERR_INVALID_STATE", "database is not open".to_owned())
+    Failure::Coded(crate::modules::codes::INVALID_STATE, "database is not open".to_owned())
 }

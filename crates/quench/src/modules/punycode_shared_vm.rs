@@ -1,6 +1,6 @@
 //! `node:punycode` in Rust: Punycode.js (RFC 3492 Bootstring), which lib/punycode.js is.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// Punycode.js's `version`.
@@ -262,9 +262,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     let inside = super::util_shared_vm::is_inside_node_modules(c, undefined, &[frames])?;
     if !c.truthy_rooted(inside)? {
-        let process = c
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(c)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;

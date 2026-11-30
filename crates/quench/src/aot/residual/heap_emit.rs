@@ -6,7 +6,9 @@ use super::emit::{Emitter, Held};
 use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{ConstructArguments, FieldLookup, Op, RegisterWindow, WideInstruction};
+use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, StoreAt};
+use quench_runtime::bytecode::{ConstructArguments, Decoder, FieldLookup, ImmediateRole, RegisterWindow, WideInstruction};
+use quench_runtime::staged::sealed;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 
 impl Emitter<'_, '_> {
@@ -36,61 +38,57 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// The address of field `atom` of the object `base` of kind `object` (one class, or a union whose
-    /// classes keep it at one place), and the field's kind.
-    fn field_at(&mut self, base: ir::Value, object: &Val, atom: u32) -> Result<(ir::Value, usize, Val), String> {
+    /// The place of field `atom` of an object of kind `object` (one class, or a union whose classes
+    /// keep it at one place), and the field's kind.
+    fn field_place(&self, object: &Val, atom: u32) -> Result<(sealed::Place, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
         };
         let (offset, kind) = self.module.analysis.field_place(&classes, atom)?;
-        Ok((base, offset, kind))
+        Ok((super::object_emit::place(offset, &kind)?, kind))
     }
 
-    /// A field store: `held`, of kind `value`, at its field of the object `this` or a register holds.
-    pub(super) fn store_field(&mut self, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        let (base, target) = match instruction.op() {
-            Op::SetThisField => {
-                let var = self.vars.get(self.b, Key::This);
-                (self.b.use_var(var), self.kinds.this.clone())
-            }
-            _ => {
-                let kind = kinds::register(state, instruction.register_b())?;
-                if matches!(kind, Val::Prototype(_)) { return Ok(()); }
-                let Held::Pointer(base) = self.read(usize::from(instruction.register_b()), &kind) else { return Err("a field store to no object".into()) };
-                (base, kind)
-            }
-        };
-        // A store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
-        let (record, offset, field) = self.field_at(base, &target, instruction.atom_index())?;
-        let kind = kinds::register(state, instruction.register_a())?;
-        let value = match (self.read(usize::from(instruction.register_a()), &kind), field.rank()) {
-            (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
-            (Held::Pointer(value), None) if field.is_pointer() => value,
-            _ => return Err(format!("a store of {kind:?} to a field of {field:?}")),
-        };
-        self.store_word(record, offset, &field, value)?;
-        Ok(())
-    }
-
-    /// A field read: of an object (one load), or of a host object (`process.argv.length`).
-    pub(super) fn get_field(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else { return Err("a field read by site".into()) };
-        // A method or a prototype the build knows whole: no code.
-        if matches!(self.after(pc)?[usize::from(instruction.result_register())], Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) { return Ok(Held::Known); }
-        let (kind, held) = match base.register_index() {
-            Some(register) => { let kind = kinds::register(state, register)?; let held = self.read(usize::from(register), &kind); (kind, held) }
-            None => (self.kinds.this.clone(), self.this()),
-        };
-        if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
-            return Ok(match self.after(pc)?[usize::from(instruction.result_register())] {
-                Val::Int32 => Held::Number(self.edge_call(Edge::ArgumentCount, &[])[0], kinds::RANK_INT32),
-                _ => Held::Known,
-            });
+    /// The property plans of the instruction at `pc` (`closed::ClosedPlans`), read off the layout facts: a
+    /// named read's place or the value the build holds for it, a named store's place or nothing to do.
+    pub(super) fn plans(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<ClosedPlans, String> {
+        if instruction.op().staged() != Some(Decoder::Property) { return Ok(ClosedPlans::default()) }
+        if instruction.op().immediate_role() == ImmediateRole::FieldLookup {
+            return Ok(ClosedPlans { field: Some(self.field_read(pc, state, instruction)?), store: None });
         }
-        let Held::Pointer(base) = held else { return Err("a field of no object".into()) };
-        let (record, offset, field) = self.field_at(base, &kind, atom)?;
-        self.load_word(record, offset, &field)
+        Ok(ClosedPlans { field: None, store: Some(self.field_store(state, instruction)?) })
+    }
+
+    /// Where a named read of an object's field is: its place, or a method or prototype the build knows
+    /// whole (no code), or a host object's value read at the edge (`process.argv.length`).
+    fn field_read(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<FieldAt, String> {
+        let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else { return Err("a field read by site".into()) };
+        let result = self.after(pc)?[usize::from(instruction.result_register())].clone();
+        if matches!(result, Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) { return Ok(FieldAt::Known(None)); }
+        let kind = match base.register_index() { Some(register) => kinds::register(state, register)?, None => self.kinds.this.clone() };
+        if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
+            return Ok(FieldAt::Known(match result {
+                Val::Int32 => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
+                _ => None,
+            }));
+        }
+        Ok(FieldAt::Sealed(self.field_place(&kind, atom)?.0))
+    }
+
+    /// Where a named store goes: its field's place, where the value's kind is one the field holds; a
+    /// store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
+    fn field_store(&self, state: &[Val], instruction: WideInstruction) -> Result<StoreAt, String> {
+        let target = match instruction.field_store_register() { Some(register) => kinds::register(state, register)?, None => self.kinds.this.clone() };
+        if matches!(target, Val::Prototype(_)) { return Ok(StoreAt::Folded); }
+        let (place, field) = self.field_place(&target, instruction.atom_index())?;
+        let value = kinds::register(state, instruction.register_a())?;
+        let holds = match (value.rank(), field.rank()) {
+            (Some(from), Some(to)) => from <= to,
+            (None, None) => value.is_pointer() && field.is_pointer(),
+            _ => false,
+        };
+        if !holds { return Err(format!("a store of {value:?} to a field of {field:?}")); }
+        Ok(StoreAt::Sealed(place))
     }
 
     /// A construction of a known function: an object of its class from the arena, which the

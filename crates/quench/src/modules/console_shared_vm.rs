@@ -9,7 +9,7 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 /// The global console (`facade`).
 const CONSOLE: &str = "\0node/console/global";
 
-use crate::modules::keys::STDOUT;
+use crate::{modules::keys::STDOUT, modules::js::node_state};
 use crate::modules::keys::STDERR;
 /// Set once `internal/util/inspect.js` has loaded: from then on its options
 /// (`inspect.defaultOptions`) may differ from Node's defaults, so `log` leaves every
@@ -97,12 +97,12 @@ const WRITERS: [Stream; 5] = [Stream::Stdout, Stream::Stdout, Stream::Stdout, St
 const FORMAT_SPECIFIER: char = '%';
 
 fn cached(context: &mut NativeContext<'_>, name: &str) -> Option<RootId> {
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(name).copied()
+    node_state(context).borrow().builtin_cache.get(name).copied()
 }
 
 fn cache(context: &mut NativeContext<'_>, name: &str, value: RootId) -> Result<(), RootedError> {
     let value = context.retain(value)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(name.into(), value);
+    node_state(context).borrow_mut().builtin_cache.insert(name.into(), value);
     Ok(())
 }
 
@@ -521,9 +521,7 @@ fn may_colorize(context: &mut NativeContext<'_>, stream: Stream) -> Result<bool,
     if let Some(colorize) = crate::aot::prefix::colorize(context, stream.descriptor())? {
         return Ok(colorize);
     }
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -560,9 +558,7 @@ pub(super) fn write_stream(context: &mut NativeContext<'_>, stream: Stream, text
     let stream = match cached(context, stream.cache_key()) {
         Some(cached_stream) => cached_stream,
         None => {
-            let process = context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            let process = node_state(context)
                 .borrow()
                 .process_module
                 .ok_or_else(|| RootedError::host("process is not initialized"))?;

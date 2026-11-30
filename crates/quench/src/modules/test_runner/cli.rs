@@ -216,7 +216,7 @@ fn file_failure(file: &str, code: Option<i32>, signal: Option<String>, started: 
         ("exitCode".to_owned(), code.map_or(Yaml::Null, |code| Yaml::Scalar(code.to_string()))),
         ("signal".to_owned(), signal.as_deref().map_or(Yaml::Null, |signal| Yaml::Scalar(quoted(signal)))),
         ("error".to_owned(), Yaml::Scalar(quoted(FILE_FAILURE))),
-        ("code".to_owned(), Yaml::Scalar(quoted("ERR_TEST_FAILURE"))),
+        ("code".to_owned(), Yaml::Scalar(quoted(crate::modules::codes::TEST_FAILURE))),
     ];
     TestReport {
         name,

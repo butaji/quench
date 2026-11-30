@@ -107,7 +107,7 @@ fn handle_fd(c: &mut Context<'_>, this: RootId) -> Result<i32, RootedError> {
         Some(fd) => Ok(fd),
         None => {
             let error = c.type_error_rooted("Value of \"this\" must be of type FileHandle")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
             Err(c.throw(error))
         }
     }

@@ -1,6 +1,7 @@
 //! `node:os` in Rust: lib/os.js over the native OS binding on Unix, and the host facts
 //! `sysinfo` reports elsewhere.
 
+use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(target_os = "macos"))]
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -380,9 +381,7 @@ pub(crate) fn checked(
 
 #[cfg(unix)]
 fn process_property(context: &mut NativeContext<'_>, name: &str) -> Result<RootId, RootedError> {
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;

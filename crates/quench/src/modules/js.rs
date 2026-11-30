@@ -6,10 +6,44 @@ use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
 
+use crate::host::{NodeHost, SharedNodeState};
+use std::{cell::RefCell, rc::Rc};
+
 /// A binding step that yields a value.
 pub(crate) type Outcome = Result<RootId, RootedError>;
 /// A binding step run for its effect.
 pub(crate) type Done = Result<(), RootedError>;
+
+/// A context running inside the Node host: a binding's or a collection hook's.
+pub(crate) trait InNodeHost {
+    fn node_host(&mut self) -> &mut NodeHost;
+}
+
+impl InNodeHost for Context<'_> {
+    #[inline]
+    fn node_host(&mut self) -> &mut NodeHost {
+        self.host_as::<NodeHost>()
+    }
+}
+
+impl InNodeHost for quench_runtime::CollectionContext<'_> {
+    #[inline]
+    fn node_host(&mut self) -> &mut NodeHost {
+        self.host_as::<NodeHost>()
+    }
+}
+
+/// The Node host a binding runs in.
+#[inline]
+pub(crate) fn node_host(c: &mut impl InNodeHost) -> &mut NodeHost {
+    c.node_host()
+}
+
+/// The Node host's shared state: the loop, handles and process facts every binding reads.
+#[inline]
+pub(crate) fn node_state(c: &mut impl InNodeHost) -> Rc<RefCell<SharedNodeState>> {
+    c.node_host().shared_state()
+}
 
 /// Argument `index` of a call, `undefined` where absent.
 #[inline]

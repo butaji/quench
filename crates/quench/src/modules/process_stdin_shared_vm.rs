@@ -1,6 +1,7 @@
 //! Lazily created stdin and nonblocking host-loop admission of OS input.
 #[cfg(unix)]
 mod platform {
+    use crate::modules::js::node_state;
     use crate::host::NodeHost;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
 
@@ -86,7 +87,7 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         if let Some(stream) = state.borrow().stdin.stream {
             return Ok(stream);
         }
@@ -137,9 +138,7 @@ mod platform {
         _: RootId,
         _: &[RootId],
     ) -> Result<RootId, RootedError> {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .stdin
             .requested = true;
@@ -157,9 +156,7 @@ mod platform {
         receiver: RootId,
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .stdin
             .requested = false;
@@ -174,9 +171,7 @@ mod platform {
     ) -> Result<RootId, RootedError> {
         let data = context.host_function_data()?;
         let referenced = context.truthy_rooted(data)?;
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow_mut()
             .stdin
             .referenced = referenced;
@@ -189,7 +184,7 @@ mod platform {
         args: &[RootId],
     ) -> Result<RootId, RootedError> {
         {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             let mut state = shared.borrow_mut();
             state.stdin.ended = true;
             state.stdin.requested = false;
@@ -288,12 +283,10 @@ mod platform {
         let key = context.string_rooted("destroyed");
         let destroyed = context.get_property_rooted(stream, key)?;
         if context.truthy_rooted(destroyed)? {
-            context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.ended = true;
             return Ok(context.undefined());
         }
-        let pending = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let pending = node_state(context)
             .borrow_mut()
             .stdin
             .pending
@@ -302,7 +295,7 @@ mod platform {
         let bytes = match pending {
             Ok(bytes) => bytes,
             Err(error) => {
-                context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+                node_state(context).borrow_mut().stdin.ended = true;
                 let code = error.raw_os_error().map(|errno| {
                     super::super::util_system_error_shared_vm::system_error_name(-f64::from(errno))
                 });
@@ -325,7 +318,7 @@ mod platform {
             }
         };
         let value = if bytes.is_empty() {
-            context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().stdin.ended = true;
+            node_state(context).borrow_mut().stdin.ended = true;
             context.null()
         } else {
             // One copy of the bytes, in a Uint8Array's store, which `Buffer.from(arrayBuffer)`

@@ -124,10 +124,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(self.registers + instruction.local_slot(), &kind, held);
                 return self.jump(pc, pc + 1);
             }
-            Op::SetThisField | Op::SetField => {
-                self.store_field(&state, instruction)?;
-                return self.jump(pc, pc + 1);
-            }
             Op::Call => self.call(pc, &state, instruction)?,
             Op::Construct => self.construct(pc, &state, instruction)?,
             _ => self.value(pc, &state, instruction)?,
@@ -272,7 +268,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
-            Op::GetField => self.get_field(pc, state, instruction)?,
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),

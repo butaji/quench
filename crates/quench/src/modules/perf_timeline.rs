@@ -162,7 +162,7 @@ const LIST_METHODS: [Method; 3] = [
 ];
 
 fn timeline<T>(c: &mut Context<'_>, f: impl FnOnce(&mut Timeline) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     let mut state = shared.borrow_mut();
     f(&mut state.performance_native.timeline)
 }
@@ -518,7 +518,7 @@ fn invalid_timestamp(c: &mut Context<'_>, value: RootId) -> RootedError {
         Ok(text) => text,
         Err(error) => return error,
     };
-    coded_error(c, false, "ERR_PERFORMANCE_INVALID_TIMESTAMP", &format!("{text} is not a valid timestamp"))
+    coded_error(c, false, crate::modules::codes::PERFORMANCE_INVALID_TIMESTAMP, &format!("{text} is not a valid timestamp"))
 }
 
 fn invalid_name(c: &mut Context<'_>, name: &str) -> RootedError {
@@ -584,7 +584,7 @@ pub(super) fn mark(c: &mut Context<'_>, name: RootId, options: RootId) -> Outcom
 }
 
 fn invalid_measure(c: &mut Context<'_>, message: &str) -> RootedError {
-    coded_error(c, false, "ERR_PERFORMANCE_MEASURE_INVALID_OPTIONS", message)
+    coded_error(c, false, crate::modules::codes::PERFORMANCE_MEASURE_INVALID_OPTIONS, message)
 }
 
 /// `calculateStartDuration(startOrMeasureOptions, endMark)`: the measure's start and

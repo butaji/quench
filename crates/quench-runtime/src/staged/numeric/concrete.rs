@@ -74,6 +74,11 @@ impl NumericStage for super::super::Concrete {
         let result = match checked { Some(result) => result, None => operation.apply(&mut WrappingInt32Stage, left, right) };
         (u64::from(result as u32), overflowed)
     }
+    /// The wrapped result alone: wrapping int32 arithmetic, with no checked attempt first.
+    #[inline(always)]
+    fn int_wrapping(&mut self, operation: NumberArithmetic, left: u64, right: u64) -> u64 {
+        u64::from(operation.apply(&mut WrappingInt32Stage, int32(left), int32(right)) as u32)
+    }
     #[inline(always)]
     fn float_remainder(&mut self, left: u64, right: u64) -> u64 {
         crate::vm::operations::remainder(f64::from_bits(left), f64::from_bits(right)).to_bits()

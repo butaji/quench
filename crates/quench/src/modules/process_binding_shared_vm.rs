@@ -1,5 +1,5 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{plain_coded, Plain}, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 include!("node_legacy_bindings.rs");
 
@@ -45,12 +45,12 @@ pub(crate) fn binding(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let permission_enabled = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
     };
     if permission_enabled {
-        let error = plain_coded(context, Plain::Error, "ERR_ACCESS_DENIED", "process.binding")?;
+        let error = plain_coded(context, Plain::Error, crate::modules::codes::ACCESS_DENIED, "process.binding")?;
         for (name, value) in [
             ("permission", ""),
             ("resource", ""),
@@ -63,9 +63,7 @@ pub(crate) fn binding(
     }
     let (name, value) = name(context, args)?;
     if RUNTIME_DEPRECATED_BINDINGS.contains(&name.as_str()) {
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process binding owner unavailable"))?;

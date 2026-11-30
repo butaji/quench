@@ -5,7 +5,7 @@
 //! `cursor`, `history`, ...) and its private fields under the symbols Node names them with;
 //! the legacy `readline.Interface` exposes those as `_`-prefixed members.
 
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{plain_coded, Plain}, modules::js::node_state};
 use super::stream_shared_vm::{
     emit, inherit, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member, Class,
 };
@@ -86,7 +86,7 @@ const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 // ---------------------------------------------------------------------------------------
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let found = shared.borrow().builtin_cache.get(&which.cache_key()).copied();
     if let Some(symbol) = found {
         return Ok(symbol);
@@ -191,7 +191,7 @@ fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
 /// `ERR_USE_AFTER_CLOSE('readline')`.
 fn use_after_close(c: &mut Context<'_>) -> RootedError {
     let built = c.error_rooted("readline was closed").and_then(|error| {
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_USE_AFTER_CLOSE")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::USE_AFTER_CLOSE)?;
         Ok(error)
     });
     thrown(c, built)
@@ -243,7 +243,7 @@ pub(crate) fn cursor_to(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outc
     }
     let Some(column) = number_of(c, x) else {
         let built = c.type_error_rooted("Cannot set cursor row without setting its column").and_then(|error| {
-            super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_CURSOR_POS")?;
+            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_CURSOR_POS)?;
             Ok(error)
         });
         return Err(thrown(c, built));
@@ -830,7 +830,7 @@ fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), 
             let received = super::util_shared_vm::range_error_received(c, history_size)?;
             let message = format!("The value of \"historySize\" is out of range. It must be >= 0. Received {received}");
             let built = c.range_error_rooted(&message).and_then(|error| {
-                super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+                super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
                 Ok(error)
             });
             return Err(thrown(c, built));
@@ -2119,7 +2119,7 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
 
 fn private_key(c: &mut Context<'_>, name: &'static str) -> Outcome {
     let cache = format!("\0readline:{name}");
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(key) = shared.borrow().builtin_cache.get(&cache).copied() {
         return Ok(key);
     }
@@ -2277,7 +2277,7 @@ fn accessor(c: &mut Context<'_>, target: RootId, key: RootId, getter: RootId, se
 /// `internal/readline/interface`'s `Interface`, over `InterfaceConstructor`.
 fn base_interface(c: &mut Context<'_>) -> Outcome {
     let cache = "\0readline:Interface";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(class) = shared.borrow().builtin_cache.get(cache).copied() {
         return Ok(class);
     }
@@ -2380,7 +2380,7 @@ fn define_function(c: &mut Context<'_>, target: RootId, name: &str, operation: q
 
 /// `readline`.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
         return Ok(module);
     }
@@ -2405,7 +2405,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 
 /// `readline/promises`.
 pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(module) = shared.borrow().builtin_cache.get(PROMISES_CACHE).copied() {
         return Ok(module);
     }

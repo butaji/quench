@@ -306,7 +306,7 @@ pub(crate) const NODE_FLAGS: &[&str] = &[
 ];
 
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The variable through which Node's start-up requests V8 coverage.
@@ -318,7 +318,7 @@ fn nullish(c: &mut Context<'_>, value: RootId) -> bool {
 
 /// The message and code of `--disable-proto=throw`'s accessor.
 const PROTO_ACCESS_MESSAGE: &str = "Accessing Object.prototype.__proto__ is disabled";
-const PROTO_ACCESS_CODE: &str = "ERR_PROTO_ACCESS";
+const PROTO_ACCESS_CODE: &str = crate::modules::codes::PROTO_ACCESS;
 
 /// What `--disable-proto[=]mode` asks of `Object.prototype.__proto__`.
 fn disable_proto_mode(exec_argv: &[String]) -> Option<&str> {
@@ -337,7 +337,7 @@ pub(crate) fn initialize(c: &mut Context<'_>) -> Result<(), RootedError> {
     if nullish(c, process) {
         return Ok(());
     }
-    let exec_argv = c.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.clone();
+    let exec_argv = node_state(c).borrow().exec_argv.clone();
     let object = get(c, global, "Object")?;
     let object_prototype = get(c, object, "prototype")?;
     let proto_key = c.string_rooted("__proto__");
@@ -461,7 +461,7 @@ pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
             match PORTABLE_SIGNALS.iter().find(|(signal, _)| *signal == name) {
                 Some((_, number)) => *number,
                 None => {
-                    return Err(throw_plain_coded(c, Plain::TypeError, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {name}")));
+                    return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {name}")));
                 }
             }
         }

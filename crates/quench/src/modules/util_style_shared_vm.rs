@@ -378,7 +378,7 @@ fn invalid_format(
         let value = context.call_rooted(inspect, undefined, &[format])?;
         context.to_string(value)?
     };
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
         "The argument 'format' {requirement}. Received {received}"
     )))
 }

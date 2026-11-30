@@ -112,7 +112,7 @@ pub(crate) fn exec(
     if text.contains('\0') {
         let received = super::util_shared_vm::inspect_quote(context, undefined, &[command])?;
         let received = context.to_string(received)?;
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
             "The argument 'command' must be a string without null bytes. Received {received}"
         )));
     }
@@ -331,7 +331,7 @@ pub(crate) fn event(
         };
         method(context, chunks, "push", &[chunk])?;
         if prior + length > limit {
-            let error = plain_coded(context, Plain::RangeError, "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", &format!("{kind} maxBuffer length exceeded"))?;
+            let error = plain_coded(context, Plain::RangeError, crate::modules::codes::CHILD_PROCESS_STDIO_MAXBUFFER, &format!("{kind} maxBuffer length exceeded"))?;
             set(context, state, "error", error)?;
             kill(context, state)?;
         }
@@ -449,7 +449,7 @@ pub(crate) fn validate_limit(
             ">= 0"
         };
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
             "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
         )));
     }

@@ -155,7 +155,7 @@ pub(crate) fn encode_into(
     if c.value_type_rooted(source) != Some(ValueType::String) {
         let error = super::util_shared_vm::argument_type_error(c, source, "src", "string")?;
         if let Some(exception) = error.exception {
-            super::node_errors_shared_vm::hide_type_error(c, exception, "ERR_INVALID_ARG_TYPE")?;
+            super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
         }
         return Err(error);
     }

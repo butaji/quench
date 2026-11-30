@@ -4,7 +4,7 @@
 
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use crate::modules::host_members::{accessors, constructor, current, function, members, methods};
-use crate::modules::js::{call_method, get, is_nullish, set, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, node_state, set};
 use quench_runtime::{RootId, RootedError};
 
 members!(Surface, "tlsSurface", [
@@ -255,7 +255,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         }
         Surface::HandleTimeout => {
             let error = c.error_rooted("TLS handshake timeout")?;
-            crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_TLS_HANDSHAKE_TIMEOUT")?;
+            crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TLS_HANDSHAKE_TIMEOUT)?;
             call_method(c, this, "_emitTLSError", &[error])?;
             Ok(undefined)
         }
@@ -304,7 +304,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             let inner = if is_nullish(c, credentials) { undefined } else { get(c, credentials, "context")? };
             if is_nullish(c, inner) {
                 let error = c.error_rooted("TLS server context is unavailable")?;
-                crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_TLS_INVALID_STATE")?;
+                crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TLS_INVALID_STATE)?;
                 return Err(c.throw(error));
             }
             if current::<Surface>(c)? == Surface::SetTicketKeys {
@@ -440,7 +440,7 @@ fn ca_certificates(c: &mut Context<'_>, kind: RootId) -> Outcome {
         return Ok(value);
     }
     let use_system = {
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(c);
         let state = shared.borrow();
         let options = &state.cli_options;
         !options.enabled("--no-use-system-ca")
@@ -469,7 +469,7 @@ fn alpn_value_error(c: &mut Context<'_>, value: RootId, reason: &str) -> RootedE
         Err(error) => return error,
     };
     match c.type_error_rooted(&format!("The argument 'ALPNProtocols' {reason}. Received {shown}")) {
-        Ok(error) => match crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_VALUE") {
+        Ok(error) => match crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_VALUE) {
             Ok(()) => c.throw(error),
             Err(failure) => failure,
         },
@@ -491,7 +491,7 @@ fn convert_alpn_protocols(c: &mut Context<'_>, protocols: RootId, out: RootId) -
                 let error = c.range_error_rooted(&format!(
                     "The byte length of the protocol at index {index} exceeds the maximum length. It must be <= {MAX_ALPN_PROTOCOL}. Received {length}"
                 ))?;
-                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
                 return Err(c.throw(error));
             }
             wire.push(length as u8);

@@ -2,7 +2,7 @@
 //! The class is a native constructor that extends `net.Socket` the way TLSSocket does; its
 //! methods and the stream listeners are host functions over the wrapped stream.
 use crate::modules::host_members::{captured, constructor, current, function, leading, members, methods};
-use crate::modules::js::{call_method, get, is_undefined, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_undefined, node_state};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -172,9 +172,7 @@ fn settle(c: &mut Context<'_>, callback: RootId, args: &[RootId]) -> Outcome {
 }
 
 fn warn_deprecated(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;

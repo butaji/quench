@@ -5,7 +5,7 @@ use super::report::{Failure, Yaml};
 use super::{get, Context};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
-const TEST_FAILURE_CODE: &str = "ERR_TEST_FAILURE";
+const TEST_FAILURE_CODE: &str = crate::modules::codes::TEST_FAILURE;
 const FRAME_START: &str = "    at ";
 const ERROR_NAME: &str = "Error";
 

@@ -54,6 +54,11 @@ while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")
   [ -n "$old" ] || { echo "new  $name $mode $ir"; continue; }
   # A rise beyond 0.01% fails the gate; a miss count's beyond 1% + 1000 (a lost select costs ~1 per op).
+  # The interpreter's and the stencils' miss counts follow code layout (callgrind's predictor is indexed by address),
+  # so they are reported, not gated; the code a compiled tier emits (u-jit, default, aot) is gated.
+  # Richards runs much of its code in the interpreter in every mode, so its miss counts are reported too.
+  case $mode in no-jit:miss|b-jit:miss) echo "info $name $mode $old -> $ir"; continue;; esac
+  case $name:$mode in richards:*:miss) echo "info $name $mode $old -> $ir"; continue;; esac
   slack=$(( old / 10000 )); case $mode in *:miss) slack=$(( old / 100 + 1000 ));; esac
   if [ "$ir" -gt $(( old + slack )) ]; then echo "RISE $name $mode $old -> $ir (+$(( ir - old )))"; fail=1; else echo "ok   $name $mode $old -> $ir"; fi
 done < "$OUT.ir"

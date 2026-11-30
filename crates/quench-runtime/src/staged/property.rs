@@ -121,6 +121,9 @@ pub enum FieldPlan<'a> {
     /// A private name's read of the frame's record (`PropertyFrame::private_field`): the
     /// object's private field under the name's brand, which no field cache records.
     Private { atom: u32 },
+    /// A field of a sealed record (`staged::sealed`, a closed program's class): its place is a Static
+    /// fact of the layout, so the read is the one load there, with no shape test.
+    Sealed(super::sealed::Place),
 }
 
 /// One own data slot a store site proved: objects of exact `shape` keep the field at `slot`.
@@ -214,6 +217,12 @@ pub enum StorePlan<'a> {
     /// A store the record's own hint, the site's polymorphic entries or the proved add completes
     /// (`PropertyFrame::field_store_polymorphic`); a refusal leaves at the miss edge.
     Polymorphic { id: u32, slot: u16 },
+    /// A field of a sealed record (`staged::sealed`): one store at its Static place, in the
+    /// representation the place names.
+    Sealed(super::sealed::Place),
+    /// A store the build already made (a Static fact of a closed program, a method a prototype
+    /// holds): no code.
+    Folded,
 }
 
 impl<'a> StorePlan<'a> {
@@ -561,6 +570,7 @@ pub(super) fn read_with<S: Stage, F: PropertyFrame<S>>(stage: &mut S, frame: &mu
             run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
         }),
         FieldPlan::Private { atom } => frame.private_field(stage, object, atom, miss),
+        FieldPlan::Sealed(place) => Some(super::sealed::read(stage, object, place)),
     }
 }
 

@@ -1,6 +1,6 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use crate::modules::js::{arg, get, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
 pub(crate) struct Entry {
@@ -145,9 +145,7 @@ pub(crate) fn internal_module_stat(
     if let Some(end) = path.find('\0') {
         path.truncate(end);
     }
-    let path = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let path = node_state(c)
         .borrow()
         .cwd
         .resolve_io_path(Path::new(&path));

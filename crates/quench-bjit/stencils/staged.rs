@@ -89,6 +89,8 @@ pub(crate) use crate::typed_ir::Type;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[path = "../../quench-runtime/src/staged/property_write.rs"] mod property_write;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[path = "../../quench-runtime/src/staged/plan_fields.rs"] pub(crate) mod plan_fields;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[path = "../../quench-runtime/src/staged/store.rs"] pub(crate) mod store;
+// Sealed records are a closed program's layout: the property rows name their plan, which no stencil holds.
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[allow(dead_code)] #[path = "../../quench-runtime/src/staged/sealed.rs"] pub(crate) mod sealed;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[path = "../../quench-runtime/src/staged/holder.rs"] pub(crate) mod holder;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] #[path = "../../quench-runtime/src/staged/forms.rs"] pub(crate) mod forms;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))] pub(crate) use forms::{Arguments, CallFacts, Callee, FunctionId, Invocation, Receiver, RegisterList};

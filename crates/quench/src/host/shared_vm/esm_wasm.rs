@@ -16,6 +16,7 @@
 //! `CompileError`, and a reserved import or export name throws its `LinkError` once the
 //! module compiles.
 
+use crate::modules::js::node_state;
 use quench_runtime::{NativeContext, RootId, RootedError};
 use serde_json::json;
 use quench_wasm::ExternKind;
@@ -140,7 +141,7 @@ fn set(context: &mut NativeContext<'_>, object: RootId, key: &str, value: RootId
 }
 
 fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(key).copied()
+    node_state(context).borrow().builtin_cache.get(key).copied()
 }
 
 /// The entries of the facade's array argument `array` (`[[module, name], ...]` or
@@ -212,9 +213,7 @@ pub(crate) fn instantiate(
     if cached(context, WARNED).is_none() {
         let warned = context.boolean(true);
         commonjs::cached_native_binding(context, WARNED, |_| Ok(warned))?;
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;

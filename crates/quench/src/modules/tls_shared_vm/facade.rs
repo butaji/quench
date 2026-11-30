@@ -1,8 +1,8 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
 use quench_runtime::{NativeContext, RootId, RootedError};
-use crate::modules::js::{get, is_nullish, set};
+use crate::modules::js::{get, is_nullish, node_state, set};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(api) = shared.borrow().tls_contexts.api {
         return Ok(api);
     }
@@ -124,7 +124,7 @@ fn version(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_TLS_INVALID_PROTOCOL_VERSION",
+                crate::modules::codes::TLS_INVALID_PROTOCOL_VERSION,
             )?;
             return Err(context.throw(error));
         }
@@ -164,7 +164,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_PROTOCOL_VERSION_CONFLICT",
+                    crate::modules::codes::TLS_PROTOCOL_VERSION_CONFLICT,
                 )?;
                 return Err(context.throw(error));
             }
@@ -215,9 +215,9 @@ fn validate_options(
         super::super::node_errors_shared_vm::decorate_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
-        super::super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::super::node_errors_shared_vm::hide_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(context.throw(error));
     }
     Ok(())

@@ -1,11 +1,10 @@
 //! Uncaught exceptions: the capture callback, routing an uncaught value or callback failure, and the fatal report.
 
+use crate::modules::js::node_state;
 use super::*;
 
 fn capture_state(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .process_capture_state
         .ok_or_else(|| RootedError::host("process capture state is not initialized"))
@@ -37,7 +36,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
             super::super::node_errors_shared_vm::decorate_error(
                 context,
                 error,
-                "ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET",
+                crate::modules::codes::UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET,
             )?;
             return Err(context.throw(error));
         }
@@ -97,9 +96,7 @@ pub(crate) fn add_uncaught_exception_capture_callback(
     let capture_fn = crate::modules::js::get(context, state, "captureFn")?;
     let no_primary = context.rooted_value(capture_fn).is_some_and(Value::is_null);
     let no_auxiliary = context.strict_equal_rooted(length, zero)?;
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;

@@ -62,7 +62,7 @@ pub(crate) fn prepare(path: &Path, compiled: &str, body: Range<usize>, disk_offs
     let Some(checker) = checker() else { return };
     let Some(text) = compiled.get(body.clone()) else { return };
     let Ok(path) = path.canonicalize() else { return };
-    let facts = checker.facts.join(format!("{:016x}.facts", version_key(&path, text)));
+    let facts = checker.facts.join(format!("{}.facts", crate::host::compile_cache::hex16(version_key(&path, text))));
     if install(&facts, compiled, body.start as u32) {
         return;
     }

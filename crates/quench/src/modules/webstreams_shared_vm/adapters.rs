@@ -116,7 +116,7 @@ fn known_internal_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     }
     let code = get(c, cause, "code")?;
     let Some(code) = c.string_text(code)? else { return Ok(cause) };
-    if code == "ERR_STREAM_PREMATURE_CLOSE" {
+    if code == crate::modules::codes::STREAM_PREMATURE_CLOSE {
         return crate::modules::stream_shared_vm::errors::abort_error(c, Some(cause));
     }
     if ZLIB_FAILURES.contains(&code.as_str()) || code == ZLIB_VERSION_ERROR || code.starts_with(BROTLI_ERROR_PREFIX) {

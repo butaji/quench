@@ -8,7 +8,7 @@
 use super::errors::{self, CryptoError};
 use super::keys::{self, Key};
 use super::{define_getters, define_methods, with_native, Class, Members, Native};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_asymmetric_generate::Generation;
 use crate::modules::crypto_secret_material::Material;
@@ -756,7 +756,7 @@ fn normalize(c: &mut Context<'_>, value: RootId, operation: Operation) -> Result
 const EXPERIMENTAL_ALGORITHMS: [Algorithm; 2] = [Algorithm::Ed448, Algorithm::X448];
 
 fn warn_experimental(c: &mut Context<'_>, algorithm: Algorithm) -> Result<(), RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if shared.borrow().crypto.experimental_warned.contains(&algorithm) {
         return Ok(());
     }

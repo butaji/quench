@@ -8,7 +8,7 @@
 //! A context's bookkeeping is a record kept on its sandbox under a private symbol, so it
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
-use crate::modules::js::{arg, functions, get, is_null, Context};
+use crate::modules::js::{Context, arg, functions, get, is_null, node_state};
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -223,7 +223,7 @@ pub(crate) fn script(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
     c.define_data_property_rooted(receiver, key, id_value, false, false, false)?;
     let identity = c.host_weak_root(receiver)?;
     let script = Script { identity, compiled, source_hash: source_hash(&source) };
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().vm_scripts.scripts.insert(id, script);
+    node_state(c).borrow_mut().vm_scripts.scripts.insert(id, script);
     Ok(receiver)
 }
 
@@ -232,7 +232,7 @@ fn registered_script(c: &mut Context<'_>, receiver: RootId) -> Result<(CompiledS
     let key = slot_key(c, slot::SCRIPT)?;
     let id = if c.is_object_rooted(receiver)? { c.get_property_rooted(receiver, key)? } else { c.undefined() };
     let id = c.rooted_value(id).and_then(|value| value.as_number());
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let script = id.and_then(|id| {
         let state = shared.borrow();
         state.vm_scripts.scripts.get(&(id as u64)).map(|script| (script.compiled.clone(), script.source_hash))

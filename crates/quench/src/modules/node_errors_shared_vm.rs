@@ -1,9 +1,11 @@
 //! Node's coded error prototypes and shared private brand.
 
-use crate::modules::js::get;
+pub(crate) mod codes;
+
+use crate::modules::js::{get, node_state};
 use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
 
-const INVALID_ARGUMENT_TYPE: &str = "ERR_INVALID_ARG_TYPE";
+const INVALID_ARGUMENT_TYPE: &str = crate::modules::codes::INVALID_ARG_TYPE;
 pub(crate) struct NodeErrorApi {
     brand: RootId,
     prototypes: std::collections::HashMap<(&'static str, ErrorClass, ErrorPresentation), RootId>,
@@ -23,7 +25,7 @@ type PrototypeKey = (&'static str, ErrorClass, ErrorPresentation);
 
 /// The prototype already made for `key`, if any.
 fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option<RootId> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let state = state.borrow();
     state.node_error_api.as_ref().and_then(|api| api.prototypes.get(&key)).copied()
 }
@@ -31,14 +33,14 @@ fn known_prototype(context: &mut NativeContext<'_>, key: PrototypeKey) -> Option
 /// Retains `prototype` as the one made for `key`.
 fn record_prototype(context: &mut NativeContext<'_>, key: PrototypeKey, prototype: RootId) -> Result<RootId, RootedError> {
     let prototype = context.retain(prototype)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     state.borrow_mut().node_error_api.as_mut().expect("initialized error API").prototypes.insert(key, prototype);
     Ok(prototype)
 }
 
 /// Node's private brand (`kIsNodeError`), made with the error API on first use.
 fn node_error_brand(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(api) = state.borrow().node_error_api.as_ref() {
         return Ok(api.brand);
     }

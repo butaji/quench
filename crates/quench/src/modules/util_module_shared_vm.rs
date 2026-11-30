@@ -2,7 +2,7 @@
 //! (`util_inspect_shared_vm`), predicates, comparisons and policies.
 use crate::modules::util_inspect_shared_vm::{self as inspect, DefaultOption};
 use crate::modules::util_shared_vm::validate_function;
-use crate::modules::js::{arg, define, functions, get, Context};
+use crate::modules::js::{Context, arg, define, functions, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// The registry key of `util.promisify.custom`.
@@ -127,8 +127,7 @@ fn function_with(c: &mut Context<'_>, operation_name: quench_runtime::HostFuncti
 }
 
 pub(super) fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))
@@ -665,7 +664,7 @@ fn system_error_number(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, Root
         let error = c.range_error_rooted(&format!(
             "The value of \"err\" is out of range. It must be a negative integer. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(c.throw(error));
     }
     Ok(number)
@@ -951,9 +950,7 @@ fn settle_aborted(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Resu
         return c.resolve_promise_rooted(promise, undefined).map(drop);
     }
     let resolve = c.host_function_with_data(crate::host::shared_vm::operation!("utilAbortedResolve"), promise)?;
-    let api = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let api = node_state(c)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventTarget API missing"))?;

@@ -122,7 +122,7 @@ impl Op {
             Self::Access => access(c, args),
             Self::Exists => super::stats::exists(c, args, flavor),
             Self::Chmod => chmod(c, args),
-            Self::Lchmod => Err(failure::plain(c, "ERR_METHOD_NOT_IMPLEMENTED", "The lchmod() method is not implemented", false)),
+            Self::Lchmod => Err(failure::plain(c, crate::modules::codes::METHOD_NOT_IMPLEMENTED, "The lchmod() method is not implemented", false)),
             Self::Fchmod => fchmod(c, args),
             Self::Chown => chown(c, args, Some(Follow::Yes)),
             Self::Lchown => chown(c, args, Some(Follow::No)),
@@ -199,7 +199,7 @@ fn status(code: libc::c_int) -> io::Result<()> {
 
 /// Run `operation` on the descriptor `fd` from the host's descriptor table.
 pub(crate) fn with_descriptor<T>(c: &mut Context<'_>, fd: i32, operation: impl FnOnce(&mut std::fs::File) -> io::Result<T>) -> io::Result<T> {
-    let fs = c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.clone();
+    let fs = crate::modules::js::node_state(c).borrow().fs.clone();
     fs.with_descriptor(fd, operation)
 }
 
@@ -214,12 +214,12 @@ pub(crate) fn valid_mode(c: &mut Context<'_>, mode: RootId, maximum: i32, defaul
     }
     let Some(number) = c.rooted_value(mode).and_then(|value| value.as_number()) else {
         let error = c.type_error_rooted("mode must be int32 or null/undefined")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(c.throw(error));
     };
     let mode = number.trunc();
     if !(0.0..=f64::from(maximum)).contains(&mode) {
-        return Err(failure::plain(c, "ERR_OUT_OF_RANGE", &format!("mode is out of range: >= 0 && <= {maximum}"), true));
+        return Err(failure::plain(c, crate::modules::codes::OUT_OF_RANGE, &format!("mode is out of range: >= 0 && <= {maximum}"), true));
     }
     Ok(mode as i32)
 }
@@ -563,7 +563,7 @@ fn mkdtemp(c: &mut Context<'_>, args: &[RootId]) -> Call {
 /// `warnOnNonPortableTemplate`: once per process, since platforms disagree on whether a
 /// trailing `X` of the prefix joins the random suffix.
 fn warn_platform_dependent_template(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     if std::mem::replace(&mut shared.borrow_mut().fs_classes.template_warned, true) {
         return Ok(());
     }
@@ -610,7 +610,7 @@ fn mkdtemp_disposable(c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> C
     };
     // `path.resolve(process.cwd(), path)`: the host's descriptor-relative path would follow
     // the descriptor of the directory current now, which a `chdir` replaces.
-    let cwd = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+    let cwd = crate::modules::js::node_state(c).borrow().cwd.clone();
     let directory = match cwd.query_path() {
         Ok(directory) => directory,
         Err(error) => return Ok(Err(failure::system(c, &error, Syscall::bare("uv_cwd")))),
@@ -675,7 +675,7 @@ fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
     if !is_nullish(c, link_type) && !matches!(c.string_text(link_type)?.as_deref(), Some("dir" | "file" | "junction")) {
         let received = c.to_string(link_type)?;
         let message = format!("Symlink type must be one of \"dir\", \"file\", or \"junction\". Received \"{received}\"");
-        return Err(failure::plain(c, "ERR_FS_INVALID_SYMLINK_TYPE", &message, false));
+        return Err(failure::plain(c, crate::modules::codes::FS_INVALID_SYMLINK_TYPE, &message, false));
     }
     let result = std::os::unix::fs::symlink(&target.io, &path.io);
     Ok(completed(c, result, Syscall::between("symlink", &target.shown, &path.shown)))
@@ -734,7 +734,7 @@ fn realpath(c: &mut Context<'_>, args: &[RootId], native: bool) -> Call {
     Ok(match std::fs::canonicalize(&path.io) {
         Ok(resolved) => encoding.project(c, resolved.as_os_str().as_bytes().to_vec()).map(Reply::Value),
         Err(error) if !native => {
-            let cwd = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cwd.clone();
+            let cwd = crate::modules::js::node_state(c).borrow().cwd.clone();
             let cwd = cwd.current_path().map_err(|error| RootedError::host(error.to_string()))?;
             let absolute = crate::modules::path_algorithms::posix::resolve_strings(std::slice::from_ref(&path.shown), &cwd.to_string_lossy());
             match failing_prefix(Path::new(&absolute)) {
@@ -796,7 +796,7 @@ fn open_file(path: &Path, flags: i32, mode: u32) -> io::Result<std::fs::File> {
 pub(crate) fn open_descriptor(c: &mut Context<'_>, path: &FsPath, flags: i32, mode: u32) -> Result<i32, RootedError> {
     let file = open_file(&path.io, flags, mode);
     let file = failure::check(c, file, Syscall::at("open", &path.shown))?;
-    Ok(c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.insert_descriptor(file))
+    Ok(crate::modules::js::node_state(c).borrow().fs.insert_descriptor(file))
 }
 
 fn open(c: &mut Context<'_>, args: &[RootId]) -> Call {
@@ -807,7 +807,7 @@ fn open(c: &mut Context<'_>, args: &[RootId]) -> Call {
 }
 
 pub(crate) fn close_descriptor(c: &mut Context<'_>, fd: i32) -> Result<(), RootedError> {
-    let result = c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.close_descriptor(fd);
+    let result = crate::modules::js::node_state(c).borrow().fs.close_descriptor(fd);
     failure::check(c, result, Syscall::bare("close"))
 }
 
@@ -853,7 +853,7 @@ fn offset_length_read(c: &mut Context<'_>, offset: f64, length: f64, capacity: u
 
 /// Read `length` bytes at `position` into `view[offset..]`: the bytes read.
 pub(crate) fn read_into(c: &mut Context<'_>, fd: i32, view: RootId, offset: usize, length: usize, position: Option<u64>) -> io::Result<usize> {
-    let fs = c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.clone();
+    let fs = crate::modules::js::node_state(c).borrow().fs.clone();
     let read = c.with_buffer_bytes_mut_rooted(view, |bytes| {
         let window = &mut bytes[offset..offset + length];
         fs.with_descriptor(fd, |file| match position {
@@ -952,7 +952,7 @@ fn offset_length_write(c: &mut Context<'_>, offset: f64, length: f64, capacity: 
 
 /// Write all of `bytes` at `position` (or the descriptor's offset): the bytes written.
 pub(crate) fn write_bytes(c: &mut Context<'_>, fd: i32, bytes: &[u8], position: Option<u64>) -> io::Result<usize> {
-    let fs = c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.clone();
+    let fs = crate::modules::js::node_state(c).borrow().fs.clone();
     fs.write_descriptor(fd, bytes, position)
 }
 
@@ -1091,7 +1091,7 @@ fn read_to_end(c: &mut Context<'_>, fd: i32) -> Result<Vec<u8>, RootedError> {
 }
 
 fn too_large(c: &mut Context<'_>, size: u64) -> RootedError {
-    failure::plain(c, "ERR_FS_FILE_TOO_LARGE", &format!("File size ({size}) is greater than 2 GiB"), true)
+    failure::plain(c, crate::modules::codes::FS_FILE_TOO_LARGE, &format!("File size ({size}) is greater than 2 GiB"), true)
 }
 
 pub(crate) fn read_whole(c: &mut Context<'_>, file: &FileArgument, flags: i32) -> Result<Vec<u8>, RootedError> {

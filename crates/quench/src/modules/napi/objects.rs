@@ -380,7 +380,7 @@ node_api! {
             let constructor = object(c, env.value(constructor)?)?;
             if value_type(c, constructor)? != ValueType::Function {
                 let kind = super::errors::Kind::TypeError;
-                super::errors::throw_coded(env, c, kind, Some("ERR_NAPI_CONS_FUNCTION"), "Constructor must be a function");
+                super::errors::throw_coded(env, c, kind, Some(crate::modules::codes::NAPI_CONS_FUNCTION), "Constructor must be a function");
                 return Err(Status::FunctionExpected);
             }
             out(result, c.instance_of_rooted(value, constructor).napi(env, c)?)

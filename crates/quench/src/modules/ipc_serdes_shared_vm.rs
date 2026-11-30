@@ -37,7 +37,7 @@ impl SerializerDelegate for IpcSerializer {
         }
         quench_runtime::write_uint32(output, ARRAY_BUFFER_VIEW_TAG);
         if !super::serdes_shared_vm::write_view(c, output, object)? {
-            return Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Unserializable host object"));
+            return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Unserializable host object"));
         }
         Ok(None)
     }
@@ -64,12 +64,12 @@ impl DeserializerDelegate for IpcDeserializer {
         match tag {
             Some(NOT_ARRAY_BUFFER_VIEW_TAG) => return Ok(HostObjectRead::NextValue),
             Some(ARRAY_BUFFER_VIEW_TAG) => {}
-            Some(_) => return Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Invalid host object tag")),
+            Some(_) => return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Invalid host object tag")),
             None => return Err(plain_error(c, "Unable to deserialize cloned data.")),
         }
         match super::serdes_shared_vm::read_view(c, input, self.buffer, self.frame_offset)? {
             Some(view) => Ok(HostObjectRead::Object(view)),
-            None => Err(throw_plain_coded(c, Plain::Error, "ERR_INVALID_STATE", "Invalid host object type index")),
+            None => Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::INVALID_STATE, "Invalid host object type index")),
         }
     }
 

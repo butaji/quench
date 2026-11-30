@@ -83,7 +83,7 @@ fn parse_group_id(
                 "The value of \"{label}\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
         }
         return Ok(number as u32);
     }
@@ -118,7 +118,7 @@ fn credential_user_name(
                 "The value of \"user\" is out of range. It must be >= 0 and <= {}. Received {number}",
                 u32::MAX
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
         }
         let Some(name) = credential_name_by_uid(number as u32) else {
             return Err(unknown_credential(context, "User", &number.to_string())?);
@@ -204,7 +204,7 @@ fn groups_type_error(
     throw_process_error(
         context,
         &format!("The \"groups\" argument must be an instance of Array. Received {received}"),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -220,7 +220,7 @@ fn user_argument_type_error(
     throw_process_error(
         context,
         &format!("The \"user\" argument must be one of type number or string. Received {received}"),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -238,7 +238,7 @@ fn extra_group_type_error(
         &format!(
             "The \"extraGroup\" argument must be one of type number or string. Received {received}"
         ),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
@@ -255,7 +255,7 @@ fn group_argument_type_error(
         &format!(
             "The \"{label}\" argument must be one of type number or string. Received {received}"
         ),
-        "ERR_INVALID_ARG_TYPE",
+        crate::modules::codes::INVALID_ARG_TYPE,
         true,
     )
 }
