@@ -886,21 +886,26 @@ impl Vm {
             current = data.proto();
         }
         if let Some(subjects) = subjects.into_iter().collect::<Option<Vec<u32>>>() {
-            let next = self.object_data(first).map_or(Value::NULL, |data| data.proto());
-            let proof = crate::heap::IndexFreeChainProof::new(first, next);
-            // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
-            // chain. Recording any other proof replaces a held one, so the word clears then.
-            let link = if first == self.array_prototype_for_realm(self.realm.globals) {
-                u64::from(proof.links[0])
-            } else {
-                crate::heap::NO_INDEX_FREE_CHAIN_LINK
-            };
-            self.heap.dependencies().prove(crate::heap::ProofKind::IndexFreeChain, &subjects, |proofs| {
-                proofs.index_free_chain = Some(proof);
-                crate::heap::set_index_free_chain_link(link);
-            });
+            self.record_index_free_proof(first, &subjects);
         }
         true
+    }
+
+    /// Records the proof that the chain from `first` holds no index name, over its watched `subjects`.
+    fn record_index_free_proof(&self, first: Value, subjects: &[u32]) {
+        let next = self.object_data(first).map_or(Value::NULL, |data| data.proto());
+        let proof = crate::heap::IndexFreeChainProof::new(first, next);
+        // The link word mirrors the held proof only where that proof covers `Array.prototype`'s
+        // chain. Recording any other proof replaces a held one, so the word clears then.
+        let link = if first == self.array_prototype_for_realm(self.realm.globals) {
+            u64::from(proof.links[0])
+        } else {
+            crate::heap::NO_INDEX_FREE_CHAIN_LINK
+        };
+        self.heap.dependencies().prove(crate::heap::ProofKind::IndexFreeChain, subjects, |proofs| {
+            proofs.index_free_chain = Some(proof);
+            crate::heap::set_index_free_chain_link(link);
+        });
     }
 
     /// Whether `object` (its `data`) may answer an index key itself: indexed descriptors, an
@@ -1018,21 +1023,27 @@ impl Vm {
             let Some(data) = self.object_data(holder) else {
                 return false;
             };
-            if data.has_exotic_access()
-                || data.boxed_primitive().is_some()
-                || data.has_indexed_descriptors()
-                || self.shape_has_index_key(data.shape())
-                || self.heap.sparse_length(holder).is_some()
-                || self
-                    .heap
-                    .array(holder)
-                    .is_some_and(|array| array.elements().iter().any(|value| !value.is_deleted()))
-            {
+            if self.holder_may_hold_index(holder, data) {
                 return false;
             }
             current = Some(data.proto());
         }
         true
+    }
+
+    /// Whether a prototype `holder` (its object `data`) may hold an index name, which the walk of
+    /// `chain_from_holds_no_index` cannot prove absent: exotic or indexed state, a shape with an
+    /// index key, a sparse length, or a live element.
+    fn holder_may_hold_index(&self, holder: Value, data: &Object) -> bool {
+        data.has_exotic_access()
+            || data.boxed_primitive().is_some()
+            || data.has_indexed_descriptors()
+            || self.shape_has_index_key(data.shape())
+            || self.heap.sparse_length(holder).is_some()
+            || self
+                .heap
+                .array(holder)
+                .is_some_and(|array| array.elements().iter().any(|value| !value.is_deleted()))
     }
 
     pub fn set_property_attributes(
@@ -3807,7 +3818,7 @@ impl Vm {
     /// and symbol-keyed reads (`Vm::proved_getter`).
     #[inline(always)]
     pub(super) fn fact_accessor(&self, receiver: &Object, key: PropertyKey, setter: bool) -> Option<Option<Value>> {
-        use super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR, KIND_GETTER_SLOT};
+        use super::symbol_load_proof::{KIND_GETTER, KIND_GETTER_PAIR};
         let key32 = key.key32()?;
         let layout = receiver.layout_id();
         let word = self.symbol_load_proofs.word(layout, key32)?;
@@ -3824,6 +3835,13 @@ impl Vm {
             }
         };
         let slot = word.slot();
+        self.fact_accessor_answer(kind, holder, slot, setter)
+    }
+
+    /// The accessor a symbol load fact of `kind` names at `slot` of `holder`: the setter or the getter,
+    /// read from the holder's slot or its accessor pair. `None` where the fact does not answer.
+    fn fact_accessor_answer(&self, kind: u64, holder: &Object, slot: usize, setter: bool) -> Option<Option<Value>> {
+        use super::symbol_load_proof::{KIND_GETTER_PAIR, KIND_GETTER_SLOT};
         // SAFETY: the fact names `slot` of the holder's shape: the layout fixes an own holder's,
         // and the subjects that hold the entry an inherited one's.
         let stored = || unsafe { self.heap.property_get_shaped(holder, slot) };
@@ -4396,9 +4414,6 @@ impl Vm {
             OrdinarySetOwner::Settled(done) => return Ok(done),
             OrdinarySetOwner::Found(found) => found,
         };
-        if let Some(done) = self.settle_found_owner(p, found, receiver, value)? {
-            return Ok(done);
-        }
         self.set_on_receiver(p, target, receiver, atom, value, found)
     }
 
@@ -4464,6 +4479,9 @@ impl Vm {
                 OrdinarySetLevel::Next(next) => current = next,
                 OrdinarySetLevel::End => break,
             }
+        }
+        if let Some(done) = self.settle_found_owner(p, found, receiver, value)? {
+            return Ok(OrdinarySetOwner::Settled(done));
         }
         Ok(OrdinarySetOwner::Found(found))
     }
@@ -4595,16 +4613,8 @@ impl Vm {
         if !self.is_object_like(receiver) {
             return Ok(false);
         }
-        if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
+        if let Some(done) = self.exotic_receiver_set(p, receiver, atom, value) {
             return done;
-        }
-        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
-            return self.set_receiver_proxy_data_property(
-                p,
-                receiver,
-                PropertyKey::string(atom),
-                value,
-            );
         }
         let new_property = self.receiver_new_property(target, receiver, atom, found);
         if !new_property
@@ -4624,6 +4634,18 @@ impl Vm {
         } else {
             self.own_property(receiver, atom).is_none()
         }
+    }
+
+    /// The write `set_on_receiver` makes to an exotic receiver, a typed array or a proxy: `None` where
+    /// the receiver is ordinary, or a typed array's name is not one of its indices.
+    fn exotic_receiver_set(&mut self, p: &ResidualProgram, receiver: Value, atom: Atom, value: Value) -> Option<Result<bool, JsError>> {
+        if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
+            return Some(done);
+        }
+        if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
+            return Some(self.set_receiver_proxy_data_property(p, receiver, PropertyKey::string(atom), value));
+        }
+        None
     }
 
     /// The typed array step of `set_on_receiver`, when the receiver is a typed array and the name
@@ -5040,17 +5062,21 @@ impl Vm {
             return None;
         }
         let slot = cache.slot as usize;
-        // Integrity changes can update descriptor attributes without changing the
-        // receiver's shape. Recheck the current own descriptor before bypassing the
-        // ordinary SetField path, which must observe read-only and accessor semantics.
-        if self.property_shape_slot(data.shape(), PropertyKey::string(atom)) != Some(slot)
-            || !self
-                .property_attributes(object, PropertyKey::string(atom))
-                .is_some_and(|attributes| attributes.writable && !attributes.accessor)
-        {
+        if !self.own_slot_writable_now(object, data.shape(), atom, slot) {
             return None;
         }
         Some(slot)
+    }
+
+    /// Whether `atom` still names the own data slot `slot` of `object` (of `shape`) and its descriptor
+    /// is writable. Integrity changes can update descriptor attributes without changing the
+    /// receiver's shape, so `cached_own_writable_slot` rechecks the current own descriptor before
+    /// bypassing the ordinary SetField path, which must observe read-only and accessor semantics.
+    fn own_slot_writable_now(&self, object: Value, shape: u32, atom: Atom, slot: usize) -> bool {
+        self.property_shape_slot(shape, PropertyKey::string(atom)) == Some(slot)
+            && self
+                .property_attributes(object, PropertyKey::string(atom))
+                .is_some_and(|attributes| attributes.writable && !attributes.accessor)
     }
 
     /// A cached own-data store or a cached property add to an ordinary object: neither runs
