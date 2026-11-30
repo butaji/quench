@@ -103,7 +103,7 @@ impl Module<'_> {
         }
         let abi = |value: &Val| -> Result<Option<T>, String> {
             match value {
-                Val::Argument | Val::Concat(_) | Val::Top => Err(format!("function {index} passes {value:?}")),
+                Val::Argument | Val::Concat(_) | Val::Top | Val::Method(_) => Err(format!("function {index} passes {value:?}")),
                 value if value.is_pointer() => Ok(Some(T::P)),
                 Val::Boolean => Ok(Some(T::I8)),
                 value => Ok(value.rank().map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),

@@ -26,6 +26,8 @@ mod memory;
 mod ops;
 #[path = "residual/print.rs"]
 mod print;
+mod union;
+mod union_emit;
 
 use serde_json::{json, Value};
 use std::path::Path;

@@ -23,7 +23,8 @@ pub(super) enum Arith {
     UnsignedShiftNarrow,
     /// `>>>` by any other count: an unsigned 32-bit result.
     UnsignedShift,
-    Integer(u32),
+    /// An integer `+`, `-` or `*` on int64s, its result of at most this many magnitude bits.
+    Integer(u32, u8),
     Float(u32),
 }
 
@@ -32,16 +33,44 @@ fn is_one_of(operator: u32, operators: &[B]) -> bool {
     operators.iter().any(|op| *op as u32 == operator)
 }
 
-/// The arithmetic of `operator` over numeric kinds of rank `left` and `right`, with the right
-/// operand's constant count where it has one; `None` for an operator residual images do not keep.
-pub(super) fn arith(operator: u32, left: u8, right: u8, count: Option<f64>) -> Option<Arith> {
-    Some(match () {
+/// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so an
+/// integer operator whose result stays within it computes exactly on int64s.
+pub(super) const EXACT_BITS: u8 = 53;
+
+/// The arithmetic of `operator` over numeric kinds `left` and `right`, with each operand's constant
+/// where it has one (the right one a shift's count); `None` for an operator residual images do not keep.
+pub(super) fn arith(operator: u32, left: &Val, right: &Val, constants: [Option<f64>; 2]) -> Option<Arith> {
+    left.rank().zip(right.rank())?;
+    let integer = integer_bits(operator, (left, right), constants);
+    Some(match integer {
         _ if is_one_of(operator, BITWISE) => Arith::Bitwise(operator),
-        _ if operator == B::ShiftRightZeroFill as u32 => unsigned_shift(count),
-        _ if is_one_of(operator, INTEGER) && left == RANK_INT32 && right == RANK_INT32 => Arith::Integer(operator),
-        _ if is_one_of(operator, FLOAT) => Arith::Float(operator),
-        _ => return None,
+        _ if operator == B::ShiftRightZeroFill as u32 => unsigned_shift(constants[1]),
+        Some(bits) => Arith::Integer(operator, bits),
+        None if is_one_of(operator, FLOAT) => Arith::Float(operator),
+        None => return None,
     })
+}
+
+/// The magnitude bits of an integer `+`, `-` or `*` of `left` and `right` (`Val::magnitude`, a
+/// constant's own), where they stay within `EXACT_BITS`. A product needs a nonzero constant side,
+/// so it is never -0.
+fn integer_bits(operator: u32, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<u8> {
+    let (a, b) = (magnitude(left, constants[0])?, magnitude(right, constants[1])?);
+    let bits = match () {
+        _ if is_one_of(operator, INTEGER) => a.max(b) + 1,
+        _ if operator == B::Multiplication as u32 && constants.iter().flatten().any(|constant| *constant != 0.0) => a + b,
+        _ => return None,
+    };
+    (bits <= EXACT_BITS).then_some(bits)
+}
+
+/// The magnitude bits of an operand: its constant's (|c| <= 2^bits) where it is a whole one, else its kind's.
+fn magnitude(kind: &Val, constant: Option<f64>) -> Option<u8> {
+    match constant {
+        Some(constant) if constant == constant.trunc() && constant.abs() <= f64::from(u32::MAX) => Some(constant.abs().log2().ceil().max(0.0) as u8),
+        Some(_) => None,
+        None => kind.magnitude(),
+    }
 }
 
 /// The arithmetic of `>>>`: a constant count that is a whole number of 1 to 31 keeps an int32.
@@ -56,7 +85,7 @@ fn unsigned_shift(count: Option<f64>) -> Arith {
 pub(super) fn arith_kind(arith: Arith) -> Val {
     match arith {
         Arith::Bitwise(_) | Arith::UnsignedShiftNarrow => Val::Int32,
-        Arith::Integer(_) => Val::Int53,
+        Arith::Integer(_, bits) => Val::exact(bits),
         Arith::UnsignedShift | Arith::Float(_) => Val::Number,
     }
 }
@@ -157,6 +186,7 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
             let index = static_index(cx, instruction.operand_c()).ok_or("an element at an index the build does not know")?;
             Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset))
         }
+        (Val::Array(function, pc), Val::Masked(mask)) => super::union::masked_element(cx, (function, pc), mask),
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         (base, _) => Err(format!("an element of {base:?}")),
     }
@@ -199,7 +229,7 @@ pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruct
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     Ok(match register(state, instruction.register_b())? {
         Val::Bounded if instruction.boolean_flag() == Some(false) => Val::Int32,
-        Val::Int32 | Val::Int53 | Val::Bounded if instruction.boolean_flag().is_some() => Val::Int53,
+        Val::Int32 | Val::Int53 | Val::Exact(_) | Val::Bounded | Val::Masked(_) if instruction.boolean_flag().is_some() => Val::Int53,
         Val::Number if instruction.boolean_flag().is_some() => Val::Number,
         Val::Unset => Val::Unset,
         other => return Err(format!("an update of {other:?}")),
@@ -224,12 +254,13 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
     if left == Val::Unset || right == Val::Unset {
         return Ok(Val::Unset);
     }
-    if let (Some(a), Some(b)) = (left.rank(), right.rank()) {
+    if left.rank().is_some() && right.rank().is_some() {
         if comparison(operator, &left, &right).is_ok() {
             return Ok(Val::Boolean);
         }
-        let arith = arith(operator, a, b, constant_number(cx, instruction.operand_c())).ok_or_else(|| format!("binary operator {operator}"))?;
-        return Ok(arith_kind(arith));
+        let constants = [constant_number(cx, instruction.operand_b()), constant_number(cx, instruction.operand_c())];
+        let arith = arith(operator, &left, &right, constants).ok_or_else(|| format!("binary operator {operator}"))?;
+        return Ok(masked(cx, instruction, arith).unwrap_or(arith_kind(arith)));
     }
     if operator != B::Addition as u32 {
         return Err(format!("binary operator {operator} of {left:?} and {right:?}"));
@@ -239,19 +270,28 @@ fn binary(cx: &Context<'_>, pc: usize, instruction: WideInstruction, state: &[Va
     Ok(Val::Concat(pieces.into()))
 }
 
+/// The kind of `x & k` for a constant `k` of `0..=i32::MAX` on either side: an int32 in `0..=k`.
+fn masked(cx: &Context<'_>, instruction: WideInstruction, arith: Arith) -> Option<Val> {
+    if arith != Arith::Bitwise(B::BitwiseAnd as u32) {
+        return None;
+    }
+    let mask = constant_number(cx, instruction.operand_c()).or_else(|| constant_number(cx, instruction.operand_b()))?;
+    (mask >= 0.0 && mask <= f64::from(i32::MAX) && mask == mask.trunc()).then(|| Val::Masked(mask as u32))
+}
+
 /// The parts `value`, the `+` at `pc`'s operand `side` (0 left, 1 right), adds to its string.
 fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
     Ok(match value {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int32 | Val::Bounded | Val::Int53 | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
+        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
 
 /// The value a call defines: `console.log`'s `undefined`, or what a known closure returns.
-pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, calls: &mut Vec<super::kinds::Call>) -> Result<Val, String> {
+pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: WideInstruction, calls: &mut Vec<super::kinds::Call>) -> Result<Val, String> {
     if instruction.direct_eval() {
         return Err("a direct eval".into());
     }
@@ -270,13 +310,14 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], instruction: WideInstruction
             calls.push((function, arguments, this));
             Ok(cx.functions.get(function as usize).and_then(Option::as_ref).map_or(Val::Unset, |known| known.returns.clone()))
         }
+        Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
         Val::Unset => Ok(Val::Unset),
         callee => Err(format!("a call of {callee:?}")),
     }
 }
 
 /// Whether `function` reads its `this` (a `this` load, field read or field store).
-fn reads_this(cx: &Context<'_>, function: u32) -> bool {
+pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
     cx.bodies.code(function).iter().any(|instruction| match instruction.op() {
         Op::LoadThis | Op::SetThisField => true,
         Op::GetField => matches!(instruction.field_lookup(), Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) if base == quench_runtime::bytecode::FieldBase::THIS),
@@ -287,7 +328,7 @@ fn reads_this(cx: &Context<'_>, function: u32) -> bool {
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Int53 | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
+        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Int53 | Val::Exact(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
 }

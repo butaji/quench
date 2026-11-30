@@ -133,9 +133,14 @@ impl Emitter<'_, '_> {
     /// `GetIndex`: an argument of `process.argv`, or an array literal's element at its fixed index.
     pub(super) fn index(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Ok(Val::Array(function, pc)) = kinds::operand(&self.context(), state, instruction.operand_b()) else { return self.argument(state, instruction) };
-        let index = ops::static_index(&self.context(), instruction.operand_c()).ok_or("an element at an index the build does not know")?;
         let register = usize::from(instruction.operand_b().register_index().ok_or("an array in no register")?);
         let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
+        let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
+            let Ok(Val::Masked(mask)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
+            let element = super::union::masked_element(&self.context(), (function, pc), mask)?;
+            let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
+            return self.masked_element(array, index, &element, state);
+        };
         let (address, element) = self.element_at(array, (function, pc), index)?;
         if let Some(key) = self.element_key((function, pc), index, &element) {
             let var = self.vars.get(self.b, key);
