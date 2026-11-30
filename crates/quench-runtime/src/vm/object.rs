@@ -204,6 +204,34 @@ enum FieldCacheRead {
     Hit(FieldCacheHit),
 }
 
+/// What the typed array step of `set_property_with_receiver` decides on its target.
+enum TypedArrayTargetSet {
+    /// The write settled with this result.
+    Settled(bool),
+    /// The name is an index inside the target's typed array.
+    InRange,
+    /// The name is not a typed array index, so the ordinary lookup decides.
+    Ordinary,
+}
+
+/// The owner `set_property_with_receiver`'s prototype walk settles on, or the owner it found.
+enum OrdinarySetOwner {
+    Settled(bool),
+    Found(Option<(Value, PropertyAttributes)>),
+}
+
+/// One level of `set_property_with_receiver`'s prototype walk.
+enum OrdinarySetLevel {
+    /// The write settled with this result.
+    Settled(bool),
+    /// The level holds the name with these attributes.
+    Held(PropertyAttributes),
+    /// The name is not held here, and the walk goes on to this prototype.
+    Next(Value),
+    /// The name is not held anywhere on the chain.
+    End,
+}
+
 /// A census of shape creations by transition key (`QUENCH_TRACE=shapes`, `profile-memory`):
 /// which operations keep making a shape instead of finding it in the cached child index.
 #[cfg(feature = "profile-memory")]
@@ -4271,33 +4299,10 @@ impl Vm {
                 return Ok(true);
             }
         }
-        let typed_array_index = if matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(self.atom_name(atom)) {
-                super::object_descriptors::TypedArrayIndexKey::Index(index) => {
-                    if target == receiver {
-                        return self.typed_array_set(p, target, index, value);
-                    }
-                    if self
-                        .typed_array_length(target)
-                        .is_some_and(|length| index < length)
-                    {
-                        Some(index)
-                    } else {
-                        return Ok(true);
-                    }
-                }
-                super::object_descriptors::TypedArrayIndexKey::Invalid => {
-                    if target == receiver
-                        && let Some(kind) = self.typed_array_kind(target)
-                    {
-                        self.typed_array_convert_value(p, kind, value)?;
-                    }
-                    return Ok(true);
-                }
-                super::object_descriptors::TypedArrayIndexKey::NotCanonical => None,
-            }
-        } else {
-            None
+        let in_range = match self.typed_array_target_set(p, target, receiver, atom, value)? {
+            TypedArrayTargetSet::Settled(done) => return Ok(done),
+            TypedArrayTargetSet::InRange => true,
+            TypedArrayTargetSet::Ordinary => false,
         };
         if let Some((target, handler)) = self.proxy_parts(target) {
             return self.proxy_set(
@@ -4310,119 +4315,193 @@ impl Vm {
             );
         }
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
+        let found = match self.ordinary_set_owner(p, target, receiver, atom, value, in_range)? {
+            OrdinarySetOwner::Settled(done) => return Ok(done),
+            OrdinarySetOwner::Found(found) => found,
+        };
+        if let Some(done) = self.settle_found_owner(p, found, receiver, value)? {
+            return Ok(done);
+        }
+        self.set_on_receiver(p, target, receiver, atom, value, found)
+    }
 
-        let mut current = target;
-        let mut found = typed_array_index.map(|_| (target, DEFAULT_PROPERTY_ATTRIBUTES));
-        while found.is_none() {
-            if matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
-                match Self::typed_array_index_key(self.atom_name(atom)) {
-                    super::object_descriptors::TypedArrayIndexKey::Index(index)
-                        if current == receiver =>
-                    {
-                        return self.typed_array_set(p, current, index, value);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Invalid
-                        if current == receiver =>
-                    {
-                        if let Some(kind) = self.typed_array_kind(current) {
-                            self.typed_array_convert_value(p, kind, value)?;
-                        }
-                        return Ok(true);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Index(index)
-                        if self
-                            .typed_array_length(current)
-                            .is_some_and(|length| index < length) =>
-                    {
-                        found = Some((current, DEFAULT_PROPERTY_ATTRIBUTES));
-                        break;
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Index(_)
-                    | super::object_descriptors::TypedArrayIndexKey::Invalid => {
-                        return Ok(true);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
+    /// The typed array step of `set_property_with_receiver` on its target.
+    fn typed_array_target_set(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<TypedArrayTargetSet, JsError> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+            return Ok(TypedArrayTargetSet::Ordinary);
+        }
+        match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index) => {
+                if target == receiver {
+                    return self.typed_array_set(p, target, index, value).map(TypedArrayTargetSet::Settled);
+                }
+                if self
+                    .typed_array_length(target)
+                    .is_some_and(|length| index < length)
+                {
+                    Ok(TypedArrayTargetSet::InRange)
+                } else {
+                    Ok(TypedArrayTargetSet::Settled(true))
                 }
             }
-            if let Some((target, handler)) = self.proxy_parts(current) {
-                return self.proxy_set(
-                    p,
-                    target,
-                    handler,
-                    receiver,
-                    PropertyKey::string(atom),
-                    value,
-                );
+            TypedArrayIndexKey::Invalid => {
+                if target == receiver
+                    && let Some(kind) = self.typed_array_kind(target)
+                {
+                    self.typed_array_convert_value(p, kind, value)?;
+                }
+                Ok(TypedArrayTargetSet::Settled(true))
             }
-            let held = if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-                && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-            {
-                self.own_index_attributes(current, index as usize, Some(atom))
-            } else {
-                let own_slot = self.own_shape_slot(current, atom);
-                self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
-                    .filter(|attributes| {
-                        attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
-                    })
-            };
-            if let Some(attributes) = held {
-                found = Some((current, attributes));
-                break;
-            }
-            let Some(data) = self.object_data(current) else {
-                break;
-            };
-            current = data.proto();
-            if current.is_null() {
-                break;
+            TypedArrayIndexKey::NotCanonical => Ok(TypedArrayTargetSet::Ordinary),
+        }
+    }
+
+    /// The prototype walk of `set_property_with_receiver`: the object on the target's chain that
+    /// holds `atom`, with its attributes. `in_range` means the target's typed array already holds it.
+    fn ordinary_set_owner(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+        in_range: bool,
+    ) -> Result<OrdinarySetOwner, JsError> {
+        let mut found = in_range.then_some((target, DEFAULT_PROPERTY_ATTRIBUTES));
+        let mut current = target;
+        while found.is_none() {
+            match self.ordinary_set_level(p, current, receiver, atom, value)? {
+                OrdinarySetLevel::Settled(done) => return Ok(OrdinarySetOwner::Settled(done)),
+                OrdinarySetLevel::Held(attributes) => {
+                    found = Some((current, attributes));
+                    break;
+                }
+                OrdinarySetLevel::Next(next) => current = next,
+                OrdinarySetLevel::End => break,
             }
         }
+        Ok(OrdinarySetOwner::Found(found))
+    }
 
-        if let Some((_, attributes)) = found {
-            if attributes.accessor {
-                let Some(setter) = attributes.setter else {
-                    return Ok(false);
-                };
-                self.call_value(p, setter, receiver, &[value])?;
-                return Ok(true);
-            }
-            if !attributes.writable {
-                return Ok(false);
+    /// One level of `ordinary_set_owner`, at `current`.
+    fn ordinary_set_level(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<OrdinarySetLevel, JsError> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
+            match Self::typed_array_index_key(self.atom_name(atom)) {
+                TypedArrayIndexKey::Index(index) if current == receiver => {
+                    return self.typed_array_set(p, current, index, value).map(OrdinarySetLevel::Settled);
+                }
+                TypedArrayIndexKey::Invalid if current == receiver => {
+                    if let Some(kind) = self.typed_array_kind(current) {
+                        self.typed_array_convert_value(p, kind, value)?;
+                    }
+                    return Ok(OrdinarySetLevel::Settled(true));
+                }
+                TypedArrayIndexKey::Index(index)
+                    if self
+                        .typed_array_length(current)
+                        .is_some_and(|length| index < length) =>
+                {
+                    return Ok(OrdinarySetLevel::Held(DEFAULT_PROPERTY_ATTRIBUTES));
+                }
+                TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => {
+                    return Ok(OrdinarySetLevel::Settled(true));
+                }
+                TypedArrayIndexKey::NotCanonical => {}
             }
         }
+        if let Some((target, handler)) = self.proxy_parts(current) {
+            return self
+                .proxy_set(p, target, handler, receiver, PropertyKey::string(atom), value)
+                .map(OrdinarySetLevel::Settled);
+        }
+        let held = if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+        {
+            self.own_index_attributes(current, index as usize, Some(atom))
+        } else {
+            let own_slot = self.own_shape_slot(current, atom);
+            self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
+                .filter(|attributes| {
+                    attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
+                })
+        };
+        if let Some(attributes) = held {
+            return Ok(OrdinarySetLevel::Held(attributes));
+        }
+        let Some(data) = self.object_data(current) else {
+            return Ok(OrdinarySetLevel::End);
+        };
+        let next = data.proto();
+        if next.is_null() {
+            return Ok(OrdinarySetLevel::End);
+        }
+        Ok(OrdinarySetLevel::Next(next))
+    }
 
+    /// The write `found` settles before the receiver: a setter call, or a refusal of a read-only
+    /// data property. `None` where the write goes on to the receiver.
+    fn settle_found_owner(
+        &mut self,
+        p: &ResidualProgram,
+        found: Option<(Value, PropertyAttributes)>,
+        receiver: Value,
+        value: Value,
+    ) -> Result<Option<bool>, JsError> {
+        let Some((_, attributes)) = found else {
+            return Ok(None);
+        };
+        if attributes.accessor {
+            let Some(setter) = attributes.setter else {
+                return Ok(Some(false));
+            };
+            self.call_value(p, setter, receiver, &[value])?;
+            return Ok(Some(true));
+        }
+        if !attributes.writable {
+            return Ok(Some(false));
+        }
+        Ok(None)
+    }
+
+    /// The receiver half of `set_property_with_receiver`: the data property is created or updated
+    /// on the receiver, unless the receiver refuses it.
+    fn set_on_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        target: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+        found: Option<(Value, PropertyAttributes)>,
+    ) -> Result<bool, JsError> {
         let receiver = self.descriptor_forwarding_target(receiver);
         if self
             .object_data(receiver)
             .is_some_and(Object::is_module_namespace)
         {
-            let key = self.heap.alloc_string(self.atom_value(atom));
-            let descriptor = self.object_get_own_property_descriptor(p, &[receiver, key])?;
-            if descriptor.is_undefined() {
-                return Ok(false);
-            }
-            let current = self
-                .descriptor_field(p, descriptor, self.runtime_atoms.value)?
-                .unwrap_or(Value::UNDEFINED);
-            return Ok(self.same_value(current, value));
+            return self.set_module_namespace_receiver(p, receiver, atom, value);
         }
-
         if !self.is_object_like(receiver) {
             return Ok(false);
         }
-        if matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(self.atom_name(atom)) {
-                super::object_descriptors::TypedArrayIndexKey::Index(index)
-                    if self
-                        .typed_array_length(receiver)
-                        .is_some_and(|length| index < length) =>
-                {
-                    return self.typed_array_set(p, receiver, index, value);
-                }
-                super::object_descriptors::TypedArrayIndexKey::Index(_)
-                | super::object_descriptors::TypedArrayIndexKey::Invalid => return Ok(false),
-                super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
-            }
+        if let Some(done) = self.typed_array_receiver_set(p, receiver, atom, value) {
+            return done;
         }
         if matches!(self.heap.get(receiver), Some(Cell::Proxy { .. })) {
             return self.set_receiver_proxy_data_property(
@@ -4444,6 +4523,52 @@ impl Vm {
             return Ok(false);
         }
         self.define_receiver_data_property(p, receiver, atom, value, new_property)
+    }
+
+    /// The typed array step of `set_on_receiver`, when the receiver is a typed array and the name
+    /// is one of its indices; `None` otherwise.
+    fn typed_array_receiver_set(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Option<Result<bool, JsError>> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(receiver), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index)
+                if self
+                    .typed_array_length(receiver)
+                    .is_some_and(|length| index < length) =>
+            {
+                Some(self.typed_array_set(p, receiver, index, value))
+            }
+            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => Some(Ok(false)),
+            TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// The module namespace receiver of `set_on_receiver`: the write succeeds only when the value
+    /// already is the namespace's binding.
+    fn set_module_namespace_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<bool, JsError> {
+        let key = self.heap.alloc_string(self.atom_value(atom));
+        let descriptor = self.object_get_own_property_descriptor(p, &[receiver, key])?;
+        if descriptor.is_undefined() {
+            return Ok(false);
+        }
+        let current = self
+            .descriptor_field(p, descriptor, self.runtime_atoms.value)?
+            .unwrap_or(Value::UNDEFINED);
+        Ok(self.same_value(current, value))
     }
 
     fn define_receiver_data_property(
@@ -4886,6 +5011,40 @@ impl Vm {
         site: u16,
         strict: bool,
     ) -> Result<(), JsError> {
+        if self.set_field_base_checks(p, object, atom, value)? {
+            return Ok(());
+        }
+        if let Some((target, handler)) = self.proxy_parts(object) {
+            return self.set_field_through_proxy(p, object, target, handler, atom, value, strict);
+        }
+        if !self.is_object_like(object) {
+            return self.set_field_on_primitive(p, object, atom, value, strict);
+        }
+        let own = self.own_property(object, atom).is_some();
+        // Private initialization owns the receiver's hidden storage. A Proxy
+        // in its public prototype chain cannot observe or mediate that write.
+        if !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object) {
+            return self.set_property_with_program_mode(p, object, atom, value, strict);
+        }
+        if self.set_accessor_or_refusal(p, object, atom, value, site, strict, own)? {
+            return Ok(());
+        }
+        if self.is_array_length_store(object, atom) {
+            return self.set_array_length_field(p, object, value, strict);
+        }
+        if self.is_private_name(atom) {
+            self.set_property(object, atom, value)?;
+            return Ok(());
+        }
+        if !self.specialized || !p.specialized {
+            return self.set_property_with_program(p, object, atom, value);
+        }
+        self.set_field_store_cached(object, atom, value, site)
+    }
+
+    /// The checks `set_field_uncached` makes first: a wasm GC object and a nullish base refuse the
+    /// write, and a private name's own store settles it. `true` where the write is settled.
+    fn set_field_base_checks(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value) -> Result<bool, JsError> {
         if self.is_wasm_gc_object(object) {
             return Err(self.wasm_gc_opaque_error(p));
         }
@@ -4897,62 +5056,83 @@ impl Vm {
             let key = self.atom_name(atom).to_owned();
             return Err(self.nullish_assignment_error(p, object, &key));
         }
-        if self.is_private_name(atom) && self.set_private_field_value(p, object, atom, value) {
-            return Ok(());
-        }
-        if let Some((target, handler)) = self.proxy_parts(object) {
-            if self.is_private_name(atom) {
-                if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private() {
-                    let extensible = self.object_is_extensible(p, &[object])?;
-                    if !self.truthy(extensible) {
-                        return Err(self.type_error(
-                            p,
-                            "Cannot add private field to a non-extensible object".into(),
-                        ));
-                    }
+        Ok(self.is_private_name(atom) && self.set_private_field_value(p, object, atom, value))
+    }
+
+    /// The store of `set_field_uncached` on a proxy base, which the proxy mediates unless the name
+    /// is private.
+    fn set_field_through_proxy(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        target: Value,
+        handler: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        if self.is_private_name(atom) {
+            if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private() {
+                let extensible = self.object_is_extensible(p, &[object])?;
+                if !self.truthy(extensible) {
+                    return Err(self.type_error(
+                        p,
+                        "Cannot add private field to a non-extensible object".into(),
+                    ));
                 }
-                return self.set_shape_property(object, PropertyKey::string(atom), value);
             }
-            let written = self.proxy_set_mode(
-                p,
-                target,
-                handler,
-                object,
-                PropertyKey::string(atom),
-                value,
-                strict,
-            )?;
-            return if written || !strict {
-                Ok(())
-            } else {
-                Err(self.type_error(p, "cannot assign property through proxy".into()))
-            };
+            return self.set_shape_property(object, PropertyKey::string(atom), value);
         }
-        if !self.is_object_like(object) {
-            if self.is_private_name(atom) {
-                self.check_private_brand(p, object, atom)?;
-            }
-            let boxed = self.box_primitive_object(object)?;
-            let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-            return if succeeded || !strict {
-                Ok(())
-            } else {
-                Err(self.primitive_assignment_error(p, object, atom))
-            };
+        let written = self.proxy_set_mode(
+            p,
+            target,
+            handler,
+            object,
+            PropertyKey::string(atom),
+            value,
+            strict,
+        )?;
+        if written || !strict {
+            Ok(())
+        } else {
+            Err(self.type_error(p, "cannot assign property through proxy".into()))
         }
-        let own = self.own_property(object, atom).is_some();
-        // Private initialization owns the receiver's hidden storage. A Proxy
-        // in its public prototype chain cannot observe or mediate that write.
-        if !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object) {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+    }
+
+    /// The store of `set_field_uncached` on a primitive base, which writes through its box.
+    fn set_field_on_primitive(&mut self, p: &ResidualProgram, object: Value, atom: Atom, value: Value, strict: bool) -> Result<(), JsError> {
+        if self.is_private_name(atom) {
+            self.check_private_brand(p, object, atom)?;
         }
+        let boxed = self.box_primitive_object(object)?;
+        let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
+        if succeeded || !strict {
+            Ok(())
+        } else {
+            Err(self.primitive_assignment_error(p, object, atom))
+        }
+    }
+
+    /// The writes `set_field_uncached` settles before the ordinary store: an accessor the object
+    /// or its chain holds, and a data property the write cannot change. `true` where the write is
+    /// settled.
+    fn set_accessor_or_refusal(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        site: u16,
+        strict: bool,
+        own: bool,
+    ) -> Result<bool, JsError> {
         if let Some(attributes) = self.property_accessor(object, atom) {
             if let Some(setter) = attributes.setter {
                 self.call_stored_setter(p, site, setter, object, value)?;
             } else if strict || self.is_private_name(atom) {
                 return Err(self.rejected_assignment_error(p, object, atom, false));
             }
-            return Ok(());
+            return Ok(true);
         }
         if own
             && self
@@ -4962,14 +5142,14 @@ impl Vm {
             return if strict || self.is_private_name(atom) {
                 Err(self.rejected_assignment_error(p, object, atom, false))
             } else {
-                Ok(())
+                Ok(true)
             };
         }
         if !own && self.inherited_write_blocked(object, atom) {
             return if strict || self.is_private_name(atom) {
                 Err(self.rejected_assignment_error(p, object, atom, false))
             } else {
-                Ok(())
+                Ok(true)
             };
         }
         if !own
@@ -4980,29 +5160,35 @@ impl Vm {
             return if strict {
                 Err(self.rejected_assignment_error(p, object, atom, false))
             } else {
-                Ok(())
+                Ok(true)
             };
         }
-        if atom == self.length_atom
+        Ok(false)
+    }
+
+    /// Whether a store to `atom` on `object` is the length of an array, which `set_array_length`
+    /// writes (an arguments object's length is an ordinary property).
+    fn is_array_length_store(&self, object: Value, atom: Atom) -> bool {
+        atom == self.length_atom
             && self.heap.array(object).is_some()
             && !self
                 .object_data(object)
                 .is_some_and(Object::is_arguments_object)
-        {
-            let succeeded = self.set_array_length(p, object, value)?;
-            return if succeeded || !strict {
-                Ok(())
-            } else {
-                Err(self.type_error(p, "cannot delete non-configurable array element".into()))
-            };
+    }
+
+    /// The store of `set_field_uncached` to an array's length.
+    fn set_array_length_field(&mut self, p: &ResidualProgram, object: Value, value: Value, strict: bool) -> Result<(), JsError> {
+        let succeeded = self.set_array_length(p, object, value)?;
+        if succeeded || !strict {
+            Ok(())
+        } else {
+            Err(self.type_error(p, "cannot delete non-configurable array element".into()))
         }
-        if self.is_private_name(atom) {
-            self.set_property(object, atom, value)?;
-            return Ok(());
-        }
-        if !self.specialized || !p.specialized {
-            return self.set_property_with_program(p, object, atom, value);
-        }
+    }
+
+    /// The specialized store of `set_field_uncached`: a write through the field caches' entries
+    /// where they hold, and otherwise a generic write that fills them for the next one.
+    fn set_field_store_cached(&mut self, object: Value, atom: Atom, value: Value, site: u16) -> Result<(), JsError> {
         let site = self.field_cache_index(site);
         let existing = self
             .object_data(object)
@@ -5022,13 +5208,31 @@ impl Vm {
         }
         self.profile.field_cache(false);
         self.set_property(object, atom, value)?;
+        let added = existing.is_none();
+        self.fill_field_store_cache(site, object, atom, added, shape, layout, add_prototype_guard);
+        Ok(())
+    }
+
+    /// Fills the field caches after `set_field_store_cached`'s generic write: the entry of the
+    /// slot the property now holds, and when the write added the property, the add entry that
+    /// reproduces it from the shape it was added to.
+    fn fill_field_store_cache(
+        &mut self,
+        site: usize,
+        object: Value,
+        atom: Atom,
+        added: bool,
+        shape: u32,
+        layout: u32,
+        add_prototype_guard: Option<AddPrototypeGuard>,
+    ) {
         let data = self.object_data(object).unwrap();
         let slot = self
             .shape_slot(data.shape(), atom)
             .expect("property transition records the new shape slot");
         let data_shape = data.shape();
         if slot <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
-            if existing.is_none()
+            if added
                 && data_shape != shape
                 && slot == self.shapes[shape as usize].storage_len()
                 && !self.shape_is_dictionary(shape)
@@ -5057,7 +5261,6 @@ impl Vm {
                 },
             );
         }
-        Ok(())
     }
 
     /// An empty add entry proving `guard`'s prototype chain, interned (`field_add_chains`).
