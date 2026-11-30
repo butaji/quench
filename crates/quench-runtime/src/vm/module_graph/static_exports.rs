@@ -2,115 +2,9 @@
 
 use super::*;
 
-impl Vm {
-    pub(in crate::vm) fn ensure_static_module_node(
-        &mut self,
-        p: &ResidualProgram,
-        module: &ModuleSource,
-        nodes: &mut StaticModuleNodes,
-    ) -> Result<bool, JsError> {
-        let identity = crate::module_identity::normalize(std::path::Path::new(&module.name));
-        if nodes.contains_key(&identity) {
-            return Ok(true);
-        }
-        let key = module_cache_key(&module.name, "javascript");
-        if let Some(program) = self
-            .realm
-            .promise
-            .modules
-            .get(&key)
-            .and_then(|record| record.program)
-        {
-            let residual = self
-                .programs
-                .get(program)
-                .ok_or_else(|| self.type_error(p, "module program is unavailable".into()))?;
-            let Some(plan) = &residual.module_link_plan else {
-                return Ok(false);
-            };
-            let mut locals = self
-                .module_local_exports(program, plan.locals.clone())
-                .ok_or_else(|| self.type_error(p, "module export binding is unavailable".into()))?;
-            // A re-exported source-phase import resolves to the requested
-            // module's source object, not to the re-exporting module's slot.
-            for ((local, _), (_, value)) in plan.locals.iter().zip(&mut locals) {
-                let Some(import) = residual.module_imports.iter().find(|import| {
-                    import.phase == crate::bytecode::ModuleRequestPhase::Source
-                        && &import.local == local
-                }) else {
-                    continue;
-                };
-                let dependency = self
-                    .static_module_dependency(p, &module.name, &import.source)?
-                    .ok_or_else(|| self.type_error(p, "module import was not resolved".into()))?;
-                *value = StaticModuleValue::ModuleSource(self.module_source_value(p, &dependency)?);
-            }
-            nodes.insert(
-                identity,
-                StaticModuleNode::new(locals, plan.reexports.clone()),
-            );
-            return Ok(true);
-        }
-        self.require_source_compilation(p)?;
-        if let Some(exports) = crate::Engine::static_module_exports(&module.source, &module.name) {
-            let exports = exports
-                .into_iter()
-                .map(|(name, value)| {
-                    (
-                        name.clone(),
-                        StaticModuleValue::Constant {
-                            module: module.name.clone(),
-                            export: name,
-                            value,
-                        },
-                    )
-                })
-                .collect();
-            nodes.insert(identity, StaticModuleNode::new(exports, Vec::new()));
-            return Ok(true);
-        }
-        let Some(plan) = self.static_module_plan(module) else {
-            return Ok(false);
-        };
-        let Some(link_plan) = plan.link_plan else {
-            return Ok(false);
-        };
-        let residual = crate::Engine::specialize_module_with_atom_prefix(
-            &module.source,
-            &module.name,
-            module.typescript,
-            &*self,
-            crate::compile::ReleasedRecords::Dropped,
-        )
-        .map_err(|diagnostics| {
-            if diagnostics
-                .iter()
-                .any(crate::compile::Diagnostic::is_stack_exhausted)
-            {
-                return self.stack_exhaustion_error();
-            }
-            self.type_error(
-                p,
-                format!("dynamic module compilation failed: {diagnostics:?}"),
-            )
-        })?;
-        if !residual.module_imports.is_empty() {
-            return Ok(false);
-        }
-        let locals = if link_plan.locals.is_empty() {
-            Vec::new()
-        } else {
-            self.evaluate_module_locals(
-                p,
-                module,
-                link_plan.locals,
-                &mut ActiveModuleExports::default(),
-            )?
-        };
-        nodes.insert(identity, StaticModuleNode::new(locals, link_plan.reexports));
-        Ok(true)
-    }
+mod nodes;
 
+impl Vm {
     pub(in crate::vm) fn static_module_export_names(
         &mut self,
         p: &ResidualProgram,
@@ -136,13 +30,8 @@ impl Vm {
                     names.push(exported.clone());
                 }
                 crate::compile::StaticModuleReexport::Star { source } => {
-                    let Some(dependency) =
-                        self.static_node_dependency(p, module, source, nodes)?
-                    else {
-                        return Ok(None);
-                    };
                     let Some(dependency_names) =
-                        self.static_module_export_names(p, &dependency, nodes, visited)?
+                        self.static_star_export_names(p, module, source, nodes, visited)?
                     else {
                         return Ok(None);
                     };
@@ -153,6 +42,22 @@ impl Vm {
         names.sort_by(|left, right| left.encode_utf16().cmp(right.encode_utf16()));
         names.dedup();
         Ok(Some(names))
+    }
+
+    /// The export names a star re-export of `source` contributes, or `None` when that source
+    /// cannot be resolved.
+    fn static_star_export_names(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        source: &String,
+        nodes: &mut StaticModuleNodes,
+        visited: &mut FxHashSet<ModuleIdentity>,
+    ) -> Result<Option<Vec<String>>, JsError> {
+        let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {
+            return Ok(None);
+        };
+        self.static_module_export_names(p, &dependency, nodes, visited)
     }
 
     pub(in crate::vm) fn static_module_dependency(
@@ -288,86 +193,137 @@ impl Vm {
                     node.locals[index].1.clone(),
                 ));
             }
-            Some(StaticExportSite::Reexport(index)) => match &node.reexports[index] {
-                crate::compile::StaticModuleReexport::Named { source, imported, .. } => {
-                    let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
-                    else {
-                        return Ok(StaticModuleResolution::Missing);
-                    };
-                    return self.resolve_static_module_export(
-                        p,
-                        &dependency,
-                        imported,
-                        nodes,
-                        resolve_set,
-                    );
-                }
-                crate::compile::StaticModuleReexport::Namespace { source, .. } => {
-                    let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
-                    else {
-                        return Ok(StaticModuleResolution::Missing);
-                    };
-                    let key = module_cache_key(&dependency.name, "javascript");
-                    if let Some(namespace) =
-                        self.realm.promise.modules.get(&key).and_then(|record| {
-                            match record.outcome {
-                                ModuleOutcome::Evaluated(namespace)
-                                | ModuleOutcome::Deferred(namespace) => Some(namespace),
-                                ModuleOutcome::Pending(_) => record.pending_namespace(),
-                                ModuleOutcome::Errored(_) => None,
-                            }
-                        })
-                    {
-                        return Ok(StaticModuleResolution::Binding(StaticModuleValue::Cached(
-                            namespace,
-                        )));
-                    }
-                    let Some(names) = self.static_module_export_names(
-                        p,
-                        &dependency,
-                        nodes,
-                        &mut FxHashSet::default(),
-                    )?
-                    else {
-                        return Ok(StaticModuleResolution::Unsupported);
-                    };
-                    let mut exports = Vec::new();
-                    for name in names {
-                        match self.resolve_static_module_export(
-                            p,
-                            &dependency,
-                            &name,
-                            nodes,
-                            &mut StaticModuleResolveSet::default(),
-                        )? {
-                            StaticModuleResolution::Binding(value) => exports.push((name, value)),
-                            StaticModuleResolution::Missing | StaticModuleResolution::Ambiguous => {
-                            }
-                            StaticModuleResolution::Unsupported => {
-                                return Ok(StaticModuleResolution::Unsupported);
-                            }
-                        }
-                    }
-                    return Ok(StaticModuleResolution::Binding(
-                        StaticModuleValue::Namespace {
-                            name: dependency.name,
-                            exports,
-                        },
-                    ));
-                }
-                crate::compile::StaticModuleReexport::Star { .. } => {
-                    unreachable!("star re-exports define no named site")
-                }
-            },
+            Some(StaticExportSite::Reexport(index)) => {
+                return self.resolve_reexport(p, module, &node.reexports[index], nodes, resolve_set);
+            }
             None => {}
         }
         // A star re-export never provides `default`.
         if name == "default" {
             return Ok(StaticModuleResolution::Missing);
         }
-        // The star modules that can provide `name`, in source order: those GetExportedNames
-        // finds it in (`static_module_exported_name_set`).
-        let candidates = match self.static_star_index(p, module, &node, nodes)? {
+        let Some(candidates) = self.star_candidates(p, module, &node, name, nodes)? else {
+            return Ok(StaticModuleResolution::Missing);
+        };
+        self.resolve_star_candidates(p, candidates, name, nodes, resolve_set)
+    }
+
+    /// The resolution of a name a module re-exports: a named re-export follows its source, and a
+    /// namespace re-export is a namespace of its source.
+    fn resolve_reexport(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        reexport: &crate::compile::StaticModuleReexport,
+        nodes: &mut StaticModuleNodes,
+        resolve_set: &mut StaticModuleResolveSet,
+    ) -> Result<StaticModuleResolution, JsError> {
+        match reexport {
+            crate::compile::StaticModuleReexport::Named { source, imported, .. } => {
+                let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
+                else {
+                    return Ok(StaticModuleResolution::Missing);
+                };
+                self.resolve_static_module_export(p, &dependency, imported, nodes, resolve_set)
+            }
+            crate::compile::StaticModuleReexport::Namespace { source, .. } => {
+                self.resolve_namespace_reexport(p, module, source, nodes)
+            }
+            crate::compile::StaticModuleReexport::Star { .. } => {
+                unreachable!("star re-exports define no named site")
+            }
+        }
+    }
+
+    /// A namespace re-export: the source's namespace, cached when it exists, else one built from
+    /// the source's export names.
+    fn resolve_namespace_reexport(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        source: &String,
+        nodes: &mut StaticModuleNodes,
+    ) -> Result<StaticModuleResolution, JsError> {
+        let Some(dependency) = self.static_node_dependency(p, module, source, nodes)?
+        else {
+            return Ok(StaticModuleResolution::Missing);
+        };
+        if let Some(namespace) = self.cached_dependency_namespace(&dependency) {
+            return Ok(StaticModuleResolution::Binding(StaticModuleValue::Cached(
+                namespace,
+            )));
+        }
+        let Some(names) = self.static_module_export_names(
+            p,
+            &dependency,
+            nodes,
+            &mut FxHashSet::default(),
+        )?
+        else {
+            return Ok(StaticModuleResolution::Unsupported);
+        };
+        let Some(exports) = self.namespace_export_values(p, &dependency, names, nodes)? else {
+            return Ok(StaticModuleResolution::Unsupported);
+        };
+        Ok(StaticModuleResolution::Binding(
+            StaticModuleValue::Namespace {
+                name: dependency.name,
+                exports,
+            },
+        ))
+    }
+
+    /// The binding of each of a namespace's `names`, resolved from `dependency`; `None` when one
+    /// of them is unsupported.
+    fn namespace_export_values(
+        &mut self,
+        p: &ResidualProgram,
+        dependency: &ModuleSource,
+        names: Vec<String>,
+        nodes: &mut StaticModuleNodes,
+    ) -> Result<Option<Vec<(String, StaticModuleValue)>>, JsError> {
+        let mut exports = Vec::new();
+        for name in names {
+            match self.resolve_static_module_export(
+                p,
+                dependency,
+                &name,
+                nodes,
+                &mut StaticModuleResolveSet::default(),
+            )? {
+                StaticModuleResolution::Binding(value) => exports.push((name, value)),
+                StaticModuleResolution::Missing | StaticModuleResolution::Ambiguous => {}
+                StaticModuleResolution::Unsupported => return Ok(None),
+            }
+        }
+        Ok(Some(exports))
+    }
+
+    /// The namespace a dependency's record already holds, when it has one.
+    fn cached_dependency_namespace(&self, dependency: &ModuleSource) -> Option<Value> {
+        let key = module_cache_key(&dependency.name, "javascript");
+        self.realm.promise.modules.get(&key).and_then(|record| {
+            match record.outcome {
+                ModuleOutcome::Evaluated(namespace) | ModuleOutcome::Deferred(namespace) => {
+                    Some(namespace)
+                }
+                ModuleOutcome::Pending(_) => record.pending_namespace(),
+                ModuleOutcome::Errored(_) => None,
+            }
+        })
+    }
+
+    /// The star modules that can provide `name`, in source order: those GetExportedNames finds
+    /// it in (`static_module_exported_name_set`). `None` when a star source cannot be resolved.
+    fn star_candidates(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        node: &Rc<StaticModuleNode>,
+        name: &str,
+        nodes: &mut StaticModuleNodes,
+    ) -> Result<Option<Vec<ModuleSource>>, JsError> {
+        let candidates = match self.static_star_index(p, module, node, nodes)? {
             Some(index) => index
                 .exporters
                 .get(name)
@@ -381,7 +337,7 @@ impl Vm {
                         continue;
                     };
                     let Some(dependency) = self.static_node_dependency(p, module, source, nodes)? else {
-                        return Ok(StaticModuleResolution::Missing);
+                        return Ok(None);
                     };
                     if !self
                         .static_module_exported_name_set(p, &dependency, nodes)?
@@ -393,6 +349,18 @@ impl Vm {
                 candidates
             }
         };
+        Ok(Some(candidates))
+    }
+
+    /// The one binding the star candidates agree on; a disagreement is ambiguous.
+    fn resolve_star_candidates(
+        &mut self,
+        p: &ResidualProgram,
+        candidates: Vec<ModuleSource>,
+        name: &str,
+        nodes: &mut StaticModuleNodes,
+        resolve_set: &mut StaticModuleResolveSet,
+    ) -> Result<StaticModuleResolution, JsError> {
         let mut star_resolution: Option<StaticModuleValue> = None;
         for dependency in candidates {
             let mut branch = resolve_set.clone();
