@@ -32,14 +32,8 @@ impl Vm {
             return Ok(0);
         }
         let byte_length = bytes.len();
-        let before = bytes.capacity();
-        let address = if *resizable {
-            bytes.as_ptr_bytes() as usize
-        } else {
-            bytes.pin_address()
-        };
-        let after = bytes.capacity();
-        self.heap.adjust_external_bytes(before, after);
+        let resizable = *resizable;
+        let address = self.array_buffer_address(value, resizable);
         let offset = address.wrapping_neg() & (alignment - 1);
         if offset > byte_length {
             return Err(self.range_error(&program, "Aligned offset exceeds backing buffer".into()));
@@ -49,17 +43,28 @@ impl Vm {
 
     /// Pin and describe the bytes an ArrayBuffer or view names (see
     /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
-    pub(crate) fn embedding_buffer_storage(
-        &mut self,
-        root: RootId,
-    ) -> Result<Option<(crate::BufferStorage, Value)>, JsError> {
+    /// The address of an ArrayBuffer's storage, its accounting adjusted for any growth. A resizable
+    /// buffer's address is its current bytes, which may move; any other is pinned.
+    fn array_buffer_address(&mut self, value: Value, resizable: bool) -> usize {
+        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get_mut(value) else {
+            unreachable!("validated ArrayBuffer");
+        };
+        let before = bytes.capacity();
+        let address = if resizable {
+            bytes.as_ptr_bytes() as usize
+        } else {
+            bytes.pin_address()
+        };
+        let after = bytes.capacity();
+        self.heap.adjust_external_bytes(before, after);
+        address
+    }
+
+    /// The kind, backing buffer, byte offset, byte length, and element length of the buffer, typed
+    /// array, or DataView `value`; `None` for any other value.
+    fn embedding_storage_extent(&mut self, value: Value) -> Option<(crate::BuiltinBrand, Value, usize, usize, usize)> {
         use crate::BuiltinBrand as B;
-        let program = self.embedding_program()?;
-        let value = self
-            .heap
-            .root_value(root)
-            .ok_or_else(|| self.type_error(&program, "buffer root expired".into()))?;
-        let (kind, buffer, byte_offset, byte_length, length) = match self.heap.get(value) {
+        Some(match self.heap.get(value) {
             Some(Cell::ArrayBuffer { shared, .. }) => {
                 let kind = if *shared {
                     B::SharedArrayBuffer
@@ -87,7 +92,37 @@ impl Vm {
                 let byte_length = self.embedding_view_bytes_length(value);
                 (B::DataView, buffer, offset, byte_length, byte_length)
             }
-            _ => return Ok(None),
+            _ => return None,
+        })
+    }
+
+    /// The address of an attached, non-empty ArrayBuffer's storage, or null for any other buffer.
+    fn storage_base_pointer(&mut self, buffer: Value) -> *mut u8 {
+        match self.heap.get_mut(buffer) {
+            Some(Cell::ArrayBuffer {
+                bytes,
+                detached: false,
+                resizable,
+                ..
+            }) if !bytes.is_empty() => {
+                let resizable = *resizable;
+                self.array_buffer_address(buffer, resizable) as *mut u8
+            }
+            _ => std::ptr::null_mut(),
+        }
+    }
+
+    pub(crate) fn embedding_buffer_storage(
+        &mut self,
+        root: RootId,
+    ) -> Result<Option<(crate::BufferStorage, Value)>, JsError> {
+        let program = self.embedding_program()?;
+        let value = self
+            .heap
+            .root_value(root)
+            .ok_or_else(|| self.type_error(&program, "buffer root expired".into()))?;
+        let Some((kind, buffer, byte_offset, byte_length, length)) = self.embedding_storage_extent(value) else {
+            return Ok(None);
         };
         // A naked pointer cannot carry the synchronized shared store's guard.
         // Reject this host boundary explicitly rather than copy or expose bytes
@@ -96,25 +131,7 @@ impl Vm {
         {
             return Err(self.type_error(&program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
         }
-        let base = match self.heap.get_mut(buffer) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                resizable,
-                ..
-            }) if !bytes.is_empty() => {
-                let before = bytes.capacity();
-                let address = if *resizable {
-                    bytes.as_ptr_bytes() as usize
-                } else {
-                    bytes.pin_address()
-                };
-                let after = bytes.capacity();
-                self.heap.adjust_external_bytes(before, after);
-                address as *mut u8
-            }
-            _ => std::ptr::null_mut(),
-        };
+        let base = self.storage_base_pointer(buffer);
         let data = if base.is_null() {
             base
         } else {

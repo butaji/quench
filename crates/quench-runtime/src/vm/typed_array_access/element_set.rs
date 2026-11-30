@@ -11,17 +11,9 @@ impl Vm {
         value: Value,
     ) -> Result<Option<bool>, JsError> {
         let name = self.atom_name(atom);
-        let Some(number) = name
-            .parse::<f64>()
-            .ok()
-            .filter(|number| crate::number_to_string::format(*number) == name || name == "-0")
-        else {
+        let Some(index) = canonical_numeric_index(&name) else {
             return Ok(None);
         };
-        let index = name
-            .parse::<usize>()
-            .ok()
-            .filter(|index| index.to_string() == name && number == *index as f64);
         let key = self.heap.alloc_string(name.into());
         let mut current = self
             .object_data(receiver)
@@ -169,4 +161,18 @@ impl Vm {
             store_element(&mut bytes.make_mut(), start, view.kind.width(), &encoded);
         }
     }
+}
+
+/// The index a canonical numeric string names: `None` when `name` is not a canonical numeric
+/// string at all, `Some(None)` when it is one that is no array index.
+fn canonical_numeric_index(name: &str) -> Option<Option<usize>> {
+    let number = name
+        .parse::<f64>()
+        .ok()
+        .filter(|number| crate::number_to_string::format(*number) == name || name == "-0")?;
+    Some(
+        name.parse::<usize>()
+            .ok()
+            .filter(|index| index.to_string() == name && number == *index as f64),
+    )
 }
