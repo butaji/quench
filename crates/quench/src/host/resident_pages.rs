@@ -311,6 +311,10 @@ static NEW_HIGH: NewHigh = NewHigh {
 /// the paced release had dropped (earley-boyer 9.3 -> 10.2 MB without the pace).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const NEW_HIGH_FILE_MARGIN_BYTES: usize = 256 << 10;
+/// The collection boundary whose file pages are the refault baseline of a release: the second
+/// since the last one.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const REFAULT_BASELINE_COLLECTION: usize = 2;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl NewHigh {
@@ -320,7 +324,7 @@ impl NewHigh {
             return false;
         };
         // A collection boundary.
-        if self.collections_since_release.fetch_add(1, Relaxed) + 1 == 2 {
+        if self.collections_since_release.fetch_add(1, Relaxed) + 1 == REFAULT_BASELINE_COLLECTION {
             self.refaulted.store(file, Relaxed);
         }
         if resident < self.resident.load(Relaxed) {
@@ -350,218 +354,12 @@ impl NewHigh {
 /// 44.6, richards 4.5 -> 4.4), scores within this host's noise.
 const RUN_CODE_RELEASE_WORK: u64 = 100_000_000;
 
-/// Read-only file mappings the host made after start-up (compile-cache entries), released with
-/// the segments above. They are mapped side by side in one reserved span (`Arena`), which a
-/// release discards with one call: a run that maps hundreds of entries otherwise made a call
-/// for each at every release (the chalk npm scenario, x86_64 VM, 2026-10-22: 21,900 madvise
-/// calls in a 78 ms run).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-static TRACKED_MAPPINGS: std::sync::Mutex<TrackedMappings> =
-    std::sync::Mutex::new(TrackedMappings {
-        arena: None,
-        inside: Vec::new(),
-        outside: Vec::new(),
-        pending: Vec::new(),
-        pending_bytes: 0,
-    });
-
-/// The tracked mappings, as start and length: those in the arena and those mapped elsewhere
-/// once it was full or could not be reserved.
+mod tracked;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-struct TrackedMappings {
-    arena: Option<Arena>,
-    inside: Vec<(usize, usize)>,
-    outside: Vec<(usize, usize)>,
-    /// Page ranges of tracked mappings read and not yet released (`release_tracked_bytes`),
-    /// as start and end, and their bytes.
-    pending: Vec<(usize, usize)>,
-    pending_bytes: usize,
-}
-
-/// The ranges, and their bytes, `release_tracked_bytes` defers before releasing them all: a
-/// release per decoded record was a call per function an npm package's run decodes (about
-/// 6,000 for @babel/helper-module-transforms, x86_64 VM, 2026-10-22), while the deferred
-/// pages stay resident no longer than this many more.
+use tracked::{Arena, TRACKED_MAPPINGS};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const PENDING_RELEASE_RANGES: usize = 32;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const PENDING_RELEASE_BYTES: usize = 256 << 10;
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl TrackedMappings {
-    fn contains(&self, start: usize, end: usize) -> bool {
-        self.inside.iter().chain(&self.outside).any(|&(mapping, length)| mapping <= start && end <= mapping + length)
-    }
-
-    /// Releases the deferred ranges (`release_tracked_bytes`).
-    fn release_pending(&mut self) {
-        for &(start, end) in &self.pending {
-            // SAFETY: each range lies in a live, read-only private file mapping (unmapping a
-            // mapping drops its ranges), whose discarded pages fault back in from the file.
-            unsafe {
-                libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
-            }
-        }
-        self.pending.clear();
-        self.pending_bytes = 0;
-    }
-}
-
-/// Address space reserved inaccessible for the tracked mappings, filled from its start: a
-/// mapping replaces reserved pages, and an unmapped one is reserved again, never reused.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-struct Arena {
-    start: usize,
-    end: usize,
-    next: usize,
-}
-
-/// The arena's reserved address space. Reserving costs no memory, only addresses; a process
-/// that maps more falls back to mapping each entry on its own.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const ARENA_BYTES: usize = 1 << 32;
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl Arena {
-    fn reserve() -> Option<Self> {
-        // SAFETY: a fresh inaccessible anonymous reservation; nothing else uses its addresses.
-        let start = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                ARENA_BYTES,
-                libc::PROT_NONE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                -1,
-                0,
-            )
-        };
-        (start != libc::MAP_FAILED).then(|| Self { start: start as usize, end: start as usize + ARENA_BYTES, next: start as usize })
-    }
-
-    /// The span its mappings have taken, as start and length.
-    fn used(&self) -> (usize, usize) {
-        (self.start, self.next - self.start)
-    }
-
-    fn holds(&self, address: usize) -> bool {
-        (self.start..self.end).contains(&address)
-    }
-}
-
-/// Maps `length` bytes of the open file `fd` read-only and private, a tracked mapping: faults
-/// map only the touched page, and releases discard its pages. It lies in the arena while it has room, elsewhere otherwise. None when mapping
-/// fails.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
-    let mut mappings = TRACKED_MAPPINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if mappings.arena.is_none() {
-        mappings.arena = Arena::reserve();
-    }
-    let span = length.next_multiple_of(page_size());
-    let slot = mappings.arena.as_ref().filter(|arena| arena.end - arena.next >= span).map(|arena| arena.next);
-    // SAFETY: a read-only private mapping of an open file, either over reserved arena pages
-    // nothing else uses or at an address the kernel picks.
-    let address = unsafe {
-        libc::mmap(
-            slot.map_or(std::ptr::null_mut(), |slot| slot as *mut libc::c_void),
-            length,
-            libc::PROT_READ,
-            libc::MAP_PRIVATE | if slot.is_some() { libc::MAP_FIXED } else { 0 },
-            fd,
-            0,
-        )
-    };
-    if address == libc::MAP_FAILED {
-        return None;
-    }
-    let address = address as usize;
-    // A mapping aligned to a huge page maps a whole huge folio of a cached file on one fault
-    // (a 5 MB startup snapshot was 4 MB resident after its records were first read).
-    // SAFETY: advice on the live mapping just made; it changes only how faults map.
-    unsafe {
-        libc::madvise(address as *mut libc::c_void, length, libc::MADV_NOHUGEPAGE);
-    }
-    register_touched_pages_only(address, length);
-    match mappings.arena.as_mut().filter(|_| slot.is_some()) {
-        Some(arena) => {
-            arena.next += span;
-            mappings.inside.push((address, length));
-        }
-        None => mappings.outside.push((address, length)),
-    }
-    Some(address)
-}
-
-/// Releases the whole pages of `bytes` when they lie in a mapping `map_read_only_file`
-/// made; other bytes are left alone.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn release_tracked_bytes(bytes: &[u8]) {
-    let page = page_size();
-    release_tracked_range((bytes.as_ptr() as usize).next_multiple_of(page), (bytes.as_ptr() as usize + bytes.len()) / page * page);
-}
-
-/// A decoded deferred record's pages (`quench_runtime::set_record_read`), including the pages
-/// it shares with its neighbours: records are mostly smaller than a page and decode in
-/// call order, so whole pages would rarely clear; a neighbour still to decode refaults its
-/// page from the file.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn release_read_record(bytes: &[u8]) {
-    let page = page_size();
-    let start = bytes.as_ptr() as usize / page * page;
-    release_tracked_range(start, (bytes.as_ptr() as usize + bytes.len()).next_multiple_of(page));
-}
-
-/// Defers releasing the tracked file pages `start..end` (page-aligned) with the others.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn release_tracked_range(start: usize, end: usize) {
-    if start >= end {
-        return;
-    }
-    // Held while releasing, so the mapping is not unmapped meanwhile.
-    let Ok(mut mappings) = TRACKED_MAPPINGS.lock() else {
-        return;
-    };
-    if !mappings.contains(start, end) {
-        return;
-    }
-    // A read that continues the last deferred range, as a restore's sequential reads do,
-    // extends it.
-    match mappings.pending.last_mut() {
-        Some(last) if last.0 <= end && start <= last.1 => *last = (last.0.min(start), last.1.max(end)),
-        _ => mappings.pending.push((start, end)),
-    }
-    mappings.pending_bytes += end - start;
-    if mappings.pending.len() >= PENDING_RELEASE_RANGES || mappings.pending_bytes >= PENDING_RELEASE_BYTES {
-        mappings.release_pending();
-    }
-}
-
-/// Unmaps a mapping `map_read_only_file` made, once no release can reach it.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub fn unmap_tracked_mapping(start: usize, length: usize) {
-    let mut mappings = TRACKED_MAPPINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    mappings.inside.retain(|&mapping| mapping != (start, length));
-    mappings.outside.retain(|&mapping| mapping != (start, length));
-    // A deferred range of the mapping must not be released once its addresses are reused.
-    mappings.pending.retain(|&(pending, _)| !(start..start + length).contains(&pending));
-    let in_arena = mappings.arena.as_ref().is_some_and(|arena| arena.holds(start));
-    // SAFETY: the caller owns the mapping, and the held lock keeps releases off it. An arena
-    // mapping's pages are reserved again, so the arena's used span stays wholly mapped.
-    unsafe {
-        if in_arena {
-            libc::mmap(
-                start as *mut libc::c_void,
-                length,
-                libc::PROT_NONE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED,
-                -1,
-                0,
-            );
-        } else {
-            libc::munmap(start as *mut libc::c_void, length);
-        }
-    }
-}
+pub use tracked::{map_read_only_file, release_read_record, release_tracked_bytes, unmap_tracked_mapping};
 
 /// Releases the read-only pages and, besides them, the clean pages of the read-only data
 /// mappings, for a compilation's phase boundaries: a small program's peak is its entry
@@ -608,16 +406,7 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
                 release_read_only_code_and_data();
             }
         }
-        quench_runtime::CompilePhase::CodeGeneration => {
-            // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            end_adopted_hold();
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            if EntryCompile::CodeGeneration.advance() {
-                return release_read_only_code_and_data();
-            }
-            release_once_per_interval(CompileRelease::CodeGeneration, release_read_only_code_and_data)
-        }
+        quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
         quench_runtime::CompilePhase::Encoding => {
             release_once_per_interval(CompileRelease::Encoding, release_read_only_code_and_data)
         }
@@ -632,6 +421,19 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
             release_read_only_pages_at_boundary();
         }
     }
+}
+
+/// Code generation's boundary: the entry's code generation releases whatever the pace says, and
+/// the other compilations' release at the interval.
+fn at_code_generation() {
+    // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    end_adopted_hold();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if EntryCompile::CodeGeneration.advance() {
+        return release_read_only_code_and_data();
+    }
+    release_once_per_interval(CompileRelease::CodeGeneration, release_read_only_code_and_data)
 }
 
 /// The release before a kept program loads (`Host::kept_compiled_program`), at most once per
@@ -902,15 +704,8 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
         let headers = unsafe { std::slice::from_raw_parts(info.dlpi_phdr, info.dlpi_phnum.into()) };
         let page = page_size();
         segments.extend(headers.iter().filter_map(|header| {
-            let code = header.p_flags & libc::PF_X != 0;
-            let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
             let relro = header.p_type == libc::PT_GNU_RELRO;
-            let wanted = match kind {
-                ReleasedSegment::Clean => read_only && (executable || code),
-                ReleasedSegment::LibraryData => read_only && library && !code,
-                ReleasedSegment::ExecutableData => read_only && executable && !code,
-                ReleasedSegment::Registered => read_only || relro,
-            };
+            let wanted = segment_is_released(*kind, executable, library, header);
             let start = info.dlpi_addr as usize + header.p_vaddr as usize;
             let end = start + header.p_memsz as usize;
             // The loader protects a RELRO range's whole pages only (`_dl_protect_relro`).
@@ -925,6 +720,31 @@ fn loaded_segments(kind: ReleasedSegment) -> Vec<(usize, usize)> {
         libc::dl_iterate_phdr(Some(visit), (&raw mut found).cast());
     }
     found.1
+}
+
+/// Whether the program header `header` of an object is a segment `kind` releases: the object is
+/// the executable (`executable`) or a library (`library`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn segment_is_released(kind: ReleasedSegment, executable: bool, library: bool, header: &libc::Elf64_Phdr) -> bool {
+    let code = header.p_flags & libc::PF_X != 0;
+    let read_only = header.p_type == libc::PT_LOAD && header.p_flags & libc::PF_W == 0;
+    let relro = header.p_type == libc::PT_GNU_RELRO;
+    match kind {
+        ReleasedSegment::Registered => read_only || relro,
+        _ => read_only && role_admits(kind, executable, library, code),
+    }
+}
+
+/// Whether a read-only segment of the given role is one a `kind` other than `Registered` releases:
+/// the executable's code or data, or a library's data.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn role_admits(kind: ReleasedSegment, executable: bool, library: bool, code: bool) -> bool {
+    match kind {
+        ReleasedSegment::Clean => executable || code,
+        ReleasedSegment::LibraryData => library && !code,
+        ReleasedSegment::ExecutableData => executable && !code,
+        ReleasedSegment::Registered => false,
+    }
 }
 
 /// The page ranges of the executable's RELRO data its loader never wrote. The loader writes

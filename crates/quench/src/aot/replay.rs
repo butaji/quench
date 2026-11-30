@@ -73,58 +73,14 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
         ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, CALLEES.len() as u32),
         signature(&[], true),
     );
-    let callees: Vec<ir::FuncRef> = CALLEES.iter().enumerate().map(|(index, (_, params, returns))| {
-        let name = entry.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index as u32));
-        let signature = entry.import_signature(signature(params, *returns));
-        entry.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: false, patchable: false })
-    }).collect();
+    let callees = import_callees(&mut entry, &signature);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut entry, &mut context);
     let start = builder.create_block();
     builder.switch_to_block(start);
-    let call = |builder: &mut FunctionBuilder<'_>, callee: Callee, arguments: &[ir::Value]| {
-        let call = builder.ins().call(callees[callee as usize], arguments);
-        builder.inst_results(call).first().copied()
-    };
-    call(&mut builder, Callee::IgnoreSigpipe, &[]);
+    call(&mut builder, &callees, Callee::IgnoreSigpipe, &[]);
     for run in runs {
-        let next = builder.create_block();
-        for (question, answer) in run.answers {
-            let asked = match question {
-                Question::Terminal(fd) => {
-                    let fd = builder.ins().iconst(types::I32, i64::from(*fd));
-                    call(&mut builder, Callee::Terminal, &[fd])
-                }
-                Question::Colorize(fd) => {
-                    let fd = builder.ins().iconst(types::I32, i64::from(*fd));
-                    call(&mut builder, Callee::Colorize, &[fd])
-                }
-                Question::Environment(name, value) => {
-                    let mut terminated = name.as_bytes().to_vec();
-                    terminated.push(0);
-                    let name = data.address(&mut builder, terminated, pointer);
-                    let length = builder.ins().iconst(pointer, value.len() as i64);
-                    let value = data.address(&mut builder, value.as_bytes().to_vec(), pointer);
-                    call(&mut builder, Callee::EnvironmentIs, &[name, value, length])
-                }
-            }.ok_or("a question returns its answer")?;
-            let holds = builder.create_block();
-            let differs = if *answer { IntCC::Equal } else { IntCC::NotEqual };
-            let differs = builder.ins().icmp_imm_s(differs, asked, 0);
-            builder.ins().brif(differs, next, &[], holds, &[]);
-            builder.switch_to_block(holds);
-            builder.seal_block(holds);
-        }
-        for (fd, bytes) in run.effects {
-            let fd = builder.ins().iconst(types::I32, i64::from(*fd));
-            let length = builder.ins().iconst(pointer, bytes.len() as i64);
-            let bytes = data.address(&mut builder, bytes.clone(), pointer);
-            call(&mut builder, Callee::Put, &[fd, bytes, length]);
-        }
-        let status = builder.ins().iconst(types::I32, i64::from(run.exit));
-        builder.ins().return_(&[status]);
-        builder.switch_to_block(next);
-        builder.seal_block(next);
+        emit_run(&mut builder, &callees, &mut data, run, pointer)?;
     }
     let status = builder.ins().iconst(types::I32, NO_RUN);
     builder.ins().return_(&[status]);
@@ -135,6 +91,71 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
         .collect();
     functions.push(NativeFunction::Definition { name: ENTRY.to_owned(), function: entry });
     emit_native_module_for("quench_strict_image", functions, data.records, target)
+}
+
+/// Imports the entry's callees into `entry`, in `CALLEES`' order, each with its signature.
+fn import_callees(entry: &mut ir::Function, signature: &dyn Fn(&[Param], bool) -> ir::Signature) -> Vec<ir::FuncRef> {
+    CALLEES.iter().enumerate().map(|(index, (_, params, returns))| {
+        let name = entry.declare_imported_user_function(ir::UserExternalName::new(NATIVE_FUNCTION_NAMESPACE, index as u32));
+        let signature = entry.import_signature(signature(params, *returns));
+        entry.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name), signature, colocated: false, patchable: false })
+    }).collect()
+}
+
+/// Calls `callee` with `arguments`, returning its first result where it has one.
+fn call(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], callee: Callee, arguments: &[ir::Value]) -> Option<ir::Value> {
+    let call = builder.ins().call(callees[callee as usize], arguments);
+    builder.inst_results(call).first().copied()
+}
+
+/// Emits one run: each question asked in turn, leaving on to the next run where an answer does not
+/// hold, then the run's writes and its exit status.
+fn emit_run(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Data, run: &Run<'_>, pointer: ir::Type) -> Result<(), String> {
+    let next = builder.create_block();
+    for (question, answer) in run.answers {
+        let asked = ask(builder, callees, data, question, pointer)?;
+        let holds = builder.create_block();
+        let differs = if *answer { IntCC::Equal } else { IntCC::NotEqual };
+        let differs = builder.ins().icmp_imm_s(differs, asked, 0);
+        builder.ins().brif(differs, next, &[], holds, &[]);
+        builder.switch_to_block(holds);
+        builder.seal_block(holds);
+    }
+    for (fd, bytes) in run.effects {
+        let fd = builder.ins().iconst(types::I32, i64::from(*fd));
+        let length = builder.ins().iconst(pointer, bytes.len() as i64);
+        let bytes = data.address(builder, bytes.clone(), pointer);
+        call(builder, callees, Callee::Put, &[fd, bytes, length]);
+    }
+    let status = builder.ins().iconst(types::I32, i64::from(run.exit));
+    builder.ins().return_(&[status]);
+    builder.switch_to_block(next);
+    builder.seal_block(next);
+    Ok(())
+}
+
+/// The value a question's callee answers with: the terminal's or colour's status, or the
+/// environment variable's comparison with its value.
+fn ask(builder: &mut FunctionBuilder<'_>, callees: &[ir::FuncRef], data: &mut Data, question: &Question, pointer: ir::Type) -> Result<ir::Value, String> {
+    let asked = match question {
+        Question::Terminal(fd) => {
+            let fd = builder.ins().iconst(types::I32, i64::from(*fd));
+            call(builder, callees, Callee::Terminal, &[fd])
+        }
+        Question::Colorize(fd) => {
+            let fd = builder.ins().iconst(types::I32, i64::from(*fd));
+            call(builder, callees, Callee::Colorize, &[fd])
+        }
+        Question::Environment(name, value) => {
+            let mut terminated = name.as_bytes().to_vec();
+            terminated.push(0);
+            let name = data.address(builder, terminated, pointer);
+            let length = builder.ins().iconst(pointer, value.len() as i64);
+            let value = data.address(builder, value.as_bytes().to_vec(), pointer);
+            call(builder, callees, Callee::EnvironmentIs, &[name, value, length])
+        }
+    };
+    asked.ok_or("a question returns its answer".into())
 }
 
 /// The bytes the entry names, each once.

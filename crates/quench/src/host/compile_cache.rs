@@ -28,6 +28,12 @@ const KEY_SEEDS: [u64; 2] = [0, 1];
 /// The builds whose compiled programs and startup snapshots a cache keeps: the running build
 /// and the two before it, which an older executable still installed may run.
 pub(crate) const KEPT_BUILDS: usize = 3;
+/// The hexadecimal digits of a `u64`, the length of the name `hex16` writes.
+const HEX_DIGITS: usize = 16;
+/// The bits one hexadecimal digit holds.
+const NIBBLE_BITS: usize = 4;
+/// The mask that keeps one hexadecimal digit's bits.
+const NIBBLE_MASK: usize = 0xf;
 
 /// Where this process keeps compiled library modules, and the build identity that keys them.
 pub(crate) struct CompileCache {
@@ -184,10 +190,10 @@ pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptByt
 /// `value` as 16 lowercase hex digits, the name a cache file or directory takes: a fixed
 /// amount of work whatever the value, unlike `{:016x}`, whose padding costs per leading zero.
 pub(crate) fn hex16(value: u64) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut text = [0; 16];
+    const DIGITS: &[u8; HEX_DIGITS] = b"0123456789abcdef";
+    let mut text = [0; HEX_DIGITS];
     for (at, digit) in text.iter_mut().enumerate() {
-        *digit = DIGITS[(value >> (60 - 4 * at)) as usize & 0xf];
+        *digit = DIGITS[(value >> ((HEX_DIGITS - 1 - at) * NIBBLE_BITS)) as usize & NIBBLE_MASK];
     }
     String::from_utf8_lossy(&text).into_owned()
 }

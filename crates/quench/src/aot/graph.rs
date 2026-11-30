@@ -351,6 +351,37 @@ impl<'a> Visit<'a> for Requests<'_> {
     }
 }
 
+/// Records one request `specifier` of the module `name` at `path`: a builtin is recorded when
+/// the module loads it, a resolved file is queued when the module loads it, and a request that
+/// does not resolve is a requirement.
+fn record_specifier(
+    graph: &mut DependencyGraph,
+    host: &mut crate::NodeHost,
+    pending_files: &mut BTreeSet<PathBuf>,
+    name: &String,
+    path: &Path,
+    specifier: String,
+    kind: RequestKind,
+) -> Result<(), String> {
+    if commonjs::is_builtin_specifier(&specifier) {
+        if matches!(kind, RequestKind::Load) { graph.builtins.insert(specifier); }
+        return Ok(());
+    }
+    let directory = path.parent().ok_or("module has no parent directory")?;
+    let resolved = commonjs::with_commonjs_resolver(|resolver| commonjs::resolve_kept(resolver, |resolver| resolver.resolve(directory, &specifier)));
+    match resolved {
+        Ok(resolved) => {
+            let target = resolved.full_path().canonicalize().map_err(|error| error.to_string())?;
+            host.record_module_resolution(path, &specifier, &target)?;
+            if matches!(kind, RequestKind::Load) { pending_files.insert(target); }
+        },
+        Err(error) => graph.requirements.push(GraphRequirement::Unresolved {
+            from: name.clone().into(), specifier, diagnostic: error.to_string(),
+        }),
+    }
+    Ok(())
+}
+
 pub(super) fn discover(manifest: &mut SourceManifest, entry: &Path) -> Result<DependencyGraph, String> {
     use std::{cell::RefCell, rc::Rc};
     use quench_runtime::{Host, ModuleSource, SourceKind};
@@ -434,22 +465,7 @@ pub(super) fn discover(manifest: &mut SourceManifest, entry: &Path) -> Result<De
             graph.requirements.push(GraphRequirement::DynamicImport { from: name.clone().into(), offset: offset + base });
         }
         for (specifier, kind) in requests.specifiers {
-            if commonjs::is_builtin_specifier(&specifier) {
-                if matches!(kind, RequestKind::Load) { graph.builtins.insert(specifier); }
-                continue;
-            }
-            let directory = path.parent().ok_or("module has no parent directory")?;
-            let resolved = commonjs::with_commonjs_resolver(|resolver| commonjs::resolve_kept(resolver, |resolver| resolver.resolve(directory, &specifier)));
-            match resolved {
-                Ok(resolved) => {
-                    let target = resolved.full_path().canonicalize().map_err(|error| error.to_string())?;
-                    host.record_module_resolution(&path, &specifier, &target)?;
-                    if matches!(kind, RequestKind::Load) { pending_files.insert(target); }
-                },
-                Err(error) => graph.requirements.push(GraphRequirement::Unresolved {
-                    from: name.clone().into(), specifier, diagnostic: error.to_string(),
-                }),
-            }
+            record_specifier(&mut graph, &mut host, &mut pending_files, &name, &path, specifier, kind)?;
         }
         let imports: BTreeSet<_> = quench_runtime::Engine::module_requests(&parsed.program).into_iter()
             .map(|request| request.source).chain(requests.literal_imports).collect();
