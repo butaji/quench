@@ -235,88 +235,19 @@ impl Drop for CompiledProgram {
         let Some(stats) = &self.diagnostics else {
             return;
         };
-        let entries = stats
-            .native_entry_requests
-            .iter()
-            .enumerate()
-            .filter_map(|(function, count)| {
-                let count = count.get();
-                (count > 0).then(|| format!("[{function},{count}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let native_entry_samples = stats
-            .native_entry_samples
-            .iter()
-            .zip(&stats.native_entry_sampled_ns)
-            .enumerate()
-            .filter_map(|(function, (samples, elapsed_ns))| {
-                let samples = samples.get();
-                let elapsed_ns = elapsed_ns.get();
-                (samples > 0).then(|| format!("[{function},{samples},{elapsed_ns}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let fallbacks = stats
-            .interpreter_fallback_entries
-            .iter()
-            .enumerate()
-            .filter_map(|(function, count)| {
-                let count = count.get();
-                (count > 0).then(|| format!("[{function},{count}]"))
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let reference_sites = stats
-            .reference_call_sites
-            .iter()
-            .filter_map(|site| {
-                let counts = site.counts.get();
-                (counts.total > 0).then(|| {
-                    format!(
-                        "[{},{},{},{},{}]",
-                        site.function, site.pc, counts.total, counts.native, counts.fallback
-                    )
-                })
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let mut reference_targets = Vec::new();
-        for site in &stats.reference_call_sites {
-            for target in site.targets.borrow().iter() {
-                if target.total > 0 {
-                    reference_targets.push(format!(
-                        "[{},{},{},{},{},{}]",
-                        site.function,
-                        site.pc,
-                        target.function,
-                        target.total,
-                        target.native,
-                        target.same_artifact_native
-                    ));
-                }
-            }
-        }
-        let reference_targets = reference_targets.join(",");
-        let import_callout_targets = format_import_callout_targets(
-            &stats.import_callout_names,
-            &stats.import_callout_counts,
-        );
-        let attributed_import_callouts = stats
-            .import_callout_counts
-            .iter()
-            .map(std::cell::Cell::get)
-            .fold(0u64, u64::saturating_add);
+        let entries = nonzero_counts_text(&stats.native_entry_requests);
+        let native_entry_samples = native_entry_samples_text(stats);
+        let fallbacks = nonzero_counts_text(&stats.interpreter_fallback_entries);
+        let reference_sites = reference_sites_text(stats);
+        let reference_targets = reference_targets_text(stats);
+        let import_callout_targets = import_callout_targets_text(stats);
+        let attributed_import_callouts = attributed_import_callout_total(stats);
         debug_assert_eq!(
             attributed_import_callouts,
             stats.compiled_import_callouts.get(),
             "per-import attribution must account for every compiled import callout"
         );
-        let same_artifact_direct_hits = stats
-            .reference_call_sites
-            .iter()
-            .map(|site| site.counts.get().same_artifact_direct)
-            .fold(0u64, u64::saturating_add);
+        let same_artifact_direct_hits = same_artifact_direct_hit_total(stats);
         eprintln!(
             "QUENCH_WASM_JIT_STATS {{\"program\":{},\"compile_attempts\":1,\"compiled_functions\":{},\"total_functions\":{},\"code_bytes\":{},\"mapped_bytes\":{},\"compile_ns\":{},\"native_entry_requests\":[{}],\"native_entry_sampling_interval\":{},\"native_entry_samples\":[{}],\"interpreter_fallback_entries\":[{}],\"compiled_to_vm_callouts\":{},\"compiled_import_callouts\":{},\"compiled_known_callouts\":{},\"compiled_reference_callouts\":{},\"import_callout_targets\":[{}],\"emscripten_memcpy_fast_path_hits\":{},\"reference_call_sites\":[{}],\"same_artifact_direct_reference_hits\":{},\"reference_call_targets\":[{}]}}",
             stats.program,
@@ -340,6 +271,97 @@ impl Drop for CompiledProgram {
             reference_targets,
         );
     }
+}
+
+/// The `[index,count]` pairs of the nonzero counts, comma-joined, for the JIT statistics line.
+fn nonzero_counts_text(counts: &[std::cell::Cell<u64>]) -> String {
+    counts
+        .iter()
+        .enumerate()
+        .filter_map(|(function, count)| {
+            let count = count.get();
+            (count > 0).then(|| format!("[{function},{count}]"))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The `[index,samples,elapsed_ns]` triples of the sampled native entries, comma-joined.
+fn native_entry_samples_text(stats: &WasmJitDiagnostics) -> String {
+    stats
+        .native_entry_samples
+        .iter()
+        .zip(&stats.native_entry_sampled_ns)
+        .enumerate()
+        .filter_map(|(function, (samples, elapsed_ns))| {
+            let samples = samples.get();
+            let elapsed_ns = elapsed_ns.get();
+            (samples > 0).then(|| format!("[{function},{samples},{elapsed_ns}]"))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The reference call sites that were called, comma-joined for the JIT statistics line.
+fn reference_sites_text(stats: &WasmJitDiagnostics) -> String {
+    stats
+        .reference_call_sites
+        .iter()
+        .filter_map(|site| {
+            let counts = site.counts.get();
+            (counts.total > 0).then(|| {
+                format!(
+                    "[{},{},{},{},{}]",
+                    site.function, site.pc, counts.total, counts.native, counts.fallback
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// The reference call targets that were called, comma-joined for the JIT statistics line.
+fn reference_targets_text(stats: &WasmJitDiagnostics) -> String {
+    let mut reference_targets = Vec::new();
+    for site in &stats.reference_call_sites {
+        for target in site.targets.borrow().iter() {
+            if target.total > 0 {
+                reference_targets.push(format!(
+                    "[{},{},{},{},{},{}]",
+                    site.function,
+                    site.pc,
+                    target.function,
+                    target.total,
+                    target.native,
+                    target.same_artifact_native
+                ));
+            }
+        }
+    }
+    reference_targets.join(",")
+}
+
+/// The per-import callout targets, for the JIT statistics line.
+fn import_callout_targets_text(stats: &WasmJitDiagnostics) -> String {
+    format_import_callout_targets(&stats.import_callout_names, &stats.import_callout_counts)
+}
+
+/// The sum of the per-import callout counts.
+fn attributed_import_callout_total(stats: &WasmJitDiagnostics) -> u64 {
+    stats
+        .import_callout_counts
+        .iter()
+        .map(std::cell::Cell::get)
+        .fold(0u64, u64::saturating_add)
+}
+
+/// The sum of the same-artifact direct hits over every reference call site.
+fn same_artifact_direct_hit_total(stats: &WasmJitDiagnostics) -> u64 {
+    stats
+        .reference_call_sites
+        .iter()
+        .map(|site| site.counts.get().same_artifact_direct)
+        .fold(0u64, u64::saturating_add)
 }
 
 unsafe extern "Rust" {
