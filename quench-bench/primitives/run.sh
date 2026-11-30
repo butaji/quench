@@ -22,7 +22,10 @@ command -v node >/dev/null && ENG="$ENG node-jitless node"
 command -v bun >/dev/null && ENG="$ENG bun-nojit bun"
 W=$(mktemp -d)
 export XDG_CACHE_HOME=$(mktemp -d) QUENCH_STARTUP_SNAPSHOT=off
-export W Q DIR
+# Runs use a copy of the binary in the work directory, so the startup image beside it is this run's own: an image
+# another binary left beside the original passed for this one's, and its cold start was counted (`warm_start`).
+mkdir -p "$W/bin" && cp "$Q" "$W/bin/quench" && QR="$W/bin/quench"
+export W Q QR DIR
 # Wall and peak RSS come from a tiny C launcher (fork, exec, wait4): a child forked from Python would carry
 # Python's ~13 MB high-water mark across execve as the floor of every engine's peak (see tools/bench-board.py).
 cat > "$W/rss-run.c" <<'C'
@@ -69,15 +72,17 @@ job() { # fixture engine N kind(cg|time)
     # Timed runs measure as shipped: the mode's own compile cache per fixture, which the first run fills and later
     # runs reuse (best of WALL_RUNS is a warm run, as a repeated `quench script.js` is). A startup fixture
     # (OPS_PER_ITER=0) also has the startup image beside the binary, warmed before the jobs (`warm_start`).
-    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$Q" "${flag[@]}" "$DIR/$f.js" "$n")
+    *) local flag=(); [ "$e" = default ] || flag=("--$e"); cmd=("$QR" "${flag[@]}" "$DIR/$f.js" "$n")
        if [ "$(ops_of "$f")" = 0 ]; then envs=(XDG_CACHE_HOME="$W/xdg-$e");
        elif [ "$k" = cg ]; then envs=(XDG_CACHE_HOME="$(mktemp -d)"); else envs=(XDG_CACHE_HOME="$W/xdg-$e-$f"); fi ;;
   esac
   if [ "$k" = cg ]; then
     # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
     # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
+    # A fixed environment too: a start reads it, so its size would move the counts from one shell to the next.
     local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
-    env "${envs[@]}" "${dev[@]}" setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
+    env -i PATH=/usr/bin:/bin HOME="$HOME" QUENCH_STARTUP_SNAPSHOT="$QUENCH_STARTUP_SNAPSHOT" "${envs[@]}" "${dev[@]}" \
+      setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
       "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   else
     env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
@@ -91,9 +96,9 @@ warm_start() { # fixture
   local e flag
   for e in no-jit b-jit u-jit default; do
     flag=(); [ "$e" = default ] || flag=("--$e")
-    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$Q" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
+    for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$QR" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
   done
-  for _ in $(seq 1 60); do ls "$(dirname "$Q")"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 60); do ls "$W/bin"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
 }
 # Timed runs each engine makes of a fixture: its wall and peak RSS are the best of them. They run one at a
 # time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy
