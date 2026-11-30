@@ -248,27 +248,38 @@ impl Vm {
             if kind == IteratorKind::ArrayKeys {
                 return Ok(Some((Value::number(index as f64), None)));
             }
-            let value = match typed_length {
-                Some(_) => {
-                    let Some(value) = vm.typed_array_get(source, index) else {
-                        return Ok(None);
-                    };
-                    value
-                }
-                None => vm.get_index(p, source, Value::number(index as f64))?,
+            let Some(value) = vm.array_step_value(p, source, index, typed_length)? else {
+                return Ok(None);
             };
             Ok(match kind {
                 IteratorKind::ArrayValues | IteratorKind::Array => Some((value, None)),
-                IteratorKind::ArrayEntries => {
-                    let entry = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                            Self::empty_object(vm.array_proto),
-                            vec![Value::number(index as f64), value],
-                        ));
-                    Some((entry, None))
-                }
+                IteratorKind::ArrayEntries => Some((vm.array_index_entry(index, value), None)),
                 _ => None,
             })
         })
+    }
+
+    /// The element a values step of `source` yields at `index`: a typed array's element, which
+    /// is `None` when it has none there, or a plain array's property.
+    fn array_step_value(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        index: usize,
+        typed_length: Option<usize>,
+    ) -> Result<Option<Value>, JsError> {
+        match typed_length {
+            Some(_) => Ok(self.typed_array_get(source, index)),
+            None => self.get_index(p, source, Value::number(index as f64)).map(Some),
+        }
+    }
+
+    /// The `[index, value]` entry an entries step yields.
+    fn array_index_entry(&mut self, index: usize, value: Value) -> Value {
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_proto),
+            vec![Value::number(index as f64), value],
+        ))
     }
 
     /// CreateIterResultObject: a fresh ordinary object whose `value` and `done` are data
