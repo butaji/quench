@@ -122,9 +122,7 @@ impl Lowering<'_, '_> {
         match comparison.by_vm() {
             // A relation of a register the facts prove is no Number: the VM's decision, whose
             // operands are registers (a constant operand leaves the jump to the exact path).
-            Comparison::Relation { .. } if numberless && helpers
-                && [left, right].iter().all(|operand| operand.register_index().is_some()) =>
-                Some(Comparison::Decided(operator)),
+            Comparison::Relation { .. } if vm_decides(numberless, helpers, [left, right]) => Some(Comparison::Decided(operator)),
             Comparison::Relation { relation, .. } if self.numbers_supported(left, right) =>
                 Some(Comparison::Relation { relation, domain }),
             Comparison::Equality { negated, .. } if self.numbers_typed(state, left, right) => Some(Comparison::Relation {
@@ -186,4 +184,10 @@ impl Lowering<'_, '_> {
         if comparison.runs_guest_code() { state.call_effect(); }
         self.continue_branch(state, pc, target, taken, fall);
     }
+}
+
+/// Whether the VM's helper decides a relation whose operands the facts prove are no Numbers (`numberless`), in a region
+/// with helpers, when both operands are registers (a constant operand leaves the jump to the exact path).
+fn vm_decides(numberless: bool, helpers: bool, operands: [Operand; 2]) -> bool {
+    numberless && helpers && operands.iter().all(|operand| operand.register_index().is_some())
 }
