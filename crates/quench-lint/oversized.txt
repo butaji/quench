@@ -920,7 +920,6 @@ file-lines crates/quench/src/shared_run.rs 1514
 file-lines crates/quench/tests/aot-bootstrap.rs 2030
 file-lines crates/quench-regexp/src/backtrack.rs 1675
 file-lines crates/quench-regexp/src/lib.rs 2293
-file-lines crates/quench-runtime/src/api.rs 796
 file-lines crates/quench-runtime/src/api_native.rs 2520
 file-lines crates/quench-runtime/src/api_native_tests.rs 2512
 file-lines crates/quench-runtime/src/bytecode.rs 3979
