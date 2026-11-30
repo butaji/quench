@@ -6,7 +6,8 @@ use super::*;
 #[test]
 fn field_primitive_census_counts_successes_and_preserves_shape_rejections() {
     use crate::profile::field_primitives::Path;
-    let program = Engine::specialize("var receiver = {value: 0}; var other = {different: 0, value: 0};
+    let program = Engine::specialize(
+        "var receiver = {value: 0}; var other = {different: 0, value: 0};
          var third = {third: 0, different: 0, value: 0}; var child = Object.create(receiver);
          function write(o, v) { o.value = v; } write(receiver, 0);",
         "field-primitive-census.js",
