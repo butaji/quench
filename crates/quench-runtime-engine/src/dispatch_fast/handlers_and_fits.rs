@@ -109,35 +109,7 @@ pub(crate) fn fields_fit_in_lane(instruction: WideInstruction, function: &Functi
         && instruction.result_register() < function.locals;
     let registers_fit = fields
         .iter()
-        .all(|&(field, value)| match op.field_layout(field) {
-            FieldLayout::ResultRegister if field == InstructionField::A && numeric_local => true,
-            // A lane call reads its return flag from the field (`call_fits_in_lane`), as does
-            // the spread of a kept rest view (`call_rest_miss`), whose every path completes a
-            // returning call.
-            FieldLayout::ResultRegister
-                if field == InstructionField::A
-                    && (op.traits().has(quench_runtime::bytecode::Traits::FRAME_RETURNABLE)
-                        || op.traits().has(quench_runtime::bytecode::Traits::REST_SPREAD_CALL)
-                        || (quench_runtime::staged::computes_binary(op) && instruction.returns_from_frame())) =>
-            {
-                instruction.result_register() < registers
-            }
-            FieldLayout::FieldBase => {
-                value == quench_runtime::bytecode::FieldBase::NESTED
-                    || quench_runtime::bytecode::FieldBase(value)
-                        .register_index()
-                        .is_none_or(|register| register < registers)
-            }
-            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => value
-                .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS)
-                .is_none_or(|register| register < registers),
-            FieldLayout::Operand => {
-                let operand = quench_runtime::bytecode::Operand(value);
-                operand.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
-                    || operand.payload() < registers
-            }
-            layout => !layout.is_register_field() || value < registers,
-        });
+        .all(|&(field, value)| field_fits(instruction, op, field, value, registers, numeric_local));
     let window_fits = op.field_layout(InstructionField::B) != FieldLayout::RegisterWindowBase
         || u32::from(instruction.b()) + u32::from(instruction.c()) <= u32::from(registers);
     let pair_fits = op.immediate_layout() != ImmediateLayout::RegisterPair || {
@@ -145,6 +117,52 @@ pub(crate) fn fields_fit_in_lane(instruction: WideInstruction, function: &Functi
         first < registers && second < registers
     };
     registers_fit && window_fits && pair_fits
+}
+
+/// Whether the operand `value` of `field`, of `instruction` (`op`), names a register of a frame of
+/// `registers`; a result into a numeric local (`numeric_local`) names none.
+fn field_fits(instruction: WideInstruction, op: Op, field: InstructionField, value: u16, registers: u16, numeric_local: bool) -> bool {
+    match op.field_layout(field) {
+        FieldLayout::ResultRegister if field == InstructionField::A && numeric_local => true,
+        FieldLayout::ResultRegister if field == InstructionField::A && returns_into_frame(instruction, op) => {
+            instruction.result_register() < registers
+        }
+        layout => register_layout_fits(layout, value, registers),
+    }
+}
+
+/// Whether the operand `value` of a field laid out as `layout` names a register of a frame of `registers`.
+fn register_layout_fits(layout: FieldLayout, value: u16, registers: u16) -> bool {
+    match layout {
+        FieldLayout::FieldBase => field_base_fits(value, registers),
+        FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => value
+            .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS)
+            .is_none_or(|register| register < registers),
+        FieldLayout::Operand => operand_fits(value, registers),
+        layout => !layout.is_register_field() || value < registers,
+    }
+}
+
+fn field_base_fits(value: u16, registers: u16) -> bool {
+    value == quench_runtime::bytecode::FieldBase::NESTED
+        || quench_runtime::bytecode::FieldBase(value)
+            .register_index()
+            .is_none_or(|register| register < registers)
+}
+
+fn operand_fits(value: u16, registers: u16) -> bool {
+    let operand = quench_runtime::bytecode::Operand(value);
+    operand.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
+        || operand.payload() < registers
+}
+
+/// Whether the result register of `instruction` (`op`) is one the frame reads back: a lane call's
+/// return flag (`call_fits_in_lane`), as is the spread of a kept rest view (`call_rest_miss`),
+/// whose every path completes a returning call.
+fn returns_into_frame(instruction: WideInstruction, op: Op) -> bool {
+    op.traits().has(quench_runtime::bytecode::Traits::FRAME_RETURNABLE)
+        || op.traits().has(quench_runtime::bytecode::Traits::REST_SPREAD_CALL)
+        || (quench_runtime::staged::computes_binary(op) && instruction.returns_from_frame())
 }
 
 /// The record operand of `instruction` at `pc`, or `None` when its jump or

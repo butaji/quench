@@ -122,44 +122,49 @@ impl CallContext {
         let marker = 0u8;
         let stack_pointer = std::hint::black_box(&marker as *const u8 as usize);
         Self {
-            head: CallContextFields {
-                stack_limit: self
-                    .stack_limit
-                    .max(stack_pointer.saturating_sub(COMPILED_STACK_BUDGET)),
-                interrupt: self.interrupt,
-                table: self.table,
-                vm: self.vm,
-                env: self.env,
-                entry_stack: 0,
-                guard_start: self.guard_start,
-                guard_end: self.guard_end,
-                globals: self.globals,
-                table_words: self.table_words,
-                callout: self.callout,
-                call_reference: self.call_reference,
-                compiled: self.compiled,
-                program: self.program,
-                import_callouts: self.import_callouts,
-                known_callouts: self.known_callouts,
-                reference_callouts: self.reference_callouts,
-                memory: self.memory,
-                memory_length: self.memory_length,
-                raised: None,
-                call_reference_diagnostic: self.call_reference_diagnostic,
-                reference_call_sites: self.reference_call_sites,
-                reference_call_site_count: self.reference_call_site_count,
-                poll_start: self.poll_start,
-                poll_end: self.poll_end,
-                emscripten_memcpy_fast_path_hits: self.emscripten_memcpy_fast_path_hits,
-                import_callout_counts: self.import_callout_counts,
-                import_callout_count: self.import_callout_count,
-                adapter_payload: std::ptr::null_mut(),
-            },
+            head: self.nested_head(stack_pointer),
             interrupt_owner: self.interrupt_owner,
             instance: self.instance,
             native_roots: self.native_roots,
             memory_grow: self.memory_grow,
             wasm_gc_records: self.wasm_gc_records,
+        }
+    }
+
+    /// The ABI prefix of a nested entry's context, the entry's stack budget counted from `stack_pointer`.
+    fn nested_head(&self, stack_pointer: usize) -> CallContextFields {
+        CallContextFields {
+            stack_limit: self
+                .stack_limit
+                .max(stack_pointer.saturating_sub(COMPILED_STACK_BUDGET)),
+            interrupt: self.interrupt,
+            table: self.table,
+            vm: self.vm,
+            env: self.env,
+            entry_stack: 0,
+            guard_start: self.guard_start,
+            guard_end: self.guard_end,
+            globals: self.globals,
+            table_words: self.table_words,
+            callout: self.callout,
+            call_reference: self.call_reference,
+            compiled: self.compiled,
+            program: self.program,
+            import_callouts: self.import_callouts,
+            known_callouts: self.known_callouts,
+            reference_callouts: self.reference_callouts,
+            memory: self.memory,
+            memory_length: self.memory_length,
+            raised: None,
+            call_reference_diagnostic: self.call_reference_diagnostic,
+            reference_call_sites: self.reference_call_sites,
+            reference_call_site_count: self.reference_call_site_count,
+            poll_start: self.poll_start,
+            poll_end: self.poll_end,
+            emscripten_memcpy_fast_path_hits: self.emscripten_memcpy_fast_path_hits,
+            import_callout_counts: self.import_callout_counts,
+            import_callout_count: self.import_callout_count,
+            adapter_payload: std::ptr::null_mut(),
         }
     }
 }

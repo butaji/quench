@@ -56,14 +56,19 @@ pub(super) fn close_selection(
             return None;
         }
         *selected_function = true;
-        for packed in &function.code {
-            let instruction = function.widened(*packed);
-            if let Some(callee) = Step::of(instruction.op(), instruction.imm())
-                .and_then(|step| step.callee(instruction))
-            {
-                pending.push(callee);
-            }
-        }
+        push_callees(function, pending);
     }
     Some(())
+}
+
+/// Pushes the callees the instructions of `function` name onto `pending`.
+fn push_callees(function: &Function, pending: &mut Vec<usize>) {
+    for packed in &function.code {
+        let instruction = function.widened(*packed);
+        if let Some(callee) = Step::of(instruction.op(), instruction.imm())
+            .and_then(|step| step.callee(instruction))
+        {
+            pending.push(callee);
+        }
+    }
 }
