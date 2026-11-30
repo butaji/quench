@@ -739,7 +739,7 @@ dod-cache crates/quench-runtime/src/vm.rs 11
 dod-cache crates/quench-runtime/src/vm/jit_backend.rs 1
 dod-cache crates/quench-runtime/src/vm/json/heap_builder.rs 1
 dod-cache crates/quench-runtime/src/vm/program_store.rs 6
-dod-cache crates/quench-runtime/src/vm/promise.rs 1
+dod-cache crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench/src/aot/graph.rs 3
 dod-dense-hash crates/quench/src/aot/graph/loader_bindings.rs 3
 dod-dense-hash crates/quench/src/host/node_host.rs 7
@@ -787,7 +787,7 @@ dod-dense-hash crates/quench-runtime/src/value_vec.rs 4
 dod-dense-hash crates/quench-runtime/src/vm.rs 9
 dod-dense-hash crates/quench-runtime/src/vm/lane_exits.rs 3
 dod-dense-hash crates/quench-runtime/src/vm/program_store.rs 5
-dod-dense-hash crates/quench-runtime/src/vm/promise.rs 1
+dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
 dod-dense-hash crates/quench-wasm-test/src/shared_wast.rs 1
 dod-dense-hash quench-bench/src/bin/verify-fixed-work.rs 1
@@ -1003,7 +1003,6 @@ file-lines crates/quench-runtime/src/vm/operations.rs 2305
 file-lines crates/quench-runtime/src/vm/primitive_bench.rs 651
 file-lines crates/quench-runtime/src/vm/primitives.rs 593
 file-lines crates/quench-runtime/src/vm/program_store.rs 3073
-file-lines crates/quench-runtime/src/vm/promise.rs 5418
 file-lines crates/quench-runtime/src/vm/promise_jobs.rs 630
 file-lines crates/quench-runtime/src/vm/regexp.rs 3266
 file-lines crates/quench-runtime/src/vm/relational.rs 626
@@ -2223,8 +2222,8 @@ function-lines crates/quench-runtime/src/vm/program_store.rs::ProgramStore::reco
 function-lines crates/quench-runtime/src/vm/program_store.rs::ProgramStore::record_js_jit_counter_entry 113
 function-lines crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::read_snapshot 69
 function-lines crates/quench-runtime/src/vm/program_store/snapshot.rs::ProgramEntry::write_snapshot 94
-function-lines crates/quench-runtime/src/vm/promise.rs::StaticModuleLinks::add 49
-function-lines crates/quench-runtime/src/vm/promise.rs::same_static_module_binding 44
+function-lines crates/quench-runtime/src/vm/module_graph.rs::StaticModuleLinks::add 49
+function-lines crates/quench-runtime/src/vm/module_graph.rs::same_static_module_binding 44
 function-lines crates/quench-runtime/src/vm/regexp.rs::escape_regexp_source 51
 function-lines crates/quench-runtime/src/vm/regexp.rs::regexp_parser_source 55
 function-lines crates/quench-runtime/src/vm/string_extra.rs::encode_uri 46
@@ -3547,7 +3546,7 @@ inline_always_lines crates/quench-runtime/src/vm/object.rs::Vm::store_record_fie
 inline_always_lines crates/quench-runtime/src/vm/operations.rs::Vm::call_native_dispatch 54
 inline_always_lines crates/quench-runtime/src/vm/operations.rs::Vm::call_native_rooting 46
 inline_always_lines crates/quench-runtime/src/vm/operations.rs::Vm::identity_equality 41
-inline_always_lines crates/quench-runtime/src/vm/promise.rs::Vm::native_activation_within 46
+inline_always_lines crates/quench-runtime/src/vm/promise/native_calls.rs::Vm::native_activation_within 46
 inline_always_lines crates/quench-runtime/src/vm/regexp.rs::Vm::regexp_search 44
 inline_always_lines crates/quench-runtime/src/vm/regexp/steady.rs::Vm::regexp_exec_is_builtin 43
 inline_always_lines crates/quench-runtime/src/vm/string_cache.rs::Vm::string_of_parts 52

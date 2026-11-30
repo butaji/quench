@@ -785,7 +785,7 @@ impl Vm {
                 .promise
                 .dynamic_import_jobs
                 .iter()
-                .flat_map(super::promise::DynamicImportJob::roots),
+                .flat_map(super::module_graph::DynamicImportJob::roots),
         );
         for job in &self.realm.jobs {
             job.push_roots(&mut roots);
