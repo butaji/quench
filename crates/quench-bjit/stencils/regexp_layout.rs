@@ -95,32 +95,61 @@ pub const ASSERTIONS: u8 = 7;
 /// A row as codes: kind and two const operands.
 pub type RegexpCode = (u8, u8, u8);
 
+/// A repeat's shape with both bits: greedy (bit 0) and atomic (bit 1).
+const REPEAT_SHAPE_GREEDY_ATOMIC: u8 = 3;
+/// The four combinations of a row's two flag bits.
+const FLAG_COMBINATIONS: u8 = 4;
+
 /// Every row the library holds.
 #[cfg(not(stencil_build))]
 pub fn regexp_library() -> Vec<RegexpCode> {
     let mut rows = Vec::new();
     for test in [EXACT, SET] {
-        rows.push((UNIT, test, 0));
-        rows.push((UNIT_BACK, test, 0));
-        // Greedy in bit 0, atomic in bit 1 (an atomic repeat is greedy).
-        for shape in [0, 1, 3] {
-            rows.push((UNIT_REPEAT, test, shape));
-        }
-        for greedy in [0, 1] {
-            rows.push((UNIT_REPEAT_BACK, test, greedy));
-        }
-        rows.push((RESUME, RESUME_LAZY, test));
-        rows.push((RESUME, RESUME_LAZY_BACK, test));
+        push_unit_rows(&mut rows, test);
     }
-    for assertion in 0..ASSERTIONS {
-        // Multiline in bit 0, the word test's case folding in bit 1.
-        for flags in 0..4 {
-            rows.push((ASSERT, assertion, flags));
-        }
-    }
+    push_assertion_rows(&mut rows);
     for kind in [SPLIT, GUARDED_SPLIT, DISPATCH, JUMP, CAPTURE_CLOSE, CAPTURE_CLOSE_BACK, RESET_CAPTURES, LOOP_INIT, LOOP_ITERATE, EMPTY_CHECK, LOOP_TAIL, BACKTRACK, ENTER] {
         rows.push((kind, 0, 0));
     }
+    push_flag_rows(&mut rows);
+    push_backreference_rows(&mut rows);
+    for kind in [RESUME_CHOICE, RESUME_GREEDY, RESUME_GREEDY_BACK] {
+        rows.push((RESUME, kind, 0));
+    }
+    push_restart_rows(&mut rows);
+    rows
+}
+
+/// The rows of a unit test's kind `test`: the units, their repeats and the lazy resumes.
+#[cfg(not(stencil_build))]
+fn push_unit_rows(rows: &mut Vec<RegexpCode>, test: u8) {
+    rows.push((UNIT, test, 0));
+    rows.push((UNIT_BACK, test, 0));
+    // Greedy in bit 0, atomic in bit 1 (an atomic repeat is greedy).
+    for shape in [0, 1, REPEAT_SHAPE_GREEDY_ATOMIC] {
+        rows.push((UNIT_REPEAT, test, shape));
+    }
+    for greedy in [0, 1] {
+        rows.push((UNIT_REPEAT_BACK, test, greedy));
+    }
+    rows.push((RESUME, RESUME_LAZY, test));
+    rows.push((RESUME, RESUME_LAZY_BACK, test));
+}
+
+/// The assertion rows, each with its flags.
+#[cfg(not(stencil_build))]
+fn push_assertion_rows(rows: &mut Vec<RegexpCode>) {
+    for assertion in 0..ASSERTIONS {
+        // Multiline in bit 0, the word test's case folding in bit 1.
+        for flags in 0..FLAG_COMBINATIONS {
+            rows.push((ASSERT, assertion, flags));
+        }
+    }
+}
+
+/// The capture, loop, class and look rows, and the look-fail resumes, by flag.
+#[cfg(not(stencil_build))]
+fn push_flag_rows(rows: &mut Vec<RegexpCode>) {
     for flag in [0, 1] {
         rows.push((CAPTURE_OPEN, flag, 0));
         rows.push((LOOP_HEAD, flag, 0));
@@ -130,21 +159,27 @@ pub fn regexp_library() -> Vec<RegexpCode> {
         // The look-fail resume of a positive (0) or negative (1) lookahead.
         rows.push((RESUME, RESUME_LOOK_FAIL, flag));
     }
+}
+
+/// The backreference rows, by flags and direction.
+#[cfg(not(stencil_build))]
+fn push_backreference_rows(rows: &mut Vec<RegexpCode>) {
     // Ignore case in bit 0, unicode in bit 1; the second operand reads backward.
-    for flags in 0..4 {
+    for flags in 0..FLAG_COMBINATIONS {
         for backward in [0, 1] {
             rows.push((BACKREFERENCE, flags, backward));
         }
     }
-    for kind in [RESUME_CHOICE, RESUME_GREEDY, RESUME_GREEDY_BACK] {
-        rows.push((RESUME, kind, 0));
-    }
+}
+
+/// The restart rows, by mode and whether the program skips its leading repeat.
+#[cfg(not(stencil_build))]
+fn push_restart_rows(rows: &mut Vec<RegexpCode>) {
     for mode in [RESTART_CALLER, RESTART_EVERY, RESTART_ADMITTED] {
         for skips in [0, 1] {
             rows.push((RESTART, mode, skips));
         }
     }
-    rows
 }
 
 /// The name of a regexp row's stencil symbol; a row that calls is named so (`build/checks.rs`).

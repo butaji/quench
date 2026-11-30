@@ -18,7 +18,11 @@ use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 use crate::wasm::{V128_BYTES, WasmTrap};
-use crate::words::{HOLE_B, S, hole64, slot};
+use crate::words::{HOLE_B, MEMORY_LENGTH_SLOT, S, hole64, slot};
+
+/// The byte widths of the narrow and word accesses (`Access::bytes`).
+const HALF_ACCESS_BYTES: usize = 2;
+const WORD_ACCESS_BYTES: usize = 4;
 
 /// The stencil's vector stage: the shared bodies of `wasm_simd_rules` on the row words (vectors `u128`,
 /// scalars `u64`), the native rows, kernels and shuffle the interpreter runs too.
@@ -81,7 +85,7 @@ impl StencilMemory {
     /// bulk rows read them: the entry loads them and `reload_memory` keeps them current after a call.
     #[inline(always)]
     pub(crate) fn of(s: &S) -> Self {
-        Self { base: s.p[1] as *mut u8, length: s.p[2] as u64 }
+        Self { base: s.p[1] as *mut u8, length: s.p[MEMORY_LENGTH_SLOT] as u64 }
     }
 
     #[inline(always)]
@@ -115,8 +119,8 @@ impl WasmMemory for StencilMemory {
         let raw = unsafe {
             match access.bytes {
                 1 => u64::from(*at),
-                2 => u64::from((at as *const u16).read_unaligned()),
-                4 => u64::from((at as *const u32).read_unaligned()),
+                HALF_ACCESS_BYTES => u64::from((at as *const u16).read_unaligned()),
+                WORD_ACCESS_BYTES => u64::from((at as *const u32).read_unaligned()),
                 _ => (at as *const u64).read_unaligned(),
             }
         };
@@ -145,8 +149,8 @@ impl WasmMemoryWrite for StencilMemory {
         unsafe {
             match access.bytes {
                 1 => *at = value as u8,
-                2 => (at as *mut u16).write_unaligned(value as u16),
-                4 => (at as *mut u32).write_unaligned(value as u32),
+                HALF_ACCESS_BYTES => (at as *mut u16).write_unaligned(value as u16),
+                WORD_ACCESS_BYTES => (at as *mut u32).write_unaligned(value as u32),
                 _ => (at as *mut u64).write_unaligned(value),
             }
         }

@@ -70,6 +70,18 @@ mod wasm_library;
 mod regexp_layout;
 #[path = "build/transfer.rs"]
 mod transfer;
+#[path = "build/inputs.rs"]
+mod inputs;
+#[path = "build/instances.rs"]
+mod instances;
+#[path = "build/memory.rs"]
+mod memory;
+#[path = "build/shared.rs"]
+mod shared;
+#[path = "build/shard_compile.rs"]
+mod shard_compile;
+#[path = "build/table.rs"]
+mod table;
 
 use bytes::{ObjectReloc, ObjectRow};
 use class::{EXIT as EXIT_BASE, MOVW, MOVW_GROUPS, NEXT, TAKEN, is_successor};
@@ -82,6 +94,12 @@ use std::{
     thread,
 };
 use transfer::{Arch, check_call, check_no_return, check_transfer, check_value_field};
+use inputs::*;
+use instances::*;
+use memory::*;
+use shard_compile::*;
+use shared::*;
+use table::*;
 
 const SOURCE: &str = "stencils/rows.rs";
 /// Environment variable of each rustc process naming its shard's instance file (`rows.rs` reads
@@ -93,6 +111,28 @@ const CALL_ROWS_VAR: &str = "QUENCH_STENCIL_CALL_ROWS";
 /// The shard that defines the fixed rows of the target's `stencils/entry*.rs` (cfg `fixed_rows`) and no generated
 /// row, so no name is defined twice.
 const FIXED_ROWS_SHARD: usize = 0;
+/// The shift from KiB to bytes (`/proc` reports memory in KiB).
+const KIB_SHIFT: u32 = 10;
+/// The poll of a memory wait, in milliseconds, and the longest `wait_for_free_memory` waits, in seconds.
+const MEMORY_POLL_MS: u64 = 500;
+const FREE_MEMORY_WAIT_SECS: u64 = 600;
+/// How often a shard's peak memory is sampled, in milliseconds.
+const PEAK_SAMPLE_MS: u64 = 200;
+/// A shard's peak is waited for with this fraction of it added (`1 / PEAK_SLACK_DIVISOR`).
+const PEAK_SLACK_DIVISOR: u64 = 8;
+/// A shard killed for memory waits for this many times its need to compile again beside the others.
+const RETRY_MEMORY_FACTOR: u64 = 2;
+/// The `OUT_DIR` ancestor that names the cargo profile (`<profile>/build/<package>/out`).
+const PROFILE_ANCESTOR: usize = 3;
+/// A shard rustc's `oom_score_adj`: the first one started gets `OOM_SCORE_FIRST`, each later one `OOM_SCORE_STEP` less,
+/// and none goes below `OOM_SCORE_FLOOR`.
+const OOM_SCORE_FIRST: usize = 1000;
+const OOM_SCORE_STEP: usize = 40;
+const OOM_SCORE_FLOOR: usize = 850;
+/// The arguments of a flag with a value take two places (`Shard::key`).
+const FLAG_VALUE_STRIDE: usize = 2;
+/// The bytes of a relocation in a table's `relocs` field.
+const RELOC_ENTRY_BYTES: usize = 8;
 
 /// The row families a shard compiles one of (`--cfg stencil_family`), so a shard's key holds only the sources its
 /// family's rows read: the Wasm rows need the staged Wasm rules and the machine layer but none of the JS staged
@@ -197,22 +237,45 @@ fn main() {
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let listed = supernodes::load(manifest);
-    let generated = out.join("supernodes.rs");
-    fs::write(&generated, &listed.text).unwrap();
-    println!("cargo::rustc-env={SUPERNODES_VAR}={}", generated.display());
+    write_supernodes(&out, &listed);
     if !builds_stencils() {
         return;
     }
     let table = out.join("rustc_stencils.rs");
     let Some((arch, read)) = target() else {
-        watch(&sources::watched(manifest));
-        fs::write(&table, VARIANTS.map(|(name, _)| library_source(&out, name, Counts::default(), &[])).concat()).unwrap();
+        write_empty_table(&out, &table);
         return;
     };
-    let mut instances = instances(&listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
-    // The fixed rows' shard first, then each family's rows cut into codegen units and the units into shards on their
-    // own, so no unit or shard mixes two families.
+    let instances = all_instances(&listed, arch);
+    let parts = shard_parts(&instances);
+    write_shard_files(&out, &parts);
+    let variants = variants_for(arch, &out);
+    // Each family's sources as rustc reads them (from the first instance file of the family) are the rerun triggers,
+    // as are `EXTRA_WATCHED`. No source is in a key: a shard's key is the IR its rows reach (`ir_key`).
+    let all_watched = watched_sources(&out, &parts);
+    watch(&all_watched);
+    println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
+    let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
+    let inputs_file = out.join("inputs.key");
+    INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
+    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, part))| shard_job(&out, shard, *family, *cpu, part.iter().flat_map(|unit| unit.iter()).map(|(_, (weight, _), _)| weight).sum())).collect::<Vec<_>>()).collect();
+    let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
+    check_wasm_routines(&built);
+    fs::write(&table, tables_source(&out, &built)).unwrap();
+    prune_objects(&out, &built_keys());
+    fs::write(&inputs_file, &inputs).unwrap();
+}
+
+/// Writes the generated supernode list (`build/supernodes.rs`) to `OUT_DIR` and names it for the library.
+fn write_supernodes(out: &Path, listed: &supernodes::Listed) {
+    let generated = out.join("supernodes.rs");
+    fs::write(&generated, &listed.text).unwrap();
+    println!("cargo::rustc-env={SUPERNODES_VAR}={}", generated.display());
+}
+
+/// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
+/// units into shards on their own, so no unit or shard mixes two families.
+fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
     let mut parts: Vec<(Family, Vec<&[Instance]>)> = vec![(Family::Fixed, vec![])];
     for family in [Family::Js, Family::Wasm, Family::Regexp, Family::Call] {
         let start = instances.iter().position(|row| row.2 == family);
@@ -222,111 +285,59 @@ fn main() {
         let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
         parts.extend(shards::split(&units, |(_, (weight, _), _)| *weight).into_iter().map(|part| (family, part)));
     }
-    // A call shard's rows go to its call rows file (`call_rows.rs` includes it), every other shard's to its instances;
-    // each codegen unit is a module of its own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
+    parts
+}
+
+/// Writes each shard's instances (or, for a call shard, its call rows) to its file. Each codegen unit is a module of its
+/// own, which rustc compiles as one LLVM module (`stencil-rustc-flags.txt`).
+fn write_shard_files(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) {
     for (shard, (family, part)) in parts.iter().enumerate() {
         let rows = part.iter().enumerate().map(|(unit, rows)| {
             format!("mod unit_{unit} {{\nuse super::*;\n{}}}\n", rows.iter().map(|(row, _, _)| row.as_str()).collect::<String>())
         }).collect::<String>();
         let (calls, generated) = if *family == Family::Call { (rows, String::new()) } else { (String::new(), rows) };
-        fs::write(instance_file(&out, shard), generated).unwrap();
-        fs::write(call_rows_file(&out, shard), calls).unwrap();
+        fs::write(instance_file(out, shard), generated).unwrap();
+        fs::write(call_rows_file(out, shard), calls).unwrap();
     }
+}
 
-    // `VARIANTS` are x86-64 cpu levels; another target has the one baseline table, built without a
-    // `-C target-cpu` (which for an AArch64 target is not a cpu at all).
-    let variants: &[(&str, Option<&str>)] = if arch == Arch::X86_64 { if builds_v3(&out) { &VARIANTS } else { &VARIANTS[..1] } } else { &[("BASELINE", None)] };
-    // Each family's sources as rustc reads them (from the first instance file of the family) are the rerun triggers,
-    // as are `EXTRA_WATCHED`. No source is in a key: a shard's key is the IR its rows reach (`ir_key`).
+/// The source files every family's first shard reads (`stencil_sources`), or the `#[path]` graph where rustc cannot.
+fn watched_sources(out: &Path, parts: &[(Family, Vec<&[Instance]>)]) -> std::collections::BTreeSet<PathBuf> {
     let first = |family: Family| parts.iter().position(|(of, _)| *of == family);
     let mut all_watched = std::collections::BTreeSet::new();
     for family in Family::ALL {
         let Some(shard) = first(family) else { continue };
-        all_watched.extend(stencil_sources(&out, family, shard).unwrap_or_else(|| sources::watched(manifest)));
+        all_watched.extend(stencil_sources(out, family, shard).unwrap_or_else(|| sources::watched(manifest_dir())));
     }
-    watch(&all_watched);
-    println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
-    let inputs = inputs_key(&out, &all_watched, parts.len(), variants);
-    let inputs_file = out.join("inputs.key");
-    INPUTS_UNCHANGED.store(fs::read_to_string(&inputs_file).is_ok_and(|was| was == inputs), Ordering::Relaxed);
-    let jobs: Vec<Shard> = variants.iter().flat_map(|(_, cpu)| parts.iter().enumerate().map(|(shard, (family, part))| shard_job(&out, shard, *family, *cpu, part.iter().flat_map(|unit| unit.iter()).map(|(_, (weight, _), _)| weight).sum())).collect::<Vec<_>>()).collect();
-    let built: Vec<_> = variants.iter().map(|(name, cpu)| (*name, compile_shards(&jobs, (arch, read), *cpu))).collect();
-    // `rows.rs` builds the Wasm entry and leave routines on every target but Apple AArch64, so each listed routine is a row there.
+    all_watched
+}
+
+/// Every Wasm routine is a row of each built variant, on every target but Apple AArch64 (`rows.rs` builds them there).
+fn check_wasm_routines(built: &[(&str, (Rows, Counts))]) {
     if env::var("CARGO_CFG_TARGET_VENDOR").unwrap_or_default() != "apple" {
-        for (name, (rows, _)) in &built {
+        for (name, (rows, _)) in built {
             for routine in wasm_library::ROUTINES {
                 assert!(rows.iter().any(|(row, _)| row.as_str() == routine), "variant {name} lacks the Wasm routine {routine}");
             }
         }
     }
+}
+
+/// The table source of every variant: a variant this target does not build is the first one's table under its name.
+fn tables_source(out: &Path, built: &[(&str, (Rows, Counts))]) -> String {
     let mut tables = String::new();
     for (name, _) in VARIANTS {
-        // A variant this target does not build is the first one's table under its name.
         tables += &match built.iter().find(|(built_name, _)| *built_name == name) {
-            Some((_, (rows, counts))) => library_source(&out, name, *counts, rows),
+            Some((_, (rows, counts))) => library_source(out, name, *counts, rows),
             None => format!("pub(crate) use self::{} as {name};\n", built[0].0),
         };
     }
-    fs::write(&table, tables).unwrap();
-    prune_objects(&out, &built_keys());
-    fs::write(&inputs_file, &inputs).unwrap();
+    tables
 }
 
 /// A generated row: its macro invocation, its compile and unit weights (`shards::NUMBER_WEIGHT`, `shards::UNIT_NUMBER`
 /// and the weights beside them), and its family.
 type Instance = (String, (usize, usize), Family);
-
-/// One macro invocation per generated row, the unit `shards::units` cuts, with its
-/// compile and unit weights.
-/// The base tier's numeric, heap and supernode rows are x86-64's only; every other target builds the Wasm rows alone,
-/// and its base tier falls back as a `--b-jit` without one does.
-fn instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
-    // The base tier's rows are built for both hosted targets (an AOT image stencils them).
-    let base: Vec<(String, (usize, usize))> = if matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-        let number_weight = |kind: u8| match kind {
-            _ if library::is_bitwise(kind) => shards::BITWISE_WEIGHT,
-            _ if library::is_compare(kind) || kind == library::BIT_TEST => shards::COMPARE_WEIGHT,
-            _ => shards::NUMBER_WEIGHT,
-        };
-        let numbers = library::library().into_iter().map(|c| (format!("number_row!({}, {}, {}, {}, {}, {});\n", library::name(c), c.0, c.1, c.2, c.3, c.4), (number_weight(c.0), shards::UNIT_NUMBER)));
-        let heap_weight = |kind: u8| match kind {
-            library::FIELD_ROW | library::HELD_ROW | library::IC_GET_ROW | library::IC_GET_HOLDER_ROW => shards::FIELD_READ_WEIGHT,
-            library::IC_SET_ROW | library::IC_SET_INT_ROW => shards::IC_SET_WEIGHT,
-            library::SITE_STORE_ROW | library::THIS_STORE_ROW => shards::SITE_STORE_WEIGHT,
-            library::INDEX_ROW | library::STORE_ROW => shards::INDEX_WEIGHT,
-            library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
-            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::ELEMENT_WEIGHT,
-            _ => shards::HEAP_WEIGHT,
-        };
-        let heap_unit = |kind: u8| match kind {
-            library::INDEX_ROW | library::STORE_ROW => shards::UNIT_INDEX,
-            library::TYPED_INDEX_ROW..=library::TYPED_INDEX_LAST
-            | library::TYPED_STORE_ROW..=library::TYPED_STORE_LAST => shards::UNIT_ELEMENT,
-            _ => shards::UNIT_HEAP,
-        };
-        let heaps = library::heap_library().into_iter().map(|c| (format!("heap_row!({}, {}, {}, {}, {}, {});\n", library::heap_name(c), c.0, c.1, c.2, c.3, c.4), (heap_weight(c.0), heap_unit(c.0))));
-        // A supernode inlines each of its rows, so it weighs what they weigh together.
-        let node_weight = |node: &supernode_rules::Node| match node {
-            supernode_rules::Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
-            supernode_rules::Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
-        };
-        let supers = supernodes::instances(listed).into_iter().map(|nodes| {
-            let weights = nodes.iter().map(node_weight).fold((0, 0), |(weight, unit), (w, u)| (weight + w, unit + u));
-            (format!("supernode_row!({}, {});\n", supernode_rules::name(&nodes), supernode_rules::macro_args(&nodes)), weights)
-        });
-        numbers.chain(heaps).chain(supers).collect()
-    } else {
-        Vec::new()
-    };
-    let wasm = wasm_library::wasm_library().into_iter().map(|c| (format!("wasm_row!({}, {}, {}, {}, {});\n", wasm_library::wasm_name(c), c.0, c.1, c.2, c.3), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Wasm));
-    // The regexp rows and their routines are x86-64's only; elsewhere a hot regexp keeps the u-jit.
-    let regexp: Vec<Instance> = if arch == Arch::X86_64 {
-        regexp_layout::regexp_library().into_iter().map(|c| (format!("regexp_row!({}, {}, {}, {});\n", regexp_layout::regexp_name(c), c.0, c.1, c.2), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Regexp)).collect()
-    } else {
-        Vec::new()
-    };
-    base.into_iter().map(|(row, weight)| (row, weight, Family::Js)).chain(wasm).chain(regexp).collect()
-}
 
 fn instance_file(out: &Path, shard: usize) -> PathBuf {
     out.join(format!("instances_{shard}.rs"))
@@ -392,7 +403,7 @@ impl Shard {
             let arg = &self.args[at];
             let value = self.args.get(at + 1).map(String::as_str).unwrap_or_default();
             if arg == "-C" && (value.starts_with("opt-level=") || value.starts_with("passes=") || value.starts_with("codegen-units=")) {
-                at += 2;
+                at += FLAG_VALUE_STRIDE;
             } else {
                 if !arg.starts_with("--emit") {
                     args.push(arg.as_str());
@@ -417,54 +428,6 @@ impl Shard {
     fn was_built(&self) -> bool {
         let out = self.stem.parent().expect("OUT_DIR");
         fs::read_to_string(self.stem.with_extension("key")).is_ok_and(|key| object(out, key.trim()).is_file())
-    }
-}
-
-/// Whether every input of every shard is what the last finished build used (`inputs_key`): then each shard's key
-/// file is its key and no shard's IR needs emitting.
-fn inputs_unchanged() -> bool {
-    INPUTS_UNCHANGED.load(Ordering::Relaxed)
-}
-
-static INPUTS_UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Digest of every input the shard keys are made of at once: the watched sources, the generated instance and
-/// call-rows files of every shard, the flags, and the toolchain. Equal digests mean equal shard keys.
-fn inputs_key(out: &Path, watched: &std::collections::BTreeSet<PathBuf>, shards: usize, variants: &[(&str, Option<&str>)]) -> String {
-    let mut files: Vec<PathBuf> = watched.iter().cloned().collect();
-    files.extend(EXTRA_WATCHED.iter().map(|extra| manifest_dir().join(extra)));
-    files.extend((0..shards).flat_map(|shard| [instance_file(out, shard), call_rows_file(out, shard)]));
-    let args: Vec<String> = variants.iter().flat_map(|(_, cpu)| {
-        let mut args = base_args();
-        if let Some(cpu) = cpu {
-            args.extend(["-C".to_string(), format!("target-cpu={cpu}")]);
-        }
-        args
-    }).collect();
-    cache::inputs_key(&rustc(), &args, &files)
-}
-
-/// The object of key `key` in this build's store.
-fn object(out: &Path, key: &str) -> PathBuf {
-    out.join("objects").join(format!("{key}.o"))
-}
-
-/// The keys of every shard object this run used (`Shard::key`): the objects `prune_objects` keeps.
-static BUILT_KEYS: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-fn built_keys() -> std::collections::BTreeSet<String> {
-    BUILT_KEYS.lock().unwrap().clone()
-}
-
-/// Deletes every object of the store that no shard of this build is, so it holds one build's objects. Another
-/// branch's objects come back from the shared cache.
-fn prune_objects(out: &Path, keep: &std::collections::BTreeSet<String>) {
-    let Ok(entries) = fs::read_dir(out.join("objects")) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.file_stem().and_then(|stem| stem.to_str()).is_none_or(|stem| !keep.contains(stem)) {
-            let _ = fs::remove_file(path);
-        }
     }
 }
 
@@ -508,179 +471,8 @@ const V3_VAR: &str = "QUENCH_STENCILS_V3";
 /// `<target>/[<triple>/]<profile>/build/<package>/out`.
 fn builds_v3(out: &Path) -> bool {
     println!("cargo::rerun-if-env-changed={V3_VAR}");
-    let profile = out.ancestors().nth(3).and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or_default();
+    let profile = out.ancestors().nth(PROFILE_ANCESTOR).and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or_default();
     profile == "release" || !env::var(V3_VAR).unwrap_or_default().is_empty()
-}
-
-/// Prints the rerun triggers: `watched` and `EXTRA_WATCHED`.
-fn watch(watched: &std::collections::BTreeSet<PathBuf>) {
-    for source in watched {
-        println!("cargo::rerun-if-changed={}", source.display());
-    }
-}
-
-/// The source files `family`'s shards are made of, as rustc reads them (`--emit=dep-info` under the family's cfgs
-/// and the instances of its shard `shard`, about a second: parse and expansion only), less the generated files under
-/// `out` (in each shard's key by content): the files whose contents are in the family's keys. The fixed family's
-/// set (every module) is the build script's rerun triggers. `None` where rustc cannot read the source, which falls
-/// back to the `#[path]` graph.
-fn stencil_sources(out: &Path, family: Family, shard: usize) -> Option<std::collections::BTreeSet<PathBuf>> {
-    let deps = out.join(format!("rows_{}.d", family.name()));
-    let mut command = Command::new(rustc());
-    command.args(base_args().into_iter().filter(|arg| !arg.starts_with("--emit"))).args(family.args());
-    command.args(["--emit=dep-info", "-o"]).arg(&deps).arg(SOURCE);
-    let status = command.env(INSTANCES_VAR, instance_file(out, shard)).env(CALL_ROWS_VAR, call_rows_file(out, shard)).status().ok()?;
-    if !status.success() {
-        return None;
-    }
-    let text = fs::read_to_string(&deps).ok()?;
-    // The first rule names the output and then every input, separated by spaces (a space in a path is `\ `).
-    let (_, inputs) = text.lines().next()?.split_once(": ")?;
-    let manifest = manifest_dir();
-    let files = inputs.replace("\\ ", "\0").split_whitespace().map(|path| manifest.join(path.replace('\0', " "))).filter(|path| !path.starts_with(out)).collect();
-    Some(files)
-}
-
-/// Compiles every shard of `jobs` for `cpu` whose object is not cached (at most `shards::workers` rustc processes at
-/// once), reads each object's rows, and merges them into the sorted library with its counts.
-fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRow>), cpu: Option<&str>) -> (Rows, Counts) {
-    let jobs: Vec<&Shard> = jobs.iter().filter(|job| job.cpu == cpu).collect();
-    // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
-    // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
-    let parallelism = env::var("QUENCH_STENCIL_WORKERS").ok().and_then(|jobs| jobs.parse().ok())
-        .unwrap_or_else(|| thread::available_parallelism().map_or(1, std::num::NonZero::get).min(memory_workers()));
-    // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
-    // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
-    // check beside the last compiles rather than ahead of them.
-    let mut order: Vec<usize> = (0..jobs.len()).collect();
-    order.sort_by_key(|&shard| (jobs[shard].was_built(), std::cmp::Reverse(jobs[shard].weight)));
-    let next = AtomicUsize::new(0);
-    let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
-        let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut done = Vec::new();
-                    loop {
-                        let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else { return done };
-                        let object = fs::read(compile(jobs[shard], shard)).unwrap();
-                        done.push(stencil_rows(arch, shards::unpack(&object).into_iter().flat_map(read).collect()));
-                    }
-                })
-            })
-            .collect();
-        workers.into_iter().flat_map(|worker| worker.join().expect("a shard worker")).collect()
-    });
-    // Every shard is checked before the build fails, so one run names every row that breaks a check.
-    let failed = FAILED_ROWS.lock().unwrap();
-    assert!(failed.is_empty(), "{} stencil rows fail their checks:\n{}", failed.len(), failed.join("\n"));
-    drop(failed);
-    let counts = built.iter().fold(Counts::default(), |sum, (_, c)| Counts { framed: sum.framed + c.framed, unchained: sum.unchained + c.unchained });
-    (shards::merge(built.into_iter().map(|(rows, _)| rows)), counts)
-}
-
-/// Returns the shard's object (`object`, under its key): the one in this build's store, else the shared cache's
-/// (`shared_cache`), else a fresh optimized compile, published to the shared cache. An object is moved under its key
-/// only once rustc succeeds; the rows' checks run on every read, cached or not.
-///
-/// Every compile holds `MEMORY` for reading. A rustc the kernel killed (out of memory beside the other shards) is
-/// run once more holding it for writing, alone, once the shards in flight are done.
-fn compile(job: &Shard, shard: usize) -> PathBuf {
-    let key = job.key(shard);
-    let _ = fs::write(job.stem.with_extension("key"), &key);
-    let out = job.stem.parent().expect("OUT_DIR");
-    let object = object(out, &key);
-    if object.is_file() {
-        return object;
-    }
-    fs::create_dir_all(object.parent().unwrap()).unwrap();
-    let building = object.with_extension("part");
-    // rustc's output: one object per codegen unit (`stencil-rustc-flags.txt`), packed into the shard's object.
-    let units = object.with_extension("units");
-    let shared = shared_cache().map(|dir| dir.join(format!("{key}.o")));
-    if let Some(shared) = shared.as_ref().filter(|path| path.is_file())
-        && fs::copy(shared, &building).is_ok()
-        && fs::rename(&building, &object).is_ok()
-    {
-        return object;
-    }
-    // The shard's own peak from its last compile (`peak_file`), else `SHARD_MEMORY`: shard 0 peaks well past the
-    // estimate, and a compile started on the estimate beside the engine's rustc (~9 GB) was killed three times.
-    let peak_file = job.stem.with_extension("peak");
-    let need = fs::read_to_string(&peak_file).ok().and_then(|peak| peak.trim().parse::<u64>().ok()).map_or(SHARD_MEMORY, |peak| peak + peak / 8);
-    let peak = AtomicU64::new(0);
-    let run = || {
-        let _ = fs::remove_dir_all(&units);
-        fs::create_dir_all(&units).unwrap();
-        let child = shard_command().args(&job.args).arg("--out-dir").arg(&units).arg(SOURCE)
-            .envs(job.envs.iter().map(|(name, path)| (*name, path))).stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::inherit()).spawn().expect("run rustc");
-        let pid = child.id();
-        yield_to_oom_killer(pid);
-        let done = std::sync::atomic::AtomicBool::new(false);
-        let output = thread::scope(|scope| {
-            scope.spawn(|| while !done.load(Ordering::Relaxed) {
-                peak.fetch_max(high_water(pid), Ordering::Relaxed);
-                thread::sleep(std::time::Duration::from_millis(200));
-            });
-            let output = child.wait_with_output().expect("run rustc");
-            done.store(true, Ordering::Relaxed);
-            output
-        });
-        OOM_ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|running| *running != pid);
-        output
-    };
-    let mut output = {
-        let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _flight = wait_for_memory(need);
-        run()
-    };
-    // A killed shard runs again beside the others once the box has room for it twice over, rather than after every
-    // other shard: alone, it was the build's tail. Killed once more, it runs alone, once the box has room for it
-    // beside whatever else is compiling (the runtime crates are not shards and do not wait).
-    if killed(&output.status) {
-        println!("cargo::warning=stencil shard {shard} was killed (likely out of memory); compiling it again");
-        output = {
-            let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _flight = wait_for_memory(2 * need);
-            run()
-        };
-    }
-    if killed(&output.status) {
-        println!("cargo::warning=stencil shard {shard} was killed again; compiling it again alone");
-        let _alone = MEMORY.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-        wait_for_free_memory(need.max(peak.load(Ordering::Relaxed)));
-        output = run();
-    }
-    assert!(output.status.success(), "rustc failed on {SOURCE} (shard {shard}): {}", output.status);
-    let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
-    let mut objects: Vec<PathBuf> = fs::read_dir(&units).unwrap().flatten().map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "o")).collect();
-    objects.sort();
-    fs::write(&building, shards::pack(&objects.iter().map(|path| fs::read(path).unwrap()).collect::<Vec<_>>())).unwrap();
-    let _ = fs::remove_dir_all(&units);
-    fs::rename(&building, &object).unwrap();
-    if let Some(shared) = &shared {
-        publish(&object, out, shared);
-    }
-    object
-}
-
-/// Copies a built object into the shared cache: beside its final name, then renamed, so a reader in another build
-/// never sees half an object. A failure leaves the cache without it. The copy to the cache runs after this script, from
-/// a local copy named by the cache entry (which a later build cannot overwrite with other contents): a write to the
-/// cache's network mount can block for tens of seconds, which held the shard's worker and the build's tail.
-fn publish(object: &Path, out: &Path, shared: &Path) {
-    let Some(name) = shared.file_name() else { return };
-    let staged = out.join("publish").join(name);
-    if fs::create_dir_all(staged.parent().unwrap()).is_err() || fs::copy(object, &staged).is_err() {
-        return;
-    }
-    let script = r#"part="$2.$$.part"; cp "$1" "$part" && mv "$part" "$2"; rm -f "$part" "$1""#;
-    let detached = Command::new("sh").args(["-c", script, "publish"]).arg(&staged).arg(shared)
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
-    if detached.is_err() {
-        let _ = fs::remove_file(&staged);
-    }
 }
 
 /// The command a shard's rustc runs under: at the lowest CPU priority where `nice` is on the path (Unix), so the
@@ -694,237 +486,5 @@ fn shard_command() -> Command {
         command
     } else {
         Command::new(rustc())
-    }
-}
-
-/// Makes shard rustc `pid` the kernel's first out-of-memory victim (`oom_score_adj` 1000), and each shard started
-/// before it a later one (40 lower per shard), so the kernel kills the shard with the least work done. The floor is 850:
-/// every shard must still outscore a runtime crate holding two thirds of the box's memory (a floor of 400 let the
-/// kernel kill quench-runtime-engine instead, which failed the build).
-/// The stencils build beside the runtime crates (`quench-stencils`): a shard killed for memory is compiled again
-/// (`compile`), where a killed runtime crate would fail the build.
-fn yield_to_oom_killer(pid: u32) {
-    let mut order = OOM_ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    order.push(pid);
-    for (rank, running) in order.iter().rev().enumerate() {
-        let adj = 1000usize.saturating_sub(40 * rank).max(850);
-        let _ = fs::write(format!("/proc/{running}/oom_score_adj"), adj.to_string());
-    }
-}
-
-/// The running shard rustc processes, oldest first (`yield_to_oom_killer`).
-static OOM_ORDER: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
-
-/// The shard compiles running now (`wait_for_memory`).
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
-
-/// One shard compile in flight; dropping it ends it.
-struct Flight;
-
-impl Drop for Flight {
-    fn drop(&mut self) { IN_FLIGHT.fetch_sub(1, Ordering::SeqCst); }
-}
-
-/// Waits, while another shard compiles, until the box's available memory is at least `need` (one shard's rustc is
-/// `SHARD_MEMORY`). The runtime crates compile beside the stencils and grow past what the box had when the
-/// workers were counted (`memory_workers`); a shard started into that is killed and compiled again alone,
-/// which costs its whole compile twice (2026-11-22: one in two hot edits on the 4-core, 15 GB box).
-fn wait_for_memory(need: u64) -> Flight {
-    while IN_FLIGHT.load(Ordering::SeqCst) > 0 && available_memory() < need {
-        thread::sleep(std::time::Duration::from_millis(500));
-    }
-    IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
-    Flight
-}
-
-/// The box's available memory in bytes (`MemAvailable`), unbounded where unknown.
-fn available_memory() -> u64 {
-    fs::read_to_string("/proc/meminfo").ok().and_then(|info| info.lines()
-        .find_map(|line| line.strip_prefix("MemAvailable:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()))
-        .map_or(u64::MAX, |kib| kib << 10)
-}
-
-/// Process `pid`'s peak resident set so far in bytes (`VmHWM`), 0 once it is gone.
-fn high_water(pid: u32) -> u64 {
-    fs::read_to_string(format!("/proc/{pid}/status")).ok().and_then(|status| status.lines()
-        .find_map(|line| line.strip_prefix("VmHWM:")?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()))
-        .map_or(0, |kib| kib << 10)
-}
-
-/// Waits, with no shard in flight, until the box's available memory is at least `need`, for at most ten minutes:
-/// the runtime crates compiling beside a shard rerun alone hold memory a shard cannot wait out by count.
-fn wait_for_free_memory(need: u64) {
-    let start = std::time::Instant::now();
-    while available_memory() < need && start.elapsed() < std::time::Duration::from_secs(600) {
-        thread::sleep(std::time::Duration::from_millis(500));
-    }
-}
-
-/// Held for reading by every shard compile, and for writing by the rerun of one the kernel killed.
-static MEMORY: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-/// Whether rustc ended by a signal (the kernel's out-of-memory kill is SIGKILL).
-fn killed(status: &std::process::ExitStatus) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        status.signal().is_some()
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = status;
-        false
-    }
-}
-
-/// Environment variable naming a directory of shard objects shared between builds (other target dirs, other
-/// machines on a shared mount), each under its shard key; empty turns the shared cache off.
-const SHARED_CACHE_VAR: &str = "QUENCH_STENCIL_CACHE";
-/// The shared cache where `SHARED_CACHE_VAR` is unset: the project's shared mount, where it exists.
-const SHARED_CACHE_DEFAULT: &str = "/mnt/project-files/research/stencil-cache/ir";
-
-/// The shared object cache, if any. An object there was built from exactly the inputs its key names (the key covers
-/// the toolchain, the target, every argument and the IR its rows reach, `cache`), so any build with the same key may
-/// take it in place of running rustc. It is asked only for a shard this build's own store lacks.
-fn shared_cache() -> Option<&'static Path> {
-    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    DIR.get_or_init(shared_cache_dir).as_deref()
-}
-
-fn shared_cache_dir() -> Option<PathBuf> {
-    let dir = match env::var_os(SHARED_CACHE_VAR) {
-        Some(dir) if dir.is_empty() => return None,
-        Some(dir) => PathBuf::from(dir),
-        None if Path::new(SHARED_CACHE_DEFAULT).parent().is_some_and(Path::is_dir) => PathBuf::from(SHARED_CACHE_DEFAULT),
-        None => return None,
-    };
-    fs::create_dir_all(&dir).ok()?;
-    Some(dir)
-}
-
-/// The rows of one shard's object as (name, table entry), each checked, laid out hot part first where the
-/// target's layout pass handles the row (`layout`), with what `checks` counted.
-fn stencil_rows(arch: Arch, rows: Vec<ObjectRow>) -> (Rows, Counts) {
-    let mut counts = Counts::default();
-    let rows = rows
-        .iter()
-        .filter_map(|row| {
-            // A row that fails a check is recorded (`FAILED_ROWS`) and the shard goes on with the next.
-            let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| checked_row(arch, row, &mut counts)));
-            checked.map_err(|failure| {
-                let message = failure.downcast_ref::<String>().cloned()
-                    .or_else(|| failure.downcast_ref::<&str>().map(|text| (*text).to_owned()))
-                    .unwrap_or_else(|| format!("stencil {}: a check failed", row.name));
-                FAILED_ROWS.lock().unwrap().push(message);
-            }).ok()
-        })
-        .collect();
-    (rows, counts)
-}
-
-/// The rows that failed a check, across every shard (`stencil_rows`).
-static FAILED_ROWS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// What one shard's rustc may reach, in bytes: the workers the box's memory holds (`memory_workers`).
-/// Measured: no shard of the per-row step dispatch (`staged::step_of`) peaked past 2.6 GB on the 15 GB, 4-core box
-/// (2026-11-20), so a worker per core fits; a shard killed for memory is compiled again alone (`compile`).
-const SHARD_MEMORY: u64 = 3 << 30;
-
-/// How many shard rustc processes the box's available memory holds, at least one. The runtime crates that cargo
-/// builds beside the shards are not reserved for: each shard waits for its own measured peak before it starts
-/// (`compile`), and the kernel kills a shard, not a runtime crate, when they grow past the box (`yield_to_oom_killer`);
-/// reserving the engine's 9.2 GB for the whole build left one worker and the shards serial.
-fn memory_workers() -> usize {
-    usize::try_from(available_memory() / SHARD_MEMORY).unwrap_or(usize::MAX).max(1)
-}
-
-/// One row as (name, table entry), checked; adds to `counts` what `checks` counted.
-fn checked_row(arch: Arch, row: &ObjectRow, counts: &mut Counts) -> (String, TableRow) {
-    check_no_return(arch, &row.name, &row.code);
-    check_call(arch, &row.name, &row.code);
-    let relocs = relocations(arch, row);
-    let is_row = arch == Arch::X86_64 && checks::is_row(&row.name);
-    let laid = if is_row { layout::reorder(&row.code, &relocs) } else { None };
-    let (code, relocs, hot_len) = laid.map_or((row.code.clone(), relocs, row.code.len()), |l| (l.code, l.relocs, l.hot_len));
-    counts.framed += usize::from(is_row && checks::has_stack_frame(&code));
-    counts.unchained += usize::from(is_row && !checks::ends_in_continuation(&code[..hot_len], &relocs));
-    (row.name.clone(), TableRow { code, hot_len, relocs })
-}
-
-/// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
-/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads). As Rust
-/// literals the table was ~47 MB of source with two pointers a row, ~25 s of writing and compiling on every
-/// stencil edit.
-fn library_source(out: &Path, table: &str, counts: Counts, rows: &[(String, TableRow)]) -> String {
-    let (mut index, mut names, mut code, mut relocs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut placed = std::collections::HashMap::new();
-    for (name, row) in rows {
-        // Rows with the same code bytes share them.
-        let start = *placed.entry(row.code.as_slice()).or_insert_with(|| { code.extend_from_slice(&row.code); code.len() - row.code.len() });
-        let fields = [names.len(), name.len(), start, row.code.len(), row.hot_len, relocs.len() / 8, row.relocs.len()];
-        index.extend(fields.into_iter().flat_map(|field| u32::try_from(field).expect("a stencil table field past u32").to_le_bytes()));
-        names.extend_from_slice(name.as_bytes());
-        for &(offset, class, at, addend) in &row.relocs {
-            relocs.extend(offset.to_le_bytes().into_iter().chain([class, at]).chain(addend.to_le_bytes()));
-        }
-    }
-    let part = |what: &str, bytes: &[u8]| {
-        let file = out.join(format!("stencils_{table}_{what}.bin"));
-        fs::write(&file, bytes).unwrap();
-        format!("{what}: include_bytes!({file:?})")
-    };
-    let parts = [part("index", &index), part("names", &names), part("code", &code), part("relocs", &relocs)].join(", ");
-    let Counts { framed, unchained } = counts;
-    format!("pub(crate) static {table}: RawLibrary = RawLibrary {{ stencils_with_stack_frame: {framed}, stencils_not_ending_in_continuation: {unchained}, {parts} }};\n")
-}
-
-/// The relocations of one row as (offset, class, index, addend).
-fn relocations(arch: Arch, row: &ObjectRow) -> Vec<(u16, u8, u8, i32)> {
-    check_movw_groups(row);
-    row.relocs
-        .iter()
-        .map(|reloc| {
-            let index = hole_index(&row.name, &reloc.symbol, reloc.class);
-            if is_successor(reloc.class) {
-                check_transfer(arch, &row.name, &row.code, reloc.offset, reloc.class);
-            }
-            check_value_field(arch, &row.name, &row.code, reloc.offset, reloc.class);
-            (u16::try_from(reloc.offset).expect("a stencil under 64 KiB"), reloc.class, u8::try_from(index).expect("a small hole index"), i32::try_from(reloc.addend).expect("a small addend"))
-        })
-        .collect()
-}
-
-/// A 64-bit value hole is patched in four 16-bit groups: every hole the row names has all four,
-/// the same number of times, or a patch would leave part of its value as the object's zeros.
-fn check_movw_groups(row: &ObjectRow) {
-    let mut groups: BTreeMap<&str, [usize; MOVW_GROUPS as usize]> = BTreeMap::new();
-    for ObjectReloc { symbol, class, .. } in row.relocs.iter().filter(|r| r.class >= MOVW) {
-        groups.entry(symbol).or_default()[usize::from(class - MOVW)] += 1;
-    }
-    for (symbol, counts) in groups {
-        assert!(counts.iter().all(|n| *n == counts[0]), "stencil {}: hole {symbol} lacks a movz/movk group: {counts:?}", row.name);
-    }
-}
-
-/// The suffix a hole's symbol carries where a branch names it (`stencils/call_rows.rs`).
-const HOLE_BRANCH_SUFFIX: &str = "_BRANCH";
-
-/// The hole index of a relocation. Value hole `HOLE_V<n>` is index n; `HOLE_NEXT` 0, `HOLE_TAKEN` 1,
-/// `HOLE_EXIT<k>` 2 + k (the successor indexes of `quench_bjit`).
-fn hole_index(row: &str, symbol: &str, class: u8) -> u32 {
-    let rest = symbol.strip_prefix("HOLE_").unwrap_or_else(|| panic!("stencil {row}: relocation against {symbol}, not a hole"));
-    let number = |digits: &str| digits.parse::<u32>().unwrap_or_else(|_| panic!("stencil {row}: bad hole {symbol}"));
-    match (is_successor(class), rest) {
-        (true, "NEXT") => NEXT,
-        (true, "TAKEN") => TAKEN,
-        (true, exit) if exit.starts_with("EXIT") => EXIT_BASE + number(&exit[EXIT_PREFIX..]),
-        // A value hole named by a branch: the Apple AArch64 helper site, which the image links to
-        // the helper (`Reloc::Arm64Call`) instead of writing an address word into text. Its symbol
-        // carries the suffix, so no definition of the hole's own name can leave an addend in the
-        // branch (ld64 refuses a B/BL with one).
-        (true, value) if value.starts_with('V') && value.ends_with(HOLE_BRANCH_SUFFIX) =>
-            number(&value[1..value.len() - HOLE_BRANCH_SUFFIX.len()]),
-        (false, value) if value.starts_with('V') => number(&value[1..]),
-        _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
     }
 }

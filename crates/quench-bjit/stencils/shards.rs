@@ -115,6 +115,8 @@ pub fn merge<T: Ord>(shards: impl IntoIterator<Item = Vec<(String, T)>>) -> Vec<
 
 /// The head of a shard's object pack (`pack`): rustc writes a shard as one object per codegen unit, one row each.
 pub const PACK_MAGIC: &[u8; 8] = b"QSTPACK1";
+/// The bytes of an object's length prefix in a pack.
+const LENGTH_PREFIX_BYTES: usize = 8;
 
 /// The objects of one shard as one file: `PACK_MAGIC`, then each object's length (u64, little-endian) and bytes.
 pub fn pack(objects: &[Vec<u8>]) -> Vec<u8> {
@@ -131,7 +133,7 @@ pub fn unpack(data: &[u8]) -> Vec<&[u8]> {
     let Some(mut rest) = data.strip_prefix(PACK_MAGIC.as_slice()) else { return vec![data] };
     let mut objects = Vec::new();
     while !rest.is_empty() {
-        let (len, tail) = rest.split_at(8);
+        let (len, tail) = rest.split_at(LENGTH_PREFIX_BYTES);
         let (object, tail) = tail.split_at(u64::from_le_bytes(len.try_into().unwrap()) as usize);
         objects.push(object);
         rest = tail;

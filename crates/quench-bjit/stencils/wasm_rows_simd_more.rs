@@ -25,12 +25,17 @@ fn operate<const OP: u32>(left: u128, right: u128, lane: u8) -> u128 {
 }
 
 /// The bytes a vector load of `OP` reads.
+/// The bytes a splat's or zero-extending load's lane takes, by its width.
+const LOAD16_BYTES: usize = 2;
+const LOAD32_BYTES: usize = 4;
+const LOAD64_BYTES: usize = 8;
+
 const fn load_bytes(operator: u32) -> usize {
     match operator {
         SIMD_V128_LOAD8_SPLAT => 1,
-        SIMD_V128_LOAD16_SPLAT => 2,
-        SIMD_V128_LOAD32_SPLAT | SIMD_V128_LOAD32_ZERO => 4,
-        _ => 8,
+        SIMD_V128_LOAD16_SPLAT => LOAD16_BYTES,
+        SIMD_V128_LOAD32_SPLAT | SIMD_V128_LOAD32_ZERO => LOAD32_BYTES,
+        _ => LOAD64_BYTES,
     }
 }
 

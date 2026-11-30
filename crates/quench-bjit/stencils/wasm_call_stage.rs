@@ -11,7 +11,7 @@ use crate::staged::wasm_concrete::{ConcreteWasm, scalar_operators};
 use crate::staged::wasm_roots::WasmRoots;
 use crate::wasm::WasmTrap;
 use crate::wasm_layout::{TARGET_BYTES, TARGET_SIGNATURE_AT};
-use crate::words::{Out, S};
+use crate::words::{MEMORY_LENGTH_SLOT, Out, S};
 
 use super::wasm_frame::trap;
 
@@ -168,7 +168,7 @@ impl WasmRoots for RootsStage {
 impl WasmCall for CallStage<'_> {
     #[inline(always)]
     fn enter(&mut self, entry: usize, window: usize, destination: usize) -> u64 {
-        let (context, base, length) = (self.s.ctx, self.s.p[1] as u64, self.s.p[2] as u64);
+        let (context, base, length) = (self.s.ctx, self.s.p[1] as u64, self.s.p[MEMORY_LENGTH_SLOT] as u64);
         unsafe {
             let entry: Entry = core::mem::transmute(entry);
             u64::from(entry(context, base, length, window as *const u64, destination as *mut u64))

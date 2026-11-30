@@ -23,7 +23,11 @@
 use super::wasm_call_stage::{RootsStage, leave_with};
 use super::wasm_frame::{high, low, native_roots};
 use crate::staged::wasm_roots::{pop, push};
-use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, hole64};
+use crate::words::{FIELD_BITS, FIELD_MASK, HOLE_A, HOLE_B, HOLE_FOURTH, Out, S, WORD_BYTES, hole64};
+
+/// The third and fourth registers of a batch of roots (`word`'s indices).
+const THIRD_ROOT: usize = 2;
+const FOURTH_ROOT: usize = 3;
 use crate::wasm_layout::FRAME_HEADER_WORDS;
 
 /// Holds the registers named by hole 0 (`count` of them, at most four: 16 bits each) in the native
@@ -38,13 +42,13 @@ pub(crate) unsafe fn root_push(s: S) -> Out {
         let count = low(count_and_context) as usize;
         let word = |index: usize| -> u64 {
             if index < count {
-                let register = ((registers >> (16 * index)) & 0xffff) as usize;
-                *((s.frame + 8 * (FRAME_HEADER_WORDS as usize + register)) as *const u64)
+                let register = ((registers >> (FIELD_BITS * index)) & FIELD_MASK) as usize;
+                *((s.frame + WORD_BYTES * (FRAME_HEADER_WORDS as usize + register)) as *const u64)
             } else {
                 0
             }
         };
-        let words = [word(0), word(1), word(2), word(3)];
+        let words = [word(0), word(1), word(THIRD_ROOT), word(FOURTH_ROOT)];
         let held = words.get(..count).unwrap_or(&words[..]);
         let mut stage = RootsStage {
             header: native_roots(s.ctx, high(count_and_context) as usize),

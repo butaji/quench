@@ -8,11 +8,13 @@
 #![allow(dead_code)]
 
 use crate::regexp_layout::*;
-use crate::words::{S, hole64};
+use crate::words::{HIGH_SHIFT, S, hole64};
 
 use super::regexp_stage::{assertion, backtrack, enter, restart, test, Stencil, Way};
 use super::regexp_stage::machine::{self as m, Cursor, Machine, Resumed, Step};
 use super::regexp_stage::matcher::AssertionTest;
+/// A row's second flag bit in its code operand (the first is `1`).
+const FLAG_TWO: u8 = 2;
 
 /// The row of codes `K`, `A`, `B` (`regexp_layout.rs`): hole 1 its pc, holes 2 to 4 its
 /// instruction's operands; its way on (`Stencil::finish`) the next pc, or the pc the kind takes.
@@ -26,10 +28,10 @@ pub(crate) unsafe fn run<const K: u8, const A: u8, const B: u8>(s: S) -> Way {
     let (step, taken) = match K {
         UNIT => (m::unit(&mut stage, test::<A, HOLE_FIRST>(), at), none),
         UNIT_BACK => (m::unit_back(&mut stage, test::<A, HOLE_FIRST>(), at), none),
-        UNIT_REPEAT => (m::unit_repeat(&mut stage, (test::<A, HOLE_FIRST>(), second as u32, third as u32), (B & 1 != 0, B & 2 != 0), at), none),
+        UNIT_REPEAT => (m::unit_repeat(&mut stage, (test::<A, HOLE_FIRST>(), second as u32, third as u32), (B & 1 != 0, B & FLAG_TWO != 0), at), none),
         UNIT_REPEAT_BACK => (m::unit_repeat_back(&mut stage, (test::<A, HOLE_FIRST>(), second as u32, third as u32, B != 0), at), none),
         ASSERT => {
-            let test = AssertionTest { assertion: const { assertion(A) }, multiline: B & 1 != 0, word_ignore_case: B & 2 != 0 };
+            let test = AssertionTest { assertion: const { assertion(A) }, multiline: B & 1 != 0, word_ignore_case: B & FLAG_TWO != 0 };
             (m::assertion(&mut stage, test, at), none)
         }
         SPLIT => (m::split(&mut stage, first as u32, at), none),
@@ -45,12 +47,12 @@ pub(crate) unsafe fn run<const K: u8, const A: u8, const B: u8>(s: S) -> Way {
         RESET_CAPTURES => (m::reset_captures(&mut stage, (first as u32, second as u32), at), none),
         LOOP_INIT => (m::loop_init(&mut stage, first as u32, at), none),
         // Hole 2 the counter, hole 3 the minimum (high half) and maximum, hole 4 the exit.
-        LOOP_HEAD => (m::loop_head(&mut stage, (first as u32, (second >> 32) as u32, second as u32), (A != 0, third as u32), at), third as u32),
+        LOOP_HEAD => (m::loop_head(&mut stage, (first as u32, (second >> HIGH_SHIFT) as u32, second as u32), (A != 0, third as u32), at), third as u32),
         LOOP_ITERATE => (m::loop_iterate(&mut stage, first as u32, at), none),
         EMPTY_CHECK => (m::empty_check(&mut stage, first as u32, at), none),
         // Hole 2 the counter (high half) and start, hole 3 the minimum, hole 4 the head.
-        LOOP_TAIL => (m::loop_tail(&mut stage, ((first >> 32) as u32, first as u32, second as u32, third as u32), at), third as u32),
-        BACKREFERENCE => (m::backreference(&mut stage, (first as u32, second as u32), (A & 1 != 0, A & 2 != 0, B != 0), at), none),
+        LOOP_TAIL => (m::loop_tail(&mut stage, ((first >> HIGH_SHIFT) as u32, first as u32, second as u32, third as u32), at), third as u32),
+        BACKREFERENCE => (m::backreference(&mut stage, (first as u32, second as u32), (A & 1 != 0, A & FLAG_TWO != 0, B != 0), at), none),
         CLASS_WIDTHS => (m::class_widths(&mut stage, (first as u32, A != 0), at), none),
         // Hole 2 the end, hole 3 the mark's slot.
         LOOK => {

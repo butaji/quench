@@ -119,7 +119,7 @@ fn layout(rows: &[Row]) -> Layout {
     let n = rows.len();
     let order: Vec<usize> = (0..n).filter(|&k| !rows[k].cold).chain((0..n).filter(|&k| rows[k].cold)).collect();
     let mut follows = vec![None; n];
-    for pair in order.windows(2) {
+    for pair in order.windows(PAIR_LEN) {
         follows[pair[0]] = Some(pair[1]);
     }
     let (mut hot, mut hot_sizes, mut len) = (vec![0; n], vec![0; n], 0);
@@ -153,7 +153,7 @@ fn trailing_jump(code: &[u8], relocs: &[Reloc], hot_len: usize) -> Option<(u32, 
         let at = r.offset as usize;
         match r.class {
             class::REL32 if at + IMM32_WIDTH == hot_len && at >= 1 && code[at - 1] == class::JMP_REL32 => Some((r.index, JMP_REL32_LEN)),
-            class::BRANCH26 if at + patch::INSN_BYTES == hot_len && code[at + 3] & 0xfc == 0x14 => Some((r.index, patch::INSN_BYTES)),
+            class::BRANCH26 if at + patch::INSN_BYTES == hot_len && code[at + BRANCH26_TOP_BYTE] & BRANCH26_TOP_MASK == BRANCH26_TOP_OPCODE => Some((r.index, patch::INSN_BYTES)),
             _ => None,
         }
     })
@@ -182,6 +182,13 @@ impl Layout {
 
 /// Bytes a 32-bit immediate or pc-relative patch writes.
 pub const IMM32_WIDTH: usize = 4;
+/// The consecutive pairs of a row order (`layout`'s windows).
+const PAIR_LEN: usize = 2;
+/// A branch26 instruction's top byte (little-endian): its index in the code, the bits of its opcode field, and the
+/// value those bits take for a `b` or `bl`.
+const BRANCH26_TOP_BYTE: usize = 3;
+const BRANCH26_TOP_MASK: u8 = 0xfc;
+const BRANCH26_TOP_OPCODE: u8 = 0x14;
 /// Bytes a 64-bit absolute patch writes.
 const ABS64_WIDTH: usize = 8;
 
@@ -341,117 +348,7 @@ x86_64_v3! {
 #[cfg(test)]
 extern crate quench_stencils;
 
-pub mod rustc {
-    use super::{class, trailing_jump, Imm32, Reloc, Stencil, NEXT};
-
-    /// One CPU variant's stencils, and what `build.rs` counted over them (`build/checks.rs`).
-    #[doc(hidden)]
-    pub struct RawLibrary {
-        /// Rows that adjust or use the stack, where a pinned register would spill.
-        pub stencils_with_stack_frame: usize,
-        /// Rows whose hot path does not end with the continuation jump the stitcher drops.
-        pub stencils_not_ending_in_continuation: usize,
-        /// One entry a row, sorted by name: `ROW_FIELDS` little-endian `u32`s, its name's start and length in
-        /// `names`, its code's start and length in `code`, its hot part's length, and its first relocation and
-        /// their count in `relocs`.
-        pub index: &'static [u8],
-        pub names: &'static [u8],
-        pub code: &'static [u8],
-        /// Eight bytes a relocation, as `build.rs` read it from the object: (offset `u16`, class, index, addend `i32`).
-        pub relocs: &'static [u8],
-    }
-
-    /// The `u32` fields of a `RawLibrary::index` entry.
-    const ROW_FIELDS: usize = 7;
-
-    // The tables are the `quench-stencils` crate's (its build compiles every row), linked into the binary by
-    // `quench-layers`: the runtime crates depend on this crate alone, so they compile while the stencils build.
-    unsafe extern "Rust" {
-        safe static QUENCH_STENCILS_BASELINE: &'static RawLibrary;
-        safe static QUENCH_STENCILS_V3: &'static RawLibrary;
-    }
-
-    thread_local! {
-        /// The library an ahead compile on this thread takes its stencils from (`with_library`), in
-        /// place of this CPU's.
-        static TARGET_V3: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-    }
-
-    /// Whether stencils come from the x86-64-v3 library: the ahead compile's target's choice
-    /// (`with_library`), else this CPU's, probed once at first use.
-    pub(crate) fn uses_v3() -> bool {
-        static HOST_V3: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        TARGET_V3.get().unwrap_or_else(|| *HOST_V3.get_or_init(super::runs_x86_64_v3))
-    }
-
-    /// The library stencils come from (`uses_v3`).
-    fn library() -> &'static RawLibrary {
-        if uses_v3() { QUENCH_STENCILS_V3 } else { QUENCH_STENCILS_BASELINE }
-    }
-
-    /// Runs `f` with this thread's stencils from the x86-64-v3 library (`v3`) or the baseline one
-    /// instead of this CPU's: an AOT image's base bodies are stencils for the CPU the image targets,
-    /// which is not the compiling CPU's (`aot_image::base`). Memoized stencils are kept per library.
-    pub fn with_library<R>(v3: bool, f: impl FnOnce() -> R) -> R {
-        let previous = TARGET_V3.replace(Some(v3));
-        let result = f();
-        TARGET_V3.set(previous);
-        result
-    }
-
-    /// Rows of the chosen library that keep a stack frame.
-    pub fn stencils_with_stack_frame() -> usize {
-        library().stencils_with_stack_frame
-    }
-
-    /// Rows of the chosen library whose hot path does not end with the continuation jump.
-    pub fn stencils_not_ending_in_continuation() -> usize {
-        library().stencils_not_ending_in_continuation
-    }
-
-    /// The stencil of the row function `name`, if the object has it.
-    pub fn stencil(name: &str) -> Option<Stencil> {
-        let library = library();
-        let (entries, _) = library.index.as_chunks::<{ 4 * ROW_FIELDS }>();
-        let field = |entry: &[u8; 4 * ROW_FIELDS], k: usize| u32::from_le_bytes(entry[4 * k..][..4].try_into().unwrap()) as usize;
-        let named = |entry: &[u8; 4 * ROW_FIELDS]| &library.names[field(entry, 0)..][..field(entry, 1)];
-        let entry = &entries[entries.binary_search_by(|entry| named(entry).cmp(name.as_bytes())).ok()?];
-        let code = &library.code[field(entry, 2)..][..field(entry, 3)];
-        let hot_len = field(entry, 4);
-        let (mut relocs, mut imm32) = (Vec::new(), Vec::new());
-        for raw in library.relocs[8 * field(entry, 5)..][..8 * field(entry, 6)].chunks_exact(8) {
-            let (offset, kind, index) = (u32::from(u16::from_le_bytes([raw[0], raw[1]])), raw[2], u32::from(raw[3]));
-            let addend = i32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);
-            match kind {
-                class::ABS32 => imm32.push(Imm32 { offset, index, negate: false, addend: addend as u32 }),
-                other => relocs.push(Reloc { offset, class: other, index, addend: i64::from(addend) }),
-            }
-        }
-        let len = code.len();
-        let (next_jump, tail_len) = match trailing_jump(code, &relocs, hot_len) {
-            Some((NEXT, tail)) => (Some(hot_len - tail), tail),
-            _ => (None, 0),
-        };
-        Some(Stencil { code: code.to_vec(), relocs, imm32, next_jump, tail_len, raw_len: len, hot_len })
-    }
-
-    /// Stencils memoized by library (`uses_v3`) and key (`memoized`): each is built once and leaked, so it
-    /// lives for the life of the process.
-    pub type Memo<K> = std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(bool, K), &'static Stencil>>>;
-
-    /// The stencil memoized under `key` in `memo`, built by `build` on the key's first use; a build that
-    /// fails is an error, and the next use builds again.
-    pub fn memoized<K: std::hash::Hash + Eq + Copy>(memo: &'static Memo<K>, key: K, build: impl FnOnce() -> Result<Stencil, String>) -> Result<&'static Stencil, String> {
-        let key = (uses_v3(), key);
-        let mut table = memo.get_or_init(Default::default).lock().map_err(|e| e.to_string())?;
-        if let Some(&found) = table.get(&key) {
-            return Ok(found);
-        }
-        let stencil: &'static Stencil = Box::leak(Box::new(build()?));
-        table.insert(key, stencil);
-        Ok(stencil)
-    }
-}
+pub mod rustc;
 
 #[cfg(test)]
 #[path = "../build/layout.rs"]
