@@ -1,18 +1,19 @@
 use super::property_key::PropertyKey;
-use std::ops::ControlFlow;
 use super::*;
 use crate::heap::PrivateBrand;
+use std::ops::ControlFlow;
 
-mod species_diagnostics;
-mod property_writes;
-mod plain_access;
-mod proof_chains;
-mod private_members;
-pub mod ordinary_chain;
+mod chain_steps;
 mod function_reflection;
+pub mod ordinary_chain;
+mod plain_access;
 mod plain_key_set;
+mod private_members;
+mod proof_chains;
+mod property_writes;
 mod proxy_get;
 mod proxy_set;
+mod species_diagnostics;
 
 /// Where constructors of one shape hold their own `@@species` getter
 /// (`Vm::has_intrinsic_species_getter`) under one `prototype_layout_epoch`: the shape names
@@ -34,7 +35,6 @@ pub(super) enum DiagnosticProperty {
 }
 
 impl Vm {
-
     pub fn get_symbol_property_with_receiver(
         &mut self,
         p: &ResidualProgram,
@@ -43,20 +43,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if self.is_host_private_symbol(key) {
-            if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
-                return Ok(Value::UNDEFINED);
-            }
-            let Some((value, attributes)) = self.ordinary_own_property(p, object, key)? else {
-                return Ok(Value::UNDEFINED);
-            };
-            return if attributes.accessor {
-                match attributes.getter.filter(|value| !value.is_undefined()) {
-                    Some(getter) => self.call_value(p, getter, receiver, &[]),
-                    None => Ok(Value::UNDEFINED),
-                }
-            } else {
-                Ok(value)
-            };
+            return self.host_private_symbol_read(p, object, key, receiver);
         }
         if object == receiver
             && let Some(value) = self.plain_property_get(object, PropertyKey::symbol(key))
@@ -65,26 +52,8 @@ impl Vm {
         }
         let mut owner = self.primitive_prototype(object).unwrap_or(object);
         loop {
-            if let Some(Cell::Proxy {
-                target, handler, ..
-            }) = self.heap.get(owner)
-            {
-                let (target, handler) = (*target, *handler);
-                return self.proxy_get(p, target, handler, receiver, PropertyKey::symbol(key));
-            }
-            if let Some(value) = self.symbol_property(owner, key) {
-                let attributes = self
-                    .property_attributes(owner, PropertyKey::symbol(key))
-                    .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
-                if attributes.accessor {
-                    return attributes
-                        .getter
-                        .filter(|getter| !getter.is_undefined())
-                        .map_or(Ok(Value::UNDEFINED), |getter| {
-                            self.call_value(p, getter, receiver, &[])
-                        });
-                }
-                return Ok(value);
+            if let Some(read) = self.symbol_owner_read(p, owner, key, receiver) {
+                return read;
             }
             let Some(data) = self.object_data(owner) else {
                 return Ok(Value::UNDEFINED);
@@ -94,6 +63,61 @@ impl Vm {
                 return Ok(Value::UNDEFINED);
             }
         }
+    }
+
+    /// The read of a host-private symbol `key` from `object`: a Proxy has none, and an own property
+    /// answers it through its getter with `receiver` when it is an accessor.
+    fn host_private_symbol_read(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        key: Value,
+        receiver: Value,
+    ) -> Result<Value, JsError> {
+        if matches!(self.heap.get(object), Some(Cell::Proxy { .. })) {
+            return Ok(Value::UNDEFINED);
+        }
+        let Some((value, attributes)) = self.ordinary_own_property(p, object, key)? else {
+            return Ok(Value::UNDEFINED);
+        };
+        if attributes.accessor {
+            match attributes.getter.filter(|value| !value.is_undefined()) {
+                Some(getter) => self.call_value(p, getter, receiver, &[]),
+                None => Ok(Value::UNDEFINED),
+            }
+        } else {
+            Ok(value)
+        }
+    }
+
+    /// The read of the symbol `key` from one link of the chain `get_symbol_property_with_receiver`
+    /// walks: a Proxy forwards it, an own property answers it, and `None` passes it to the prototype.
+    fn symbol_owner_read(
+        &mut self,
+        p: &ResidualProgram,
+        owner: Value,
+        key: Value,
+        receiver: Value,
+    ) -> Option<Result<Value, JsError>> {
+        if let Some(Cell::Proxy { target, handler, .. }) = self.heap.get(owner) {
+            let (target, handler) = (*target, *handler);
+            return Some(self.proxy_get(p, target, handler, receiver, PropertyKey::symbol(key)));
+        }
+        let value = self.symbol_property(owner, key)?;
+        let attributes = self
+            .property_attributes(owner, PropertyKey::symbol(key))
+            .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
+        if attributes.accessor {
+            return Some(
+                attributes
+                    .getter
+                    .filter(|getter| !getter.is_undefined())
+                    .map_or(Ok(Value::UNDEFINED), |getter| {
+                        self.call_value(p, getter, receiver, &[])
+                    }),
+            );
+        }
+        Some(Ok(value))
     }
 
     pub fn get_property(
@@ -122,14 +146,13 @@ impl Vm {
         }
         let private_name = self.is_private_name(atom);
         if object.is_null() || object.is_undefined() {
-            let property = self.atom_name(atom).to_owned();
-            return Err(self.nullish_property_error(p, object, Some(&property)));
+            return Err(self.nullish_read_error(p, object, atom));
         }
         if !private_name && let Some(read) = self.restricted_function_read(object, atom) {
             return read;
         }
         let private_target = object;
-        let mut object = match self.primitive_read_holder(object, atom) {
+        let object = match self.primitive_read_holder(object, atom) {
             ControlFlow::Break(builtin) => return Ok(builtin),
             ControlFlow::Continue(holder) => holder,
         };
@@ -139,6 +162,21 @@ impl Vm {
                 return Ok(value);
             }
         }
+        self.get_property_chain(p, object, atom, receiver, private_name, private_target)
+    }
+
+    /// The walk of `get_property_with_receiver` up the chain from `object`: each link answers the
+    /// read from its own properties, or passes it to its prototype.
+    fn get_property_chain(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        receiver: Value,
+        private_name: bool,
+        private_target: Value,
+    ) -> Result<Value, JsError> {
+        let mut object = object;
         loop {
             match self.ordinary_chain_step(p, object, atom, receiver, private_name) {
                 ControlFlow::Break(read) => return read,
@@ -149,169 +187,180 @@ impl Vm {
                 object,
                 Some(super::property_key::PropertyKey::string(atom)),
             )?;
-            if let Some(Cell::Proxy {
-                target, handler, ..
-            }) = self.heap.get(object)
-            {
-                let (target, handler) = (*target, *handler);
-                // Private names are not property keys observable through a
-                // Proxy. Forwarding here would incorrectly let the target's
-                // hidden storage satisfy a private access on the Proxy.
-                if private_name {
-                    return Err(
-                        self.type_error(p, "private member is not present on this object".into())
-                    );
-                }
-                return self.proxy_get(p, target, handler, receiver, PropertyKey::string(atom));
+            if let Some(read) = self.proxy_chain_read(p, object, atom, receiver, private_name) {
+                return read;
             }
-            // The object's own shape slot is resolved once, for both its accessor flag and its value.
-            let own_slot = self.own_shape_slot(object, atom);
-            if let Some(attributes) = self.property_attributes_at(object, PropertyKey::string(atom), own_slot)
-                && attributes.accessor
-            {
-                if private_name && attributes.getter.is_none() {
-                    return Err(
-                        self.type_error(p, "private accessor does not have a getter".into())
-                    );
-                }
-                return match attributes.getter {
-                    Some(getter) => self.call_value(p, getter, receiver, &[]),
-                    None => Ok(Value::UNDEFINED),
-                };
+            if let Some(read) = self.own_chain_read(p, object, atom, receiver, private_name) {
+                return read;
             }
-            if self
-                .object_data(object)
-                .is_some_and(Object::is_module_namespace)
-            {
-                return Ok(self
-                    .module_namespace_value(p, object, atom)?
-                    .unwrap_or(Value::UNDEFINED));
-            }
-            if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-                && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-                && let Some(elements) = self.heap.array_elements(object)
-            {
-                let value = elements
-                    .get(index as usize)
-                    
-                    .filter(|value| !value.is_deleted())
-                    .or_else(|| self.heap.sparse_get(object, index as usize));
-                if let Some(value) = value.filter(|value| !value.is_deleted()) {
-                    return Ok(value);
-                }
-            }
-            if matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
-                match Self::typed_array_index_key(self.atom_name(atom)) {
-                    super::object_descriptors::TypedArrayIndexKey::Index(index) => {
-                        return Ok(self
-                            .typed_array_get(object, index)
-                            .unwrap_or(Value::UNDEFINED));
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::Invalid => {
-                        return Ok(Value::UNDEFINED);
-                    }
-                    super::object_descriptors::TypedArrayIndexKey::NotCanonical => {}
-                }
-            }
-            if let Some(v) = self.own_property_at(object, atom, own_slot).or_else(|| self.string_wrapper_unit(object, PropertyKey::string(atom))) {
-                return Ok(v);
-            }
-            if let Some(data) = self.heap.object_record(object) {
-                object = data.proto();
-            } else if object.direct_array_index().is_some() {
-                object = self
-                    .heap
-                    .object(object)
-                    .expect("live direct array retains its object header")
-                    .proto();
-            } else if let Some(symbol) = self.heap.symbol_data(object) {
-                let description = symbol.clone();
-                match self.atom_name(atom) {
-                    "description" => {
-                        return Ok(description
-                            .as_ref()
-                            .map(|value| {
-                                self.heap.alloc_string(value.as_ref().into())
-                            })
-                            .unwrap_or(Value::UNDEFINED));
-                    }
-                    "toString" => return Ok(self.native_value(Native::SymbolToString)),
-                    "valueOf" => return Ok(self.native_value(Native::SymbolValueOf)),
-                    _ => {
-                        object = self
-                            .primitive_prototype(object)
-                            .unwrap_or(self.object_proto)
-                    }
-                }
-            } else {
-                match self.heap.get(object) {
-                    Some(Cell::ArrayBuffer { object: x, .. }) => object = x.proto(),
-                    Some(Cell::TypedArray { object: x, .. }) => object = x.proto(),
-                    Some(Cell::DataView { object: x, .. }) => object = x.proto(),
-                    _ if let Some(v) = self.heap.string(object)  => {
-                        let length = v.len();
-                        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-                            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-                            && let Some(unit) = self.string_index_value(object, index as usize)
-                        {
-                            return Ok(unit);
-                        }
-                        if atom == self.length_atom {
-                            return Ok(Value::number(length as f64));
-                        }
-                        let prototype = self
-                            .primitive_prototype(object)
-                            .unwrap_or(self.string_proto);
-                        return self.get_property_with_receiver(p, prototype, atom, object);
-                    }
-                    Some(Cell::BigInt(_)) => {
-                        object = self
-                            .primitive_prototype(object)
-                            .unwrap_or(self.object_proto)
-                    }
-                    Some(Cell::Date { object: x, .. })
-                    | Some(Cell::TemporalDuration { object: x, .. })
-                    | Some(Cell::TemporalPlainDate { object: x, .. })
-                    | Some(Cell::TemporalPlainDateTime { object: x, .. })
-                    | Some(Cell::TemporalPlainMonthDay { object: x, .. })
-                    | Some(Cell::TemporalPlainYearMonth { object: x, .. })
-                    | Some(Cell::TemporalZonedDateTime { object: x, .. })
-                    | Some(Cell::TemporalInstant { object: x, .. }) => object = x.proto(),
-                    Some(Cell::ShadowRealm { object: x, .. }) => object = x.proto(),
-                    Some(Cell::RegExp { object: x, .. }) => object = x.proto(),
-                    Some(Cell::WeakMap { object: x, .. })
-                    | Some(Cell::WeakSet { object: x, .. }) => object = x.proto(),
-                    Some(Cell::WeakRef { object: x, .. }) => object = x.proto(),
-                    Some(Cell::FinalizationRegistry { object: x, .. }) => object = x.proto(),
-                    _ => match self.heap.object(object) {
-                        Some(x) => object = x.proto(),
-                        None => return Ok(Value::UNDEFINED),
-                    },
-                }
+            match self.chain_step_holder(p, object, atom) {
+                ControlFlow::Break(read) => return read,
+                ControlFlow::Continue(next) => object = next,
             }
             if object.is_null() {
-                return if private_name {
-                    let home = self.private_brand_home(p, private_target, atom);
-                    if let Some(home) = home {
-                        if let Some(attributes) = self.property_accessor(home, atom) {
-                            if let Some(getter) = attributes.getter {
-                                return self.call_value(p, getter, receiver, &[]);
-                            }
-                            return Err(self
-                                .type_error(p, "private accessor does not have a getter".into()));
-                        }
-                        if let Some(value) = self.own_property(home, atom) {
-                            return Ok(value);
-                        }
-                    }
-                    Err(self.type_error(p, "private member is not present on this object".into()))
-                } else {
-                    Ok(Value::UNDEFINED)
-                };
+                return self.absent_chain_read(p, private_name, private_target, atom, receiver);
             }
         }
     }
 
+    /// The read of a link that is a Proxy: forwarded to its target, which private names never reach.
+    fn proxy_chain_read(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        receiver: Value,
+        private_name: bool,
+    ) -> Option<Result<Value, JsError>> {
+        let Some(Cell::Proxy {
+            target, handler, ..
+        }) = self.heap.get(object)
+        else {
+            return None;
+        };
+        let (target, handler) = (*target, *handler);
+        // Private names are not property keys observable through a
+        // Proxy. Forwarding here would incorrectly let the target's
+        // hidden storage satisfy a private access on the Proxy.
+        if private_name {
+            return Some(Err(self.type_error(
+                p,
+                "private member is not present on this object".into(),
+            )));
+        }
+        Some(self.proxy_get(p, target, handler, receiver, PropertyKey::string(atom)))
+    }
+
+    /// The read of `atom` from the own properties of a link that is not a Proxy: an accessor, a
+    /// module namespace's binding, an array's element, a typed array's index, or an own data
+    /// property. `None` where the link lacks the name and the read goes on to its prototype.
+    fn own_chain_read(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        receiver: Value,
+        private_name: bool,
+    ) -> Option<Result<Value, JsError>> {
+        // The object's own shape slot is resolved once, for both its accessor flag and its value.
+        let own_slot = self.own_shape_slot(object, atom);
+        if let Some(read) =
+            self.own_accessor_read(p, object, atom, own_slot, receiver, private_name)
+        {
+            return Some(read);
+        }
+        if self
+            .object_data(object)
+            .is_some_and(Object::is_module_namespace)
+        {
+            return Some(
+                self.module_namespace_value(p, object, atom)
+                    .map(|value| value.unwrap_or(Value::UNDEFINED)),
+            );
+        }
+        if let Some(value) = self.array_index_own_value(object, atom) {
+            return Some(Ok(value));
+        }
+        if let Some(value) = self.typed_array_own_read(object, atom) {
+            return Some(Ok(value));
+        }
+        self.own_property_at(object, atom, own_slot)
+            .or_else(|| self.string_wrapper_unit(object, PropertyKey::string(atom)))
+            .map(Ok)
+    }
+
+    /// The read of an own accessor `atom` holds at `own_slot`, through its getter with `receiver`. A
+    /// private accessor without a getter is an error. `None` where the own property is no accessor.
+    fn own_accessor_read(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        own_slot: Option<usize>,
+        receiver: Value,
+        private_name: bool,
+    ) -> Option<Result<Value, JsError>> {
+        let attributes =
+            self.property_attributes_at(object, PropertyKey::string(atom), own_slot)?;
+        if !attributes.accessor {
+            return None;
+        }
+        if private_name && attributes.getter.is_none() {
+            return Some(Err(
+                self.type_error(p, "private accessor does not have a getter".into())
+            ));
+        }
+        Some(match attributes.getter {
+            Some(getter) => self.call_value(p, getter, receiver, &[]),
+            None => Ok(Value::UNDEFINED),
+        })
+    }
+
+    /// The element of `object` that `atom` names, when `object` is an array and the element is
+    /// present (in its elements or its sparse part).
+    fn array_index_own_value(&self, object: Value, atom: Atom) -> Option<Value> {
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+            && let Some(elements) = self.heap.array_elements(object)
+        {
+            let value = elements
+                .get(index as usize)
+                .filter(|value| !value.is_deleted())
+                .or_else(|| self.heap.sparse_get(object, index as usize));
+            return value.filter(|value| !value.is_deleted());
+        }
+        None
+    }
+
+    /// The read of a typed array's index `atom`: its element, or `undefined` for an index out of
+    /// range. `None` where `atom` is not a canonical numeric key.
+    fn typed_array_own_read(&mut self, object: Value, atom: Atom) -> Option<Value> {
+        if !matches!(self.heap.get(object), Some(Cell::TypedArray { .. })) {
+            return None;
+        }
+        match Self::typed_array_index_key(self.atom_name(atom)) {
+            super::object_descriptors::TypedArrayIndexKey::Index(index) => Some(
+                self.typed_array_get(object, index)
+                    .unwrap_or(Value::UNDEFINED),
+            ),
+            super::object_descriptors::TypedArrayIndexKey::Invalid => Some(Value::UNDEFINED),
+            super::object_descriptors::TypedArrayIndexKey::NotCanonical => None,
+        }
+    }
+
+    /// The error of a named read from `undefined` or `null`, naming the property.
+    fn nullish_read_error(&mut self, p: &ResidualProgram, object: Value, atom: Atom) -> JsError {
+        let property = self.atom_name(atom).to_owned();
+        self.nullish_property_error(p, object, Some(&property))
+    }
+
+    /// The read of `get_property_chain` once the chain has no link left: a private name that the
+    /// brand's home holds reads from there, and any other name is `undefined`.
+    fn absent_chain_read(
+        &mut self,
+        p: &ResidualProgram,
+        private_name: bool,
+        private_target: Value,
+        atom: Atom,
+        receiver: Value,
+    ) -> Result<Value, JsError> {
+        if !private_name {
+            return Ok(Value::UNDEFINED);
+        }
+        let home = self.private_brand_home(p, private_target, atom);
+        if let Some(home) = home {
+            if let Some(attributes) = self.property_accessor(home, atom) {
+                if let Some(getter) = attributes.getter {
+                    return self.call_value(p, getter, receiver, &[]);
+                }
+                return Err(self.type_error(p, "private accessor does not have a getter".into()));
+            }
+            if let Some(value) = self.own_property(home, atom) {
+                return Ok(value);
+            }
+        }
+        Err(self.type_error(p, "private member is not present on this object".into()))
+    }
 }
 
 /// What a proving walk (`Vm::prove_load`) found.
