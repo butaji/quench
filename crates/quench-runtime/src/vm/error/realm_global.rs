@@ -2,6 +2,21 @@
 
 use super::*;
 
+mod function_kinds;
+mod iterators;
+
+/// The attributes of a builtin data property that is neither writable nor enumerable.
+fn hidden_attributes(configurable: bool) -> PropertyAttributes {
+    PropertyAttributes {
+        writable: false,
+        enumerable: false,
+        configurable,
+        accessor: false,
+        getter: None,
+        setter: None,
+    }
+}
+
 impl Vm {
     #[quench_macros::test_visible]
     /// Creates a realm's global object with its intrinsics, without host APIs.
@@ -10,6 +25,30 @@ impl Vm {
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
         let global = self.object();
+        self.copy_creator_internal_names(global)?;
+        self.set_builtin_value_named(global, "globalThis", global)?;
+        self.install_throw_type_error_for_realm(global)?;
+        self.define_global_constants(global)?;
+        let (type_error, type_error_prototype) = self.install_global_type_error(program, global)?;
+        let (function, object_prototype) = self.install_eval_function_and_object_prototype(program, global)?;
+        self.install_fundamental_prototypes(program, global, object_prototype, function)?;
+        let (set, set_prototype) = self.install_set_and_proxy(program, global, object_prototype)?;
+        self.install_primitive_wrappers(program, global, object_prototype)?;
+        self.install_dispose_and_finalization(program, global, object_prototype)?;
+        let (realm_generator_proto, realm_async_generator_proto) =
+            self.install_iterator_intrinsics(global, object_prototype)?;
+        self.install_function_kind_constructors(global, function, realm_generator_proto, realm_async_generator_proto)?;
+        self.install_object_constructor(program, global, object_prototype)?;
+        self.install_array_and_collections(program, global, object_prototype, set, set_prototype)?;
+        self.install_regexp_and_array_buffer(program, global, object_prototype)?;
+        self.link_realm_error_intrinsics(program, global, object_prototype, type_error, type_error_prototype)?;
+        self.install_realm_default_tail(program, global, object_prototype)?;
+        Ok(global)
+    }
+
+    /// Copies the helper natives that compiled code reaches through internal global names from
+    /// the creating realm's global object into the new one.
+    fn copy_creator_internal_names(&mut self, global: Value) -> Result<(), JsError> {
         // Compiled code reaches its helper natives through internal global names.
         let creator = self.realm.globals;
         for atom in self.internal_named_keys(creator) {
@@ -21,8 +60,12 @@ impl Vm {
                 }
             }
         }
-        self.set_builtin_value_named(global, "globalThis", global)?;
-        self.install_throw_type_error_for_realm(global)?;
+        Ok(())
+    }
+
+    /// Defines `undefined`, `NaN` and `Infinity` as non-writable, non-enumerable, non-configurable
+    /// global properties.
+    fn define_global_constants(&mut self, global: Value) -> Result<(), JsError> {
         for (name, value) in [
             ("undefined", Value::UNDEFINED),
             ("NaN", Value::number(f64::NAN)),
@@ -33,16 +76,18 @@ impl Vm {
             self.set_property_attributes(
                 global,
                 PropertyKey::string(atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
+                hidden_attributes(false),
             );
         }
+        Ok(())
+    }
+
+    /// Installs the realm's `TypeError` constructor and its prototype, returning both.
+    fn install_global_type_error(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+    ) -> Result<(Value, Value), JsError> {
         let type_error = self.native_with_realm(Native::RealmTypeError, global, global);
         let type_error_prototype = self
             .heap
@@ -63,6 +108,17 @@ impl Vm {
         self.set_builtin_value_named(type_error_prototype, "message", empty_message)?;
         self.set_builtin_function_length(type_error, 1.0)?;
         self.set_builtin_value_named(global, "TypeError", type_error)?;
+        Ok((type_error, type_error_prototype))
+    }
+
+    /// Installs the realm's `eval` and `Function`, then creates `%Object.prototype%`, which ends
+    /// every prototype chain of the realm, and installs its methods and `SharedArrayBuffer`.
+    /// Returns the `Function` constructor and `%Object.prototype%`.
+    fn install_eval_function_and_object_prototype(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+    ) -> Result<(Value, Value), JsError> {
         let eval = self.native_with_realm(Native::Eval, global, global);
         self.set_builtin_function_value_named(global, "eval", eval)?;
         let function = self.native_with_realm(Native::Function, global, global);
@@ -82,11 +138,32 @@ impl Vm {
         self.object_data_mut(global)
             .expect("realm global is an object")
             .set_proto(object_prototype);
+        Ok((function, object_prototype))
+    }
+
+    /// Installs the String, Number and Function prototypes, the typed arrays and the weak
+    /// collections, which all inherit from `%Object.prototype%`.
+    fn install_fundamental_prototypes(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+        function: Value,
+    ) -> Result<(), JsError> {
         self.install_string_for_realm(program, global, object_prototype)?;
         self.install_number_for_realm(program, global, object_prototype)?;
         self.install_function_prototype_for_realm(global, object_prototype, function)?;
         self.install_typed_array_constructors_for_realm(program, global)?;
-        self.install_weak_collections_for_realm(program, global, object_prototype)?;
+        self.install_weak_collections_for_realm(program, global, object_prototype)
+    }
+
+    /// Installs `Set`, `ShadowRealm` and `Proxy`, returning `Set` and its prototype.
+    fn install_set_and_proxy(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(Value, Value), JsError> {
         let set = self.native_with_realm(Native::Set, global, global);
         let set_prototype = self.install_set_prototype(program, set, object_prototype)?;
         self.set_builtin_value_named(global, "Set", set)?;
@@ -98,6 +175,16 @@ impl Vm {
         self.set_builtin_function_name(revocable, "revocable")?;
         self.set_builtin_value_named(proxy, "revocable", revocable)?;
         self.set_builtin_value_named(global, "Proxy", proxy)?;
+        Ok((set, set_prototype))
+    }
+
+    /// Installs the Boolean, BigInt, DataView, Date and Promise globals.
+    fn install_primitive_wrappers(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(), JsError> {
         let boolean = self.native_with_realm(Native::Boolean, global, global);
         self.install_boolean_for_realm(program, global, object_prototype, boolean)?;
         let bigint = self.native_with_realm(Native::BigInt, global, global);
@@ -116,7 +203,16 @@ impl Vm {
         let promise_prototype = self
             .heap
             .alloc_object(Self::empty_object(object_prototype));
-        self.install_promise_for_realm(program, promise, promise_prototype, Some(global))?;
+        self.install_promise_for_realm(program, promise, promise_prototype, Some(global))
+    }
+
+    /// Installs the disposable stacks and `FinalizationRegistry`.
+    fn install_dispose_and_finalization(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(), JsError> {
         let disposable_stack = self.native_with_realm(Native::DisposableStack, global, global);
         let async_disposable_stack =
             self.native_with_realm(Native::AsyncDisposableStack, global, global);
@@ -127,188 +223,25 @@ impl Vm {
             disposable_stack,
             async_disposable_stack,
         )?;
-        self.install_finalization_registry_for_realm(global, object_prototype)?;
-        let realm_iterator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.install_iterator_constructor(global, realm_iterator_proto, Some(global))?;
-        self.install_iterator_prototype(realm_iterator_proto, Some(global))?;
-        let realm_iterator_helper_proto = self
-            .heap
-            .alloc_object(Self::empty_object(realm_iterator_proto));
-        let realm_wrap_for_valid_iterator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(realm_iterator_proto));
-        self.install_iterator_helper_prototype(realm_iterator_helper_proto, Some(global))?;
-        self.install_wrap_for_valid_iterator_prototype(
-            realm_wrap_for_valid_iterator_proto,
-            Some(global),
-        )?;
-        let realm_generator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(realm_iterator_proto));
-        let realm_async_iterator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(object_prototype));
-        self.install_async_iterator_prototype(
-            realm_async_iterator_proto,
-            object_prototype,
-            Some(global),
-        )?;
-        let realm_async_generator_proto = self
-            .heap
-            .alloc_object(Self::empty_object(realm_async_iterator_proto));
-        let native_iterator_next = self.native_value(Native::IteratorNext);
-        self.set_builtin_value_named(
-            realm_async_generator_proto,
-            "next",
-            native_iterator_next,
-        )?;
-        self.realm.intrinsics.iterator_prototypes.insert(
-            global,
-            IteratorRealmPrototypes {
-                helper: realm_iterator_helper_proto,
-                wrapper: realm_wrap_for_valid_iterator_proto,
-                generator: realm_generator_proto,
-                async_generator: realm_async_generator_proto,
-            },
-        );
-        for (name, native, prototype) in [
-            (
-                "AsyncFunction",
-                Native::AsyncFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-            (
-                "GeneratorFunction",
-                Native::GeneratorFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-            (
-                "AsyncGeneratorFunction",
-                Native::AsyncGeneratorFunction,
-                self.heap
-                    .alloc_object(Self::empty_object(self.function_proto)),
-            ),
-        ] {
-            self.realm
-                .intrinsics
-                .builtin_prototypes
-                .insert((global, native), prototype);
-            let constructor = self.native_with_realm(native, global, global);
-            self.set_builtin_function_name(constructor, name)?;
-            self.realm
-                .intrinsics
-                .function_constructors
-                .insert((global, native), constructor);
-            self.object_data_mut(constructor)
-                .expect("realm dynamic function")
-                .set_proto(function);
-            self.set_builtin_value_named(constructor, "prototype", prototype)?;
-            let prototype_atom = self.prototype_atom();
-            self.set_property_attributes(
-                constructor,
-                PropertyKey::string(prototype_atom),
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            );
-            self.set_builtin_value_named(prototype, "constructor", constructor)?;
-            if native == Native::GeneratorFunction {
-                self.install_generator_prototype(realm_generator_proto, prototype, Some(global))?;
-                self.set_builtin_value_named(prototype, "prototype", realm_generator_proto)?;
-                let prototype_atom = self.prototype_atom();
-                self.set_property_attributes(
-                    prototype,
-                    PropertyKey::string(prototype_atom),
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-            }
-            if matches!(
-                native,
-                Native::GeneratorFunction | Native::AsyncGeneratorFunction
-            ) {
-                let constructor_atom = self.runtime_atoms.constructor;
-                self.set_property_attributes(
-                    prototype,
-                    PropertyKey::string(constructor_atom),
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-            }
-            if native == Native::AsyncGeneratorFunction {
-                self.set_builtin_value_named(prototype, "prototype", realm_async_generator_proto)?;
-                let prototype_atom = self.prototype_atom();
-                self.set_property_attributes(
-                    prototype,
-                    PropertyKey::string(prototype_atom),
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-                let constructor_atom = self.runtime_atoms.constructor;
-                self.set_property_attributes(
-                    prototype,
-                    PropertyKey::string(constructor_atom),
-                    PropertyAttributes {
-                        writable: false,
-                        enumerable: false,
-                        configurable: true,
-                        accessor: false,
-                        getter: None,
-                        setter: None,
-                    },
-                );
-            }
-            self.install_builtin_to_string_tag(prototype, name)?;
-        }
-        let prototype_atom = self.prototype_atom();
-        let async_generator_function_prototype = self.realm.intrinsics.builtin_prototypes[&(global, Native::AsyncGeneratorFunction)];
-        self.install_async_generator_prototype(
-            realm_async_generator_proto,
-            async_generator_function_prototype,
-            Some(global),
-        )?;
+        self.install_finalization_registry_for_realm(global, object_prototype)
+    }
+
+    /// Installs the `Object` constructor on the global object and on `%Object.prototype%`.
+    fn install_object_constructor(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(), JsError> {
         let object = self.native_with_realm(Native::Object, global, global);
         self.set_builtin_function_name(object, "Object")?;
         self.set_named(program, object, "prototype", object_prototype)?;
         self.set_builtin_value_named(object_prototype, "constructor", object)?;
+        let prototype_atom = self.prototype_atom();
         self.set_property_attributes(
             object,
             PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
+            hidden_attributes(false),
         );
         self.install_realm_native_rows(object, super::super::native_rows::Holder::ObjectConstructor, global)?;
         self.set_builtin_value_named(global, "Object", object)?;
@@ -325,6 +258,19 @@ impl Vm {
                 setter: None,
             },
         );
+        Ok(())
+    }
+
+    /// Installs `Array` and `Map`, then the weak collections' shared symbol properties, which tie
+    /// the `Map`, `Set`, `WeakMap` and `WeakSet` prototypes together.
+    fn install_array_and_collections(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+        set: Value,
+        set_prototype: Value,
+    ) -> Result<(), JsError> {
         let array_prototype = self.heap.alloc_array(crate::heap::ArrayObject::new(
                 Self::empty_object(object_prototype),
                 Vec::new(),
@@ -350,7 +296,16 @@ impl Vm {
             set_prototype,
             weak_map_prototype,
             weak_set_prototype,
-        )?;
+        )
+    }
+
+    /// Installs `RegExp` and `ArrayBuffer` on the global object.
+    fn install_regexp_and_array_buffer(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(), JsError> {
         let regexp = self.native_with_realm(Native::RegExp, global, global);
         let regexp_escape = self.native_with_realm(Native::RegExpEscape, global, global);
         self.set_builtin_function_name(regexp_escape, "escape")?;
@@ -365,7 +320,38 @@ impl Vm {
         self.set_builtin_value_named(global, "RegExp", regexp)?;
         let (array_buffer, _) =
             self.install_array_buffer_for_realm(program, global, object_prototype)?;
-        self.set_builtin_value_named(global, "ArrayBuffer", array_buffer)?;
+        self.set_builtin_value_named(global, "ArrayBuffer", array_buffer)
+    }
+
+    /// Installs `Error`, links the realm's `TypeError` to it, and installs the other error
+    /// constructors.
+    fn link_realm_error_intrinsics(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+        type_error: Value,
+        type_error_prototype: Value,
+    ) -> Result<(), JsError> {
+        let (realm_error_prototype, realm_error_constructor) =
+            self.install_realm_error(program, global, object_prototype)?;
+        self.object_data_mut(type_error_prototype)
+            .expect("realm TypeError prototype")
+            .set_proto(realm_error_prototype);
+        self.object_data_mut(type_error)
+            .expect("realm TypeError constructor")
+            .set_proto(realm_error_constructor);
+        self.set_builtin_function_name(type_error, "TypeError")?;
+        self.install_error_constructor_rows(program, global, realm_error_prototype, realm_error_constructor)
+    }
+
+    /// Installs the realm's `Error` constructor and prototype, returning both.
+    fn install_realm_error(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(Value, Value), JsError> {
         let realm_error_prototype = self
             .heap
             .alloc_object(Self::empty_object(object_prototype));
@@ -386,6 +372,19 @@ impl Vm {
             "constructor",
             realm_error_constructor,
         )?;
+        self.install_realm_error_members(program, global, realm_error_prototype, realm_error_constructor)?;
+        Ok((realm_error_prototype, realm_error_constructor))
+    }
+
+    /// Installs the realm `Error` prototype's `name`, `message` and `toString`, and the
+    /// constructor's `isError`, then binds `Error` on the global object.
+    fn install_realm_error_members(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        realm_error_prototype: Value,
+        realm_error_constructor: Value,
+    ) -> Result<(), JsError> {
         let realm_error_name = self.heap.alloc_string("Error".into());
         self.set_builtin_value_named(realm_error_prototype, "name", realm_error_name)?;
         let realm_empty_message = self.heap.alloc_string("".into());
@@ -401,14 +400,18 @@ impl Vm {
             "toString",
             Native::ErrorToString,
             Some(global),
-        )?;
-        self.object_data_mut(type_error_prototype)
-            .expect("realm TypeError prototype")
-            .set_proto(realm_error_prototype);
-        self.object_data_mut(type_error)
-            .expect("realm TypeError constructor")
-            .set_proto(realm_error_constructor);
-        self.set_builtin_function_name(type_error, "TypeError")?;
+        )
+    }
+
+    /// Installs each error constructor of `ERROR_CONSTRUCTORS` other than `Error` and `TypeError`,
+    /// each inheriting from `Error`.
+    fn install_error_constructor_rows(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        realm_error_prototype: Value,
+        realm_error_constructor: Value,
+    ) -> Result<(), JsError> {
         for &(name, native) in ERROR_CONSTRUCTORS {
             if matches!(native, Native::Error | Native::TypeError) {
                 continue;
@@ -433,6 +436,17 @@ impl Vm {
                 .unwrap()
                 .set_proto(realm_error_constructor);
         }
+        Ok(())
+    }
+
+    /// Installs the global bindings that come last: `parseFloat` and `parseInt` (shared with
+    /// `Number`), the default bindings, `JSON`, `Symbol` and `Intl`.
+    fn install_realm_default_tail(
+        &mut self,
+        program: &ResidualProgram,
+        global: Value,
+        object_prototype: Value,
+    ) -> Result<(), JsError> {
         // The realm's Number constructor installs parseFloat/parseInt once (install_number_for_realm);
         // the global bindings reuse those function objects, since Number.parseInt === parseInt.
         let number_atom = self.intern_atom("Number");
@@ -450,7 +464,6 @@ impl Vm {
         self.install_json_for_realm(program, global)?;
         self.install_symbol_for_realm(program, global, object_prototype)?;
         let intl = self.native_with_realm(Native::IntlInitialize, Value::NULL, global);
-        self.define_lazy_builtin_namespace(program, global, "Intl", intl)?;
-        Ok(global)
+        self.define_lazy_builtin_namespace(program, global, "Intl", intl)
     }
 }
