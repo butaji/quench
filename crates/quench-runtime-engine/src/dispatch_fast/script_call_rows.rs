@@ -1,0 +1,302 @@
+//! dispatch_fast: script call rows.
+#![allow(unused_imports)]
+use super::*;
+
+/// Sets whether the lane run calls script functions (`LaneContext::script_calls`), which the
+/// lane's admission mirrors (`LaneStack::set_script_calls`).
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+pub(super) unsafe fn set_script_calls_in_lane(cx: *mut LaneContext, allowed: bool) {
+    unsafe {
+        (*cx).script_calls = allowed;
+        (*cx).returns_script_frame = allowed && !(*cx).inline_calls;
+        vm(cx).lane_stack.set_script_calls(allowed);
+    }
+}
+
+/// The activation of `target`, a plain entry the leaf prove miss (`script_call_leaf_prove_miss`) found
+/// for the call record `i` at `ip` of argument count `ARGC`, as an unproven call makes it: an entry
+/// cell's body runs first where it pays its entry (`enter_cell_body_in_lane`), else the window is
+/// filled and the activation pushed (`enter_window_of_in_lane`). `None`, before any write, where the
+/// call takes the full form: a receiver whose binding reads the heap, or values past the window.
+#[inline(always)]
+pub(super) fn activate_unproven_in_lane<const ARGC: u16>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction,
+    target: &ScriptCallTarget) -> Option<Resumed> {
+    let vm = unsafe { vm(cx) };
+    let this = direct_call_this_in_lane(vm, target, r.get(i.c))?;
+    let argc = call_argument_count::<ARGC>(i);
+    if argc > FIXED_ARGUMENT_COPIES || !admits_window_in_lane(vm, target, argc) {
+        return None;
+    }
+    // A `with` scope refuses every cached target (`LaneStack::refuse_cached_calls`), and only an admitted one reaches here.
+    debug_assert!(!vm.with_scope_entered);
+    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    if returns && !returning_call_admitted(cx) {
+        return Some(Resumed::Exit(exit(ip)));
+    }
+    // SAFETY: the record's window of `r` holds its values.
+    let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
+    // A callee whose entry cell holds a body that pays its entry runs it before any activation exists.
+    if !returns && unsafe { (*target.view).enters_cell_body() } {
+        if let Some(resumed) = enter_cell_body_in_lane(cx, r, ip, target, passed, argc, this) {
+            return Some(resumed);
+        }
+        // A declined body may have made the plain activations records (entering emitted code spills them):
+        // the push writes over the depth it left, and a first plain activation names the records' count
+        // to the ones above (`PlainFrames::bound`).
+        if vm.lane_stack.plain.depth.get() == 0 { vm.lane_stack.refresh_plain_bound(vm.lane_stack.values.top().addr()); }
+    }
+    let callee_registers = fill_window_in_lane(vm, target, passed, argc);
+    let (registers, base) = enter_window_of_in_lane::<false, false, true>(cx, vm, r, ip, target, callee_registers, argc, this, false, None, None);
+    Some(Resumed::At(registers, base, Carried::script(cx)))
+}
+
+/// Refuses the direct calls of a lane body or region about to run in `registers` where the running leaf owns them: a
+/// leaf's activation is pending (`script_call_leaf_prove_miss`, `enter_cell_body_in_lane`), and a direct row's push would put
+/// the callee's frame (and, at a leaf's unmoved top, its window over the leaf's registers) below the activation the
+/// leaf makes on a leave, which then resumes the wrong frame. Zeroing the plain depth limit makes every direct row
+/// refuse to its helper row, which makes the leaf's activation first (`in_innermost_frame`). Called after the run's
+/// stack words are bound, which set the limit.
+pub(crate) fn refuse_direct_calls_in_leaf(lane_context: *mut (), registers: *mut Value) {
+    let cx = lane_context.cast::<LaneContext>();
+    // SAFETY: a lane body's context is the running lane's, which nothing else accesses.
+    if cx.is_null() || unsafe { (*cx).leaf.call }.is_null() || unsafe { (*cx).registers.0 } != registers {
+        return;
+    }
+    // The body runs in the leaf only where no activation owns `registers` yet: a body's call made from inside the
+    // leaf pushed the callee's activation on its own window, which the context names while the leaf stays set.
+    let stack = &unsafe { vm(cx) }.lane_stack;
+    if stack.top_frame().is_some_and(|frame| frame.window == registers.addr()) {
+        return;
+    }
+    stack.frames_changed();
+}
+
+/// Make the running leaf (`LaneContext::leaf`) the activation its call would have pushed
+/// (`enter_window_in_lane`), before anything observes activations: their materialization
+/// (`Vm::materialize_lane_exit`) at the lane's exit, a getter's
+/// activation. Its registers, records and PC stay where they are, so a handler may make it
+/// anywhere in its record.
+#[cold]
+#[inline(never)]
+pub(super) fn materialize_leaf_in_lane(cx: *mut LaneContext) {
+    // SAFETY: the running lane's context.
+    let leaf = unsafe { std::mem::replace(&mut (*cx).leaf, NO_LEAF_CALL) };
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the leaf's target stays in its cache while it runs, and its call record
+    // belongs to the caller's live view.
+    let (target, call) = unsafe { (&*leaf.target, &*leaf.call) };
+    let form = leaf.form;
+    let stack: &mut LaneStack = &mut vm.lane_stack;
+    // SAFETY: the leaf's window starts at the stack's length, within its capacity
+    // (`script_call_leaf_prove_miss`).
+    let window = unsafe { (*cx).registers.0 };
+    unsafe { stack.values.set_top(window.add(usize::from(target.registers) + lane_values::CONTEXT)) };
+    let activation = Activation::of_parts(
+        target.function, leaf.call, leaf.caller_base, leaf.caller_registers, leaf.caller_program.unwrap_or(unsafe { (*cx).program }),
+        ActivationKind::Script(ScriptActivation {
+            callee: target.callee,
+            argc: leaf.argc,
+            completion: if leaf.caller_program.is_some() { Completion::Cross } else { Completion::Plain },
+            forwards: false,
+            kept: 0,
+            environment: false,
+            record: std::ptr::null_mut(),
+        }),
+    );
+    // SAFETY: the call proved room for the activation (`activation_room_in_lane`).
+    unsafe { stack.push_activation(activation, window) };
+    // The receiver the call proved it binds directly (`script_call_leaf_prove_miss`), from the
+    // caller's registers, which the leaf does not write, for a form that binds none yet.
+    let this = (!leaf_binds_this(form)).then(|| {
+        direct_call_this_in_lane(vm, target, leaf.caller_registers.get(call.c))
+            .expect("the leaf's call proved its receiver's binding")
+            .to_bits()
+    });
+    if let Some(this) = this { note_lane_this(vm, Value::from_bits(this), || unsafe { (*target.view).this_rows }); }
+    // The context words the form left to its caller, by the staged row on machine words.
+    quench_runtime::staged::call_leaf::materialize_leaf_context(
+        &mut quench_runtime::staged::Concrete::new(std::ptr::null()), window.expose_provenance() as u64, form, this,
+        target.env.to_bits(), target.capture.expose_provenance() as u64,
+    );
+}
+
+/// The argument count of the call record `i`: `ARGC`, unless that is `ANY_ARGC`.
+#[inline(always)]
+pub(super) fn call_argument_count<const ARGC: u16>(i: &LaneInstruction) -> u16 {
+    if ARGC == ANY_ARGC { ImmediateLayout::argument_count(i.imm()) } else { ARGC }
+}
+
+/// The protocol row of a `Call` record that runs the miss body `MISS` (`protocol_misses`).
+pub(super) const fn call_row<const MISS: u16>() -> Handler {
+    protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, MISS>()
+}
+
+/// The protocol row of a `Call` record whose argument count is `argc` (`ANY_ARGC` past four), `PLAIN`
+/// where its receiver is `undefined` and `RETURNS` where it returns its callee's completion
+/// (`protocol_misses::script_call`).
+pub(super) const fn script_call_row(argc: u16, plain: bool, returns: bool) -> Handler {
+    use protocol_misses::script_call as code;
+    macro_rules! by_argc {
+        ($parameters:expr) => {
+            match argc {
+                0 => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_0 as u16 }>(),
+                1 => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_1 as u16 }>(),
+                2 => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_2 as u16 }>(),
+                3 => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_3 as u16 }>(),
+                4 => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_4 as u16 }>(),
+                _ => call_row::<{ protocol_family::SCRIPT_CALL | $parameters | code::ARGC_ANY as u16 }>(),
+            }
+        };
+    }
+    match (plain, returns) {
+        (false, false) => by_argc!(0),
+        (true, false) => by_argc!(code::PLAIN as u16),
+        (false, true) => by_argc!(code::RETURNS as u16),
+        (true, true) => by_argc!((code::PLAIN | code::RETURNS) as u16),
+    }
+}
+
+/// The general protocol row of a call record whose immediate is `imm`: that of its argument count, not
+/// `PLAIN` nor `RETURNS`, which the record's requickened form takes (`specialize_script_calls`).
+pub(super) fn script_call_handler(imm: u32) -> Handler {
+    script_call_row(ImmediateLayout::argument_count(imm), false, false)
+}
+
+/// Gives each call record the protocol row of its argument count, of a receiver that is the function's
+/// `undefined` register (`undefined`), and, where `admits_returns` (`concrete_admits_returning_call` for
+/// the host and the function), of a returning record (`RETURN_REGISTER`), whose completion the row admits.
+pub(super) fn specialize_script_calls(records: &mut [LaneInstruction], undefined: Option<quench_runtime::bytecode::Register>, admits_returns: bool) {
+    let general = script_call_row(ANY_ARGC, false, false) as *const ();
+    for record in records.iter_mut().filter(|record| record.handler == general) {
+        let plain = undefined.is_some_and(|register| u16::from(register) == record.c);
+        let returns = admits_returns && record.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+        let argc = ImmediateLayout::argument_count(record.imm());
+        const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+        record.handler = script_call_row(argc, plain, returns) as *const ();
+    }
+}
+
+/// The `this` a plain call of `target` binds for `receiver`: an arrow's lexical one
+/// (`ScriptCallTarget::lexical_this`), else `call_this_value`'s without its boxing of
+/// primitives, which allocates, so `None` for a sloppy callee's primitive.
+#[inline(always)]
+pub(super) fn call_this_in_lane(vm: &Vm, target: &ScriptCallTarget, receiver: Value) -> Option<Value> {
+    match direct_call_this_in_lane(vm, target, receiver) {
+        Some(this) => Some(this),
+        None => vm.is_object_like(receiver).then_some(receiver),
+    }
+}
+
+/// `call_this_in_lane` where the receiver's own bits decide it: a strict callee, an object in
+/// the direct record table, or `null`/`undefined`. `None` for any other receiver, whose
+/// object test reads the heap.
+#[inline(always)]
+pub(super) fn direct_call_this_in_lane(
+    vm: &Vm,
+    target: &ScriptCallTarget,
+    receiver: Value,
+) -> Option<Value> {
+    match target.this_binding {
+        ThisBinding::Lexical => Some(target.lexical_this),
+        binding => receiver_this_in_lane(vm, binding, receiver),
+    }
+}
+
+/// `direct_call_this_in_lane` of a binding other than an arrow's own `this`, which the
+/// receiver alone decides; `None` for `ThisBinding::Lexical`.
+#[inline(always)]
+pub(super) fn receiver_this_in_lane(vm: &Vm, binding: ThisBinding, receiver: Value) -> Option<Value> {
+    // Compares, not a table: a sloppy method's object receiver, the common call, takes the
+    // first two.
+    if binding != ThisBinding::Sloppy {
+        // An arrow whose environment binds no `this` takes its caller's receiver.
+        return (binding != ThisBinding::Lexical).then_some(receiver);
+    }
+    // The staged binding (`protocol::bind_this`): an object receiver binds itself, `undefined`
+    // and `null` bind the global object, and any other receiver is the host's to box.
+    quench_runtime::staged::protocol::concrete_bind_this(receiver.to_bits(), vm.realm.globals.to_bits()).map(Value::from_bits)
+}
+
+/// Whether `target`, a settling target of the running program (`CallEntry::Settles`), may
+/// suspend: its first `await` leaves its caller the promise, which only a caller that keeps
+/// the call's result can take (`Vm::try_settling_call`).
+#[inline(never)]
+pub(super) fn settling_body_suspends(cx: *mut LaneContext, target: &ScriptCallTarget) -> bool {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    code.function_get(target.function as usize).is_none_or(|body| body.suspends())
+}
+
+/// The realm's atoms an iteration step's `done` and `value` reads name
+/// (`call_iteration::reads_step`).
+#[inline(always)]
+pub(super) fn step_atoms_of(vm: &Vm) -> call_iteration::StepAtoms {
+    call_iteration::StepAtoms { done: u64::from(vm.runtime_atoms.done), value: u64::from(vm.runtime_atoms.value) }
+}
+
+/// `iterator_step_miss`'s step and result, out of line: the first result allocates.
+#[inline(never)]
+pub(super) fn array_iteration_result_in_lane(vm: &mut Vm, iterator: Value) -> Option<Value> {
+    let step = match vm.step_present_array_value(iterator) {
+        Some(step) => step,
+        None => Some(vm.step_collection_value(iterator)?),
+    };
+    let result = vm.reused_iterator_result(step.unwrap_or(Value::UNDEFINED), step.is_none());
+    note_allocation(vm);
+    Some(result)
+}
+
+/// The `script_call_cross_plain_miss` instantiation of a window of `argc` values, at most
+/// `FIXED_ARGUMENT_COPIES`.
+pub(super) fn cross_plain_handler(argc: u16) -> Handler {
+    const _: () = assert!(FIXED_ARGUMENT_COPIES == 4);
+    match argc {
+        0 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_0 as u16 }>(),
+        1 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_1 as u16 }>(),
+        2 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_2 as u16 }>(),
+        3 => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_3 as u16 }>(),
+        _ => call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS_PLAIN_4 as u16 }>(),
+    }
+}
+
+/// The resolution of the by-name load of `atom` in the function `cx` runs. A native an internal
+/// name stands for is recorded for its reads (`Vm::intrinsic_natives`). An internal name is no
+/// binding source text can declare, except the internal globals the realm installs on its global
+/// object, which a static lookup reads as any other.
+pub(super) fn name_resolution(cx: *mut LaneContext, atom: u32) -> NameResolution {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let vm = unsafe { vm(cx) };
+    let internal = vm.atom_class(atom).contains(AtomClass::INTERNAL);
+    if internal && let Some(native) = quench_runtime::bytecode::intrinsic_name_native(&code.atoms[atom as usize]) {
+        let slot = atom as usize;
+        if vm.intrinsic_natives.len() <= slot {
+            vm.intrinsic_natives.resize(slot + 1, None);
+        }
+        vm.intrinsic_natives[slot] = Some(native);
+        return NameResolution::Native;
+    }
+    // The running function decides the name's scope: a running leaf's is its materialized
+    // activation's.
+    materialize_running_leaf_in_lane(cx);
+    let function = running_function_in_lane(cx);
+    let global = code.function_get(function as usize).is_some_and(|function| function.names_resolve_statically(code))
+        && vm.programs.names_are_global(unsafe { (*cx).program })
+        && (!internal || quench_runtime::bytecode::INTERNAL_GLOBAL_BINDINGS.contains(&vm.atom_name(atom)));
+    match (global, vm.atom_name(atom)) {
+        (true, UNDEFINED_GLOBAL) => NameResolution::Undefined,
+        (true, _) => NameResolution::Global,
+        (false, name) if quench_runtime::bytecode::is_intrinsic_name(name) => NameResolution::Intrinsic,
+        (false, _) => NameResolution::General,
+    }
+}
+
+/// The function the lane runs: its innermost activation's, or else its frame's.
+#[inline(always)]
+pub(crate) fn running_function_in_lane(cx: *mut LaneContext) -> u32 {
+    let vm = unsafe { vm(cx) };
+    vm.lane_stack.innermost_function().unwrap_or_else(|| vm.frames[unsafe { (*cx).frame() }].function)
+}
