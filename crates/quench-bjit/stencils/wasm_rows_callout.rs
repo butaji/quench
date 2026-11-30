@@ -39,7 +39,7 @@
 //! has one. It does no reload: the step runs no interpreter code (`vm/compiled/wasm_gc_allocate.rs`).
 
 use crate::staged::wasm_call::{allocate_step, call_table_op};
-use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, hole64};
+use crate::words::{FIELD_MASK, FIELD_SHIFT, HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, WORD_BYTES, hole64};
 use crate::wasm_kinds::{CALLOUT_RESULT, CALLOUT_WRAP};
 use crate::wasm_layout::FRAME_HEADER_WORDS;
 
@@ -87,7 +87,7 @@ pub(crate) unsafe fn gc_allocate(mut s: S) -> Out {
         let callout = hole64::<0>() as usize;
         let frame = s.frame;
         let destination = ((meta >> RESULT_BIT) & 1 != 0)
-            .then(|| frame + 8 * (FRAME_HEADER_WORDS as usize + ((packed >> 16) & 0xffff) as usize));
+            .then(|| frame + WORD_BYTES * (FRAME_HEADER_WORDS as usize + ((packed >> FIELD_SHIFT) & FIELD_MASK) as usize));
         let mut word = 0u64;
         let out = core::ptr::addr_of_mut!(word) as usize;
         let result = {
