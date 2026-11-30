@@ -1960,23 +1960,12 @@ pub(crate) fn lower(
             frames: unit.frames.clone(), markers: unit.markers.clone(), caller_registers: unit.caller_registers,
             registers: unit.registers, end: unit.end });
     let unit = residual.as_ref().unwrap_or(unit);
-    if quench_runtime::trace::Channel::Jones.on() {
-        let (rows, trips) = super::static_loops::static_rows(program, unit, coverage.entry());
-        let ops = |pcs: &[usize]| pcs.iter().map(|&pc| format!("{pc}:{:?}", unit.instructions[pc].op())).collect::<Vec<_>>().join(",");
-        eprintln!("QUENCH_JONES tier=u-jit function={function_id} entry={} static_rows={} static_trips={} rows=[{}] trips=[{}]",
-            coverage.entry(), rows.len(), trips.len(), ops(&rows), ops(&trips));
-    }
+    trace_jones(program, unit, function_id, coverage);
     let naming = super::NamingSymbols::enter(helpers);
     crate::dispatch_fast::lane_body_stats::lowering_function(function_id);
     let function = program.function_get(function_id as usize)?;
     let numeric = completion.numeric();
-    if numeric && (!crate::js_compiled::function_candidate(function, program)
-        || !scalar::numeric_unit(program, unit, completion != Completion::Number, direct) || function.params > unit.caller_registers) { return None; }
-    if fields.iter().flatten().flatten().any(|field| !field.valid()) { declined("an invalid field site", usize::MAX); return None; }
-    if unit.instructions.is_empty() || unit.instructions.len() > MAX_NATIVE_RECORDS {
-        declined("past the native record count", usize::MAX);
-        return None;
-    }
+    if !admits_region(program, function, unit, completion, direct, fields) { return None; }
     let signature = completion.signature(isa.pointer_type(), isa.default_call_conv());
     let mut native = ir::Function::with_name_signature(UserFuncName::user(LANE_REGION_NAMESPACE, function_id), signature);
     // Every access this lowering emits is tagged with its alias region (`regions::flags`), so the
@@ -1996,9 +1985,7 @@ pub(crate) fn lower(
         stage.raw_load(Lane::I64, regions::dispatch(), context, std::mem::offset_of!(CallContext, head.adapter_payload) as i32) };
     // An image body is linked away from its compile, so a fault poll would name the compiling
     // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
-    let fault_poll = !matches!(helpers, LaneHelpers::Ahead)
-        && match coverage { Coverage::Loop { poll, .. } => poll, _ => true }
-        && super::FAULT_POLL_SUPPORTED && quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied()).next().is_some();
+    let fault_poll = fault_poll_for(helpers, coverage, unit);
     let mut seen_headers: BitSet = BitSet::with_capacity(unit.instructions.len());
     let mut shared_headers = BitSet::with_capacity(unit.instructions.len());
     for (pc, instruction) in unit.instructions.iter().enumerate() {
@@ -2009,24 +1996,10 @@ pub(crate) fn lower(
         seen_headers.insert(target);
     }
     let interrupt = super::native_interrupt_pointer(&mut builder, context, fault_poll);
-    let helpers = if let LaneHelpers::Linked(symbol, narrow_table) = helpers {
-        let signature = builder.import_signature(native_lane_helpers_signature(isa));
-        let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(
-            super::native_object::NATIVE_FUNCTION_NAMESPACE, symbol));
-        let target = builder.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name),
-            signature, colocated: false, patchable: false });
-        LaneHelpers::Bound(emit(&mut builder).call_function(target, &[])[0], narrow_table)
-    } else { helpers };
+    let helpers = linked_helpers(&mut builder, helpers, isa);
     let interrupt_owner = fault_poll.then(|| polls::interrupt_owner_call(&mut builder, helpers, context, isa));
     let count = usize::from(unit.registers);
-    let live = if unit.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS {
-        Liveness::Frames {
-            caller: program.register_root_masks(function_id),
-            frames: unit.frames.iter().map(|frame| program.register_root_masks(frame.target.function)).collect(),
-        }
-    } else {
-        Liveness::Unit(unit.register_masks(program, function_id))
-    };
+    let live = lane_liveness(program, unit, function_id);
     let registers = Registers {
         tagged: (0..count).map(|_| builder.declare_var(types::I64)).collect(),
         int: vec![None; count],
@@ -2188,80 +2161,10 @@ pub(crate) fn lower(
         lowering.call_budget = Some(emit_lane_helper_call(&mut lowering.builder, lowering.payload, helper, &[]));
     }
     if coverage.selected_entry() {
-        lowering.written = lowering.facts.written(&instructions, &writes, count);
-        // Backedge definitions choose a numeric entry signature. Conformance
-        // proves the external input once; every subsequent edge carries the
-        // same verified SSA view. This is an admission requirement, not a fact
-        // assumed about the source program (a declared parameter type is checked
-        // the same way: `scalar::declared_entry_types`).
-        let mut refined = false;
-        for (input, carried) in initial.iter_mut().take(usize::from(unit.caller_registers)).zip(lowering.facts.backedge().iter().map(|ty| ty.machine())) {
-            if matches!(carried, Type::INT32 | Type::NUMBER) && *input != carried {
-                *input = carried;
-                refined = true;
-            }
-        }
-        // An integer induction value can compare against an invariant integer
-        // input directly. This selects a checked entry contract; a fractional
-        // or wider bound resumes the original header with its value unchanged.
-        let instruction = instructions[entry_pc];
-        if !lowering.facts.backedge().is_empty() && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
-            && matches!(super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
-                    Some(super::operations::NumberRelation::LessThan | super::operations::NumberRelation::LessEqual
-                        | super::operations::NumberRelation::GreaterThan | super::operations::NumberRelation::GreaterEqual)) {
-            let operands = [instruction.operand_b(), instruction.operand_c()];
-            if operands.iter().any(|operand| super::facts::operand_type(&program.constants, *operand,
-                |register| lowering.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()) {
-                for register in operands.into_iter().filter_map(Operand::register_index)
-                    .filter(|register| *register < unit.caller_registers && !lowering.written.contains(usize::from(*register))) {
-                    if initial[usize::from(register)] == Type::NUMBER {
-                        initial[usize::from(register)] = Type::INT32;
-                        refined = true;
-                    }
-                }
-            }
-        }
-        refined |= lowering.seed_loop_ints(&mut initial, &loops);
-        if refined { lowering.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, lowering.native_calls, &lowering.raises, super::facts::Seeds::observing(observed)); }
-        lowering.refine_inductive_inputs(&mut initial, &instructions, &leaders, &loops, &own_shape);
+        lowering.refine_selected_entry(program, unit, entry_pc, count, &instructions, &leaders, &loops, &writes, &own_shape, observed, &mut initial);
     }
-    lowering.refine_loop_inputs(entry_pc, &initial, &instructions, &leaders, &loops, &own_shape);
-    lowering.require_object_latches(&instructions, &leaders, &loops);
-    for &pc in generic { lowering.facts.widen(pc); }
-    if !numeric { lowering.entry = Some(lowering.entry_facts(&instructions, &loops, &leaders)); }
-    // A preliminary run of the facts over the arrays the loops index without their captured reads
-    // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
-    // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
-    lowering.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders, |_, _| false, |at| lowering.held_field(at),
-        lowering.views, typed_kinds, typed_captures, &lowering.intrinsics, |pc| coverage.lowered(pc));
-    lowering.entering = lowering.entering_ranges(entry_pc);
-    lowering.entering = lowering.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
-    let preliminary = lowering.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
-    let quiet_store = |pc: usize| preliminary.numeric_store(pc) && lowering.typed_access(pc) == Some(super::facts::TypedAccess::Store);
-    let hoists = invariant_reads(program, unit, &loops, &lowering.intrinsics, &quiet_store, global_reads);
-    lowering.hoists = hoists;
-    lowering.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders,
-        |header, at| lowering.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
-            read.pc == at && read.owner.is_none() && matches!(crate::compiled::performed(&instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })))),
-        |at| lowering.held_field(at), lowering.views, typed_kinds, typed_captures, &lowering.intrinsics, |pc| coverage.lowered(pc));
-    let arrays = std::mem::take(&mut lowering.loop_arrays);
-    lowering.loop_arrays = arrays.into_iter().filter(|array| !lowering.string_base(array)
-        && !matches!(array.source, ArraySource::Register(register) if string_entries.contains(&register))).collect();
-    lowering.loop_strings = loop_strings::loop_strings(unit, &loops, &lowering.intrinsics, |pc| coverage.lowered(pc));
-    lowering.entering = lowering.entering_ranges(entry_pc);
-    lowering.entering = lowering.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
-    lowering.ranges = lowering.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
-    lowering.arrays_fixed = lowering.arrays_stay_put(&leaders, &writes);
-    lowering.loop_fields = loop_fields(program, unit, &loops);
-    for field in &lowering.loop_fields {
-        lowering.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
-    }
-    // Field admissions establish the actual counterpart types used to select
-    // capture views. Callee reads/bindings must precede their inlined captures.
-    for reads in lowering.hoists.values_mut() {
-        reads.sort_by_key(|read| (matches!(crate::compiled::performed(&instructions[read.pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
-            matches!(unit.origins[read.pc], super::lane_unit::Origin::Inlined { .. })));
-    }
+    lowering.prepare_loops(program, unit, global_reads, generic, numeric, coverage, entry_pc, typed_kinds, typed_captures, string_entries,
+        &instructions, &leaders, &loops, &initial, &own_shape);
     (lowering.forward, lowering.sealable) = edges::leader_edges(&instructions, &leaders, entry_pc);
     lowering.loop_carry = loop_carries(&instructions, &leaders, entry_pc);
     // No forward edge of the bytecode's enters a handler's block: its proofs are none, and it
@@ -2275,125 +2178,14 @@ pub(crate) fn lower(
     }
     lowering.entered.insert(entry_pc);
     lowering.stable.start = entry_pc;
-    let mut proven_types: Box<[Type]> = Box::default();
-    {
-        let pc = entry_pc;
-        let block = lowering.builder.create_block();
-        lowering.goto(block, &[]);
-        lowering.builder.switch_to_block(block);
-        lowering.begin_trips();
-        if !matches!(lowering.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
-            return None;
-        }
-        let undefined = lowering.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
-        for register in 0..count {
-            // A numeric entry's window holds its parameters alone; a scalar entry has none.
-            let in_window = match completion {
-                Completion::Scalar(_) => false,
-                Completion::Number => register < usize::from(function.params),
-                Completion::Body => register < usize::from(lowering.unit.caller_registers) && lowering.is_live(pc, register as Register),
-            };
-            let bits = if in_window {
-                lowering.raw_load(Lane::I64, regions::frame(), registers_base, register_offset(register as Register))
-            } else {
-                undefined
-            };
-            lowering.builder.def_var(lowering.registers.tagged[register], bits);
-        }
-        let target = lowering.blocks.get(pc).copied().flatten()?;
-        let mut state = State::canonical(count);
-        if let Some(budget) = lowering.call_budget {
-            // Every body edge is dominated by this admission. The closed region
-            // cannot change thread call depth before leaving to materialize.
-            let depth = lowering.unit.recovery_depth().max(1) as i64;
-            let admitted = lowering.raw_compare_imm(Relation::UnsignedGreaterEqual, budget, depth);
-            let miss = lowering.guard_exit(&state, pc as u32);
-            emit_js_guard(&mut lowering.builder, admitted, miss);
-        }
-        if numeric { lowering.enter_numeric_parameters(&mut state, pc, &parameters); }
-        if fault_poll {
-            // Publication lends a resumable page for this entire no-GC entry.
-            // If unavailable, leave before any guest effect through ordinary recovery.
-            let miss = lowering.guard_exit(&state, pc as u32);
-            let available = lowering.raw_compare_imm(Relation::NotEqual, interrupt, 0);
-            emit_js_guard(&mut lowering.builder, available, miss);
-        }
-        // A proven entry's caller proved each argument has its parameter's entry type (`call_frames::call_target`), so the
-        // guards those types make are not run: the state holds them, and the entry conform proves them with no test. A
-        // shape is not held this way: its guard runs in every entry.
-        if lowering.vm.proven_entry {
-            let entered: Vec<Type> = lowering.facts.at(pc).map(|types| types.iter().copied().take(usize::from(function.params)).collect()).unwrap_or_default();
-            for (index, ty) in entered.iter().copied().enumerate() {
-                if !lowering.is_live(pc, index as Register) || ty.object_shape().is_some() { continue; }
-                state.values[index] = RegisterFact { tagged: state.values[index].tagged, ..RegisterFact::definition(ty, Representation::Tagged) };
-            }
-            proven_types = entered.into_boxed_slice();
-        }
-        lowering.entry_conform(&mut state, pc, coverage);
-        // A region whose sole entry is this loop header has no earlier source
-        // edge on which to hoist its invariant reads. Admit them on the native
-        // entry edge, before the header and every possible loop effect. A failed
-        // entry proof declines the region (the lane runs the header itself), not
-        // an exit: the old lowering's entry admission declines the same arrays.
-        // A bounded range reads its fields at their sites; hoisting them to a shared entry
-        // guard would make every call leave at the entry.
-        lowering.proving_entry = true;
-        lowering.hoist_entry(&mut state, pc);
-        lowering.proving_entry = false;
-        lowering.goto(target, &[]);
-    }
+    let proven_types = lowering.enter_entry(entry_pc, count, function, completion, coverage, numeric, fault_poll, &parameters, registers_base, interrupt)?;
     let summarized = completion == Completion::Body && matches!(coverage, Coverage::Prefix);
     let mut census = clif_census::Census::new();
     let emitted = |lowering: &Lowering<'_, '_>| lowering.builder.func.dfg.num_insts();
     let mut mark = emitted(&lowering);
     let mut block_mark = lowering.builder.func.dfg.num_blocks();
     if let Some(census) = census.as_mut() { census.part(clif_census::Part::Entry, mark); }
-    let mut state = State::canonical(count);
-    let mut reachable = false;
-    for (pc, instruction) in instructions.iter().copied().enumerate() {
-        if !coverage.lowered(pc) { continue; }
-        if let Some(block) = lowering.blocks[pc] {
-            if reachable {
-                lowering.hoist_entry(&mut state, pc);
-                lowering.conform(&mut state, pc);
-                lowering.arrive(&state, pc);
-                lowering.entered.insert(pc);
-                lowering.goto(block, &[]);
-            }
-            // Marker alternatives add real native edges beyond the bytecode
-            // analysis's Nop fallthrough. Missing type facts select canonical
-            // guarded lowering; they do not make an entered block unreachable.
-            if !lowering.entered.contains(pc) {
-                reachable = false;
-                continue;
-            }
-            lowering.switch_to(block, lowering.sealable.contains(pc));
-            state = lowering.entry_state(pc, count);
-            lowering.keep_shared_proofs(&mut state, pc);
-            lowering.carry_typed_views(&mut state, pc);
-            lowering.seed_loop_shapes(&mut state, pc);
-            reachable = true;
-        }
-        if !reachable {
-            continue;
-        }
-        lowering.at = pc;
-        if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Edges, now - mark); mark = now; block_mark = lowering.builder.func.dfg.num_blocks(); }
-        reachable = lowering.instruction(&mut state, pc, instruction);
-        if let Some(census) = census.as_mut() {
-            let now = emitted(&lowering);
-            if census.sample(instruction.op()) {
-                let insts: Vec<String> = (mark..now).map(|index| format!("{}", lowering.builder.func.dfg.display_inst(ir::Inst::new(index)))).collect();
-                eprintln!("QUENCH_CLIF_SAMPLE {:?} pc={pc} n={}\n  {}", instruction.op(), now - mark, insts.join("\n  "));
-            }
-            census.op(instruction.op(), now - mark); mark = now;
-            let blocks = lowering.builder.func.dfg.num_blocks();
-            census.blocks(instruction.op(), blocks - block_mark); block_mark = blocks;
-        }
-    }
-    if reachable {
-        lowering.exit(&mut state, coverage.exit_pc(instructions.len()) as u32);
-    }
+    lowering.walk(&instructions, coverage, count, &mut census, &mut mark, &mut block_mark);
     for (header, latch) in std::mem::take(&mut lowering.poll_latches).iter() {
         if let Some(latch) = latch {
             lowering.builder.switch_to_block(*latch);
@@ -2462,6 +2254,286 @@ pub(crate) fn lower(
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
     Some(LoweredRegion { function: native, native: native_count, fault_poll, number_result, hoists_arrays, stable, summary, entry_types: proven_types, exits })
 }
+
+impl Lowering<'_, '_> {
+    /// The selected entry's refinement of its inputs: the loop-carried types the backedge proves, the entering edge's
+    /// integer induction bounds, and the inductive inputs the facts refine (`lower`).
+    fn refine_selected_entry(&mut self, program: &ResidualProgram, unit: &super::lane_unit::Unit, entry_pc: usize, count: usize,
+        instructions: &[WideInstruction], leaders: &BitSet, loops: &[(usize, usize)], writes: &dyn Fn(WideInstruction) -> super::facts::Writes,
+        own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, observed: super::facts::Observed<'_>, initial: &mut Vec<Type>) {
+    self.written = self.facts.written(&instructions, &writes, count);
+    // Backedge definitions choose a numeric entry signature. Conformance
+    // proves the external input once; every subsequent edge carries the
+    // same verified SSA view. This is an admission requirement, not a fact
+    // assumed about the source program (a declared parameter type is checked
+    // the same way: `scalar::declared_entry_types`).
+    let mut refined = false;
+    for (input, carried) in initial.iter_mut().take(usize::from(unit.caller_registers)).zip(self.facts.backedge().iter().map(|ty| ty.machine())) {
+        if matches!(carried, Type::INT32 | Type::NUMBER) && *input != carried {
+            *input = carried;
+            refined = true;
+        }
+    }
+    // An integer induction value can compare against an invariant integer
+    // input directly. This selects a checked entry contract; a fractional
+    // or wider bound resumes the original header with its value unchanged.
+    let instruction = instructions[entry_pc];
+    if !self.facts.backedge().is_empty() && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
+        && matches!(super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
+                Some(super::operations::NumberRelation::LessThan | super::operations::NumberRelation::LessEqual
+                    | super::operations::NumberRelation::GreaterThan | super::operations::NumberRelation::GreaterEqual)) {
+        let operands = [instruction.operand_b(), instruction.operand_c()];
+        if operands.iter().any(|operand| super::facts::operand_type(&program.constants, *operand,
+            |register| self.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()) {
+            for register in operands.into_iter().filter_map(Operand::register_index)
+                .filter(|register| *register < unit.caller_registers && !self.written.contains(usize::from(*register))) {
+                if initial[usize::from(register)] == Type::NUMBER {
+                    initial[usize::from(register)] = Type::INT32;
+                    refined = true;
+                }
+            }
+        }
+    }
+    refined |= self.seed_loop_ints(initial, &loops);
+    if refined { self.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, self.native_calls, &self.raises, super::facts::Seeds::observing(observed)); }
+    self.refine_inductive_inputs(initial, &instructions, &leaders, &loops, &own_shape);
+    }
+}
+
+impl Lowering<'_, '_> {
+    /// The loops' prepared facts and arrays before the walk: the loop inputs and object latches the facts refine, the
+    /// hoisted reads and arrays each loop keeps, its strings and fields, and the ranges the entry proves (`lower`).
+    fn prepare_loops(&mut self, program: &ResidualProgram, unit: &super::lane_unit::Unit, global_reads: &quench_runtime::vm::global_facts::GlobalReads,
+        generic: &[usize], numeric: bool, coverage: Coverage, entry_pc: usize, typed_kinds: &[(Register, quench_runtime::tier_surface::TypedArrayKind)],
+        typed_captures: &[u16], string_entries: &[Register], instructions: &[WideInstruction], leaders: &BitSet, loops: &[(usize, usize)],
+        initial: &[Type], own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
+    self.refine_loop_inputs(entry_pc, &initial, &instructions, &leaders, &loops, &own_shape);
+    self.require_object_latches(&instructions, &leaders, &loops);
+    for &pc in generic { self.facts.widen(pc); }
+    if !numeric { self.entry = Some(self.entry_facts(&instructions, &loops, &leaders)); }
+    // A preliminary run of the facts over the arrays the loops index without their captured reads
+    // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
+    // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
+    self.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders, |_, _| false, |at| self.held_field(at),
+    self.views, typed_kinds, typed_captures, &self.intrinsics, |pc| coverage.lowered(pc));
+    self.entering = self.entering_ranges(entry_pc);
+    self.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
+    let preliminary = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
+    let quiet_store = |pc: usize| preliminary.numeric_store(pc) && self.typed_access(pc) == Some(super::facts::TypedAccess::Store);
+    let hoists = invariant_reads(program, unit, &loops, &self.intrinsics, &quiet_store, global_reads);
+    self.hoists = hoists;
+    self.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders,
+    |header, at| self.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
+        read.pc == at && read.owner.is_none() && matches!(crate::compiled::performed(&instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })))),
+    |at| self.held_field(at), self.views, typed_kinds, typed_captures, &self.intrinsics, |pc| coverage.lowered(pc));
+    let arrays = std::mem::take(&mut self.loop_arrays);
+    self.loop_arrays = arrays.into_iter().filter(|array| !self.string_base(array)
+    && !matches!(array.source, ArraySource::Register(register) if string_entries.contains(&register))).collect();
+    self.loop_strings = loop_strings::loop_strings(unit, &loops, &self.intrinsics, |pc| coverage.lowered(pc));
+    self.entering = self.entering_ranges(entry_pc);
+    self.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
+    self.ranges = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
+    self.arrays_fixed = self.arrays_stay_put(&leaders, &writes);
+    self.loop_fields = loop_fields(program, unit, &loops);
+    for field in &self.loop_fields {
+    self.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
+    }
+    // Field admissions establish the actual counterpart types used to select
+    // capture views. Callee reads/bindings must precede their inlined captures.
+    for reads in self.hoists.values_mut() {
+    reads.sort_by_key(|read| (matches!(crate::compiled::performed(&instructions[read.pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
+        matches!(unit.origins[read.pc], super::lane_unit::Origin::Inlined { .. })));
+    }
+    }
+
+    /// The entry block of the selected region: the entry's guards and conformance, and its native admission of the
+    /// hoisted reads, which returns the entry types a proven caller established (`lower`).
+    fn enter_entry(&mut self, entry_pc: usize, count: usize, function: &quench_runtime::bytecode::Function, completion: Completion,
+        coverage: Coverage, numeric: bool, fault_poll: bool, parameters: &[ir::Value], registers_base: ir::Value, interrupt: ir::Value)
+        -> Option<Box<[Type]>> {
+        let mut proven_types: Box<[Type]> = Box::default();
+    let pc = entry_pc;
+    let block = self.builder.create_block();
+    self.goto(block, &[]);
+    self.builder.switch_to_block(block);
+    self.begin_trips();
+    if !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
+        return None;
+    }
+    let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
+    for register in 0..count {
+        // A numeric entry's window holds its parameters alone; a scalar entry has none.
+        let in_window = match completion {
+            Completion::Scalar(_) => false,
+            Completion::Number => register < usize::from(function.params),
+            Completion::Body => register < usize::from(self.unit.caller_registers) && self.is_live(pc, register as Register),
+        };
+        let bits = if in_window {
+            self.raw_load(Lane::I64, regions::frame(), registers_base, register_offset(register as Register))
+        } else {
+            undefined
+        };
+        self.builder.def_var(self.registers.tagged[register], bits);
+    }
+    let target = self.blocks.get(pc).copied().flatten()?;
+    let mut state = State::canonical(count);
+    if let Some(budget) = self.call_budget {
+        // Every body edge is dominated by this admission. The closed region
+        // cannot change thread call depth before leaving to materialize.
+        let depth = self.unit.recovery_depth().max(1) as i64;
+        let admitted = self.raw_compare_imm(Relation::UnsignedGreaterEqual, budget, depth);
+        let miss = self.guard_exit(&state, pc as u32);
+        emit_js_guard(&mut self.builder, admitted, miss);
+    }
+    if numeric { self.enter_numeric_parameters(&mut state, pc, &parameters); }
+    if fault_poll {
+        // Publication lends a resumable page for this entire no-GC entry.
+        // If unavailable, leave before any guest effect through ordinary recovery.
+        let miss = self.guard_exit(&state, pc as u32);
+        let available = self.raw_compare_imm(Relation::NotEqual, interrupt, 0);
+        emit_js_guard(&mut self.builder, available, miss);
+    }
+    // A proven entry's caller proved each argument has its parameter's entry type (`call_frames::call_target`), so the
+    // guards those types make are not run: the state holds them, and the entry conform proves them with no test. A
+    // shape is not held this way: its guard runs in every entry.
+    if self.vm.proven_entry {
+        let entered: Vec<Type> = self.facts.at(pc).map(|types| types.iter().copied().take(usize::from(function.params)).collect()).unwrap_or_default();
+        for (index, ty) in entered.iter().copied().enumerate() {
+            if !self.is_live(pc, index as Register) || ty.object_shape().is_some() { continue; }
+            state.values[index] = RegisterFact { tagged: state.values[index].tagged, ..RegisterFact::definition(ty, Representation::Tagged) };
+        }
+        proven_types = entered.into_boxed_slice();
+    }
+    self.entry_conform(&mut state, pc, coverage);
+    // A region whose sole entry is this loop header has no earlier source
+    // edge on which to hoist its invariant reads. Admit them on the native
+    // entry edge, before the header and every possible loop effect. A failed
+    // entry proof declines the region (the lane runs the header itself), not
+    // an exit: the old lowering's entry admission declines the same arrays.
+    // A bounded range reads its fields at their sites; hoisting them to a shared entry
+    // guard would make every call leave at the entry.
+    self.proving_entry = true;
+    self.hoist_entry(&mut state, pc);
+    self.proving_entry = false;
+    self.goto(target, &[]);
+        Some(proven_types)
+    }
+
+    /// Walks the instructions of the selected region from its entry: each reachable lowered PC is lowered in order, and the
+    /// walk's last path exits at the coverage's exit (`lower`).
+    fn walk(&mut self, instructions: &[WideInstruction], coverage: Coverage, count: usize, census: &mut Option<clif_census::Census>,
+        mark: &mut usize, block_mark: &mut usize) {
+        let mut state = State::canonical(count);
+        let mut reachable = false;
+        for (pc, instruction) in instructions.iter().copied().enumerate() {
+            if !coverage.lowered(pc) { continue; }
+            if let Some(block) = self.blocks[pc] {
+                if reachable {
+                    self.hoist_entry(&mut state, pc);
+                    self.conform(&mut state, pc);
+                    self.arrive(&state, pc);
+                    self.entered.insert(pc);
+                    self.goto(block, &[]);
+                }
+                // Marker alternatives add real native edges beyond the bytecode
+                // analysis's Nop fallthrough. Missing type facts select canonical
+                // guarded lowering; they do not make an entered block unreachable.
+                if !self.entered.contains(pc) {
+                    reachable = false;
+                    continue;
+                }
+                self.switch_to(block, self.sealable.contains(pc));
+                state = self.entry_state(pc, count);
+                self.keep_shared_proofs(&mut state, pc);
+                self.carry_typed_views(&mut state, pc);
+                self.seed_loop_shapes(&mut state, pc);
+                reachable = true;
+            }
+            if !reachable {
+                continue;
+            }
+            self.at = pc;
+            if let Some(census) = census.as_mut() { let now = self.emitted_insts(); census.part(clif_census::Part::Edges, now - *mark); *mark = now; *block_mark = self.builder.func.dfg.num_blocks(); }
+            reachable = self.instruction(&mut state, pc, instruction);
+            if let Some(census) = census.as_mut() {
+                let now = self.emitted_insts();
+                if census.sample(instruction.op()) {
+                    let insts: Vec<String> = (*mark..now).map(|index| format!("{}", self.builder.func.dfg.display_inst(ir::Inst::new(index)))).collect();
+                    eprintln!("QUENCH_CLIF_SAMPLE {:?} pc={pc} n={}\n  {}", instruction.op(), now - *mark, insts.join("\n  "));
+                }
+                census.op(instruction.op(), now - *mark); *mark = now;
+                let blocks = self.builder.func.dfg.num_blocks();
+                census.blocks(instruction.op(), blocks - *block_mark); *block_mark = blocks;
+            }
+        }
+        if reachable {
+            self.exit(&mut state, coverage.exit_pc(instructions.len()) as u32);
+        }
+    }
+    /// The number of instructions the builder has emitted so far (the census's marks).
+    fn emitted_insts(&self) -> usize {
+        self.builder.func.dfg.num_insts()
+    }
+}
+
+/// The Jones trace of the static rows and trips the u-jit's residual names, when its channel is on (`lower`).
+fn trace_jones(program: &ResidualProgram, unit: &super::lane_unit::Unit, function_id: u32, coverage: Coverage) {
+    if quench_runtime::trace::Channel::Jones.on() {
+        let (rows, trips) = super::static_loops::static_rows(program, unit, coverage.entry());
+        let ops = |pcs: &[usize]| pcs.iter().map(|&pc| format!("{pc}:{:?}", unit.instructions[pc].op())).collect::<Vec<_>>().join(",");
+        eprintln!("QUENCH_JONES tier=u-jit function={function_id} entry={} static_rows={} static_trips={} rows=[{}] trips=[{}]",
+            coverage.entry(), rows.len(), trips.len(), ops(&rows), ops(&trips));
+    }
+}
+
+/// Whether the region is one the lowering admits: a Number region over a candidate function, a field site that is valid, and
+/// a unit of records within the native limit (each refusal is declined, `lower`).
+fn admits_region(program: &ResidualProgram, function: &quench_runtime::bytecode::Function, unit: &super::lane_unit::Unit,
+    completion: Completion, direct: &DirectSites, fields: &FieldSites) -> bool {
+    let numeric = completion.numeric();
+    if numeric && (!crate::js_compiled::function_candidate(function, program)
+        || !scalar::numeric_unit(program, unit, completion != Completion::Number, direct) || function.params > unit.caller_registers) { return false; }
+    if fields.iter().flatten().flatten().any(|field| !field.valid()) { declined("an invalid field site", usize::MAX); return false; }
+    if unit.instructions.is_empty() || unit.instructions.len() > MAX_NATIVE_RECORDS {
+        declined("past the native record count", usize::MAX);
+        return false;
+    }
+    true
+}
+
+/// Whether the entry polls a fault page: none for an image body, whose back edge polls its interrupt instead, else the
+/// coverage's polls where the unit has a back edge (`lower`).
+fn fault_poll_for(helpers: LaneHelpers, coverage: Coverage, unit: &super::lane_unit::Unit) -> bool {
+    !matches!(helpers, LaneHelpers::Ahead)
+        && match coverage { Coverage::Loop { poll, .. } => poll, _ => true }
+        && super::FAULT_POLL_SUPPORTED && quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied()).next().is_some()
+}
+
+/// The helpers of a linked lowering, its helper table's address called once from the image (`LaneHelpers::Bound`), else
+/// the helpers as they are (`lower`).
+fn linked_helpers(builder: &mut FunctionBuilder<'_>, helpers: LaneHelpers, isa: &dyn cranelift_codegen::isa::TargetIsa) -> LaneHelpers {
+    if let LaneHelpers::Linked(symbol, narrow_table) = helpers {
+        let signature = builder.import_signature(native_lane_helpers_signature(isa));
+        let name = builder.func.declare_imported_user_function(ir::UserExternalName::new(
+            super::native_object::NATIVE_FUNCTION_NAMESPACE, symbol));
+        let target = builder.import_function(ir::ExtFuncData { name: ir::ExternalName::user(name),
+            signature, colocated: false, patchable: false });
+        LaneHelpers::Bound(emit(builder).call_function(target, &[])[0], narrow_table)
+    } else { helpers }
+}
+
+/// The liveness the unit's registers are summarized by: its root masks, per frame where the register file is wide (`lower`).
+fn lane_liveness<'a>(program: &'a ResidualProgram, unit: &'a super::lane_unit::Unit, function_id: u32) -> Liveness<'a> {
+    if unit.registers > quench_runtime::compile::liveness::ROOT_MAP_REGISTERS {
+        Liveness::Frames {
+            caller: program.register_root_masks(function_id),
+            frames: unit.frames.iter().map(|frame| program.register_root_masks(frame.target.function)).collect(),
+        }
+    } else {
+        Liveness::Unit(unit.register_masks(program, function_id))
+    }
+}
+
 
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
 /// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
