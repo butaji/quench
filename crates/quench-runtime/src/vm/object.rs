@@ -4304,15 +4304,8 @@ impl Vm {
             TypedArrayTargetSet::InRange => true,
             TypedArrayTargetSet::Ordinary => false,
         };
-        if let Some((target, handler)) = self.proxy_parts(target) {
-            return self.proxy_set(
-                p,
-                target,
-                handler,
-                receiver,
-                PropertyKey::string(atom),
-                value,
-            );
+        if let Some((proxy, handler)) = self.proxy_parts(target) {
+            return self.proxy_set(p, proxy, handler, receiver, PropertyKey::string(atom), value);
         }
         self.evaluate_deferred_namespace_for_key(p, target, Some(PropertyKey::string(atom)))?;
         let found = match self.ordinary_set_owner(p, target, receiver, atom, value, in_range)? {
@@ -4400,48 +4393,15 @@ impl Vm {
         atom: Atom,
         value: Value,
     ) -> Result<OrdinarySetLevel, JsError> {
-        use super::object_descriptors::TypedArrayIndexKey;
-        if matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
-            match Self::typed_array_index_key(self.atom_name(atom)) {
-                TypedArrayIndexKey::Index(index) if current == receiver => {
-                    return self.typed_array_set(p, current, index, value).map(OrdinarySetLevel::Settled);
-                }
-                TypedArrayIndexKey::Invalid if current == receiver => {
-                    if let Some(kind) = self.typed_array_kind(current) {
-                        self.typed_array_convert_value(p, kind, value)?;
-                    }
-                    return Ok(OrdinarySetLevel::Settled(true));
-                }
-                TypedArrayIndexKey::Index(index)
-                    if self
-                        .typed_array_length(current)
-                        .is_some_and(|length| index < length) =>
-                {
-                    return Ok(OrdinarySetLevel::Held(DEFAULT_PROPERTY_ATTRIBUTES));
-                }
-                TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => {
-                    return Ok(OrdinarySetLevel::Settled(true));
-                }
-                TypedArrayIndexKey::NotCanonical => {}
-            }
+        if let Some(level) = self.typed_array_level(p, current, receiver, atom, value)? {
+            return Ok(level);
         }
         if let Some((target, handler)) = self.proxy_parts(current) {
             return self
                 .proxy_set(p, target, handler, receiver, PropertyKey::string(atom), value)
                 .map(OrdinarySetLevel::Settled);
         }
-        let held = if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
-            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
-        {
-            self.own_index_attributes(current, index as usize, Some(atom))
-        } else {
-            let own_slot = self.own_shape_slot(current, atom);
-            self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
-                .filter(|attributes| {
-                    attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
-                })
-        };
-        if let Some(attributes) = held {
+        if let Some(attributes) = self.own_held_attributes(current, atom) {
             return Ok(OrdinarySetLevel::Held(attributes));
         }
         let Some(data) = self.object_data(current) else {
@@ -4452,6 +4412,57 @@ impl Vm {
             return Ok(OrdinarySetLevel::End);
         }
         Ok(OrdinarySetLevel::Next(next))
+    }
+
+    /// The typed array part of `ordinary_set_level`: `None` where `current` does not decide the
+    /// name by its typed array.
+    fn typed_array_level(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        receiver: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<Option<OrdinarySetLevel>, JsError> {
+        use super::object_descriptors::TypedArrayIndexKey;
+        if !matches!(self.heap.get(current), Some(Cell::TypedArray { .. })) {
+            return Ok(None);
+        }
+        let level = match Self::typed_array_index_key(self.atom_name(atom)) {
+            TypedArrayIndexKey::Index(index) if current == receiver => {
+                OrdinarySetLevel::Settled(self.typed_array_set(p, current, index, value)?)
+            }
+            TypedArrayIndexKey::Invalid if current == receiver => {
+                if let Some(kind) = self.typed_array_kind(current) {
+                    self.typed_array_convert_value(p, kind, value)?;
+                }
+                OrdinarySetLevel::Settled(true)
+            }
+            TypedArrayIndexKey::Index(index)
+                if self
+                    .typed_array_length(current)
+                    .is_some_and(|length| index < length) =>
+            {
+                OrdinarySetLevel::Held(DEFAULT_PROPERTY_ATTRIBUTES)
+            }
+            TypedArrayIndexKey::Index(_) | TypedArrayIndexKey::Invalid => OrdinarySetLevel::Settled(true),
+            TypedArrayIndexKey::NotCanonical => return Ok(None),
+        };
+        Ok(Some(level))
+    }
+
+    /// The attributes of the own property `atom` of `current` that `ordinary_set_level` finds held.
+    fn own_held_attributes(&self, current: Value, atom: Atom) -> Option<PropertyAttributes> {
+        if self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
+            && let Some(index) = super::object_static::array_index(self.atom_name(atom))
+        {
+            return self.own_index_attributes(current, index as usize, Some(atom));
+        }
+        let own_slot = self.own_shape_slot(current, atom);
+        self.property_attributes_at(current, PropertyKey::string(atom), own_slot)
+            .filter(|attributes| {
+                attributes.accessor || self.own_property_at(current, atom, own_slot).is_some()
+            })
     }
 
     /// The write `found` settles before the receiver: a setter call, or a refusal of a read-only
@@ -4511,11 +4522,7 @@ impl Vm {
                 value,
             );
         }
-        let new_property = if target == receiver {
-            found.is_none_or(|(owner, _)| owner != receiver)
-        } else {
-            self.own_property(receiver, atom).is_none()
-        };
+        let new_property = self.receiver_new_property(target, receiver, atom, found);
         if !new_property
             && let Some(attributes) = self.property_attributes(receiver, PropertyKey::string(atom))
             && (attributes.accessor || !attributes.writable)
@@ -4523,6 +4530,16 @@ impl Vm {
             return Ok(false);
         }
         self.define_receiver_data_property(p, receiver, atom, value, new_property)
+    }
+
+    /// Whether the write of `set_on_receiver` creates the property on `receiver`: the owner it found
+    /// is the receiver itself, or the receiver does not hold the name.
+    fn receiver_new_property(&self, target: Value, receiver: Value, atom: Atom, found: Option<(Value, PropertyAttributes)>) -> bool {
+        if target == receiver {
+            found.is_none_or(|(owner, _)| owner != receiver)
+        } else {
+            self.own_property(receiver, atom).is_none()
+        }
     }
 
     /// The typed array step of `set_on_receiver`, when the receiver is a typed array and the name
@@ -5139,31 +5156,28 @@ impl Vm {
                 .property_attributes(object, PropertyKey::string(atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
-            return if strict || self.is_private_name(atom) {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(true)
-            };
+            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
         }
         if !own && self.inherited_write_blocked(object, atom) {
-            return if strict || self.is_private_name(atom) {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(true)
-            };
+            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
         }
         if !own
             && self
                 .object_data(object)
                 .is_some_and(|object| !object.is_extensible())
         {
-            return if strict {
-                Err(self.rejected_assignment_error(p, object, atom, false))
-            } else {
-                Ok(true)
-            };
+            return self.refuse_assignment(p, object, atom, strict);
         }
         Ok(false)
+    }
+
+    /// A refused write: an error where `throws`, and otherwise a write that is settled silently.
+    fn refuse_assignment(&mut self, p: &ResidualProgram, object: Value, atom: Atom, throws: bool) -> Result<bool, JsError> {
+        if throws {
+            Err(self.rejected_assignment_error(p, object, atom, false))
+        } else {
+            Ok(true)
+        }
     }
 
     /// Whether a store to `atom` on `object` is the length of an array, which `set_array_length`
@@ -5238,18 +5252,7 @@ impl Vm {
                 && !self.shape_is_dictionary(shape)
                 && let Some(prototype_guard) = add_prototype_guard
             {
-                let guarded = self.guarded_field_add(&prototype_guard);
-                self.record_field_add_cache(
-                    site,
-                    FieldAddCache {
-                        atom,
-                        source_shape: shape,
-                        target_shape: data_shape,
-                        slot: slot as u16,
-                        layouts: Object::add_layouts(layout, data_shape),
-                        ..guarded
-                    },
-                );
+                self.record_added_field(site, atom, (shape, layout), data_shape, slot, &prototype_guard);
             }
             self.record_field_cache(
                 site,
@@ -5261,6 +5264,32 @@ impl Vm {
                 },
             );
         }
+    }
+
+    /// Records the add entry of a property `atom` the write added at `slot`, which moved the object
+    /// from `source` (its shape and layout) to `target_shape`, as `prototype_guard` proved.
+    fn record_added_field(
+        &mut self,
+        site: usize,
+        atom: Atom,
+        source: (u32, u32),
+        target_shape: u32,
+        slot: usize,
+        prototype_guard: &AddPrototypeGuard,
+    ) {
+        let (source_shape, layout) = source;
+        let guarded = self.guarded_field_add(prototype_guard);
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape,
+                target_shape,
+                slot: slot as u16,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..guarded
+            },
+        );
     }
 
     /// An empty add entry proving `guard`'s prototype chain, interned (`field_add_chains`).
