@@ -1,4 +1,6 @@
 use crate::intl_prelude::*;
+mod install;
+use install::TemporalInstantInstallVm;
 const MAX_INSTANT_EPOCH_NANOSECONDS: i128 = 8_640_000_000_000_000_000_000;
 pub(super) const INSTANT_NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
 pub(super) const INSTANT_NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
@@ -20,6 +22,17 @@ const INSTANT_DURATION_UNIT_SCALES: [i128; 7] = [
     INSTANT_NANOSECONDS_PER_MICROSECOND,
     1,
 ];
+/// Field indices of a duration record: the day unit starts the time-scaled units, the hour
+/// unit ends the date units.
+const DURATION_DAY_FIELD: usize = 3;
+const DURATION_HOUR_FIELD: usize = 4;
+/// Field indices and count of a zoned date-time's field list.
+const ZONED_FIELD_COUNT: usize = 9;
+const ZONED_YEAR_FIELD: usize = 0;
+const ZONED_MONTH_FIELD: usize = 1;
+const ZONED_DAY_FIELD: usize = 2;
+const ZONED_FIRST_TIME_FIELD: usize = 3;
+const WALL_CLOCK_FIELD_COUNT: usize = 6;
 
 #[quench_macros::ext(TemporalInstantVm)]
 impl Vm {
@@ -40,123 +53,6 @@ impl Vm {
         self.install_instant_methods(p, prototype)?;
         self.install_instant_to_string_tag(prototype)?;
         self.set_builtin_value_named(temporal, "Instant", constructor)
-    }
-
-    fn lock_instant_constructor_prototype(&mut self, constructor: Value) -> Result<(), JsError> {
-        let key = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(key),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
-    }
-
-    fn install_instant_statics(
-        &mut self,
-        p: &ResidualProgram,
-        constructor: Value,
-    ) -> Result<(), JsError> {
-        for (name, native) in [
-            ("from", Native::TemporalInstantFrom),
-            ("compare", Native::TemporalInstantCompare),
-            (
-                "fromEpochMilliseconds",
-                Native::TemporalInstantFromEpochMilliseconds,
-            ),
-            (
-                "fromEpochNanoseconds",
-                Native::TemporalInstantFromEpochNanoseconds,
-            ),
-        ] {
-            self.set_builtin_named(p, constructor, name, native)?;
-        }
-        Ok(())
-    }
-
-    fn install_instant_accessors(&mut self, prototype: Value) -> Result<(), JsError> {
-        for (name, native) in [
-            (
-                "epochNanoseconds",
-                Native::TemporalInstantEpochNanosecondsGetter,
-            ),
-            (
-                "epochMilliseconds",
-                Native::TemporalInstantEpochMillisecondsGetter,
-            ),
-        ] {
-            let getter = self.native_value(native);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let key = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                key,
-                Value::UNDEFINED,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
-            )?;
-        }
-        Ok(())
-    }
-
-    fn install_instant_methods(
-        &mut self,
-        p: &ResidualProgram,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        for (name, native) in [
-            ("toString", Native::TemporalInstantToString),
-            ("toLocaleString", Native::TemporalToLocaleString),
-            ("toJSON", Native::TemporalInstantToJSON),
-            ("valueOf", Native::TemporalInstantValueOf),
-            ("equals", Native::TemporalInstantEquals),
-            ("add", Native::TemporalInstantAdd),
-            ("subtract", Native::TemporalInstantSubtract),
-            ("round", Native::TemporalInstantRound),
-            ("since", Native::TemporalInstantSince),
-            ("until", Native::TemporalInstantUntil),
-            (
-                "toZonedDateTimeISO",
-                Native::TemporalInstantToZonedDateTimeISO,
-            ),
-        ] {
-            self.set_builtin_named(p, prototype, name, native)?;
-        }
-        Ok(())
-    }
-
-    fn install_instant_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
-            return Ok(());
-        };
-        let tag = self.allocate_string("Temporal.Instant".into());
-        self.set_symbol_property(prototype, symbol, tag)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::symbol(symbol),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: true,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        Ok(())
     }
 
     pub(super) fn temporal_instant_construct(
@@ -203,6 +99,18 @@ impl Vm {
                 self.temporal_instant_epoch_factory(p, native, args)
             }
             Native::TemporalInstantCompare => self.temporal_instant_compare(p, args),
+            _ => self.temporal_instant_prototype_native(p, native, this, args),
+        }
+    }
+
+    fn temporal_instant_prototype_native(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match native {
             Native::TemporalInstantEpochNanosecondsGetter
             | Native::TemporalInstantEpochMillisecondsGetter => {
                 self.temporal_instant_getter(p, native, this)
@@ -313,39 +221,39 @@ impl Vm {
             args.first().copied().unwrap_or(Value::UNDEFINED),
             false,
         )?;
-        let text = if let Some(time_zone) = options.time_zone.as_deref() {
-            let fields = crate::temporal_zoned_date_time::zoned_date_time_fields(epoch, time_zone)
-                .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-            let date = crate::temporal_date::IsoDate {
-                year: fields[0],
-                month: fields[1] as u32,
-                day: fields[2] as u32,
-            };
-            let time = [
-                fields[3] as u32,
-                fields[4] as u32,
-                fields[5] as u32,
-                fields[6] as u32,
-                fields[7] as u32,
-                fields[8] as u32,
-            ];
-            let local = crate::temporal_zoned_date_time::local_epoch_from_iso_fields(date, time);
-            let offset =
-                crate::temporal_zoned_date_time::timezone_offset_nanoseconds(time_zone, epoch)
-                    .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
-            crate::temporal_instant_format::format_temporal_datetime(
-                local,
-                &options,
-                None,
-                &crate::temporal_zoned_date_time::format_offset_nanoseconds(
-                    crate::temporal_zoned_date_time::time_zone_display_offset(time_zone, offset),
-                ),
-            )
-        } else {
-            crate::temporal_instant_format::format_temporal_datetime(epoch, &options, None, "Z")
+        let text = match options.time_zone.as_deref() {
+            Some(time_zone) => self.zoned_instant_text(p, epoch, time_zone, &options)?,
+            None => {
+                crate::temporal_instant_format::format_temporal_datetime(epoch, &options, None, "Z")
+            }
         }
         .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         Ok(self.allocate_string(text.into()))
+    }
+
+    fn zoned_instant_text(
+        &mut self,
+        p: &ResidualProgram,
+        epoch: i128,
+        time_zone: &str,
+        options: &crate::temporal_instant_format::TemporalStringOptions,
+    ) -> Result<Option<String>, JsError> {
+        let fields = crate::temporal_zoned_date_time::zoned_date_time_fields(epoch, time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
+        let (date, time) = zoned_date_and_time(fields);
+        let local = crate::temporal_zoned_date_time::local_epoch_from_iso_fields(date, time);
+        let offset =
+            crate::temporal_zoned_date_time::timezone_offset_nanoseconds(time_zone, epoch)
+                .ok_or_else(|| self.range_error(p, "Invalid time zone".into()))?;
+        let offset_text = crate::temporal_zoned_date_time::format_offset_nanoseconds(
+            crate::temporal_zoned_date_time::time_zone_display_offset(time_zone, offset),
+        );
+        Ok(crate::temporal_instant_format::format_temporal_datetime(
+            local,
+            options,
+            None,
+            &offset_text,
+        ))
     }
 
     fn temporal_instant_value_of(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
@@ -480,10 +388,10 @@ impl Vm {
         value: Value,
     ) -> Result<i128, JsError> {
         let fields = self.duration_record(p, value)?;
-        if fields[..4].iter().any(|field| *field != 0.0) {
+        if fields[..DURATION_HOUR_FIELD].iter().any(|field| *field != 0.0) {
             return Err(self.range_error(p, "Instant arithmetic does not accept date units".into()));
         }
-        if fields[4..]
+        if fields[DURATION_HOUR_FIELD..]
             .iter()
             .any(|field| !field.is_finite() || field.fract() != 0.0)
         {
@@ -499,7 +407,7 @@ impl Vm {
         {
             return Err(self.range_error(p, "Instant duration fields must share a sign".into()));
         }
-        fields[3..]
+        fields[DURATION_DAY_FIELD..]
             .iter()
             .zip(INSTANT_DURATION_UNIT_SCALES)
             .try_fold(0_i128, |total, (field, scale)| {
@@ -510,4 +418,20 @@ impl Vm {
                 self.range_error(p, "Instant duration is outside supported range".into())
             })
     }
+}
+
+/// The ISO date and the wall-clock time (hour to nanosecond) of a zoned date-time's fields.
+fn zoned_date_and_time(
+    fields: [i32; ZONED_FIELD_COUNT],
+) -> (
+    crate::temporal_date::IsoDate,
+    [u32; WALL_CLOCK_FIELD_COUNT],
+) {
+    let date = crate::temporal_date::IsoDate {
+        year: fields[ZONED_YEAR_FIELD],
+        month: fields[ZONED_MONTH_FIELD] as u32,
+        day: fields[ZONED_DAY_FIELD] as u32,
+    };
+    let time = std::array::from_fn(|index| fields[ZONED_FIRST_TIME_FIELD + index] as u32);
+    (date, time)
 }
