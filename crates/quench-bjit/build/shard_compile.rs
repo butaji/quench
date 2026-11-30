@@ -143,3 +143,15 @@ pub(super) fn pack_objects(units: &Path, building: &Path) {
     fs::write(building, shards::pack(&objects.iter().map(|path| fs::read(path).unwrap()).collect::<Vec<_>>())).unwrap();
     let _ = fs::remove_dir_all(units);
 }
+
+/// The stencil libraries this target builds. `VARIANTS` are x86-64 cpu levels; another target has the one baseline
+/// table, built without a `-C target-cpu` (which for an AArch64 target is not a cpu at all).
+pub(super) fn variants_for(arch: Arch, out: &Path) -> &'static [(&'static str, Option<&'static str>)] {
+    if arch != Arch::X86_64 {
+        &[("BASELINE", None)]
+    } else if builds_v3(out) {
+        &VARIANTS
+    } else {
+        &VARIANTS[..1]
+    }
+}

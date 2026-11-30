@@ -73,3 +73,10 @@ pub(super) fn regexp_rows(arch: Arch) -> Vec<Instance> {
     }
     regexp_layout::regexp_library().into_iter().map(|c| (format!("regexp_row!({}, {}, {}, {});\n", regexp_layout::regexp_name(c), c.0, c.1, c.2), (shards::NUMBER_WEIGHT, shards::UNIT_NUMBER), Family::Regexp)).collect()
 }
+
+/// Every row's instance: the generated families and the call rows (`call_rows`).
+pub(super) fn all_instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
+    let mut instances = instances(listed, arch);
+    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
+    instances
+}

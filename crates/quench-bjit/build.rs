@@ -237,9 +237,7 @@ fn main() {
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let listed = supernodes::load(manifest);
-    let generated = out.join("supernodes.rs");
-    fs::write(&generated, &listed.text).unwrap();
-    println!("cargo::rustc-env={SUPERNODES_VAR}={}", generated.display());
+    write_supernodes(&out, &listed);
     if !builds_stencils() {
         return;
     }
@@ -268,29 +266,11 @@ fn main() {
     fs::write(&inputs_file, &inputs).unwrap();
 }
 
-/// Every row's instance: the generated families and the call rows (`call_rows`).
-fn all_instances(listed: &supernodes::Listed, arch: Arch) -> Vec<Instance> {
-    let mut instances = instances(listed, arch);
-    instances.extend(call_rows::invocations().lines().map(|row| (format!("{row}\n"), (shards::call_weight(row), shards::call_unit_weight(row)), Family::Call)));
-    instances
-}
-
-/// The table of a target without stencils: the watched triggers, and every variant's table empty.
-fn write_empty_table(out: &Path, table: &Path) {
-    watch(&sources::watched(manifest_dir()));
-    fs::write(table, VARIANTS.map(|(name, _)| library_source(out, name, Counts::default(), &[])).concat()).unwrap();
-}
-
-/// The stencil libraries this target builds. `VARIANTS` are x86-64 cpu levels; another target has the one baseline
-/// table, built without a `-C target-cpu` (which for an AArch64 target is not a cpu at all).
-fn variants_for(arch: Arch, out: &Path) -> &'static [(&'static str, Option<&'static str>)] {
-    if arch != Arch::X86_64 {
-        &[("BASELINE", None)]
-    } else if builds_v3(out) {
-        &VARIANTS
-    } else {
-        &VARIANTS[..1]
-    }
+/// Writes the generated supernode list (`build/supernodes.rs`) to `OUT_DIR` and names it for the library.
+fn write_supernodes(out: &Path, listed: &supernodes::Listed) {
+    let generated = out.join("supernodes.rs");
+    fs::write(&generated, &listed.text).unwrap();
+    println!("cargo::rustc-env={SUPERNODES_VAR}={}", generated.display());
 }
 
 /// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the

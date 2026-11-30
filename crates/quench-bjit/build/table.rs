@@ -115,3 +115,9 @@ pub(super) fn hole_index(row: &str, symbol: &str, class: u8) -> u32 {
         _ => panic!("stencil {row}: hole {symbol} used in the wrong way"),
     }
 }
+
+/// The table of a target without stencils: the watched triggers, and every variant's table empty.
+pub(super) fn write_empty_table(out: &Path, table: &Path) {
+    watch(&sources::watched(manifest_dir()));
+    fs::write(table, VARIANTS.map(|(name, _)| library_source(out, name, Counts::default(), &[])).concat()).unwrap();
+}
