@@ -58,20 +58,25 @@ impl Vm {
         } else if this.direct_array_index().is_some() {
             "[object Array]".to_owned()
         } else {
-            match self.heap.get(this) {
-                Some(Cell::DataView { .. }) => "#<DataView>".to_owned(),
-                Some(Cell::Date { .. }) => "[object Date]".to_owned(),
-                _ if let Some(description) = self.heap.symbol_data(this) => {
-                    format!("Symbol({})", description.as_deref().unwrap_or(""))
-                }
-                Some(Cell::BigInt(_)) => self.to_string(p, this)?,
-                _ if self.heap.is_string(this) => self.to_string(p, this)?,
-                _ if this.as_number().is_some() || this.as_bool().is_some() => {
-                    self.to_string(p, this)?
-                }
-                _ => self.diagnostic_object_receiver(this),
-            }
+            self.heap_receiver_diagnostic(p, this)?
         };
         Ok(receiver)
+    }
+
+    /// The diagnostic text of a receiver that is a heap cell, a symbol, or a primitive.
+    fn heap_receiver_diagnostic(&mut self, p: &ResidualProgram, this: Value) -> Result<String, JsError> {
+        Ok(match self.heap.get(this) {
+            Some(Cell::DataView { .. }) => "#<DataView>".to_owned(),
+            Some(Cell::Date { .. }) => "[object Date]".to_owned(),
+            _ if let Some(description) = self.heap.symbol_data(this) => {
+                format!("Symbol({})", description.as_deref().unwrap_or(""))
+            }
+            Some(Cell::BigInt(_)) => self.to_string(p, this)?,
+            _ if self.heap.is_string(this) => self.to_string(p, this)?,
+            _ if this.as_number().is_some() || this.as_bool().is_some() => {
+                self.to_string(p, this)?
+            }
+            _ => self.diagnostic_object_receiver(this),
+        })
     }
 }
