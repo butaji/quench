@@ -1,4 +1,27 @@
 use crate::intl_prelude::*;
+use std::ops::RangeInclusive;
+
+pub(crate) const ALPHA2_LENGTH: usize = 2;
+const SCRIPT_CODE_LENGTH: usize = 4;
+const CURRENCY_CODE_LENGTH: usize = 3;
+const REGION_DIGIT_LENGTH: usize = 3;
+const VARIANT_DIGIT_LENGTH: usize = 4;
+const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
+const LONG_SUBTAG_LENGTHS: RangeInclusive<usize> = 5..=8;
+const SUBTAG_LENGTHS: RangeInclusive<usize> = 2..=8;
+const CALENDAR_LENGTHS: RangeInclusive<usize> = 3..=8;
+const ENGLISH_LANGUAGE_NAMES: &[(&str, &str)] = &[
+    ("ar", "Arabic"),
+    ("de", "German"),
+    ("en", "English"),
+    ("es", "Spanish"),
+    ("fr", "French"),
+    ("it", "Italian"),
+    ("ja", "Japanese"),
+    ("ko", "Korean"),
+    ("ru", "Russian"),
+    ("zh", "Chinese"),
+];
 
 const DISPLAY_NAMES_LOCALE_SLOT: &str = "\0quench:intl-display-names-locale";
 const DISPLAY_NAMES_TYPE_SLOT: &str = "\0quench:intl-display-names-type";
@@ -61,6 +84,18 @@ impl Vm {
         );
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
+        self.install_display_names_methods(global, prototype, constructor)?;
+        self.set_builtin_value_named(intl, "DisplayNames", constructor)?;
+        let _ = program;
+        Ok(())
+    }
+
+    fn install_display_names_methods(
+        &mut self,
+        global: Value,
+        prototype: Value,
+        constructor: Value,
+    ) -> Result<(), JsError> {
         for (name, native, length) in [
             ("of", Native::IntlDisplayNamesOf, "of"),
             (
@@ -76,10 +111,7 @@ impl Vm {
         let supported_locales =
             self.native_with_realm(Native::IntlDisplayNamesSupportedLocalesOf, global, global);
         self.set_builtin_function_name(supported_locales, "supportedLocalesOf")?;
-        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported_locales)?;
-        self.set_builtin_value_named(intl, "DisplayNames", constructor)?;
-        let _ = program;
-        Ok(())
+        self.set_builtin_value_named(constructor, "supportedLocalesOf", supported_locales)
     }
 
     pub(super) fn intl_display_names_construct(
@@ -220,18 +252,24 @@ fn immutable_data_attributes() -> PropertyAttributes {
 fn valid_display_name_code(code: &str, kind: &str) -> bool {
     match kind {
         "language" => valid_language_code(code),
-        "region" => {
-            (code.len() == 2 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
-                || (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_digit()))
-        }
-        "script" => valid_alpha_code(code, 4),
-        "currency" => valid_alpha_code(code, 3),
-        "calendar" => code.split('-').all(|part| {
-            (3..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        }),
+        "region" => valid_region_code(code),
+        "script" => valid_alpha_code(code, SCRIPT_CODE_LENGTH),
+        "currency" => valid_alpha_code(code, CURRENCY_CODE_LENGTH),
+        "calendar" => valid_calendar_code(code),
         "dateTimeField" => DATE_TIME_FIELDS.contains(&code),
         _ => false,
     }
+}
+
+fn valid_region_code(code: &str) -> bool {
+    valid_alpha_code(code, ALPHA2_LENGTH)
+        || (code.len() == REGION_DIGIT_LENGTH && code.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn valid_calendar_code(code: &str) -> bool {
+    code.split('-').all(|part| {
+        CALENDAR_LENGTHS.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    })
 }
 
 fn valid_alpha_code(code: &str, length: usize) -> bool {
@@ -241,44 +279,71 @@ fn valid_alpha_code(code: &str, length: usize) -> bool {
 fn valid_language_code(code: &str) -> bool {
     let mut parts = code.split('-');
     let language = parts.next().unwrap_or_default();
-    if !((2..=3).contains(&language.len()) || (5..=8).contains(&language.len()))
-        || !language.bytes().all(|byte| byte.is_ascii_alphabetic())
-    {
+    if !valid_language_subtag(language) {
         return false;
     }
     let mut script_seen = false;
     let mut region_seen = false;
     let mut variants = FxHashSet::default();
     for part in parts {
-        let alpha = part.bytes().all(|byte| byte.is_ascii_alphabetic());
-        let digit = part.bytes().all(|byte| byte.is_ascii_digit());
-        if part.len() == 1 || !(2..=8).contains(&part.len()) {
+        if !SUBTAG_LENGTHS.contains(&part.len()) {
             return false;
         }
-        if part.len() == 4 && alpha {
-            if script_seen {
-                return false;
+        match language_subtag_kind(part) {
+            LanguageSubtag::Script => {
+                if script_seen {
+                    return false;
+                }
+                script_seen = true;
             }
-            script_seen = true;
-        } else if (part.len() == 2 && alpha) || (part.len() == 3 && digit) {
-            if region_seen {
-                return false;
+            LanguageSubtag::Region => {
+                if region_seen {
+                    return false;
+                }
+                region_seen = true;
             }
-            region_seen = true;
-        } else if ((5..=8).contains(&part.len())
-            && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            || (part.len() == 4
-                && part.as_bytes().first().is_some_and(u8::is_ascii_digit)
-                && part[1..].bytes().all(|byte| byte.is_ascii_alphanumeric()))
-        {
-            if !variants.insert(part.to_ascii_lowercase()) {
-                return false;
+            LanguageSubtag::Variant => {
+                if !variants.insert(part.to_ascii_lowercase()) {
+                    return false;
+                }
             }
-        } else {
-            return false;
+            LanguageSubtag::Invalid => return false,
         }
     }
     true
+}
+
+fn valid_language_subtag(language: &str) -> bool {
+    (SHORT_LANGUAGE_LENGTHS.contains(&language.len()) || LONG_SUBTAG_LENGTHS.contains(&language.len()))
+        && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+}
+
+#[derive(PartialEq)]
+enum LanguageSubtag {
+    Script,
+    Region,
+    Variant,
+    Invalid,
+}
+
+fn language_subtag_kind(part: &str) -> LanguageSubtag {
+    if valid_alpha_code(part, SCRIPT_CODE_LENGTH) {
+        LanguageSubtag::Script
+    } else if valid_region_code(part) {
+        LanguageSubtag::Region
+    } else if is_variant_subtag(part) {
+        LanguageSubtag::Variant
+    } else {
+        LanguageSubtag::Invalid
+    }
+}
+
+fn is_variant_subtag(part: &str) -> bool {
+    let digit_led = part.len() == VARIANT_DIGIT_LENGTH
+        && part.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        && part[1..].bytes().all(|byte| byte.is_ascii_alphanumeric());
+    (LONG_SUBTAG_LENGTHS.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        || digit_led
 }
 
 #[derive(Default)]
@@ -304,27 +369,26 @@ impl DisplayNamesOptions {
 fn display_name_value(code: &str, kind: &str, locale: &str, fallback: &str) -> Option<String> {
     let language = code.split('-').next().unwrap_or(code);
     let name = if kind == "language" && locale.starts_with("en") {
-        match language {
-            "ar" => Some("Arabic"),
-            "de" => Some("German"),
-            "en" => Some("English"),
-            "es" => Some("Spanish"),
-            "fr" => Some("French"),
-            "it" => Some("Italian"),
-            "ja" => Some("Japanese"),
-            "ko" => Some("Korean"),
-            "ru" => Some("Russian"),
-            "zh" => Some("Chinese"),
-            _ => None,
-        }
+        english_language_name(language)
     } else {
         None
     };
     name.map(str::to_owned)
-        .or_else(|| match kind {
-            "currency" if quench_intl::CURRENCIES.contains(&code) => Some(code.to_owned()),
-            "calendar" if quench_intl::CALENDARS.contains(&code) => Some(code.to_owned()),
-            _ => None,
-        })
+        .or_else(|| known_code_name(kind, code))
         .or_else(|| (fallback == "code").then(|| code.to_owned()))
+}
+
+fn english_language_name(language: &str) -> Option<&'static str> {
+    ENGLISH_LANGUAGE_NAMES
+        .iter()
+        .find(|entry| entry.0 == language)
+        .map(|entry| entry.1)
+}
+
+fn known_code_name(kind: &str, code: &str) -> Option<String> {
+    match kind {
+        "currency" if quench_intl::CURRENCIES.contains(&code) => Some(code.to_owned()),
+        "calendar" if quench_intl::CALENDARS.contains(&code) => Some(code.to_owned()),
+        _ => None,
+    }
 }
