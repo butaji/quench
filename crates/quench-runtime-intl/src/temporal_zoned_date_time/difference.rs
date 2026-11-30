@@ -9,22 +9,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant,
-            calendar: left_calendar,
-            ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let left = ZonedDateTimeRecord {
-            epoch_nanoseconds: instant.epoch_nanoseconds,
-            time_zone: instant.time_zone.clone(),
-            calendar: left_calendar.to_string(),
-        };
+        let left = self.zoned_receiver(p, this)?;
         let other = self.temporal_zoned_date_time_compare_record(
             p,
             args.first().copied().unwrap_or(Value::UNDEFINED),
@@ -56,32 +41,10 @@ impl Vm {
         right: &ZonedDateTimeRecord,
         options: &ZonedDateTimeDifferenceOptions,
     ) -> Result<Value, JsError> {
-        if zoned_date_time_unit_rank(options.smallest) >= zoned_date_time_unit_rank("hour") {
-            let sign = if native == Native::TemporalZonedDateTimeSince {
-                -1
-            } else {
-                1
-            };
-            let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
-                .expect("validated time rounding unit")
-                * options.increment;
-            let rounded_delta = quench_temporal::round_temporal_nanoseconds(
-                (right.epoch_nanoseconds - left.epoch_nanoseconds) * sign,
-                quantum,
-                &options.rounding_mode,
-            ) * quantum
-                * sign;
-            if let (Some([sy, sm, sd, ..]), Some([ey, em, ed, ..]), Some([ry, rm, rd, ..])) = (
-                zoned_date_time_fields(left.epoch_nanoseconds, &left.time_zone),
-                zoned_date_time_fields(right.epoch_nanoseconds, &left.time_zone),
-                zoned_date_time_fields(left.epoch_nanoseconds + rounded_delta, &left.time_zone),
-            ) && (sy, sm, sd) == (ey, em, ed)
-                && (sy, sm, sd) == (ry, rm, rd)
-            {
-                // No calendar boundary is crossed before or after rounding;
-                // elapsed time remains authoritative even during an overlap.
-                return self.zoned_date_time_time_difference(p, native, left, right, options);
-            }
+        if elapsed_time_is_authoritative(native, left, right, options) {
+            // No calendar boundary is crossed before or after rounding;
+            // elapsed time remains authoritative even during an overlap.
+            return self.zoned_date_time_time_difference(p, native, left, right, options);
         }
         if options.smallest == "nanosecond"
             && options.increment == MIN_ROUNDING_INCREMENT
@@ -95,6 +58,26 @@ impl Vm {
             self.zoned_date_time_local_plain_date_time(p, date_time_constructor, left)?;
         let other_date_time =
             self.zoned_date_time_local_plain_date_time(p, date_time_constructor, right)?;
+        let internal_options = self.zoned_local_difference_options(options)?;
+        let date_time_native = if native == Native::TemporalZonedDateTimeSince {
+            Native::TemporalPlainDateTimeSince
+        } else {
+            Native::TemporalPlainDateTimeUntil
+        };
+        self.temporal_plain_date_time_difference(
+            p,
+            date_time_native,
+            left_date_time,
+            &[other_date_time, internal_options],
+        )
+    }
+
+    /// The options object of the plain date-time difference that a ZonedDateTime difference
+    /// delegates to: the unit, mode, and increment of the zoned difference.
+    fn zoned_local_difference_options(
+        &mut self,
+        options: &ZonedDateTimeDifferenceOptions,
+    ) -> Result<Value, JsError> {
         let internal_options = self.object();
         for (name, value) in [
             ("largestUnit", options.largest),
@@ -111,17 +94,7 @@ impl Vm {
             increment_atom,
             Value::number(options.increment as f64),
         )?;
-        let date_time_native = if native == Native::TemporalZonedDateTimeSince {
-            Native::TemporalPlainDateTimeSince
-        } else {
-            Native::TemporalPlainDateTimeUntil
-        };
-        self.temporal_plain_date_time_difference(
-            p,
-            date_time_native,
-            left_date_time,
-            &[other_date_time, internal_options],
-        )
+        Ok(internal_options)
     }
 
     fn zoned_date_time_difference_uses_local_endpoints(
@@ -185,39 +158,19 @@ impl Vm {
         start: &ZonedDateTimeRecord,
         target: &ZonedDateTimeRecord,
         options: &ZonedDateTimeDifferenceOptions,
-    ) -> Result<([f64; 10], i128), JsError> {
+    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], i128), JsError> {
         let [sy, sm, sd, start_time @ ..] =
-            zoned_date_time_fields(start.epoch_nanoseconds, &start.time_zone)
-                .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
+            self.difference_endpoint_fields(p, start.epoch_nanoseconds, &start.time_zone)?;
         let [ey, em, ed, end_time @ ..] =
-            zoned_date_time_fields(target.epoch_nanoseconds, &start.time_zone)
-                .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
-        let start_date = crate::temporal_date::IsoDate {
-            year: sy,
-            month: sm as u32,
-            day: sd as u32,
-        };
-        let end_date = crate::temporal_date::IsoDate {
-            year: ey,
-            month: em as u32,
-            day: ed as u32,
-        };
+            self.difference_endpoint_fields(p, target.epoch_nanoseconds, &start.time_zone)?;
+        let start_date = plain_iso_date(sy, sm, sd);
+        let end_date = plain_iso_date(ey, em, ed);
         if start_date == end_date {
             return Ok(([0.0; TEMPORAL_DURATION_FIELDS], start.epoch_nanoseconds));
         }
         let direction = (target.epoch_nanoseconds - start.epoch_nanoseconds).signum();
         let wall_direction = i128::from(end_time.cmp(&start_time) as i8);
-        // DifferenceZonedDateTime bounds corrections to the target date:
-        // forward differences permit two corrections, backward ones one.
-        const MAX_FORWARD_DAY_CORRECTION: i128 = 2;
-        const MAX_BACKWARD_DAY_CORRECTION: i128 = 1;
-        let maximum = if direction > 0 {
-            MAX_FORWARD_DAY_CORRECTION
-        } else {
-            MAX_BACKWARD_DAY_CORRECTION
-        };
-        let first = i128::from(wall_direction == -direction);
-        for correction in first..=maximum {
+        for correction in day_correction_range(direction, wall_direction) {
             let intermediate = quench_temporal::add_iso_date(
                 end_date.into(),
                 (0, 0, 0, (-direction * correction) as i64),
@@ -234,41 +187,139 @@ impl Vm {
             if (target.epoch_nanoseconds - endpoint).signum() == -direction {
                 continue;
             }
-            let days = quench_temporal::days_from_civil(intermediate)
-                - quench_temporal::days_from_civil(start_date.into());
-            let date_fields = match options.largest {
-                "year" | "month" => quench_intl::calendar_date_difference(
-                    (start_date.year, start_date.month, start_date.day),
-                    (intermediate.year, intermediate.month, intermediate.day),
-                    &start.calendar,
-                    if options.largest == "year" {
-                        quench_intl::CalendarDifferenceUnit::Years
-                    } else {
-                        quench_intl::CalendarDifferenceUnit::Months
-                    },
-                    quench_intl::CalendarDifferenceDirection::Until,
-                )
-                .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?,
-                "week" => (
-                    0,
-                    0,
-                    days / crate::temporal_date::ISO_DAYS_PER_WEEK,
-                    days % crate::temporal_date::ISO_DAYS_PER_WEEK,
-                ),
-                "day" => (0, 0, 0, days),
-                _ => unreachable!("validated calendar difference unit"),
-            };
-            let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-            for (field, value) in
-                fields
-                    .iter_mut()
-                    .zip([date_fields.0, date_fields.1, date_fields.2, date_fields.3])
-            {
-                *field = value as f64;
-            }
+            let fields = self.date_difference_fields(p, start, start_date, intermediate, options)?;
             return Ok((fields, endpoint));
         }
         Err(self.range_error(p, "Invalid ZonedDateTime difference".into()))
     }
+
+    /// The calendar fields of a ZonedDateTime endpoint, which a difference reads as a date and a
+    /// time.
+    fn difference_endpoint_fields(
+        &mut self,
+        p: &ResidualProgram,
+        epoch: i128,
+        time_zone: &str,
+    ) -> Result<[i32; 9], JsError> {
+        zoned_date_time_fields(epoch, time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))
+    }
+
+    /// The date-part duration fields from the start date to an intermediate date, in the
+    /// largest unit of the options.
+    fn date_difference_fields(
+        &mut self,
+        p: &ResidualProgram,
+        start: &ZonedDateTimeRecord,
+        start_date: crate::temporal_date::IsoDate,
+        intermediate: quench_temporal::IsoDate,
+        options: &ZonedDateTimeDifferenceOptions,
+    ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
+        let days = quench_temporal::days_from_civil(intermediate)
+            - quench_temporal::days_from_civil(start_date.into());
+        let date_fields = self.largest_date_fields(p, start, start_date, intermediate, days, options)?;
+        let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
+        for (field, value) in fields
+            .iter_mut()
+            .zip([date_fields.0, date_fields.1, date_fields.2, date_fields.3])
+        {
+            *field = value as f64;
+        }
+        Ok(fields)
+    }
+
+    /// The year, month, week, and day counts from the start date to an intermediate date, in
+    /// the largest unit of the options.
+    fn largest_date_fields(
+        &mut self,
+        p: &ResidualProgram,
+        start: &ZonedDateTimeRecord,
+        start_date: crate::temporal_date::IsoDate,
+        intermediate: quench_temporal::IsoDate,
+        days: i64,
+        options: &ZonedDateTimeDifferenceOptions,
+    ) -> Result<(i64, i64, i64, i64), JsError> {
+        Ok(match options.largest {
+            "year" | "month" => quench_intl::calendar_date_difference(
+                (start_date.year, start_date.month, start_date.day),
+                (intermediate.year, intermediate.month, intermediate.day),
+                &start.calendar,
+                if options.largest == "year" {
+                    quench_intl::CalendarDifferenceUnit::Years
+                } else {
+                    quench_intl::CalendarDifferenceUnit::Months
+                },
+                quench_intl::CalendarDifferenceDirection::Until,
+            )
+            .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?,
+            "week" => (
+                0,
+                0,
+                days / crate::temporal_date::ISO_DAYS_PER_WEEK,
+                days % crate::temporal_date::ISO_DAYS_PER_WEEK,
+            ),
+            "day" => (0, 0, 0, days),
+            _ => unreachable!("validated calendar difference unit"),
+        })
+    }
 }
 
+
+/// Whether a difference rounded to a time unit keeps the endpoints in the same calendar date
+/// after rounding, in which case the elapsed time is the answer.
+fn elapsed_time_is_authoritative(
+    native: Native,
+    left: &ZonedDateTimeRecord,
+    right: &ZonedDateTimeRecord,
+    options: &ZonedDateTimeDifferenceOptions,
+) -> bool {
+    if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
+        return false;
+    }
+    let sign = if native == Native::TemporalZonedDateTimeSince {
+        -1
+    } else {
+        1
+    };
+    let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
+        .expect("validated time rounding unit")
+        * options.increment;
+    let rounded_delta = quench_temporal::round_temporal_nanoseconds(
+        (right.epoch_nanoseconds - left.epoch_nanoseconds) * sign,
+        quantum,
+        &options.rounding_mode,
+    ) * quantum
+        * sign;
+    matches!(
+        (
+            zoned_date_time_fields(left.epoch_nanoseconds, &left.time_zone),
+            zoned_date_time_fields(right.epoch_nanoseconds, &left.time_zone),
+            zoned_date_time_fields(left.epoch_nanoseconds + rounded_delta, &left.time_zone),
+        ),
+        (Some([sy, sm, sd, ..]), Some([ey, em, ed, ..]), Some([ry, rm, rd, ..]))
+            if (sy, sm, sd) == (ey, em, ed) && (sy, sm, sd) == (ry, rm, rd)
+    )
+}
+
+/// The ISO date of year, month, and day fields that are already in range.
+fn plain_iso_date(year: i32, month: i32, day: i32) -> crate::temporal_date::IsoDate {
+    crate::temporal_date::IsoDate {
+        year,
+        month: month as u32,
+        day: day as u32,
+    }
+}
+
+/// The day corrections a difference tries, in order: forward differences permit two
+/// corrections, backward ones one, and a wall-clock move against the direction skips the first.
+fn day_correction_range(direction: i128, wall_direction: i128) -> std::ops::RangeInclusive<i128> {
+    const MAX_FORWARD_DAY_CORRECTION: i128 = 2;
+    const MAX_BACKWARD_DAY_CORRECTION: i128 = 1;
+    let maximum = if direction > 0 {
+        MAX_FORWARD_DAY_CORRECTION
+    } else {
+        MAX_BACKWARD_DAY_CORRECTION
+    };
+    let first = i128::from(wall_direction == -direction);
+    first..=maximum
+}
