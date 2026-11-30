@@ -1295,67 +1295,73 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// helper on a slow path only. An array or plain object member (`ARRAY`, `OBJECT_PLAIN`, bits no
     /// `ValueType` names) is proved by its family tag alone. A Number, BigInt or Symbol set is not tested here and leaves to `proves`.
     fn conform_language(&mut self, state: &mut State, target: usize, register: Register, ty: Type) {
-        use quench_runtime::ValueType::{Boolean, Function, Null, Object, String as Text, Undefined};
-        use quench_runtime::staged::Stage;
         use quench_runtime::typed_ir::Languages;
-        use quench_runtime::staged::value::{is_boolean, is_direct_array, is_direct_function, is_direct_object, is_direct_string, is_null, is_undefined};
-        use super::declared_checks::{ARRAY, OBJECT_PLAIN};
         let index = usize::from(register);
-        let kinds = [Boolean, Undefined, Null, Object, Function, Text];
-        let families = [ARRAY, OBJECT_PLAIN];
-        let bits = kinds.into_iter().filter(|kind| Type::language(*kind).is_subtype(ty))
-            .fold(Languages::EMPTY, |set, kind| set | Languages::of(kind)).bits()
-            | families.into_iter().filter(|family| Type::languages(*family).is_subtype(ty)).fold(0u16, |set, family| set | family);
+        let bits = language_set_bits(ty);
         if !scalar::checkable(bits) || Type::languages(bits) != ty || state.values[index].value.ty.is_subtype(ty) { return; }
         let value = self.tagged(state, register);
         let exit = self.guard_exit(state, target as u32);
-        // The one-word tests of the set's members other than String, any of which proves the value.
-        let others = {
-            let stage = &mut super::object_slots::emit(&mut self.builder);
-            let mut member: Option<ir::Value> = None;
-            for kind in kinds.into_iter().filter(|kind| *kind != Text && Languages::from_bits(bits).contains(*kind)) {
-                let test = match kind {
-                    Boolean => is_boolean(stage, value),
-                    Undefined => is_undefined(stage, value),
-                    Null => is_null(stage, value),
-                    Object => is_direct_object(stage, value),
-                    Function => is_direct_function(stage, value),
-                    // Not in `kinds`: no exact one-word test.
-                    _ => continue,
-                };
-                member = Some(match member { Some(any) => stage.any(any, test), None => test });
-            }
-            // A plain object is the plain family's tag, as `Object` is above; an array is the array tag.
-            for family in families.into_iter().filter(|family| bits & *family != 0) {
-                let test = if family == ARRAY { is_direct_array(stage, value) } else { is_direct_object(stage, value) };
-                member = Some(match member { Some(any) => stage.any(any, test), None => test });
-            }
-            member
-        };
-        if Languages::from_bits(bits).contains(Text) {
-            // A direct string is accepted by its tag; any other value falls to the VM's `typeof`
-            // test, which only that slow path pays for.
-            let direct = is_direct_string(&mut super::object_slots::emit(&mut self.builder), value);
-            let accepted = match others {
-                Some(others) => super::object_slots::emit(&mut self.builder).any(others, direct),
-                None => direct,
-            };
-            let slow = self.builder.create_block();
-            let done = self.builder.create_block();
-            emit(&mut self.builder).branch_if(accepted, (done, &[]), (slow, &[]));
-            self.builder.switch_to_block(slow);
-            let name = self.raw_const(Lane::I64, quench_runtime::bytecode::typeof_name_index("string").expect("a typeof name") as i64);
-            let named = self.helper_call(LaneHelper::TypeofIs, &[value, name]);
-            let holds = self.raw_compare_imm(Relation::NotEqual, named, 0);
-            emit_js_guard(&mut self.builder, holds, exit);
-            self.goto(done, &[]);
-            self.builder.switch_to_block(done);
+        let others = self.language_member_tests(value, bits);
+        if Languages::from_bits(bits).contains(quench_runtime::ValueType::String) {
+            self.guard_string_or(value, others, exit);
         } else {
             let member = others.expect("a checkable set names a member");
             emit_js_guard(&mut self.builder, member, exit);
         }
         state.values[index] = RegisterFact { tagged: state.values[index].tagged,
             ..RegisterFact::definition(ty, Representation::Tagged) };
+    }
+
+    /// The one-word tests of the language set `bits`' members other than String, any of which proves the value.
+    fn language_member_tests(&mut self, value: ir::Value, bits: u16) -> Option<ir::Value> {
+        use quench_runtime::ValueType::{Boolean, Function, Null, Object, String as Text, Undefined};
+        use quench_runtime::staged::Stage;
+        use quench_runtime::typed_ir::Languages;
+        use quench_runtime::staged::value::{is_boolean, is_direct_array, is_direct_function, is_direct_object, is_null, is_undefined};
+        use super::declared_checks::ARRAY;
+        let stage = &mut super::object_slots::emit(&mut self.builder);
+        let mut member: Option<ir::Value> = None;
+        for kind in CHECKED_KINDS.iter().copied().filter(|kind| *kind != Text && Languages::from_bits(bits).contains(*kind)) {
+            let test = match kind {
+                Boolean => is_boolean(stage, value),
+                Undefined => is_undefined(stage, value),
+                Null => is_null(stage, value),
+                Object => is_direct_object(stage, value),
+                Function => is_direct_function(stage, value),
+                // Not in `kinds`: no exact one-word test.
+                _ => continue,
+            };
+            member = Some(match member { Some(any) => stage.any(any, test), None => test });
+        }
+        // A plain object is the plain family's tag, as `Object` is above; an array is the array tag.
+        for family in CHECKED_FAMILIES.iter().copied().filter(|family| bits & *family != 0) {
+            let test = if family == ARRAY { is_direct_array(stage, value) } else { is_direct_object(stage, value) };
+            member = Some(match member { Some(any) => stage.any(any, test), None => test });
+        }
+        member
+    }
+
+    /// Guards that `value` is a direct string, or passes `others`, the tests of the set's other members, leaving
+    /// through `exit` where it is neither.
+    fn guard_string_or(&mut self, value: ir::Value, others: Option<ir::Value>, exit: ir::Block) {
+        use quench_runtime::staged::Stage;
+        // A direct string is accepted by its tag; any other value falls to the VM's `typeof`
+        // test, which only that slow path pays for.
+        let direct = quench_runtime::staged::value::is_direct_string(&mut super::object_slots::emit(&mut self.builder), value);
+        let accepted = match others {
+            Some(others) => super::object_slots::emit(&mut self.builder).any(others, direct),
+            None => direct,
+        };
+        let slow = self.builder.create_block();
+        let done = self.builder.create_block();
+        emit(&mut self.builder).branch_if(accepted, (done, &[]), (slow, &[]));
+        self.builder.switch_to_block(slow);
+        let name = self.raw_const(Lane::I64, quench_runtime::bytecode::typeof_name_index("string").expect("a typeof name") as i64);
+        let named = self.helper_call(LaneHelper::TypeofIs, &[value, name]);
+        let holds = self.raw_compare_imm(Relation::NotEqual, named, 0);
+        emit_js_guard(&mut self.builder, holds, exit);
+        self.goto(done, &[]);
+        self.builder.switch_to_block(done);
     }
 
     fn entry_state(&mut self, pc: usize, registers: usize) -> State {
@@ -2970,6 +2976,21 @@ fn proven_arms<'p>(vm: VmFacts<'p>, pc: usize, site: quench_runtime::staged::Inv
     vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice)
 }
 
+/// The value types a checkable language set (`Lowering::conform_language`) may name beyond its families.
+const CHECKED_KINDS: &[quench_runtime::ValueType] = &[quench_runtime::ValueType::Boolean, quench_runtime::ValueType::Undefined,
+    quench_runtime::ValueType::Null, quench_runtime::ValueType::Object, quench_runtime::ValueType::Function, quench_runtime::ValueType::String];
+
+/// The families, bits no `ValueType` names, a checkable language set may name: arrays and plain objects.
+const CHECKED_FAMILIES: &[u16] = &[super::declared_checks::ARRAY, super::declared_checks::OBJECT_PLAIN];
+
+/// The bits of the language set `ty` is exactly made of, over the kinds and families `conform_language` tests.
+fn language_set_bits(ty: Type) -> u16 {
+    use quench_runtime::typed_ir::Languages;
+    CHECKED_KINDS.iter().copied().filter(|kind| Type::language(*kind).is_subtype(ty))
+        .fold(Languages::EMPTY, |set, kind| set | Languages::of(kind)).bits()
+        | CHECKED_FAMILIES.iter().copied().filter(|family| Type::languages(*family).is_subtype(ty)).fold(0u16, |set, family| set | family)
+}
+
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
 /// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
 /// where this process's addresses mean nothing, so its loader fills the symbol (`aot_image::Symbol::NarrowUpperWords`,
@@ -4403,7 +4424,31 @@ impl Lowering<'_, '_> {
             None => self.tagged(state, inlined.callee_register),
         };
         let callee_index = usize::from(inlined.callee_register);
-        let (same, proved) = match inlined.target.callee {
+        let (same, proved) = self.callee_binding(state, (frame, exit), callee);
+        if let Some(same) = same { self.branch_on_callee(state, inlined.alternative, same, exit); }
+        if let Some(ty) = proved {
+            state.values[callee_index] = RegisterFact::admit(Fact {
+                ty, representation: Representation::Tagged,
+                binding: BindingTime::Location, proof: Proof::EntryGuard, projection: Projection::Exact,
+            }).expect("an admitted callee and its dominating check");
+        }
+        // A forwarded call is the call of the function it forwards to while its native is the one seen.
+        if let Some((register, through)) = inlined.function_call {
+            let native = self.tagged(state, register);
+            let seen = self.is_identity(native, through);
+            emit_js_guard(&mut self.builder, seen, exit);
+        }
+        self.guard_inlined_receiver(state, frame, exit);
+        self.bind_inlined_registers(state, inlined);
+        true
+    }
+
+    /// The test that `callee` is the one the inlined call of `frame` binds, which `None` where a dominating proof needs
+    /// none, and the type the callee holds where it passes.
+    fn callee_binding(&mut self, state: &mut State, (frame, exit): (usize, ir::Block), callee: ir::Value) -> (Option<ir::Value>, Option<Type>) {
+        let inlined = self.inputs.unit.frames[frame];
+        let callee_index = usize::from(inlined.callee_register);
+        match inlined.target.callee {
             // A dominating proof of the identity needs no compare.
             CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } if state.values[callee_index].value.ty.function_identity() == Some(identity)
                 || self.flow.entry.as_ref().is_some_and(|entry| entry.calls.contains(frame)) =>
@@ -4419,34 +4464,28 @@ impl Lowering<'_, '_> {
                     else { Some(self.function_binding(callee, inlined.target.function)) },
                 Some(Type::function_body(inlined.target.function)),
             ),
-        };
-        if let Some(same) = same {
-            match inlined.alternative {
-                Some(next) => {
-                    let (matched, other) = (self.builder.create_block(), self.builder.create_block());
-                    self.branch_if(same, (matched, &[]), (other, &[]));
-                    self.builder.switch_to_block(other);
-                    let mut other_state = state.clone();
-                    self.continue_at(&mut other_state, next);
-                    self.builder.switch_to_block(matched);
-                }
-                None => emit_js_guard(&mut self.builder, same, exit),
+        }
+    }
+
+    /// Branches on `same`, the callee test of an inlined call: to its next alternative where the call has one, else a miss through `exit`.
+    fn branch_on_callee(&mut self, state: &State, alternative: Option<usize>, same: ir::Value, exit: ir::Block) {
+        match alternative {
+            Some(next) => {
+                let (matched, other) = (self.builder.create_block(), self.builder.create_block());
+                self.branch_if(same, (matched, &[]), (other, &[]));
+                self.builder.switch_to_block(other);
+                let mut other_state = state.clone();
+                self.continue_at(&mut other_state, next);
+                self.builder.switch_to_block(matched);
             }
+            None => emit_js_guard(&mut self.builder, same, exit),
         }
-        if let Some(ty) = proved {
-            state.values[callee_index] = RegisterFact::admit(Fact {
-                ty, representation: Representation::Tagged,
-                binding: BindingTime::Location, proof: Proof::EntryGuard, projection: Projection::Exact,
-            }).expect("an admitted callee and its dominating check");
-        }
-        // A forwarded call is the call of the function it forwards to while its native is the one seen.
-        if let Some((register, through)) = inlined.function_call {
-            let native = self.tagged(state, register);
-            let seen = self.is_identity(native, through);
-            emit_js_guard(&mut self.builder, seen, exit);
-        }
+    }
+
+    /// The callee's registers an inlined call's activation binds: its parameters take the call's arguments and its other
+    /// registers `undefined`.
+    fn bind_inlined_registers(&mut self, state: &mut State, inlined: super::lane_unit::InlinedCall) {
         let callee = self.inputs.program.function(inlined.target.function as usize);
-        self.guard_inlined_receiver(state, frame, exit);
         for register in 0..inlined.registers {
             let destination = inlined.base + register;
             let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
@@ -4455,7 +4494,6 @@ impl Lowering<'_, '_> {
         for (destination, source) in inlined.passed_registers(callee) {
             self.copy(state, destination, source);
         }
-        true
     }
 
     /// Nullish receivers need no boxing only when the body ignores `this`.
