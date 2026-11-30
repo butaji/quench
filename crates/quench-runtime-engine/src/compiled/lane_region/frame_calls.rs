@@ -117,7 +117,13 @@ pub(crate) fn allocate_value(frame: &mut EmitFrame<'_>, stage: &mut Emit<'_, '_>
         }
         None => {}
     }
-    let (helper, arguments) = match allocation {
+    let (helper, arguments) = allocation_call(frame, stage, allocation);
+    frame.allocate(stage, helper, destination, &arguments, proof)
+}
+
+/// The helper an allocation calls, and the arguments it passes (`allocate_value`).
+fn allocation_call(frame: &mut EmitFrame<'_>, stage: &mut Emit<'_, '_>, allocation: Allocation) -> (LaneHelper, Vec<ir::Value>) {
+    match allocation {
         Allocation::Empty | Allocation::Array { length: 0, .. } => unreachable!("an empty allocation is inline"),
         // `numbers` only sizes the backing a Number-only literal starts with; a plain hole array is as exact (`Allocation::Array`).
         Allocation::Array { length, .. } =>
@@ -128,12 +134,7 @@ pub(crate) fn allocate_value(frame: &mut EmitFrame<'_>, stage: &mut Emit<'_, '_>
             (LaneHelper::NewArray, vec![stage.raw_const(Lane::I64, registers.len() as i64), words])
         }
         Allocation::RegExp { site, callee } => {
-            // A callee-argument site passes its call's callee as the register holds it; any other
-            // passes `DELETED`, which is no String method, so the allocator makes a fresh object.
-            let callee = match callee {
-                Some(callee) => <EmitFrame<'_> as quench_runtime::staged::Frame<Emit<'_, '_>>>::tagged(frame, stage, callee),
-                None => stage.raw_const(Lane::I64, Value::DELETED.to_bits() as i64),
-            };
+            let callee = regexp_callee(frame, stage, callee);
             (LaneHelper::NewRegExp, vec![stage.raw_const(Lane::I64, i64::from(site)), callee])
         }
         Allocation::ConstArray { constant, count } =>
@@ -152,8 +153,16 @@ pub(crate) fn allocate_value(frame: &mut EmitFrame<'_>, stage: &mut Emit<'_, '_>
         Allocation::Concat { window } => {
             (LaneHelper::NewConcat, window_arguments(frame, stage, window).to_vec())
         }
-    };
-    frame.allocate(stage, helper, destination, &arguments, proof)
+    }
+}
+
+/// The callee word a RegExp allocation passes: a callee-argument site passes its call's callee as the register holds it; any
+/// other passes `DELETED`, which is no String method, so the allocator makes a fresh object.
+fn regexp_callee(frame: &mut EmitFrame<'_>, stage: &mut Emit<'_, '_>, callee: Option<Register>) -> ir::Value {
+    match callee {
+        Some(callee) => <EmitFrame<'_> as quench_runtime::staged::Frame<Emit<'_, '_>>>::tagged(frame, stage, callee),
+        None => stage.raw_const(Lane::I64, Value::DELETED.to_bits() as i64),
+    }
 }
 
 /// Where an inline allocation finds its record: the cursor, the record reservation's base, the record's size and

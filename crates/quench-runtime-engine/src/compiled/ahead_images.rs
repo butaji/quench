@@ -109,8 +109,9 @@ fn lowered_code(program: &ResidualProgram, unit: &lane_unit::Unit, function: u32
     // receiver under `packet != null`, a field read under a branch) is checked at its entry. Each is
     // checked where the run reaches it; what every run needs is the closed world's to prove.
     let entry = [lane_region::entry_leave(unit)];
-    let mut lowered = lane_region::lower_body(program, function, unit, LaneHelpers::Ahead, fields,
-        global_reads, facts, &entry, &BTreeMap::new(), &[], None, &[], Default::default(), admitted).ok_or("the lane lowering declines")?;
+    let mut lowered = lane_region::lower_body(lane_region::BodyRequest { program, function_id: function, unit, helpers: LaneHelpers::Ahead,
+        fields, global_reads, vm: facts, generic: &entry, direct: &BTreeMap::new(), frame_captures: &[], entry: None, number_reads: &[],
+        views: Default::default(), admitted }).ok_or("the lane lowering declines")?;
     if lowered.region.native == 0 { return Err("no native record"); }
     let native = std::mem::replace(&mut lowered.region.function, ir::Function::new());
     let isa = quench_runtime::vm::jit_backend::ahead_lane_isa(target).ok_or("no lane ISA")?;

@@ -11,13 +11,13 @@ impl Lowering<'_, '_> {
     /// The call-out row (`Operation::call_out`) of `instruction` where this lowering makes it: in a
     /// lane body or loop region, over the unit's registers.
     fn call_out_row(&self, instruction: WideInstruction) -> Option<quench_runtime::staged::Operation<ir::Value, EmitProof>> {
-        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.program))?;
+        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program))?;
         let (call, result) = row.call_out()?;
         // A comparison jump decides by its own lowering (`compare_jumps`); a spread or super call
         // may return its result (`return f(...xs)`), which completes the activation after the call-out.
         (!matches!(row, quench_runtime::staged::Operation::CompareJump { .. })
-            && self.completion.status_and_pc() && (instruction.result_flags() == 0 || returned_call(instruction, &row))
-            && call.operands().registers(&[]).chain(result).all(|register| register < self.unit.registers))
+            && self.analysis.completion.status_and_pc() && (instruction.result_flags() == 0 || returned_call(instruction, &row))
+            && call.operands().registers(&[]).chain(result).all(|register| register < self.inputs.unit.registers))
             .then_some(row)
     }
 
@@ -39,11 +39,11 @@ impl Lowering<'_, '_> {
     /// reads them (`frame::call_out::vm_step`). A raised error leaves at `pc`; a for-in step that
     /// finds no key takes its jump. Whether control falls through.
     pub(crate) fn call_out_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        let Some(Origin::Caller(record)) = self.unit.origins.get(pc).copied() else {
+        let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else {
             self.exit(state, pc as u32);
             return false;
         };
-        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.program)).expect("a call-out record decodes");
+        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program)).expect("a call-out record decodes");
         let row = match self.strict_reference(state, pc, instruction) {
             Some(StrictReference::Resolved) => return true,
             Some(StrictReference::Store(store)) => store,
@@ -77,16 +77,16 @@ impl Lowering<'_, '_> {
     /// The site of the call-out record at `pc`: where the helper decodes it, the registers the body
     /// wrote, and where a status other than completion or a miss ends the body.
     pub(crate) fn call_out_site(&mut self, pc: usize, record: u32, cell: Option<(GlobalSlot, quench_runtime::staged::ShapeFact)>) -> frame::call_out::CallOutSite {
-        frame::call_out::CallOutSite { record, stop: self.call_out_stop(), registers: self.registers_base,
-            properties: self.entry.as_ref().expect("entry facts").receiver.properties, spill: self.spilled(pc), cell }
+        frame::call_out::CallOutSite { record, stop: self.call_out_stop(), registers: self.values.registers_base,
+            properties: self.flow.entry.as_ref().expect("entry facts").receiver.properties, spill: self.spilled(pc), cell }
     }
 
     /// The record of the comparison jump at `pc` where the VM can decide it in place: a body with
     /// the helper, a record of its own, and registers of the unit for operands.
     pub(crate) fn decide_record(&self, pc: usize, operands: [Operand; 2]) -> Option<u32> {
-        let Some(Origin::Caller(record)) = self.unit.origins.get(pc).copied() else { return None };
-        (self.completion.status_and_pc() && operands.iter()
-            .all(|operand| operand.register_index().is_some_and(|register| register < self.unit.registers)))
+        let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else { return None };
+        (self.analysis.completion.status_and_pc() && operands.iter()
+            .all(|operand| operand.register_index().is_some_and(|register| register < self.inputs.unit.registers)))
             .then_some(record)
     }
 
@@ -94,7 +94,7 @@ impl Lowering<'_, '_> {
     /// status: made at the first, filled once at the region's end (`fill_call_out_stop`).
     pub(crate) fn call_out_stop(&mut self) -> ir::Block {
         let builder = &mut self.builder;
-        *self.call_out_stop.get_or_insert_with(|| {
+        *self.effects.call_out_stop.get_or_insert_with(|| {
             let block = super::cold_block(builder);
             builder.append_block_param(block, types::I64);
             block
@@ -103,7 +103,7 @@ impl Lowering<'_, '_> {
 
     /// Fill the call-outs' shared stop (`call_out_stop`), once every site that reaches it is lowered.
     pub(crate) fn fill_call_out_stop(&mut self) {
-        let Some(block) = self.call_out_stop else { return };
+        let Some(block) = self.effects.call_out_stop else { return };
         self.switch_to(block, true);
         let status = self.builder.block_params(block)[0];
         self.stop_by_status(status);
@@ -144,7 +144,7 @@ impl Lowering<'_, '_> {
     /// strict code does where `x` went away. Any other reference stays the call-out it is.
     fn strict_reference(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<StrictReference> {
         if !quench_runtime::staged::strict_reference_step(instruction) || !self.division().folds(BindingTime::Stable) { return None; }
-        let GlobalRead::Slot(slot) = *self.global_reads.get(&pc)? else { return None };
+        let GlobalRead::Slot(slot) = *self.inputs.global_reads.get(&pc)? else { return None };
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Global);
         self.hold_global_slot(state, exit, slot);
         let global = self.raw_const(Lane::I64, slot.global.to_bits() as i64);

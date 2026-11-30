@@ -16,20 +16,20 @@ impl Lowering<'_, '_> {
         if representation == Representation::Int64 {
             // An integer operation's word, evaluated once for the loop (`hoist_pure`), or advanced by its counter's steps.
             self.define(state, instruction.result_register(), raw, RegisterFact::definition(ty, Representation::Int64));
-            self.native += 1;
+            self.effects.native += 1;
             return;
         }
         if representation == Representation::Float64 {
             // A field carried as a raw double (`carries_number`): the register takes the word.
             self.set_number(state, instruction.result_register(), raw);
-            self.native += 1;
+            self.effects.native += 1;
             return;
         }
         if representation == Representation::Int32 && matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
             // Captures have no tagged field-cache consumer. Preserve the
             // admitted view; recovery or a tagged use boxes it on demand.
             self.set_int(state, instruction.result_register(), raw);
-            self.native += 1;
+            self.effects.native += 1;
             return;
         }
         let destination = instruction.result_register();
@@ -43,7 +43,7 @@ impl Lowering<'_, '_> {
             let int = if representation == Representation::Int32 { raw } else { self.raw_unary(Unary::Narrow(Lane::I32), value) };
             self.define_int_view(state, destination, value, int);
         }
-        self.native += 1;
+        self.effects.native += 1;
     }
 
     /// The value of the field read `lookup` at `pc`, which `read` holds since the preheader: the

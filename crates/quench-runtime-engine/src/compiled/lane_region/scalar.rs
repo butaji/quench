@@ -38,7 +38,7 @@ const SCALAR_LEADING_WORDS: usize = 2;
 const ARGUMENT_WORDS: usize = MAX_PARAMETERS + SCALAR_LEADING_WORDS;
 
 /// The words a lane body's entry block takes: context, receiver, captures and register file.
-const ENTRY_WORDS: usize = 4;
+pub(crate) const ENTRY_WORDS: usize = 4;
 
 /// What a scalar entry takes in registers after the context: the function's first `params`
 /// parameters, each a binary64 where its bit of `floats` is set and an int32 otherwise.
@@ -273,17 +273,17 @@ impl Lowering<'_, '_> {
     /// The scalar entry the lowering calls and defines: its own, or the one its body's plan
     /// found (`VmFacts::scalar`).
     pub(crate) fn scalar_abi(&self) -> Option<ScalarAbi> {
-        match self.completion {
+        match self.analysis.completion {
             Completion::Scalar(abi) => Some(abi),
-            _ => self.vm.scalar,
+            _ => self.inputs.vm.scalar,
         }
     }
 
     /// A numeric entry's parameters. A window entry proves each a Number once; a scalar entry
     /// holds each as the number it takes, after its one check of the machine stack.
     pub(crate) fn enter_numeric_parameters(&mut self, state: &mut State, pc: usize, parameters: &[ir::Value]) {
-        let Completion::Scalar(abi) = self.completion else {
-            for register in 0..self.params as Register {
+        let Completion::Scalar(abi) = self.analysis.completion else {
+            for register in 0..self.inputs.params as Register {
                 let miss = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
                 self.number(state, register, miss);
             }
@@ -299,7 +299,7 @@ impl Lowering<'_, '_> {
     /// Leaves at `pc` where this entry has run past the machine stack's budget (`CallContext::stack_limit`),
     /// the one depth check of a run: its recursion calls entries that make their own.
     fn check_native_stack(&mut self, state: &State, pc: usize) {
-        let limit = self.raw_load(Lane::I64, super::super::invariant(), self.context, super::super::CONTEXT_STACK_LIMIT);
+        let limit = self.raw_load(Lane::I64, super::super::invariant(), self.values.context, super::super::CONTEXT_STACK_LIMIT);
         let stack = emit(&mut self.builder).stack_pointer();
         let room = self.raw_compare(Relation::UnsignedGreaterEqual, stack, limit);
         let miss = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
@@ -309,8 +309,8 @@ impl Lowering<'_, '_> {
     /// The callee of the direct call at `pc` if it is of this function itself.
     fn scalar_target(&self, pc: usize) -> Option<&DirectCallee> {
         // SAFETY: the body owns its direct callees for as long as its code runs.
-        let callee = self.direct.get(&pc).and_then(|sites| sites.first()).map(|callee| unsafe { &**callee })?;
-        (callee.target.function == self.function_id && callee.forwarder.is_none()).then_some(callee)
+        let callee = self.inputs.direct.get(&pc).and_then(|sites| sites.first()).map(|callee| unsafe { &**callee })?;
+        (callee.target.function == self.inputs.function_id && callee.forwarder.is_none()).then_some(callee)
     }
 
     /// Whether the call at `pc` is one of this function by its scalar entry: the callee register
@@ -334,15 +334,15 @@ impl Lowering<'_, '_> {
         let miss = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
         let window = ImmediateLayout::call_window_base(instruction.imm());
         let mut arguments = smallvec::SmallVec::<[ir::Value; ARGUMENT_WORDS]>::new();
-        arguments.push(self.context);
-        arguments.push(self.reloc(RelocKind::CaptureWords, self.function_id, captures));
+        arguments.push(self.values.context);
+        arguments.push(self.reloc(RelocKind::CaptureWords, self.inputs.function_id, captures));
         for index in 0..abi.params() {
             let register = window + index as Register;
             arguments.push(if abi.is_float(index) { self.number(state, register, miss) } else { self.int(state, register, miss) });
         }
         let signature = abi.signature(types::I64, self.builder.func.signature.call_conv);
         let signature = quench_runtime::vm::jit_backend::signature_ref(self.builder.func, signature);
-        let cell = self.reloc(RelocKind::EntryCell, self.function_id, cell as u64);
+        let cell = self.reloc(RelocKind::EntryCell, self.inputs.function_id, cell as u64);
         let mut stage = emit(&mut self.builder);
         let entry = stage.entry_target(crate::compiled::slow_paths::EngineEntry::CompiledEntry, crate::compiled::regions::flags(CELL), cell, quench_runtime::staged::call::ENTRY_CELL.scalar_offset);
         let (status, word) = stage.call_entry(signature, entry, &arguments);
@@ -355,7 +355,7 @@ impl Lowering<'_, '_> {
 
     /// The dense capture slots (address, count) in the entry's captures word (`entry_cell::capture_word`).
     pub(crate) fn entry_capture_slots(&mut self) -> (ir::Value, ir::Value) {
-        let word = self.entry_words.1;
+        let word = self.values.entry_words.1;
         self.capture_slots_of(word)
     }
 
@@ -369,8 +369,8 @@ impl Lowering<'_, '_> {
     /// Whether `instruction` at `pc` loads the callee of a self-call by the scalar entry: its
     /// capture, in the entry or in the body that calls it, or its global binding, in the entry.
     pub(crate) fn is_scalar_callee_load(&self, pc: usize, instruction: WideInstruction) -> bool {
-        if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { return self.scalar_abi().is_some() && callee_capture(self.unit, self.direct, pc).is_some(); }
-        quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::ThrowingNameLoad) && matches!(self.completion, Completion::Scalar(_))
+        if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) { return self.scalar_abi().is_some() && callee_capture(self.inputs.unit, self.inputs.direct, pc).is_some(); }
+        quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::ThrowingNameLoad) && matches!(self.analysis.completion, Completion::Scalar(_))
     }
 
     /// The load `is_scalar_callee_load` admits.
@@ -381,8 +381,8 @@ impl Lowering<'_, '_> {
     /// The address of each capture slot a callee read names, from the entry's dense slots: their
     /// bounds are checked here once, so a read is one load and its comparison with the callee.
     fn hold_callee_slots(&mut self, state: &State, pc: usize) {
-        let mut slots: Vec<u16> = (0..self.unit.instructions.len())
-            .filter(|read| callee_capture(self.unit, self.direct, *read).is_some()).map(|read| self.unit.instructions[read].capture_slot()).collect();
+        let mut slots: Vec<u16> = (0..self.inputs.unit.instructions.len())
+            .filter(|read| callee_capture(self.inputs.unit, self.inputs.direct, *read).is_some()).map(|read| self.inputs.unit.instructions[read].capture_slot()).collect();
         slots.sort_unstable();
         slots.dedup();
         if slots.is_empty() { return; }
@@ -391,7 +391,7 @@ impl Lowering<'_, '_> {
         for slot in slots {
             let address = quench_runtime::staged::environment::slot_address(&mut emit(&mut self.builder), values, len, slot, miss)
                 .expect("the emit stage continues past its guards");
-            self.callee_slots.push((slot, address));
+            self.flow.callee_slots.push((slot, address));
         }
     }
 
@@ -399,11 +399,11 @@ impl Lowering<'_, '_> {
     /// that calls it: its value (one load from the entry's held slot, in the entry) compared with that
     /// callee, which the register then holds as a constant. A closure the binding names otherwise leaves the entry to the generic call.
     fn scalar_callee_capture(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        let callee = callee_capture(self.unit, self.direct, pc).expect("a callee capture read has its call").callee;
+        let callee = callee_capture(self.inputs.unit, self.inputs.direct, pc).expect("a callee capture read has its call").callee;
         let miss = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
-        let loaded = match self.completion {
+        let loaded = match self.analysis.completion {
             Completion::Scalar(_) => {
-                let address = self.callee_slots.iter().find(|(slot, _)| *slot == instruction.capture_slot()).map(|(_, address)| *address)
+                let address = self.flow.callee_slots.iter().find(|(slot, _)| *slot == instruction.capture_slot()).map(|(_, address)| *address)
                     .expect("a callee's capture slot is held at entry");
                 emit(&mut self.builder).load_u64(Region::Cells.mutable(), address, 0)
             }
@@ -421,8 +421,8 @@ impl Lowering<'_, '_> {
     /// own load holds as a dependency (`global_read`), is the register's constant. A binding no
     /// dependency holds leaves the entry to the generic call.
     fn scalar_callee(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        let Some(&GlobalRead::Stable { value, ty, .. }) = self.global_reads.get(&pc) else {
-            self.valid = false;
+        let Some(&GlobalRead::Stable { value, ty, .. }) = self.inputs.global_reads.get(&pc) else {
+            self.flow.valid = false;
             return true;
         };
         let proof = super::EmitProof::GlobalRead { miss: None, binding: GlobalBinding::Held { value, ty }, slot: None };

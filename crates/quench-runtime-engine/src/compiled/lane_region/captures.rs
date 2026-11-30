@@ -166,11 +166,11 @@ impl Lowering<'_, '_> {
     /// have stored to the slot.
     pub(crate) fn capture_site(&mut self, state: &mut State, pc: usize, depth: u16,
         admitted_callee: Option<ir::Value>, rooted: RootedRead) -> CaptureSite {
-        let frame = match self.unit.origins.get(pc).copied() {
+        let frame = match self.inputs.unit.origins.get(pc).copied() {
             Some(super::super::lane_unit::Origin::Inlined { frame, .. }) => Some(frame),
             _ => None,
         };
-        let callee = admitted_callee.or_else(|| frame.map(|frame| self.tagged(state, self.unit.frames[frame].callee_register)));
+        let callee = admitted_callee.or_else(|| frame.map(|frame| self.tagged(state, self.inputs.unit.frames[frame].callee_register)));
         let dense = if depth == 0 { self.dense_slots(state, frame, callee) } else { Dense::Absent };
         CaptureSite { dense, callee, walks: depth != 0 || self.rooted_walk(rooted) }
     }
@@ -181,11 +181,11 @@ impl Lowering<'_, '_> {
     fn dense_slots(&mut self, state: &mut State, frame: Option<usize>, callee: Option<ir::Value>) -> Dense {
         match frame {
             None => {
-                let entry = self.entry.as_ref().expect("entry facts");
+                let entry = self.flow.entry.as_ref().expect("entry facts");
                 Dense::Held(self.builder.use_var(entry.capture_values), self.builder.use_var(entry.capture_len), self.builder.use_var(entry.capture_stores))
             }
-            Some(frame) if self.unit.frames[frame].target.identity().is_some() => {
-                let (values, len) = self.frame_captures.get(frame).copied().unwrap_or((0, 0));
+            Some(frame) if self.inputs.unit.frames[frame].target.identity().is_some() => {
+                let (values, len) = self.inputs.frame_captures.get(frame).copied().unwrap_or((0, 0));
                 Dense::Held(self.raw_const(Lane::I64, values as i64), self.raw_const(Lane::I64, len as i64), self.raw_const(Lane::I64, 0))
             }
             Some(_) => callee.map_or(Dense::Absent, |callee| self.admitted_captures(state, callee)),
@@ -200,9 +200,9 @@ impl Lowering<'_, '_> {
         if let Some(&(_, (values, len))) = state.proofs.admitted_captures.iter().find(|(admitted, _)| *admitted == callee) {
             return Dense::Held(values, len, self.raw_const(Lane::I64, 0));
         }
-        let cache = super::super::emit_js_payload_word(&mut self.builder, self.payload,
+        let cache = super::super::emit_js_payload_word(&mut self.builder, self.values.payload,
             std::mem::offset_of!(super::super::JsStepDispatch, call_cache));
-        let (values, len) = super::super::frameless::emit_admitted_captures(&mut self.builder, self.payload, callee, cache);
+        let (values, len) = super::super::frameless::emit_admitted_captures(&mut self.builder, self.values.payload, callee, cache);
         state.proofs.note_admitted_captures(callee, (values, len));
         Dense::Held(values, len, self.raw_const(Lane::I64, 0))
     }
@@ -211,9 +211,9 @@ impl Lowering<'_, '_> {
     /// binding. A loop's read leaves at one until the code has left here: the helper is a call
     /// every value live around the loop is spilled across (`left_here`).
     fn rooted_walk(&self, rooted: RootedRead) -> bool {
-        let loop_code = matches!(self.coverage, Coverage::Loop { .. });
-        rooted != RootedRead::No && self.completion.status_and_pc()
-            && (self.left_here || !loop_code || rooted == RootedRead::OnEntry)
+        let loop_code = matches!(self.analysis.coverage, Coverage::Loop { .. });
+        rooted != RootedRead::No && self.analysis.completion.status_and_pc()
+            && (self.flow.left_here || !loop_code || rooted == RootedRead::OnEntry)
     }
 
     /// A loop's hoisted read of the capture `instruction` names, on the entry edge, with the
@@ -222,7 +222,7 @@ impl Lowering<'_, '_> {
         admitted_callee: Option<ir::Value>, rooted: RootedRead) -> ir::Value {
         let at = (instruction.capture_depth(), instruction.capture_slot());
         let site = self.capture_site(state, pc, at.0, admitted_callee, rooted);
-        let value = read_capture(&mut self.builder, (self.payload, self.helpers), &site, at, exit);
+        let value = read_capture(&mut self.builder, (self.values.payload, self.inputs.helpers), &site, at, exit);
         self.frozen_capture(pc, value, exit)
     }
 
@@ -232,7 +232,7 @@ impl Lowering<'_, '_> {
     /// body, so the fold is sound without an invalidation word.
     fn frozen_capture(&mut self, pc: usize, value: ir::Value, exit: ir::Block) -> ir::Value {
         let Some(quench_runtime::vm::global_facts::GlobalRead::Frozen { value: expected, .. }) =
-            self.global_reads.get(&pc).copied() else { return value };
+            self.inputs.global_reads.get(&pc).copied() else { return value };
         let same = self.is_identity(value, expected);
         emit_js_guard(&mut self.builder, same, exit);
         self.identity_constant(expected)
@@ -241,7 +241,7 @@ impl Lowering<'_, '_> {
     /// The root constant the capture read at `pc` takes (`FactTables::root_constant`), with its
     /// program, where the division folds Stable facts.
     pub(crate) fn root_constant_at(&self, pc: usize) -> Option<(quench_runtime::vm::program_store::ProgramId, Value)> {
-        let found = (self.vm.online?.root_constant)(pc)?;
+        let found = (self.inputs.vm.online?.root_constant)(pc)?;
         self.division().folds(BindingTime::Stable).then_some(found)
     }
 
@@ -255,7 +255,7 @@ impl Lowering<'_, '_> {
         let ty = Type::function(value)?;
         let exit = self.guard_exit(state, pc as u32);
         self.hold_stable(state, exit);
-        self.stable.root_program = Some(program);
+        self.effects.stable.root_program = Some(program);
         let fact = RegisterFact::admit(Fact { ty, representation: Representation::Tagged, binding: BindingTime::Stable,
             proof: Proof::Dependency, projection: Projection::Exact }).expect("a Stable fact's dependency proves any type");
         let word = self.identity_constant(value);
@@ -268,8 +268,8 @@ impl Lowering<'_, '_> {
     fn capture_row(&self, pc: usize, instruction: WideInstruction) -> Option<quench_runtime::staged::Operation<ir::Value, EmitProof>> {
         use quench_runtime::staged::Operation;
         let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)?;
-        let caller = self.completion.status_and_pc()
-            && matches!(self.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)));
+        let caller = self.analysis.completion.status_and_pc()
+            && matches!(self.inputs.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)));
         match row {
             Operation::LoadCapture { depth: 0, .. } => Some(row),
             Operation::LoadCapture { .. } | Operation::StoreCapture { .. } => caller.then_some(row),

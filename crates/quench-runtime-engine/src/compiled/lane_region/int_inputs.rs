@@ -15,17 +15,17 @@ impl Lowering<'_, '_> {
     /// arithmetic (an add, subtraction or product only an index reads), never writes, and the
     /// entry observed to hold an int32.
     fn index_inputs(&self, loops: &[(usize, usize)]) -> Vec<Register> {
-        let header = self.coverage.entry();
+        let header = self.analysis.coverage.entry();
         let Some((_, back)) = loops.iter().copied().filter(|(start, _)| *start == header)
             .max_by_key(|(_, back)| *back) else { return Vec::new() };
-        let body = &self.unit.instructions[header..=back];
+        let body = &self.inputs.unit.instructions[header..=back];
         let written: BTreeSet<Register> = body.iter().flat_map(|instruction| writes(*instruction)).collect();
         let mut inputs: Vec<Register> = (header..).zip(body).filter(|(pc, instruction)| is_integral_arithmetic(**instruction)
             && self.demand_from(pc + 1, usize::from(instruction.result_register())).index_only())
             .flat_map(|(_, instruction)| [instruction.operand_b(), instruction.operand_c()])
             .filter_map(Operand::register_index)
-            .filter(|register| *register < self.unit.caller_registers && !written.contains(register)
-                && self.int_entries.iter().any(|(entry, _)| entry == register) && self.is_live(header, *register)).collect();
+            .filter(|register| *register < self.inputs.unit.caller_registers && !written.contains(register)
+                && self.inputs.int_entries.iter().any(|(entry, _)| entry == register) && self.is_live(header, *register)).collect();
         inputs.sort_unstable();
         inputs.dedup();
         inputs
@@ -50,15 +50,15 @@ impl Lowering<'_, '_> {
     /// conforms it) whose range is narrower than int32 and whose entry fact is int32: what the
     /// entry guards once (`guard_entering_ranges`) and the ranges pass assumes.
     pub(crate) fn entering_ranges(&self, entry: usize) -> Vec<(Register, IntRange)> {
-        let types = self.facts.at(entry);
-        self.int_entries.iter().copied().filter(|&(register, range)| range != IntRange::FULL && self.is_live(entry, register)
+        let types = self.analysis.facts.at(entry);
+        self.inputs.int_entries.iter().copied().filter(|&(register, range)| range != IntRange::FULL && self.is_live(entry, register)
             && types.and_then(|types| types.get(usize::from(register))).is_some_and(|ty| ty.is_subtype(Type::INT32))).collect()
     }
 
     /// Leaves at `pc` where an entering register is outside its range: the guard the ranges pass's
     /// entry state relies on, of each bound tighter than int32's.
     pub(crate) fn guard_entering_ranges(&mut self, state: &mut State, pc: usize) {
-        for (register, range) in self.entering.clone() {
+        for (register, range) in self.flow.entering.clone() {
             let exit = self.guard_exit_for(state, pc as u32, ExitFact::NumberKind);
             let value = self.int(state, register, exit);
             if range.min > IntRange::FULL.min {

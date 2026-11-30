@@ -14,9 +14,9 @@ impl Lowering<'_, '_> {
     /// where the receiver is not finished, and a cross-program plan is the callee's own. The predicate uses
     /// no host, so it is named at the one host type.
     pub(crate) fn initializes_on_construction(&self, function: u32) -> bool {
-        let function = self.program.function(function as usize);
+        let function = self.inputs.program.function(function as usize);
         !function.rest && quench_runtime::vm::Vm::inline_constructible(function)
-            && function.only_initializes_this_fields(&self.program.constants)
+            && function.only_initializes_this_fields(&self.inputs.program.constants)
     }
 
     /// `new callee(...)` by the callee's construct plan (`compiled::lane_construct`): the
@@ -27,10 +27,10 @@ impl Lowering<'_, '_> {
     /// (`dispatch_fast::body_construct_helper`): the callee's plan, else its activation.
     pub(crate) fn construct(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let quench_runtime::bytecode::ConstructArguments::Registers(window) = instruction.construct_arguments() else { return None };
-        let completes = match (instruction.returns_from_frame(), self.unit.origins.get(pc).copied()) {
+        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
             (false, _) if instruction.result_flags() == 0 => None,
             // A static region returns its source PC alone, so the frame's return stays its own.
-            (true, Some(super::super::lane_unit::Origin::Caller(record))) if self.completion.status_and_pc()
+            (true, Some(super::super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc()
                 && instruction.result_flags() == quench_runtime::bytecode::RETURN_REGISTER => Some(record),
             _ => return None,
         };
@@ -38,7 +38,7 @@ impl Lowering<'_, '_> {
         let arguments = self.construct_arguments(state, window);
         let callee = self.tagged(state, instruction.register_b());
         let argc = self.raw_const(Lane::I64, i64::from(window.count));
-        let payload = self.payload;
+        let payload = self.values.payload;
         let this = self.helper_call(LaneHelper::Construct, &[payload, callee, arguments, argc]);
         let built = self.raw_compare_imm(Relation::NotEqual, this, Value::DELETED.to_bits() as i64);
         emit_js_guard(&mut self.builder, built, exit);
@@ -57,8 +57,8 @@ impl Lowering<'_, '_> {
     /// write, passes from the native stack.
     fn construct_arguments(&mut self, state: &mut State, window: quench_runtime::bytecode::RegisterWindow) -> ir::Value {
         let registers = window.base..window.base + window.count;
-        if self.completion.status_and_pc() && registers.end <= self.unit.caller_registers {
-            let base = self.registers_base;
+        if self.analysis.completion.status_and_pc() && registers.end <= self.inputs.unit.caller_registers {
+            let base = self.values.registers_base;
             for register in registers {
                 let bits = self.tagged(state, register);
                 self.store_word(regions::frame(), bits, base, register_offset(register));

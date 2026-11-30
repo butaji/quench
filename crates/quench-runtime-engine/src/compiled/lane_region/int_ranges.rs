@@ -146,7 +146,7 @@ impl Lowering<'_, '_> {
                 let array = self.loop_array(pc, instruction.operand_b().register_index())?;
                 Some(ObservedRead { pc, ty: array.views.observed_kind().and_then(NativeKind::new)?.element_type(), kind: None })
             }).collect();
-        let mut reads: Vec<ObservedRead> = self.observed.0.iter().filter(|read| read.ty != quench_runtime::typed_ir::Type::ANY && typed.iter().all(|seed| seed.pc != read.pc))
+        let mut reads: Vec<ObservedRead> = self.inputs.observed.0.iter().filter(|read| read.ty != quench_runtime::typed_ir::Type::ANY && typed.iter().all(|seed| seed.pc != read.pc))
             .copied().chain(typed.iter().copied()).collect();
         reads.sort_by_key(|read| read.pc);
         reads
@@ -158,19 +158,19 @@ impl Lowering<'_, '_> {
     /// range and the guard proves nothing, yet it leaves every later entry the sample misses.
     pub(crate) fn kept_entering(&self, entry: usize, initial: &[Type], instructions: &[WideInstruction],
         leaders: &quench_runtime::dataflow::BitSet, own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) -> Vec<(Register, IntRange)> {
-        if self.entering.is_empty() { return Vec::new(); }
+        if self.flow.entering.is_empty() { return Vec::new(); }
         let dense = |pc: usize| self.hoisted_access(pc);
         let typed = |pc: usize| self.typed_access(pc);
-        let model = Model { program: self.program, unit: self.unit, generic: self.generic, dense: &dense, typed: &typed };
+        let model = Model { program: self.inputs.program, unit: self.inputs.unit, generic: self.inputs.generic, dense: &dense, typed: &typed };
         let reads = self.element_reads(instructions);
         let signless = self.signless_products(instructions);
-        let seeds = Seeds { contracts: self.facts.contracts(), observed: Observed(&reads), entering: &self.entering, model: Some(model),
+        let seeds = Seeds { contracts: self.analysis.facts.contracts(), observed: Observed(&reads), entering: &self.flow.entering, model: Some(model),
             signless: &signless };
-        let text = Text { entry, instructions, leaders, constants: &self.program.constants, written: &writes, own_shape,
-            native_calls: self.native_calls, raises: &self.raises };
+        let text = Text { entry, instructions, leaders, constants: &self.inputs.program.constants, written: &writes, own_shape,
+            native_calls: self.analysis.native_calls, raises: &self.analysis.raises };
         let facts = facts::analyze_text(&text, initial, seeds);
-        let Some(header) = facts.at(entry) else { return self.entering.clone() };
-        self.entering.iter().copied().filter(|&(register, _)| header.get(usize::from(register))
+        let Some(header) = facts.at(entry) else { return self.flow.entering.clone() };
+        self.flow.entering.iter().copied().filter(|&(register, _)| header.get(usize::from(register))
             .and_then(|ty| ty.int_range()).is_some_and(|range| range != IntRange::FULL)).collect()
     }
 
@@ -179,18 +179,18 @@ impl Lowering<'_, '_> {
         leaders: &quench_runtime::dataflow::BitSet, own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, loops: &[(usize, usize)]) -> IntRanges {
         let dense = |pc: usize| self.hoisted_access(pc);
         let typed = |pc: usize| self.typed_access(pc);
-        let model = Model { program: self.program, unit: self.unit, generic: self.generic, dense: &dense, typed: &typed };
+        let model = Model { program: self.inputs.program, unit: self.inputs.unit, generic: self.inputs.generic, dense: &dense, typed: &typed };
         let reads = self.element_reads(instructions);
         let signless = self.signless_products(instructions);
-        let seeds = Seeds { contracts: self.facts.contracts(), observed: Observed(&reads), entering: &self.entering, model: Some(model),
+        let seeds = Seeds { contracts: self.analysis.facts.contracts(), observed: Observed(&reads), entering: &self.flow.entering, model: Some(model),
             signless: &signless };
-        let text = Text { entry, instructions, leaders, constants: &self.program.constants, written: &writes, own_shape,
-            native_calls: self.native_calls, raises: &self.raises };
+        let text = Text { entry, instructions, leaders, constants: &self.inputs.program.constants, written: &writes, own_shape,
+            native_calls: self.analysis.native_calls, raises: &self.analysis.raises };
         let mut proved = IntRanges::new(instructions.len());
         let mut seen = Seen::default();
         facts::analyze_text(&text, initial, seeds).replay(&text, seeds, |pc, point| self.prove_at((&mut proved, &mut seen), (&model, &signless, instructions), pc, point));
         proved.signless = signless;
-        if self.entry_bounds {
+        if self.analysis.entry_bounds {
             self.prove_loops(&mut proved, &model, Nest { instructions, loops: &self.lowered_loops(loops), hoists: &[] }, &seen);
         }
         proved
@@ -201,30 +201,41 @@ impl Lowering<'_, '_> {
     fn prove_at(&self, (proved, seen): (&mut IntRanges, &mut Seen), (model, signless, instructions): (&Model<'_>, &[usize], &[WideInstruction]),
         pc: usize, point: &Point) {
         let instruction = instructions[pc];
-        if point.overflow_free(&self.program.constants, instruction) { proved.overflow_free.insert(pc); }
+        if point.overflow_free(&self.inputs.program.constants, instruction) { proved.overflow_free.insert(pc); }
         match point.index_proof(model, pc, instruction) {
             facts::IndexProof::Proven => { proved.in_bounds.insert(pc); }
             proof => seen.shapes.extend(self.shape(instructions, pc, point, proof)),
         }
+        self.prove_string_bounds(proved, (pc, instruction), point);
+        let range = point.index_range(&self.inputs.program.constants, instruction, signless.binary_search(&pc).is_ok());
+        if let Some(range) = range {
+            proved.index_ranges.push((pc, range));
+            if self.hoistable(pc, instruction, point) { seen.hoistable.push(pc); }
+        }
+        if point.numeric_store(instruction) { proved.numeric_stores.insert(pc); } else { proved.numeric_stores.remove(pc); }
+        if point.zero_free(&self.inputs.program.constants, instruction) { proved.zero_free.insert(pc); }
+        self.prove_remainder(proved, pc, point, instruction);
+        if self.decidable(instruction, point) { seen.decisions.push(pc); }
+        if let Some(register) = self.int_bound(instruction, point) { seen.bounds.push((pc, register)); }
+    }
+
+    /// Records whether the string read at `pc` (`instruction`) is in bounds at the point: a string whose index the point
+    /// proves non-negative and within the string.
+    fn prove_string_bounds(&self, proved: &mut IntRanges, (pc, instruction): (usize, WideInstruction), point: &Point) {
         if let Some((receiver, index)) = self.string_read(pc, instruction)
             && point.int_range(index).is_some_and(|range| range.min >= 0) && point.string_index_proven(receiver, index) {
             proved.string_bounds.insert(pc);
         } else {
             proved.string_bounds.remove(pc);
         }
-        let range = point.index_range(&self.program.constants, instruction, signless.binary_search(&pc).is_ok());
-        if let Some(range) = range {
-            proved.index_ranges.push((pc, range));
-            if self.hoistable(pc, instruction, point) { seen.hoistable.push(pc); }
-        }
-        if point.numeric_store(instruction) { proved.numeric_stores.insert(pc); } else { proved.numeric_stores.remove(pc); }
-        if point.zero_free(&self.program.constants, instruction) { proved.zero_free.insert(pc); }
+    }
+
+    /// Records the sign proofs of a remainder at `pc`: a non-negative dividend, and a divisor that is nonzero.
+    fn prove_remainder(&self, proved: &mut IntRanges, pc: usize, point: &Point, instruction: WideInstruction) {
         if let Some((dividend, divisor)) = self.remainder_ranges(point, instruction) {
             if dividend.min >= 0 { proved.non_negative_dividend.insert(pc); }
             if divisor.min > 0 || divisor.max < 0 { proved.nonzero_divisor.insert(pc); }
         }
-        if self.decidable(instruction, point) { seen.decisions.push(pc); }
-        if let Some(register) = self.int_bound(instruction, point) { seen.bounds.push((pc, register)); }
     }
 
     /// The register a relation jump at `instruction` orders against an int32 counter, where no int32
@@ -244,7 +255,7 @@ impl Lowering<'_, '_> {
     /// The string and index register of the read at `pc` that reads a string's units at an index: a
     /// `charCodeAt` call of an intrinsic (`native_calls::reads_string`) or an element read by a register.
     fn string_read(&self, pc: usize, instruction: WideInstruction) -> Option<(quench_runtime::bytecode::Register, quench_runtime::bytecode::Register)> {
-        if super::native_calls::reads_string(&self.intrinsics, pc) {
+        if super::native_calls::reads_string(&self.hoists.intrinsics, pc) {
             return Some((instruction.register_c(), quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm())));
         }
         match quench_runtime::staged::Operation::<u64, ()>::of(instruction) {
@@ -273,7 +284,7 @@ impl Lowering<'_, '_> {
         let Some(Operation::<(), ()>::CompareJump { comparison: Comparison::Relation { .. }, left, right, .. }) =
             Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) else { return false };
         let registers = [left, right].map(Operand::register_index);
-        !self.helpers.is_numeric() && registers.iter().all(Option::is_some)
+        !self.inputs.helpers.is_numeric() && registers.iter().all(Option::is_some)
             && registers.iter().flatten().any(|register| point.numberless(*register))
     }
 

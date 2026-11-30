@@ -17,7 +17,7 @@ use super::super::super::operations::NumberArithmetic;
 impl Lowering<'_, '_> {
     /// The loops of `loops` the region lowers whole.
     pub(crate) fn lowered_loops(&self, loops: &[(usize, usize)]) -> Vec<(usize, usize)> {
-        loops.iter().copied().filter(|&(header, back)| self.coverage.lowered(header) && self.coverage.lowered(back)).collect()
+        loops.iter().copied().filter(|&(header, back)| self.analysis.coverage.lowered(header) && self.analysis.coverage.lowered(back)).collect()
     }
 
     /// Whether the arithmetic at `pc` computes an index word from integers: its operands are integer
@@ -25,7 +25,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn hoistable(&self, pc: usize, instruction: WideInstruction, point: &Point) -> bool {
         let integer = |operand: Operand| operand.register_index()
             .map_or_else(|| self.int32_constant(operand).is_some(), |register| point.int_range(register).is_some());
-        arithmetic_of(instruction).is_some_and(|operation| operation != NumberArithmetic::Divide) && !self.generic.contains(&pc)
+        arithmetic_of(instruction).is_some_and(|operation| operation != NumberArithmetic::Divide) && !self.inputs.generic.contains(&pc)
             && integer(instruction.operand_b()) && integer(instruction.operand_c())
             && self.demand_from(pc + 1, usize::from(instruction.result_register())).index_only()
     }
@@ -36,7 +36,7 @@ impl Lowering<'_, '_> {
         candidates.iter().filter_map(|&pc| {
             let instruction = nest.instructions[pc];
             let registers: Vec<Register> = [instruction.operand_b(), instruction.operand_c()].into_iter().filter_map(Operand::register_index).collect();
-            nest.around(pc).into_iter().find(|&span| !self.generic.contains(&span.0) && nest.unwritten(span, &registers))
+            nest.around(pc).into_iter().find(|&span| !self.inputs.generic.contains(&span.0) && nest.unwritten(span, &registers))
                 .map(|(header, _)| Hoist { pc, header })
         }).collect()
     }
@@ -44,7 +44,7 @@ impl Lowering<'_, '_> {
     /// The loop whose entry decides each relation of `candidates` (`Decision`): the outermost one
     /// around it whose body writes neither source.
     pub(crate) fn plan_decisions(&self, nest: Nest<'_>, candidates: &[usize]) -> Vec<Decision> {
-        candidates.iter().filter_map(|&pc| nest.around(pc).into_iter().filter(|&span| !self.generic.contains(&span.0))
+        candidates.iter().filter_map(|&pc| nest.around(pc).into_iter().filter(|&span| !self.inputs.generic.contains(&span.0))
             .find_map(|span| {
                 let instruction = nest.instructions[pc];
                 let sources = [instruction.operand_b(), instruction.operand_c()].map(|operand| operand.register_index()
@@ -58,7 +58,7 @@ impl Lowering<'_, '_> {
     /// its PC whose body writes it nowhere (`Bound`), once per loop and register.
     pub(crate) fn plan_bounds(&self, nest: Nest<'_>, candidates: &[(usize, Register)]) -> Vec<Bound> {
         let mut bounds: Vec<Bound> = candidates.iter().filter_map(|&(pc, register)| nest.around(pc).into_iter().rev()
-            .filter(|&span| !self.generic.contains(&span.0))
+            .filter(|&span| !self.inputs.generic.contains(&span.0))
             .find(|&span| nest.unwritten(span, &[register]))
             .map(|(header, _)| Bound { header, register })).collect();
         bounds.sort_unstable_by_key(|bound| (bound.header, bound.register));
@@ -74,7 +74,7 @@ impl Lowering<'_, '_> {
         let writes = |at: &usize| nest.instructions[*at].written_registers().any(|written| written == register);
         if (span.0..=span.1).filter(writes).count() != 1 { return None; }
         // Back from the jump to its block's leader: the copy is there or nowhere.
-        let block = (span.0..pc).rev().take_while(|at| self.blocks.get(at + 1).is_none_or(Option::is_none));
+        let block = (span.0..pc).rev().take_while(|at| self.analysis.blocks.get(at + 1).is_none_or(Option::is_none));
         let copy = nest.instructions[block.into_iter().find(writes)?];
         let Some(quench_runtime::staged::Operation::<(), ()>::Move { source, .. }) = quench_runtime::staged::Operation::decode(copy, quench_runtime::staged::DecodeContext::EMPTY) else { return None };
         nest.unwritten(span, &[source]).then_some(source)
@@ -82,18 +82,18 @@ impl Lowering<'_, '_> {
 
     /// The operations whose loop is the one at `header`, evaluated on its entering edge from `state`.
     pub(crate) fn hoist_pure(&mut self, state: &mut State, header: usize) {
-        let pcs: Vec<usize> = self.ranges.hoisted().iter().filter(|hoist| hoist.header == header).map(|hoist| hoist.pc).collect();
+        let pcs: Vec<usize> = self.analysis.ranges.hoisted().iter().filter(|hoist| hoist.header == header).map(|hoist| hoist.pc).collect();
         if pcs.is_empty() { return; }
         let exit = self.guard_exit_for(state, header as u32, ExitFact::Element);
         for pc in pcs {
-            let instruction = self.unit.instructions[pc];
+            let instruction = self.inputs.unit.instructions[pc];
             let operation = arithmetic_of(instruction).expect("a hoisted operation is Number arithmetic");
-            let range = self.ranges.index_range(pc).expect("a hoisted operation has an index range");
+            let range = self.analysis.ranges.index_range(pc).expect("a hoisted operation has an index range");
             let word = self.index_word(state, [instruction.operand_b(), instruction.operand_c()], (operation, range), exit)
                 .expect("the operands of a hoisted operation are registers and constants");
             let value = self.builder.declare_var(types::I64);
             self.builder.def_var(value, word);
-            self.hoisted.insert(pc, LoopRead { value, ty: Type::int(super::super::index_math::held(range)),
+            self.hoists.hoisted.insert(pc, LoopRead { value, ty: Type::int(super::super::index_math::held(range)),
                 representation: Representation::Int64, receiver: None, header: None, step: None });
         }
     }
@@ -105,11 +105,11 @@ impl Lowering<'_, '_> {
     /// header, before the loop ran, as each iteration would have left at the test. The jump
     /// reads the held word (`Lowering::decided_jump`).
     pub(crate) fn hoist_decisions(&mut self, state: &mut State, header: usize) {
-        let decisions: Vec<Decision> = self.ranges.decisions().iter().filter(|decision| decision.header == header).copied().collect();
+        let decisions: Vec<Decision> = self.analysis.ranges.decisions().iter().filter(|decision| decision.header == header).copied().collect();
         if decisions.is_empty() { return; }
         let exit = self.guard_exit_for(state, header as u32, ExitFact::Element);
         for Decision { pc, sources, .. } in decisions {
-            let instruction = self.unit.instructions[pc];
+            let instruction = self.inputs.unit.instructions[pc];
             let [left, right] = sources.map(|register| self.tagged(state, register));
             let operator = self.raw_const(Lane::I64, i64::from(instruction.binary_operator_field()));
             let word = self.helper_call(LaneHelper::Decide, &[left, right, operator]);
@@ -117,7 +117,7 @@ impl Lowering<'_, '_> {
             emit_js_guard(&mut self.builder, decided, exit);
             let value = self.builder.declare_var(types::I64);
             self.builder.def_var(value, word);
-            self.hoisted.insert(pc, LoopRead { value, ty: Type::language(quench_runtime::ValueType::Boolean),
+            self.hoists.hoisted.insert(pc, LoopRead { value, ty: Type::language(quench_runtime::ValueType::Boolean),
                 representation: Representation::Tagged, receiver: None, header: None, step: None });
         }
     }
@@ -128,7 +128,7 @@ impl Lowering<'_, '_> {
     /// relations on the Number path, since the header is then generic). The loop's relations then
     /// read the int32 view, which no instruction of the loop writes.
     pub(crate) fn hoist_bounds(&mut self, state: &mut State, header: usize) {
-        let registers: Vec<Register> = self.ranges.bounds().iter().filter(|bound| bound.header == header).map(|bound| bound.register).collect();
+        let registers: Vec<Register> = self.analysis.ranges.bounds().iter().filter(|bound| bound.header == header).map(|bound| bound.register).collect();
         if registers.is_empty() { return; }
         let exit = self.guard_exit_for(state, header as u32, ExitFact::Element);
         for register in registers {

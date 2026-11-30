@@ -66,7 +66,7 @@ impl Lowering<'_, '_> {
     /// Whether another view hoisted around `pc` holds `array`'s array: an append through one
     /// would leave the other's length behind, so neither appends natively.
     fn aliased_view(&mut self, array: LoopArray, pc: usize) -> ir::Value {
-        let others: Vec<LoopArray> = self.loop_arrays.iter()
+        let others: Vec<LoopArray> = self.loops.loop_arrays.iter()
             .filter(|other| other.source != array.source && (other.header..=other.back).contains(&pc))
             .copied().collect();
         let bits = self.array_variables(array).bits;
@@ -84,13 +84,13 @@ impl Lowering<'_, '_> {
     /// Unproves the append room of every dense view hoisted around `pc`, after a helper that
     /// may have changed a prototype or a backing: the next append reserves again.
     pub(crate) fn forget_append_rooms(&mut self, pc: usize) {
-        let arrays: Vec<LoopArray> = self.loop_arrays.iter()
+        let arrays: Vec<LoopArray> = self.loops.loop_arrays.iter()
             .filter(|array| array.views == ElementViews::Dense && (array.header..=array.back).contains(&pc)).copied().collect();
         for array in arrays {
             let room = self.array_variables(array).room;
             let unproved = self.raw_const(Lane::I32, 0);
             self.builder.def_var(room, unproved);
-            if let Some(checked) = self.prototype_clear.get(&array.source).copied() {
+            if let Some(checked) = self.hoists.prototype_clear.get(&array.source).copied() {
                 let unchecked = self.raw_const(Lane::I8, 0);
                 self.builder.def_var(checked, unchecked);
             }

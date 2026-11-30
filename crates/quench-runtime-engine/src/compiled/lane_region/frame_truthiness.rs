@@ -5,6 +5,9 @@ use crate::ext_traits::*;
 use super::*;
 use quench_runtime::staged::Stage;
 
+/// The `flat_truth` word of a value no flat string record decides.
+const FLAT_TRUTH_UNKNOWN: u64 = 2;
+
 /// ToBoolean of `register` as an i8, from its proved representation; a tagged value whose
 /// truthiness needs its cell (`emit_js_tagged_truthiness`) leaves at `miss`.
 #[inline(always)]
@@ -46,7 +49,7 @@ fn cell_truthiness(builder: &mut FunctionBuilder<'_>, payload: ir::Value, helper
     let (undecided, truthy) = quench_runtime::staged::value::tagged_truthiness(&mut stage, bits);
     let word = stage.choose_cold(undecided, |stage| {
         let flat = quench_runtime::staged::string_length::flat_truth(stage, records, bits);
-        let unknown = stage.eq_imm(flat, 2u64);
+        let unknown = stage.eq_imm(flat, FLAT_TRUTH_UNKNOWN);
         stage.choose_cold(unknown, |stage| {
             let address = helpers.target(stage.builder, LaneHelper::Truthy);
             crate::compiled::emit_lane_helper_call(stage.builder, payload, address, &[bits])

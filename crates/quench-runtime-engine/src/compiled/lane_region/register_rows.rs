@@ -9,11 +9,11 @@ impl Lowering<'_, '_> {
     /// The row of `instruction` where it is a plain row whose registers this unit holds, and
     /// this region has the locals it reads.
     fn register_row(&self, instruction: WideInstruction) -> Option<quench_runtime::staged::Operation<ir::Value, EmitProof>> {
-        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.program))?;
+        let row = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program))?;
         let registers = row.registers()?;
         (instruction.result_flags() == 0
-            && registers.into_iter().flatten().all(|register| register < self.unit.registers)
-            && (!self.completion.numeric() || !row.uses_locals()))
+            && registers.into_iter().flatten().all(|register| register < self.inputs.unit.registers)
+            && (!self.analysis.completion.numeric() || !row.uses_locals()))
             .then_some(row)
     }
 
@@ -22,7 +22,7 @@ impl Lowering<'_, '_> {
     fn bounded(&self, pc: usize, row: quench_runtime::staged::Operation<ir::Value, EmitProof>) -> quench_runtime::staged::Operation<ir::Value, EmitProof> {
         use quench_runtime::staged::{NumberOperation::IncDec, Operation::Number, Overflow};
         match row {
-            Number(IncDec { destination, source, decrement, .. }) if self.ranges.overflow_free(pc) =>
+            Number(IncDec { destination, source, decrement, .. }) if self.analysis.ranges.overflow_free(pc) =>
                 Number(IncDec { destination, source, decrement, overflow: Overflow::Wrap }),
             other => other,
         }
