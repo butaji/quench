@@ -83,63 +83,126 @@ impl Vm {
             // The clone keeps the residual alive for the whole iteration, past any switch of `executing`.
             let retained = executing.retained.clone();
             let p = retained.as_deref().unwrap_or(entry_program);
-            let function = self.frames[frame].function as usize;
-            match self.exception_handler_target(p, frame, function, throwing_pc, error) {
+            match self.exception_handler_target(p, frame, self.frames[frame].function as usize, throwing_pc, error) {
                 Ok(target) => return Ok((frame, target)),
                 Err(unhandled) => {
                     self.frames[frame].pc = pc;
                     self.frames[frame].pc_is_resume = true;
-                    let Some(mut pending) = pending_calls.pop() else {
-                        return Err(unhandled);
-                    };
-                    debug_assert_eq!(frame, pending.caller + 1);
-                    let result = Err(unhandled);
-                    let mut failed_frame = self.frames.pop().unwrap();
-                    self.deactivate_frame(&mut failed_frame, &result);
-                    self.pool_frame(failed_frame);
-                    frame = pending.caller;
-                    pc = self.frames[frame].pc;
-                    if let Some(saved) = pending.caller_program.take() {
-                        executing.id = saved.id;
-                        executing.retained = saved.retained;
-                        self.set_active_program(saved.id);
-                    }
-                    *cursor = pending.caller_cursor.unwrap_or_else(|| {
-                        self.general_cursor(
-                            executing.id,
-                            executing.residual(entry_program),
-                            self.frames[frame].function,
-                            fast_lane,
-                        )
-                    });
-                    self.active_registers = self.frames[frame].registers.as_mut_ptr();
-                    throwing_pc = pending.call_pc;
-                    drop(pending.call_guard);
-                    error = match result {
-                        Err(error) => error,
-                        Ok(_) => unreachable!(),
-                    };
-                    // A generator whose activation became a frame finishes with its throw.
-                    if let Some(resume) = pending.completion.take_generator() {
-                        self.abandon_materialized_generator_step(resume);
-                    }
-                    if let Some(step) = pending.completion.take_array_step() {
-                        self.abandon_array_step(*step);
-                    }
-                    // A trap leaving an exported function's frame reaches its JavaScript
-                    // caller as a `RuntimeError`, as the native call's (`call_wasm_exported_function`).
-                    if matches!(pending.completion, CallCompletion::WasmExport(_)) {
-                        error = self.trap_raised_in_javascript(executing.residual(entry_program), error);
-                    }
+                    let (mut pending, unhandled) = Self::pop_abandoned_call(pending_calls, frame, unhandled)?;
+                    error = self.abandon_failed_frame(unhandled);
+                    (frame, pc, throwing_pc) = self.resume_abandoned_caller(entry_program, &mut pending, executing, cursor, fast_lane);
                     // An async callee's or in-place request's abrupt completion settles its
                     // promise, which the call yields; the caller resumes after the call.
-                    error = match self.settle_abandoned_call(executing.residual(entry_program), (frame, pending.destination), &mut pending.completion, error) {
+                    match self.settle_abandoned_pending(entry_program, executing, frame, pending.destination, &mut pending.completion, error) {
                         Ok(()) => return Ok((frame, pc)),
-                        Err(next) => next,
-                    };
+                        Err(next) => error = next,
+                    }
                 }
             }
         }
+    }
+
+    /// The pending call that the frame `frame` returns to, popped: `Err(unhandled)` when there is none.
+    fn pop_abandoned_call(
+        pending_calls: &mut Vec<PendingGeneralCall>,
+        frame: usize,
+        unhandled: JsError,
+    ) -> Result<(PendingGeneralCall, JsError), JsError> {
+        let Some(pending) = pending_calls.pop() else {
+            return Err(unhandled);
+        };
+        debug_assert_eq!(frame, pending.caller + 1);
+        Ok((pending, unhandled))
+    }
+
+    /// Pops and pools the frame that `unhandled` escaped, deactivated with that error, which it returns.
+    fn abandon_failed_frame(&mut self, unhandled: JsError) -> JsError {
+        let result = Err(unhandled);
+        let mut failed_frame = self.frames.pop().unwrap();
+        self.deactivate_frame(&mut failed_frame, &result);
+        self.pool_frame(failed_frame);
+        match result {
+            Err(error) => error,
+            Ok(_) => unreachable!(),
+        }
+    }
+
+    /// Resumes the caller of an abandoned frame: its frame, its resume pc, and the pc of the call it made.
+    /// The abandoned call's guard is released.
+    fn resume_abandoned_caller(
+        &mut self,
+        entry_program: &ResidualProgram,
+        pending: &mut PendingGeneralCall,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) -> (usize, usize, u32) {
+        let frame = pending.caller;
+        let pc = self.frames[frame].pc;
+        self.restore_caller_program(entry_program, frame, pending, executing, cursor, fast_lane);
+        self.active_registers = self.frames[frame].registers.as_mut_ptr();
+        drop(pending.call_guard.take());
+        (frame, pc, pending.call_pc)
+    }
+
+    /// Restores the caller of an abandoned frame as its pending call records it: the program the caller
+    /// runs in, and its cursor (a cold caller's cursor is rebuilt from its function).
+    fn restore_caller_program(
+        &mut self,
+        entry_program: &ResidualProgram,
+        frame: usize,
+        pending: &mut PendingGeneralCall,
+        executing: &mut ExecutingProgram,
+        cursor: &mut GeneralCodeCursor,
+        fast_lane: bool,
+    ) {
+        if let Some(saved) = pending.caller_program.take() {
+            executing.id = saved.id;
+            executing.retained = saved.retained;
+            self.set_active_program(saved.id);
+        }
+        *cursor = pending.caller_cursor.take().unwrap_or_else(|| {
+            self.general_cursor(
+                executing.id,
+                executing.residual(entry_program),
+                self.frames[frame].function,
+                fast_lane,
+            )
+        });
+    }
+
+    /// Abandons the generator and array steps an abandoned call's completion still holds.
+    fn abandon_pending_completion(&mut self, completion: &mut CallCompletion) {
+        // A generator whose activation became a frame finishes with its throw.
+        if let Some(resume) = completion.take_generator() {
+            self.abandon_materialized_generator_step(resume);
+        }
+        if let Some(step) = completion.take_array_step() {
+            self.abandon_array_step(*step);
+        }
+    }
+
+    /// Settles an abandoned call's `error` through its completion: a trap leaving an exported function
+    /// becomes a `RuntimeError` in JavaScript, and an async completion settles its promise. `Ok` when the
+    /// promise took the completion, else the error to propagate.
+    fn settle_abandoned_pending(
+        &mut self,
+        entry_program: &ResidualProgram,
+        executing: &ExecutingProgram,
+        frame: usize,
+        destination: Register,
+        completion: &mut CallCompletion,
+        error: JsError,
+    ) -> Result<(), JsError> {
+        self.abandon_pending_completion(completion);
+        // A trap leaving an exported function's frame reaches its JavaScript
+        // caller as a `RuntimeError`, as the native call's (`call_wasm_exported_function`).
+        let error = if matches!(completion, CallCompletion::WasmExport(_)) {
+            self.trap_raised_in_javascript(executing.residual(entry_program), error)
+        } else {
+            error
+        };
+        self.settle_abandoned_call(executing.residual(entry_program), (frame, destination), completion, error)
     }
 
     pub(super) fn exception_handler_target(
