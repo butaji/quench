@@ -15,6 +15,36 @@ use crate::vm::wtf16::JsString;
 #[cfg(not(stencil_build))]
 use crate::vm::wtf16::Units;
 
+#[path = "strings_trim.rs"]
+mod trim;
+pub use trim::{is_trim_space, trim_bounds};
+
+#[path = "strings_fill.rs"]
+mod fill;
+pub use fill::{pad_into_row, repeat_into_row};
+
+/// The first unit of each surrogate half (`0xD800..=0xDBFF`, `0xDC00..=0xDFFF`), and the units
+/// in each half and in both together.
+const HIGH_SURROGATES_START: u64 = 0xD800;
+const LOW_SURROGATES_START: u64 = 0xDC00;
+const SURROGATE_HALF_UNITS: u64 = 0x400;
+const SURROGATE_RANGE_UNITS: u64 = 0x800;
+/// A surrogate pair's payload: ten bits of its code point, masked and shifted out of the pair.
+const SURROGATE_PAYLOAD_BITS: u64 = 10;
+const SURROGATE_PAYLOAD_MASK: u64 = 0x3FF;
+/// The first code point past the BMP, which a pair's payload is offset by.
+const SUPPLEMENTARY_BASE: u64 = 0x10000;
+/// The unit a lone surrogate becomes (`toWellFormed`).
+const REPLACEMENT_UNIT: u64 = 0xFFFD;
+/// The bytes of a wide unit (a narrow unit is one byte).
+const WIDE_UNIT_BYTES: u64 = 2;
+/// The shift of a pair's high unit in the packed word `push_code_point_units` reads.
+const HIGH_UNIT_SHIFT: u64 = 16;
+/// The top bit of a word: a relative index's sign (`relative_index_row`), and the mark a lone
+/// surrogate's index carries (`lone_surrogate_row`).
+const TOP_BIT: u64 = 63;
+const LONE_MARK: u64 = 1 << TOP_BIT;
+
 /// A flat string's units as the words a row reads: the address of the first, how many there
 /// are, and whether each is two bytes (one) or one (zero).
 #[derive(Clone, Copy)]
@@ -217,7 +247,7 @@ pub fn concrete_char_at(string: ConcreteString<'_>, table: *const Value, index: 
 #[inline(always)]
 pub fn relative_index_row<S: Stage>(stage: &mut S, index: S::Word, length: S::Word, from_end: bool) -> (S::Cond, S::Word) {
     let position = if from_end {
-        let sign = stage.shr_imm(index, 63u64);
+        let sign = stage.shr_imm(index, TOP_BIT);
         let below = stage.ne_imm(sign, 0u64);
         let counted = stage.add(length, index);
         stage.select(below, counted, index)
@@ -253,20 +283,20 @@ pub fn code_point_at_row<S: Stage>(stage: &mut S, wide: bool, units: S::Word, le
     if !wide {
         return first;
     }
-    let from_high = stage.add_imm(first, 0xD800u64.wrapping_neg());
-    let span = stage.constant(0x400);
+    let from_high = stage.add_imm(first, HIGH_SURROGATES_START.wrapping_neg());
+    let span = stage.constant(SURROGATE_HALF_UNITS);
     let high = stage.ult(from_high, span);
     let next = stage.add_imm(index, 1u64);
     let room = stage.ult(next, length);
     let pairable = stage.all(high, room);
     stage.choose(pairable, #[inline(always)] |stage| {
         let second = super::code_units::code_unit(stage, true, units, next);
-        let from_low = stage.add_imm(second, 0xDC00u64.wrapping_neg());
-        let span = stage.constant(0x400);
+        let from_low = stage.add_imm(second, LOW_SURROGATES_START.wrapping_neg());
+        let span = stage.constant(SURROGATE_HALF_UNITS);
         let low = stage.ult(from_low, span);
-        let upper = stage.mul_imm(from_high, 0x400u64);
+        let upper = stage.mul_imm(from_high, SURROGATE_HALF_UNITS);
         let joined = stage.add(upper, from_low);
-        let point = stage.add_imm(joined, 0x10000u64);
+        let point = stage.add_imm(joined, SUPPLEMENTARY_BASE);
         stage.select(low, point, first)
     }, #[inline(always)] |_| first)
 }
@@ -277,15 +307,15 @@ pub fn code_point_at_row<S: Stage>(stage: &mut S, wide: bool, units: S::Word, le
 /// since a low surrogate is never zero. The inverse of `code_point_at_row`.
 #[inline(always)]
 pub fn code_point_units_row<S: Stage>(stage: &mut S, point: S::Word) -> S::Word {
-    let limit = stage.constant(0x10000);
+    let limit = stage.constant(SUPPLEMENTARY_BASE);
     let single = stage.ult(point, limit);
     stage.choose(single, #[inline(always)] |_| point, #[inline(always)] |stage| {
-        let payload = stage.add_imm(point, 0x10000u64.wrapping_neg());
-        let top = stage.shr_imm(payload, 10u64);
-        let high = stage.add_imm(top, 0xD800u64);
-        let bottom = stage.and_imm(payload, 0x3FFu64);
-        let low = stage.add_imm(bottom, 0xDC00u64);
-        let shifted = stage.mul_imm(low, 0x10000u64);
+        let payload = stage.add_imm(point, SUPPLEMENTARY_BASE.wrapping_neg());
+        let top = stage.shr_imm(payload, SURROGATE_PAYLOAD_BITS);
+        let high = stage.add_imm(top, HIGH_SURROGATES_START);
+        let bottom = stage.and_imm(payload, SURROGATE_PAYLOAD_MASK);
+        let low = stage.add_imm(bottom, LOW_SURROGATES_START);
+        let shifted = stage.mul_imm(low, SUPPLEMENTARY_BASE);
         stage.or(high, shifted)
     })
 }
@@ -297,8 +327,8 @@ pub(crate) fn push_code_point_units(units: &mut Vec<u16>, point: u32) {
     let mut stage = super::Concrete::new(std::ptr::null());
     let packed = code_point_units_row(&mut stage, u64::from(point));
     units.push(packed as u16);
-    if packed >> 16 != 0 {
-        units.push((packed >> 16) as u16);
+    if packed >> HIGH_UNIT_SHIFT != 0 {
+        units.push((packed >> HIGH_UNIT_SHIFT) as u16);
     }
 }
 
@@ -321,146 +351,6 @@ pub(crate) fn from_char_code_unit(number: f64) -> u16 {
     crate::value::number_to_u32(number) as u16
 }
 
-/// Whether the code unit `unit` is ECMAScript WhiteSpace or LineTerminator (what `trim` strips):
-/// U+0009..U+000D, U+0020, U+00A0, and, of a wide string, U+1680, U+2000..U+200A, U+2028, U+2029,
-/// U+202F, U+205F, U+3000 and U+FEFF. A narrow unit is at most U+00FF, so it tests the first three.
-#[inline(always)]
-pub fn is_trim_space<S: Stage>(stage: &mut S, width: UnitWidth, unit: S::Word) -> S::Cond {
-    let in_range = |stage: &mut S, first: u64, count: u64| {
-        let offset = stage.add_imm(unit, first.wrapping_neg());
-        let bound = stage.constant(count);
-        stage.ult(offset, bound)
-    };
-    let controls = in_range(stage, 0x09, 5);
-    let space = stage.eq_imm(unit, 0x20u64);
-    let no_break = stage.eq_imm(unit, 0xA0u64);
-    let narrow = stage.any(controls, space);
-    let narrow = stage.any(narrow, no_break);
-    if width == UnitWidth::Narrow {
-        return narrow;
-    }
-    let mut found = narrow;
-    let spaces = in_range(stage, 0x2000, 11);
-    found = stage.any(found, spaces);
-    let separators = in_range(stage, 0x2028, 2);
-    found = stage.any(found, separators);
-    for single in [0x1680u64, 0x202F, 0x205F, 0x3000, 0xFEFF] {
-        let same = stage.eq_imm(unit, single);
-        found = stage.any(found, same);
-    }
-    found
-}
-
-/// The units `trim` keeps of the flat string of `width` at `units`, `length` long: the start and end
-/// left once the whitespace (`is_trim_space`) at the chosen ends is stripped. `trimStart` keeps the
-/// end, `trimEnd` the start. The one body of `trim`, `trimStart` and `trimEnd` for every tier.
-#[inline(always)]
-pub fn trim_bounds<S: Stage>(stage: &mut S, width: UnitWidth, units: S::Word, length: S::Word,
-    (from_start, from_end): (bool, bool)) -> (S::Word, S::Word) {
-    let zero = stage.constant(0);
-    let start = if from_start {
-        let [start] = stage.loop_words([zero], #[inline(always)] |stage, [index]| {
-            let inside = stage.ult(index, length);
-            let space = stage.choose(inside, #[inline(always)] |stage| {
-                let unit = super::code_units::code_unit(stage, width == UnitWidth::Wide, units, index);
-                let space = is_trim_space(stage, width, unit);
-                let (one, none) = (stage.constant(1), stage.constant(0));
-                stage.select(space, one, none)
-            }, #[inline(always)] |stage| stage.constant(0));
-            let more = stage.ne_imm(space, 0u64);
-            (more, [stage.add(index, space)])
-        });
-        start
-    } else {
-        zero
-    };
-    let end = if from_end {
-        let [end] = stage.loop_words([length], #[inline(always)] |stage, [end]| {
-            let inside = stage.ult(start, end);
-            let space = stage.choose(inside, #[inline(always)] |stage| {
-                let last = stage.add_imm(end, u64::MAX);
-                let unit = super::code_units::code_unit(stage, width == UnitWidth::Wide, units, last);
-                let space = is_trim_space(stage, width, unit);
-                let (one, none) = (stage.constant(1), stage.constant(0));
-                stage.select(space, one, none)
-            }, #[inline(always)] |stage| stage.constant(0));
-            let more = stage.ne_imm(space, 0u64);
-            (more, [stage.sub(end, space)])
-        });
-        end
-    } else {
-        length
-    };
-    (start, end)
-}
-
-/// `count` units of a pattern already at the start of the `length` units at `out` (`count`
-/// at most `length`, above zero) doubled through the rest: each copy takes the units written so
-/// far, or the cut still left, so a run of n units takes about log2(n / count) copies.
-#[inline(always)]
-fn double_through<S: Stage>(stage: &mut S, wide: bool, out: S::Word, length: S::Word, count: S::Word) {
-    let unit_bytes = if wide { 2u64 } else { 1 };
-    let more = stage.ult(count, length);
-    stage.choose(more, #[inline(always)] |stage| {
-        let [_] = stage.loop_words([count], #[inline(always)] |stage, [written]| {
-            let left = stage.sub(length, written);
-            let short = stage.ult(left, written);
-            let step = stage.select(short, left, written);
-            let offset = stage.mul_imm(written, unit_bytes);
-            let at = stage.add(out, offset);
-            stage.copy_span(wide, at, out, step);
-            let next = stage.add(written, step);
-            (stage.ult(next, length), [next])
-        });
-        stage.constant(0)
-    }, #[inline(always)] |stage| stage.constant(0));
-}
-
-/// `padStart` or `padEnd`: the `text_length` units at `text` and repeats of the `fill_length`
-/// (non-empty) units at `fill` written to the `length` units at `out` (`length` above
-/// `text_length`), the filler at the end when `at_end`, else at the start. All are of one width.
-/// A one-unit filler is a fill; a longer one is copied once, or its cut, then doubled. The one
-/// body of both builtins for every tier, over the span primitives.
-#[inline(always)]
-pub fn pad_into_row<S: Stage>(stage: &mut S, wide: bool, out: S::Word, length: S::Word, text: S::Word, text_length: S::Word,
-    fill: S::Word, fill_length: S::Word, at_end: bool) {
-    let unit_bytes = if wide { 2u64 } else { 1 };
-    let pad_length = stage.sub(length, text_length);
-    let (text_out, pad_out) = if at_end {
-        let after = stage.mul_imm(text_length, unit_bytes);
-        (out, stage.add(out, after))
-    } else {
-        let after = stage.mul_imm(pad_length, unit_bytes);
-        (stage.add(out, after), out)
-    };
-    stage.copy_span(wide, text_out, text, text_length);
-    let single = stage.eq_imm(fill_length, 1u64);
-    stage.choose(single, #[inline(always)] |stage| {
-        let zero = stage.constant(0);
-        let unit = super::code_units::code_unit(stage, wide, fill, zero);
-        stage.fill_span(wide, pad_out, unit, pad_length);
-        stage.constant(0)
-    }, #[inline(always)] |stage| {
-        let short = stage.ult(pad_length, fill_length);
-        let first = stage.select(short, pad_length, fill_length);
-        stage.copy_span(wide, pad_out, fill, first);
-        double_through(stage, wide, pad_out, pad_length, first);
-        stage.constant(0)
-    });
-}
-
-/// `repeat`: the `unit_length` (non-empty) bytes at `unit` copied through the `length` bytes at
-/// `out`, a whole multiple of them: one copy, then doubled. The one body of the builtin for every tier.
-#[inline(always)]
-pub fn repeat_into_row<S: Stage>(stage: &mut S, out: S::Word, length: S::Word, unit: S::Word, unit_length: S::Word) {
-    let some = stage.ne_imm(length, 0u64);
-    stage.choose(some, #[inline(always)] |stage| {
-        stage.copy_span(false, out, unit, unit_length);
-        double_through(stage, false, out, length, unit_length);
-        stage.constant(0)
-    }, #[inline(always)] |stage| stage.constant(0));
-}
-
 /// One past the first surrogate unit at or after `from` (`from < length`) in the `length` wide
 /// units at `units`, or `length` where there is none: the hot scan of `lone_surrogate_row`, which
 /// tells the two apart by the unit before the answer.
@@ -480,8 +370,8 @@ fn past_surrogate<S: Stage>(stage: &mut S, units: S::Word, length: S::Word, from
 #[inline(always)]
 fn surrogate_at<S: Stage>(stage: &mut S, units: S::Word, index: S::Word) -> S::Cond {
     let unit = super::code_units::code_unit(stage, true, units, index);
-    let from_high = stage.add_imm(unit, 0xD800u64.wrapping_neg());
-    let span = stage.constant(0x800);
+    let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
+    let span = stage.constant(SURROGATE_RANGE_UNITS);
     stage.ult(from_high, span)
 }
 
@@ -498,38 +388,45 @@ pub fn lone_surrogate_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
         let [found] = stage.loop_words([from], #[inline(always)] |stage, [start]| {
             let past = past_surrogate(stage, units, length, start);
             let index = stage.add_imm(past, u64::MAX);
-            let surrogate = surrogate_at(stage, units, index);
-            let step = stage.choose(surrogate, #[inline(always)] |stage| {
-                let unit = super::code_units::code_unit(stage, true, units, index);
-                let from_high = stage.add_imm(unit, 0xD800u64.wrapping_neg());
-                let quarter = stage.constant(0x400);
-                let high = stage.ult(from_high, quarter);
-                let room = stage.ult(past, length);
-                let pairable = stage.all(high, room);
-                let paired = stage.choose(pairable, #[inline(always)] |stage| {
-                    let low = super::code_units::code_unit(stage, true, units, past);
-                    let from_low = stage.add_imm(low, 0xDC00u64.wrapping_neg());
-                    let quarter = stage.constant(0x400);
-                    let is_low = stage.ult(from_low, quarter);
-                    let (one, none) = (stage.constant(1), stage.constant(0));
-                    stage.select(is_low, one, none)
-                }, #[inline(always)] |stage| stage.constant(0));
-                let pair = stage.ne_imm(paired, 0u64);
-                let after = stage.add_imm(past, 1u64);
-                let lone = stage.or_imm(index, 1u64 << 63);
-                stage.select(pair, after, lone)
-            }, #[inline(always)] |stage| stage.or_imm(length, 1u64 << 63));
-            let mark = stage.shr_imm(step, 63u64);
+            let step = lone_surrogate_step(stage, units, length, past, index);
+            let mark = stage.shr_imm(step, TOP_BIT);
             let lone = stage.ne_imm(mark, 0u64);
             let room = stage.ult(step, length);
             let clear = stage.not(lone);
             (stage.all(clear, room), [step])
         });
-        let mark = stage.shr_imm(found, 63u64);
+        let mark = stage.shr_imm(found, TOP_BIT);
         let lone = stage.ne_imm(mark, 0u64);
         let index = stage.and_imm(found, u64::MAX >> 1);
         stage.select(lone, index, length)
     }, #[inline(always)] |_| length)
+}
+
+/// The step `lone_surrogate_row` takes at the surrogate `index` (`past` is one past it): past the
+/// pair when `index` is a high surrogate that `past` completes with a low one, else `index` marked
+/// lone. Where the scan ends with no surrogate (`length`), it marks `length` lone.
+fn lone_surrogate_step<S: Stage>(stage: &mut S, units: S::Word, length: S::Word, past: S::Word, index: S::Word) -> S::Word {
+    let surrogate = surrogate_at(stage, units, index);
+    stage.choose(surrogate, #[inline(always)] |stage| {
+        let unit = super::code_units::code_unit(stage, true, units, index);
+        let from_high = stage.add_imm(unit, HIGH_SURROGATES_START.wrapping_neg());
+        let quarter = stage.constant(SURROGATE_HALF_UNITS);
+        let high = stage.ult(from_high, quarter);
+        let room = stage.ult(past, length);
+        let pairable = stage.all(high, room);
+        let paired = stage.choose(pairable, #[inline(always)] |stage| {
+            let low = super::code_units::code_unit(stage, true, units, past);
+            let from_low = stage.add_imm(low, LOW_SURROGATES_START.wrapping_neg());
+            let quarter = stage.constant(SURROGATE_HALF_UNITS);
+            let is_low = stage.ult(from_low, quarter);
+            let (one, none) = (stage.constant(1), stage.constant(0));
+            stage.select(is_low, one, none)
+        }, #[inline(always)] |stage| stage.constant(0));
+        let pair = stage.ne_imm(paired, 0u64);
+        let after = stage.add_imm(past, 1u64);
+        let lone = stage.or_imm(index, LONE_MARK);
+        stage.select(pair, after, lone)
+    }, #[inline(always)] |stage| stage.or_imm(length, LONE_MARK))
 }
 
 /// `toWellFormed` of the `length` wide units at `units` written to the `length` units at `out`:
@@ -542,14 +439,14 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
         let [_] = stage.loop_words([zero], #[inline(always)] |stage, [from]| {
             let lone = lone_surrogate_row(stage, units, length, from);
             let count = stage.sub(lone, from);
-            let offset = stage.mul_imm(from, 2u64);
+            let offset = stage.mul_imm(from, WIDE_UNIT_BYTES);
             let (source, target) = (stage.add(units, offset), stage.add(out, offset));
             stage.copy_span(true, target, source, count);
             let inside = stage.ult(lone, length);
             stage.choose(inside, #[inline(always)] |stage| {
-                let offset = stage.mul_imm(lone, 2u64);
+                let offset = stage.mul_imm(lone, WIDE_UNIT_BYTES);
                 let at = stage.add(out, offset);
-                let replacement = stage.constant(0xFFFD);
+                let replacement = stage.constant(REPLACEMENT_UNIT);
                 stage.store_u16(Region::HeapMeta.mutable(), at, 0, replacement);
                 stage.constant(0)
             }, #[inline(always)] |stage| stage.constant(0));
@@ -561,125 +458,5 @@ pub fn to_well_formed_row<S: Stage>(stage: &mut S, units: S::Word, length: S::Wo
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::heap::Heap;
-    use crate::staged::Concrete;
-    use crate::staged::value::length_value;
-    use crate::vm::wtf16::{JsString, SHORT_ASCII_CAPACITY};
-
-    fn stage() -> Concrete { Concrete::new(std::ptr::null()) }
-
-    /// The string rows of `value` on the heap's own records at `index`, as words.
-    fn read(heap: &Heap, value: Value, index: Value) -> Option<(Option<u64>, Option<u64>)> {
-        let mut s = stage();
-        let base = heap.string_record_base().map_or(0, |base| base as u64);
-        let string = flat_string(&mut s, base, value.to_bits(), ())?;
-        let code = string_char_code_at(&mut s, string, index.to_bits(), ());
-        let length = length_value(&mut s, string.length, ());
-        Some((code, length))
-    }
-
-    #[test]
-    fn rows_read_every_flat_form_through_the_record() {
-        let mut heap = Heap::new();
-        let long = "k".repeat(SHORT_ASCII_CAPACITY + 5);
-        let forms = [
-            (heap.alloc_string(JsString::from_str("")), Vec::<u16>::new()),
-            (heap.alloc_string(JsString::from_str("hello")), "hello".encode_utf16().collect()),
-            (heap.alloc_string(JsString::from_str(&long)), long.encode_utf16().collect()),
-        ];
-        for (value, units) in forms {
-            for (at, unit) in units.iter().enumerate() {
-                let read = read(&heap, value, Value::integer(at as i32)).unwrap();
-                assert_eq!(read.0, Some(Value::integer(i32::from(*unit)).to_bits()));
-                assert_eq!(read.1, Some(Value::integer(units.len() as i32).to_bits()));
-            }
-            let outside = read(&heap, value, Value::integer(units.len() as i32)).unwrap();
-            assert_eq!(outside.0, Some(Value::NAN.to_bits()), "outside the string");
-            assert_eq!(read(&heap, value, Value::number(0.5)).unwrap().0, None, "a double index leaves");
-        }
-        let wide = heap.alloc_string(JsString::from_units(&[0x61, 0x20ac]));
-        assert!(read(&heap, wide, Value::integer(0)).is_none(), "wide units are behind `Repr::Shared`: the row leaves");
-    }
-
-    #[test]
-    fn a_slice_a_non_string_and_a_missing_base_leave() {
-        let mut heap = Heap::new();
-        let long = JsString::from_str(&"s".repeat(SHORT_ASCII_CAPACITY * 3));
-        let slice = heap.alloc_string(long.substring(1..40));
-        assert!(read(&heap, slice, Value::integer(0)).is_none(), "a slice is no form a row reads");
-        assert!(read(&heap, Value::integer(3), Value::integer(0)).is_none());
-        let empty = Heap::new();
-        assert!(read(&empty, slice, Value::integer(0)).is_none(), "no record base");
-    }
-
-    #[test]
-    fn char_code_at_reads_units_of_either_width_and_answers_nan_outside() {
-        let narrow = Units::Ascii(b"aZ");
-        let wide = [0x61u16, 0x20ac];
-        let wide = Units::Wide(&wide);
-        let at = |units, index: Value| concrete_char_code_at(ConcreteString::Units(units), index).map(Value::to_bits);
-        assert_eq!(at(narrow, Value::integer(1)), Some(Value::integer(0x5a).to_bits()));
-        assert_eq!(at(wide, Value::integer(1)), Some(Value::integer(0x20ac).to_bits()));
-        for index in [2, 100, -1, i32::MIN] {
-            assert_eq!(at(narrow, Value::integer(index)), Some(Value::NAN.to_bits()), "{index} is outside");
-        }
-        assert_eq!(at(Units::Ascii(b""), Value::integer(0)), Some(Value::NAN.to_bits()));
-        assert_eq!(at(narrow, Value::number(0.5)), None, "a double index leaves to the native");
-        assert_eq!(at(narrow, Value::UNDEFINED), None, "an absent index leaves to the native");
-    }
-
-    #[test]
-    fn char_at_answers_ascii_units_from_the_table_and_leaves_the_rest() {
-        let mut table = [Value::UNDEFINED; 128];
-        table[usize::from(b'y')] = Value::integer(7);
-        table[0x7f] = Value::integer(9);
-        let table = table.as_ptr();
-        let wide = [0x61u16, 0x20ac, 0x7f];
-        let wide = Units::Wide(&wide);
-        let at = |units, index: i32| concrete_char_at(ConcreteString::Units(units), table, Value::integer(index));
-        assert_eq!(at(Units::Ascii(b"xy"), 1), Some(Value::integer(7)));
-        assert_eq!(at(Units::Ascii(b"xy"), 0), None, "a unit with no string yet leaves to the native");
-        assert_eq!(at(wide, 1), None, "a unit past ASCII leaves");
-        assert_eq!(at(wide, 2), Some(Value::integer(9)), "the last ASCII unit stays");
-        assert_eq!(at(wide, 3), None, "outside leaves for the native's empty string");
-        assert_eq!(at(wide, -1), None);
-        assert_eq!(concrete_char_at(ConcreteString::Units(wide), table, Value::number(1.5)), None);
-        let no_table: *const Value = std::ptr::null();
-        assert_eq!(concrete_char_at(ConcreteString::Units(wide), no_table, Value::integer(2)), None, "no table yet");
-    }
-
-    /// The ECMAScript WhiteSpace and LineTerminator units, as the specification lists them.
-    fn spec_space(unit: u16) -> bool {
-        matches!(unit, 0x09..=0x0D | 0x20 | 0xA0 | 0x1680 | 0x2000..=0x200A | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 | 0xFEFF)
-    }
-
-    #[test]
-    fn trim_space_is_the_specification_set_for_every_unit() {
-        for unit in 0..=u16::MAX {
-            assert_eq!(is_trim_space(&mut stage(), UnitWidth::Wide, u64::from(unit)), spec_space(unit), "{unit:#x}");
-        }
-        for unit in 0..=u8::MAX {
-            assert_eq!(is_trim_space(&mut stage(), UnitWidth::Narrow, u64::from(unit)), spec_space(u16::from(unit)), "{unit:#x}");
-        }
-    }
-
-    #[test]
-    fn trim_bounds_strip_the_chosen_ends() {
-        let narrow = |text: &[u8], ends| {
-            let (start, end) = trim_bounds(&mut stage(), UnitWidth::Narrow, text.as_ptr() as u64, text.len() as u64, ends);
-            (start, end)
-        };
-        assert_eq!(narrow(b"", (true, true)), (0, 0));
-        assert_eq!(narrow(b"   ", (true, true)), (3, 3));
-        assert_eq!(narrow(b"   ", (false, true)), (0, 0));
-        assert_eq!(narrow(b" \t a b \n", (true, true)), (3, 6));
-        assert_eq!(narrow(b" \t a b \n", (true, false)), (3, 9));
-        assert_eq!(narrow(b" \t a b \n", (false, true)), (0, 6));
-        assert_eq!(narrow(b"\xa0x\xa0", (true, true)), (1, 2));
-        let wide: Vec<u16> = [0xFEFF, 0x3000, 0x41, 0x2028, 0x42, 0x205F].to_vec();
-        let (start, end) = trim_bounds(&mut stage(), UnitWidth::Wide, wide.as_ptr() as u64, wide.len() as u64, (true, true));
-        assert_eq!((start, end), (2, 5));
-    }
-}
+#[path = "strings_tests.rs"]
+mod tests;
