@@ -3500,18 +3500,23 @@ mod tests {
         assert!(timed_out);
     }
 
-    #[test]
-    fn checkpoint_round_trips_and_validates_fixture_inputs() {
-        let directory = std::env::temp_dir().join(format!(
-            "quench-bench-checkpoint-{}-{}",
-            std::process::id(),
-            now_ns()
-        ));
-        fs::create_dir(&directory).expect("create checkpoint test directory");
-        let fixture_path = directory.join("fixture.js");
-        fs::write(&fixture_path, "// pinned fixture\n").expect("write fixture");
-        let report_path = directory.join("report.json");
-        let expected = SuiteRecord {
+    /// The host record of the checkpoint fixture: fixed strings and counts, so resume metadata compares equal.
+    fn checkpoint_test_host() -> HostRecord {
+        HostRecord {
+                uname: "test host".into(),
+                rustc: "rustc test".into(),
+                model: Some("test model".into()),
+                memory_bytes: Some(1),
+                memory_limit_bytes: Some(1),
+                cpu_quota: Some("400000 100000".into()),
+                logical_cpus: Some(4),
+                process_metrics_backend: "wait4 test".into(),
+        }
+    }
+
+    /// The checkpoint record a fresh run of one fixture writes; `fixture_path` is its only selected fixture.
+    fn checkpoint_expected_record(fixture_path: &std::path::Path) -> SuiteRecord {
+        SuiteRecord {
             schema: super::SUITE_REPORT_SCHEMA,
             suite: super::Suite::JetStream3,
             jit_mode: super::JitMode::Jit,
@@ -3532,16 +3537,7 @@ mod tests {
                 checkout_clean: true,
                 fixture_set_matches: true,
             },
-            host: HostRecord {
-                uname: "test host".into(),
-                rustc: "rustc test".into(),
-                model: Some("test model".into()),
-                memory_bytes: Some(1),
-                memory_limit_bytes: Some(1),
-                cpu_quota: Some("400000 100000".into()),
-                logical_cpus: Some(4),
-                process_metrics_backend: "wait4 test".into(),
-            },
+            host: checkpoint_test_host(),
             quench_release_build: true,
             engines: Vec::new(),
             suite_inputs: Vec::new(),
@@ -3549,7 +3545,21 @@ mod tests {
             fixtures: BTreeMap::new(),
             complete: false,
             qualification_ready: false,
-        };
+        }
+    }
+
+    #[test]
+    fn checkpoint_round_trips_and_validates_fixture_inputs() {
+        let directory = std::env::temp_dir().join(format!(
+            "quench-bench-checkpoint-{}-{}",
+            std::process::id(),
+            now_ns()
+        ));
+        fs::create_dir(&directory).expect("create checkpoint test directory");
+        let fixture_path = directory.join("fixture.js");
+        fs::write(&fixture_path, "// pinned fixture\n").expect("write fixture");
+        let report_path = directory.join("report.json");
+        let expected = checkpoint_expected_record(&fixture_path);
         let mut saved = expected.clone();
         saved.fixtures.insert(
             fixture_path.display().to_string(),
