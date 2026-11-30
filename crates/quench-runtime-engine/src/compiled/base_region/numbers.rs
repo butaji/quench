@@ -251,10 +251,14 @@ impl EntryReads {
 /// row (`Decoded::number`, nothing else set) whose stencil leaves on any other operand (`leaves_on_other`), and
 /// which is no `Concat` variant.
 pub(crate) fn self_checking(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
-    let bare = row.heap.is_none() && row.step.is_none() && row.global.is_none() && row.base.is_none() && row.also.is_none()
-        && row.atom.is_none() && row.folded.is_none() && row.instanceof.is_none() && row.lexical.is_none() && row.add.is_none()
-        && row.name.is_none() && row.ic.is_none() && row.declined.is_none() && row.holder.is_none() && row.cell.is_none() && !row.class_read
-        && !row.proven && !row.checked && !row.admitted && !row.recheck;
+    // The facts a row binds, each of which a row that a Number's own operation is `self_checking` leaves unset.
+    let bound = [
+        row.heap.is_some(), row.step.is_some(), row.global.is_some(), row.base.is_some(), row.also.is_some(),
+        row.atom.is_some(), row.folded.is_some(), row.instanceof.is_some(), row.lexical.is_some(), row.add.is_some(),
+        row.name.is_some(), row.ic.is_some(), row.declined.is_some(), row.holder.is_some(), row.cell.is_some(),
+        row.class_read, row.proven, row.checked, row.admitted, row.recheck,
+    ];
+    let bare = !bound.contains(&true);
     bare && leaves_on_other(row.kind) && variant_of(row.kind, kinds) != Variant::Concat
 }
 

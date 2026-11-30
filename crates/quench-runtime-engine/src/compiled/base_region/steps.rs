@@ -157,26 +157,37 @@ fn chained(parts: Vec<CallPart>, spills: usize, owned: Vec<Box<quench_bjit::call
 pub(crate) fn plan_step(decoded: &Decoded, layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned, String> {
     match decoded.step.ok_or("plan_step: no step")? {
         Step::Leave => leave(pc),
-        Step::Helper => plan_helper(layout, pc, decoded, (step_helper(decoded, helpers), helpers)),
-        Step::CallOut => plan_helper(layout, pc, decoded, (LaneHelper::VmStep, helpers)),
-        Step::Allocate => plan_helper(layout, pc, decoded, (LaneHelper::AllocateStep, helpers)),
+        step @ (Step::Helper | Step::CallOut | Step::Allocate) => plan_helper(layout, pc, decoded, (helper_of_step(step, decoded, helpers), helpers)),
         Step::Throw => plan_throw(layout, pc, helpers),
         Step::Catch => plan_catch(decoded, layout, pc, helpers),
         Step::Switch => Err("switch: planned as a compare tree (plan_row)".into()),
         Step::Fast(fast) => plan_guarded(decoded, fast, layout, pc, Some(plan_helper(layout, pc, decoded, (step_helper(decoded, helpers), helpers))?), helpers),
         Step::Guard(fast) => plan_guarded(decoded, fast, layout, pc, None, helpers),
-        Step::Return => {
-            let register = match decoded.a {
-                Some(Source::Register(register)) => register,
-                _ => return Err("return: no register".into()),
-            };
-            let mut parts = completion(layout, pc, register)?;
-            let mut first = parts.remove(0);
-            first.post = parts;
-            Ok(first)
-        }
+        Step::Return => plan_return(decoded, layout, pc),
         Step::Call(shape) => plan_call(layout, shape, pc, helpers),
     }
+}
+
+/// The helper a helper, call-out or allocation step runs: its own step helper where it has one (`step_helper`), else the
+/// interpreter's call-out or allocation step.
+fn helper_of_step(step: Step, decoded: &Decoded, helpers: LaneHelpers) -> LaneHelper {
+    match step {
+        Step::CallOut => LaneHelper::VmStep,
+        Step::Allocate => LaneHelper::AllocateStep,
+        _ => step_helper(decoded, helpers),
+    }
+}
+
+/// The plan of a `Return` of the register `decoded.a` names: the completion of the activation with it (`completion`).
+fn plan_return(decoded: &Decoded, layout: &Layout, pc: u32) -> Result<Planned, String> {
+    let register = match decoded.a {
+        Some(Source::Register(register)) => register,
+        _ => return Err("return: no register".into()),
+    };
+    let mut parts = completion(layout, pc, register)?;
+    let mut first = parts.remove(0);
+    first.post = parts;
+    Ok(first)
 }
 
 /// The helper that makes the step of `decoded`: its instruction's typed helper (`Decoded::own_step`) where the table has
@@ -357,6 +368,12 @@ fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -
     if helpers == LaneHelpers::Ahead && let Some(callee) = layout.callees(shape.call_pc).first() {
         name_records(&mut parts, &record, crate::aot_image::Symbol::CallRecord { function: layout.id, pc: shape.call_pc, callee: callee.function });
     }
+    note_call(layout, shape, choice);
+    chained(parts, spills.len(), record)
+}
+
+/// Notes a planned call: its direct or helper row in the totals, a helper row at the focus of the fallback trace.
+fn note_call(layout: &Layout, shape: CallShape, choice: Choice) {
     note(|totals, _| if choice == Choice::Direct { totals.direct_calls += 1 } else { totals.helper_calls += 1 });
     if choice != Choice::Direct && quench_runtime::fallback::on() {
         quench_runtime::fallback::note_at_focus(quench_runtime::fallback::Fallback::HelperCall,
@@ -364,7 +381,6 @@ fn plan_call(layout: &Layout, shape: CallShape, pc: u32, helpers: LaneHelpers) -
     }
     #[cfg(test)]
     if choice == Choice::Direct { super::note_fast(shape.op); }
-    chained(parts, spills.len(), record)
 }
 
 #[path = "steps/branches.rs"]

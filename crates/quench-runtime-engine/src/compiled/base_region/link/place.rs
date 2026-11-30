@@ -48,6 +48,28 @@ fn symbol_sites(rows: &[Placed], symbols: &[Symbolic], head: usize) -> Result<Ve
 /// in layout order: the hot rows first, so nothing cold sits between them. Also the code offset of
 /// each row and, for a loop region, of the resume thunk (`entry_resume`), which follows the stubs;
 /// each resume stub's `jumps` is patched to its row.
+/// Patches each jump's displacement to its target row (`patch_jump`), the rows starting at `head`.
+fn patch_jumps(code: &mut [u8], head: usize, starts: &[usize], jumps: &[Jump]) -> Result<(), String> {
+    for jump in jumps {
+        patch_jump(code, head + starts[jump.row], starts[jump.target] as i64 - starts[jump.row] as i64)?;
+    }
+    Ok(())
+}
+
+/// Clears the displacement field of each symbolic branch: it arrives carrying the stencil's placeholder displacement in its
+/// immediate, which ld64 reads as an addend (`ARM64_RELOC_ADDEND` is what it would need); the loader patches the branch, so
+/// its field starts at zero.
+fn clear_branch_addends(code: &mut [u8], sites: &[SymbolSite]) -> Result<(), String> {
+    for site in sites {
+        if site.class == quench_bjit::BRANCH26 {
+            let field = code.get_mut(site.offset..site.offset + BRANCH_INSTRUCTION_BYTES).ok_or("a symbolic branch is outside its code")?;
+            let word = u32::from_le_bytes(field.try_into().expect("four-byte instruction"));
+            field.copy_from_slice(&(word & !BRANCH_IMMEDIATE_MASK).to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn place_rows(ending: Ending, rows: &[Placed], (exits, routines): (&[Vec<Target>], &[Vec<u8>]), jumps: &[Jump], proven_row: usize, symbols: &[Symbolic]) -> Result<(Vec<u8>, Vec<usize>, usize, Vec<SymbolSite>), String> {
     let head = thunk_len(ending)?;
     let resume: &[u8] = if ending == Ending::Region { &routine("entry_resume")?.code } else { &[] };
@@ -65,20 +87,9 @@ pub(crate) fn place_rows(ending: Ending, rows: &[Placed], (exits, routines): (&[
     // not overlap them.
     let fallback = base as usize;
     let _ = stitcher::place_rows(&mut code, head, rows, |row, kind| Exit::Address(addresses[row].get(kind as usize).copied().unwrap_or(fallback)));
-    for jump in jumps {
-        patch_jump(&mut code, head + starts[jump.row], starts[jump.target] as i64 - starts[jump.row] as i64)?;
-    }
+    patch_jumps(&mut code, head, &starts, jumps)?;
     let sites = symbol_sites(rows, symbols, head)?;
-    // A symbolic branch arrives carrying the stencil's placeholder displacement in its immediate,
-    // which ld64 reads as an addend (`ARM64_RELOC_ADDEND` is what it would need); the loader
-    // patches the branch, so its field starts at zero.
-    for site in &sites {
-        if site.class == quench_bjit::BRANCH26 {
-            let field = code.get_mut(site.offset..site.offset + BRANCH_INSTRUCTION_BYTES).ok_or("a symbolic branch is outside its code")?;
-            let word = u32::from_le_bytes(field.try_into().expect("four-byte instruction"));
-            field.copy_from_slice(&(word & !BRANCH_IMMEDIATE_MASK).to_le_bytes());
-        }
-    }
+    clear_branch_addends(&mut code, &sites)?;
     let proven_at = head + starts.get(proven_row).copied().unwrap_or(0);
     let thunk_bytes = thunk(ending, head, proven_at)?;
     debug_assert_eq!(thunk_bytes.len(), head);

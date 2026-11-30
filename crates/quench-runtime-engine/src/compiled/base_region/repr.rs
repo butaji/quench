@@ -140,8 +140,23 @@ fn kind_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Opt
     match kind {
         Kind::Not => Some(Representation::Tagged),
         _ if operands == Some(Representation::Tagged) => Some(Representation::Tagged),
+        _ => rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened)),
+    }
+}
+
+/// The representation of a rounding or absolute value of an int32 (or wider) operand, which stays int32 unless widened.
+fn rounded_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Option<Representation> {
+    match kind {
         Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Round if !widened && operands >= Some(Representation::Int32) => Some(Representation::Int32),
         Kind::Abs if !widened && operands == Some(Representation::Int32) => Some(Representation::Int32),
+        _ => None,
+    }
+}
+
+/// The representation of an arithmetic or math kind's result over its operands' representation (`widened`: the operands
+/// were widened to Numbers past their int32 speculation).
+fn arithmetic_repr(kind: Kind, operands: Option<Representation>, widened: bool) -> Option<Representation> {
+    match kind {
         Kind::Neg | Kind::Sqrt | Kind::Floor | Kind::Ceil | Kind::Trunc | Kind::Abs | Kind::Round | Kind::Min | Kind::Max
         | Kind::Fround | Kind::Sign => Some(Representation::Float64),
         Kind::Imul | Kind::Clz32 => Some(Representation::Int32),

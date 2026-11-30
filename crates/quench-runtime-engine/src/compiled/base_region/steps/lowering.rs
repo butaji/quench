@@ -50,11 +50,19 @@ fn fast_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
         Some(Operation::RequireObjectCoercible { .. }) => staged_plain_arm(instruction, numeric::row_names::STAGED_COERCIBLE),
         Some(Operation::Unary { .. }) => staged_unary_arm(instruction),
         Some(Operation::TypeofString { .. } | Operation::TypeofTest { .. }) => typeof_arm(instruction.unary_operator()),
-        // The naming is a recorded site (`names`); a binary with a Number constant operand has no
-        // `Operation::Binary` (it takes registers only), so both ask the staged meaning.
-        _ if means(instruction, Meaning::SetFunctionName) => names::of(known, instruction).map(names::Name::heap),
-        _ if means(instruction, Meaning::Binary) => staged_binary_arm(instruction, known),
-        _ => None,
+        _ => meaning_arm(instruction, known),
+    }
+}
+
+/// The fast arm of an instruction the staged operation does not name: a function name's (`names`) or a binary's, which a
+/// binary with a Number constant operand has no `Operation::Binary` for (it takes registers only), so both ask the staged meaning.
+fn meaning_arm(instruction: WideInstruction, known: Known) -> Option<Heap> {
+    if means(instruction, Meaning::SetFunctionName) {
+        names::of(known, instruction).map(names::Name::heap)
+    } else if means(instruction, Meaning::Binary) {
+        staged_binary_arm(instruction, known)
+    } else {
+        None
     }
 }
 
@@ -151,18 +159,23 @@ fn allocates_object(instruction: WideInstruction) -> bool {
 /// it has none (`Step::Guard`); a name store or `typeof` is a call-out where the table has the VM step
 /// helper's address; a fixed-shape object is the allocation step (`allocates_object`); every other instruction, and
 /// every one without the address, leaves (`Step::Leave`), an image body's as a JIT body's.
+/// The step of an instruction no fast arm takes and no step helper runs in place: the interpreter's call-out where its VM step
+/// is addressed and the instruction calls out, else a leave.
+fn out_of_line(instruction: WideInstruction, vm_step: bool) -> Step {
+    if vm_step && calls_out(instruction) { Step::CallOut } else { Step::Leave }
+}
+
 pub(crate) fn lowering(instruction: WideInstruction, known: Known, helpers: LaneHelpers) -> Step {
     let addressed = |helper| call_plan::helper_address(helpers, helper).is_some();
     if addressed(LaneHelper::AllocateStep) && allocates_object(instruction) {
         return Step::Allocate;
     }
-    let called_out = || if addressed(LaneHelper::VmStep) && calls_out(instruction) { Step::CallOut } else { Step::Leave };
     let in_place = addressed(LaneHelper::Step) && steps_in_place(instruction);
     let fast = fast_arm(instruction, known).or_else(|| adds::of(known, instruction).map(adds::Add::heap));
     match fast {
         Some(fast @ Heap::Add { .. }) if !in_place => Step::Guard(fast),
         _ if addressed(LaneHelper::Step) && instruction.op().raises() => Step::Throw,
-        _ if !in_place => called_out(),
+        _ if !in_place => out_of_line(instruction, addressed(LaneHelper::VmStep)),
         Some(fast) => Step::Fast(fast),
         None => Step::Helper,
     }

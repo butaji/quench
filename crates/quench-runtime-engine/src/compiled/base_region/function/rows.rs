@@ -48,29 +48,37 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     let plain = instruction.without_return();
     if plain.op().steps_on_owner() { return Some(LaneHelper::OwnerStep); }
     // A value step over registers and constants alone (`value_steps::activation_value_step` reads no local in a frame).
-    let held = |operand: quench_runtime::bytecode::Operand| matches!(operand.kind(), Some(quench_runtime::bytecode::OperandKind::Register | quench_runtime::bytecode::OperandKind::Constant));
-    let operands = match plain.op().value_step() {
-        Some(quench_runtime::bytecode::ValueStep::Unary) => true,
-        Some(_) => held(plain.operand_b()) && held(plain.operand_c()),
-        None => false,
-    };
-    if operands && instruction.result_flags() == 0 { return Some(LaneHelper::ValueStep); }
+    if value_operands(plain) && instruction.result_flags() == 0 { return Some(LaneHelper::ValueStep); }
+    if instruction.result_flags() != 0 { return None; }
     // A closure captures its owner's binding environment, a frame's or an activation's (`base_body::closure_step`).
-    if instruction.result_flags() == 0 && quench_runtime::staged::makes_closure(plain.op()) { return Some(LaneHelper::ClosureStep); }
+    if quench_runtime::staged::makes_closure(plain.op()) { return Some(LaneHelper::ClosureStep); }
     // An array literal's element define (`base_body::define_element_step`).
-    if instruction.result_flags() == 0 && matches!(quench_runtime::staged::Operation::<(), ()>::decode_literal(instruction, ()), Some(quench_runtime::staged::Operation::DefineElement { .. })) {
+    if matches!(quench_runtime::staged::Operation::<(), ()>::decode_literal(instruction, ()), Some(quench_runtime::staged::Operation::DefineElement { .. })) {
         return Some(LaneHelper::DefineElementStep);
     }
     // An allocation the lane's allocator makes (`base_body::allocation_step`).
-    if instruction.result_flags() == 0 && quench_runtime::staged::Allocation::decode(instruction, &[]).is_some() { return Some(LaneHelper::AllocationStep); }
+    if quench_runtime::staged::Allocation::decode(instruction, &[]).is_some() { return Some(LaneHelper::AllocationStep); }
     // Any other step the staged row makes as a call-out (`staged::CallOut`, not a decision a jump reads) is the VM's call-out
     // over the running frame (`base_body::call_out_step`).
-    let call = quench_runtime::staged::Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY).and_then(|row| row.call_out());
-    if instruction.result_flags() == 0 && !plain.op().control_flow_layout().jumps()
-        && call.is_some_and(|(call, _)| !matches!(call, quench_runtime::staged::CallOut::Decide { .. })) {
-        return Some(LaneHelper::CallOutStep);
+    if call_out_step(instruction, plain) { return Some(LaneHelper::CallOutStep); }
+    (quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst)).then_some(LaneHelper::ConstantStep)
+}
+
+/// Whether the operands of `plain` are a value step's: a unary step always, else its operands are registers or constants.
+fn value_operands(plain: WideInstruction) -> bool {
+    let held = |operand: quench_runtime::bytecode::Operand| matches!(operand.kind(), Some(quench_runtime::bytecode::OperandKind::Register | quench_runtime::bytecode::OperandKind::Constant));
+    match plain.op().value_step() {
+        Some(quench_runtime::bytecode::ValueStep::Unary) => true,
+        Some(_) => held(plain.operand_b()) && held(plain.operand_c()),
+        None => false,
     }
-    (instruction.result_flags() == 0 && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst)).then_some(LaneHelper::ConstantStep)
+}
+
+/// Whether `instruction` is a call-out step: a staged row that makes a call-out other than a decision a jump reads.
+fn call_out_step(instruction: WideInstruction, plain: WideInstruction) -> bool {
+    let call = quench_runtime::staged::Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY).and_then(|row| row.call_out());
+    !plain.op().control_flow_layout().jumps()
+        && call.is_some_and(|(call, _)| !matches!(call, quench_runtime::staged::CallOut::Decide { .. }))
 }
 
 /// Whether a row may be followed by the completion of the activation with its result: it falls

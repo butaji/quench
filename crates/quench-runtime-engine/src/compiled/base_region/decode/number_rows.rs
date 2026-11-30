@@ -8,35 +8,9 @@ use super::*;
 /// The row of a numeric instruction: `None` when the instruction is not one, `Some(None)` when it
 /// is one a row cannot take.
 pub(crate) fn numeric_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::{NumberOperation, Operation};
-    let copy = || Decoded::number(Kind::Move, Some(instruction.result_register()), Some(Source::Register(instruction.register_b())), None, None);
     let plain = instruction.result_flags() == 0;
-    // The moves and jumps by the staged operation the instruction denotes (`Operation::decode`).
-    match Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) {
-        Some(Operation::Move { .. }) => return Some(plain.then(copy)),
-        // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
-        // it, and a function's row proves it itself (`checked`).
-        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => return Some(plain.then(|| Decoded { checked: true, ..copy() })),
-        Some(Operation::Jump) => return Some(Some(Decoded::number(Kind::Jump, None, None, None, Some(instruction.jump_target())))),
-        Some(Operation::JumpIf { register, taken }) => return Some(Some(truthiness_jump(instruction, register, taken))),
-        // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
-        // of Numbers, which the loop's entry guards and its rows prove its operands are.
-        Some(Operation::CompareJump { comparison, left, right, negate: true }) => return Some(relation_jump(numbers, instruction, comparison, (left, right)).ok()),
-        // `!x`: the boolean of its truthiness.
-        Some(Operation::LogicalNot { destination, source }) =>
-            return Some(plain.then(|| Decoded::number(Kind::Not, Some(destination), Some(Source::Register(source)), None, None))),
-        // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
-        // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
-        // the row takes as `Decoded::hole` (the stencil's hole 3).
-        // A register operand only: the row reads its operand from a frame slot.
-        Some(Operation::Number(NumberOperation::IntCase { destination, source, minimum, maximum, count: _ })) => return Some(source.register_index().filter(|_| plain).map(|source| Decoded {
-            hole: u64::from(maximum as u32),
-            ..Decoded::number(Kind::IntCase, Some(destination), Some(Source::Register(source)), Some(Source::Constant(Value::integer(minimum).to_bits())), None)
-        })),
-        Some(Operation::Number(NumberOperation::IncDec { destination, source, decrement, .. })) => return Some(plain.then(|| Decoded::number(
-            if decrement { Kind::Sub } else { Kind::Add }, Some(destination), Some(Source::Register(source)),
-            Some(Source::Constant(Value::integer(1).to_bits())), None))),
-        _ => {}
+    if let Some(row) = staged_row(numbers, instruction) {
+        return Some(row);
     }
     // `-x` and `+x`: the Number unary the interpreter's operations name (`NumberUnary`).
     if let Some(operation) = quench_runtime::vm::operations::NumberUnary::from_js_instruction(instruction.op(), instruction.imm()) {
@@ -52,6 +26,41 @@ pub(crate) fn numeric_row(numbers: Numbers, instruction: WideInstruction) -> Opt
         return Some(binary(numbers, instruction).ok().filter(|_| plain));
     }
     None
+}
+
+/// The row of an instruction the staged operation it denotes names (`Operation::decode`): the moves, jumps and Number
+/// operations of the loop's own kinds. `None` where the operation is none of them (the caller goes on).
+fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<Decoded>> {
+    use quench_runtime::staged::{NumberOperation, Operation};
+    let copy = || Decoded::number(Kind::Move, Some(instruction.result_register()), Some(Source::Register(instruction.register_b())), None, None);
+    let plain = instruction.result_flags() == 0;
+    // The moves and jumps by the staged operation the instruction denotes (`Operation::decode`).
+    match Operation::<(), ()>::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) {
+        Some(Operation::Move { .. }) => Some(plain.then(copy)),
+        // A Number operand is its own numeric value: the loop's entry guards and its own rows prove
+        // it, and a function's row proves it itself (`checked`).
+        Some(Operation::Number(NumberOperation::ToNumeric { .. })) => Some(plain.then(|| Decoded { checked: true, ..copy() })),
+        Some(Operation::Jump) => Some(Some(Decoded::number(Kind::Jump, None, None, None, Some(instruction.jump_target())))),
+        Some(Operation::JumpIf { register, taken }) => Some(Some(truthiness_jump(instruction, register, taken))),
+        // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
+        // of Numbers, which the loop's entry guards and its rows prove its operands are.
+        Some(Operation::CompareJump { comparison, left, right, negate: true }) => Some(relation_jump(numbers, instruction, comparison, (left, right)).ok()),
+        // `!x`: the boolean of its truthiness.
+        Some(Operation::LogicalNot { destination, source }) =>
+            Some(plain.then(|| Decoded::number(Kind::Not, Some(destination), Some(Source::Register(source)), None, None))),
+        // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
+        // the row takes as `Decoded::hole` (the stencil's hole 3).
+        // A register operand only: the row reads its operand from a frame slot.
+        Some(Operation::Number(NumberOperation::IntCase { destination, source, minimum, maximum, count: _ })) => Some(source.register_index().filter(|_| plain).map(|source| Decoded {
+            hole: u64::from(maximum as u32),
+            ..Decoded::number(Kind::IntCase, Some(destination), Some(Source::Register(source)), Some(Source::Constant(Value::integer(minimum).to_bits())), None)
+        })),
+        // `++`/`--`: the int32 update by one (the row's overflow leaves, as the staged one does).
+        Some(Operation::Number(NumberOperation::IncDec { destination, source, decrement, .. })) => Some(plain.then(|| Decoded::number(
+            if decrement { Kind::Sub } else { Kind::Add }, Some(destination), Some(Source::Register(source)),
+            Some(Source::Constant(Value::integer(1).to_bits())), None))),
+        _ => None,
+    }
 }
 
 /// A jump on `register`'s truthiness: taken where it is truthy (`taken`, `JumpTrue`) or falsy.

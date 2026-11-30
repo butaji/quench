@@ -9,6 +9,9 @@ use super::*;
 /// Subtrees of at most this many slots are a chain of leaves rather than a split.
 const LINEAR: usize = 4;
 
+/// The divisor that halves a subtree's slot range at its middle.
+const HALVES: usize = 2;
+
 /// A node of the tree: a split of the slots at `Split` (`slot >= value` falls through), a leaf for one slot, or the
 /// unconditional jump to the last slot of its range.
 #[derive(Clone, Copy)]
@@ -32,7 +35,7 @@ fn build(nodes: &mut Vec<(Node, Option<usize>)>, targets: &[Option<u32>], low: u
         nodes.push((Node::Jump(high - 1), None));
         return first;
     }
-    let middle = (low + high) / 2;
+    let middle = (low + high) / HALVES;
     let split = nodes.len();
     nodes.push((Node::Split(middle as i32), None));
     build(nodes, targets, middle, high);
