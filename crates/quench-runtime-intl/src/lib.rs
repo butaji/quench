@@ -51,6 +51,10 @@ pub(crate) mod intl_prelude {
     pub use crate::intl_namespace::IntlNamespaceVm;
     pub use crate::intl_number;
     pub use crate::intl_number::IntlNumberVm;
+    pub(crate) use crate::intl_number::{
+        IntlNumberFormatVm, IntlNumberOptionsVm, IntlNumberPartsVm, IntlNumberRangeVm,
+        IntlNumberResolvedVm,
+    };
     pub use crate::intl_plural_rules;
     pub(crate) use crate::intl_plural_rules::IntlPluralRulesSelectVm;
     pub use crate::intl_plural_rules::IntlPluralRulesVm;
