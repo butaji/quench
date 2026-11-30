@@ -491,6 +491,18 @@ struct NumberReturn {
     fact: VerifiedFact,
 }
 
+/// A named read `get_field` lowers: its base and lookup, the register it reads and the one it defines, the sink it stores
+/// to (with the register that owns it) and the record it completes the activation at.
+struct NamedRead {
+    base: quench_runtime::bytecode::FieldBase,
+    lookup: FieldLookup,
+    register: Option<Register>,
+    destination: Register,
+    sink: Option<(Atom, u16)>,
+    sink_owner: Option<Register>,
+    completes: Option<u32>,
+}
+
 /// One invariant read `hoist_reads` makes on its loop's entry edge: its instruction, the loop-field it carries, and the
 /// exit its admissions leave through.
 struct HoistSite {
@@ -5379,89 +5391,115 @@ impl Lowering<'_, '_> {
     /// storing a sink, a direct array's `length`, a whole-program prototype value, the proofs
     /// the value carries), with the value itself one `GetField` row (`field_value`).
     fn get_field(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        // A returning read completes the activation with its value, at a caller record; an
-        // inlined callee's is the unit's read, move and jump (`lane_unit`).
-        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
-            (false, _) => None,
-            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(record),
-            (true, _) => return None,
-        };
+        let completes = self.read_completion(pc, instruction)?;
         // A nested lookup is a chain of reads from one base, each through its own site; a
         // guard that fails anywhere in it leaves at the instruction, whose reads have no effect.
         // A nested lookup that writes the current `this` stores the chain's value to `this`'s
         // sink field too, after its reads (`FieldSite::sink`).
-        // An inlined frame's nested site names its base, and its sink's `this`, by the callee's
-        // registers: they are the frame's (`lane_unit::InlinedCall`).
-        let frame = match self.inputs.unit.origins.get(pc) {
-            Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(self.inputs.unit.frames[*frame]),
-            _ => None,
-        };
         let base = self.field_base(pc, instruction)?;
         let (parts, sink) = self.field_chain(instruction)?;
-        let sink_owner = frame.map(|frame| frame.receiver);
-        if instruction.writes_current_this() && sink.is_none() {
-            return None;
-        }
-        let register = base.register_index();
-        if register.is_some_and(|register| register >= self.inputs.unit.registers)
-            || (base != quench_runtime::bytecode::FieldBase::THIS && register.is_none())
-        {
-            return None;
-        }
-        let destination = instruction.result_register();
-        let lookup = instruction.field_lookup()?;
+        if !self.named_read_valid(instruction, base, sink.is_some()) { return None; }
+        let read = NamedRead { base, lookup: instruction.field_lookup()?, register: base.register_index(), destination: instruction.result_register(),
+            sink, sink_owner: self.inlined_receiver(pc), completes };
         // An OSR region's static field read answers from the entry record, as the verified
         // lowering's does: the value the field held at entry, which the loop does not write.
         if sink.is_none() && completes.is_none() && !instruction.writes_current_this()
             && let Some(Some(word)) = self.inputs.entry_fields.get(pc).copied()
         {
-            let exit = self.guard_exit(state, pc as u32);
-            let held = HeldRead { entry_word: Some(word), ..HeldRead::default() };
-            let bits = self.field_value(state, (base, lookup), &[], held, exit)?;
-            // A register's `length` read is an int32 to the facts (`osr_compile::observed_reads`).
-            if register.is_some() && super::reads_length(self.inputs.program, instruction) {
-                let integer = is_int_tagged(&mut self.builder, bits);
-                emit_js_guard(&mut self.builder, integer, exit);
-                let int = self.raw_unary(Unary::Narrow(Lane::I32), bits);
-                self.set_int(state, destination, int);
-            } else {
-                self.set_tagged(state, destination, bits);
-            }
-            return Some(true);
+            return self.entry_field_read(state, pc, instruction, &read, word);
         }
         let exit = self.guard_exit(state, pc as u32);
         let (first, rest) = parts.split_first()?;
-        // A direct array's `length` is its record's, an int32.
-        if let (Some(register), [], None, None) = (register, rest, sink, completes)
-            && super::names_length(self.inputs.program, first.0)
-        {
-            let length = self.length_read(state, pc, register, *first, exit, None);
-            self.set_int(state, destination, length);
-            return Some(true);
-        }
-        let field = self.plain_field(instruction, register, sink.is_none() && completes.is_none())?;
+        if self.direct_array_length(state, pc, &read, (first, rest), exit) { return Some(true); }
+        let field = self.plain_field(instruction, read.register, sink.is_none() && completes.is_none())?;
         // A whole-program prototype value: read the field once here as data, require the
         // value the closed program gives it, then fold it. A changed prototype fails the
         // guard and leaves to the shared body.
         if rest.is_empty() && sink.is_none() && completes.is_none()
             && !instruction.writes_current_this()
-            && self.fold_frozen_field(state, (base, lookup), *first, destination, exit)
+            && self.fold_frozen_field(state, (base, read.lookup), *first, read.destination, exit)
         {
             return Some(true);
         }
+        self.chain_field_read(state, pc, instruction, &read, (&parts, field), exit)
+    }
+
+    /// The record a returning read completes the activation at: `Some(None)` for a read that does not return. A returning
+    /// read completes the activation with its value, at a caller record; an inlined callee's is the unit's read, move
+    /// and jump (`lane_unit`). `None` where the read does not lower.
+    fn read_completion(&self, pc: usize, instruction: WideInstruction) -> Option<Option<u32>> {
+        match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
+            (false, _) => Some(None),
+            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(Some(record)),
+            (true, _) => None,
+        }
+    }
+
+    /// The receiver register of the inlined frame the instruction at `pc` runs in. An inlined frame's nested site names
+    /// its base, and its sink's `this`, by the callee's registers: they are the frame's (`lane_unit::InlinedCall`).
+    fn inlined_receiver(&self, pc: usize) -> Option<Register> {
+        match self.inputs.unit.origins.get(pc) {
+            Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(self.inputs.unit.frames[*frame].receiver),
+            _ => None,
+        }
+    }
+
+    /// Whether a named read from `base` lowers: a `this`-writing read has its sink, and a base is a register in the unit or `this`.
+    fn named_read_valid(&self, instruction: WideInstruction, base: quench_runtime::bytecode::FieldBase, has_sink: bool) -> bool {
+        if instruction.writes_current_this() && !has_sink {
+            return false;
+        }
+        let register = base.register_index();
+        !(register.is_some_and(|register| register >= self.inputs.unit.registers)
+            || (base != quench_runtime::bytecode::FieldBase::THIS && register.is_none()))
+    }
+
+    /// An OSR region's static field read, answered from the entry record's `word`.
+    fn entry_field_read(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, read: &NamedRead, word: u32) -> Option<bool> {
+        let exit = self.guard_exit(state, pc as u32);
+        let held = HeldRead { entry_word: Some(word), ..HeldRead::default() };
+        let bits = self.field_value(state, (read.base, read.lookup), &[], held, exit)?;
+        // A register's `length` read is an int32 to the facts (`osr_compile::observed_reads`).
+        if read.register.is_some() && super::reads_length(self.inputs.program, instruction) {
+            let integer = is_int_tagged(&mut self.builder, bits);
+            emit_js_guard(&mut self.builder, integer, exit);
+            let int = self.raw_unary(Unary::Narrow(Lane::I32), bits);
+            self.set_int(state, read.destination, int);
+        } else {
+            self.set_tagged(state, read.destination, bits);
+        }
+        Some(true)
+    }
+
+    /// A direct array's `length` is its record's, an int32. Whether the read was one, and is lowered.
+    fn direct_array_length(&mut self, state: &mut State, pc: usize, read: &NamedRead, (first, rest): (&(Atom, u16), &[(Atom, u16)]), exit: ir::Block) -> bool {
+        if let (Some(register), [], None, None) = (read.register, rest, read.sink, read.completes)
+            && super::names_length(self.inputs.program, first.0)
+        {
+            let length = self.length_read(state, pc, register, *first, exit, None);
+            self.set_int(state, read.destination, length);
+            return true;
+        }
+        false
+    }
+
+    /// A chain's read: the value `field_value` reads through the chain's sites `parts`, the sink's store and the
+    /// completion or definition the read makes of it.
+    fn chain_field_read(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, read: &NamedRead,
+        (parts, field): (&[(Atom, u16)], Option<(Option<Register>, Atom)>), exit: ir::Block) -> Option<bool> {
         let known = field.and_then(|(owner, atom)| state.proofs.fields.iter().copied()
             .find(|field| field.owner == owner && field.atom == atom));
-        #[cfg(test)] if known.is_some() { record_field_forward(first.1); }
+        #[cfg(test)] if known.is_some() { record_field_forward(parts[0].1); }
         let held = HeldRead { known: known.map(|field| field.value), ..HeldRead::default() };
-        let value = self.field_value(state, (base, lookup), &parts, held, exit)?;
-        if let Some((atom, site)) = sink {
-            self.sink_store(state, sink_owner, (atom, site), value, exit)?;
+        let value = self.field_value(state, (read.base, read.lookup), parts, held, exit)?;
+        if let Some((atom, site)) = read.sink {
+            self.sink_store(state, read.sink_owner, (atom, site), value, exit)?;
         }
-        if let Some(record) = completes {
+        if let Some(record) = read.completes {
             self.return_value(record, value);
             return Some(false);
         }
-        self.define_field_read(state, pc, instruction, value, (field, rest.is_empty(), known), exit);
+        self.define_field_read(state, pc, instruction, value, (field, parts.len() == 1, known), exit);
         Some(true)
     }
 
