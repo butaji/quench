@@ -68,21 +68,30 @@ fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
     }
 }
 
-#[test]
-fn native_widening_edges_retire_readers_before_guest_store() {
-    #[derive(Clone, Copy)]
-    enum Edge { Store, Domain, Pointer }
-    for edge in [Edge::Store, Edge::Domain, Edge::Pointer] {
-        let program = quench_runtime::Engine::specialize(
+#[derive(Clone, Copy)]
+enum Edge { Store, Domain, Pointer }
+
+fn function_named(program: &ResidualProgram, name: &str) -> usize {
+    program.functions.iter().position(|body| body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)).unwrap()
+}
+
+/// The widening program of `native_widening_edges_retire_readers_before_guest_store`, run once.
+fn widening_program_and_vm() -> (ResidualProgram, Vm) {
+    let program = quench_runtime::Engine::specialize(
             "var receiver={edgeValue:1,a:2,b:3}; function read(){var n=0;for(var i=0;i<5;i++)n=(n+receiver.edgeValue)|0;return n;} function write(x){receiver.edgeValue=x;} function make(n){return function store(){this.edgeValue=n;};} var setter=make(0.5);setter.call(receiver);write(1);read();",
             "native-widening-edge.js").unwrap();
-        let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-        quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-        vm.programs.enable_js_lane_methods();
-            let reader = program.functions.iter().position(|body|
-            body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "read")).unwrap();
-        let writer = program.functions.iter().position(|body|
-            body.header().name.is_some_and(|atom| &program.atoms[atom as usize] == "write")).unwrap();
+    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
+    vm.programs.enable_js_lane_methods();
+    (program, vm)
+}
+
+#[test]
+fn native_widening_edges_retire_readers_before_guest_store() {
+    for edge in [Edge::Store, Edge::Domain, Edge::Pointer] {
+        let (program, mut vm) = widening_program_and_vm();
+        let reader = function_named(&program, "read");
+        let writer = function_named(&program, "write");
         // merge: HEAD found the register-receiver store (`base: Some`, not strict).
         let store = program.function(writer).instructions().find(|i| matches!(quench_runtime::staged::Operation::<u64, ()>::of(*i),
             Some(quench_runtime::staged::Operation::SetField { base: Some(_), strict: false, .. }))).unwrap();
@@ -91,12 +100,9 @@ fn native_widening_edges_retire_readers_before_guest_store() {
         assert!(!method.dependencies.slots.is_empty());
         let published = { let (mut facts, programs) = vm.fact_watch(); programs.publish_lane_method(method, &mut facts) }.unwrap();
         let active = published.lease().unwrap();
-        let atom = vm.intern_atom("receiver");
-        let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-        let shape = vm.heap_reads().object(receiver).unwrap().shape();
-        let slot = vm.shape_slot(shape, store.atom_index()).unwrap();
-        let residual = (&program as *const ResidualProgram).addr() as u64;
-        let machine = (&mut vm as *mut Vm).addr() as u64;
+        let atom = vm.intern_atom("receiver"); let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
+        let shape = vm.heap_reads().object(receiver).unwrap().shape(); let slot = vm.shape_slot(shape, store.atom_index()).unwrap();
+        let residual = (&program as *const ResidualProgram).addr() as u64; let machine = (&mut vm as *mut Vm).addr() as u64;
         // Each edge uses the same live VM/program and exact slot as a native
         // region; rejection must precede the guest store or raw pointer escape.
         let admitted = unsafe {
