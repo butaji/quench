@@ -30,7 +30,7 @@ const ISLAMIC_MONTHS_EN: &[&str] = &[
     "Dhuʻl-Hijjah",
 ];
 
-fn localized_calendar_month_name(
+pub(super) fn localized_calendar_month_name(
     fields: &DateTimeFields,
     style: &str,
     locale: Option<&str>,

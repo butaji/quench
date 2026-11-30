@@ -22,7 +22,7 @@ pub(super) fn format_duration_parts(
     let mut groups: Vec<Vec<DurationPart>> = Vec::new();
     let mut need_separator = false;
     let mut show_negative = negative;
-    for (index, (unit, raw)) in DURATION_UNITS.iter().zip(fields).enumerate() {
+    for (index, (&unit, raw)) in DURATION_UNITS.iter().zip(fields).enumerate() {
         let unit_style = &options.units[index];
         let (number, combined) = unit_number(options, fields, index);
         if is_omitted_unit(options, fields, index, (raw, &number), need_separator) {
@@ -151,7 +151,7 @@ fn start_unit_group(
 fn push_unit_number(
     group: &mut Vec<DurationPart>,
     options: &DurationFormatOptions,
-    (unit, unit_style): (&str, &str),
+    (unit, unit_style): (&'static str, &str),
     (raw, number): (f64, &str),
     (need_separator, signed): (bool, bool),
 ) {

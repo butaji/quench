@@ -1,5 +1,6 @@
 use super::*;
 
+#[quench_macros::ext(IntlDurationFormatOptionsVm)]
 impl Vm {
     pub(super) fn resolve_duration_format_options(
         &mut self,

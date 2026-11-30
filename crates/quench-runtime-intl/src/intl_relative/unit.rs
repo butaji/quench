@@ -1,5 +1,3 @@
-use super::*;
-
 const AUTO_PREVIOUS_OFFSET: f64 = -1.0;
 const AUTO_PHRASES: &[(&str, [&str; 3])] = &[
     ("day", ["yesterday", "today", "tomorrow"]),

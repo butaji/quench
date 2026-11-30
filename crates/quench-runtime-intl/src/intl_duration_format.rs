@@ -4,7 +4,8 @@ use quench_runtime::units::DECIMAL_RADIX;
 mod options;
 mod parts;
 
-use options::*;
+use options::IntlDurationFormatOptionsVm;
+
 use parts::format_duration_parts;
 
 const DURATION_FORMAT_LOCALE_SLOT: &str = "\0quench:intl-duration-format-locale";

@@ -2,12 +2,12 @@ use crate::intl_prelude::*;
 use std::ops::RangeInclusive;
 
 pub(crate) const ALPHA2_LENGTH: usize = 2;
-const SCRIPT_CODE_LENGTH: usize = 4;
+pub(crate) const SCRIPT_CODE_LENGTH: usize = 4;
 const CURRENCY_CODE_LENGTH: usize = 3;
-const REGION_DIGIT_LENGTH: usize = 3;
-const VARIANT_DIGIT_LENGTH: usize = 4;
-const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
-const LONG_SUBTAG_LENGTHS: RangeInclusive<usize> = 5..=8;
+pub(crate) const REGION_DIGIT_LENGTH: usize = 3;
+pub(crate) const VARIANT_DIGIT_LENGTH: usize = 4;
+pub(crate) const SHORT_LANGUAGE_LENGTHS: RangeInclusive<usize> = 2..=3;
+pub(crate) const LONG_SUBTAG_LENGTHS: RangeInclusive<usize> = 5..=8;
 const SUBTAG_LENGTHS: RangeInclusive<usize> = 2..=8;
 const CALENDAR_LENGTHS: RangeInclusive<usize> = 3..=8;
 const ENGLISH_LANGUAGE_NAMES: &[(&str, &str)] = &[

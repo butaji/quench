@@ -1,5 +1,6 @@
 use super::*;
 
+#[quench_macros::ext(IntlPluralRulesResolvedVm)]
 impl Vm {
     pub(super) fn plural_rules_resolved_options(
         &mut self,

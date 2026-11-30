@@ -1,5 +1,9 @@
 mod options;
 mod resolved;
+pub(crate) mod select;
+
+use options::IntlPluralRulesOptionsVm;
+pub(crate) use select::IntlPluralRulesSelectVm;
 
 use crate::intl_prelude::*;
 use quench_runtime::units::DECIMAL_RADIX;

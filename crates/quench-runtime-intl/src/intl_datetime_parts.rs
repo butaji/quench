@@ -3,10 +3,8 @@ use chrono::{Datelike, Timelike};
 mod names;
 mod reorder;
 
-use names::{
-    cyclic_year_name, day_period_value, era_code_value, format_weekday,
-    localized_calendar_month_name,
-};
+use names::{cyclic_year_name, day_period_value, era_code_value, format_weekday, month_value};
+use reorder::reorder_numeric_date_parts;
 
 const FIRST_MONTH_NUMBER: u32 = 1;
 const MONTHS_PER_YEAR: usize = 12;

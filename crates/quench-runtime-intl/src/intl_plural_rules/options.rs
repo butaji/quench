@@ -24,6 +24,7 @@ struct PluralOptionReads {
     trailing_zero_display: String,
 }
 
+#[quench_macros::ext(IntlPluralRulesOptionsVm)]
 impl Vm {
     pub(super) fn plural_rules_options(
         &mut self,
