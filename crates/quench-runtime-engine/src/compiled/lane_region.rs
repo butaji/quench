@@ -1931,6 +1931,60 @@ pub(crate) fn entry_leave(unit: &super::lane_unit::Unit) -> usize {
 
 /// Build the typed residual and validate every value/CFG edge before publication.
 #[allow(clippy::too_many_arguments)]
+/// The entry block of the native function, its parameters, and the four entry words the entry reads.
+fn open_entry(builder: &mut FunctionBuilder<'_>, completion: Completion) -> Option<(Vec<ir::Value>, [ir::Value; scalar::ENTRY_WORDS])> {
+    let entry_block = builder.create_block();
+    builder.append_block_params_for_function_params(entry_block);
+    builder.switch_to_block(entry_block);
+    let parameters = builder.block_params(entry_block).to_vec();
+    let words = scalar::entry_words(builder, completion, &parameters)?;
+    Some((parameters, words))
+}
+
+/// The loop headers that more than one backedge names. A header with one backedge is entered once.
+fn shared_loop_headers(unit: &super::lane_unit::Unit) -> BitSet {
+    let mut seen_headers: BitSet = BitSet::with_capacity(unit.instructions.len());
+    let mut shared_headers = BitSet::with_capacity(unit.instructions.len());
+    for (pc, instruction) in unit.instructions.iter().enumerate() {
+        if !matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Jump)) { continue; }
+        let target = instruction.jump_target() as usize;
+        if target > pc { continue; }
+        if seen_headers.contains(target) { shared_headers.insert(target); }
+        seen_headers.insert(target);
+    }
+    shared_headers
+}
+
+/// The region's block leaders: the entry, each call's alternative (`Lowering::inline_call`), and each handler's block,
+/// which the throws it catches enter by edges no jump names. `None` declines a region whose entry is not the caller's.
+fn region_leaders(program: &ResidualProgram, function: &quench_runtime::bytecode::Function, unit: &super::lane_unit::Unit,
+    coverage: Coverage, completion: Completion) -> Option<(BitSet, catches::Catches)> {
+    // An alternative of a call's switch starts a block: a callee other than the one before
+    // it branches there (`Lowering::inline_call`).
+    let mut leaders = leaders(&unit.instructions);
+    let entry_pc = coverage.entry();
+    if !matches!(unit.origins.get(entry_pc), Some(super::lane_unit::Origin::Caller(_))) { declined("the entry is not the caller's", entry_pc); return None; }
+    leaders.insert(entry_pc);
+    for alternative in unit.frames.iter().filter_map(|frame| frame.alternative) {
+        if alternative < unit.instructions.len() { leaders.insert(alternative); }
+    }
+    // A handler's block is entered by the throws it catches, edges no jump names.
+    let catches = catches::catch_edges(program, function, unit, coverage, completion);
+    for catch in catches.iter().flatten() { leaders.insert(catch.target); }
+    Some((leaders, catches))
+}
+
+/// The region's blocks: one per leader, then the leave and stop blocks, which are cold.
+fn region_blocks(builder: &mut FunctionBuilder<'_>, leaders: &BitSet, len: usize) -> (Vec<Option<ir::Block>>, ir::Block, ir::Block) {
+    let blocks: Vec<_> = (0..len).map(|pc| leaders.contains(pc).then(|| builder.create_block())).collect();
+    builder.append_block_param(leave, types::I32);
+    builder.append_block_param(leave, types::I64);
+    builder.append_block_param(stop, types::I64);
+    builder.set_cold_block(leave);
+    builder.set_cold_block(stop);
+    (blocks, leave, stop)
+}
+
 pub(crate) fn lower(
     program: &ResidualProgram,
     function_id: u32,
@@ -1975,26 +2029,14 @@ pub(crate) fn lower(
     // `finalize` left empty; one that gave up drops its context with it.
     let mut builder_context = super::jit_backend::builder::take_context();
     let mut builder = FunctionBuilder::new(&mut native, &mut builder_context);
-    let entry_block = builder.create_block();
-    builder.append_block_params_for_function_params(entry_block);
-    builder.switch_to_block(entry_block);
-    let parameters = builder.block_params(entry_block).to_vec();
-    let [context, entry_this, entry_captures, registers_base] = scalar::entry_words(&mut builder, completion, &parameters)?;
+    let (parameters, [context, entry_this, entry_captures, registers_base]) = open_entry(&mut builder, completion)?;
     let mut stage = emit(&mut builder);
     let payload = if numeric { stage.raw_const(Lane::I64, 0) } else {
         stage.raw_load(Lane::I64, regions::dispatch(), context, std::mem::offset_of!(CallContext, head.adapter_payload) as i32) };
     // An image body is linked away from its compile, so a fault poll would name the compiling
     // process's fault address: its back edge polls `context.interrupt` instead (no trapping check).
     let fault_poll = fault_poll_for(helpers, coverage, unit);
-    let mut seen_headers: BitSet = BitSet::with_capacity(unit.instructions.len());
-    let mut shared_headers = BitSet::with_capacity(unit.instructions.len());
-    for (pc, instruction) in unit.instructions.iter().enumerate() {
-        if !matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Jump)) { continue; }
-        let target = instruction.jump_target() as usize;
-        if target > pc { continue; }
-        if seen_headers.contains(target) { shared_headers.insert(target); }
-        seen_headers.insert(target);
-    }
+    let shared_headers = shared_loop_headers(unit);
     let interrupt = super::native_interrupt_pointer(&mut builder, context, fault_poll);
     let helpers = linked_helpers(&mut builder, helpers, isa);
     let interrupt_owner = fault_poll.then(|| polls::interrupt_owner_call(&mut builder, helpers, context, isa));
@@ -2006,25 +2048,9 @@ pub(crate) fn lower(
         long: vec![None; count],
         float: vec![None; count],
     };
-    // An alternative of a call's switch starts a block: a callee other than the one before
-    // it branches there (`Lowering::inline_call`).
-    let mut leaders = leaders(&unit.instructions);
+    let (leaders, catches) = region_leaders(program, function, unit, coverage, completion)?;
     let entry_pc = coverage.entry();
-    if !matches!(unit.origins.get(entry_pc), Some(super::lane_unit::Origin::Caller(_))) { declined("the entry is not the caller's", entry_pc); return None; }
-    leaders.insert(entry_pc);
-    for alternative in unit.frames.iter().filter_map(|frame| frame.alternative) {
-        if alternative < unit.instructions.len() { leaders.insert(alternative); }
-    }
-    // A handler's block is entered by the throws it catches, edges no jump names.
-    let catches = catches::catch_edges(program, function, unit, coverage, completion);
-    for catch in catches.iter().flatten() { leaders.insert(catch.target); }
-    let blocks: Vec<_> = (0..unit.instructions.len()).map(|pc| leaders.contains(pc).then(|| builder.create_block())).collect();
-    let (leave, stop) = (builder.create_block(), builder.create_block());
-    builder.append_block_param(leave, types::I32);
-    builder.append_block_param(leave, types::I64);
-    builder.append_block_param(stop, types::I64);
-    builder.set_cold_block(leave);
-    builder.set_cold_block(stop);
+    let (blocks, leave, stop) = region_blocks(&mut builder, &leaders, unit.instructions.len());
     // A numeric region leaves at its calls (`native_calls` is off), so it types none of them.
     let numeric_reads: Vec<super::facts::ObservedRead>;
     let number_reads = if numeric {
@@ -2034,91 +2060,10 @@ pub(crate) fn lower(
         &numeric_reads[..]
     } else { number_reads };
     let observed = super::facts::Observed(number_reads);
-    let mut lowering = Lowering {
-        builder,
-        program,
-        unit,
-        params: usize::from(function.params),
-        function_id,
-        helpers,
-        fields,
-        entry_fields,
-        observed,
-        int_entries,
-        number_entries,
-        int_captures,
-        interrupt,
-        fault_poll,
-        trips: None,
-        reentries: smallvec::SmallVec::new(),
-        polls: smallvec::SmallVec::new(),
-        poll_latches: super::SecondaryMap::new(),
-        shared_headers,
-        global_reads,
-        vm,
-        stable: Default::default(),
-        generic,
-        proving_entry: false, left_here: false, held_view: None, hole_leaves: false, entry_exit: None,
-        direct,
-        frame_captures,
-        context,
-        payload,
-        registers_base,
-        entry_words: (entry_this, entry_captures),
-        callee_slots: Vec::new(),
-        declared_definitions: Vec::new(),
-        declared_this: None,
-        declared_rest: None,
-        declared_members: Vec::new(),
-        declared_member_start: None,
-        registers,
-        written: BitSet::with_capacity(count),
-        consumed: BitSet::with_capacity(unit.instructions.len()),
-        blocks,
-        exits: std::iter::repeat_with(Vec::new).take(unit.instructions.len() + 1).collect(),
-        shared_exits: Vec::new(),
-        demands: demand::analyze(program, unit, &leaders, &live),
-        entry: None,
-        native: 0,
-        backedge: false,
-        pending: Vec::new(),
-        call_out_stop: None,
-        // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
-        native_calls: completion.status_and_pc()
-            && unit.instructions.iter().any(|instruction| instruction.op().control_flow_layout() == quench_runtime::bytecode::ControlFlowLayout::Call),
-        call_budget: None,
-        facts: super::facts::Facts::default(),
-        live,
-        valid: true,
-        coverage,
-        completion,
-        number_returns: smallvec::SmallVec::new(),
-        hoists: BTreeMap::new(),
-        unit_leaders: std::cell::OnceCell::new(),
-        intrinsics: Vec::new(),
-        hoisted: BTreeMap::new(),
-        scalar_values: BTreeMap::new(),
-        prototype_clear: BTreeMap::new(),
-        int_only: BTreeSet::new(),
-        construct_ready: Vec::new(),
-        loop_arrays: Vec::new(), loop_strings: Vec::new(), string_vars: BTreeMap::new(), pending_unit: None, loop_shapes: Vec::new(), arrays_fixed: false,
-        array_vars: BTreeMap::new(),
-        views,
-        entry_bounds,
-        loop_fields: Vec::new(),
-        loop_stores: BTreeMap::new(),
-        ranges: int_ranges::IntRanges::new(0),
-        entering: Vec::new(),
-        at: 0,
-        forward: Vec::new(), sealable: BitSet::new(),
-        arrived: BTreeMap::new(), loop_carry: BTreeMap::new(), carried_typed: BTreeMap::new(),
-        entered: BitSet::with_capacity(unit.instructions.len()),
-        finishes: false,
-        leave,
-        stop,
-        raises: catches::raises(&catches),
-        catches,
-    };
+    let mut lowering = new_lowering(builder, program, unit, usize::from(function.params), function_id, helpers, fields,
+        entry_fields, observed, int_entries, number_entries, int_captures, interrupt, fault_poll, shared_headers, global_reads,
+        vm, generic, direct, frame_captures, context, payload, registers_base, (entry_this, entry_captures), registers, blocks,
+        count, &leaders, live, views, entry_bounds, completion, coverage, (leave, stop), catches);
     let instructions = unit.instructions.clone();
     for instruction in &instructions {
         for register in writes(*instruction).into_iter().map(usize::from).filter(|r| *r < count) {
@@ -2253,6 +2198,131 @@ pub(crate) fn lower(
     if let Some(owner) = interrupt_owner { specialize_closed_polls(&mut native, &reentries, &mut polls, owner); }
     if naming.folded() { declined("a slow path no helper names", usize::MAX); return None; }
     Some(LoweredRegion { function: native, native: native_count, fault_poll, number_result, hoists_arrays, stable, summary, entry_types: proven_types, exits })
+}
+
+/// The lowering state of one region before its walk: the builder and the region's facts, sites and blocks.
+fn new_lowering<'a, 'f>(
+    builder: FunctionBuilder<'f>,
+    program: &'a ResidualProgram,
+    unit: &'a super::lane_unit::Unit,
+    params: usize,
+    function_id: u32,
+    helpers: LaneHelpers,
+    fields: &'a FieldSites,
+    entry_fields: &'a EntryWords,
+    observed: super::facts::Observed<'a>,
+    int_entries: &'a [(Register, IntRange)],
+    number_entries: &'a [Register],
+    int_captures: &'a [u16],
+    interrupt: ir::Value,
+    fault_poll: bool,
+    shared_headers: BitSet,
+    global_reads: &'a quench_runtime::vm::global_facts::GlobalReads,
+    vm: VmFacts<'a>,
+    generic: &'a [usize],
+    direct: &'a DirectSites,
+    frame_captures: &'a [(usize, usize)],
+    context: ir::Value,
+    payload: ir::Value,
+    registers_base: ir::Value,
+    entry_words: (ir::Value, ir::Value),
+    registers: Registers,
+    blocks: Vec<Option<ir::Block>>,
+    count: usize,
+    leaders: &BitSet,
+    live: Liveness<'a>,
+    views: ElementViews,
+    entry_bounds: bool,
+    completion: Completion,
+    coverage: Coverage,
+    (leave, stop): (ir::Block, ir::Block),
+    catches: catches::Catches,
+) -> Lowering<'a, 'f> {
+    Lowering {
+        builder,
+        program,
+        unit,
+        params: params,
+        function_id,
+        helpers,
+        fields,
+        entry_fields,
+        observed,
+        int_entries,
+        number_entries,
+        int_captures,
+        interrupt,
+        fault_poll,
+        trips: None,
+        reentries: smallvec::SmallVec::new(),
+        polls: smallvec::SmallVec::new(),
+        poll_latches: super::SecondaryMap::new(),
+        shared_headers,
+        global_reads,
+        vm,
+        stable: Default::default(),
+        generic,
+        proving_entry: false, left_here: false, held_view: None, hole_leaves: false, entry_exit: None,
+        direct,
+        frame_captures,
+        context,
+        payload,
+        registers_base,
+        entry_words,
+        callee_slots: Vec::new(),
+        declared_definitions: Vec::new(),
+        declared_this: None,
+        declared_rest: None,
+        declared_members: Vec::new(),
+        declared_member_start: None,
+        registers,
+        written: BitSet::with_capacity(count),
+        consumed: BitSet::with_capacity(unit.instructions.len()),
+        blocks,
+        exits: std::iter::repeat_with(Vec::new).take(unit.instructions.len() + 1).collect(),
+        shared_exits: Vec::new(),
+        demands: demand::analyze(program, unit, leaders, &live),
+        entry: None,
+        native: 0,
+        backedge: false,
+        pending: Vec::new(),
+        call_out_stop: None,
+        // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
+        native_calls: completion.status_and_pc()
+            && unit.instructions.iter().any(|instruction| instruction.op().control_flow_layout() == quench_runtime::bytecode::ControlFlowLayout::Call),
+        call_budget: None,
+        facts: super::facts::Facts::default(),
+        live,
+        valid: true,
+        coverage,
+        completion,
+        number_returns: smallvec::SmallVec::new(),
+        hoists: BTreeMap::new(),
+        unit_leaders: std::cell::OnceCell::new(),
+        intrinsics: Vec::new(),
+        hoisted: BTreeMap::new(),
+        scalar_values: BTreeMap::new(),
+        prototype_clear: BTreeMap::new(),
+        int_only: BTreeSet::new(),
+        construct_ready: Vec::new(),
+        loop_arrays: Vec::new(), loop_strings: Vec::new(), string_vars: BTreeMap::new(), pending_unit: None, loop_shapes: Vec::new(), arrays_fixed: false,
+        array_vars: BTreeMap::new(),
+        views,
+        entry_bounds,
+        loop_fields: Vec::new(),
+        loop_stores: BTreeMap::new(),
+        ranges: int_ranges::IntRanges::new(0),
+        entering: Vec::new(),
+        at: 0,
+        forward: Vec::new(), sealable: BitSet::new(),
+        arrived: BTreeMap::new(), loop_carry: BTreeMap::new(), carried_typed: BTreeMap::new(),
+        entered: BitSet::with_capacity(unit.instructions.len()),
+        finishes: false,
+        leave,
+        stop,
+        raises: catches::raises(&catches),
+        catches,
+    }
 }
 
 impl Lowering<'_, '_> {
