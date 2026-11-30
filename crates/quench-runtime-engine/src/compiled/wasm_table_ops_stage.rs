@@ -20,7 +20,7 @@ use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 /// The mask of a table request's operand, once shifted down.
 const REQUEST_OPERAND_MASK: u64 = 0xffff;
 /// The mask of a table request's tag, its low byte.
-const REQUEST_TAG_MASK: u64 = 0xff;
+const TABLE_TAG_MASK: u64 = 0xff;
 
 /// The bytes of one word of the callout's result.
 const WORD: u32 = size_of::<u64>() as u32;
@@ -54,7 +54,7 @@ pub(crate) unsafe extern "C" fn table_op_callout(
     let memory = context.memory;
     let first = (request >> REQUEST_IMM_SHIFT) & REQUEST_OPERAND_MASK;
     let second = (request >> REQUEST_SECOND_SHIFT) & REQUEST_OPERAND_MASK;
-    let result: Result<u64, super::JsError> = match TableOp::from_tag(request & REQUEST_TAG_MASK) {
+    let result: Result<u64, super::JsError> = match TableOp::from_tag(request & TABLE_TAG_MASK) {
         None => Err(super::JsError::validation("invalid Wasm table operation".into())),
         Some(TableOp::SegmentDrop) => {
             vm.wasm_segment_drop(environment, first as usize);

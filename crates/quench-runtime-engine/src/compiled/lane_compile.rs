@@ -523,7 +523,7 @@ impl Vm {
             else { break None };
             match image::compile(native, plan.lowered.scalar.take(), plan.lowered.proven.take(), super::jit_backend::CompileLevel::run_default()) {
                 Ok(code) => break plan.finish(&code.code, code.scalar, code.proven),
-                Err(reason) if plan.replans(reason) => budget /= 2,
+                Err(reason) if plan.replans(reason) => budget /= REPLAN_BUDGET_DIVISOR,
                 Err(_) => break None,
             }
         };
@@ -935,5 +935,6 @@ impl LaneMethod {
 #[path = "lane_compile/dependencies.rs"]
 pub(crate) mod dependencies;
 pub(crate) use dependencies::LaneDependencies;
+
 
 #[cfg(test)] #[path = "lane_compile/tests.rs"] pub(crate) mod tests;

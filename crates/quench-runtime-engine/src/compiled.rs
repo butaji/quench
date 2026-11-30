@@ -346,7 +346,7 @@ const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLO
 /// One word of the frame context, in bytes.
 const FRAME_WORD_BYTES: usize = 8;
 /// Bytes in a kibibyte: Darwin reports the peak RSS in bytes, and it is converted to KiB.
-const BYTES_PER_KIB: i64 = 1024;
+const BYTES_PER_KIBIBYTE: i64 = 1024;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
 const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
@@ -2054,7 +2054,7 @@ fn process_peak_rss_kib() -> i64 {
     // Darwin counts bytes, Linux KiB.
     #[cfg(target_vendor = "apple")]
     {
-        usage.ru_maxrss / BYTES_PER_KIB
+        usage.ru_maxrss / BYTES_PER_KIBIBYTE
     }
     #[cfg(not(target_vendor = "apple"))]
     {
