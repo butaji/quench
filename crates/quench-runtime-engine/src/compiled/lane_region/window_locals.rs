@@ -45,8 +45,7 @@ impl Lowering<'_, '_> {
         if instruction.op().immediate_role() != quench_runtime::bytecode::ImmediateRole::LocalSlot { return None; }
         let slot = u16::try_from(instruction.local_slot()).ok()
             .filter(|slot| super::super::base_region::env_owned(function, self.function_id, usize::from(*slot)))?;
-        let caller = matches!(self.unit.origins.get(pc), Some(Origin::Caller(_)));
-        if !(caller && self.body_entry() && self.completion.status_and_pc() && instruction.result_flags() == 0) { return None; }
+        if !self.caller_window_at(pc, instruction) { return None; }
         let held = |register: Register| (register < self.unit.registers).then_some(register);
         let access = match instruction.op().class() {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadLocal) && !instruction.writes_numeric_local() => Access::Read(held(instruction.result_register())?),
@@ -55,6 +54,13 @@ impl Lowering<'_, '_> {
             _ => return None,
         };
         Some((slot, access))
+    }
+
+    /// Whether the instruction at `pc` is a caller's window access a lane body can hold: its origin is the caller's, the body
+    /// enters at its entry, the completion is a status and PC, and the instruction sets no result flag.
+    fn caller_window_at(&self, pc: usize, instruction: WideInstruction) -> bool {
+        let caller = matches!(self.unit.origins.get(pc), Some(Origin::Caller(_)));
+        caller && self.body_entry() && self.completion.status_and_pc() && instruction.result_flags() == 0
     }
 
     /// The store of `instruction` to a slot of `function`, over registers the unit holds. A function's Annex B store to its
