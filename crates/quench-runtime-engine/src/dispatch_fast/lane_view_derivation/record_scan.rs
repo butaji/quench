@@ -68,16 +68,7 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
         accumulator_field(instruction, register)
     });
     let backward_jump = backward_jump_of(decoded, pc, instruction, op);
-    let selected = if binds_memory || operand.is_some() {
-        selected_group_1(Selection { scan, binds_memory, pc, instruction, op, acc, backward_jump })
-    } else {
-        None
-    };
-    // A generated row reads its record's `a` as its result register (`LaneFields::wide`);
-    // a record whose `a` carries result flags (a numeric local target) runs the general
-    // step, which decodes them, so no row tests for them.
-    let row = handler_in_lane(backward_jump, acc, op as usize);
-    let selected = selected.map(|chosen| adjusted_selection(instruction, op, acc, row, chosen));
+    let selected = selected_handler(scan, pc, instruction, op, binds_memory, operand.is_some(), acc, backward_jump);
     *producer = selected
         .filter(|selected| selected.produces)
         .map(|_| instruction.a());
@@ -88,7 +79,14 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
         carried.filter(|_| selected.is_some() && acc != ACC_NONE).unwrap_or(NO_ACCUMULATOR),
     );
     let handler = selected.map_or(exit_lane as Handler, |selected| selected.handler) as *const ();
-    out.records.push(LaneInstruction {
+    out.records.push(lane_record(instruction, op, operand, handler, function));
+}
+
+/// The lane record of an instruction: its handler and operand, and the `c` it carries, which a kept
+/// argument read takes from its function's register count (`ARGUMENT_GET_ROW`) (`scan_record`).
+#[cfg(feature = "jit")]
+fn lane_record(instruction: WideInstruction, op: quench_runtime::bytecode::Op, operand: Option<LaneOperand>, handler: *const (), function: &Function) -> LaneInstruction {
+    LaneInstruction {
         handler,
         operand: operand.unwrap_or(LaneOperand { imm: 0 }),
         a: instruction.a(),
@@ -102,7 +100,23 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
         },
         call_link: std::cell::Cell::new(NO_CALL_LINK),
         mode: 0,
-    });
+    }
+}
+
+/// The handler a record runs, from its operand and carried accumulator, or none where the general path
+/// runs it (`scan_record`).
+#[cfg(feature = "jit")]
+fn selected_handler(scan: Scan<'_, '_>, pc: usize, instruction: WideInstruction, op: quench_runtime::bytecode::Op, binds_memory: bool, has_operand: bool, acc: u8, backward_jump: bool) -> Option<LaneHandler> {
+    let selected = if binds_memory || has_operand {
+        selected_group_1(Selection { scan, binds_memory, pc, instruction, op, acc, backward_jump })
+    } else {
+        None
+    };
+    // A generated row reads its record's `a` as its result register (`LaneFields::wide`);
+    // a record whose `a` carries result flags (a numeric local target) runs the general
+    // step, which decodes them, so no row tests for them.
+    let row = handler_in_lane(backward_jump, acc, op as usize);
+    selected.map(|chosen| adjusted_selection(instruction, op, acc, row, chosen))
 }
 
 /// The operand a record reads: its binding, field and call facts (`scan_record`).
