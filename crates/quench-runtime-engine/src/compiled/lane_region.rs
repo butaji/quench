@@ -5106,73 +5106,90 @@ impl Lowering<'_, '_> {
             let variables = self.array_variables(array);
             self.builder.def_var(variables.bits, bits);
             match array.views {
-                ElementViews::Dense => {
-                    let view = super::emit_dense_array_view(&mut self.builder, self.values.payload, bits, array.writable, exit);
-                    if self.int32_loop(array) {
-                        // An int32 loop keeps the backing's exact count of others, which is zero: guarded here
-                        // before any mark, and kept by its int32 stores (`int32_loop`), so the view marks nothing.
-                        let others = {
-                            let mut stage = super::object_slots::emit(&mut self.builder);
-                            stage.load_u32(quench_runtime::staged::region::Region::Elements.mutable(), view.values, quench_runtime::tier_surface::OTHERS_FROM_VALUES)
-                        };
-                        let none = self.raw_compare_imm(Relation::Equal, others, 0);
-                        emit_js_guard(&mut self.builder, none, exit);
-                    } else {
-                        // Stores through the hoisted view then write the element alone.
-                        if array.writable { super::emit_dense_array_uncounted(&mut self.builder, view); }
-                        // A read-only array no store or append of its loop changes, read only as int32s, is
-                        // proved once here: a backing with others (a non-int32 or a hole) leaves at the entry, so
-                        // its reads need no tag test (`proved_int_element_read`).
-                        if self.int_only_array(array) {
-                            let mut stage = super::object_slots::emit(&mut self.builder);
-                            quench_runtime::staged::elements::int_only_backing(&mut stage, view.values, exit)
-                                .expect("the emit stage continues past its guards");
-                            self.hoists.int_only.insert((array.header, array.source));
-                        }
-                    }
-                    self.builder.def_var(variables.values, view.values);
-                    self.builder.def_var(variables.length, view.length);
-                    let unproved = self.raw_const(Lane::I32, 0);
-                    self.builder.def_var(variables.room, unproved);
-                    if (array.header..=array.back).any(|pc| native_calls::searches(&self.hoists.intrinsics, pc)) {
-                        let base = self.builder.use_var(variables.bits);
-                        let held = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
-                        let clear = self.raw_compare_imm(Relation::NotEqual, held, 0);
-                        let checked = match self.hoists.prototype_clear.get(&array.source).copied() {
-                            Some(checked) => checked,
-                            None => {
-                                let checked = self.builder.declare_var(types::I8);
-                                self.hoists.prototype_clear.insert(array.source, checked);
-                                checked
-                            }
-                        };
-                        self.builder.def_var(checked, clear);
-                    }
-                }
-                ElementViews::Typed(_) => {
-                    let kind = array.views.observed_kind().and_then(NativeKind::new);
-                    // A view an access before the loop proved and kept for the same register and kind is the loop's.
-                    let register = match array.source { ArraySource::Register(register) => Some(register), _ => None };
-                    let kept = register.zip(kind).and_then(|(register, native)| self.typed_view_of(state, (register, native.kind, array.writable), exit));
-                    match kept {
-                        Some(view) => {
-                            self.builder.def_var(variables.values, view.values);
-                            self.builder.def_var(variables.length, view.length);
-                        }
-                        None => {
-                            self.hoist_typed_view(ViewAccess { kind, writable: array.writable }, bits, variables, exit);
-                            if let (Some(register), Some(native)) = (register, kind) {
-                                let (values, length) = (self.builder.use_var(variables.values), self.builder.use_var(variables.length));
-                                state.proofs.typed.retain(|view| view.register != register);
-                                state.proofs.typed.push(TypedProof { register, kind: native.kind, values, length, writable: array.writable, kept: false });
-                            }
-                        }
-                    }
-                }
+                ElementViews::Dense => self.hoist_dense_view(array, bits, variables, exit),
+                ElementViews::Typed(_) => self.hoist_typed_array(state, array, bits, variables, exit),
                 ElementViews::Double => {
                     let (values, length) = super::emit_double_array_view(&mut self.builder, self.values.payload, bits, array.writable, exit);
                     self.builder.def_var(variables.values, values);
                     self.builder.def_var(variables.length, length);
+                }
+            }
+        }
+    }
+
+    /// The dense view of the array `bits` holds, proved on the loop's entering edge: its backing's others, and the
+    /// prototypes' lack of an index where the loop searches.
+    fn hoist_dense_view(&mut self, array: LoopArray, bits: ir::Value, variables: ArrayVariables, exit: ir::Block) {
+        let view = super::emit_dense_array_view(&mut self.builder, self.values.payload, bits, array.writable, exit);
+        if self.int32_loop(array) {
+            // An int32 loop keeps the backing's exact count of others, which is zero: guarded here
+            // before any mark, and kept by its int32 stores (`int32_loop`), so the view marks nothing.
+            let others = {
+                let mut stage = super::object_slots::emit(&mut self.builder);
+                stage.load_u32(quench_runtime::staged::region::Region::Elements.mutable(), view.values, quench_runtime::tier_surface::OTHERS_FROM_VALUES)
+            };
+            let none = self.raw_compare_imm(Relation::Equal, others, 0);
+            emit_js_guard(&mut self.builder, none, exit);
+        } else {
+            self.mark_dense_view(array, view, exit);
+        }
+        self.builder.def_var(variables.values, view.values);
+        self.builder.def_var(variables.length, view.length);
+        let unproved = self.raw_const(Lane::I32, 0);
+        self.builder.def_var(variables.room, unproved);
+        if (array.header..=array.back).any(|pc| native_calls::searches(&self.hoists.intrinsics, pc)) {
+            self.hoist_prototype_clear(array, variables);
+        }
+    }
+
+    /// Marks a dense view a loop stores through, and proves a read-only one holds int32s alone.
+    fn mark_dense_view(&mut self, array: LoopArray, view: DenseArrayView, exit: ir::Block) {
+        // Stores through the hoisted view then write the element alone.
+        if array.writable { super::emit_dense_array_uncounted(&mut self.builder, view); }
+        // A read-only array no store or append of its loop changes, read only as int32s, is
+        // proved once here: a backing with others (a non-int32 or a hole) leaves at the entry, so
+        // its reads need no tag test (`proved_int_element_read`).
+        if self.int_only_array(array) {
+            let mut stage = super::object_slots::emit(&mut self.builder);
+            quench_runtime::staged::elements::int_only_backing(&mut stage, view.values, exit)
+                .expect("the emit stage continues past its guards");
+            self.hoists.int_only.insert((array.header, array.source));
+        }
+    }
+
+    /// Proves on the entering edge that the array's prototypes hold no index, in the variable its source keeps.
+    fn hoist_prototype_clear(&mut self, array: LoopArray, variables: ArrayVariables) {
+        let base = self.builder.use_var(variables.bits);
+        let held = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
+        let clear = self.raw_compare_imm(Relation::NotEqual, held, 0);
+        let checked = match self.hoists.prototype_clear.get(&array.source).copied() {
+            Some(checked) => checked,
+            None => {
+                let checked = self.builder.declare_var(types::I8);
+                self.hoists.prototype_clear.insert(array.source, checked);
+                checked
+            }
+        };
+        self.builder.def_var(checked, clear);
+    }
+
+    /// The typed view of the array `bits` holds: the one an access before the loop kept, else one proved here.
+    fn hoist_typed_array(&mut self, state: &mut State, array: LoopArray, bits: ir::Value, variables: ArrayVariables, exit: ir::Block) {
+        let kind = array.views.observed_kind().and_then(NativeKind::new);
+        // A view an access before the loop proved and kept for the same register and kind is the loop's.
+        let register = match array.source { ArraySource::Register(register) => Some(register), _ => None };
+        let kept = register.zip(kind).and_then(|(register, native)| self.typed_view_of(state, (register, native.kind, array.writable), exit));
+        match kept {
+            Some(view) => {
+                self.builder.def_var(variables.values, view.values);
+                self.builder.def_var(variables.length, view.length);
+            }
+            None => {
+                self.hoist_typed_view(ViewAccess { kind, writable: array.writable }, bits, variables, exit);
+                if let (Some(register), Some(native)) = (register, kind) {
+                    let (values, length) = (self.builder.use_var(variables.values), self.builder.use_var(variables.length));
+                    state.proofs.typed.retain(|view| view.register != register);
+                    state.proofs.typed.push(TypedProof { register, kind: native.kind, values, length, writable: array.writable, kept: false });
                 }
             }
         }
