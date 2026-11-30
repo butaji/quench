@@ -352,6 +352,11 @@ fn load_environment<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &
 #[inline(always)]
 fn store_environment<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
     (source, slot, initialize): (Register, u16, bool), result: Option<Register>) -> Step<S::Word, F::Control> {
+    #[cfg(not(stencil_build))]
+    if frame.environment_copy(stage, slot, source).is_some() {
+        let value = match result { Some(result) => frame.move_register(stage, result, source), None => stage.constant(0) };
+        return Step::Value(value);
+    }
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the local's name first.
     if frame.scoped_local_store(stage, slot, value).is_some() {

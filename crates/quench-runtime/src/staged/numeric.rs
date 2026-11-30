@@ -703,6 +703,9 @@ pub fn int32_binary_operation(operator: u32, destination: Register, left: Operan
 #[inline(always)]
 pub(super) fn relation_holds<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F,
     left: Operand, right: Operand, relation: NumberRelation, domain: Domain) -> Option<S::Cond> {
+    // The operands' Static facts narrow the decoded domain (rule 1): two int32s compare in int32.
+    #[cfg(not(stencil_build))]
+    let domain = match frame.static_operands(stage, [left, right]) { Some(super::compare::PairFact::Number(fact)) => fact, _ => domain };
     match domain {
         Domain::Int32 => {
             let (left, right) = operands(stage, frame, left, right, domain)?;
