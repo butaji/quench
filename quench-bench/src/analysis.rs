@@ -1553,7 +1553,8 @@ mod tests {
             &off_environment,
             "process launched with the default JIT and explicit A/B switch",
         );
-        direct_off.executable = "/quench".into(); direct_off.executable_sha256 = "d".repeat(64);
+        direct_off.executable = "/quench".into();
+        direct_off.executable_sha256 = "d".repeat(64);
         direct_off.version = "Quench JIT test".into();
         direct_off.jit_proof_command = vec!["/quench".into()];
         let mut direct_on = direct_off.clone();
@@ -1744,7 +1745,10 @@ mod tests {
             qualification_ready: true,
         };
 
-        assert_eq!(validate_suite(&input).unwrap_err(), "root-only JIT reports cannot be used for qualification analysis");
+        assert_eq!(
+            validate_suite(&input).unwrap_err(),
+            "root-only JIT reports cannot be used for qualification analysis"
+        );
     }
 
     #[test]
@@ -1786,7 +1790,10 @@ mod tests {
             qualification_ready: true,
         };
 
-        assert_eq!(validate_suite(&input).unwrap_err(), "root-first JIT reports cannot be used for qualification analysis");
+        assert_eq!(
+            validate_suite(&input).unwrap_err(),
+            "root-first JIT reports cannot be used for qualification analysis"
+        );
     }
 
     #[test]
@@ -1828,7 +1835,10 @@ mod tests {
             qualification_ready: true,
         };
 
-        assert_eq!(validate_suite(&input).unwrap_err(), "Wasm JIT A/B diagnostic reports cannot be used for qualification analysis");
+        assert_eq!(
+            validate_suite(&input).unwrap_err(),
+            "Wasm JIT A/B diagnostic reports cannot be used for qualification analysis"
+        );
     }
 
     #[test]
