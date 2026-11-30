@@ -1,5 +1,16 @@
 //! UTF-16 units as lossy UTF-8 host text.
 
+use crate::unicode::{
+    HIGH_SURROGATE_END, HIGH_SURROGATE_START, LOW_SURROGATE_END, LOW_SURROGATE_START,
+    SUPPLEMENTARY_CODE_POINT_START, SURROGATE_PAYLOAD_SHIFT,
+};
+
+/// The most bytes one UTF-8 character takes.
+const MAX_CHARACTER_BYTES: usize = 4;
+
+/// The units of a lossy conversion's text per extra UTF-8 byte its buffer is sized for.
+const UNITS_PER_EXTRA_BYTE: usize = 2;
+
 /// First UTF-16 unit that is not ASCII.
 const FIRST_NON_ASCII: u16 = 0x80;
 
@@ -35,7 +46,7 @@ pub(super) fn utf16_lossy(units: &[u16]) -> String {
         // SAFETY: every byte is ASCII, which is UTF-8.
         return unsafe { String::from_utf8_unchecked(bytes) };
     }
-    let mut bytes = Vec::with_capacity(units.len() + units.len() / 2);
+    let mut bytes = Vec::with_capacity(units.len() + units.len() / UNITS_PER_EXTRA_BYTE);
     let mut at = 0;
     let mut run = first_run;
     loop {
@@ -47,23 +58,33 @@ pub(super) fn utf16_lossy(units: &[u16]) -> String {
         }
         let unit = units[at];
         at += 1;
-        let code = if (0xD800..0xDC00).contains(&unit) && units.get(at).is_some_and(|next| (0xDC00..0xE000).contains(next)) {
-            let low = units[at];
-            at += 1;
-            0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(low) - 0xDC00)
-        } else if (0xD800..0xE000).contains(&unit) {
-            u32::from(char::REPLACEMENT_CHARACTER)
-        } else {
-            u32::from(unit)
-        };
+        let code = decoded_code(units, &mut at, unit);
         // SAFETY: `code` is a scalar value: a non-surrogate unit, a decoded pair or U+FFFD.
         let character = unsafe { char::from_u32_unchecked(code) };
-        let mut buffer = [0; 4];
+        let mut buffer = [0; MAX_CHARACTER_BYTES];
         bytes.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
         run = ascii_run_len(&units[at..]);
     }
     // SAFETY: every byte sequence pushed is a whole UTF-8 encoding.
     unsafe { String::from_utf8_unchecked(bytes) }
+}
+
+/// The scalar value of the non-ASCII `unit` just before `*at`: a surrogate pair with the unit at
+/// `*at` (which `*at` then moves past), U+FFFD for a lone surrogate, else the unit itself.
+fn decoded_code(units: &[u16], at: &mut usize, unit: u16) -> u32 {
+    if (HIGH_SURROGATE_START..=HIGH_SURROGATE_END).contains(&unit)
+        && units.get(*at).is_some_and(|next| (LOW_SURROGATE_START..=LOW_SURROGATE_END).contains(next))
+    {
+        let low = units[*at];
+        *at += 1;
+        SUPPLEMENTARY_CODE_POINT_START
+            + ((u32::from(unit) - u32::from(HIGH_SURROGATE_START)) << SURROGATE_PAYLOAD_SHIFT)
+            + (u32::from(low) - u32::from(LOW_SURROGATE_START))
+    } else if (HIGH_SURROGATE_START..=LOW_SURROGATE_END).contains(&unit) {
+        u32::from(char::REPLACEMENT_CHARACTER)
+    } else {
+        u32::from(unit)
+    }
 }
 
 #[cfg(test)]
