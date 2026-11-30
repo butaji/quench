@@ -43,6 +43,13 @@ use std::{
 
 use crate::{config::Config, step::Verdict, suite_order};
 
+use parse::{finished, header, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt};
+
+mod parse;
+mod shrink;
+#[cfg(test)]
+mod tests;
+
 /// One suite the step judges: where its debt list lives, the variables naming its inputs, and
 /// whether its no-jit rows are held against the peers' jitless runs.
 pub struct Suite {
@@ -106,6 +113,12 @@ const RSS_TARGET: f64 = 0.5;
 const SCORE_TOLERANCE: f64 = 0.03;
 const RSS_TOLERANCE: f64 = 0.03;
 const IR_TOLERANCE: f64 = 0.01;
+/// The sort ranks of a reading and of a row (`Reading::rank`): a failure, a listed miss, a miss
+/// with no peer, and ok.
+const RANK_FAILURE: u8 = 0;
+const RANK_DEBT: u8 = 1;
+const RANK_NO_PEER: u8 = 2;
+const RANK_OK: u8 = 3;
 
 /// `(mode, bench)` -> Quench's run.
 type Scores = BTreeMap<(String, String), Run>;
@@ -170,7 +183,7 @@ struct Reading {
 
 impl Reading {
     fn hard(failure: String, word: &'static str) -> Self {
-        Self { failure: Some(failure), word, rank: 0, miss: None, met: false }
+        Self { failure: Some(failure), word, rank: RANK_FAILURE, miss: None, met: false }
     }
 }
 
@@ -194,126 +207,6 @@ struct Judgement {
     misses: BTreeMap<(String, String, Metric), f64>,
     /// The listed entries that meet their target now, for `QUENCH_DEBT_WRITE`.
     met: BTreeSet<(String, String, Metric)>,
-}
-
-/// The lines of a sweep file, which must end in `DONE`: a sweep still running is not judged.
-fn finished<'a>(text: &'a str, file: &str) -> Result<Vec<&'a str>, String> {
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-    match lines.split_last() {
-        Some((last, body)) if *last == DONE => Ok(body.to_vec()),
-        _ => Err(format!("{file} is not finished: its last line is not {DONE}")),
-    }
-}
-
-fn fields(line: &str) -> Vec<&str> {
-    line.split_whitespace().collect()
-}
-
-/// A score as a sweep writes it: `FAIL` is `None`.
-fn score_of(text: &str, what: &str) -> Result<Option<f64>, String> {
-    if text == FAIL {
-        return Ok(None);
-    }
-    text.parse().map(Some).map_err(|_| format!("{what}: `{text}` is not a score or {FAIL}"))
-}
-
-/// An RSS in KB as a run prints it: `?` is `None`.
-fn rss_of(text: &str, what: &str) -> Result<Option<f64>, String> {
-    if text == UNMEASURED {
-        return Ok(None);
-    }
-    text.parse().map(Some).map_err(|_| format!("{what}: `{text}` is not an RSS in KB or {UNMEASURED}"))
-}
-
-fn parse_sweep_scores(text: &str) -> Result<Scores, String> {
-    let mut scores = BTreeMap::new();
-    for line in finished(text, "score.txt")? {
-        let what = format!("score.txt: `{line}`");
-        let [mode, bench, score, rss] = fields(line)[..] else {
-            return Err(format!("{what} is not `<mode> <test> <score|FAIL> <peak_rss_kb>`"));
-        };
-        if !MODES.contains(&mode) {
-            return Err(format!("{what}: unknown mode `{mode}`"));
-        }
-        let run = Run { score: score_of(score, &what)?, rss: rss_of(rss, &what)? };
-        if scores.insert((mode.to_owned(), bench.to_owned()), run).is_some() {
-            return Err(format!("score.txt: `{mode} {bench}` is listed twice"));
-        }
-    }
-    Ok(scores)
-}
-
-/// `ir.txt`: `<test> <instructions>`, where the count is empty when callgrind printed none.
-fn parse_ir(text: &str) -> Result<IrCounts, String> {
-    let mut ir = BTreeMap::new();
-    for line in finished(text, "ir.txt")? {
-        let (bench, count): (&str, Option<f64>) = match fields(line)[..] {
-            [bench] => (bench, None),
-            [bench, count] => (bench, count.parse::<f64>().ok()),
-            _ => return Err(format!("ir.txt: `{line}` is not `<test> <instructions>`")),
-        };
-        if ir.insert(bench.to_owned(), count).is_some() {
-            return Err(format!("ir.txt: `{bench}` is listed twice"));
-        }
-    }
-    Ok(ir)
-}
-
-fn parse_comparators(text: &str) -> Result<Comparators, String> {
-    let mut runs = BTreeMap::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && *line != DONE) {
-        let what = format!("comparators: `{line}`");
-        let [engine, bench, score, rss] = fields(line)[..] else {
-            return Err(format!("{what} is not `<engine> <test> <score|FAIL> <peak_rss_kb>`"));
-        };
-        if !ENGINES.contains(&engine) {
-            return Err(format!("{what}: unknown engine `{engine}`"));
-        }
-        let run = Run { score: score_of(score, &what)?, rss: rss_of(rss, &what)? };
-        if runs.insert((engine.to_owned(), bench.to_owned()), run).is_some() {
-            return Err(format!("comparators: `{engine} {bench}` is listed twice"));
-        }
-    }
-    Ok(runs)
-}
-
-fn parse_debt(suite: &Suite, text: &str) -> Result<Debt, String> {
-    let debt_file = suite.debt;
-    let mut debt = Debt::default();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
-        match fields(line)[..] {
-            ["ir", bench, ceiling] => {
-                let value: f64 = ceiling.parse().map_err(|_| format!("{debt_file}: `{line}`: the ceiling is not a number"))?;
-                if debt.ceilings.insert(bench.to_owned(), value).is_some() {
-                    return Err(format!("{debt_file}: `ir {bench}` is listed twice"));
-                }
-            }
-            [bench, mode, metric, value] => {
-                let Some(metric) = Metric::parse(metric) else {
-                    return Err(format!("{debt_file}: `{line}`: the metric is not score or rss"));
-                };
-                if !MODES.contains(&mode) {
-                    return Err(format!("{debt_file}: `{line}`: unknown mode `{mode}`"));
-                }
-                let value: f64 = value.parse().map_err(|_| format!("{debt_file}: `{line}`: the value is not a number"))?;
-                if debt.misses.insert((bench.to_owned(), mode.to_owned(), metric), value).is_some() {
-                    return Err(format!("{debt_file}: `{bench} {mode} {}` is listed twice", metric.name()));
-                }
-            }
-            _ => return Err(format!("{debt_file}: `{line}` is not `<bench> <mode> <score|rss> <value>` or `ir <bench> <ceiling>`")),
-        }
-    }
-    Ok(debt)
-}
-
-fn render_debt(header: &str, debt: &Debt) -> String {
-    let misses: String = debt.misses.iter().map(|((bench, mode, metric), value)| format!("{bench} {mode} {} {value}\n", metric.name())).collect();
-    let ceilings: String = debt.ceilings.iter().map(|(bench, ceiling)| format!("ir {bench} {ceiling}\n")).collect();
-    format!("{header}{misses}{ceilings}")
-}
-
-fn header(text: &str) -> String {
-    text.lines().take_while(|line| line.starts_with('#')).map(|line| format!("{line}\n")).collect()
 }
 
 /// The peers a mode is held against: the interpreter modes against the jitless engines, the JIT
@@ -349,12 +242,12 @@ fn listed(debt: &Debt, bench: &str, mode: &str, metric: Metric) -> Option<f64> {
 fn judge_metric(debt_file: &str, bench: &str, mode: &str, metric: Metric, current: f64, missed: Option<bool>, listed: Option<f64>) -> Reading {
     let name = format!("{bench} {mode} {}", metric.name());
     match (missed, listed) {
-        (None, _) => Reading { failure: None, word: "no peer", rank: 2, miss: None, met: false },
-        (Some(false), None) => Reading { failure: None, word: "ok", rank: 3, miss: None, met: false },
-        (Some(false), Some(_)) => Reading { failure: Some(format!("{name}: {current} meets its target; remove it from {debt_file}")), word: "remove it", rank: 0, miss: None, met: true },
-        (Some(true), None) => Reading { failure: Some(format!("{name}: {current} misses its target and is not listed in {debt_file}")), word: "NEW MISS", rank: 0, miss: Some(current), met: false },
-        (Some(true), Some(recorded)) if worse(metric, current, recorded) => Reading { failure: Some(format!("{name}: {current} is worse than the recorded {recorded}")), word: "REGRESSED", rank: 0, miss: Some(current), met: false },
-        (Some(true), Some(_)) => Reading { failure: None, word: "debt", rank: 1, miss: Some(current), met: false },
+        (None, _) => Reading { failure: None, word: "no peer", rank: RANK_NO_PEER, miss: None, met: false },
+        (Some(false), None) => Reading { failure: None, word: "ok", rank: RANK_OK, miss: None, met: false },
+        (Some(false), Some(_)) => Reading { failure: Some(format!("{name}: {current} meets its target; remove it from {debt_file}")), word: "remove it", rank: RANK_FAILURE, miss: None, met: true },
+        (Some(true), None) => Reading { failure: Some(format!("{name}: {current} misses its target and is not listed in {debt_file}")), word: "NEW MISS", rank: RANK_FAILURE, miss: Some(current), met: false },
+        (Some(true), Some(recorded)) if worse(metric, current, recorded) => Reading { failure: Some(format!("{name}: {current} is worse than the recorded {recorded}")), word: "REGRESSED", rank: RANK_FAILURE, miss: Some(current), met: false },
+        (Some(true), Some(_)) => Reading { failure: None, word: "debt", rank: RANK_DEBT, miss: Some(current), met: false },
     }
 }
 
@@ -364,56 +257,13 @@ fn judge_ir(debt_file: &str, bench: &str, measured: Option<f64>, ceiling: Option
     match (measured, ceiling) {
         (None, _) => Reading::hard(format!("{name}: no instruction count in the sweep"), "no Ir"),
         (Some(_), None) => Reading::hard(format!("{name}: no ceiling recorded; seed {debt_file} with {DEBT_WRITE}=1"), "unrecorded"),
-        (Some(ir), Some(ceiling)) if ir > ceiling * (1.0 + IR_TOLERANCE) => Reading { failure: Some(format!("{name}: {ir} is past its ceiling {ceiling}")), word: "REGRESSED", rank: 0, miss: None, met: false },
-        (Some(_), Some(_)) => Reading { failure: None, word: "ok", rank: 3, miss: None, met: false },
+        (Some(ir), Some(ceiling)) if ir > ceiling * (1.0 + IR_TOLERANCE) => Reading { failure: Some(format!("{name}: {ir} is past its ceiling {ceiling}")), word: "REGRESSED", rank: RANK_FAILURE, miss: None, met: false },
+        (Some(_), Some(_)) => Reading { failure: None, word: "ok", rank: RANK_OK, miss: None, met: false },
     }
 }
 
-/// The value a recorded miss moves to on a shrink: the current one only when it is closer to the
-/// target than the recorded one, so a worse or equal value keeps the recorded line.
-fn tighter(metric: Metric, recorded: f64, current: f64) -> f64 {
-    match metric {
-        Metric::Score => recorded.max(current),
-        Metric::Rss => recorded.min(current),
-    }
-}
-
-/// The debt list after `QUENCH_DEBT_WRITE=1`, shrink-only. An empty list is seeded with every
-/// current miss and ceiling. Otherwise: a listed miss that now meets its target is removed, a
-/// listed miss that is still a miss is tightened (never loosened), a listed miss that could not
-/// be judged this sweep is kept, and a miss the list does not hold is not added. A recorded
-/// ceiling drops to the measured count when that is lower and is never raised; a bench with a
-/// measured count and no recorded ceiling gets one (adding a ceiling does not loosen anything).
-fn shrink(before: &Debt, judged: &Judgement, ir: &IrCounts) -> Debt {
-    if *before == Debt::default() {
-        let ceilings = ir.iter().filter_map(|(bench, count)| count.map(|count| (bench.clone(), count))).collect();
-        return Debt { misses: judged.misses.clone(), ceilings };
-    }
-    let mut misses = BTreeMap::new();
-    for (key, recorded) in &before.misses {
-        match judged.misses.get(key) {
-            Some(current) => {
-                misses.insert(key.clone(), tighter(key.2, *recorded, *current));
-            }
-            None if judged.met.contains(key) => {}
-            None => {
-                misses.insert(key.clone(), *recorded);
-            }
-        }
-    }
-    let mut ceilings = BTreeMap::new();
-    for (bench, recorded) in &before.ceilings {
-        let measured = ir.get(bench).copied().flatten();
-        ceilings.insert(bench.clone(), measured.map_or(*recorded, |count| count.min(*recorded)));
-    }
-    for (bench, count) in ir {
-        if let (Some(count), false) = (count, before.ceilings.contains_key(bench)) {
-            ceilings.insert(bench.clone(), *count);
-        }
-    }
-    Debt { misses, ceilings }
-}
-
+/// Judges every bench of Quench's sweep against its peers and the debt list's entries against the
+/// sweep: the rows, the failures, and the misses and met entries a shrink needs.
 fn judge(suite: &Suite, scores: &Scores, ir: &IrCounts, comparators: &Comparators, debt: &Debt) -> Judgement {
     let debt_file = suite.debt;
     let mut rows = Vec::new();
@@ -421,53 +271,30 @@ fn judge(suite: &Suite, scores: &Scores, ir: &IrCounts, comparators: &Comparator
     let mut misses = BTreeMap::new();
     let mut met = BTreeSet::new();
     for ((mode, bench), quench) in scores {
-        // A comparator that FAILed is skipped, for both its score and its RSS.
-        let runs: Vec<(&'static str, Run)> = peers(suite, mode)
-            .into_iter()
-            .filter_map(|engine| comparators.get(&(engine.to_owned(), bench.clone())).map(|run| (engine, *run)))
-            .filter(|(_, run)| run.score.is_some())
-            .collect();
-        let best = runs.iter().filter_map(|(engine, run)| run.score.map(|score| (*engine, score))).max_by(|a, b| a.1.total_cmp(&b.1));
-        let best_rss = runs.iter().filter_map(|(_, run)| run.rss).min_by(f64::total_cmp);
-        let score_ratio = quench.score.zip(best).map(|(score, (_, peer))| score / peer);
-        let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
-
-        let score = match quench.score {
-            None => Reading::hard(format!("{bench} {mode}: Quench FAILed"), "FAIL"),
-            Some(value) => judge_metric(debt_file, bench, mode, Metric::Score, value, score_ratio.map(|ratio| missed(Metric::Score, ratio)), listed(debt, bench, mode, Metric::Score)),
-        };
-        let rss = match quench.rss {
-            None => Reading::hard(format!("{bench} {mode}: no peak RSS printed"), "no RSS"),
-            Some(value) => judge_metric(debt_file, bench, mode, Metric::Rss, value, rss_ratio.map(|ratio| missed(Metric::Rss, ratio)), listed(debt, bench, mode, Metric::Rss)),
-        };
-        let mut readings = vec![("score", score), ("rss", rss)];
-        let ir_count = if mode == "no-jit" { ir.get(bench).copied().flatten() } else { None };
-        if mode == "no-jit" {
-            readings.push(("ir", judge_ir(debt_file, bench, ir_count, debt.ceilings.get(bench).copied())));
-        }
-        let key = |metric| (bench.clone(), mode.clone(), metric);
+        let (row, readings) = judge_bench(suite, debt, ir, comparators, mode, bench, quench);
         for (metric, (_, reading)) in [Metric::Score, Metric::Rss].into_iter().zip(&readings) {
+            let key = (bench.clone(), mode.clone(), metric);
             if let Some(value) = reading.miss {
-                misses.insert(key(metric), value);
+                misses.insert(key.clone(), value);
             }
             if reading.met {
-                met.insert(key(metric));
+                met.insert(key);
             }
         }
         failures.extend(readings.iter().filter_map(|(_, reading)| reading.failure.clone()));
-        rows.push(Row {
-            bench: bench.clone(),
-            mode: mode.clone(),
-            score: quench.score,
-            best_peer: best,
-            score_ratio,
-            rss_ratio,
-            ir: ir_count,
-            verdict: readings.iter().map(|(label, reading)| format!("{label} {}", reading.word)).collect::<Vec<_>>().join(", "),
-            rank: readings.iter().map(|(_, reading)| reading.rank).min().unwrap_or(3),
-        });
+        rows.push(row);
     }
-    // Shrink-only: a listed entry for a bench or mode this sweep did not measure is stale.
+    failures.extend(stale(debt, scores, ir, debt_file));
+    // Worst first: failures, then listed misses, then rows without a peer, then ok; within a rank,
+    // the lowest score ratio first.
+    let worst = |row: &Row| row.score_ratio.unwrap_or(f64::NEG_INFINITY);
+    rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| worst(a).total_cmp(&worst(b))));
+    Judgement { rows, failures, misses, met }
+}
+
+/// The entries of the debt list this sweep did not measure: they are stale, and the list must drop them.
+fn stale(debt: &Debt, scores: &Scores, ir: &IrCounts, debt_file: &str) -> Vec<String> {
+    let mut failures = Vec::new();
     for (bench, mode, metric) in debt.misses.keys() {
         if !scores.contains_key(&(mode.clone(), bench.clone())) {
             failures.push(format!("{bench} {mode} {}: not measured in this sweep; remove it from {debt_file}", metric.name()));
@@ -478,11 +305,48 @@ fn judge(suite: &Suite, scores: &Scores, ir: &IrCounts, comparators: &Comparator
             failures.push(format!("ir {bench}: not measured in this sweep; remove it from {debt_file}"));
         }
     }
-    // Worst first: failures, then listed misses, then rows without a peer, then ok; within a rank,
-    // the lowest score ratio first.
-    let worst = |row: &Row| row.score_ratio.unwrap_or(f64::NEG_INFINITY);
-    rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| worst(a).total_cmp(&worst(b))));
-    Judgement { rows, failures, misses, met }
+    failures
+}
+
+/// One bench in one mode: its row against its peers (the best score, the lowest RSS), and the
+/// reading of each judged metric (score, RSS, and the Ir count in no-jit).
+fn judge_bench(suite: &Suite, debt: &Debt, ir: &IrCounts, comparators: &Comparators, mode: &str, bench: &str, quench: &Run) -> (Row, Vec<(&'static str, Reading)>) {
+    // A comparator that FAILed is skipped, for both its score and its RSS.
+    let runs: Vec<(&'static str, Run)> = peers(suite, mode)
+        .into_iter()
+        .filter_map(|engine| comparators.get(&(engine.to_owned(), bench.to_owned())).map(|run| (engine, *run)))
+        .filter(|(_, run)| run.score.is_some())
+        .collect();
+    let best = runs.iter().filter_map(|(engine, run)| run.score.map(|score| (*engine, score))).max_by(|a, b| a.1.total_cmp(&b.1));
+    let best_rss = runs.iter().filter_map(|(_, run)| run.rss).min_by(f64::total_cmp);
+    let score_ratio = quench.score.zip(best).map(|(score, (_, peer))| score / peer);
+    let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
+
+    let score = match quench.score {
+        None => Reading::hard(format!("{bench} {mode}: Quench FAILed"), "FAIL"),
+        Some(value) => judge_metric(suite.debt, bench, mode, Metric::Score, value, score_ratio.map(|ratio| missed(Metric::Score, ratio)), listed(debt, bench, mode, Metric::Score)),
+    };
+    let rss = match quench.rss {
+        None => Reading::hard(format!("{bench} {mode}: no peak RSS printed"), "no RSS"),
+        Some(value) => judge_metric(suite.debt, bench, mode, Metric::Rss, value, rss_ratio.map(|ratio| missed(Metric::Rss, ratio)), listed(debt, bench, mode, Metric::Rss)),
+    };
+    let mut readings = vec![("score", score), ("rss", rss)];
+    let ir_count = if mode == "no-jit" { ir.get(bench).copied().flatten() } else { None };
+    if mode == "no-jit" {
+        readings.push(("ir", judge_ir(suite.debt, bench, ir_count, debt.ceilings.get(bench).copied())));
+    }
+    let row = Row {
+        bench: bench.to_owned(),
+        mode: mode.to_owned(),
+        score: quench.score,
+        best_peer: best,
+        score_ratio,
+        rss_ratio,
+        ir: ir_count,
+        verdict: readings.iter().map(|(label, reading)| format!("{label} {}", reading.word)).collect::<Vec<_>>().join(", "),
+        rank: readings.iter().map(|(_, reading)| reading.rank).min().unwrap_or(RANK_OK),
+    };
+    (row, readings)
 }
 
 fn ratio(value: Option<f64>) -> String {
@@ -590,7 +454,7 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
         return verdict_of(suite, &judgement, &table(&judgement.rows), suite.title);
     }
 
-    let next = shrink(&recorded, &judgement, &ir);
+    let next = shrink::shrink(&recorded, &judgement, &ir);
     let head = if before.is_empty() { suite.default_header() } else { header(&before) };
     let text = render_debt(&head, &next);
     if text != before {
@@ -600,325 +464,4 @@ fn budgets(config: &Config, suite: &Suite) -> Verdict {
     let rewritten = judge(suite, &scores, &ir, &comparators, &next);
     let note = format!("wrote {} (shrink-only): {} misses, {} ceilings", suite.debt, next.misses.len(), next.ceilings.len());
     verdict_of(suite, &rewritten, &table(&rewritten.rows), &note)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn run_of(score: Option<f64>, rss: Option<f64>) -> Run {
-        Run { score, rss }
-    }
-
-    fn pair(mode: &str, bench: &str) -> (String, String) {
-        (mode.to_owned(), bench.to_owned())
-    }
-
-    /// One bench `b` in no-jit against node-jitless and bun-nojit; Ir 100 and its ceiling 100.
-    fn one_bench(quench: Run, jitless: Run, bun: Run) -> (Scores, IrCounts, Comparators) {
-        let scores = BTreeMap::from([(pair("no-jit", "b"), quench)]);
-        let ir = BTreeMap::from([("b".to_owned(), Some(100.0))]);
-        let comparators = BTreeMap::from([(pair("node-jitless", "b"), jitless), (pair("bun-nojit", "b"), bun)]);
-        (scores, ir, comparators)
-    }
-
-    fn debt(misses: &[(&str, &str, Metric, f64)], ceilings: &[(&str, f64)]) -> Debt {
-        Debt {
-            misses: misses.iter().map(|(bench, mode, metric, value)| ((bench.to_string(), mode.to_string(), *metric), *value)).collect(),
-            ceilings: ceilings.iter().map(|(bench, value)| (bench.to_string(), *value)).collect(),
-        }
-    }
-
-    /// Quench at 20 with 10 RSS against peers at 10 score and 50 RSS: every target met.
-    fn passing() -> (Scores, IrCounts, Comparators) {
-        one_bench(run_of(Some(20.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)))
-    }
-
-    #[test]
-    fn the_data_structure_suite_holds_no_jit_against_the_jit_peers() {
-        // No-jit Quench at 20 against node 30 and node-jitless 10: DS judges it against node (a miss),
-        // JetStream against node-jitless (met).
-        let scores = BTreeMap::from([(pair("no-jit", "b"), run_of(Some(20.0), Some(10.0)))]);
-        let ir = BTreeMap::from([("b".to_owned(), Some(100.0))]);
-        let comparators = BTreeMap::from([(pair("node", "b"), run_of(Some(30.0), Some(50.0))), (pair("node-jitless", "b"), run_of(Some(10.0), Some(50.0)))]);
-        let ceilings = debt(&[], &[("b", 100.0)]);
-        assert!(judge(&DS, &scores, &ir, &comparators, &ceilings).failures.iter().any(|failure| failure.contains("not listed in crates/quench-tier-corpus/ds_budgets.txt")));
-        assert!(judge(&JS3, &scores, &ir, &comparators, &ceilings).failures.is_empty());
-    }
-
-    #[test]
-    fn meeting_every_target_passes() {
-        let (scores, ir, comparators) = passing();
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("b", 100.0)]));
-        assert!(judged.failures.is_empty(), "{:?}", judged.failures);
-        assert!(judged.misses.is_empty());
-        assert_eq!(judged.rows[0].verdict, "score ok, rss ok, ir ok");
-    }
-
-    #[test]
-    fn a_failed_peer_is_skipped() {
-        // bun-nojit FAILed with a lower RSS (10); it must not set the RSS target, so 20 against 50 is 0.4x.
-        let (scores, ir, comparators) = one_bench(run_of(Some(20.0), Some(20.0)), run_of(Some(10.0), Some(50.0)), run_of(None, Some(10.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("b", 100.0)]));
-        assert!(judged.failures.is_empty(), "{:?}", judged.failures);
-        assert_eq!(judged.rows[0].rss_ratio, Some(0.4));
-    }
-
-    #[test]
-    fn an_unlisted_score_miss_fails_and_is_recorded() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(12.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("b", 100.0)]));
-        assert_eq!(judged.failures.len(), 1, "{:?}", judged.failures);
-        assert!(judged.failures[0].contains("not listed"));
-        assert_eq!(judged.misses.get(&("b".to_owned(), "no-jit".to_owned(), Metric::Score)), Some(&12.0));
-    }
-
-    #[test]
-    fn unset_inputs_fail_instead_of_skipping() {
-        let error = inputs(&JS3, None, None).unwrap_err();
-        assert!(error.starts_with("js3-budgets needs a finished sweep: set QUENCH_JS3_SWEEP and QUENCH_JS3_COMPARATORS"), "{error}");
-        assert!(inputs(&JS3, Some("sweep".into()), None).is_err());
-        assert!(inputs(&JS3, None, Some("comparators".into())).is_err());
-        assert!(inputs(&JS3, Some("sweep".into()), Some("comparators".into())).is_ok());
-    }
-
-    #[test]
-    fn a_header_only_debt_list_allows_no_miss() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(12.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let header_only = parse_debt(&JS3, &JS3.default_header()).unwrap();
-        assert_eq!(header_only, Debt::default());
-        let judged = judge(&JS3, &scores, &ir, &comparators, &header_only);
-        assert!(judged.failures.iter().any(|failure| failure.contains("b no-jit score") && failure.contains("not listed")), "{:?}", judged.failures);
-    }
-
-    #[test]
-    fn a_new_miss_is_not_added_to_a_non_empty_list() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(12.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let recorded = debt(&[("c", "no-jit", Metric::Score, 3.0)], &[("b", 100.0)]);
-        let judged = judge(&JS3, &scores, &ir, &comparators, &recorded);
-        let next = shrink(&recorded, &judged, &ir);
-        assert!(!next.misses.contains_key(&("b".to_owned(), "no-jit".to_owned(), Metric::Score)));
-        assert_eq!(next.misses.get(&("c".to_owned(), "no-jit".to_owned(), Metric::Score)), Some(&3.0), "unmeasured entries are kept");
-        assert_eq!(next.ceilings, recorded.ceilings);
-        assert!(judge(&JS3, &scores, &ir, &comparators, &next).failures.iter().any(|failure| failure.contains("not listed")));
-    }
-
-    #[test]
-    fn a_header_only_list_is_seeded_with_its_misses() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(12.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &Debt::default());
-        let seeded = shrink(&Debt::default(), &judged, &ir);
-        assert_eq!(seeded, debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]));
-        assert!(judge(&JS3, &scores, &ir, &comparators, &seeded).failures.is_empty());
-    }
-
-    #[test]
-    fn an_improved_listed_miss_is_tightened() {
-        // Score 13 against a recorded 12: still a miss (1.3x), but closer to the target.
-        let (scores, ir, comparators) = one_bench(run_of(Some(13.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let recorded = debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &ir, &comparators, &recorded), &ir);
-        assert_eq!(next.misses.get(&("b".to_owned(), "no-jit".to_owned(), Metric::Score)), Some(&13.0));
-        // RSS 28 against a recorded 30 (lowest peer 50, so 0.56x): tightened down to 28.
-        let (scores, ir, comparators) = one_bench(run_of(Some(20.0), Some(28.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(70.0)));
-        let recorded = debt(&[("b", "no-jit", Metric::Rss, 30.0)], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &ir, &comparators, &recorded), &ir);
-        assert_eq!(next.misses.get(&("b".to_owned(), "no-jit".to_owned(), Metric::Rss)), Some(&28.0));
-    }
-
-    #[test]
-    fn a_worse_listed_miss_keeps_its_recorded_value() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(11.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let recorded = debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]);
-        let judged = judge(&JS3, &scores, &ir, &comparators, &recorded);
-        let next = shrink(&recorded, &judged, &ir);
-        assert_eq!(next.misses.get(&("b".to_owned(), "no-jit".to_owned(), Metric::Score)), Some(&12.0));
-        assert!(judge(&JS3, &scores, &ir, &comparators, &next).failures.iter().any(|failure| failure.contains("worse than the recorded")));
-    }
-
-    #[test]
-    fn a_listed_entry_that_meets_its_target_is_removed() {
-        let (scores, ir, comparators) = passing();
-        let recorded = debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &ir, &comparators, &recorded), &ir);
-        assert!(next.misses.is_empty(), "{:?}", next.misses);
-        assert_eq!(next.ceilings, recorded.ceilings);
-    }
-
-    #[test]
-    fn a_listed_miss_with_no_peer_is_kept() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(1.0), Some(10.0)), run_of(None, None), run_of(None, None));
-        let recorded = debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &ir, &comparators, &recorded), &ir);
-        assert_eq!(next.misses, recorded.misses);
-    }
-
-    #[test]
-    fn a_recorded_ceiling_drops_to_a_lower_measurement() {
-        let (scores, _, comparators) = passing();
-        let lower = BTreeMap::from([("b".to_owned(), Some(90.0))]);
-        let recorded = debt(&[], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &lower, &comparators, &recorded), &lower);
-        assert_eq!(next.ceilings.get("b"), Some(&90.0));
-    }
-
-    #[test]
-    fn a_recorded_ceiling_is_never_raised() {
-        let (scores, _, comparators) = passing();
-        let higher = BTreeMap::from([("b".to_owned(), Some(105.0))]);
-        let recorded = debt(&[], &[("b", 100.0)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &higher, &comparators, &recorded), &higher);
-        assert_eq!(next.ceilings.get("b"), Some(&100.0));
-        let missing = BTreeMap::from([("b".to_owned(), None)]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &missing, &comparators, &recorded), &missing);
-        assert_eq!(next.ceilings.get("b"), Some(&100.0));
-    }
-
-    #[test]
-    fn a_bench_without_a_ceiling_gets_one_on_write() {
-        let (scores, ir, comparators) = passing();
-        // A non-empty list (an unmeasured entry for `c`) with no ceiling for `b`.
-        let recorded = debt(&[("c", "no-jit", Metric::Score, 3.0)], &[]);
-        let judged = judge(&JS3, &scores, &ir, &comparators, &recorded);
-        assert!(judged.failures.iter().any(|failure| failure.contains("b ir")), "{:?}", judged.failures);
-        let next = shrink(&recorded, &judged, &ir);
-        assert_eq!(next.ceilings.get("b"), Some(&100.0));
-        assert!(!judge(&JS3, &scores, &ir, &comparators, &next).failures.iter().any(|failure| failure.contains("b ir")));
-    }
-
-    #[test]
-    fn a_no_peer_bench_still_passes_with_a_new_ceiling() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(1.0), Some(10.0)), run_of(None, None), run_of(None, None));
-        let recorded = debt(&[("c", "no-jit", Metric::Score, 3.0)], &[]);
-        let next = shrink(&recorded, &judge(&JS3, &scores, &ir, &comparators, &recorded), &ir);
-        assert_eq!(next.ceilings.get("b"), Some(&100.0));
-        assert!(!next.misses.contains_key(&("b".to_owned(), "no-jit".to_owned(), Metric::Score)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &next);
-        assert!(!judged.failures.iter().any(|failure| failure.contains("b no-jit") || failure.contains("b ir")), "{:?}", judged.failures);
-        assert_eq!(judged.rows[0].verdict, "score no peer, rss no peer, ir ok");
-    }
-
-    #[test]
-    fn a_listed_miss_within_tolerance_is_debt() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(11.7), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]));
-        assert!(judged.failures.is_empty(), "{:?}", judged.failures);
-        assert_eq!(judged.rows[0].verdict, "score debt, rss ok, ir ok");
-    }
-
-    #[test]
-    fn a_listed_score_miss_past_tolerance_is_a_regression() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(11.0), Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]));
-        assert_eq!(judged.failures.len(), 1, "{:?}", judged.failures);
-        assert!(judged.failures[0].contains("worse than the recorded 12"));
-    }
-
-    #[test]
-    fn a_listed_entry_that_meets_its_target_says_remove_it() {
-        let (scores, ir, comparators) = passing();
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[("b", "no-jit", Metric::Score, 12.0)], &[("b", 100.0)]));
-        assert_eq!(judged.failures.len(), 1, "{:?}", judged.failures);
-        assert!(judged.failures[0].contains("remove it"));
-    }
-
-    #[test]
-    fn an_rss_miss_is_judged_against_the_lowest_peer() {
-        // 30 KB against a lowest peer of 50 KB is 0.6x: a miss. Recorded 30, 30.5 is within 3%.
-        let (scores, ir, comparators) = one_bench(run_of(Some(20.0), Some(30.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(70.0)));
-        let unlisted = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("b", 100.0)]));
-        assert!(unlisted.failures[0].contains("rss"), "{:?}", unlisted.failures);
-        let (scores, ir, comparators) = one_bench(run_of(Some(20.0), Some(30.5)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(70.0)));
-        let listed = judge(&JS3, &scores, &ir, &comparators, &debt(&[("b", "no-jit", Metric::Rss, 30.0)], &[("b", 100.0)]));
-        assert!(listed.failures.is_empty(), "{:?}", listed.failures);
-        assert_eq!(listed.rows[0].verdict, "score ok, rss debt, ir ok");
-    }
-
-    #[test]
-    fn a_quench_fail_is_a_failure_and_never_debt() {
-        let (scores, ir, comparators) = one_bench(run_of(None, Some(10.0)), run_of(Some(10.0), Some(50.0)), run_of(Some(5.0), Some(40.0)));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[("b", "no-jit", Metric::Score, 1.0)], &[("b", 100.0)]));
-        assert!(judged.failures.iter().any(|failure| failure.contains("FAILed")), "{:?}", judged.failures);
-        assert!(judged.misses.is_empty());
-    }
-
-    #[test]
-    fn no_peer_is_not_judged() {
-        let (scores, ir, comparators) = one_bench(run_of(Some(1.0), Some(10.0)), run_of(None, None), run_of(None, None));
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("b", 100.0)]));
-        assert!(judged.failures.is_empty(), "{:?}", judged.failures);
-        assert_eq!(judged.rows[0].verdict, "score no peer, rss no peer, ir ok");
-    }
-
-    #[test]
-    fn ir_growth_past_the_ceiling_fails() {
-        let (scores, _, comparators) = passing();
-        let grown = BTreeMap::from([("b".to_owned(), Some(102.0))]);
-        assert_eq!(judge(&JS3, &scores, &grown, &comparators, &debt(&[], &[("b", 100.0)])).failures.len(), 1);
-        let within = BTreeMap::from([("b".to_owned(), Some(100.9))]);
-        assert!(judge(&JS3, &scores, &within, &comparators, &debt(&[], &[("b", 100.0)])).failures.is_empty());
-    }
-
-    #[test]
-    fn ir_without_a_ceiling_or_a_count_fails() {
-        let (scores, ir, comparators) = passing();
-        assert_eq!(judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[])).failures.len(), 1);
-        let missing = BTreeMap::from([("b".to_owned(), None)]);
-        assert_eq!(judge(&JS3, &scores, &missing, &comparators, &debt(&[], &[("b", 100.0)])).failures.len(), 1);
-    }
-
-    #[test]
-    fn stale_entries_for_unmeasured_benches_fail() {
-        let (scores, ir, comparators) = passing();
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[("gone", "no-jit", Metric::Score, 3.0)], &[("b", 100.0), ("gone", 5.0)]));
-        assert_eq!(judged.failures.len(), 2, "{:?}", judged.failures);
-    }
-
-    #[test]
-    fn the_sweep_must_be_finished_and_well_formed() {
-        assert!(parse_sweep_scores("no-jit b 10.5 1000\n").is_err());
-        let scores = parse_sweep_scores("no-jit b 10.5 1000\nno-jit c FAIL ?\nDONE\n").unwrap();
-        assert_eq!(scores[&pair("no-jit", "b")], run_of(Some(10.5), Some(1000.0)));
-        assert_eq!(scores[&pair("no-jit", "c")], run_of(None, None));
-        assert!(parse_sweep_scores("zz b 1 2\nDONE\n").is_err());
-        assert!(parse_sweep_scores("no-jit b 1\nDONE\n").is_err());
-    }
-
-    #[test]
-    fn ir_counts_may_be_empty() {
-        let ir = parse_ir("b 1234\nc \nDONE\n").unwrap();
-        assert_eq!(ir[&"b".to_owned()], Some(1234.0));
-        assert_eq!(ir[&"c".to_owned()], None);
-        assert!(parse_ir("b 1234\n").is_err());
-    }
-
-    #[test]
-    fn comparators_name_known_engines() {
-        let runs = parse_comparators("node b 10 50\nbun-nojit b FAIL ?\n").unwrap();
-        assert_eq!(runs[&pair("bun-nojit", "b")], run_of(None, None));
-        assert!(parse_comparators("deno b 10 50\n").is_err());
-    }
-
-    #[test]
-    fn the_debt_list_round_trips_and_rejects_duplicates() {
-        let text = "# header\nb no-jit score 12.5\nc default rss 300\nir b 100\n";
-        let parsed = parse_debt(&JS3, text).unwrap();
-        assert_eq!(parsed, debt(&[("b", "no-jit", Metric::Score, 12.5), ("c", "default", Metric::Rss, 300.0)], &[("b", 100.0)]));
-        assert_eq!(render_debt("# header\n", &parsed), text);
-        assert!(parse_debt(&JS3, "b no-jit score 1\nb no-jit score 2\n").is_err());
-        assert!(parse_debt(&JS3, "b xx score 1\n").is_err());
-    }
-
-    #[test]
-    fn the_report_lists_worst_first() {
-        let scores = BTreeMap::from([(pair("no-jit", "good"), run_of(Some(30.0), Some(10.0))), (pair("no-jit", "bad"), run_of(Some(11.0), Some(10.0)))]);
-        let ir = BTreeMap::from([("good".to_owned(), Some(1.0)), ("bad".to_owned(), Some(1.0))]);
-        let comparators = BTreeMap::from([
-            (pair("node-jitless", "good"), run_of(Some(10.0), Some(50.0))),
-            (pair("node-jitless", "bad"), run_of(Some(10.0), Some(50.0))),
-        ]);
-        let judged = judge(&JS3, &scores, &ir, &comparators, &debt(&[], &[("good", 1.0), ("bad", 1.0)]));
-        assert_eq!(judged.rows[0].bench, "bad");
-        assert!(table(&judged.rows).lines().nth(1).unwrap().starts_with("bad"));
-    }
 }
