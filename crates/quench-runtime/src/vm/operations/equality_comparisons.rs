@@ -92,30 +92,43 @@ impl Vm {
             (true, false) | (false, true) => return strict.then_some(negated),
             (false, false) => {}
         }
-        let equal = if left == right {
-            true
-        } else if strict {
-            // Distinct words are equal only as strings or BigInts of equal contents.
-            self.strict_equal(left, right)
-        } else {
-            let nullish = |value: Value| value.is_null() || value.is_undefined();
-            match (nullish(left), nullish(right)) {
-                (true, true) => true,
-                (true, false) => self.is_html_dda(right),
-                (false, true) => self.is_html_dda(left),
-                (false, false) => match (self.heap.get(left), self.heap.get(right)) {
-                    // Operands of one type compare as `===` does.
-                    _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => l == r,
-                    (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => left == right,
-                    _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => false,
-                    // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
-                    _ if self.is_object_like(left) && self.is_object_like(right) => false,
-                    _ => return None,
-                },
-            }
-        };
+        let equal = self.identity_equal_value(strict, left, right)?;
         Some(equal != negated)
     }
+
+    /// Whether two values are equal under `===` (`strict`) or `==`, where the answer needs no guest code;
+    /// `None` otherwise.
+    fn identity_equal_value(&self, strict: bool, left: Value, right: Value) -> Option<bool> {
+        if left == right {
+            return Some(true);
+        }
+        if strict {
+            // Distinct words are equal only as strings or BigInts of equal contents.
+            return Some(self.strict_equal(left, right));
+        }
+        let nullish = |value: Value| value.is_null() || value.is_undefined();
+        match (nullish(left), nullish(right)) {
+            (true, true) => Some(true),
+            (true, false) => Some(self.is_html_dda(right)),
+            (false, true) => Some(self.is_html_dda(left)),
+            (false, false) => self.loose_equal_of_non_nullish(left, right),
+        }
+    }
+
+    /// `==` of two values that are neither nullish: the answer of operands of one type, as `===` gives it,
+    /// and `None` where it would need coercion.
+    fn loose_equal_of_non_nullish(&self, left: Value, right: Value) -> Option<bool> {
+        match (self.heap.get(left), self.heap.get(right)) {
+            // Operands of one type compare as `===` does.
+            _ if let (Some(l), Some(r)) = (self.heap.string(left), self.heap.string(right)) => Some(l == r),
+            (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) => Some(left == right),
+            _ if self.heap.is_symbol(left) && self.heap.is_symbol(right) => Some(false),
+            // Two distinct Symbols, as a kind tag (`x.kind == Kind.A`) compares.
+            _ if self.is_object_like(left) && self.is_object_like(right) => Some(false),
+            _ => None,
+        }
+    }
+
 
     pub(in crate::vm) fn numeric(
         &mut self,
