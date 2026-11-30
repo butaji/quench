@@ -466,9 +466,9 @@
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame.rs fn:lane_* 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_frame/staged_ops.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/dispatch_fast/lane_stack_trace.rs fn:lane_* 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:CallThisMethod 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:SetThisField 1
-../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation.rs op:SetThisFieldStrict 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:CallThisMethod 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisField 1
+../../quench-runtime-engine/src/dispatch_fast/lane_view_derivation/passes.rs op:SetThisFieldStrict 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Meaning:LoadConst 1
 ../../quench-runtime-engine/src/dispatch_fast/loop_kernel.rs Operation:Jump 1

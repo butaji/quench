@@ -79,13 +79,13 @@ fn scan_record<'live>(scan: Scan<'_, 'live>, pc: usize, producer: &mut Option<u1
         carried.filter(|_| selected.is_some() && acc != ACC_NONE).unwrap_or(NO_ACCUMULATOR),
     );
     let handler = selected.map_or(exit_lane as Handler, |selected| selected.handler) as *const ();
-    out.records.push(lane_record(instruction, op, operand, handler, function));
+    out.records.push(instruction_record(instruction, op, operand, handler, function));
 }
 
 /// The lane record of an instruction: its handler and operand, and the `c` it carries, which a kept
 /// argument read takes from its function's register count (`ARGUMENT_GET_ROW`) (`scan_record`).
 #[cfg(feature = "jit")]
-fn lane_record(instruction: WideInstruction, op: quench_runtime::bytecode::Op, operand: Option<LaneOperand>, handler: *const (), function: &Function) -> LaneInstruction {
+fn instruction_record(instruction: WideInstruction, op: quench_runtime::bytecode::Op, operand: Option<LaneOperand>, handler: *const (), function: &Function) -> LaneInstruction {
     LaneInstruction {
         handler,
         operand: operand.unwrap_or(LaneOperand { imm: 0 }),
