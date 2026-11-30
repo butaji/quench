@@ -1,0 +1,146 @@
+//! Native context API: host callbacks.
+
+use super::*;
+
+impl<'a> NativeContext<'a> {
+    /// Capture a guest value as private native environment data, traced by the VM.
+    pub fn host_function_with_data(
+        &mut self,
+        id: HostFunctionId,
+        data: RootId,
+    ) -> Result<RootId, RootedError> {
+        let result = self
+            .vm
+            .embedding_value(data)
+            .and_then(|value| self.vm.create_host_function_with_data(id, value));
+        self.completion(result)
+    }
+
+    pub fn host_function_data(&mut self) -> Result<RootId, RootedError> {
+        let result = self.vm.host_function_data();
+        self.completion(result)
+    }
+
+    pub fn host_mut(&mut self) -> &mut dyn Host {
+        &mut *self.vm.host
+    }
+
+    pub(crate) fn host_statics(&self) -> crate::host::HostStatics {
+        self.vm.host_statics
+    }
+
+    /// The host as its own type. The VM names no host type; a native written for one host
+    /// recovers it here (one type check, which the host's natives assume).
+    #[inline]
+    pub fn host_as<T: Host>(&mut self) -> &mut T {
+        crate::host::host_as::<T>(&mut *self.vm.host)
+    }
+
+    /// Retain a private weak reference without ECMAScript kept-object effects.
+    pub fn host_weak_root(&mut self, target: RootId) -> Result<HostWeakRoot, RootedError> {
+        self.vm
+            .embedding_host_weak_root(target)
+            .map(HostWeakRoot)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Probe a private weak reference without creating a temporary strong root
+    /// or changing ECMAScript kept-object state, exactly as Runtime does.
+    pub fn host_weak_root_is_live(&self, reference: HostWeakRoot) -> bool {
+        self.vm.embedding_host_weak_value(reference.0).is_some()
+    }
+
+    /// Resolve a host weak reference into this callback's temporary root scope.
+    pub fn resolve_host_weak_root(&mut self, reference: HostWeakRoot) -> Option<RootId> {
+        self.vm
+            .embedding_host_weak_value(reference.0)
+            .map(|value| self.scoped_value(value))
+    }
+
+    pub fn release_host_weak_root(&mut self, reference: HostWeakRoot) -> bool {
+        self.vm.release_root(reference.0)
+    }
+
+    pub fn global_root(&mut self) -> Result<RootId, RootedError> {
+        match self.vm.global_root() {
+            Ok(root) => {
+                self.roots.push(root);
+                Ok(root)
+            }
+            Err(error) => Err(self.error(error)),
+        }
+    }
+
+    pub fn host_function(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
+        let result = self.vm.create_host_function(id);
+        self.completion(result)
+    }
+
+    /// Create a callback with an intrinsic JavaScript name independent of its
+    /// private dispatch-table key, including unnamed native bindings.
+    pub fn host_function_named(
+        &mut self,
+        id: HostFunctionId,
+        name: &str,
+    ) -> Result<RootId, RootedError> {
+        let result = self.vm.create_named_host_function(id, name);
+        self.completion(result)
+    }
+
+    /// Create a named callback with private traced environment data.
+    pub fn host_function_named_with_data(
+        &mut self,
+        id: HostFunctionId,
+        name: &str,
+        data: RootId,
+    ) -> Result<RootId, RootedError> {
+        let result = self.vm.embedding_value(data).and_then(|value| {
+            self.vm
+                .create_named_host_function_with_data(id, name, value)
+        });
+        self.completion(result)
+    }
+
+    /// Create a native-backed ordinary constructor. Primitive completions return
+    /// the allocated receiver; object completions replace it, like JavaScript functions.
+    pub fn host_constructor(&mut self, id: HostFunctionId) -> Result<RootId, RootedError> {
+        let result = self.vm.create_host_constructor(id);
+        self.completion(result)
+    }
+
+    /// Create an ordinary constructor with its immutable JavaScript creation name.
+    pub fn host_constructor_named(
+        &mut self,
+        id: HostFunctionId,
+        name: &str,
+    ) -> Result<RootId, RootedError> {
+        let result = self.vm.create_named_host_constructor(id, name);
+        self.completion(result)
+    }
+
+    /// Retain traced private data on a named ordinary constructor.
+    pub fn host_constructor_named_with_data(
+        &mut self,
+        id: HostFunctionId,
+        name: &str,
+        data: RootId,
+    ) -> Result<RootId, RootedError> {
+        let result = self.vm.embedding_value(data).and_then(|value| {
+            self.vm
+                .create_named_host_constructor_with_data(id, name, value)
+        });
+        self.completion(result)
+    }
+
+    pub fn host_constructor_with_data(
+        &mut self,
+        id: HostFunctionId,
+        data: RootId,
+    ) -> Result<RootId, RootedError> {
+        let result = self
+            .vm
+            .embedding_value(data)
+            .and_then(|value| self.vm.create_host_constructor_with_data(id, value));
+        self.completion(result)
+    }
+}

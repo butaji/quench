@@ -5,10 +5,9 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, encode, is_buffer, is_view, length_of, needs_new, shape_events, view_to_buffer};
 use super::state::{self, bits, change, reset_buffer, writable::*};
 use super::{
-    arg, call_method, captures, closure, define_methods, emit, get, get_slot, intrinsic, is_null,
-    is_nullish, is_string, next_tick, number, put, put_number, put_slot, tick, Class, Context, Key, Outcome, Slot,
-    Tick,
+    define_methods, emit, get_slot, intrinsic, next_tick, number, put_number, put_slot, tick, Class, Key, Slot, Tick,
 };
+use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// Consumed buffered writes a state keeps before compacting its front.

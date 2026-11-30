@@ -4,8 +4,8 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{NativeContext, RootId, RootedError, Value};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define, functions, Context};
+use quench_runtime::{RootId, RootedError, Value};
 
 /// How a setting's value is stored and how its public setter validates it.
 #[derive(Clone, Copy)]
@@ -120,8 +120,6 @@ fn accessor(context: &mut Context<'_>, object: RootId, name: &str, get: RootId, 
     Ok(())
 }
 
-use crate::modules::util_shared_vm::named_put as put;
-
 /// The `builtin_cache` keys of the report object and of the report signal's listener.
 const REPORT: &str = "\0node/process/report";
 const SIGNAL_LISTENER: &str = "\0node/process/report/signal";
@@ -144,10 +142,7 @@ pub(crate) fn report(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resu
 
 fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let report = context.object_rooted()?;
-    for (name, operation) in [("writeReport", marked_operation!("reportWrite")), ("getReport", marked_operation!("reportGet"))] {
-        let function = context.host_function_named(operation.id(), name)?;
-        put(context, report, name, function)?;
-    }
+    functions(context, report, &[("writeReport", marked_operation!("reportWrite")), ("getReport", marked_operation!("reportGet"))])?;
     for (index, setting) in SETTINGS.iter().enumerate() {
         let data = context.number(index as f64);
         let get = context.host_function_named_with_data(
@@ -170,15 +165,12 @@ pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> 
 }
 fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
-    for (name, operation) in [("writeReport", marked_operation!("reportBindingWrite")), ("getReport", marked_operation!("reportBindingGet"))] {
-        let function = context.host_function_named(operation.id(), name)?;
-        put(context, module, name, function)?;
-    }
+    functions(context, module, &[("writeReport", marked_operation!("reportBindingWrite")), ("getReport", marked_operation!("reportBindingGet"))])?;
     for (index, setting) in SETTINGS.iter().enumerate() {
         let data = context.number(index as f64);
         for (name, operation) in [(setting.get, marked_operation!("reportConfigGet")), (setting.set, marked_operation!("reportConfigSet"))] {
             let function = context.host_function_named_with_data(operation.id(), name, data)?;
-            put(context, module, name, function)?;
+            define(context, module, name, function)?;
         }
     }
     Ok(module)
@@ -193,9 +185,6 @@ fn setting_index(context: &mut Context<'_>) -> Result<usize, RootedError> {
         .filter(|index| *index < SETTINGS.len())
         .ok_or_else(|| RootedError::host("report configuration capture is invalid"))
 }
-fn argument(context: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| context.undefined())
-}
 
 pub(crate) fn get(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
@@ -208,7 +197,7 @@ pub(crate) fn get(context: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<
 /// The binding's setter: the value as its kind stores it.
 pub(crate) fn set(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
-    let value = argument(context, args, 0);
+    let value = arg(context, args, 0);
     let parsed = match SETTINGS[index].kind {
         Kind::Boolean => context.rooted_value(value).and_then(Value::as_bool).map(SettingValue::Boolean),
         Kind::Truthiness => Some(SettingValue::Boolean(context.truthy_rooted(value)?)),
@@ -224,7 +213,7 @@ pub(crate) fn set(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
 pub(crate) fn set_property(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let index = setting_index(context)?;
     let setting = &SETTINGS[index];
-    let value = argument(context, args, 0);
+    let value = arg(context, args, 0);
     let parsed = match setting.kind {
         Kind::Boolean | Kind::Truthiness => context.rooted_value(value).and_then(Value::as_bool).map(SettingValue::Boolean),
         Kind::String | Kind::Signal => context.string_text(value)?.map(SettingValue::String),
@@ -316,7 +305,7 @@ pub(crate) fn initialize_signal(context: &mut Context<'_>) -> Result<(), RootedE
 
 /// The report signal's listener: a report for the signal it received.
 pub(crate) fn signal_report(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let signal = argument(context, args, 0);
+    let signal = arg(context, args, 0);
     let signal = context.to_string(signal)?;
     write(context, &signal, Trigger::Signal, None, None)?;
     Ok(context.undefined())
@@ -369,7 +358,7 @@ fn report_error(context: &mut Context<'_>, error: RootId) -> Result<RootId, Root
 
 /// `process.report.getReport([err])`.
 pub(crate) fn get_report(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let error = argument(context, args, 0);
+    let error = arg(context, args, 0);
     let error = report_error(context, error)?;
     document(context, API_EVENT, Trigger::GetReport, None, Some(error))
 }
@@ -382,7 +371,7 @@ pub(crate) fn binding_get_report(context: &mut Context<'_>, receiver: RootId, ar
 
 /// `process.report.writeReport([file][, err])`: the name of the file written.
 pub(crate) fn write_report(context: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let (mut file, mut error) = (argument(context, args, 0), argument(context, args, 1));
+    let (mut file, mut error) = (arg(context, args, 0), arg(context, args, 1));
     if context.is_object_rooted(file)? {
         error = file;
         file = context.undefined();
@@ -410,8 +399,8 @@ pub(crate) fn write_report(context: &mut Context<'_>, _: RootId, args: &[RootId]
 
 /// The binding's `writeReport(event, trigger, file, err)`.
 pub(crate) fn binding_write_report(context: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let file = argument(context, args, 2);
-    let error = argument(context, args, 3);
+    let file = arg(context, args, 2);
+    let error = arg(context, args, 3);
     write_report(context, receiver, &[file, error])
 }
 
@@ -511,41 +500,41 @@ const REPORT_VERSION: f64 = 5.0;
 fn document(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Option<&str>, error: Option<RootId>) -> Result<RootId, RootedError> {
     let report = context.object_rooted()?;
     let header = header(context, event, trigger, filename)?;
-    put(context, report, "header", header)?;
+    define(context, report, "header", header)?;
     let stack = javascript_stack(context, error)?;
-    put(context, report, "javascriptStack", stack)?;
+    define(context, report, "javascriptStack", stack)?;
     let heap = javascript_heap(context)?;
-    put(context, report, "javascriptHeap", heap)?;
+    define(context, report, "javascriptHeap", heap)?;
     let native_stack = context.array_rooted(&[])?;
-    put(context, report, "nativeStack", native_stack)?;
+    define(context, report, "nativeStack", native_stack)?;
     let usage = resource_usage(context)?;
-    put(context, report, "resourceUsage", usage)?;
+    define(context, report, "resourceUsage", usage)?;
     let thread = rusage(super::process_metrics_shared_vm::thread_rusage())?;
     let thread = cpu_usage(context, &thread)?;
-    put(context, report, "uvthreadResourceUsage", thread)?;
+    define(context, report, "uvthreadResourceUsage", thread)?;
     for name in ["libuv", "workers"] {
         let empty = context.array_rooted(&[])?;
-        put(context, report, name, empty)?;
+        define(context, report, name, empty)?;
     }
     if !flag(context, EXCLUDE_ENV) {
         let environment = environment(context)?;
-        put(context, report, "environmentVariables", environment)?;
+        define(context, report, "environmentVariables", environment)?;
     }
     let limits = user_limits(context)?;
-    put(context, report, "userLimits", limits)?;
+    define(context, report, "userLimits", limits)?;
     let names: Vec<RootId> = shared_objects().iter().map(|name| context.string_rooted(name)).collect();
     let objects = context.array_rooted(&names)?;
-    put(context, report, "sharedObjects", objects)?;
+    define(context, report, "sharedObjects", objects)?;
     Ok(report)
 }
 
 fn string(context: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = context.string_rooted(value);
-    put(context, object, name, value)
+    define(context, object, name, value)
 }
 fn number(context: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
     let value = context.number(value);
-    put(context, object, name, value)
+    define(context, object, name, value)
 }
 
 fn header(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Option<&str>) -> Result<RootId, RootedError> {
@@ -557,7 +546,7 @@ fn header(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Op
         Some(name) => context.string_rooted(name),
         None => context.null(),
     };
-    put(context, header, "filename", filename)?;
+    define(context, header, "filename", filename)?;
     let time = LocalTime::now();
     let stamp = format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
@@ -572,7 +561,7 @@ fn header(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Op
     string(context, header, "cwd", &cwd.to_string_lossy())?;
     let command_line: Vec<RootId> = std::env::args().map(|argument| context.string_rooted(&argument)).collect();
     let command_line = context.array_rooted(&command_line)?;
-    put(context, header, "commandLine", command_line)?;
+    define(context, header, "commandLine", command_line)?;
     string(context, header, "nodejsVersion", &format!("v{}", super::process_state::NODE_VERSION))?;
     if let Some(version) = glibc_version() {
         string(context, header, "glibcVersionRuntime", &version)?;
@@ -584,7 +573,7 @@ fn header(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Op
     for (name, version) in super::process_state::version_facts() {
         string(context, versions, name, version)?;
     }
-    put(context, header, "componentVersions", versions)?;
+    define(context, header, "componentVersions", versions)?;
     let release = context.object_rooted()?;
     for member in RELEASE_ORDER {
         let (name, value) = crate::host::shared_vm::commonjs::RELEASE_MEMBERS
@@ -593,20 +582,20 @@ fn header(context: &mut Context<'_>, event: &str, trigger: Trigger, filename: Op
             .expect("listed release member");
         string(context, release, name, value)?;
     }
-    put(context, header, "release", release)?;
+    define(context, header, "release", release)?;
     let uname = super::os_shared_vm::checked(context, super::os_binding_shared_vm::information, &[])?;
     for (name, index) in UNAME_MEMBERS {
         let value = context.get_named_property_rooted(uname, &index.to_string())?;
-        put(context, header, name, value)?;
+        define(context, header, name, value)?;
     }
     let cpus = cpus(context)?;
-    put(context, header, "cpus", cpus)?;
+    define(context, header, "cpus", cpus)?;
     if !flag(context, EXCLUDE_NETWORK) {
         let interfaces = network_interfaces(context)?;
-        put(context, header, "networkInterfaces", interfaces)?;
+        define(context, header, "networkInterfaces", interfaces)?;
     }
     let host = super::os_shared_vm::checked(context, super::os_binding_shared_vm::hostname, &[])?;
-    put(context, header, "host", host)?;
+    define(context, header, "host", host)?;
     Ok(header)
 }
 
@@ -656,10 +645,10 @@ fn network_interfaces(context: &mut Context<'_>) -> Result<RootId, RootedError> 
     for [name, address, netmask, family, mac, internal, scope] in fields.as_chunks::<{ super::os_shared_vm::INTERFACE_FIELDS }>().0 {
         let record = context.object_rooted()?;
         for (key, value) in [("name", *name), ("internal", *internal), ("mac", *mac), ("address", *address), ("netmask", *netmask), ("family", *family)] {
-            put(context, record, key, value)?;
+            define(context, record, key, value)?;
         }
         if context.to_number(*scope)? != super::os_shared_vm::NO_SCOPE {
-            put(context, record, "scopeid", *scope)?;
+            define(context, record, "scopeid", *scope)?;
         }
         records.push(record);
     }
@@ -680,7 +669,7 @@ fn javascript_stack(context: &mut Context<'_>, error: Option<RootId>) -> Result<
             string(context, result, "message", "No stack.")?;
             let unavailable = context.string_rooted("Unavailable.");
             let lines = context.array_rooted(&[unavailable])?;
-            put(context, result, "stack", lines)?;
+            define(context, result, "stack", lines)?;
         }
         Some(stack) => match stack.split_once('\n') {
             None => string(context, result, "message", &stack)?,
@@ -693,7 +682,7 @@ fn javascript_stack(context: &mut Context<'_>, error: Option<RootId>) -> Result<
                     rest = next;
                 }
                 let lines = context.array_rooted(&lines)?;
-                put(context, result, "stack", lines)?;
+                define(context, result, "stack", lines)?;
             }
         },
     }
@@ -709,7 +698,7 @@ fn javascript_stack(context: &mut Context<'_>, error: Option<RootId>) -> Result<
             string(context, properties, &name, &value)?;
         }
     }
-    put(context, result, "errorProperties", properties)?;
+    define(context, result, "errorProperties", properties)?;
     Ok(result)
 }
 
@@ -737,7 +726,7 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let heap = context.object_rooted()?;
     for (member, statistic) in HEAP_MEMBERS {
         let value = context.get_named_property_rooted(statistics, statistic)?;
-        put(context, heap, member, value)?;
+        define(context, heap, member, value)?;
     }
     let spaces = super::v8_shared_vm::get_heap_space_statistics(context, undefined, &[])?;
     let report_spaces = context.object_rooted()?;
@@ -761,9 +750,9 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         }
         let name = context.get_named_property_rooted(space, "space_name")?;
         let name = context.to_string(name)?;
-        put(context, report_spaces, &name, record)?;
+        define(context, report_spaces, &name, record)?;
     }
-    put(context, heap, "heapSpaces", report_spaces)?;
+    define(context, heap, "heapSpaces", report_spaces)?;
     Ok(heap)
 }
 
@@ -817,7 +806,7 @@ fn cpu_usage(context: &mut Context<'_>, usage: &Usage) -> Result<RootId, RootedE
     let activity = context.object_rooted()?;
     number(context, activity, "reads", usage.reads)?;
     number(context, activity, "writes", usage.writes)?;
-    put(context, record, "fsActivity", activity)?;
+    define(context, record, "fsActivity", activity)?;
     Ok(record)
 }
 
@@ -838,14 +827,14 @@ fn resource_usage(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let activity = context.get_named_property_rooted(cpu, "fsActivity")?;
     for name in ["userCpuSeconds", "kernelCpuSeconds", "cpuConsumptionPercent", "userCpuConsumptionPercent", "kernelCpuConsumptionPercent"] {
         let value = context.get_named_property_rooted(cpu, name)?;
-        put(context, record, name, value)?;
+        define(context, record, name, value)?;
     }
     number(context, record, "maxRss", usage.max_rss_bytes)?;
     let faults = context.object_rooted()?;
     number(context, faults, "IORequired", usage.major_faults)?;
     number(context, faults, "IONotRequired", usage.minor_faults)?;
-    put(context, record, "pageFaults", faults)?;
-    put(context, record, "fsActivity", activity)?;
+    define(context, record, "pageFaults", faults)?;
+    define(context, record, "fsActivity", activity)?;
     Ok(record)
 }
 
@@ -897,9 +886,9 @@ fn user_limits(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             } else {
                 context.number(value as f64)
             };
-            put(context, record, field, value)?;
+            define(context, record, field, value)?;
         }
-        put(context, result, name, record)?;
+        define(context, result, name, record)?;
     }
     Ok(result)
 }

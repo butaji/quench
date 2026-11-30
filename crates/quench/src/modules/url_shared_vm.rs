@@ -2,9 +2,8 @@
 //! through: the WHATWG classes (`url_whatwg_shared_vm`), the legacy API
 //! (`url_legacy_shared_vm`) and the file URL conversions.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define, get, Context};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `url` exports beyond the classes, in Node's order: (name, operation, length).
 const LEGACY_EXPORTS: &[(&str, &str, MarkedOperation, f64)] = &[
@@ -24,23 +23,12 @@ const CONVERSIONS: &[(&str, MarkedOperation, f64)] = &[
 /// `internal/url` helpers beyond the public conversions.
 const INTERNALS: &[(&str, MarkedOperation, f64)] = &[("isURL", marked_operation!("urlIsURL"), 1.0), ("toPathIfFileURL", marked_operation!("toPathIfFileURL"), 1.0)];
 
-use crate::modules::util_shared_vm::named_get as get;
-
-use crate::modules::util_shared_vm::named_put as put;
-
 fn export(c: &mut Context<'_>, object: RootId, export: &str, name: &str, operation: quench_runtime::HostFunctionId, length: f64) -> Result<(), RootedError> {
     let function = c.host_function_named(operation, name)?;
     let key = c.string_rooted("length");
     let length = c.number(length);
     c.define_data_property_rooted(function, key, length, false, false, true)?;
-    put(c, object, export, function)
-}
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
+    define(c, object, export, function)
 }
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
@@ -49,13 +37,13 @@ use crate::modules::util_shared_vm::type_of_value as type_of;
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let url = super::url_legacy_shared_vm::class(c)?;
-    put(c, module, "Url", url)?;
+    define(c, module, "Url", url)?;
     for &(name, function_name, operation, length) in LEGACY_EXPORTS {
         export(c, module, name, function_name, operation.id(), length)?;
     }
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
-    put(c, module, "URL", url)?;
-    put(c, module, "URLSearchParams", params)?;
+    define(c, module, "URL", url)?;
+    define(c, module, "URLSearchParams", params)?;
     for &(name, operation, length) in CONVERSIONS {
         export(c, module, name, name, operation.id(), length)?;
     }
@@ -66,8 +54,8 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 pub(crate) fn internal_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
     let (url, params) = super::url_whatwg_shared_vm::classes(c)?;
-    put(c, module, "URL", url)?;
-    put(c, module, "URLSearchParams", params)?;
+    define(c, module, "URL", url)?;
+    define(c, module, "URLSearchParams", params)?;
     for &(name, operation, length) in CONVERSIONS.iter().chain(INTERNALS) {
         export(c, module, name, name, operation.id(), length)?;
     }
@@ -98,7 +86,7 @@ pub(crate) fn is_url_like(c: &mut Context<'_>, value: RootId) -> Result<bool, Ro
 }
 
 pub(crate) fn is_url_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let result = is_url_like(c, value)?;
     Ok(c.boolean(result))
 }
@@ -128,7 +116,7 @@ fn strings_have_href(c: &mut Context<'_>) -> Result<bool, RootedError> {
 }
 
 pub(crate) fn to_path_if_file_url(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     if !is_url_like(c, value)? {
         return Ok(value);
     }
@@ -164,8 +152,8 @@ fn invalid_file_url_path(c: &mut Context<'_>, reason: &str, given: RootId, url: 
 
 /// `fileURLToPath`'s path text: the URL's file path in the chosen convention.
 fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedError> {
-    let input = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let input = arg(c, args, 0);
+    let options = arg(c, args, 1);
     let windows = windows_option(c, options)?;
     let url = if let Some(text) = c.string_text(input)? {
         match url::Url::parse(&text) {
@@ -241,11 +229,11 @@ pub(crate) fn file_url_to_path_buffer(c: &mut Context<'_>, _: RootId, args: &[Ro
 
 /// `url.pathToFileURL(path, options)`.
 pub(crate) fn path_to_file_url(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let input = argument(c, args, 0);
+    let input = arg(c, args, 0);
     let Some(path) = c.string_text(input)? else {
         return Err(super::util_shared_vm::argument_type_error(c, input, "path", "string")?);
     };
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let windows = windows_option(c, options)?;
     let flavor = if windows { super::path_shared_vm::win32(c)? } else { super::path_shared_vm::posix(c)? };
     let unc = windows && path.starts_with("\\\\");
@@ -301,7 +289,7 @@ fn whatwg_url(c: &mut Context<'_>, href: &str) -> Result<RootId, RootedError> {
 
 /// `url.urlToHttpOptions(url)`.
 pub(crate) fn url_to_http_options(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let url = argument(c, args, 0);
+    let url = arg(c, args, 0);
     if !c.is_object_rooted(url)? {
         return Err(super::util_shared_vm::argument_type_error(c, url, "url", "Object")?);
     }
@@ -317,7 +305,7 @@ pub(crate) fn url_to_http_options(c: &mut Context<'_>, _: RootId, args: &[RootId
     let [protocol, hostname, hash, search, pathname, href, port, username, password] = fields[..] else {
         return Err(RootedError::host("URL fields read"));
     };
-    put(c, options, "protocol", protocol)?;
+    define(c, options, "protocol", protocol)?;
     let hostname = match c.string_text(hostname)? {
         Some(text) if text.starts_with('[') => {
             let end = text.len().saturating_sub(1).max(1);
@@ -325,28 +313,28 @@ pub(crate) fn url_to_http_options(c: &mut Context<'_>, _: RootId, args: &[RootId
         }
         _ => hostname,
     };
-    put(c, options, "hostname", hostname)?;
-    put(c, options, "hash", hash)?;
-    put(c, options, "search", search)?;
-    put(c, options, "pathname", pathname)?;
+    define(c, options, "hostname", hostname)?;
+    define(c, options, "hash", hash)?;
+    define(c, options, "search", search)?;
+    define(c, options, "pathname", pathname)?;
     let path_text = |c: &mut Context<'_>, value: RootId| -> Result<String, RootedError> {
         if c.truthy_rooted(value)? { c.to_string(value) } else { Ok(String::new()) }
     };
     let path = format!("{}{}", path_text(c, pathname)?, path_text(c, search)?);
     let path = c.string_rooted(&path);
-    put(c, options, "path", path)?;
-    put(c, options, "href", href)?;
+    define(c, options, "path", path)?;
+    define(c, options, "href", href)?;
     if c.string_text(port)?.as_deref() != Some("") {
         let number = c.to_number(port)?;
         let number = c.number(number);
-        put(c, options, "port", number)?;
+        define(c, options, "port", number)?;
     }
     if c.truthy_rooted(username)? || c.truthy_rooted(password)? {
         let username = c.to_string(username)?;
         let password = c.to_string(password)?;
         let auth = format!("{}:{}", percent_decode(c, &username)?, percent_decode(c, &password)?);
         let auth = c.string_rooted(&auth);
-        put(c, options, "auth", auth)?;
+        define(c, options, "auth", auth)?;
     }
     Ok(options)
 }

@@ -5,7 +5,7 @@
 use super::api::{Call, Flavor, Reply, Transfer};
 use super::args::{self, Encoding, FsPath, UTF8};
 use super::failure::{self, Coded, Syscall};
-use crate::modules::stream_shared_vm::{get, is_nullish, is_undefined, Context};
+use crate::modules::js::{call_method, captures, closure, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::ffi::CString;
 use std::io::{self, Read, Write};
@@ -570,7 +570,7 @@ fn warn_platform_dependent_template(c: &mut Context<'_>) -> Result<(), RootedErr
     let global = c.global_root()?;
     let process = get(c, global, "process")?;
     let message = c.string_rooted("mkdtemp() templates ending with X are not portable. For details see: https://nodejs.org/api/fs.html");
-    crate::modules::stream_shared_vm::call_method(c, process, "emitWarning", &[message]).map(drop)
+    call_method(c, process, "emitWarning", &[message]).map(drop)
 }
 
 /// `mkdtemp(3)` over the prefix: the created directory as the caller spelled the prefix.
@@ -620,19 +620,19 @@ fn mkdtemp_disposable(c: &mut Context<'_>, args: &[RootId], flavor: Flavor) -> C
     let settles = c.boolean(flavor == Flavor::Promise);
     let path = encoding.project(c, created)?;
     let result = c.object_rooted()?;
-    crate::modules::stream_shared_vm::put(c, result, "path", path)?;
-    let remove = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsTemporaryRemove"), "remove", &[absolute, settles])?;
-    crate::modules::stream_shared_vm::put(c, result, "remove", remove)?;
+    put(c, result, "path", path)?;
+    let remove = closure(c, crate::host::shared_vm::operation!("fsTemporaryRemove"), "remove", &[absolute, settles])?;
+    put(c, result, "remove", remove)?;
     let (symbol, name) = if flavor == Flavor::Promise { ("asyncDispose", "[Symbol.asyncDispose]") } else { ("dispose", "[Symbol.dispose]") };
     let key = super::classes::well_known_symbol(c, symbol, &format!("nodejs.{symbol}"))?;
-    let dispose = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsTemporaryRemove"), name, &[absolute, settles])?;
+    let dispose = closure(c, crate::host::shared_vm::operation!("fsTemporaryRemove"), name, &[absolute, settles])?;
     c.define_data_property_rooted(result, key, dispose, true, true, true)?;
     Ok(Ok(Reply::Value(result)))
 }
 
 /// The `remove` and dispose methods of a disposable temporary directory.
-pub(crate) fn remove_temporary(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> crate::modules::stream_shared_vm::Outcome {
-    let [path, settles] = crate::modules::stream_shared_vm::captures::<2>(c)?;
+pub(crate) fn remove_temporary(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
+    let [path, settles] = captures::<2>(c)?;
     let flavor = if c.truthy_rooted(settles)? { Flavor::Promise } else { Flavor::Sync };
     let options = c.object_rooted()?;
     crate::modules::stream_shared_vm::put_bool(c, options, "recursive", true)?;
@@ -1144,7 +1144,7 @@ fn unsafe_buffer(c: &mut Context<'_>, bytes: &[u8]) -> Result<RootId, RootedErro
             let module = crate::host::shared_vm::commonjs::buffer_module(c)?;
             let constructor = get(c, module, "Buffer")?;
             let length = c.number(bytes.len() as f64);
-            crate::modules::stream_shared_vm::call_method(c, constructor, "allocUnsafe", &[length])?
+            call_method(c, constructor, "allocUnsafe", &[length])?
         }
     };
     c.with_buffer_bytes_mut_rooted(buffer, |target| target.copy_from_slice(bytes));

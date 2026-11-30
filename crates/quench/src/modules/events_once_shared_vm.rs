@@ -1,9 +1,8 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
-use super::event_target_shared_vm::{api, argument, flag, get, is_nullish, is_undefined, put, put_flag};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use super::event_target_shared_vm::{api, flag, put_flag};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use quench_runtime::{RootId, RootedError};
 
 use crate::modules::keys::ERROR_EVENT;
 use crate::modules::keys::ABORT_EVENT;
@@ -115,9 +114,9 @@ pub(crate) fn once(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
 }
 
 fn start_once(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let emitter = argument(c, args, 0);
-    let name = argument(c, args, 1);
-    let options = argument(c, args, 2);
+    let emitter = arg(c, args, 0);
+    let name = arg(c, args, 1);
+    let options = arg(c, args, 2);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
         let error = abort_error(c, signal)?;
@@ -195,7 +194,7 @@ pub(crate) fn once_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Res
     let remove = get(c, emitter, "removeListener")?;
     c.call_rooted(remove, emitter, &[name, resolver])?;
     remove_abort(c, state)?;
-    let error = argument(c, args, 0);
+    let error = arg(c, args, 0);
     settle_once(c, state, Err(error))
 }
 
@@ -250,9 +249,9 @@ fn resolved(c: &mut Context<'_>, value: RootId) -> Result<RootId, RootedError> {
 /// queue until read, pausing the emitter past the high water mark; an EventEmitter's
 /// `error`, the signal's abort, or one of `options.close`'s events ends it.
 pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let emitter = argument(c, args, 0);
-    let name = argument(c, args, 1);
-    let options = argument(c, args, 2);
+    let emitter = arg(c, args, 0);
+    let name = arg(c, args, 1);
+    let options = arg(c, args, 2);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
         let error = abort_error(c, signal)?;
@@ -382,7 +381,7 @@ pub(crate) fn on_return(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<
 /// `throw(error)`: ends the iterator with `error`, which must be an Error.
 pub(crate) fn on_throw(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
-    let error = argument(c, args, 0);
+    let error = arg(c, args, 0);
     let global = c.global_root()?;
     let error_class = get(c, global, "Error")?;
     if !c.truthy_rooted(error)? || !c.instance_of_rooted(error, error_class)? {
@@ -416,7 +415,7 @@ pub(crate) fn on_event(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resul
 
 pub(crate) fn on_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let state = c.host_function_data()?;
-    let error = argument(c, args, 0);
+    let error = arg(c, args, 0);
     fail(c, state, error)?;
     Ok(c.undefined())
 }

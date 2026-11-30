@@ -1,8 +1,7 @@
 //! `node:sea` (lib/sea.js) for an executable that is never a single-executable application:
 //! `isSea()` is false and every asset accessor fails as Node's does outside one.
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, Context};
+use quench_runtime::{RootId, RootedError};
 
 const NOT_IN_SEA: &str = "ERR_NOT_IN_SINGLE_EXECUTABLE_APPLICATION";
 const NOT_IN_SEA_MESSAGE: &str = "Operation cannot be invoked when not in a single-executable application";
@@ -38,10 +37,6 @@ fn validate_string(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(),
     Ok(())
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
 pub(crate) fn is_sea(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     Ok(c.boolean(false))
 }
@@ -49,14 +44,14 @@ pub(crate) fn is_sea(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Roo
 /// `getRawAsset(key)` and `getAssetAsBlob(key, options)`: the key is validated before the
 /// application is.
 pub(crate) fn get_raw_asset(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let key = argument(c, args, 0);
+    let key = arg(c, args, 0);
     validate_string(c, key, "key")?;
     Err(not_in_sea(c)?)
 }
 
 /// `getAsset(key, encoding)` validates its encoding first.
 pub(crate) fn get_asset(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let encoding = argument(c, args, 1);
+    let encoding = arg(c, args, 1);
     if !c.rooted_value(encoding).is_some_and(|value| value.is_undefined()) {
         validate_string(c, encoding, "encoding")?;
     }

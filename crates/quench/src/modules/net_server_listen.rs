@@ -1,10 +1,10 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
-use super::event_constructor_shared_vm::get;
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::js::get;
 use super::net_shared_vm;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
-
-type Context<'a> = NativeContext<'a>;
 
 fn once(
     context: &mut Context<'_>,
@@ -78,9 +78,8 @@ fn queue_tcp_listen_error(
         .next()
         .unwrap_or(&reason)
         .to_lowercase();
-    let error = context.error_rooted(&format!("listen {code}: {reason} {address}:{port}"))?;
+    let error = plain_coded(context, Plain::Error, &code, &format!("listen {code}: {reason} {address}:{port}"))?;
     for (name, text) in [
-        ("code", code.as_str()),
         ("syscall", "listen"),
         ("address", address),
     ] {

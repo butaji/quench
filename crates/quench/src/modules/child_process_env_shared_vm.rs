@@ -1,9 +1,10 @@
 //! Child environment enumeration and coercion shared by async and sync spawn.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::{collections::HashSet, process::Command};
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 // Node intentionally includes enumerable prototype properties. A nearer own
 // property shadows an inherited key even when the nearer property is hidden.
@@ -63,13 +64,9 @@ fn null_check(
         let undefined = context.undefined();
         let quoted = super::util_shared_vm::inspect_quote(context, undefined, &[value])?;
         let quoted = context.to_string(quoted)?;
-        let error = context.type_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
             "The property '{name}' must be a string without null bytes. Received {quoted}"
-        ))?;
-        let key = context.string_rooted("code");
-        let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-        context.set_property_rooted(error, key, code, error)?;
-        return Err(context.throw(error));
+        )));
     }
     Ok(())
 }

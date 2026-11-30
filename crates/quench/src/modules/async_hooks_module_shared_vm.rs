@@ -1,10 +1,9 @@
 //! The `async_hooks` module's classes over the shared async context state
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
-use super::event_target_shared_vm::{argument, get, is_nullish, is_undefined, require_new};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use super::event_target_shared_vm::require_new;
+use crate::modules::js::{arg, get, is_nullish, is_undefined, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The hook callbacks `AsyncHook` reads, in `initialize_hook`'s argument order.
 const HOOK_CALLBACKS: [&str; 6] = ["init", "before", "after", "destroy", "promiseResolve", "trackPromises"];
@@ -28,7 +27,7 @@ pub(crate) fn storage_exit(c: &mut Context<'_>, receiver: RootId, args: &[RootId
 
 /// `AsyncLocalStorage.bind(fn)`: `fn` bound to the current context.
 pub(crate) fn storage_bind(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     static_bind(c, function, None)
 }
 
@@ -41,7 +40,7 @@ pub(crate) fn storage_snapshot(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> 
 
 /// A snapshot's runner: calls `fn` with the receiver and the remaining arguments.
 pub(crate) fn snapshot_run(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     c.call_rooted(function, receiver, args.get(1..).unwrap_or_default())
 }
 
@@ -74,9 +73,9 @@ pub(crate) fn resource_collected(c: &mut Context<'_>, receiver: RootId, args: &[
 /// `runInAsyncScope(fn, thisArg, ...args)`: `fn` runs in the resource's context, which is
 /// left however the call completes.
 pub(crate) fn run_in_async_scope(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     super::async_hooks_shared_vm::enter_async_scope(c, receiver, &[function])?;
-    let this = argument(c, args, 1);
+    let this = arg(c, args, 1);
     let result = c.call_rooted(function, this, args.get(2..).unwrap_or_default());
     let exited = super::async_hooks_shared_vm::exit_async_scope(c, receiver, &[]);
     exited.and(result)
@@ -102,11 +101,11 @@ pub(crate) fn resource_trigger_async_id(c: &mut Context<'_>, receiver: RootId, _
 /// `bind(fn, thisArg)`: `fn` run in the resource's scope, with `thisArg` or the bound
 /// function's receiver; `asyncResource` names the resource.
 pub(crate) fn resource_bind(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     if !c.is_callable_rooted(function)? {
         return Err(super::util_shared_vm::argument_type_error(c, function, "fn", "function")?);
     }
-    let this = argument(c, args, 1);
+    let this = arg(c, args, 1);
     let binding = c.array_rooted(&[receiver, function, this])?;
     let bound = c.host_function_named_with_data(crate::host::shared_vm::operation!("asyncResourceBound"), "bound", binding)?;
     let length = get(c, function, "length")?;
@@ -130,10 +129,10 @@ pub(crate) fn resource_bound(c: &mut Context<'_>, receiver: RootId, args: &[Root
 
 /// `AsyncResource.bind(fn, type, thisArg)`.
 pub(crate) fn resource_static_bind(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let function = argument(c, args, 0);
-    let kind = argument(c, args, 1);
+    let function = arg(c, args, 0);
+    let kind = arg(c, args, 1);
     let kind = if c.truthy_rooted(kind)? { Some(kind) } else { None };
-    let this = argument(c, args, 2);
+    let this = arg(c, args, 2);
     let resource = new_resource(c, function, kind)?;
     resource_bind(c, resource, &[function, this])
 }
@@ -160,7 +159,7 @@ fn static_bind(c: &mut Context<'_>, function: RootId, kind: Option<RootId>) -> R
 /// `new AsyncHook({ init, before, after, destroy, promiseResolve, trackPromises })`.
 pub(crate) fn hook_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     require_new(c, "AsyncHook")?;
-    let callbacks = argument(c, args, 0);
+    let callbacks = arg(c, args, 0);
     if is_nullish(c, callbacks) {
         let shown = c.to_string(callbacks)?;
         let error = c.type_error_rooted(&format!("Cannot destructure property 'init' of '{shown}' as it is {shown}."))?;
@@ -178,7 +177,7 @@ pub(crate) fn hook_constructor(c: &mut Context<'_>, receiver: RootId, args: &[Ro
 pub(crate) fn create_hook(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let api = c.host_function_data()?;
     let class = get(c, api, "hookClass")?;
-    let callbacks = argument(c, args, 0);
+    let callbacks = arg(c, args, 0);
     c.construct_rooted(class, class, &[callbacks])
 }
 

@@ -7,13 +7,12 @@
 //! slot. Its prototype is its activity state, as in Node: `subscribe` and `bindStore` switch
 //! it to `ActiveChannel`, the last removal back to `Channel`; `_subscribers` projects the
 //! registry list and `_stores` holds its bound stores.
-use super::event_target_shared_vm::{argument, get, is_nullish, is_undefined, put, queue_uncaught, require_new};
+use super::event_target_shared_vm::{queue_uncaught, require_new};
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError, ValueType};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 use std::collections::HashMap;
 
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
 
 #[derive(Default)]
 pub(crate) struct SharedDiagnosticsState {
@@ -308,11 +307,6 @@ pub(crate) fn inert_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
     Ok(c.undefined())
 }
 
-fn call_method(c: &mut Context<'_>, receiver: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let method = get(c, receiver, name)?;
-    c.call_rooted(method, receiver, args)
-}
-
 fn channels_get(c: &mut Context<'_>, name: RootId) -> Outcome {
     let channels = api_member(c, api::CHANNELS)?;
     let map_get = api_member(c, api::MAP_GET)?;
@@ -322,7 +316,7 @@ fn channels_get(c: &mut Context<'_>, name: RootId) -> Outcome {
 /// `new Channel(name)`: an inactive channel, which `channel(name)` finds from now on.
 pub(crate) fn channel_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     require_new(c, "Channel")?;
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let undefined = c.undefined();
     put(c, receiver, SUBSCRIBERS, undefined)?;
     put(c, receiver, STORES, undefined)?;
@@ -369,7 +363,7 @@ fn borrow_key(key: &(Option<String>, u64)) -> ChannelKey<'_> {
 
 /// `Channel[Symbol.hasInstance]`: a channel in either state.
 pub(crate) fn channel_has_instance(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let is_channel = is_channel(c, value)?;
     Ok(c.boolean(is_channel))
 }
@@ -447,7 +441,7 @@ fn project_subscribers(c: &mut Context<'_>, channel: RootId, key: ChannelKey<'_>
 /// `subscribe(subscription)`: `subscription` joins the channel's subscribers, again if it is
 /// one already.
 pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let subscription = argument(c, args, 0);
+    let subscription = arg(c, args, 0);
     let Some(key) = channel_key(c, receiver)? else {
         return Ok(c.undefined());
     };
@@ -464,7 +458,7 @@ pub(crate) fn channel_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
 
 /// `unsubscribe(subscription)`: whether the first subscription of `subscription` was removed.
 pub(crate) fn channel_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let subscription = argument(c, args, 0);
+    let subscription = arg(c, args, 0);
     let Some(key) = channel_key(c, receiver)? else {
         return Ok(c.boolean(false));
     };
@@ -500,8 +494,8 @@ pub(crate) fn channel_bind_store(c: &mut Context<'_>, receiver: RootId, args: &[
         return Ok(c.undefined());
     }
     activate(c, receiver)?;
-    let store = argument(c, args, 0);
-    let transform = argument(c, args, 1);
+    let store = arg(c, args, 0);
+    let transform = arg(c, args, 1);
     let stores = get(c, receiver, STORES)?;
     let map_set = api_member(c, api::MAP_SET)?;
     c.call_rooted(map_set, stores, &[store, transform])?;
@@ -517,7 +511,7 @@ pub(crate) fn channel_unbind_store(c: &mut Context<'_>, receiver: RootId, args: 
     if !c.is_object_rooted(stores)? {
         return Ok(c.boolean(false));
     }
-    let store = argument(c, args, 0);
+    let store = arg(c, args, 0);
     let map_delete = api_member(c, api::MAP_DELETE)?;
     let removed = c.call_rooted(map_delete, stores, &[store])?;
     if !c.truthy_rooted(removed)? {
@@ -551,7 +545,7 @@ fn deliver(c: &mut Context<'_>, key: ChannelKey<'_>, message: RootId, name: Root
 
 /// `publish(message)`: every subscriber receives `message` and the channel's name.
 pub(crate) fn channel_publish(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let message = argument(c, args, 0);
+    let message = arg(c, args, 0);
     if let Some(key) = channel_key(c, receiver)? {
         let name = get(c, receiver, NAME)?;
         deliver(c, borrow_key(&key), message, name)?;
@@ -563,9 +557,9 @@ pub(crate) fn channel_publish(c: &mut Context<'_>, receiver: RootId, args: &[Roo
 /// entered with its transform of `data` (the last bound outermost, as Node nests them),
 /// after `data` is published.
 pub(crate) fn channel_run_stores(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let data = argument(c, args, 0);
-    let function = argument(c, args, 1);
-    let this = argument(c, args, 2);
+    let data = arg(c, args, 0);
+    let function = arg(c, args, 1);
+    let this = arg(c, args, 2);
     let rest = c.array_rooted(args.get(3..).unwrap_or_default())?;
     let stores = store_entries(c, receiver)?;
     let remaining = stores.len() / STORE_ENTRY_WIDTH;
@@ -624,7 +618,7 @@ pub(crate) fn run_stores_next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
 
 /// `channel(name)`: the channel named `name`, made on first use.
 pub(crate) fn channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     channel_named(c, name)
 }
 
@@ -647,23 +641,23 @@ fn channel_named(c: &mut Context<'_>, name: RootId) -> Outcome {
 
 /// `subscribe(name, subscription)`: `channel(name).subscribe(subscription)`.
 pub(crate) fn subscribe(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let name = argument(c, args, 0);
-    let subscription = argument(c, args, 1);
+    let name = arg(c, args, 0);
+    let subscription = arg(c, args, 1);
     let channel = channel_named(c, name)?;
     call_method(c, channel, "subscribe", &[subscription])
 }
 
 /// `unsubscribe(name, subscription)`: `channel(name).unsubscribe(subscription)`.
 pub(crate) fn unsubscribe(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let name = argument(c, args, 0);
-    let subscription = argument(c, args, 1);
+    let name = arg(c, args, 0);
+    let subscription = arg(c, args, 1);
     let channel = channel_named(c, name)?;
     call_method(c, channel, "unsubscribe", &[subscription])
 }
 
 /// `hasSubscribers(name)`: the `hasSubscribers` of the channel named `name`, false with none.
 pub(crate) fn has_subscribers(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let channel = channels_get(c, name)?;
     if !c.truthy_rooted(channel)? {
         return Ok(c.boolean(false));
@@ -690,7 +684,7 @@ pub(crate) fn publish_named(c: &mut Context<'_>, name: &str, message: RootId) ->
 /// `tracingChannel(nameOrChannels)`: `new TracingChannel(nameOrChannels)`.
 pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let class = api_member(c, api::TRACING_CLASS)?;
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     c.construct_rooted(class, class, &[source])
 }
 
@@ -698,7 +692,7 @@ pub(crate) fn tracing_channel(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 /// `tracing:<name>:<event>` for a name, the object's own channel otherwise.
 pub(crate) fn tracing_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     require_new(c, "TracingChannel")?;
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     let prefix = c.string_text(source)?;
     for &event in TRACE_EVENTS {
         let channel = match &prefix {
@@ -763,7 +757,7 @@ fn handled_events(c: &mut Context<'_>, receiver: RootId, handlers: RootId) -> Re
 
 /// `subscribe(handlers)`: each handler subscribes to its event's channel.
 pub(crate) fn tracing_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let handlers = argument(c, args, 0);
+    let handlers = arg(c, args, 0);
     for (channel, handler) in handled_events(c, receiver, handlers)? {
         call_method(c, channel, "subscribe", &[handler])?;
     }
@@ -772,7 +766,7 @@ pub(crate) fn tracing_subscribe(c: &mut Context<'_>, receiver: RootId, args: &[R
 
 /// `unsubscribe(handlers)`: whether every handler was subscribed to its event's channel.
 pub(crate) fn tracing_unsubscribe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let handlers = argument(c, args, 0);
+    let handlers = arg(c, args, 0);
     let mut done = true;
     for (channel, handler) in handled_events(c, receiver, handlers)? {
         let removed = call_method(c, channel, "unsubscribe", &[handler])?;
@@ -847,13 +841,13 @@ fn apply_frame(c: &mut Context<'_>, frame: RootId) -> Outcome {
 
 /// `traceSync(fn, context = {}, thisArg, ...args)`.
 pub(crate) fn trace_sync(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let function = argument(c, args, 0);
-    let this = argument(c, args, 2);
+    let function = arg(c, args, 0);
+    let this = arg(c, args, 2);
     let rest = args.get(3..).unwrap_or_default();
     if !traced(c, receiver)? {
         return c.call_rooted(function, this, rest);
     }
-    let context = argument(c, args, 1);
+    let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
     run_traced(c, frame, crate::host::shared_vm::operation!("diagnosticsTraceSyncBody"))
 }
@@ -871,13 +865,13 @@ pub(crate) fn trace_sync_body(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> O
 
 /// `tracePromise(fn, context = {}, thisArg, ...args)`.
 pub(crate) fn trace_promise(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let function = argument(c, args, 0);
-    let this = argument(c, args, 2);
+    let function = arg(c, args, 0);
+    let this = arg(c, args, 2);
     let rest = args.get(3..).unwrap_or_default();
     if !traced(c, receiver)? {
         return c.call_rooted(function, this, rest);
     }
-    let context = argument(c, args, 1);
+    let context = arg(c, args, 1);
     let frame = trace_frame(c, receiver, function, context, this, rest)?;
     run_traced(c, frame, crate::host::shared_vm::operation!("diagnosticsTracePromiseBody"))
 }
@@ -908,7 +902,7 @@ fn publish_async_events(c: &mut Context<'_>, frame: RootId) -> Result<(), Rooted
 /// A traced promise's fulfilment: `context.result`, then the asynchronous events.
 pub(crate) fn trace_resolve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let frame = c.host_function_data()?;
-    let result = argument(c, args, 0);
+    let result = arg(c, args, 0);
     let context = get(c, frame, "context")?;
     put(c, context, "result", result)?;
     publish_async_events(c, frame)?;
@@ -919,7 +913,7 @@ pub(crate) fn trace_resolve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 /// rejected with the same reason.
 pub(crate) fn trace_reject(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let frame = c.host_function_data()?;
-    let reason = argument(c, args, 0);
+    let reason = arg(c, args, 0);
     report_error(c, frame, reason)?;
     publish_async_events(c, frame)?;
     let constructor = api_member(c, api::PROMISE)?;
@@ -931,13 +925,13 @@ pub(crate) fn trace_reject(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
 /// `position` (from the end when negative) is replaced by one publishing the asynchronous
 /// events around it.
 pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
-    let function = argument(c, args, 0);
-    let this = argument(c, args, 3);
+    let function = arg(c, args, 0);
+    let this = arg(c, args, 3);
     let rest = args.get(4..).unwrap_or_default();
     if !traced(c, receiver)? {
         return c.call_rooted(function, this, rest);
     }
-    let position = argument(c, args, 1);
+    let position = arg(c, args, 1);
     let position = if is_undefined(c, position) { LAST_ARGUMENT } else { c.to_number(position)? };
     let position = if position.is_nan() { 0.0 } else { position.trunc() };
     let index = if position < 0.0 { rest.len() as f64 + position } else { position };
@@ -950,7 +944,7 @@ pub(crate) fn trace_callback(c: &mut Context<'_>, receiver: RootId, args: &[Root
         return Err(super::util_shared_vm::argument_type_error(c, callback, "callback", "function")?);
     }
     let index = index.expect("a callable callback is an argument");
-    let context = argument(c, args, 2);
+    let context = arg(c, args, 2);
     let mut rest = rest.to_vec();
     let frame = trace_frame(c, receiver, function, context, this, &[])?;
     let wrapper_data = c.record_rooted(false, &WRAPPED_CALLBACK, &[frame, callback])?;
@@ -972,11 +966,11 @@ pub(crate) fn trace_wrapped_callback(c: &mut Context<'_>, receiver: RootId, args
     let data = c.host_function_data()?;
     let frame = get(c, data, "frame")?;
     let callback = get(c, data, "callback")?;
-    let error = argument(c, args, 0);
+    let error = arg(c, args, 0);
     if c.truthy_rooted(error)? {
         report_error(c, frame, error)?;
     } else {
-        let result = argument(c, args, 1);
+        let result = arg(c, args, 1);
         let context = get(c, frame, "context")?;
         put(c, context, "result", result)?;
     }

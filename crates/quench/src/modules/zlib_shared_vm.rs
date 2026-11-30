@@ -5,11 +5,8 @@
 //! output window in `_outBuffer`/`_outOffset`, and the handle's progress (`availInBefore`,
 //! `availOutBefore`, `inOff`, `flushFlag`) on the handle itself.
 
-use super::stream_shared_vm::{
-    inherit,
-    arg, call_method, captures, closure, eos, get, is_nullish, is_undefined, next_tick, number, put, put_number,
-    set_capture, Context, Outcome,
-};
+use super::stream_shared_vm::{eos, inherit, next_tick, number, put_number};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, is_undefined, put, set_capture, Context, Outcome};
 use super::zlib_constants::{self as constants, Mode};
 use quench_runtime::{BuiltinBrand, DescriptorFields, RootId, RootedError, ValueType};
 
@@ -1089,7 +1086,7 @@ pub(crate) fn set_bytes_read(c: &mut Context<'_>, this: RootId, args: &[RootId])
 
 /// `zlibBufferSync(engine, buffer)`.
 fn buffer_sync(c: &mut Context<'_>, engine: RootId, buffer: RootId) -> Outcome {
-    let buffer = if super::stream_shared_vm::is_string(c, buffer) {
+    let buffer = if crate::modules::js::is_string(c, buffer) {
         let bytes = super::buffer_shared_vm::encode_bytes(c, buffer, None)?;
         super::buffer_shared_vm::from_vec(c, bytes)?
     } else if brand(c, buffer, BuiltinBrand::ArrayBufferView)? {
@@ -1220,7 +1217,7 @@ pub(crate) fn factory(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
 /// `crc32(data, value = 0)`.
 pub(crate) fn crc32(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let data = arg(c, args, 0);
-    if !super::stream_shared_vm::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)? {
+    if !crate::modules::js::is_string(c, data) && !brand(c, data, BuiltinBrand::ArrayBufferView)? {
         return Err(invalid_type(c, data, "data", "of type string or an instance of Buffer, TypedArray, or DataView"));
     }
     let value = arg(c, args, 1);

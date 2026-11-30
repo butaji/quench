@@ -7,10 +7,11 @@ use super::body;
 use super::headers::{self, Guard};
 use super::request::{self, field as rq};
 use super::response::{self, BASIC, NULL_BODY_STATUSES, REDIRECT_STATUSES};
-use super::{Context, Outcome};
+
 use crate::modules::host_members::{captured, current, function, members};
+use crate::modules::js::{call_method, Context, Outcome, arg, get, is_nullish, is_undefined, put};
 use crate::modules::webstreams_shared_vm::{
-    self as web, arg, byte, deferred, flag, get, is_nullish, is_undefined, literal, num, put, put_flag, readable, record, slots,
+    self as web, byte, deferred, flag, literal, num, put_flag, readable, record, slots,
 };
 use quench_runtime::{RootId, RootedError};
 
@@ -78,11 +79,6 @@ fn network_error_because(c: &mut Context<'_>, message: &str) -> Outcome {
     network_error(c, cause)
 }
 
-fn call(c: &mut Context<'_>, object: RootId, method: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, method)?;
-    c.call_rooted(function, object, args)
-}
-
 /// `fetch(input, init)`.
 pub(crate) fn fetch(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let promise = deferred(c)?;
@@ -122,7 +118,7 @@ pub(crate) fn fetch(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome 
     let once = c.boolean(true);
     put(c, options, "once", once)?;
     let kind = c.string_rooted("abort");
-    call(c, signal, "addEventListener", &[kind, listener, options])?;
+    call_method(c, signal, "addEventListener", &[kind, listener, options])?;
     if let Err(error) = web::attempt(start(c, state))? {
         fail(c, state, error)?;
     }
@@ -151,7 +147,7 @@ fn finish(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     let signal = get(c, state, SIGNAL)?;
     let listener = get(c, state, LISTENER)?;
     let kind = c.string_rooted("abort");
-    call(c, signal, "removeEventListener", &[kind, listener]).map(drop)
+    call_method(c, signal, "removeEventListener", &[kind, listener]).map(drop)
 }
 
 /// Dispatches the fetch for the current URL's scheme.
@@ -283,13 +279,13 @@ fn http_fetch(c: &mut Context<'_>, state: RootId, url: &url::Url) -> Result<(), 
     let options = literal(c, &["method", "headers"], &[method, header_object])?;
     let href = c.string_rooted(url.as_str());
     let on_response = function(c, Member::OnResponse, "", &[state])?;
-    let client = call(c, module, "request", &[href, options, on_response])?;
+    let client = call_method(c, module, "request", &[href, options, on_response])?;
     put(c, state, CLIENT, client)?;
     let on_error = function(c, Member::OnError, "", &[state])?;
     let event = c.string_rooted("error");
-    call(c, client, "on", &[event, on_error])?;
+    call_method(c, client, "on", &[event, on_error])?;
     if is_nullish(c, body) {
-        return call(c, client, "end", &[]).map(drop);
+        return call_method(c, client, "end", &[]).map(drop);
     }
     let stream = get(c, body, body::field::STREAM)?;
     let stream = slots(c, stream)?;
@@ -385,23 +381,23 @@ fn decoded_source(c: &mut Context<'_>, message: RootId) -> Outcome {
         _ => return Ok(message),
     };
     let zlib = crate::host::shared_vm::commonjs::zlib_module(c)?;
-    let decoder = call(c, zlib, factory, &[])?;
-    call(c, message, "pipe", &[decoder])?;
+    let decoder = call_method(c, zlib, factory, &[])?;
+    call_method(c, message, "pipe", &[decoder])?;
     Ok(decoder)
 }
 
 fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<(), RootedError> {
     if flag(c, state, DONE)? {
-        return call(c, message, "resume", &[]).map(drop);
+        return call_method(c, message, "resume", &[]).map(drop);
     }
     let status = num(c, message, "statusCode")? as u16;
     match redirect_target(c, state, status, message)? {
         Some(Ok(next)) => {
-            call(c, message, "resume", &[])?;
+            call_method(c, message, "resume", &[])?;
             return follow(c, state, status, next);
         }
         Some(Err(error)) => {
-            call(c, message, "resume", &[])?;
+            call_method(c, message, "resume", &[])?;
             return fail(c, state, error);
         }
         None => {}
@@ -413,7 +409,7 @@ fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<()
     let method = get(c, state, METHOD)?;
     let method = c.to_string(method)?;
     let body = if method == "HEAD" || NULL_BODY_STATUSES.contains(&status) {
-        call(c, message, "resume", &[])?;
+        call_method(c, message, "resume", &[])?;
         c.null()
     } else {
         let source = decoded_source(c, message)?;
@@ -426,9 +422,9 @@ fn on_response(c: &mut Context<'_>, state: RootId, message: RootId) -> Result<()
         for (event, member) in [("data", Member::SourceData), ("end", Member::SourceEnd), ("error", Member::SourceError)] {
             let listener = function(c, member, "", &[state])?;
             let event = c.string_rooted(event);
-            call(c, source, "on", &[event, listener])?;
+            call_method(c, source, "on", &[event, listener])?;
         }
-        call(c, source, "pause", &[])?;
+        call_method(c, source, "pause", &[])?;
         let object = get(c, stream, readable::field::SELF)?;
         body::from_stream(c, object)?
     };
@@ -479,7 +475,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let reason = get(c, signal, "reason")?;
             let client = get(c, state, CLIENT)?;
             if !is_undefined(c, client) {
-                call(c, client, "destroy", &[])?;
+                call_method(c, client, "destroy", &[])?;
             }
             if flag(c, state, RESPONDED)? {
                 if let Some(controller) = controller_state(c, state)? {
@@ -488,7 +484,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
                     }
                 }
                 let message = get(c, state, MESSAGE)?;
-                call(c, message, "destroy", &[])?;
+                call_method(c, message, "destroy", &[])?;
             } else {
                 fail(c, state, reason)?;
             }
@@ -497,16 +493,16 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
             let client = get(c, state, CLIENT)?;
             let bytes = c.view_bytes_rooted(value).unwrap_or_default();
             let chunk = crate::modules::buffer_shared_vm::from_vec(c, bytes)?;
-            call(c, client, "write", &[chunk])?;
+            call_method(c, client, "write", &[chunk])?;
             write_next(c, state)?;
         }
         Member::BodyClose => {
             let client = get(c, state, CLIENT)?;
-            call(c, client, "end", &[])?;
+            call_method(c, client, "end", &[])?;
         }
         Member::BodyError => {
             let client = get(c, state, CLIENT)?;
-            call(c, client, "destroy", &[])?;
+            call_method(c, client, "destroy", &[])?;
             fail(c, state, value)?;
         }
         Member::SourceData => {
@@ -519,7 +515,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
                     }
                     if readable::desired_size(c, controller)?.is_some_and(|size| size <= 0.0) {
                         let source = get(c, state, SOURCE)?;
-                        call(c, source, "pause", &[])?;
+                        call_method(c, source, "pause", &[])?;
                     }
                 }
             }
@@ -532,7 +528,7 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
                     let request = get(c, object, "byobRequest")?;
                     if !is_nullish(c, request) {
                         let zero = c.number(0.0);
-                        call(c, request, "respond", &[zero])?;
+                        call_method(c, request, "respond", &[zero])?;
                     }
                 }
             }
@@ -549,13 +545,13 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
         }
         Member::Pull => {
             let source = get(c, state, SOURCE)?;
-            call(c, source, "resume", &[])?;
+            call_method(c, source, "resume", &[])?;
             return web::resolved_undefined(c);
         }
         Member::Cancel => {
             let message = get(c, state, MESSAGE)?;
             if !is_undefined(c, message) {
-                call(c, message, "destroy", &[])?;
+                call_method(c, message, "destroy", &[])?;
             }
             finish_listening(c, state)?;
             return web::resolved_undefined(c);
@@ -569,5 +565,5 @@ fn finish_listening(c: &mut Context<'_>, state: RootId) -> Result<(), RootedErro
     let signal = get(c, state, SIGNAL)?;
     let listener = get(c, state, LISTENER)?;
     let kind = c.string_rooted("abort");
-    call(c, signal, "removeEventListener", &[kind, listener]).map(drop)
+    call_method(c, signal, "removeEventListener", &[kind, listener]).map(drop)
 }

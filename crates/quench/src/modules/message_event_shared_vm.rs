@@ -3,11 +3,9 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::webstreams_shared_vm::{self as web, arg, get, is_nullish, is_undefined, put, record};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{self as web, record};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 members!(Member, "messageEvent", [ConstructMessage, ConstructClose, ConstructError, Field, InitMessageEvent]);
 

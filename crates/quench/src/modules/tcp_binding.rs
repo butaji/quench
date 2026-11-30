@@ -1,13 +1,12 @@
 //! Native TCP binding over Transport's actual socket ownership.
-use super::{event_constructor_shared_vm::get, net_shared_vm as net};
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use super::net_shared_vm as net;
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError};
 const LIBUV_PROTOTYPE: &str = "\0native:LibuvStreamWrapPrototype";
 const TCP_PROTOTYPE: &str = "\0native:TCPPrototype";
 const HANDLE_PROTOTYPE: &str = "\0native:HandleWrapPrototype";
 const SOCKET: u32 = 0;
 const SERVER: u32 = 1;
-use crate::modules::util_shared_vm::named_put as put;
 fn id(c: &mut Context<'_>, o: RootId) -> Result<u64, RootedError> {
     match super::net_reference_shared_vm::handle_id(c, o) {
         Ok(id) => Ok(id),
@@ -70,23 +69,23 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             (hp, "hasRef", crate::host::shared_vm::marked_operation!("nativeTcpHasRef")),
         ] {
             let f = c.host_function_named(op.id(), n)?;
-            put(c, p, n, f)?;
+            define(c, p, n, f)?;
         }
         let getter = c.host_function(crate::host::shared_vm::operation!("nativeTcpFd"))?;
         let descriptor = c.null_object_rooted()?;
-        put(c, descriptor, "get", getter)?;
+        define(c, descriptor, "get", getter)?;
         let yes = c.boolean(true);
-        put(c, descriptor, "enumerable", yes)?;
+        define(c, descriptor, "enumerable", yes)?;
         let key = c.string_rooted("fd");
         c.define_property_descriptor_rooted(tp, key, descriptor)?;
         let getter = c.host_function(crate::host::shared_vm::operation!("nativeTcpQueue"))?;
         let d = c.null_object_rooted()?;
-        put(c, d, "get", getter)?;
+        define(c, d, "get", getter)?;
         let yes = c.boolean(true);
-        put(c, d, "enumerable", yes)?;
+        define(c, d, "enumerable", yes)?;
         let k = c.string_rooted("writeQueueSize");
         c.define_property_descriptor_rooted(lp, k, d)?;
-        put(c, b, "TCP", tcp)?;
+        define(c, b, "TCP", tcp)?;
         let connect = c.host_constructor_named(
             crate::host::shared_vm::operation!("nativeStreamConnectWrap"),
             "TCPConnectWrap",
@@ -94,7 +93,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let connect_prototype = get(c, connect, "prototype")?;
         let async_prototype = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(connect_prototype, async_prototype)?;
-        put(c, b, "TCPConnectWrap", connect)?;
+        define(c, b, "TCPConnectWrap", connect)?;
         let constants = c.object_rooted()?;
         for (n, v) in [
             ("SOCKET", SOCKET),
@@ -103,9 +102,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("UV_TCP_REUSEPORT", 2),
         ] {
             let v = c.number(v as f64);
-            put(c, constants, n, v)?;
+            define(c, constants, n, v)?;
         }
-        put(c, b, "constants", constants)?;
+        define(c, b, "constants", constants)?;
         Ok(b)
     })
 }
@@ -145,9 +144,9 @@ pub(crate) fn construct(
         .map_err(|e| RootedError::host(e.to_string()))?;
     super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
     let reading = c.boolean(false);
-    put(c, receiver, "reading", reading)?;
+    define(c, receiver, "reading", reading)?;
     let null = c.null();
-    put(c, receiver, "onconnection", null)?;
+    define(c, receiver, "onconnection", null)?;
     let owner = super::net_reference_shared_vm::owner_symbol(c)?;
     c.set_property_rooted(receiver, owner, null, receiver)?;
     super::native_async_wrap::initialize_tcp(
@@ -224,11 +223,11 @@ pub(crate) fn name(
         Ok(a) => {
             let out = args.first().copied().unwrap_or_else(|| c.undefined());
             let v = c.string_rooted(&a.ip().to_string());
-            put(c, out, "address", v)?;
+            define(c, out, "address", v)?;
             let v = c.string_rooted(if a.is_ipv4() { "IPv4" } else { "IPv6" });
-            put(c, out, "family", v)?;
+            define(c, out, "family", v)?;
             let v = c.number(a.port() as f64);
-            put(c, out, "port", v)?;
+            define(c, out, "port", v)?;
             Ok(c.number(0.0))
         }
         Err(e) => Ok(status(c, Err(e))),

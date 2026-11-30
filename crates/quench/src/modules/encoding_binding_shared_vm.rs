@@ -1,9 +1,7 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
-use crate::modules::util_shared_vm::named_get as get;
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
@@ -23,11 +21,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let descriptor = c.own_property_descriptor_rooted(typed, key)?;
         let length = get(c, descriptor, "get")?;
         let data = c.object_rooted()?;
-        put(c, data, "set", set)?;
-        put(c, data, "length", length)?;
-        put(c, data, "results", results)?;
+        define(c, data, "set", set)?;
+        define(c, data, "length", length)?;
+        define(c, data, "results", results)?;
         let binding = c.object_rooted()?;
-        put(c, binding, "encodeIntoResults", results)?;
+        define(c, binding, "encodeIntoResults", results)?;
         for (name, operation) in [
             ("encodeUtf8String", marked_operation!("encodingUtf8")),
             ("encodeInto", marked_operation!("encodingInto")),
@@ -40,7 +38,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let key = c.string_rooted("name");
             let value = c.string_rooted(name);
             c.define_data_property_rooted(function, key, value, false, false, true)?;
-            put(c, binding, name, function)?;
+            define(c, binding, name, function)?;
         }
         Ok(binding)
     })?;

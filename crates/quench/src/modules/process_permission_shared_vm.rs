@@ -1,10 +1,8 @@
 //! `process.permission`, Node's Permission Model API: present only under `--permission`
 //! or `--permission-audit`, answering from the grants of Node's normalized startup options.
-use super::event_constructor_shared_vm::get;
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{RootId, RootedError};
 use std::cell::RefCell;
-
-type Context<'a> = NativeContext<'a>;
 
 const PERMISSION: &str = "permission";
 const ENABLE: &str = "--permission";
@@ -121,10 +119,6 @@ pub(crate) fn define(c: &mut Context<'_>, process: RootId) -> Result<(), RootedE
     Ok(())
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
 /// A resource reference as the path it names for `scope`: a string as it is; a file URL
 /// or byte view only for a path scope (another scope ignores it).
 fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result<Option<String>, RootedError> {
@@ -236,9 +230,9 @@ fn publish(c: &mut Context<'_>, scope: &Scope, message: RootId) -> Result<(), Ro
 
 /// `permission.has(scope[, reference])`.
 pub(crate) fn has(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let name = super::util_shared_vm::validate_string(c, name, "scope")?;
-    let reference = argument(c, args, 1);
+    let reference = arg(c, args, 1);
     let target = reference_path(c, &name, reference)?;
     let Some(scope) = scope(&name) else {
         return Ok(c.boolean(false));
@@ -271,9 +265,9 @@ fn publish_drop(c: &mut Context<'_>, scope: &Scope) -> Result<(), RootedError> {
 /// `permission.drop(scope[, reference])`: revokes a scope, or one explicit path grant.
 pub(crate) fn drop_permission(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let name = super::util_shared_vm::validate_string(c, name, "scope")?;
-    let reference = argument(c, args, 1);
+    let reference = arg(c, args, 1);
     let target = reference_path(c, &name, reference)?;
     if !MODEL.with_borrow(|model| model.enabled || model.audit) {
         let error = c.error_rooted("Cannot drop permissions when permission is not enabled")?;

@@ -4,11 +4,9 @@
 
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::message_event_shared_vm::{self as events, Event};
-use crate::modules::webstreams_shared_vm::{self as web, arg, get, is_nullish, is_undefined, literal, num, put, put_num, record};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{self as web, literal, num, put_num, record};
+use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 
 members!(Member, "webSocket", [
     Construct,
@@ -248,15 +246,10 @@ fn socket_url(c: &mut Context<'_>, value: RootId) -> Result<url::Url, RootedErro
     Ok(url)
 }
 
-fn call(c: &mut Context<'_>, object: RootId, method: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, method)?;
-    c.call_rooted(function, object, args)
-}
-
 fn on(c: &mut Context<'_>, emitter: RootId, event: &str, member: Member, state: RootId) -> Result<(), RootedError> {
     let listener = function(c, member, "", &[state])?;
     let event = c.string_rooted(event);
-    call(c, emitter, "on", &[event, listener]).map(drop)
+    call_method(c, emitter, "on", &[event, listener]).map(drop)
 }
 
 fn accept_for(key: &str) -> String {
@@ -286,12 +279,12 @@ fn connect(c: &mut Context<'_>, state: RootId, url: &url::Url, protocols: &[Stri
     let target = c.string_rooted(&target);
     let method = c.string_rooted("GET");
     let options = literal(c, &["method", "headers"], &[method, headers])?;
-    let request = call(c, module, "request", &[target, options])?;
+    let request = call_method(c, module, "request", &[target, options])?;
     put(c, state, REQUEST, request)?;
     on(c, request, "upgrade", Member::OnUpgrade, state)?;
     on(c, request, "response", Member::OnResponse, state)?;
     on(c, request, "error", Member::OnRequestError, state)?;
-    call(c, request, "end", &[]).map(drop)
+    call_method(c, request, "end", &[]).map(drop)
 }
 
 fn object_of(c: &mut Context<'_>, state: RootId) -> Outcome {
@@ -300,7 +293,7 @@ fn object_of(c: &mut Context<'_>, state: RootId) -> Outcome {
 
 fn dispatch(c: &mut Context<'_>, state: RootId, event: RootId) -> Result<(), RootedError> {
     let target = object_of(c, state)?;
-    call(c, target, "dispatchEvent", &[event]).map(drop)
+    call_method(c, target, "dispatchEvent", &[event]).map(drop)
 }
 
 fn fire_close(c: &mut Context<'_>, state: RootId, clean: bool, code: f64, reason: RootId) -> Result<(), RootedError> {
@@ -320,7 +313,7 @@ fn fail(c: &mut Context<'_>, state: RootId, message: &str) -> Result<(), RootedE
     put_num(c, state, STATE, CLOSED)?;
     let socket = get(c, state, SOCKET)?;
     if !is_undefined(c, socket) {
-        call(c, socket, "destroy", &[])?;
+        call_method(c, socket, "destroy", &[])?;
     }
     let message = c.string_rooted(message);
     let init = literal(c, &["message"], &[message])?;
@@ -407,7 +400,7 @@ fn send_frame(c: &mut Context<'_>, state: RootId, opcode: u8, payload: &[u8]) ->
         return Ok(());
     }
     let frame = crate::modules::buffer_shared_vm::from_vec(c, encode_frame(opcode, payload))?;
-    call(c, socket, "write", &[frame]).map(drop)
+    call_method(c, socket, "write", &[frame]).map(drop)
 }
 
 fn close_payload(code: Option<u16>, reason: &str) -> Vec<u8> {
@@ -489,7 +482,7 @@ fn handle_frame(c: &mut Context<'_>, state: RootId, fin: bool, opcode: u8, paylo
             }
             put_num(c, state, STATE, CLOSING)?;
             let socket = get(c, state, SOCKET)?;
-            call(c, socket, "end", &[]).map(drop)
+            call_method(c, socket, "end", &[]).map(drop)
         }
         TEXT | BINARY | CONTINUATION => {
             let fragments = get(c, state, FRAGMENTS)?;
@@ -580,7 +573,7 @@ fn close(c: &mut Context<'_>, state: RootId, args: &[RootId]) -> Result<(), Root
     }
     if ready_state == CONNECTING {
         let request = get(c, state, REQUEST)?;
-        call(c, request, "destroy", &[])?;
+        call_method(c, request, "destroy", &[])?;
         return fail(c, state, "Connection was closed before it was established.");
     }
     web::put_flag(c, state, CLOSE_SENT, true)?;
@@ -687,7 +680,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::OnResponse => {
             let [state] = captured(c)?;
             let message = arg(c, args, 0);
-            call(c, message, "resume", &[])?;
+            call_method(c, message, "resume", &[])?;
             fail(c, state, "Received network error or non-101 status code.")?;
             Ok(c.undefined())
         }

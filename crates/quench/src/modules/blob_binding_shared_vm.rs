@@ -5,8 +5,8 @@
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define, get, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
 const STATUS_EOS: f64 = 0.0;
@@ -45,10 +45,6 @@ const NATIVES: &[(&str, MarkedOperation)] = &[
     ("createBlobFromFilePath", marked_operation!("blobBindingCreateFromFilePath")),
 ];
 
-use crate::modules::util_shared_vm::named_get as get;
-
-use crate::modules::util_shared_vm::named_put as put;
-
 /// The `builtin_cache` key of the binding's private data.
 const DATA: &str = "\0binding:blob:data";
 
@@ -72,30 +68,30 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 &[("getReader", marked_operation!("blobHandleGetReader")), ("slice", marked_operation!("blobHandleSlice"))],
                 data,
             )?;
-            put(c, data, data::HANDLE_PROTOTYPE, handle)?;
+            define(c, data, data::HANDLE_PROTOTYPE, handle)?;
             let reader = native_prototype(
                 c,
                 &[("pull", marked_operation!("blobReaderPull")), ("setWakeup", marked_operation!("blobReaderSetWakeup"))],
                 data,
             )?;
-            put(c, data, data::READER_PROTOTYPE, reader)?;
+            define(c, data, data::READER_PROTOTYPE, reader)?;
             let global = c.global_root()?;
             let map = get(c, global, "Map")?;
             let store = c.construct_rooted(map, map, &[])?;
-            put(c, data, data::STORE, store)?;
+            define(c, data, data::STORE, store)?;
             let map_prototype = get(c, map, "prototype")?;
             for (slot, method) in [(data::MAP_GET, "get"), (data::MAP_SET, "set"), (data::MAP_DELETE, "delete")] {
                 let function = get(c, map_prototype, method)?;
-                put(c, data, slot, function)?;
+                define(c, data, slot, function)?;
             }
             let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
-            put(c, data, data::BYTES, bytes)?;
+            define(c, data, data::BYTES, bytes)?;
             let retained = c.retain(data)?;
             c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
             for &(name, operation) in NATIVES {
                 let function = c.host_function_named_with_data(operation.id(), name, data)?;
-                put(c, binding, name, function)?;
+                define(c, binding, name, function)?;
             }
             Ok(binding)
         })
@@ -109,13 +105,6 @@ fn data(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     binding(c)?;
     c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(DATA).copied().ok_or_else(|| RootedError::host("blob binding data missing"))
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
 }
 
 fn number(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
@@ -275,7 +264,7 @@ pub(crate) fn pull(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Re
         return Ok(status);
     };
     let following = c.number((next + 1) as f64);
-    put(c, state, state::NEXT, following)?;
+    define(c, state, state::NEXT, following)?;
     let bytes = part_bytes(c, part);
     let view = c.uint8_array_rooted(&bytes)?;
     let buffer = get(c, view, "buffer")?;

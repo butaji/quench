@@ -4,7 +4,7 @@
 use super::api::{Call, Reply};
 use crate::modules::path_algorithms::posix;
 use crate::modules::path_glob::Glob;
-use crate::modules::stream_shared_vm::{get, is_undefined, Context, Outcome};
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::path::PathBuf;
 
@@ -260,8 +260,8 @@ pub(crate) fn promise_glob(c: &mut Context<'_>, _: RootId, call_args: &[RootId])
         return Err(RootedError::host("glob reports its matches as a value"));
     };
     let state = c.null_object_rooted()?;
-    crate::modules::stream_shared_vm::put(c, state, "entries", matches)?;
+    put(c, state, "entries", matches)?;
     let zero = c.number(0.0);
-    crate::modules::stream_shared_vm::put(c, state, "index", zero)?;
+    put(c, state, "index", zero)?;
     super::dir::iterate_state(c, state)
 }

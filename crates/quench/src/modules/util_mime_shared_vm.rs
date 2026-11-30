@@ -2,9 +2,8 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 
 const TYPE_SLOT: &str = "\0node/mime/type";
 const SUBTYPE_SLOT: &str = "\0node/mime/subtype";

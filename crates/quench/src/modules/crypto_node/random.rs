@@ -1,7 +1,8 @@
 //! Random bytes, integers, UUIDs and primes, and `timingSafeEqual`.
 
 use super::errors::{self, CryptoError};
-use super::{arg, callback_argument, complete, get, is_undefined, Context, Outcome};
+use super::{callback_argument, complete};
+use crate::modules::js::{arg, get, is_undefined, Context, Outcome};
 use openssl::bn::{BigNum, BigNumContext};
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 

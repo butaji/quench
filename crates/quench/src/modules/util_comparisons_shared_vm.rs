@@ -1,9 +1,8 @@
 //! Node's deep equality (lib/internal/util/comparisons.js: `isDeepEqual`,
 //! `isDeepStrictEqual` and `isPartialStrictEqual`) and its line diff (`util.diff`,
 //! internal/assert/myers_diff.js).
-use quench_runtime::{BuiltinBrand, BuiltinData, NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, Context};
+use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 
 /// `kLoose`, `kStrict` and `kPartial`: primitives by `==` without prototypes, by
 /// SameValue with constructors, or strictly with `actual` allowed to hold more.
@@ -67,7 +66,6 @@ fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
     type_of(c, value) == ValueType::Undefined
 }
 
-use crate::modules::util_shared_vm::named_get as get;
 
 fn brand(c: &mut Context<'_>, value: RootId, brand: BuiltinBrand) -> Result<bool, RootedError> {
     c.has_builtin_brand_rooted(value, brand)

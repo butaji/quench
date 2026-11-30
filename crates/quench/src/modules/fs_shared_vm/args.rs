@@ -1,7 +1,7 @@
 //! Node's fs argument policy (`internal/fs/utils.js`, `internal/validators.js`): each public
 //! argument is checked once and becomes the Rust value the operation consumes.
 
-use crate::modules::stream_shared_vm::{get, is_nullish, is_undefined, Context};
+use crate::modules::js::{Context, get, is_nullish, is_undefined};
 use crate::modules::util_shared_vm as util;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 use std::path::PathBuf;
@@ -170,7 +170,7 @@ pub(crate) fn options(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
         c.object_rooted()?
     } else if c.string_text(value)?.is_some() {
         let options = c.object_rooted()?;
-        crate::modules::stream_shared_vm::put(c, options, "encoding", value)?;
+        crate::modules::js::put(c, options, "encoding", value)?;
         options
     } else if c.is_object_rooted(value)? {
         value
@@ -230,7 +230,7 @@ pub(crate) fn timestamp(c: &mut Context<'_>, value: RootId, name: &str) -> Resul
         }
     }
     if c.has_builtin_brand_rooted(value, BuiltinBrand::Date)? {
-        let time = crate::modules::stream_shared_vm::call_method(c, value, "getTime", &[])?;
+        let time = crate::modules::js::call_method(c, value, "getTime", &[])?;
         return Ok(c.to_number(time)? / MILLISECONDS_PER_SECOND);
     }
     Err(util::argument_type_error_with_expected(c, value, name, "an instance of Date or an Time in seconds")?)

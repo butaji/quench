@@ -1,5 +1,6 @@
 //! execFile output collection and its single terminal callback transition.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_BUFFER: f64 = (1024 * 1024) as f64;
@@ -111,12 +112,9 @@ pub(crate) fn exec(
     if text.contains('\0') {
         let received = super::util_shared_vm::inspect_quote(context, undefined, &[command])?;
         let received = context.to_string(received)?;
-        let error = context.type_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
             "The argument 'command' must be a string without null bytes. Received {received}"
-        ))?;
-        let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-        set(context, error, "code", code)?;
-        return Err(context.throw(error));
+        )));
     }
     let mut source_options = args.get(1).copied().unwrap_or(undefined);
     let mut callback = args.get(2).copied().unwrap_or(undefined);
@@ -333,9 +331,7 @@ pub(crate) fn event(
         };
         method(context, chunks, "push", &[chunk])?;
         if prior + length > limit {
-            let error = context.range_error_rooted(&format!("{kind} maxBuffer length exceeded"))?;
-            let code = context.string_rooted("ERR_CHILD_PROCESS_STDIO_MAXBUFFER");
-            set(context, error, "code", code)?;
+            let error = plain_coded(context, Plain::RangeError, "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", &format!("{kind} maxBuffer length exceeded"))?;
             set(context, state, "error", error)?;
             kill(context, state)?;
         }
@@ -453,12 +449,9 @@ pub(crate) fn validate_limit(
             ">= 0"
         };
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
             "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-        ))?;
-        let code = context.string_rooted("ERR_OUT_OF_RANGE");
-        set(context, error, "code", code)?;
-        return Err(context.throw(error));
+        )));
     }
     Ok(())
 }
@@ -511,7 +504,7 @@ fn number(context: &NativeContext<'_>, value: RootId) -> Option<f64> {
         .and_then(|value| value.as_number())
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 fn set(
     context: &mut NativeContext<'_>,

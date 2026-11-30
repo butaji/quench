@@ -1,0 +1,110 @@
+//! Native context API: lazy properties.
+
+use super::*;
+
+impl<'a> NativeContext<'a> {
+    /// Runs the initializer of `name`'s lazy group on `holder` if it is still lazy; otherwise
+    /// does nothing, and runs no guest code.
+    /// The pending value a binding of `holder`'s member `key` holds while the member is still a
+    /// lazy data property, or `None` when it is not. `listener` is then called with `index` and
+    /// the member's value when its group materializes; until then script's writes and deletes of
+    /// the member materialize the group first, and reading the pending value through a binding
+    /// reads the member.
+    pub fn pending_lazy_data_property_rooted(
+        &mut self,
+        holder: RootId,
+        key: RootId,
+        listener: RootId,
+        index: u32,
+    ) -> Result<Option<RootId>, RootedError> {
+        let pending = self
+            .vm
+            .pending_lazy_data_property_rooted(holder, key, listener, index)
+            .map_err(|error| self.error(error))?;
+        Ok(pending.map(|value| self.scoped_value(value)))
+    }
+
+    pub fn materialize_lazy_data_property_rooted(
+        &mut self,
+        holder: RootId,
+        name: &str,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .materialize_lazy_data_property_rooted(holder, name)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Whether `holder`'s own property `name` is still a lazy data property, observing nothing:
+    /// its group has not materialized and script has not replaced it, so it holds the value
+    /// its initializer will define.
+    pub fn is_pending_lazy_data_property_rooted(
+        &mut self,
+        holder: RootId,
+        name: &str,
+    ) -> Result<bool, RootedError> {
+        self.vm
+            .is_pending_lazy_data_property_rooted(holder, name)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Defines `names` on `holder` as one group of writable, configurable lazy data
+    /// properties: the first time script observes any of them, `initializer` runs once, with
+    /// the startup intrinsics in place, and defines them all.
+    pub fn define_lazy_data_properties_rooted(
+        &mut self,
+        holder: RootId,
+        names: &[&str],
+        enumerable: bool,
+        initializer: RootId,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .define_lazy_data_properties_rooted(holder, names, enumerable, initializer)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Defines `members` (a name and whether it is enumerable) on `holder` as one group of
+    /// lazy data properties, like `define_lazy_data_properties_rooted` with each member's own
+    /// enumerability.
+    pub fn define_lazy_data_members_rooted(
+        &mut self,
+        holder: RootId,
+        members: &[(&str, bool)],
+        initializer: RootId,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .define_lazy_group_rooted(holder, members, false, initializer)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Defines `members` (a name and whether it is enumerable) on `holder` as one group of
+    /// lazy data properties, like `define_lazy_data_properties_rooted`, whose `initializer`
+    /// also adds keys the members do not name: listing `holder`'s keys with its symbols, or
+    /// fixing its integrity, materializes the group first.
+    pub fn define_lazy_holder_keys_rooted(
+        &mut self,
+        holder: RootId,
+        members: &[(&str, bool)],
+        initializer: RootId,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .define_lazy_group_rooted(holder, members, true, initializer)
+            .map_err(|error| self.error(error))
+    }
+
+    /// Defines `members` (a string or symbol key, whether it is enumerable while pending, and
+    /// whether `initializer` defines it itself) on `holder` as one group of lazy properties.
+    /// A member the initializer defines is removed before it runs, so it gets the attributes
+    /// and position the initializer gives it; the others become writable data properties in
+    /// place, as `define_lazy_data_properties_rooted` leaves them. While any member is
+    /// redefined, script's writes and deletes of the members materialize the group first.
+    pub fn define_lazy_members_rooted(
+        &mut self,
+        holder: RootId,
+        members: &[(RootId, bool, bool)],
+        initializer: RootId,
+    ) -> Result<(), RootedError> {
+        self.vm
+            .define_lazy_members_rooted(holder, members, initializer)
+            .map_err(|error| self.error(error))
+    }
+}

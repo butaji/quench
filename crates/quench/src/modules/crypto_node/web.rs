@@ -7,7 +7,8 @@
 
 use super::errors::{self, CryptoError};
 use super::keys::{self, Key};
-use super::{arg, define_getters, define_methods, get, is_nullish, is_undefined, put, with_native, Class, Context, Members, Native, Outcome};
+use super::{define_getters, define_methods, with_native, Class, Members, Native};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_asymmetric_generate::Generation;
 use crate::modules::crypto_secret_material::Material;

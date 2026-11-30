@@ -2,12 +2,12 @@
 //! its statics, its prototype and the module's exports. Byte work goes through the buffer
 //! binding (`buffer_binding_shared_vm`) and codecs (`buffer_codec`).
 
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::util_shared_vm::validate_number;
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, is_undefined, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
 pub(crate) const MAX_LENGTH: f64 = quench_runtime::units::MAX_SAFE_INTEGER;
@@ -30,19 +30,6 @@ const DEPRECATION_FRAMES: f64 = 3.0;
 /// Bytes per character `toString` and `write` default to.
 const DEFAULT_ENCODING: &str = "utf8";
 
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
-use crate::modules::util_shared_vm::named_get as get;
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
 fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
 }
@@ -55,21 +42,13 @@ fn length_of(c: &Context<'_>, view: RootId) -> usize {
     c.with_buffer_bytes_rooted(view, <[u8]>::len).unwrap_or_default()
 }
 
-fn coded(c: &mut Context<'_>, error: RootId, code: &str) -> RootedError {
-    let value = c.string_rooted(code);
-    if let Err(error) = c.assign_named_property_rooted(error, "code", value) {
-        return error;
-    }
-    c.throw(error)
-}
-
 /// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <range>. Received ...`.
 fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> Result<RootedError, RootedError> {
     let received = super::util_shared_vm::range_error_received(c, value)?;
     let error = c.range_error_rooted(&format!(
         "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
     ))?;
-    Ok(coded(c, error, "ERR_OUT_OF_RANGE"))
+    Ok(throw_with_code(c, error, "ERR_OUT_OF_RANGE"))
 }
 
 /// `ERR_BUFFER_OUT_OF_BOUNDS`.
@@ -79,13 +58,13 @@ fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError,
         None => "Attempt to access memory outside buffer bounds".to_owned(),
     };
     let error = c.range_error_rooted(&message)?;
-    Ok(coded(c, error, "ERR_BUFFER_OUT_OF_BOUNDS"))
+    Ok(throw_with_code(c, error, "ERR_BUFFER_OUT_OF_BOUNDS"))
 }
 
 fn unknown_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<RootedError, RootedError> {
     let name = c.to_string(encoding)?;
     let error = c.type_error_rooted(&format!("Unknown encoding: {name}"))?;
-    Ok(coded(c, error, "ERR_UNKNOWN_ENCODING"))
+    Ok(throw_with_code(c, error, "ERR_UNKNOWN_ENCODING"))
 }
 
 fn not_a_buffer(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootedError, RootedError> {
@@ -794,7 +773,7 @@ pub(crate) fn encoding_slice(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let end = if is_undefined(c, end) { bytes.len() } else { to_integer(c, end, 0.0)?.max(0.0) as usize };
     if start > bytes.len() || end > bytes.len() {
         let error = c.range_error_rooted("Index out of range")?;
-        return Err(coded(c, error, "ERR_OUT_OF_RANGE"));
+        return Err(throw_with_code(c, error, "ERR_OUT_OF_RANGE"));
     }
     binding::decode_bytes(c, &bytes[start..end.max(start)], encoding)
 }
@@ -899,7 +878,7 @@ pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     let length = length_of(c, this);
     if !length.is_multiple_of(width) {
         let error = c.range_error_rooted(&format!("Buffer size must be a multiple of {}-bits", width * 8))?;
-        return Err(coded(c, error, "ERR_INVALID_BUFFER_SIZE"));
+        return Err(throw_with_code(c, error, "ERR_INVALID_BUFFER_SIZE"));
     }
     c.with_buffer_bytes_mut_rooted(this, |bytes| bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse));
     Ok(this)

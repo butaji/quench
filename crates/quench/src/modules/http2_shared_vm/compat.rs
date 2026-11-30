@@ -6,10 +6,8 @@ use super::faults::Fault;
 use super::headers;
 use super::{class, closure, get_slot, put_slot, with_state, Class, Slot};
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::stream_shared_vm::{
-    call_method, emit, get, is_nullish, is_undefined, next_tick, on, once, put, put_bool, put_number, truthy_member, Context,
-    Outcome,
-};
+use crate::modules::js::{call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{emit, next_tick, on, once, put_bool, put_number, truthy_member};
 use crate::modules::util_shared_vm::validate_string;
 use quench_runtime::{RootId, RootedError};
 

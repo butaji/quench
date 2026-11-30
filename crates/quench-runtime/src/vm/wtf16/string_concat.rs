@@ -1,0 +1,192 @@
+//! JsString: string concat.
+
+use super::*;
+
+impl JsString {
+    /// This string then `text`. Text built by ASCII appends is made in place of the copy
+    /// `push_js_string` takes: `text` written past this string's end in its append buffer.
+    #[inline(always)]
+    pub(crate) fn concat(&self, text: &Self) -> Self {
+        if let (Repr::Flat(FlatUnits::AsciiPrefix(buffer, length)), Some(Units::Ascii(bytes))) =
+            (&self.repr, text.existing_units())
+            && let Some(length) = buffer.append(*length, bytes.iter().copied())
+        {
+            return Self { repr: Repr::Flat(FlatUnits::AsciiPrefix(buffer.clone(), length)) };
+        }
+        // Wide text built by appends (a decode that met a unit past ASCII) grows the same way.
+        if let Repr::Shared(inner) = &self.repr
+            && let Some(FlatUnits::Latin1Prefix(buffer, length)) = inner.flat.get()
+            && let Some(tail) = text.existing_units()
+            && let Some(length) = match tail {
+                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().copied()),
+                Units::Wide(_) => None,
+            }
+        {
+            return Self::from_flat(FlatUnits::Latin1Prefix(buffer.clone(), length));
+        }
+        if let Repr::Shared(inner) = &self.repr
+            && let Some(FlatUnits::WidePrefix(buffer, length)) = inner.flat.get()
+            && let Some(tail) = text.existing_units()
+            && let Some(length) = match tail {
+                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte))),
+                Units::Wide(units) => buffer.append(*length, units.iter().copied()),
+            }
+        {
+            return Self::from_flat(FlatUnits::WidePrefix(buffer.clone(), length));
+        }
+        let mut joined = self.clone();
+        joined.push_js_string(text);
+        joined
+    }
+
+    pub(crate) fn push_js_string(&mut self, text: &Self) {
+        if self.len() == 0 {
+            *self = text.clone();
+            return;
+        }
+        if text.len() == 0 {
+            return;
+        }
+        if self.append_in_place(text) {
+            return;
+        }
+        let short = |piece: &Self| piece.len() <= ROPE_LEAF_MAX_UNITS;
+        let rope = |left: &Self, right: &Self| {
+            Self::shared(JsStringInner::concat(left.node(), right.node()))
+        };
+        // A long slice stays a view of the text it was cut from: a copy to join a short piece
+        // would hold the run twice, and a text cut, given a unit and joined back (V8-v7
+        // RegExp's input variants, 2-4 KB each) once more per variant. V8 joins a sliced
+        // string the same way, by a cons string.
+        if matches!(self.existing_flat(), Some(FlatUnits::AsciiSlice(_) | FlatUnits::WideSlice(_)))
+            && self.len() > APPEND_BUFFER_MIN_UNITS
+        {
+            *self = rope(self, text);
+            return;
+        }
+        // A flattened rope joins as the flat text it holds.
+        if self.existing_flat().is_some() && text.existing_flat().is_some() && short(text) {
+            *self = Self::extended(self, text);
+            return;
+        }
+        // The QuickJS policy: a short flat piece joins the flat side it meets, whether that
+        // is the other operand or the facing half of a rope operand.
+        *self = match (self.rope_halves(), text.rope_halves()) {
+            (Some((left, right)), None) if short(text) && right.is_flat() && short(&right) => {
+                rope(&left, &Self::extended(&right, text))
+            }
+            (None, Some((left, right)))
+                if self.len() <= FLAT_PREFIX_MAX_UNITS && left.is_flat() && short(&left) =>
+            {
+                rope(&Self::joined(self, &left), &right)
+            }
+            _ => rope(self, text),
+        };
+    }
+
+    /// Flat `left` then flat `right`, which is short: copied into storage of their exact
+    /// length while `left` is short too, else into an append buffer later appends extend.
+    pub(super) fn extended(left: &Self, right: &Self) -> Self {
+        if left.len() <= APPEND_BUFFER_MIN_UNITS {
+            return Self::joined(left, right);
+        }
+        match (left.units(), right.units()) {
+            (Units::Ascii(head), Units::Ascii(tail)) => {
+                let buffer = AppendBuffer::made_of(head.iter().copied(), tail.iter().copied());
+                let length = stored_length(buffer.filled());
+                Self::from_flat(FlatUnits::AsciiPrefix(buffer, length))
+            }
+            (Units::Ascii(head) | Units::Latin1(head), Units::Ascii(tail) | Units::Latin1(tail)) => {
+                let buffer = AppendBuffer::made_of(head.iter().copied(), tail.iter().copied());
+                let length = stored_length(buffer.filled());
+                Self::from_flat(FlatUnits::Latin1Prefix(buffer, length))
+            }
+            (head, tail) => {
+                let buffer = AppendBuffer::made_of(head.iter(), tail.iter());
+                let length = stored_length(buffer.filled());
+                Self::from_flat(FlatUnits::WidePrefix(buffer, length))
+            }
+        }
+    }
+
+    /// Two flat pieces in one copy, straight into the joined storage when both are ASCII (a
+    /// template literal's pieces, a key built from parts, a rope's last leaf and the text
+    /// appended to it).
+    pub(super) fn joined(left: &Self, right: &Self) -> Self {
+        if let (Repr::Flat(FlatUnits::Short(head)), Repr::Flat(FlatUnits::Short(tail))) = (&left.repr, &right.repr)
+            && let Some(joined) = head.joined(tail)
+        {
+            return Self { repr: Repr::Flat(FlatUnits::Short(joined)) };
+        }
+        if let (Some(Units::Ascii(head)), Some(Units::Ascii(tail))) =
+            (left.existing_units(), right.existing_units())
+        {
+            let units = FlatUnits::ascii_with(head.len() + tail.len(), |bytes| {
+                let (start, end) = bytes.split_at_mut(head.len());
+                start.write_copy_of_slice(head);
+                end.write_copy_of_slice(tail);
+            });
+            return Self { repr: Repr::Flat(units) };
+        }
+        let mut flat = JsStringBuilder::default();
+        flat.append(left);
+        flat.append(right);
+        flat.finish()
+            .expect("a copied concatenation is within the string length limit")
+    }
+
+    /// Appends flat `text` into this string's append buffer past its end, when this string
+    /// ends where the buffer does and `text` fits: an ASCII prefix only grows its length.
+    pub(super) fn append_in_place(&mut self, text: &Self) -> bool {
+        let Some(tail) = text.existing_units() else {
+            return false;
+        };
+        if let (Repr::Flat(FlatUnits::AsciiPrefix(buffer, length)), Units::Ascii(bytes)) = (&mut self.repr, tail) {
+            return buffer.append(*length, bytes.iter().copied()).map(|appended| *length = appended).is_some();
+        }
+        if let Some(FlatUnits::Latin1Prefix(buffer, length)) = self.existing_flat() {
+            let appended = match tail {
+                Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().copied()),
+                Units::Wide(_) => None,
+            };
+            let Some(length) = appended else {
+                return false;
+            };
+            *self = Self::from_flat(FlatUnits::Latin1Prefix(buffer.clone(), length));
+            return true;
+        }
+        let Some(FlatUnits::WidePrefix(buffer, length)) = self.existing_flat() else {
+            return false;
+        };
+        let appended = match tail {
+            Units::Ascii(bytes) | Units::Latin1(bytes) => buffer.append(*length, bytes.iter().map(|byte| u16::from(*byte))),
+            Units::Wide(units) => buffer.append(*length, units.iter().copied()),
+        };
+        let Some(length) = appended else {
+            return false;
+        };
+        *self = Self::from_flat(FlatUnits::WidePrefix(buffer.clone(), length));
+        true
+    }
+
+    pub(crate) fn repeat(&self, count: usize) -> Self {
+        let mut count = count;
+        let mut result = Self::from_str("");
+        let mut power = self.clone();
+        while count > 0 {
+            if count & 1 != 0 {
+                result.push_js_string(&power);
+            }
+            count >>= 1;
+            if count > 0 {
+                let node = power.node();
+                power = Self::shared(JsStringInner::concat(node.clone(), node));
+            }
+        }
+        result
+    }
+
+    pub(crate) fn find_units(&self, search: Units<'_>, start: usize) -> Option<usize> {
+        self.units().find(search, start)
+    }
+}

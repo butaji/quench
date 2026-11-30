@@ -5,12 +5,12 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use super::event_target_shared_vm::{argument, get, is_undefined, put};
+use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, illegal_constructor, inspect_as,
     invalid_this, out_of_range, plain_object, slot, type_error_arg, validate_number, validate_object,
-    Context, Method, Outcome,
+    Method,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -153,7 +153,7 @@ pub(crate) fn statistic(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) -> 
 
 /// A percentile argument: a number in (0, 100].
 fn percentile_argument(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let percentile = validate_number(c, value, "percentile")?;
     if percentile.is_nan() || percentile <= 0.0 || percentile > MAX_PERCENTILE {
         return Err(out_of_range(c, "percentile", PERCENTILE_RANGE, value));
@@ -256,7 +256,7 @@ fn bigint_i64(c: &mut Context<'_>, value: RootId) -> Result<(i64, bool), RootedE
 /// `record(val)`: an integer, or a bigint within 64 bits, of at least 1.
 pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     let record = recordable_record(c, receiver)?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let value = if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         match bigint_i64(c, value)? {
             (value, true) if value >= 1 => value,
@@ -285,7 +285,7 @@ pub(crate) fn record_delta(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) 
 /// `add(other)`: another recordable histogram's counts added to this one's.
 pub(crate) fn add(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     let record = recordable_record(c, receiver)?;
-    let other = argument(c, args, 0);
+    let other = arg(c, args, 0);
     let other_record = match slot(c, other, api::HISTOGRAM_SLOT)? {
         Some(other_record) => {
             let recordable = get(c, other_record, "recordable")?;
@@ -321,7 +321,7 @@ fn option_or(c: &mut Context<'_>, options: RootId, name: &str, default: f64) -> 
 
 /// `createHistogram(options)`: a recordable histogram of `lowest`, `highest` and `figures`.
 pub(crate) fn create_histogram(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
     validate_object(c, options, "options")?;
     let lowest_value = option_or(c, options, "lowest", DEFAULT_LOWEST as f64)?;
@@ -367,7 +367,7 @@ fn as_range_error(c: &mut Context<'_>, error: RootedError) -> RootedError {
 /// `monitorEventLoopDelay(options)`: a histogram of the delays between timer ticks every
 /// `options.resolution` milliseconds while enabled.
 pub(crate) fn monitor_event_loop_delay(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
     validate_object(c, options, "options")?;
     let resolution = option_or(c, options, "resolution", DEFAULT_RESOLUTION)?;

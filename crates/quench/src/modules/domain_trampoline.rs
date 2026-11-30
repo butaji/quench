@@ -3,8 +3,8 @@
 //! registers, once it is loaded. None scheduler carriers are never classified as legacy
 //! AsyncWrap callbacks.
 use crate::host::shared_vm::commonjs;
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 /// Node AsyncWrap legacy async_context{0,0}, not the startup resource ID.
 pub(crate) const LEGACY_CALLBACK_ASYNC_ID: u64 = 0;
 /// The registered trampoline's cell: element 0 once registered.

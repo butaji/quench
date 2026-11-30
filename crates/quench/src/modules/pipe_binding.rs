@@ -1,18 +1,17 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport.
 use super::{
-    event_constructor_shared_vm::get,
     ipc_pipe::Pipe,
     native_async_wrap::{Provider, Resource, View},
 };
 use crate::host::{NodeHost, SharedNodeState};
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
+use crate::modules::js::{define, functions, get, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     collections::HashMap,
     os::fd::{AsRawFd, FromRawFd},
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
 };
-type Context<'a> = NativeContext<'a>;
 #[derive(Default)]
 pub(crate) struct State {
     identities: Vec<(HostWeakRoot, u64)>,
@@ -33,7 +32,6 @@ struct WriteRequest {
     root: RootId,
     lease: super::stream_binding::RequestLease,
 }
-use crate::modules::util_shared_vm::named_put as put;
 fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
     let e = c.type_error_rooted(message)?;
     Ok(c.throw(e))
@@ -86,7 +84,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let p = get(c, ctor, "prototype")?;
         let parent = super::tcp_binding::libuv_prototype(c)?;
         c.set_prototype_rooted(p, parent)?;
-        for (name, op) in [
+        functions(c, p, &[
             ("open", crate::host::shared_vm::marked_operation!("nativePipeOpen")),
             ("bind", crate::host::shared_vm::marked_operation!("nativePipeBind")),
             ("readStart", crate::host::shared_vm::marked_operation!("nativePipeReadStart")),
@@ -97,30 +95,27 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("ref", crate::host::shared_vm::marked_operation!("nativePipeRef")),
             ("unref", crate::host::shared_vm::marked_operation!("nativePipeUnref")),
             ("hasRef", crate::host::shared_vm::marked_operation!("nativePipeHasRef")),
-        ] {
-            let f = c.host_function_named(op.id(), name)?;
-            put(c, p, name, f)?;
-        }
+        ])?;
         for (name, op) in [
             ("fd", crate::host::shared_vm::marked_operation!("nativePipeFd")),
             ("writeQueueSize", crate::host::shared_vm::marked_operation!("nativePipeQueue")),
         ] {
             let f = c.host_function(op.id())?;
             let d = c.object_rooted()?;
-            put(c, d, "get", f)?;
+            define(c, d, "get", f)?;
             let yes = c.boolean(true);
-            put(c, d, "enumerable", yes)?;
-            put(c, d, "configurable", yes)?;
+            define(c, d, "enumerable", yes)?;
+            define(c, d, "configurable", yes)?;
             let k = c.string_rooted(name);
             c.define_property_descriptor_rooted(p, k, d)?;
         }
-        put(c, b, "Pipe", ctor)?;
+        define(c, b, "Pipe", ctor)?;
         let constants = c.object_rooted()?;
         for (name, value) in [("SOCKET", 0), ("SERVER", 1), ("IPC", 2)] {
             let value = c.number(value as f64);
-            put(c, constants, name, value)?;
+            define(c, constants, name, value)?;
         }
-        put(c, b, "constants", constants)?;
+        define(c, b, "constants", constants)?;
         Ok(b)
     })
 }
@@ -161,9 +156,9 @@ pub(crate) fn construct(
         );
     }
     let no = c.boolean(false);
-    put(c, receiver, "reading", no)?;
+    define(c, receiver, "reading", no)?;
     let null = c.null();
-    put(c, receiver, "pendingHandle", null)?;
+    define(c, receiver, "pendingHandle", null)?;
     super::async_hooks_shared_vm::emit_init(c, receiver, "PIPEWRAP", id)?;
     Ok(receiver)
 }
@@ -274,7 +269,7 @@ fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<Roo
     };
     if result.is_ok() {
         let v = c.boolean(start);
-        put(c, receiver, "reading", v)?;
+        define(c, receiver, "reading", v)?;
     }
     Ok(c.number(
         result
@@ -860,7 +855,7 @@ pub(crate) fn prepare_read(
             libc::SOCK_STREAM => super::tcp_binding::from_owned_descriptor(c, descriptor)?,
             _ => return Err(RootedError::host("Unsupported received socket type")),
         };
-        put(c, handle, "pendingHandle", native)?;
+        define(c, handle, "pendingHandle", native)?;
     }
     Ok(c.undefined())
 }
@@ -901,7 +896,7 @@ pub(crate) fn read_complete(
         super::stream_binding::call_onread(c, handle, buffer, count, 0)
     } else {
         let no = c.boolean(false);
-        put(c, handle, "reading", no)?;
+        define(c, handle, "reading", no)?;
         let null = c.null();
         super::stream_binding::call_onread(c, handle, null, super::stream_binding::UV_EOF, 0)
     }

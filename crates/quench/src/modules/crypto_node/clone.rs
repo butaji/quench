@@ -6,7 +6,7 @@
 
 use super::keys::{self, Key};
 use super::web;
-use super::{get, put, Context};
+use crate::modules::js::{get, put, Context};
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
 use quench_runtime::{RootId, RootedError};

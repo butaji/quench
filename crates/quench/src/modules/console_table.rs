@@ -2,9 +2,8 @@
 //! the rows and columns of its data, drawn as a box.
 
 use super::console_format_shared_vm::{self as format, Options};
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 const TABLE_INDEX: &str = "(index)";
 const TABLE_ITERATION_INDEX: &str = "(iteration index)";

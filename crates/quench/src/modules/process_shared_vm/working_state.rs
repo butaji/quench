@@ -1,5 +1,6 @@
 //! Working state: `process.cwd`, `chdir`, `umask` and `hrtime`.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, throw_with_code, Plain};
 use super::*;
 
 pub(crate) fn cwd(
@@ -18,8 +19,7 @@ pub(crate) fn cwd(
             } else {
                 format!("{code}: {}, uv_cwd", super::super::fs_error_codes::strerror(code))
             };
-            let error = context.error_rooted(&message)?;
-            set_text(context, error, "code", code)?;
+            let error = plain_coded(context, Plain::Error, code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
             let errno = context.number(errno as f64);
             install(context, error, "errno", errno)?;
@@ -123,8 +123,7 @@ pub(crate) fn chdir(
     match process_state::change_directory_cwd(&cwd, &directory) {
         Ok(()) => Ok(context.undefined()),
         Err(error) => {
-            let exception = context.error_rooted(&error.message)?;
-            set_text(context, exception, "code", error.code)?;
+            let exception = plain_coded(context, Plain::Error, error.code, &error.message)?;
             set_text(context, exception, "syscall", "chdir")?;
             set_text(context, exception, "path", &error.path)?;
             set_text(context, exception, "dest", &error.destination)?;
@@ -136,10 +135,7 @@ pub(crate) fn chdir(
 }
 
 fn chdir_type_error(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    let error = context.type_error_rooted("The \"directory\" argument must be of type string")?;
-    let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-    install(context, error, "code", code)?;
-    Ok(context.throw(error))
+    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"directory\" argument must be of type string"))
 }
 
 /// The process binding's raw `umask(mask)`: an explicit undefined mask reads it, as none does.
@@ -185,14 +181,12 @@ pub(crate) fn umask(
         None
     };
     let Some(parsed) = parsed else {
-        let error =
-            context.type_error_rooted("The \"mask\" argument must be of type number or string")?;
-        let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-        let property = context.string_rooted("code");
-        if !context.set_property_rooted(error, property, code, error)? {
-            return Err(RootedError::host("cannot set process.umask error code"));
-        }
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(
+            context,
+            Plain::TypeError,
+            "ERR_INVALID_ARG_TYPE",
+            "The \"mask\" argument must be of type number or string",
+        ));
     };
     let previous = context
         .host_as::<crate::host::NodeHost>()

@@ -8,9 +8,9 @@ use super::{
 };
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::host::NodeHost;
-use quench_runtime::{CollectionContext, HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::modules::js::{define, Context};
+use quench_runtime::{CollectionContext, HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
-type Context<'a> = NativeContext<'a>;
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Option<Handle>>,
@@ -24,7 +24,7 @@ enum Value {
     Hash(HashState),
     Hmac(Option<HmacState>),
 }
-use crate::modules::util_shared_vm::named_put as put;
+
 fn fail(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
         Ok(root) => c.throw(root),
@@ -360,7 +360,7 @@ fn class(c: &mut Context<'_>, slot_key: RootId, name: &str, operation: MarkedOpe
     let prototype = c.object_rooted()?;
     for (name, operation) in methods {
         let function = c.host_function_named_with_data(operation.id(), name, slot_key)?;
-        put(c, prototype, name, function)?;
+        define(c, prototype, name, function)?;
     }
     let key = c.string_rooted("constructor");
     c.define_data_property_rooted(prototype, key, constructor, true, false, true)?;
@@ -372,13 +372,13 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
     let slot_key = c.private_symbol_rooted(Some("nativeHashSlot"));
     for (name, operation, methods) in CLASSES {
         let constructor = class(c, slot_key, name, operation, methods)?;
-        put(c, binding, name, constructor)?;
+        define(c, binding, name, constructor)?;
     }
     let function = c.host_function_named(
         crate::host::shared_vm::operation!("cryptoNativeOneShotDigest"),
         "oneShotDigest",
     )?;
-    put(c, binding, "oneShotDigest", function)
+    define(c, binding, "oneShotDigest", function)
 }
 /// The hash portion of the native crypto binding, independent of TLS and stream policy.
 pub(crate) fn binding(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {

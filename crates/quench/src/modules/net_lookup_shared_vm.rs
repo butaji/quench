@@ -1,6 +1,6 @@
 //! Net lookup callbacks retain endpoint ownership before requesting OS connect.
-use super::event_constructor_shared_vm::get;
 use super::net_shared_vm;
+use crate::modules::js::{define, get};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 
@@ -9,17 +9,6 @@ const IPV6_FAMILY: f64 = super::net_config::IPV6_FAMILY as f64;
 
 fn is_ip_family(family: Option<f64>) -> bool {
     family.is_some_and(|value| value == IPV4_FAMILY || value == IPV6_FAMILY)
-}
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.define_data_property_rooted(object, key, value, true, true, true)?;
-    Ok(())
 }
 
 pub(super) fn start(
@@ -56,7 +45,7 @@ pub(super) fn start(
     let auto = super::net_options_shared_vm::connect_family_options(context, options)?;
     let all = !is_ip_family(family_number) && !context.truthy_rooted(local_address)? && auto;
     let dns_options = context.object_rooted()?;
-    set(context, dns_options, "family", family)?;
+    define(context, dns_options, "family", family)?;
     let hints = if has_options {
         get(context, options, "hints")?
     } else {
@@ -78,10 +67,10 @@ pub(super) fn start(
             hints = context.number(f64::from(libc::AI_ADDRCONFIG));
         }
     }
-    set(context, dns_options, "hints", hints)?;
+    define(context, dns_options, "hints", hints)?;
     if all {
         let yes = context.boolean(true);
-        set(context, dns_options, "all", yes)?;
+        define(context, dns_options, "all", yes)?;
     }
     let lookup = if has_options {
         get(context, options, "lookup")?
@@ -105,7 +94,7 @@ pub(super) fn start(
         ("options", options),
         ("all", all_root),
     ] {
-        set(context, owner, name, value)?;
+        define(context, owner, name, value)?;
     }
     let callback = context.host_function_named_with_data(
         crate::host::shared_vm::operation!("netLookupResult"),
@@ -171,7 +160,7 @@ fn invalid_ip(
         let inspect = super::util_shared_vm::internal_inspect(context)?;
         let options = context.object_rooted()?;
         let depth = context.number(0.0);
-        set(context, options, "depth", depth)?;
+        define(context, options, "depth", depth)?;
         let undefined = context.undefined();
         let text = context.call_rooted(inspect, undefined, &[ip, options])?;
         context.to_string(text)?
@@ -207,8 +196,8 @@ fn invalid_family(
         error,
         "ERR_INVALID_ADDRESS_FAMILY",
     )?;
-    set(context, error, "host", host)?;
-    set(context, error, "port", port)?;
+    define(context, error, "host", host)?;
+    define(context, error, "port", port)?;
     Ok(error)
 }
 

@@ -1,6 +1,6 @@
 //! The errors the crypto module raises, with Node's codes, classes and messages.
 
-use super::{Context, Outcome};
+use crate::modules::js::{Context, Outcome};
 use crate::modules::node_errors_shared_vm as node_errors;
 use crate::modules::util_shared_vm;
 use quench_runtime::{RootId, RootedError};

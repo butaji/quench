@@ -1,0 +1,242 @@
+//! ProgramStore: reclaim store.
+
+use super::*;
+
+impl ProgramStore {
+    /// Inserts dynamic code that `reclaim_unreferenced` may later drop.
+    pub(crate) fn insert_reclaimable_shared(&mut self, program: Rc<ResidualProgram>, footprint: usize) -> Option<ProgramId> {
+        let id = self.insert_shared(program)?;
+        if let Some(entry) = self.entry_mut(id) {
+            entry.reclaimable = Some(footprint);
+        }
+        self.unchecked_reclaimable += 1;
+        Some(id)
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn live_count(&self) -> usize {
+        self.programs.iter().flatten().count()
+    }
+
+    /// Whether dynamic code may be reclaimable, including dropped host owners.
+    pub(crate) fn has_unchecked_reclaimable(&self) -> bool {
+        self.unchecked_reclaimable > 0
+            || self
+                .owned_scripts
+                .values()
+                .any(|script| script.owner.strong_count() == 0)
+    }
+
+    /// Drops every reclaimable program that `referenced` does not mark and that
+    /// predates the previous pass. A program therefore survives the first pass
+    /// after its insertion, while its first closure or frame is still being
+    /// created. Returns the reclaimed ids.
+    pub(crate) fn reclaim_unreferenced(&mut self, mut referenced: Vec<bool>) -> Vec<ProgramId> {
+        // Owning a Script retains its code and live-realm execution state. An
+        // escaped function retains its source record even after the owner drops.
+        for (&source, script) in &self.owned_scripts {
+            let owned = script.owner.strong_count() != 0;
+            let live_instance = script
+                .instances
+                .iter()
+                .any(|(_, id)| referenced.get(id.index()).copied().unwrap_or(false));
+            if (owned || live_instance)
+                && let Some(mark) = referenced.get_mut(source.index())
+            {
+                *mark = true;
+            }
+            if owned {
+                for (_, id) in &script.instances {
+                    if let Some(mark) = referenced.get_mut(id.index()) {
+                        *mark = true;
+                    }
+                }
+            }
+        }
+        let previous_pass = self.reclaim_passes;
+        self.reclaim_passes += 1;
+        let mut reclaimed = Vec::new();
+        let mut reclaimed_tiers = (0usize, 0usize, 0usize);
+        let mut reclaimed_wasm_tiers = (0usize, 0usize);
+        let mut reclaimed_wasm_baselines = (0usize, 0usize);
+        let mut reclaimed_rejected = 0usize;
+        let mut pending = 0;
+        let mut settled = 0usize;
+        for (index, slot) in self.programs.iter_mut().enumerate() {
+            let Some(entry) = slot else { continue };
+            let Some(footprint) = entry.reclaimable else { continue };
+            if referenced.get(index).copied().unwrap_or(true) {
+                if entry.pass < previous_pass {
+                    settled = settled.saturating_add(footprint);
+                }
+                continue;
+            }
+            if entry.pass >= previous_pass {
+                pending += 1;
+                continue;
+            }
+            reclaimed_tiers.0 += entry
+                .jit_tiers
+                .js_values()
+                .filter(|state| !matches!(state, JsTierState::Rejected { .. }))
+                .count();
+            reclaimed_rejected += entry
+                .jit_tiers
+                .js_values()
+                .filter(|state| matches!(state, JsTierState::Rejected { .. }))
+                .count();
+            for state in entry.jit_tiers.js_values() {
+                if let JsTierState::Compiled(compiled) = state {
+                    reclaimed_tiers.1 += 1;
+                    reclaimed_tiers.2 += compiled.mapped_bytes();
+                }
+            }
+            reclaimed_wasm_tiers.1 += entry
+                .jit_tiers
+                .wasm_values()
+                .filter_map(WasmTierState::compiled)
+                .map(|compiled| compiled.mapped_bytes())
+                .sum::<usize>();
+            reclaimed_wasm_tiers.0 += entry
+                .jit_tiers
+                .wasm_values()
+                .filter(|state| state.compiled().is_some())
+                .count();
+            if let Some(compiled) = entry.compiled.as_ref().and_then(Option::as_ref) {
+                reclaimed_wasm_baselines.0 += 1;
+                reclaimed_wasm_baselines.1 += compiled.mapped_bytes();
+            }
+            if let Some(code) = entry.residual.if_decoded()
+                && let key = Rc::as_ptr(code) as usize
+                && self.shared_ids.get(&key).copied() == ProgramId::from_index(index)
+            {
+                self.shared_ids.remove(&key);
+            }
+            *slot = None;
+            self.context_epoch += 1;
+            reclaimed.extend(ProgramId::from_index(index));
+        }
+        self.settled_reclaimable_bytes = settled;
+        self.js_jit_tracked_functions = self
+            .js_jit_tracked_functions
+            .saturating_sub(reclaimed_tiers.0);
+        self.js_jit_rejected_functions = self
+            .js_jit_rejected_functions
+            .saturating_sub(reclaimed_rejected);
+        self.jit_code_cache.release(
+            JitArtifactKind::JsFunction,
+            reclaimed_tiers.1,
+            reclaimed_tiers.2,
+        );
+        self.jit_code_cache.release(
+            JitArtifactKind::WasmTierRoot,
+            reclaimed_wasm_tiers.0,
+            reclaimed_wasm_tiers.1,
+        );
+        self.jit_code_cache.release(
+            JitArtifactKind::BaselineWasm,
+            reclaimed_wasm_baselines.0,
+            reclaimed_wasm_baselines.1,
+        );
+        self.unchecked_reclaimable = pending;
+        if !reclaimed.is_empty() {
+            self.retain_live_eval_programs();
+        }
+        reclaimed
+    }
+
+    pub(crate) fn reset(&mut self, main: Rc<ResidualProgram>) -> ProgramId {
+        self.global_eval_programs.clear();
+        self.direct_eval_programs.clear();
+        self.strict_direct_eval_code.clear();
+        self.owned_scripts.clear();
+        self.programs.clear();
+        self.shared_ids.clear();
+        self.context_epoch += 1;
+        self.unchecked_reclaimable = 0;
+        self.js_jit_tracked_functions = 0;
+        self.js_jit_rejected_functions = 0;
+        self.jit_code_cache = JitCodeCacheBudget::default();
+        if let Some(diagnostics) = &mut self.js_jit_diagnostics {
+            diagnostics.clear();
+        }
+        let module = main.is_module();
+        let id = self.insert_shared(main).unwrap_or(ProgramId::MAIN);
+        if module && let Some(entry) = self.entry_mut(id) {
+            entry.module = true;
+        }
+        id
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn insert(&mut self, program: ResidualProgram) -> Option<ProgramId> {
+        self.insert_shared(Rc::new(program))
+    }
+
+    #[quench_macros::test_visible]
+    pub(crate) fn find_shared(&self, program: &Rc<ResidualProgram>) -> Option<ProgramId> {
+        if let Some(&id) = self.shared_ids.get(&(Rc::as_ptr(program) as usize)) {
+            return Some(id);
+        }
+        // A program a snapshot restored is not in the index. Only a decoded one can be the
+        // caller's code: the caller's `Rc` exists only once the residual is decoded, so the scan
+        // decodes nothing.
+        self.programs
+            .iter()
+            .position(|entry| {
+                entry.as_ref().and_then(|entry| entry.residual.if_decoded()).is_some_and(|code| Rc::ptr_eq(code, program))
+            })
+            .and_then(ProgramId::from_index)
+    }
+
+    pub(crate) fn insert_shared(&mut self, mut program: Rc<ResidualProgram>) -> Option<ProgramId> {
+        let id = ProgramId::from_index(self.programs.len())?;
+        // A function compiles again on its first call; until then it keeps only its header.
+        // A program other owners share keeps its records.
+        #[cfg(feature = "profile-aggregate")]
+        let retain_profile_records = crate::vm::switches::profile_retain_bytecode();
+        #[cfg(not(feature = "profile-aggregate"))]
+        let retain_profile_records = false;
+        if !retain_profile_records && let Some(program) = Rc::get_mut(&mut program) {
+            program.release_replayable_records();
+        }
+        // Sized by the sites the program has: a chunk's sites, appended later, grow it.
+        let regexp_literals = vec![None; program.regexp_literal_sites.len()];
+        let function_sources = FxHashMap::default();
+        let views_in_lane = LaneViews::default();
+        let lane_deferred = zeroed_counts(program.functions.capacity());
+        let origin = if program.kind == crate::bytecode::ProgramKind::Eval { CompilationOrigin::Eval { caller: None } } else { CompilationOrigin::Source };
+        self.context_epoch += 1;
+        self.shared_ids.entry(Rc::as_ptr(&program) as usize).or_insert(id);
+        self.programs.push(Some(Box::new(ProgramEntry {
+            residual: Residual::decoded(program),
+            wasm_signatures: None,
+            constants: Vec::new().into(),
+            const_arrays: FxHashMap::default(),
+            function_sources,
+            regexp_literals,
+            regexp_receivers: FxHashMap::default(),
+            regexp_arguments: FxHashMap::default(),
+            module_environment: None,
+            import_meta: None,
+            module_imports: Vec::new(),
+            root_slots: std::cell::OnceCell::new(),
+            root_bindings: std::cell::OnceCell::new(),
+            root_constants: root_constants::RootConstants::default(),
+            module: false,
+            views_in_lane,
+            raw_masks: Default::default(),
+            js_entry_facts: JsEntryFactsTable::default(),
+            lane_deferred,
+            compiled: None,
+            jit_tiers: JitTierManager::default(),
+            scope: ProgramScope::Own,
+            origin,
+            script_or_module: None,
+            reclaimable: None,
+            pass: self.reclaim_passes,
+            minor_root_traces: PromotionAge::OLDEST.minors(),
+        })));
+        Some(id)
+    }
+}

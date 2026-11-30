@@ -1,7 +1,8 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use super::{accessor, function, get, put, with_state, Context, NodeId};
+use super::{accessor, function, with_state, NodeId};
+use crate::modules::js::{define, get, Context};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -162,10 +163,10 @@ pub(crate) fn method_mock(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
     let implementation = callable_or(c, args.get(IMPLEMENTATION_ARGUMENT).copied(), original)?;
     let mock = create(c, this, original, implementation)?;
     let replacement = c.object_rooted()?;
-    put(c, replacement, "value", mock)?;
+    define(c, replacement, "value", mock)?;
     for flag in ["writable", "enumerable", "configurable"] {
         let value = get(c, descriptor, flag)?;
-        put(c, replacement, flag, value)?;
+        define(c, replacement, flag, value)?;
     }
     c.define_property_descriptor_rooted(object, key, replacement)?;
     let context = get(c, mock, "mock")?;
@@ -240,7 +241,7 @@ pub(crate) fn mock_call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         ("target", undefined),
         ("this", this),
     ] {
-        put(c, call, name, value)?;
+        define(c, call, name, value)?;
     }
     let push = get(c, calls, "push")?;
     c.call_rooted(push, calls, &[call])?;

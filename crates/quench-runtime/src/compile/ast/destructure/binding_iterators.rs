@@ -1,0 +1,213 @@
+//! Destructuring compilation: binding iterators.
+
+use super::*;
+
+impl FunctionCompiler<'_, '_> {
+    pub(super) fn binding_iterator(&mut self, source: Register) -> BindingIterator {
+        let iterator = self.reg();
+        self.emit(Op::GetIterator, iterator, source, 0, 0);
+        let next = self.reg();
+        let next_atom = self.owner.atom("next");
+        let cache = self.owner.cache_site();
+        self.emit(
+            Op::GetField,
+            next,
+            FieldBase::register(iterator).0,
+            cache,
+            next_atom,
+        );
+        let done = self.literal(Constant::Boolean(false));
+        BindingIterator {
+            iterator,
+            next,
+            done,
+        }
+    }
+
+    pub(super) fn binding_iterator_step(&mut self, iterator: BindingIterator) -> Register {
+        let value = self.reg();
+        let undefined = self.literal(Constant::Undefined);
+        self.emit(Op::Move, value, undefined, 0, 0);
+        let call_next = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
+        let already_done = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(call_next);
+
+        let result = self.reg();
+        let next_start = self.code.len() as u32;
+        self.emit(Op::Call, result, iterator.next, iterator.iterator, 0);
+        self.emit(Op::RequireIteratorResult, 0, result, 0, 0);
+        let done_value = self.reg();
+        let done_atom = self.owner.atom("done");
+        let done_cache = self.owner.cache_site();
+        self.emit(
+            Op::GetField,
+            done_value,
+            FieldBase::register(result).0,
+            done_cache,
+            done_atom,
+        );
+        self.emit(Op::Move, iterator.done, done_value, 0, 0);
+        let read_value = self.emit(Op::JumpFalse, done_value, 0, 0, 0);
+        let end_step = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(read_value);
+        let value_atom = self.owner.atom("value");
+        let value_cache = self.owner.cache_site();
+        self.emit(
+            Op::GetField,
+            value,
+            FieldBase::register(result).0,
+            value_cache,
+            value_atom,
+        );
+        self.patch(end_step);
+        let next_end = self.code.len() as u32;
+        let after_next_error = self.emit(Op::Jump, 0, 0, 0, 0);
+        let next_error_target = self.code.len() as u32;
+        let error_atom = self.hidden_local("\0quench:iterator-next-error");
+        self.handlers.push(crate::bytecode::Handler {
+            start: next_start,
+            end: next_end,
+            target: next_error_target,
+            slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            return_target: None,
+            return_slot: None,
+            with_depth: self.with_depth,
+        });
+        let original_error = self.load_atom(error_atom);
+        let done = self.literal(Constant::Boolean(true));
+        self.emit(Op::Move, iterator.done, done, 0, 0);
+        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.patch(after_next_error);
+        self.patch(already_done);
+        value
+    }
+
+    pub(super) fn binding_iterator_rest(&mut self, iterator: BindingIterator) -> Register {
+        let rest = self.reg();
+        self.emit(Op::MakeArray, rest, 0, 0, 0);
+        let index = self.literal(Constant::Number(0.0));
+        let head = self.code.len() as u32;
+        let value = self.binding_iterator_step(iterator);
+        let append = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
+        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(append);
+        self.emit(Op::SetIndex, value, rest, index, 0);
+        let next_index = self.reg();
+        self.emit(Op::IncDec, next_index, index, 0, 0);
+        self.emit(Op::Move, index, next_index, 0, 0);
+        self.emit(Op::Jump, 0, 0, 0, head);
+        self.patch(end);
+        rest
+    }
+
+    pub(super) fn binding_iterator_close(&mut self, iterator: BindingIterator) {
+        let close = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
+        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(close);
+        self.close_iterator(iterator.iterator);
+        self.patch(end);
+    }
+
+    pub(super) fn begin_binding_iterator_protection(&mut self, iterator: BindingIterator) -> (u32, Atom) {
+        let iterator_atom = self.hidden_local("\0quench:binding-iterator");
+        self.store_atom(iterator_atom, iterator.iterator);
+        self.emit(
+            Op::IteratorCleanupPush,
+            iterator.iterator,
+            iterator.done,
+            0,
+            0,
+        );
+        self.iterator_closures.push(IteratorClosure {
+            iterator: iterator_atom,
+            asynchronous: false,
+            control_depth: self.controls.len(),
+        });
+        let error_atom = self.hidden_local("\0quench:binding-iterator-error");
+        (self.code.len() as u32, error_atom)
+    }
+
+    /// A generator resumed with `return` while suspended inside the pattern
+    /// closes the pattern's iterator first, then returns through the enclosing
+    /// loop and finally owners, as an explicit return statement would.
+    pub(super) fn binding_iterator_return_path(
+        &mut self,
+        iterator: BindingIterator,
+    ) -> (Option<u32>, Option<u16>) {
+        if !self.generator {
+            return (None, None);
+        }
+        let return_atom = self.hidden_local("\0quench:binding-iterator-return");
+        let return_target = self.code.len() as u32;
+        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.binding_iterator_close(iterator);
+        let closure = self.iterator_closures.pop().expect("pattern cleanup owner");
+        let value = self.load_atom(return_atom);
+        self.emit_return(value);
+        self.iterator_closures.push(closure);
+        (Some(return_target), self.local_slot(return_atom))
+    }
+
+    pub(super) fn end_binding_iterator_protection(
+        &mut self,
+        iterator: BindingIterator,
+        start: u32,
+        error_atom: Atom,
+    ) {
+        let end = self.code.len() as u32;
+        let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let (return_target, return_slot) = self.binding_iterator_return_path(iterator);
+        let abrupt_target = self.code.len() as u32;
+        self.handlers.push(crate::bytecode::Handler {
+            start,
+            end,
+            target: abrupt_target,
+            slot: self.local_slot(error_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            return_target,
+            return_slot,
+            with_depth: self.with_depth,
+        });
+
+        let close = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
+        let close_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.patch(close);
+        let close_start = self.code.len() as u32;
+        self.close_iterator(iterator.iterator);
+        let close_end = self.code.len() as u32;
+        let close_normal = self.emit(Op::Jump, 0, 0, 0, 0);
+        let ignored_atom = self.hidden_local("\0quench:binding-iterator-close-error");
+        let ignored_target = self.code.len() as u32;
+        self.handlers.push(crate::bytecode::Handler {
+            start: close_start,
+            end: close_end,
+            target: ignored_target,
+            slot: self.local_slot(ignored_atom).map(crate::bytecode::ThrownValueSlot::Local),
+            return_target: None,
+            return_slot: None,
+            with_depth: self.with_depth,
+        });
+        let rethrow_target = self.code.len() as u32;
+        let original_error = self.load_atom(error_atom);
+        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.patch_to(close_exit, rethrow_target);
+        self.patch_to(close_normal, rethrow_target);
+        self.patch_to(normal_exit, self.code.len() as u32);
+        self.binding_iterator_close(iterator);
+        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.iterator_closures.pop();
+    }
+
+    pub(super) fn emit_copy_data_properties(&mut self, source: Register, excluded: &[Register]) -> Register {
+        let target = self.reg();
+        self.emit(Op::MakeObject, target, 0, 0, 0);
+        let exclusions = self.reg();
+        self.emit(Op::MakeArray, exclusions, 0, 0, 0);
+        for (position, excluded_key) in excluded.iter().copied().enumerate() {
+            let index = self.literal(Constant::Number(position as f64));
+            self.emit(Op::SetIndex, excluded_key, exclusions, index, 0);
+        }
+        self.emit(Op::CopyDataProperties, target, source, exclusions, 0);
+        target
+    }
+}

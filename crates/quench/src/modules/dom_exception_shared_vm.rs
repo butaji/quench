@@ -1,11 +1,10 @@
 //! The WebIDL `DOMException` class (`lib/internal/per_context/domexception.js`).
 use super::event_target_shared_vm::{
-    api, argument, attach_slot, get, install_members, install_tag_and_inspect, invalid_this, put, require_new, slot,
+    api, attach_slot, install_members, install_tag_and_inspect, invalid_this, require_new, slot,
     to_dom_string, Member,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, put, Context};
+use quench_runtime::{RootId, RootedError};
 
 pub(super) const SLOT: &str = "domExceptionSlot";
 use crate::modules::keys::NAME;
@@ -103,13 +102,13 @@ pub(crate) fn create(c: &mut Context<'_>, message: RootId, name: RootId) -> Resu
 /// `cause`, anything else is the name.
 pub(crate) fn constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     require_new(c, "DOMException")?;
-    let message = argument(c, args, 0);
+    let message = arg(c, args, 0);
     let message = if c.rooted_value(message).is_some_and(|value| value.is_undefined()) {
         c.string_rooted("")
     } else {
         to_dom_string(c, message)?
     };
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let name = if c.rooted_value(options).is_some_and(|value| value.is_undefined()) {
         c.string_rooted(DEFAULT_NAME)
     } else if c.is_object_rooted(options)? && !c.is_callable_rooted(options)? {

@@ -7,10 +7,8 @@ use super::{
     Slot,
 };
 use crate::modules::http_protocol::{is_http_token_char, utc_date, valid_header_unit};
-use crate::modules::stream_shared_vm::{
-    arg, call_method, emit, get, is_null, is_nullish, is_string, is_undefined, next_tick, number, once, put,
-    put_bool, put_number, truthy_member, Context, Outcome,
-};
+use crate::modules::js::{arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{emit, next_tick, number, once, put_bool, put_number, truthy_member};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// Node's `getDefaultHighWaterMark()` for byte streams.

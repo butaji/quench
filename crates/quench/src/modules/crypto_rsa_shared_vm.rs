@@ -1,29 +1,17 @@
 //! Native RSA primitives called by unchanged internal/crypto/cipher.js policy.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::{
     crypto_asymmetric::KeyKind,
     crypto_asymmetric_operations::{RsaOperation, RsaOptions},
     crypto_digest::Digest,
 };
-use quench_runtime::{NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
-fn coded(c: &mut Context<'_>, code: &str, text: &str) -> RootedError {
-    match c.error_rooted(text) {
-        Ok(error) => {
-            let name = c.string_rooted("code");
-            let value = c.string_rooted(code);
-            match c.define_data_property_rooted(error, name, value, true, true, true) {
-                Ok(_) => c.throw(error),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
-}
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedError> {
     let name = c.string_text(arg)?;
     name.map(|name| {
         Digest::from_sdk_name(&name)
-            .map_err(|_| coded(c, "ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest used"))
+            .map_err(|_| throw_plain_coded(c, Plain::Error, "ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest used"))
     })
     .transpose()
 }
@@ -70,7 +58,7 @@ pub(crate) fn operation(
             super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
                 super::crypto_error_shared_vm::decorated(c, stack)
             }
-            _ => coded(c, "ERR_CRYPTO_OPERATION_FAILED", "RSA operation failed"),
+            _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "RSA operation failed"),
         })?;
     super::buffer_shared_vm::from_bytes(c, &bytes)
 }

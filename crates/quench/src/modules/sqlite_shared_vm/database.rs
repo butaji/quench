@@ -1,7 +1,7 @@
 //! `DatabaseSync`: one engine database, opened on demand, and the handles it prepares.
 use super::{define_accessors, define_methods, instance, invalid_this, string_argument, tagged, throw, with_state, Failure, Kind};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
-use crate::modules::stream_shared_vm::{arg, get, Context, Outcome};
+use crate::modules::js::{arg, get, Context, Outcome};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
 use std::time::Duration;

@@ -1,5 +1,6 @@
 //! Shared callbacks and host jobs: calling a shared callback, draining shared jobs and releasing callback roots.
 
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::*;
 
 pub(super) fn call_shared_callback(
@@ -301,12 +302,9 @@ pub(super) fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    let error = context.type_error_rooted(&format!(
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
         "The \"callback\" argument must be of type function. Received {received}"
-    ))?;
-    let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-    install(context, error, "code", code)?;
-    Err(context.throw(error))
+    )))
 }
 
 pub(super) fn received_type(

@@ -1,17 +1,7 @@
 //! Admission and connection counts follow the original net.Server callback.
-use super::event_constructor_shared_vm::get;
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
 fn emit(
     context: &mut NativeContext<'_>,
     server: RootId,
@@ -86,9 +76,7 @@ pub(crate) fn on_connection(
             .and_then(|value| value.as_number())
             .unwrap_or(0.0);
         let code = super::util_system_error_shared_vm::system_error_name(errno);
-        let exception = context.error_rooted(&format!("accept {code}"))?;
-        let code = context.string_rooted(&code);
-        set(context, exception, "code", code)?;
+        let exception = plain_coded(context, Plain::Error, &code, &format!("accept {code}"))?;
         set(context, exception, "errno", error)?;
         let syscall = context.string_rooted("accept");
         set(context, exception, "syscall", syscall)?;

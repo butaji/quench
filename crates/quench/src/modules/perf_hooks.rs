@@ -4,12 +4,11 @@
 //! The entry timeline and observers live in `perf_timeline`, histograms in
 //! `perf_histogram`; this module assembles them and keeps the group's shared data
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use.
-use super::event_target_shared_vm::{argument, get, is_nullish, is_undefined, missing_args, put};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use super::event_target_shared_vm::missing_args;
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 pub(super) use crate::modules::util_shared_vm::{validate_function, validate_number};
-pub(super) type Context<'a> = NativeContext<'a>;
-pub(super) type Outcome = Result<RootId, RootedError>;
 
 /// A class member: (name, operation, length).
 pub(super) type Method = (&'static str, crate::host::shared_vm::MarkedOperation, f64);
@@ -194,10 +193,6 @@ pub(super) fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
     c.rooted_value(value).and_then(|value| value.as_number())
 }
 
-pub(super) fn call_method(c: &mut Context<'_>, receiver: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let method = get(c, receiver, name)?;
-    c.call_rooted(method, receiver, args)
-}
 
 pub(super) fn define_methods(c: &mut Context<'_>, holder: RootId, methods: &[Method], enumerable: bool) -> Result<(), RootedError> {
     for &(name, op, length) in methods {
@@ -268,11 +263,11 @@ pub(super) fn intrinsic(c: &mut Context<'_>, holder: RootId, name: &str) -> Outc
 /// Node's custom inspection of a host object: `<label> <inspect(projection)>` one level
 /// deeper, the receiver itself below depth zero.
 pub(super) fn inspect_as(c: &mut Context<'_>, receiver: RootId, args: &[RootId], label: &str, projection: impl FnOnce(&mut Context<'_>) -> Outcome) -> Outcome {
-    let depth = argument(c, args, 0);
+    let depth = arg(c, args, 0);
     if number_of(c, depth).is_some_and(|depth| depth < 0.0) {
         return Ok(receiver);
     }
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let copied = c.object_rooted()?;
     if c.is_object_rooted(options)? {
         let assign = api_member(c, api::OBJECT_ASSIGN)?;
@@ -443,7 +438,7 @@ fn optional_text(c: &mut Context<'_>, value: RootId) -> Result<Option<String>, R
 
 pub(crate) fn clear_marks(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     brand(c, receiver)?;
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let name = optional_text(c, name)?;
     super::perf_timeline::clear_mark_timings(c, name.as_deref())?;
     super::perf_timeline::clear_buffer(c, super::perf_timeline::Buffer::Mark, name.as_deref());
@@ -460,7 +455,7 @@ pub(crate) fn clear_resource_timings(c: &mut Context<'_>, receiver: RootId, args
 
 fn clear(c: &mut Context<'_>, receiver: RootId, args: &[RootId], buffer: super::perf_timeline::Buffer) -> Outcome {
     brand(c, receiver)?;
-    let name = argument(c, args, 0);
+    let name = arg(c, args, 0);
     let name = optional_text(c, name)?;
     super::perf_timeline::clear_buffer(c, buffer, name.as_deref());
     Ok(c.undefined())
@@ -475,7 +470,7 @@ pub(crate) fn get_entries_by_name(c: &mut Context<'_>, receiver: RootId, args: &
     brand(c, receiver)?;
     let name = required(c, args, "name")?;
     let name = to_text(c, name)?;
-    let kind = argument(c, args, 1);
+    let kind = arg(c, args, 1);
     let kind = optional_text(c, kind)?;
     super::perf_timeline::buffered_entries(c, Some(&name), kind.as_deref())
 }
@@ -490,15 +485,15 @@ pub(crate) fn get_entries_by_type(c: &mut Context<'_>, receiver: RootId, args: &
 pub(crate) fn mark(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     brand(c, receiver)?;
     let name = required(c, args, "name")?;
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     super::perf_timeline::mark(c, name, options)
 }
 
 pub(crate) fn measure(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     brand(c, receiver)?;
     let name = required(c, args, "name")?;
-    let start_or_options = argument(c, args, 1);
-    let end_mark = argument(c, args, 2);
+    let start_or_options = arg(c, args, 1);
+    let end_mark = arg(c, args, 2);
     super::perf_timeline::measure(c, name, start_or_options, end_mark)
 }
 
@@ -552,7 +547,7 @@ pub(crate) fn get_buffer_full_handler(c: &mut Context<'_>, receiver: RootId, _: 
 
 pub(crate) fn set_buffer_full_handler(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     let state = receiver_slot(c, receiver, api::PERFORMANCE_SLOT, "Performance")?;
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     super::event_target_shared_vm::set_event_handler(c, receiver, state, BUFFER_FULL_HANDLER, BUFFER_FULL_EVENT, value)?;
     Ok(c.undefined())
 }
@@ -590,8 +585,8 @@ pub(crate) fn event_loop_utilization(c: &mut Context<'_>, _: RootId, args: &[Roo
         return plain_object(c, &[("idle", zero), ("active", zero), ("utilization", zero)]);
     }
     let idle_time = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.event_loop_idle_ms();
-    let first = argument(c, args, 0);
-    let second = argument(c, args, 1);
+    let first = arg(c, args, 0);
+    let second = arg(c, args, 1);
     if c.truthy_rooted(second)? {
         let idle = field_number(c, first, "idle")? - field_number(c, second, "idle")?;
         let active = field_number(c, first, "active")? - field_number(c, second, "active")?;
@@ -681,9 +676,9 @@ pub(crate) fn node_timing_inspect(c: &mut Context<'_>, receiver: RootId, args: &
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.
 pub(crate) fn timerify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let function = argument(c, args, 0);
+    let function = arg(c, args, 0);
     validate_function(c, function, "fn")?;
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
     validate_object(c, options, "options")?;
     let histogram = get(c, options, "histogram")?;

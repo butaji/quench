@@ -26,12 +26,12 @@ pub(crate) use api::{
 };
 use crate::host::NodeHost;
 use ports::{Endpoint, Message};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, Weak};
 pub(crate) use thread::{capture_error, capture_fatal, WorkerContext};
 
-type Context<'a> = NativeContext<'a>;
 
 /// A port this VM holds: its endpoint and its JavaScript object, retained while open.
 struct LocalPort {

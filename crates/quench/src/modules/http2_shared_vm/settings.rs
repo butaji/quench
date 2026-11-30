@@ -5,7 +5,8 @@ use super::connection::Settings;
 use super::faults::Fault;
 use super::frame::{self, SettingId};
 use super::MAX_INT;
-use crate::modules::stream_shared_vm::{get, is_undefined, put, put_bool, put_number, Context, Outcome};
+use crate::modules::js::{get, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's `MAX_ADDITIONAL_SETTINGS`.
