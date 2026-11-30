@@ -67,7 +67,7 @@ pub(super) struct FactWord(u64);
 impl FactWord {
     #[inline(always)]
     pub(super) fn kind(self) -> u64 {
-        (self.0 >> 28) & 0xf
+        (self.0 >> ANSWER_KIND_SHIFT) & ANSWER_FIELD_MASK
     }
     #[inline(always)]
     pub(super) fn slot(self) -> usize {
@@ -75,17 +75,28 @@ impl FactWord {
     }
     #[inline(always)]
     pub(super) fn hops(self) -> u8 {
-        ((self.0 >> 24) & 0xf) as u8
+        ((self.0 >> ANSWER_HOPS_SHIFT) & ANSWER_FIELD_MASK) as u8
     }
 }
 /// Slots and hops an entry can name; a walk past either is not recorded.
 const SLOT_LIMIT: u32 = 1 << 24;
 const HOPS_LIMIT: u8 = 1 << 4;
+/// Where an answer word keeps its kind (above its hops) and its hops (above its slot).
+const ANSWER_KIND_SHIFT: u32 = 28;
+const ANSWER_HOPS_SHIFT: u32 = 24;
+/// A kind or hops field of an answer word: four bits.
+const ANSWER_FIELD_MASK: u64 = 0xf;
+/// A tag keeps the key above its layout.
+const TAG_KEY_SHIFT: u32 = 32;
+/// The index's hash: the layout xor the key rotated, times this odd multiplier, its high bits.
+const INDEX_TAG_ROTATE: u32 = 16;
+const INDEX_HASH_MULTIPLIER: u32 = 0x9E37_79B1;
+const INDEX_HASH_SHIFT: u32 = 20;
 
 impl FactEntry {
     #[inline(always)]
     fn tag(layout: u32, key32: u32) -> u64 {
-        u64::from(layout) | u64::from(key32) << 32
+        u64::from(layout) | u64::from(key32) << TAG_KEY_SHIFT
     }
 
     fn encode(answer: SymbolLoadAnswer) -> Option<u64> {
@@ -96,15 +107,15 @@ impl FactEntry {
             SymbolLoadAnswer::Getter { hops, slot } => (KIND_GETTER, hops, slot),
         };
         (slot < SLOT_LIMIT && hops < HOPS_LIMIT)
-            .then(|| u64::from(slot) | u64::from(hops) << 24 | kind << 28)
+            .then(|| u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT)
     }
 
     /// The answer this entry's word holds.
     #[inline(always)]
     fn decode(word: u64) -> Option<SymbolLoadAnswer> {
         let slot = (word & u64::from(SLOT_LIMIT - 1)) as u32;
-        let hops = ((word >> 24) & 0xf) as u8;
-        match (word >> 28) & 0xf {
+        let hops = ((word >> ANSWER_HOPS_SHIFT) & ANSWER_FIELD_MASK) as u8;
+        match (word >> ANSWER_KIND_SHIFT) & ANSWER_FIELD_MASK {
             KIND_OWN => Some(SymbolLoadAnswer::Own(slot)),
             KIND_INHERITED => Some(SymbolLoadAnswer::Inherited { hops, slot }),
             KIND_ABSENT => Some(SymbolLoadAnswer::Absent),
@@ -185,7 +196,7 @@ struct SiteOwnRead {
 impl SymbolLoadProofs {
     #[inline(always)]
     fn index(layout: u32, key32: u32) -> usize {
-        ((layout ^ key32.rotate_left(16)).wrapping_mul(0x9E37_79B1) >> 20) as usize
+        ((layout ^ key32.rotate_left(INDEX_TAG_ROTATE)).wrapping_mul(INDEX_HASH_MULTIPLIER) >> INDEX_HASH_SHIFT) as usize
     }
 
     /// The answer a proof for `key` on a receiver of `layout` holds.
@@ -226,7 +237,7 @@ impl SymbolLoadProofs {
     /// (`KIND_GETTER`, `KIND_GETTER_SLOT` or `KIND_GETTER_PAIR`), with its holder's record id
     /// plus one (0 for none), and the entry it took.
     pub(super) fn record_accessor(&self, layout: u32, key32: u32, hops: u8, slot: u32, kind: u64, holder: u32) -> Option<u32> {
-        (slot < SLOT_LIMIT && hops < HOPS_LIMIT).then(|| self.store(layout, key32, u64::from(slot) | u64::from(hops) << 24 | kind << 28, holder))
+        (slot < SLOT_LIMIT && hops < HOPS_LIMIT).then(|| self.store(layout, key32, u64::from(slot) | u64::from(hops) << ANSWER_HOPS_SHIFT | kind << ANSWER_KIND_SHIFT, holder))
     }
 
     fn store(&self, layout: u32, key32: u32, word: u64, holder: u32) -> u32 {
@@ -261,7 +272,7 @@ impl SymbolLoadProofs {
         // SAFETY: `index` is below the mapping's entry count.
         let entry = unsafe { &*base.as_ptr().add(index) };
         if entry.get().tag != tag {
-            entry.set(FactEntry { tag, answer: KIND_ABSENT_OWN << 28 });
+            entry.set(FactEntry { tag, answer: KIND_ABSENT_OWN << ANSWER_KIND_SHIFT });
         }
     }
 

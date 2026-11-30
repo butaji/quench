@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The longest indent a JSON.stringify gap keeps, in characters and in units.
+const MAX_GAP_COUNT: f64 = 10.0;
+const MAX_GAP_UNITS: usize = 10;
+
 impl Vm {
     /// JSON.stringify(value, replacer, space): the plain writer (`json_stringify_steady`) first,
     /// which answers plain data with no replacer or gap; otherwise the replacer and the gap,
@@ -91,13 +95,13 @@ impl Vm {
             let count = if number.is_nan() || number <= 0.0 {
                 0
             } else {
-                number.floor().min(10.0) as usize
+                number.floor().min(MAX_GAP_COUNT) as usize
             };
             return Ok(" ".repeat(count));
         }
         if let Some(text) = self.heap.string(value) {
             return Ok(String::from_utf16_lossy(
-                &text.units().slice(0..text.units().len().min(10)).wide(),
+                &text.units().slice(0..text.units().len().min(MAX_GAP_UNITS)).wide(),
             ));
         }
         Ok(String::new())

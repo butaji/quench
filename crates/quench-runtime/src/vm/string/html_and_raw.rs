@@ -58,24 +58,28 @@ impl Vm {
             } else {
                 vm.box_primitive_object(raw)?
             };
-            vm.with_call_roots([raw], |vm| {
-                let atom = vm.length_atom;
-                let length = vm.get_property(p, raw, atom)?;
-                let length = vm.regexp_to_length_value(p, length)?;
-                let mut output = JsString::from_str("");
-                for index in 0..length {
-                    let atom = vm.index_key_atom(index);
-                    let segment = vm.get_property(p, raw, atom)?;
-                    let segment = vm.coerce_js_string(p, segment)?;
-                    output.push_js_string(&segment);
-                    if index + 1 < length
-                        && let Some(substitution) = args.get(index + 1) {
-                            let substitution = vm.coerce_js_string(p, *substitution)?;
-                            output.push_js_string(&substitution);
-                        }
-                }
-                Ok(vm.heap.alloc_string(output))
-            })
+            vm.with_call_roots([raw], |vm| vm.join_raw_segments(p, raw, args))
         })
+    }
+
+    /// The text `String.raw` joins: each of `raw`'s segments, with the substitutions `args`
+    /// past the template between them.
+    fn join_raw_segments(&mut self, p: &ResidualProgram, raw: Value, args: &[Value]) -> Result<Value, JsError> {
+        let atom = self.length_atom;
+        let length = self.get_property(p, raw, atom)?;
+        let length = self.regexp_to_length_value(p, length)?;
+        let mut output = JsString::from_str("");
+        for index in 0..length {
+            let atom = self.index_key_atom(index);
+            let segment = self.get_property(p, raw, atom)?;
+            let segment = self.coerce_js_string(p, segment)?;
+            output.push_js_string(&segment);
+            if index + 1 < length
+                && let Some(substitution) = args.get(index + 1) {
+                    let substitution = self.coerce_js_string(p, *substitution)?;
+                    output.push_js_string(&substitution);
+                }
+        }
+        Ok(self.heap.alloc_string(output))
     }
 }

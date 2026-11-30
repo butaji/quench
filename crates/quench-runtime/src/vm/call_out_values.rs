@@ -19,13 +19,7 @@ impl Vm {
                 self.store_resolved_name(p, operand, atom, value, strict)?;
                 Ok(None)
             }
-            ValueStep::CloneEnv { plan } => {
-                let f = self.own_frame();
-                let clones = &p.function(self.frames[f].function as usize).environment_clones;
-                let plan = &clones[plan];
-                self.clone_frame_environment(f, &plan.fresh, clones.resets(plan))?;
-                Ok(None)
-            }
+            ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),
             ValueStep::GetAsyncIterator => self.get_async_iterator(p, operand).map(Some),
             ValueStep::RequireIteratorResult => {
                 self.require_iterator_result(p, operand)?;
@@ -44,6 +38,14 @@ impl Vm {
                 Ok(Some(Value::integer(index as i32)))
             }
         }
+    }
+
+    /// The running frame's environment clone `plan`, as the `CloneEnv` step makes it.
+    fn clone_env_step(&mut self, p: &ResidualProgram, plan: usize) -> Result<(), JsError> {
+        let f = self.own_frame();
+        let clones = &p.function(self.frames[f].function as usize).environment_clones;
+        let plan = &clones[plan];
+        self.clone_frame_environment(f, &plan.fresh, clones.resets(plan))
     }
 
     /// The running frame's iterator cleanup stack after an `IteratorCleanupPush` or `IteratorCleanupPop` `step`, as the

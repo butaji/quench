@@ -3,6 +3,11 @@ use super::*;
 /// The parts a `StringConcat` converts without a heap list: a template of up to four
 /// substitutions and their text.
 const STRING_CONCAT_INLINE_PARTS: usize = 9;
+/// A text whose profile shape is a shared rope that is not yet flattened (`JsString::profile_shape`).
+#[cfg(feature = "profile-aggregate")]
+const ROPE_PROFILE_SHAPE: usize = 2;
+/// A Number between two strings is a template over exactly two texts.
+const TEMPLATE_TEXTS: usize = 2;
 /// The ToString text of the immediate values a concatenation joins without a heap string.
 const TRUE_TEXT: &[u8] = b"true";
 const FALSE_TEXT: &[u8] = b"false";
@@ -86,28 +91,35 @@ impl Vm {
         }
     }
 
+    /// Writes the ASCII text of one `short_ascii_concat` operand onto `bytes`, `None` when the
+    /// operand has none that fits.
+    fn write_short_ascii_operand(&self, bytes: &mut crate::number_to_string::Short, operand: Value) -> Option<()> {
+        // A small string's text never fits (`string_of_parts`): no view is made of it.
+        if operand.direct_string_index().is_some_and(crate::heap::is_small_string) {
+            return None;
+        }
+        match self.heap.string(operand) {
+            Some(text) => match text.existing_flat()?.view() {
+                super::wtf16::Units::Ascii(text) => bytes.try_extend(text)?,
+                super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_) => return None,
+            },
+            None if let Some(integer) = operand.as_int() => bytes.try_extend(itoa::Buffer::new().format(integer).as_bytes())?,
+            None => {
+                let mut number = crate::number_to_string::Short::new();
+                crate::number_to_string::write(operand.as_number()?, &mut number);
+                bytes.try_extend(&number)?;
+            }
+        }
+        Some(())
+    }
+
     /// `left + right` of strings and Numbers whose text is ASCII and short enough to sit
     /// inline (`SHORT_ASCII_CAPACITY`), such as a key built as `"d" + i`: each operand's
     /// bytes written once into the result, with no string made per operand or joined.
     pub(super) fn short_ascii_concat(&mut self, left: Value, right: Value) -> Option<Value> {
         let mut bytes = crate::number_to_string::Short::new();
         for operand in [left, right] {
-            // A small string's text never fits (`string_of_parts`): no view is made of it.
-            if operand.direct_string_index().is_some_and(crate::heap::is_small_string) {
-                return None;
-            }
-            match self.heap.string(operand) {
-                Some(text) => match text.existing_flat()?.view() {
-                    super::wtf16::Units::Ascii(text) => bytes.try_extend(text)?,
-                    super::wtf16::Units::Latin1(_) | super::wtf16::Units::Wide(_) => return None,
-                },
-                None if let Some(integer) = operand.as_int() => bytes.try_extend(itoa::Buffer::new().format(integer).as_bytes())?,
-                None => {
-                    let mut number = crate::number_to_string::Short::new();
-                    crate::number_to_string::write(operand.as_number()?, &mut number);
-                    bytes.try_extend(&number)?;
-                }
-            }
+            self.write_short_ascii_operand(&mut bytes, operand)?;
         }
         if bytes.len() > wtf16::SHORT_ASCII_CAPACITY {
             return None;
@@ -141,7 +153,7 @@ impl Vm {
         let text = left.concat(right);
         #[cfg(feature = "profile-aggregate")]
         {
-            self.profile.string_concat_shapes(operand_shapes.0, operand_shapes.1, text.profile_shape() != 2);
+            self.profile.string_concat_shapes(operand_shapes.0, operand_shapes.1, text.profile_shape() != ROPE_PROFILE_SHAPE);
             self.profile.string_concat_size(text.len());
             self.profile.concat_cache(false);
         }
@@ -211,7 +223,7 @@ impl Vm {
         }
         let small = crate::heap::SmallParts::new(ids, texts, number).or_else(|| match number {
             // A Number between two strings that is no int32: the pair as a template.
-            Some((value, 1)) if texts == 2 => {
+            Some((value, 1)) if texts == TEMPLATE_TEXTS => {
                 self.heap.small_template(ids[0], ids[1]).map(|template| crate::heap::SmallParts::templated(template, value))
             }
             _ => None,

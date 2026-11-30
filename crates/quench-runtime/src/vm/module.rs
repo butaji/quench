@@ -336,6 +336,9 @@ impl ModuleEvaluationStack {
 
 use crate::snapshot::Snap;
 
+/// The snapshot tag of an errored module outcome (`ModuleOutcome`'s order: deferred, evaluated).
+const OUTCOME_TAG_ERRORED: u8 = 2;
+
 /// A snapshot (`crate::snapshot`) keeps a settled record: its outcome, program, resolved
 /// requests and deferred namespace. A record still loading, linking or evaluating has waiters
 /// and promises in flight, which a snapshot taken at rest never holds.
@@ -345,7 +348,7 @@ impl crate::snapshot::Snap for ModuleRecord {
         let (tag, value) = match *outcome {
             ModuleOutcome::Deferred(value) => (0, value),
             ModuleOutcome::Evaluated(value) => (1, value),
-            ModuleOutcome::Errored(value) => (2, value),
+            ModuleOutcome::Errored(value) => (OUTCOME_TAG_ERRORED, value),
             ModuleOutcome::Pending(_) => return Err(crate::snapshot::SnapshotError::unsupported("a module being loaded or evaluated")),
         };
         if evaluation_promise.is_some() || !waiters.is_empty() || pending_namespace.is_some() || async_cycle_root.is_some() {
@@ -362,7 +365,7 @@ impl crate::snapshot::Snap for ModuleRecord {
         let outcome = match (reader.u8()?, reader.value()?) {
             (0, value) => ModuleOutcome::Deferred(value),
             (1, value) => ModuleOutcome::Evaluated(value),
-            (2, value) => ModuleOutcome::Errored(value),
+            (OUTCOME_TAG_ERRORED, value) => ModuleOutcome::Errored(value),
             _ => return Err(crate::snapshot::SnapshotError("invalid snapshot module outcome".into())),
         };
         Ok(Self {

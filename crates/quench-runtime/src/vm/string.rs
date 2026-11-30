@@ -304,7 +304,7 @@ impl Vm {
                     self,
                     p,
                     args.get(1).copied().unwrap_or(Value::UNDEFINED),
-                    args.get(2).copied().unwrap_or(Value::UNDEFINED),
+                    args.get(LOCALE_COMPARE_OPTIONS_ARGUMENT).copied().unwrap_or(Value::UNDEFINED),
                 )?;
                 Ok(Value::number(collation.compare(receiver.host_string(), other.host_string())))
             }

@@ -1,6 +1,12 @@
 use crate::bytecode::Atom;
 use crate::value::Value;
 
+/// The hash of a symbol key rotates its value's bits this far.
+const SYMBOL_HASH_ROTATE: u32 = 17;
+/// A private key's atom sits above its home's bits, and a tag keeps it apart from a symbol.
+const ATOM_HASH_SHIFT: u32 = 32;
+const PRIVATE_HASH_TAG: u64 = 2;
+
 /// The semantic identity of an object property key.
 ///
 /// Ordinary shapes currently store string keys as atoms for compact
@@ -25,8 +31,8 @@ impl std::hash::Hash for PropertyKey {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         state.write_u64(match *self {
             Self::String(atom) => u64::from(atom),
-            Self::Symbol(value) => value.to_bits().rotate_left(17) ^ 1,
-            Self::Private(home, atom) => home.to_bits() ^ (u64::from(atom) << 32) ^ 2,
+            Self::Symbol(value) => value.to_bits().rotate_left(SYMBOL_HASH_ROTATE) ^ 1,
+            Self::Private(home, atom) => home.to_bits() ^ (u64::from(atom) << ATOM_HASH_SHIFT) ^ PRIVATE_HASH_TAG,
         });
     }
 }

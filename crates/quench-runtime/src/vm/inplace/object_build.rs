@@ -69,14 +69,20 @@ impl Vm {
         if entry.words == Some(self.heap.slot_encoding_epoch()) && self.heap.copy_slot_words(target, source, entry.shape) {
             return true;
         }
+        self.initialize_copy_values(target, source, entry.shape, &slots)
+    }
+
+    /// Initializes `target` as `shape`, its slots read from `source` by `slots`: false, before
+    /// any effect, when the source's values cannot be read.
+    fn initialize_copy_values(&mut self, target: Value, source: Value, shape: u32, slots: &super::super::enumerable_key_memo::EnumerableSlots) -> bool {
         let Some(source_data) = self.heap.object_record(source) else {
             return false;
         };
         let mut values = smallvec::SmallVec::<[Value; PLAIN_COPY_INLINE_PROPERTIES]>::from_elem(Value::UNDEFINED, slots.len());
-        if !self.read_shaped_values(source_data, &slots, &mut values) {
+        if !self.read_shaped_values(source_data, slots, &mut values) {
             return false;
         }
-        self.heap.initialize_object_properties(target, entry.shape, &values);
+        self.heap.initialize_object_properties(target, shape, &values);
         true
     }
 

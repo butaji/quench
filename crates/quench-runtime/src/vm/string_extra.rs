@@ -7,6 +7,8 @@ const LEADING_SURROGATES: std::ops::RangeInclusive<u16> =
     LEADING_SURROGATE_BASE as u16..=(LEADING_SURROGATE_BASE + SURROGATE_OFFSET_MASK) as u16;
 const TRAILING_SURROGATES: std::ops::RangeInclusive<u16> =
     TRAILING_SURROGATE_BASE as u16..=(TRAILING_SURROGATE_BASE + SURROGATE_OFFSET_MASK) as u16;
+/// Half of a unit: the rounding point of a fraction, and half the gap to the next double.
+const HALF_FRACTION: f64 = 0.5;
 const HEX_DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 const HEX_NIBBLE_MASK: u8 = 0x0f;
 const ESCAPE_ASCII_MAX: u16 = 0x7f;
@@ -299,7 +301,7 @@ pub(super) fn radix_text(number: f64, radix: u32, buffer: &mut [u8; RADIX_TEXT_C
     let mut integer = value.floor();
     let fraction = value - integer;
     // Half the distance to the next double, at least the least positive one.
-    let delta = (0.5 * (next_double(value) - value)).max(next_double(0.0));
+    let delta = (HALF_FRACTION * (next_double(value) - value)).max(next_double(0.0));
     let (fraction_len, carried) = write_fraction_digits(fraction, delta, radix, &mut buffer[RADIX_POINT + 1..]);
     if carried {
         integer += 1.0;
@@ -330,7 +332,7 @@ fn write_fraction_digits(mut fraction: f64, mut delta: f64, radix: u32, digits: 
         digits[length] = digit as u8;
         length += 1;
         fraction -= digit as f64;
-        let rounds_up = fraction > 0.5 || (fraction == 0.5 && digit & 1 == 1);
+        let rounds_up = fraction > HALF_FRACTION || (fraction == HALF_FRACTION && digit & 1 == 1);
         if rounds_up && fraction + delta > 1.0 {
             return round_up_digits(&mut digits[..length], radix);
         }

@@ -40,6 +40,14 @@ const JSON_DIGIT_START: u16 = b'0' as u16;
 const JSON_DIGIT_END: u16 = b'9' as u16;
 const JSON_UNESCAPED_START: u16 = b' ' as u16;
 const JSON_HEX_ESCAPE_DIGITS: usize = 4;
+/// The two quote units that bracket a string's text.
+const QUOTE_UNITS: usize = 2;
+/// The units of a surrogate pair: a high and a low surrogate.
+const SURROGATE_PAIR_UNITS: usize = 2;
+/// The first byte of a UTF-8 multi-byte sequence, the first byte past ASCII.
+const FIRST_NON_ASCII_BYTE: u8 = 0x80;
+/// The radix of a JSON number's decimal digits.
+const DECIMAL_BASE: u64 = 10;
 const JSON_HEX_LETTER_VALUE_START: u16 = 10;
 const JSON_BACKSPACE: u16 = b'\x08' as u16;
 const JSON_FORM_FEED: u16 = b'\x0C' as u16;
@@ -468,7 +476,7 @@ fn write_json_latin1(bytes: &[u8], output: &mut JsonText) {
     output.push(b'"');
     let mut run = 0;
     for (index, &byte) in bytes.iter().enumerate() {
-        if byte >= 0x80 || json_escape_needed(byte) {
+        if byte >= FIRST_NON_ASCII_BYTE || json_escape_needed(byte) {
             output.append_bytes(&bytes[run..index]);
             write_json_scalar(char::from(byte), output);
             run = index + 1;
@@ -488,7 +496,7 @@ fn write_json_units(units: &[u16], output: &mut JsonText) {
             .get(index + 1)
             .and_then(|low| unicode::decode_surrogate_pair(unit, *low))
         {
-            index += 2;
+            index += SURROGATE_PAIR_UNITS;
             Some(char::from_u32(code_point).expect("valid surrogate pair"))
         } else {
             index += 1;
@@ -505,7 +513,7 @@ fn write_json_units(units: &[u16], output: &mut JsonText) {
 /// QuoteJSONString of UTF-8 `text`. Every byte QuoteJSONString escapes is ASCII and no
 /// multi-byte sequence contains one, so the runs between escapes are copied whole.
 fn write_json_utf8(text: &[u8], output: &mut JsonText) {
-    output.reserve(text.len() + 2);
+    output.reserve(text.len() + QUOTE_UNITS);
     // Most strings need no escape: one test of their words, then one copy.
     if !text_needs_json_escape(text) {
         output.push(b'"');
@@ -1339,7 +1347,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         let text = &self.units[self.index + 1..];
         let key = match self.builder.expected_key(layout, |key| T::starts_key(text, key)) {
             Some((key, length)) => {
-                self.index += length + 2;
+                self.index += length + QUOTE_UNITS;
                 key
             }
             None => {
@@ -1502,7 +1510,7 @@ impl<'a, 'b, T: JsonUnit, B: JsonBuilder> JsonParser<'a, 'b, T, B> {
         let mantissa = literal
             .iter()
             .filter_map(|unit| decimal_digit(unit.unit()))
-            .fold(0_u64, |value, digit| value * 10 + digit);
+            .fold(0_u64, |value, digit| value * DECIMAL_BASE + digit);
         if point.is_none() {
             if negative && mantissa == 0 {
                 return None;

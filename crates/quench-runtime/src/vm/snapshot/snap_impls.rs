@@ -1,5 +1,6 @@
 //! How the VM's identity types are written to and read from a snapshot.
 use super::*;
+use std::ops::Range;
 
 impl Snap for Native {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -159,19 +160,50 @@ fn key_of_words(kind: u8, atom: u32, value: u64) -> SnapshotResult<property_key:
     })
 }
 
+/// The attribute flags of a shape record's flag byte (`data_bits`, `shape_record`).
+const WRITABLE_FLAG: u8 = 1;
+const ENUMERABLE_FLAG: u8 = 2;
+const CONFIGURABLE_FLAG: u8 = 4;
+const ACCESSOR_FLAG: u8 = 8;
+
+/// The record fields, as byte ranges: a shape's parent, storage length, latest child and
+/// facts, then its transition's tag, flags, atom, slot, value and extra.
+const RECORD_PARENT: Range<usize> = 0..4;
+const RECORD_STORAGE_LEN: Range<usize> = 4..8;
+const RECORD_LAST_CHILD: Range<usize> = 8..12;
+const RECORD_FACTS: Range<usize> = 12..14;
+const RECORD_TAG: usize = 14;
+const RECORD_FLAGS: usize = 15;
+const RECORD_ATOM: Range<usize> = 16..20;
+const RECORD_SLOT: Range<usize> = 20..24;
+const RECORD_VALUE: Range<usize> = 24..32;
+const RECORD_EXTRA: Range<usize> = 32..36;
+
+/// The dictionary trigger codes a record's flag byte holds (`DictionaryTrigger`'s order).
+const DICTIONARY_PROTOTYPE_USE: u8 = DictionaryTrigger::PrototypeUse as u8;
+const DICTIONARY_MODULE_NAMESPACE: u8 = DictionaryTrigger::ModuleNamespace as u8;
+
 fn data_bits(attributes: DataAttributes) -> u8 {
-    u8::from(attributes.writable) | u8::from(attributes.enumerable) << 1 | u8::from(attributes.configurable) << 2
+    u8::from(attributes.writable) | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
+        | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
 }
 
 fn data_of_bits(bits: u8) -> DataAttributes {
-    DataAttributes { writable: bits & 1 != 0, enumerable: bits & 2 != 0, configurable: bits & 4 != 0 }
+    DataAttributes {
+        writable: bits & WRITABLE_FLAG != 0,
+        enumerable: bits & ENUMERABLE_FLAG != 0,
+        configurable: bits & CONFIGURABLE_FLAG != 0,
+    }
 }
 
-/// Shape `shape` as its record: the parent, storage length, latest child and facts as the
-/// table holds them, then the transition's tag, flags and operands. The memo and lookup index
-/// are derived again after a restore.
-pub(super) fn shape_record(shape: &Shape) -> [u8; SHAPE_RECORD] {
-    let (tag, flags, atom, slot, value, extra) = match shape.transition {
+/// The `N` bytes of `record` from `at`, for a field's integer.
+fn field_bytes<const N: usize>(record: &[u8; SHAPE_RECORD], at: usize) -> [u8; N] {
+    std::array::from_fn(|index| record[at + index])
+}
+
+/// The tag, flags, atom, slot, value and extra a shape's transition writes (`shape_record`).
+fn transition_fields(shape: &Shape) -> (u8, u8, u32, u32, u64, u32) {
+    match shape.transition {
         ShapeTransition::Root => (transition_tag::ROOT, 0, 0, 0, 0, 0),
         ShapeTransition::FunctionName { name } => (transition_tag::FUNCTION_NAME, 0, name, 0, 0, 0),
         ShapeTransition::FunctionNameReconfigured => (transition_tag::FUNCTION_NAME_RECONFIGURED, 0, 0, 0, 0, 0),
@@ -189,38 +221,60 @@ pub(super) fn shape_record(shape: &Shape) -> [u8; SHAPE_RECORD] {
         }
         ShapeTransition::Vacant => (transition_tag::VACANT, 0, 0, 0, 0, 0),
         ShapeTransition::Descriptor { slot, attributes } => {
-            let bits = u8::from(attributes.writable) | u8::from(attributes.enumerable) << 1
-                | u8::from(attributes.configurable) << 2 | u8::from(attributes.accessor) << 3;
+            let bits = u8::from(attributes.writable) | u8::from(attributes.enumerable) * ENUMERABLE_FLAG
+                | u8::from(attributes.configurable) * CONFIGURABLE_FLAG
+                | u8::from(attributes.accessor) * ACCESSOR_FLAG;
             (transition_tag::DESCRIPTOR, bits, 0, slot, 0, attributes.accessors)
         }
         ShapeTransition::Dictionary { trigger } => (transition_tag::DICTIONARY, trigger as u8, 0, 0, 0, 0),
-    };
+    }
+}
+
+/// Shape `shape` as its record: the parent, storage length, latest child and facts as the
+/// table holds them, then the transition's tag, flags and operands. The memo and lookup index
+/// are derived again after a restore.
+pub(super) fn shape_record(shape: &Shape) -> [u8; SHAPE_RECORD] {
+    let (tag, flags, atom, slot, value, extra) = transition_fields(shape);
     let mut record = [0; SHAPE_RECORD];
-    record[0..4].copy_from_slice(&shape.parent.to_le_bytes());
-    record[4..8].copy_from_slice(&shape.storage_len.to_le_bytes());
-    record[8..12].copy_from_slice(&shape.last_child.get().to_le_bytes());
-    record[12..14].copy_from_slice(&shape.facts.0.to_le_bytes());
-    record[14] = tag;
-    record[15] = flags;
-    record[16..20].copy_from_slice(&atom.to_le_bytes());
-    record[20..24].copy_from_slice(&slot.to_le_bytes());
-    record[24..32].copy_from_slice(&value.to_le_bytes());
-    record[32..36].copy_from_slice(&extra.to_le_bytes());
+    record[RECORD_PARENT].copy_from_slice(&shape.parent.to_le_bytes());
+    record[RECORD_STORAGE_LEN].copy_from_slice(&shape.storage_len.to_le_bytes());
+    record[RECORD_LAST_CHILD].copy_from_slice(&shape.last_child.get().to_le_bytes());
+    record[RECORD_FACTS].copy_from_slice(&shape.facts.0.to_le_bytes());
+    record[RECORD_TAG] = tag;
+    record[RECORD_FLAGS] = flags;
+    record[RECORD_ATOM].copy_from_slice(&atom.to_le_bytes());
+    record[RECORD_SLOT].copy_from_slice(&slot.to_le_bytes());
+    record[RECORD_VALUE].copy_from_slice(&value.to_le_bytes());
+    record[RECORD_EXTRA].copy_from_slice(&extra.to_le_bytes());
     record
 }
 
-/// The shape `shape_record` wrote.
-pub(super) fn shape_of_record(record: &[u8; SHAPE_RECORD]) -> SnapshotResult<Shape> {
-    let word = |at: usize| u32::from_le_bytes([record[at], record[at + 1], record[at + 2], record[at + 3]]);
-    let (flags, atom, slot, extra) = (record[15], word(16), word(20), word(32));
-    let value = u64::from_le_bytes([
-        record[24], record[25], record[26], record[27], record[28], record[29], record[30], record[31],
-    ]);
-    let transition = match record[14] {
+/// The dictionary trigger a record's flag byte names.
+fn dictionary_trigger_of_flags(flags: u8) -> SnapshotResult<DictionaryTrigger> {
+    Ok(match flags {
+        0 => DictionaryTrigger::PropertyCount,
+        1 => DictionaryTrigger::DeletionPattern,
+        DICTIONARY_PROTOTYPE_USE => DictionaryTrigger::PrototypeUse,
+        DICTIONARY_MODULE_NAMESPACE => DictionaryTrigger::ModuleNamespace,
+        _ => return Err(SnapshotError("invalid snapshot dictionary trigger".into())),
+    })
+}
+
+/// The transition a tag names without operands.
+fn bare_transition(tag: u8) -> Option<ShapeTransition> {
+    Some(match tag {
         transition_tag::ROOT => ShapeTransition::Root,
-        transition_tag::FUNCTION_NAME => ShapeTransition::FunctionName { name: atom },
         transition_tag::FUNCTION_NAME_RECONFIGURED => ShapeTransition::FunctionNameReconfigured,
         transition_tag::FUNCTION_LENGTH_RECONFIGURED => ShapeTransition::FunctionLengthReconfigured,
+        transition_tag::VACANT => ShapeTransition::Vacant,
+        _ => return None,
+    })
+}
+
+/// The transition `shape_record` wrote, from its tag, flags and operands.
+fn transition_of_fields(tag: u8, flags: u8, atom: u32, slot: u32, value: u64, extra: u32) -> SnapshotResult<ShapeTransition> {
+    Ok(match tag {
+        transition_tag::FUNCTION_NAME => ShapeTransition::FunctionName { name: atom },
         transition_tag::CONSTRUCTED => ShapeTransition::Constructed {
             constructor: Value::from_bits(value),
             new_target_is_base: flags & 1 != 0,
@@ -231,35 +285,40 @@ pub(super) fn shape_of_record(record: &[u8; SHAPE_RECORD]) -> SnapshotResult<Sha
             attributes: data_of_bits(flags),
         },
         transition_tag::DELETE => ShapeTransition::Delete { key: key_of_words(flags >> KEY_SHIFT, atom, value)?, slot },
-        transition_tag::VACANT => ShapeTransition::Vacant,
         transition_tag::DESCRIPTOR => ShapeTransition::Descriptor {
             slot,
             attributes: ShapeAttributes {
-                writable: flags & 1 != 0,
-                enumerable: flags & 2 != 0,
-                configurable: flags & 4 != 0,
-                accessor: flags & 8 != 0,
+                writable: flags & WRITABLE_FLAG != 0,
+                enumerable: flags & ENUMERABLE_FLAG != 0,
+                configurable: flags & CONFIGURABLE_FLAG != 0,
+                accessor: flags & ACCESSOR_FLAG != 0,
                 accessors: extra,
             },
         },
-        transition_tag::DICTIONARY => ShapeTransition::Dictionary {
-            trigger: match flags {
-                0 => DictionaryTrigger::PropertyCount,
-                1 => DictionaryTrigger::DeletionPattern,
-                2 => DictionaryTrigger::PrototypeUse,
-                3 => DictionaryTrigger::ModuleNamespace,
-                _ => return Err(SnapshotError("invalid snapshot dictionary trigger".into())),
-            },
-        },
-        _ => return Err(SnapshotError("invalid snapshot shape transition".into())),
-    };
+        transition_tag::DICTIONARY => ShapeTransition::Dictionary { trigger: dictionary_trigger_of_flags(flags)? },
+        _ => bare_transition(tag).ok_or_else(|| SnapshotError("invalid snapshot shape transition".into()))?,
+    })
+}
+
+/// The shape `shape_record` wrote.
+pub(super) fn shape_of_record(record: &[u8; SHAPE_RECORD]) -> SnapshotResult<Shape> {
+    let word = |range: Range<usize>| u32::from_le_bytes(field_bytes(record, range.start));
+    let flags = record[RECORD_FLAGS];
+    let transition = transition_of_fields(
+        record[RECORD_TAG],
+        flags,
+        word(RECORD_ATOM),
+        word(RECORD_SLOT),
+        u64::from_le_bytes(field_bytes(record, RECORD_VALUE.start)),
+        word(RECORD_EXTRA),
+    )?;
     Ok(Shape {
-        parent: word(0),
+        parent: word(RECORD_PARENT),
         transition,
-        storage_len: word(4),
-        facts: ShapeFacts(u16::from_le_bytes([record[12], record[13]])),
+        storage_len: word(RECORD_STORAGE_LEN),
+        facts: ShapeFacts(u16::from_le_bytes(field_bytes(record, RECORD_FACTS.start))),
         memo: std::cell::Cell::new(ShapeMemo::INITIAL),
         lookup_index: std::cell::OnceCell::new(),
-        last_child: std::cell::Cell::new(word(8)),
+        last_child: std::cell::Cell::new(word(RECORD_LAST_CHILD)),
     })
 }

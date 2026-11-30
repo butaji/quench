@@ -4,6 +4,13 @@ use super::*;
 use smallvec::SmallVec;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The VM-side collection phases the heap's profile keeps (`GcProfile::vm_phase_nanos`), past
+/// the owner edges and the root gathering.
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+const VM_PHASE_SHAPE_TRACE_SETUP: usize = 2;
+#[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
+const VM_PHASE_AFTER_COLLECTION: usize = 3;
+
 mod collection_policy;
 mod dead_state_pruning;
 mod shape_compaction;
@@ -826,7 +833,7 @@ impl Vm {
             seen_shapes: if owned_roots.is_empty() { &marked_constructor_shape_bits } else { &[] },
         };
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(2, phase_started);
+        self.heap.record_vm_gc_phase(VM_PHASE_SHAPE_TRACE_SETUP, phase_started);
         let closure_reads = ProgramClosureReads {
             programs: &self.programs,
             lexical_this: self.runtime_atoms.lexical_this,
@@ -928,7 +935,7 @@ impl Vm {
         self.prune_dead_promise_and_string_tables();
         (self.host_statics.after_collection)(&mut crate::CollectionContext::new(&mut *self.host, &mut self.heap));
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        self.heap.record_vm_gc_phase(3, after_collection_started);
+        self.heap.record_vm_gc_phase(VM_PHASE_AFTER_COLLECTION, after_collection_started);
         self.collection_boundary(full);
         #[cfg(feature = "profile-memory")]
         if crate::trace::Channel::MemoryPeak.on() {

@@ -102,7 +102,7 @@ impl Vm {
         if mapfn.is_some_and(|mapfn| !self.is_function(mapfn)) {
             return Err(self.type_error(p, "Array.from map function is not callable".into()));
         }
-        let map_this = args.get(2).copied().unwrap_or(Value::UNDEFINED);
+        let map_this = args.get(MAP_THIS_ARGUMENT).copied().unwrap_or(Value::UNDEFINED);
         // `Array.from(source)` on the intrinsic Array of a source whose iteration runs no guest
         // code (`intact_iteration_kind`): its `@@iterator` Get reads a data property and the
         // construction calls nothing, so the array of its values is the whole result.

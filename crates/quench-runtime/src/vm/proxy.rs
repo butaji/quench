@@ -110,6 +110,28 @@ impl Vm {
         )
     }
 
+    /// Calls a proxy's `construct` trap `trap` with `target`, the argument list and `new_target`,
+    /// which must answer an object.
+    fn call_proxy_construct_trap(
+        &mut self,
+        p: &ResidualProgram,
+        handler: Value,
+        trap: Value,
+        target: Value,
+        args: &[Value],
+        new_target: Value,
+    ) -> Result<Value, JsError> {
+        if !self.is_function(trap) {
+            return Err(self.type_error(p, "proxy construct trap is not callable".into()));
+        }
+        let arguments = self.heap.alloc_array(crate::heap::ArrayObject::new(Self::empty_object(self.array_proto), args.to_vec()));
+        let result = self.call_value(p, trap, handler, &[target, arguments, new_target])?;
+        if !self.is_object_like(result) {
+            return Err(self.type_error(p, "proxy construct trap must return an object".into()));
+        }
+        Ok(result)
+    }
+
     pub(super) fn proxy_construct(
         &mut self,
         p: &ResidualProgram,
@@ -138,21 +160,7 @@ impl Vm {
                 let trap_atom = vm.trap_atom(ProxyTrap::Construct);
                 let trap = vm.get_property(p, handler, trap_atom)?;
                 if !trap.is_undefined() && !trap.is_null() {
-                    if !vm.is_function(trap) {
-                        return Err(vm.type_error(p, "proxy construct trap is not callable".into()));
-                    }
-                    let arguments = vm.heap.alloc_array(crate::heap::ArrayObject::new(
-                            Self::empty_object(vm.array_proto),
-                            args.to_vec(),
-                        ));
-                    let result =
-                        vm.call_value(p, trap, handler, &[target, arguments, new_target])?;
-                    if !vm.is_object_like(result) {
-                        return Err(
-                            vm.type_error(p, "proxy construct trap must return an object".into())
-                        );
-                    }
-                    return Ok(result);
+                    return vm.call_proxy_construct_trap(p, handler, trap, target, args, new_target);
                 }
                 vm.construct_value_with_new_target(p, target, new_target, args)
             },

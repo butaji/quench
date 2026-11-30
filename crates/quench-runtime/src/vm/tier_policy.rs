@@ -7,6 +7,9 @@
 
 use crate::jit_mode::Tier;
 
+/// The stitch threshold divides the native runs a regexp has run: a thirty-second.
+const REGEXP_STITCH_DIVISOR: u32 = 32;
+
 /// The thresholds every tier controller reads.
 pub struct Tiers {
     pub loops: Loops,
@@ -337,7 +340,7 @@ impl Tiers {
     /// a Cranelift compile (V8-v7-shaped patterns, 2026-11-24: 175K instructions against 9.4M),
     /// so it pays after a fiftieth of the searches; a thirty-second leaves room.
     pub fn regexp_stitch_runs(&self) -> u32 {
-        (self.regexp_native_runs / 32).max(1)
+        (self.regexp_native_runs / REGEXP_STITCH_DIVISOR).max(1)
     }
 
     /// The length a body without loops or calls needs for one entry to pay in the lane body

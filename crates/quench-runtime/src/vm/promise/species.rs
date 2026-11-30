@@ -119,6 +119,15 @@ impl Vm {
         }
     }
 
+    /// Resolves a fresh %Promise% to the value `value` roots, for `Promise.resolve` on the
+    /// intrinsic constructor, and returns it.
+    fn resolve_fresh_promise(&mut self, p: &ResidualProgram, value: RootId) -> Result<Value, JsError> {
+        let promise = self.promise_object()?;
+        let value = self.heap.root_value(value).unwrap();
+        self.with_call_roots([promise], |vm| vm.promise_resolve_value(p, promise, value))?;
+        Ok(promise)
+    }
+
     pub(in crate::vm) fn promise_resolve_for_constructor(
         &mut self,
         p: &ResidualProgram,
@@ -146,10 +155,7 @@ impl Vm {
                 // NewPromiseCapability(%Promise%) observes nothing: the executor is internal
                 // and %Promise%.prototype is fixed, so resolve a fresh promise directly
                 // instead of through resolving functions no code can reach.
-                let promise = self.promise_object()?;
-                let value = self.heap.root_value(value).unwrap();
-                self.with_call_roots([promise], |vm| vm.promise_resolve_value(p, promise, value))?;
-                return Ok(promise);
+                return self.resolve_fresh_promise(p, value);
             }
             let (promise, resolve, _) = self.new_promise_capability(p, constructor)?;
             let value = self.heap.root_value(value).unwrap();

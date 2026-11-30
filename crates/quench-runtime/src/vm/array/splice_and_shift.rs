@@ -15,6 +15,13 @@ impl Vm {
         }
         let object = self.box_object_or_type_error(p, this)?;
         let length = self.array_like_length(p, object)?;
+        self.reverse_array_like(p, object, length)?;
+        Ok(object)
+    }
+
+    /// The generic reverse of `object`'s `length` elements: a pair both present swaps, and a pair
+    /// with one present moves that value across and deletes the other slot.
+    fn reverse_array_like(&mut self, p: &ResidualProgram, object: Value, length: usize) -> Result<(), JsError> {
         let (mut lower, mut upper) = (0, length.saturating_sub(1));
         while lower < upper {
             let lower_key = Value::number(lower as f64);
@@ -45,7 +52,7 @@ impl Vm {
             lower += 1;
             upper -= 1;
         }
-        Ok(object)
+        Ok(())
     }
 
     pub(in crate::vm) fn array_shift_native(
@@ -122,7 +129,7 @@ impl Vm {
         let length = self.array_like_length(p, object)?;
         let (start, delete_count) = self.splice_window(p, args, length)?;
         let removed = self.array_species_create(p, object, delete_count)?;
-        let items = args.get(2..).unwrap_or_default();
+        let items = args.get(ITEMS_START_ARGUMENT..).unwrap_or_default();
         if self.array_splice_dense(object, length, start, delete_count, items, removed) {
             return Ok(removed);
         }
@@ -298,7 +305,7 @@ impl Vm {
         args: &[Value],
     ) -> Option<Value> {
         if !self.is_current_realm_native(callee, Native::ArraySplice)
-            || args.iter().take(2).any(|value| value.as_number().is_none())
+            || args.iter().take(SPLICE_WINDOW_ARGUMENTS).any(|value| value.as_number().is_none())
             || !self.array_species_is_intrinsic(this)
         {
             return None;
@@ -306,7 +313,7 @@ impl Vm {
         let length = self.dense_array_length(this)?;
         let (start, delete_count) = self.splice_window(p, args, length).ok()?;
         let removed = self.array_create(p, delete_count).ok()?;
-        let items = args.get(2..).unwrap_or_default();
+        let items = args.get(ITEMS_START_ARGUMENT..).unwrap_or_default();
         self.array_splice_dense(this, length, start, delete_count, items, removed)
             .then_some(removed)
     }

@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A listener entry is a listener and its argument: a pair of values.
+const LISTENER_PAIR_LEN: usize = 2;
+
 impl Vm {
     /// The value a binding holds, reading a pending lazy member (`pending_lazy_data_property`)
     /// as the member: its group materializes, and the binding then holds the member's value.
@@ -167,7 +170,7 @@ impl Vm {
                     let PropertyKey::String(atom) = key else { continue };
                     let value = vm.get_property(p, holder, atom)?;
                     let entries = vm.heap.array_elements(listeners).map(|elements| elements.to_vec()).unwrap_or_default();
-                    for &[listener, argument] in entries.as_chunks::<2>().0 {
+                    for &[listener, argument] in entries.as_chunks::<LISTENER_PAIR_LEN>().0 {
                         vm.with_call_roots([value], |vm| {
                             vm.call_value(p, listener, Value::UNDEFINED, &[argument, value])
                         })?;
