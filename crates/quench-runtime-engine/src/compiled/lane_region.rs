@@ -337,6 +337,20 @@ impl LocalProofs {
 }
 
 impl State {
+    /// The proofs both `self` and `incoming` hold past a join of the two.
+    fn join_proofs(&mut self, incoming: &State) {
+        // Only the same pre-branch SSA definition can survive both numeric arms.
+        self.proofs.fields.retain(|field| incoming.proofs.fields.contains(field));
+        self.join_kept_shapes(incoming);
+        self.proofs.int32_projections.retain(|projection| incoming.proofs.int32_projections.contains(projection));
+        self.proofs.numbers.retain(|projection| incoming.proofs.numbers.contains(projection));
+        self.proofs.admitted_captures.retain(|view| incoming.proofs.admitted_captures.contains(view));
+        // A view both arrivals prove is the join's, kept where either arrival kept it (`keep_typed_views`).
+        self.proofs.typed.retain_mut(|view| incoming.proofs.typed.iter().find(|other| TypedProof { kept: view.kept, ..**other } == *view)
+            .map(|other| view.kept |= other.kept).is_some());
+        self.proofs.meet_homed(&incoming.proofs.homed);
+    }
+
     /// Takes back the tagged views `before` held where one path made its own (`TaggedView::Value`, a word
     /// it boxed or read): that word is defined in the path's blocks, which a sibling path or the join past
     /// both does not see. The next read derives the view again where it is made (`frame::register_tagged`).
@@ -1457,19 +1471,29 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// the frame's own PC there (the PC itself for the innermost, its call's for each frame
     /// around it).
     fn is_live(&self, pc: usize, register: Register) -> bool {
-        // An inlined frame bound by its function (a closed-world call, `CalleeBinding::Function`) names
-        // no closure: a leave inside it rebuilds the activation from the closure its callee register
-        // holds (`body_inlined_activation_in_lane`), so that register lives through the frame.
+        if self.holds_callee_register(pc, register) { return true; }
+        match &self.analysis.live {
+            Liveness::Unit(masks) => masks.as_deref().is_none_or(|live| live.is_live(pc, register)),
+            Liveness::Frames { caller, frames } => self.frames_live(pc, register, (*caller, frames)),
+        }
+    }
+
+    /// Whether `register` is the callee register of an inlined frame bound by its function that `pc` runs in. Such a frame
+    /// names no closure (a closed-world call, `CalleeBinding::Function`): a leave inside it rebuilds the activation
+    /// from the closure its callee register holds (`body_inlined_activation_in_lane`), so that register lives through the frame.
+    fn holds_callee_register(&self, pc: usize, register: Register) -> bool {
         let mut open = match self.inputs.unit.origins.get(pc).copied() { Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(frame), _ => None };
         while let Some(index) = open {
             let inlined = self.inputs.unit.frames[index];
             if inlined.target.identity().is_none() && inlined.callee_register == register { return true; }
             open = inlined.parent;
         }
-        let (caller, frames) = match &self.analysis.live {
-            Liveness::Unit(masks) => return masks.as_deref().is_none_or(|live| live.is_live(pc, register)),
-            Liveness::Frames { caller, frames } => (caller, frames),
-        };
+        false
+    }
+
+    /// Whether `register` is live at `pc` by the masks of the frames `pc` runs in and the caller's.
+    fn frames_live(&self, pc: usize, register: Register,
+        (caller, frames): (Option<&quench_runtime::compile::liveness::RegisterMasks>, &[Option<&quench_runtime::compile::liveness::RegisterMasks>])) -> bool {
         let (mut frame, mut at) = match self.inputs.unit.origins.get(pc).copied() {
             Some(super::lane_unit::Origin::Inlined { frame, pc }) => (Some(frame), pc),
             Some(super::lane_unit::Origin::Caller(pc)) => (None, pc),
@@ -3030,6 +3054,41 @@ fn set_field_operation(instruction: WideInstruction, source: Register, base: Opt
         strict: matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { strict: true, .. })) }
 }
 
+/// Whether `instruction` has an operator immediate and defines a plain result: neither a returning instruction nor
+/// one that writes `this`.
+fn is_flagless_sum_operator(next: WideInstruction) -> bool {
+    use quench_runtime::bytecode::ImmediateRole as Role;
+    let operator = matches!(next.op().immediate_role(), Role::BinaryOperator | Role::AdditionOperator | Role::MultiplicationOperator);
+    operator && !next.returns_from_frame() && !next.writes_current_this() && next.result_flags() == 0
+}
+
+/// Whether one of the operands is `register` and the other satisfies `other`.
+fn pairs_register(register: Register, (first, second): (Operand, Operand), other: impl Fn(Operand) -> bool) -> bool {
+    (first.register_index() == Some(register) && other(second)) || (second.register_index() == Some(register) && other(first))
+}
+
+/// The walk back from the loop `(header, back)`'s latch over its moves: the register its receiver is required in, the
+/// leaders' inputs it passes through, and the PC of the first instruction that is neither a move nor a no-op.
+fn latch_chain(instructions: &[WideInstruction], leaders: &BitSet, (header, back): (usize, usize),
+    receiver: Register) -> (Register, smallvec::SmallVec<[(usize, Register); INLINE_LOOP_INPUTS]>, Option<usize>) {
+    let mut required = receiver;
+    let mut inputs = smallvec::SmallVec::<[(usize, Register); INLINE_LOOP_INPUTS]>::new();
+    inputs.push((header, receiver));
+    let mut predicate = None;
+    for pc in (header + 1..back).rev() {
+        let instruction = instructions[pc];
+        match () {
+            _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_flags() == 0 => {
+                if instruction.register_a() == required { required = instruction.register_b(); }
+            }
+            _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Nop)) => {},
+            _ => { predicate = Some(pc); break; }
+        }
+        if leaders.contains(pc) { inputs.push((pc, required)); }
+    }
+    (required, inputs, predicate)
+}
+
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
 /// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
 /// where this process's addresses mean nothing, so its loader fills the symbol (`aot_image::Symbol::NarrowUpperWords`,
@@ -3120,20 +3179,25 @@ impl Lowering<'_, '_> {
     /// as an int32 constant does, so the wrapping product and sum give the low 32 bits of the
     /// exact sum: its ToInt32, as `(a * 3 + i) | 0` (`int_mul`).
     pub(crate) fn truncated_through_int32_sum(&self, state: &State, pc: usize, register: Register) -> bool {
-        let (at, reader) = self.reader(pc + 1, register);
-        if at != pc + 1 || reader != register { return false; }
-        let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
-        if !quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary) || next.returns_from_frame()
-            || next.writes_current_this() || next.result_flags() != 0 { return false; }
-        let Some(operation) = crate::compiled::number_arithmetic(next, next.binary_operator()) else { return false };
-        if !operation.int32_projection_is_wrapping() { return false; }
+        let Some(next) = self.wrapping_sum_after(pc, register) else { return false };
+        let at = pc + 1;
         let int32_register = |operand: Operand| operand.register_index().filter(|other| *other != register)
             .is_some_and(|other| state.values[usize::from(other)].value.ty.is_subtype(Type::INT32));
-        let [first, second] = [next.operand_b(), next.operand_c()];
-        let paired = (first.register_index() == Some(register) && int32_register(second))
-            || (second.register_index() == Some(register) && int32_register(first));
-        if !paired || !(next.result_register() == register || self.dead_after(at, register)) { return false; }
+        if !pairs_register(register, (next.operand_b(), next.operand_c()), int32_register)
+            || !(next.result_register() == register || self.dead_after(at, register)) { return false; }
         self.truncated_through_sums(at, next.result_register())
+    }
+
+    /// The sum or difference that is the next instruction after `pc` and reads `register`, which no other instruction
+    /// reads first, where its int32 projection is wrapping.
+    fn wrapping_sum_after(&self, pc: usize, register: Register) -> Option<WideInstruction> {
+        let (at, reader) = self.reader(pc + 1, register);
+        if at != pc + 1 || reader != register { return None; }
+        let next = self.inputs.unit.instructions.get(at).copied()?;
+        if !quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary) || next.returns_from_frame()
+            || next.writes_current_this() || next.result_flags() != 0 { return None; }
+        let operation = crate::compiled::number_arithmetic(next, next.binary_operator())?;
+        operation.int32_projection_is_wrapping().then_some(next)
     }
 
     /// The sum or difference that next reads `register`, written at `pc`, with an int32 constant
@@ -3141,17 +3205,12 @@ impl Lowering<'_, '_> {
     fn int32_constant_sum(&self, pc: usize, register: Register) -> Option<(usize, Register)> {
         let (at, register) = self.reader(pc + 1, register);
         let next = self.inputs.unit.instructions.get(at).copied()?;
-        use quench_runtime::bytecode::ImmediateRole as Role;
-        let operator = matches!(next.op().immediate_role(), Role::BinaryOperator | Role::AdditionOperator | Role::MultiplicationOperator);
-        if !operator || next.returns_from_frame() || next.writes_current_this() || next.result_flags() != 0 { return None; }
+        if !is_flagless_sum_operator(next) { return None; }
         let operation = crate::compiled::number_arithmetic(next, next.binary_operator())?;
         if !operation.int32_projection_is_wrapping() { return None; }
-        let operands = [next.operand_b(), next.operand_c()];
         let int32_constant = |operand: Operand| operand.kind() == Some(OperandKind::Constant)
             && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).is_some_and(super::facts::is_int32);
-        let [first, second] = operands;
-        let paired = (first.register_index() == Some(register) && int32_constant(second))
-            || (second.register_index() == Some(register) && int32_constant(first));
+        let paired = pairs_register(register, (next.operand_b(), next.operand_c()), int32_constant);
         (paired && (next.result_register() == register || self.dead_after(at, register))).then(|| (at, next.result_register()))
     }
 
@@ -3200,38 +3259,34 @@ impl Lowering<'_, '_> {
     fn join_states(&mut self, state: &mut State, incoming: &State, pc: usize) {
         // A kept receiver never reaches a join: the block that would carry it allocates it.
         if !state.virtuals.is_empty() || !incoming.virtuals.is_empty() { self.flow.valid = false; declined("a kept receiver reaches a join", pc); }
-        // Only the same pre-branch SSA definition can survive both numeric arms.
-        state.proofs.fields.retain(|field| incoming.proofs.fields.contains(field));
-        state.join_kept_shapes(incoming);
-        state.proofs.int32_projections.retain(|projection| incoming.proofs.int32_projections.contains(projection));
-        state.proofs.numbers.retain(|projection| incoming.proofs.numbers.contains(projection));
-        state.proofs.admitted_captures.retain(|view| incoming.proofs.admitted_captures.contains(view));
-        // A view both arrivals prove is the join's, kept where either arrival kept it (`keep_typed_views`).
-        state.proofs.typed.retain_mut(|view| incoming.proofs.typed.iter().find(|other| TypedProof { kept: view.kept, ..**other } == *view)
-            .map(|other| view.kept |= other.kept).is_some());
-        state.proofs.meet_homed(&incoming.proofs.homed);
+        state.join_proofs(incoming);
         for (index, incoming) in incoming.values.iter().copied().enumerate() {
-            let current = state.values[index];
-            if current != incoming {
-                let representation = if current.value.representation == incoming.value.representation {
-                    current.value.representation
-                } else {
-                    self.flow.valid &= current.tagged.current() && incoming.tagged.current();
-                    Representation::Tagged
-                };
-                let Some(mut fact) = RegisterFact::admit(Fact {
-                    ty: current.value.ty.join(incoming.value.ty), representation,
-                    binding: BindingTime::Dynamic, proof: Proof::Definition,
-                    projection: Projection::Exact,
-                }) else { self.flow.valid = false; declined("a join no fact describes", pc); return; };
-                // A tagged view no later use reads is dropped (`demand`): a leave rebuilds it from the unboxed view.
-                fact.tagged = if current.tagged == incoming.tagged { current.tagged }
-                    else if current.tagged.current() && incoming.tagged.current()
-                        && (representation == Representation::Tagged || self.demand_from(pc + 1, index).tagged()) { TaggedView::Variable }
-                    else { TaggedView::Unavailable };
-                state.values[index] = fact;
-            }
+            if state.values[index] != incoming && !self.join_register(state, index, incoming, pc) { return; }
         }
+    }
+
+    /// The fact of register `index` past a join of `state`'s with the `incoming` one that differs. Whether a fact
+    /// describes the join; where none does, the region is invalid.
+    fn join_register(&mut self, state: &mut State, index: usize, incoming: RegisterFact, pc: usize) -> bool {
+        let current = state.values[index];
+        let representation = if current.value.representation == incoming.value.representation {
+            current.value.representation
+        } else {
+            self.flow.valid &= current.tagged.current() && incoming.tagged.current();
+            Representation::Tagged
+        };
+        let Some(mut fact) = RegisterFact::admit(Fact {
+            ty: current.value.ty.join(incoming.value.ty), representation,
+            binding: BindingTime::Dynamic, proof: Proof::Definition,
+            projection: Projection::Exact,
+        }) else { self.flow.valid = false; declined("a join no fact describes", pc); return false; };
+        // A tagged view no later use reads is dropped (`demand`): a leave rebuilds it from the unboxed view.
+        fact.tagged = if current.tagged == incoming.tagged { current.tagged }
+            else if current.tagged.current() && incoming.tagged.current()
+                && (representation == Representation::Tagged || self.demand_from(pc + 1, index).tagged()) { TaggedView::Variable }
+            else { TaggedView::Unavailable };
+        state.values[index] = fact;
+        true
     }
 
     /// The ToInt32 of `number` (`emit_number_to_int32`).
@@ -3683,20 +3738,7 @@ impl Lowering<'_, '_> {
     fn invariant_field_records(&mut self, instructions: &[WideInstruction], receiver: &LaneReceiver,
         object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>, receiver_only: bool) -> Vec<Option<ObjectRecord>> {
         let count = usize::from(self.inputs.unit.registers);
-        let mut owners: BitSet = BitSet::with_capacity(count + 1);
-        let mut reachable = false;
-        for (pc, instruction) in instructions.iter().enumerate() {
-            if self.analysis.blocks[pc].is_some() { reachable = self.analysis.facts.at(pc).is_some(); }
-            if !reachable { continue; }
-            let owner = self.field_owner(pc, *instruction);
-            if let Some(owner) = owner.filter(|owner| *owner == count
-                || (!receiver_only && *owner < usize::from(self.inputs.unit.caller_registers) && !self.flow.written.contains(*owner))) {
-                owners.insert(owner);
-            }
-            if instruction.returns_from_frame() || instruction.op().control_flow_layout() == ControlFlowLayout::Terminal {
-                reachable = false;
-            }
-        }
+        let owners = self.invariant_field_owners(instructions, receiver_only);
         let mut admitted = vec![None; count + 1];
         let mut records = None;
         for owner in owners.iter() {
@@ -3720,6 +3762,27 @@ impl Lowering<'_, '_> {
             });
         }
         admitted
+    }
+
+    /// The owners of the field accesses of the reachable instructions that hold one record the whole run: the receiver
+    /// (the register count) and, unless `receiver_only`, the caller registers the unit never writes.
+    fn invariant_field_owners(&self, instructions: &[WideInstruction], receiver_only: bool) -> BitSet {
+        let count = usize::from(self.inputs.unit.registers);
+        let mut owners: BitSet = BitSet::with_capacity(count + 1);
+        let mut reachable = false;
+        for (pc, instruction) in instructions.iter().enumerate() {
+            if self.analysis.blocks[pc].is_some() { reachable = self.analysis.facts.at(pc).is_some(); }
+            if !reachable { continue; }
+            let owner = self.field_owner(pc, *instruction);
+            if let Some(owner) = owner.filter(|owner| *owner == count
+                || (!receiver_only && *owner < usize::from(self.inputs.unit.caller_registers) && !self.flow.written.contains(*owner))) {
+                owners.insert(owner);
+            }
+            if instruction.returns_from_frame() || instruction.op().control_flow_layout() == ControlFlowLayout::Terminal {
+                reachable = false;
+            }
+        }
+        owners
     }
 
     /// Admit once at the edge; later raw stores consume the compile-time domain proof.
@@ -4900,40 +4963,40 @@ impl Lowering<'_, '_> {
     fn require_object_latches(&mut self, instructions: &[WideInstruction], leaders: &BitSet,
         loops: &[(usize, usize)]) {
         for &(header, back) in loops {
-            if !matches!(crate::compiled::decoded(instructions[back]), Some(quench_runtime::staged::Operation::Jump))
-                || self.inputs.unit.markers.iter().any(|pc| (header..=back).contains(pc)) { continue; }
-            let first = instructions[header];
-            if !matches!(crate::compiled::decoded(first), Some(quench_runtime::staged::Operation::GetField { .. })) || first.result_flags() != 0 { continue; }
-            let Some(FieldLookup::Atom { base, .. }) = first.field_lookup() else { continue };
-            let Some(receiver) = base.register_index() else { continue };
-            let mut required = receiver;
-            let mut inputs = smallvec::SmallVec::<[(usize, Register); INLINE_LOOP_INPUTS]>::new();
-            inputs.push((header, receiver));
-            let mut predicate = None;
-            for pc in (header + 1..back).rev() {
-                let instruction = instructions[pc];
-                match () {
-                    _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_flags() == 0 => {
-                        if instruction.register_a() == required { required = instruction.register_b(); }
-                    }
-                    _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Nop)) => {},
-                    _ => { predicate = Some(pc); break; }
-                }
-                if leaders.contains(pc) { inputs.push((pc, required)); }
-            }
-            let Some(pc) = predicate else { continue };
-            let Some(comparison) = nullish_comparison(&self.inputs.program.constants, instructions[pc], |_| Type::ANY)
-                .filter(|comparison| !comparison.strict && comparison.negated
-                    && instructions[pc].jump_target() as usize > back) else { continue };
-            let root = |register| move_root(instructions, leaders, (header, pc), register);
-            if root(required) != root(comparison.source) { continue; }
-            if !inputs.iter().any(|&(leader, _)| leader == pc + 1) { inputs.push((pc + 1, required)); }
-            if !inputs.iter().all(|&(pc, register)| self.analysis.facts.at(pc)
-                .and_then(|types| types.get(usize::from(register)))
-                .is_some_and(|ty| ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
-                    || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty))) { continue; }
+            let Some(inputs) = self.object_latch_inputs(instructions, leaders, (header, back)) else { continue };
             for (pc, register) in inputs { self.analysis.facts.require(pc, register, Type::DIRECT_OBJECT_FAMILY); }
         }
+    }
+
+    /// The register of each input of the loop `(header, back)` whose nullish test's direct-object proof its latches carry
+    /// to the field receiver, where the loop has that shape and every input is a direct object family type or a
+    /// supertype of it.
+    fn object_latch_inputs(&self, instructions: &[WideInstruction], leaders: &BitSet,
+        (header, back): (usize, usize)) -> Option<smallvec::SmallVec<[(usize, Register); INLINE_LOOP_INPUTS]>> {
+        let receiver = self.latch_receiver(instructions, (header, back))?;
+        let (required, mut inputs, predicate) = latch_chain(instructions, leaders, (header, back), receiver);
+        let pc = predicate?;
+        let comparison = nullish_comparison(&self.inputs.program.constants, instructions[pc], |_| Type::ANY)
+            .filter(|comparison| !comparison.strict && comparison.negated
+                && instructions[pc].jump_target() as usize > back)?;
+        let root = |register| move_root(instructions, leaders, (header, pc), register);
+        if root(required) != root(comparison.source) { return None; }
+        if !inputs.iter().any(|&(leader, _)| leader == pc + 1) { inputs.push((pc + 1, required)); }
+        inputs.iter().all(|&(pc, register)| self.analysis.facts.at(pc)
+            .and_then(|types| types.get(usize::from(register)))
+            .is_some_and(|ty| ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
+                || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty))).then_some(inputs)
+    }
+
+    /// The receiver register of the first read of the loop `(header, back)`, where it closes by a jump over no call
+    /// marker and starts with a plain named read.
+    fn latch_receiver(&self, instructions: &[WideInstruction], (header, back): (usize, usize)) -> Option<Register> {
+        if !matches!(crate::compiled::decoded(instructions[back]), Some(quench_runtime::staged::Operation::Jump))
+            || self.inputs.unit.markers.iter().any(|pc| (header..=back).contains(pc)) { return None; }
+        let first = instructions[header];
+        if !matches!(crate::compiled::decoded(first), Some(quench_runtime::staged::Operation::GetField { .. })) || first.result_flags() != 0 { return None; }
+        let Some(FieldLookup::Atom { base, .. }) = first.field_lookup() else { return None };
+        base.register_index()
     }
 
     /// Whether a loop definition of `register` of type `ty` makes it a candidate for an int32
@@ -4955,6 +5018,20 @@ impl Lowering<'_, '_> {
         // Keep their canonical lowering until this analysis models those edges.
         if self.inputs.unit.markers.iter().zip(&self.inputs.unit.frames).any(|(pc, frame)|
             (header..=back).contains(pc) && frame.alternative.is_some()) { return; }
+        let candidates = self.int32_candidates(initial, instructions, boundaries, (header, back));
+        if let Some(facts) = super::facts::inductive_int32(initial, candidates, header..=back,
+            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
+            self.analysis.facts = facts;
+        }
+        let numbers = self.number_candidates(initial, instructions, boundaries, (header, back));
+        if !numbers.is_empty() && let Some(facts) = super::facts::inductive(initial, numbers, Type::NUMBER, header..=back,
+            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
+            self.analysis.facts = facts;
+        }
+    }
+
+    /// The loop-written caller registers a loop definition makes an int32 candidate for an entry contract (`int32_candidate`).
+    fn int32_candidates(&self, initial: &[Type], instructions: &[WideInstruction], boundaries: &BitSet, (header, back): (usize, usize)) -> BitSet {
         let mut candidates: BitSet = BitSet::with_capacity(initial.len());
         self.analysis.facts.for_each_definition(instructions, boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls, header..=back,
             |pc, register, ty| {
@@ -4965,13 +5042,13 @@ impl Lowering<'_, '_> {
                     candidates.insert(index);
                 }
             });
-        if let Some(facts) = super::facts::inductive_int32(initial, candidates, header..=back,
-            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
-            self.analysis.facts = facts;
-        }
-        // An accumulator that entered as a Number (an int32 or a double) and that every
-        // definition keeps a Number is carried as a double, as C carries its `double` sum: the
-        // entering edge proves it once, and the loop neither boxes nor tests it.
+        candidates
+    }
+
+    /// The accumulators that entered as a Number (an int32 or a double) and that every definition keeps a Number are
+    /// carried as a double, as C carries its `double` sum: the entering edge proves it once, and the loop neither
+    /// boxes nor tests it.
+    fn number_candidates(&self, initial: &[Type], instructions: &[WideInstruction], boundaries: &BitSet, (header, back): (usize, usize)) -> BitSet {
         let mut numbers: BitSet = BitSet::with_capacity(initial.len());
         self.analysis.facts.for_each_definition(instructions, boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls, header..=back,
             |pc, register, _| {
@@ -4982,10 +5059,7 @@ impl Lowering<'_, '_> {
                     numbers.insert(index);
                 }
             });
-        if !numbers.is_empty() && let Some(facts) = super::facts::inductive(initial, numbers, Type::NUMBER, header..=back,
-            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
-            self.analysis.facts = facts;
-        }
+        numbers
     }
 
     /// The registers a loop never writes whose every use proves them Numbers, each a Number header
@@ -5043,13 +5117,10 @@ impl Lowering<'_, '_> {
             if boundaries.contains(at + 1) || self.inputs.unit.markers.contains(&at) { return false; }
             let instruction = self.inputs.unit.instructions[at];
             if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { return false; }
-            if writes(instruction).contains(&register) {
-                if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_register() == register {
-                    register = instruction.register_b();
-                } else {
-                    return instruction.defined_register() == Some(register)
-                        && self.hoists.hoisted.get(&at).is_some_and(|read| read.ty == Type::INT32);
-                }
+            match before_copy(instruction, register) {
+                Some(source) => register = source,
+                None => return instruction.defined_register() == Some(register)
+                    && self.hoists.hoisted.get(&at).is_some_and(|read| read.ty == Type::INT32),
             }
         }
         false
@@ -5070,22 +5141,7 @@ impl Lowering<'_, '_> {
         for at in pc + 1..self.inputs.unit.instructions.len() {
             if boundaries.contains(at) || self.inputs.unit.markers.contains(&at) { break; }
             let instruction = self.inputs.unit.instructions[at];
-            let operator = match () {
-                _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. })) => Some(instruction.binary_operator_field()),
-                _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) => Some(instruction.binary_operator()),
-                _ => None,
-            };
-            if let Some(operator) = operator {
-                let operands = [instruction.operand_b(), instruction.operand_c()];
-                let captured = |operand: Operand| operand.register_index()
-                    .is_some_and(|register| aliases.contains(usize::from(register)));
-                if operands.iter().copied().any(captured) {
-                    if super::operations::NumberBitwise::from_operator(operator).is_some() { return true; }
-                    if super::operations::NumberRelation::from_operator(operator).is_some()
-                        && operands.iter().copied().enumerate().any(|(index, operand)| captured(operand)
-                            && self.int32_operand_at(at, operands[1 - index], boundaries)) { return true; }
-                }
-            }
+            if self.int32_use_at(at, instruction, &aliases, boundaries) { return true; }
             if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { break; }
             let copied = matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && aliases.contains(usize::from(instruction.register_b()));
             for register in writes(instruction) { aliases.remove(usize::from(register)); }
@@ -5093,6 +5149,24 @@ impl Lowering<'_, '_> {
             if aliases.is_empty() { break; }
         }
         false
+    }
+
+    /// Whether `instruction` at `at` uses a register of `aliases`, the capture's copies, in a bitwise operation or against an
+    /// operand already proved an int32 in a Number relation.
+    fn int32_use_at(&self, at: usize, instruction: WideInstruction, aliases: &BitSet, boundaries: &BitSet) -> bool {
+        let operator = match () {
+            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. })) => Some(instruction.binary_operator_field()),
+            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) => Some(instruction.binary_operator()),
+            _ => None,
+        };
+        let Some(operator) = operator else { return false };
+        let operands = [instruction.operand_b(), instruction.operand_c()];
+        let captured = |operand: Operand| operand.register_index()
+            .is_some_and(|register| aliases.contains(usize::from(register)));
+        operands.iter().copied().any(captured) && (super::operations::NumberBitwise::from_operator(operator).is_some()
+            || (super::operations::NumberRelation::from_operator(operator).is_some()
+                && operands.iter().copied().enumerate().any(|(index, operand)| captured(operand)
+                    && self.int32_operand_at(at, operands[1 - index], boundaries))))
     }
 
     /// Whether an enclosing loop's entry hoisted the capture read at `pc` already (its body holds
