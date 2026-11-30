@@ -1,8 +1,8 @@
 use crate::intl_prelude::*;
 mod install;
 use install::TemporalInstantInstallVm;
+use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 const MAX_INSTANT_EPOCH_NANOSECONDS: i128 = 8_640_000_000_000_000_000_000;
-pub(super) const INSTANT_NANOSECONDS_PER_MILLISECOND: i128 = 1_000_000;
 pub(super) const INSTANT_NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
 const INSTANT_NANOSECONDS_PER_MICROSECOND: i128 = 1_000;
 const INSTANT_SECONDS_PER_MINUTE: i128 = 60;
@@ -18,7 +18,7 @@ const INSTANT_DURATION_UNIT_SCALES: [i128; 7] = [
     INSTANT_NANOSECONDS_PER_HOUR,
     INSTANT_NANOSECONDS_PER_MINUTE,
     INSTANT_NANOSECONDS_PER_SECOND,
-    INSTANT_NANOSECONDS_PER_MILLISECOND,
+    NANOSECONDS_PER_MILLISECOND,
     INSTANT_NANOSECONDS_PER_MICROSECOND,
     1,
 ];
@@ -27,7 +27,7 @@ const INSTANT_DURATION_UNIT_SCALES: [i128; 7] = [
 const DURATION_DAY_FIELD: usize = 3;
 const DURATION_HOUR_FIELD: usize = 4;
 /// Field indices and count of a zoned date-time's field list.
-const ZONED_FIELD_COUNT: usize = 9;
+pub(crate) const ZONED_FIELD_COUNT: usize = 9;
 const ZONED_YEAR_FIELD: usize = 0;
 const ZONED_MONTH_FIELD: usize = 1;
 const ZONED_DAY_FIELD: usize = 2;
@@ -162,14 +162,14 @@ impl Vm {
             Native::TemporalInstantFromEpochMilliseconds => {
                 let milliseconds = self.to_number(p, value)?;
                 let limit =
-                    (MAX_INSTANT_EPOCH_NANOSECONDS / INSTANT_NANOSECONDS_PER_MILLISECOND) as f64;
+                    (MAX_INSTANT_EPOCH_NANOSECONDS / NANOSECONDS_PER_MILLISECOND) as f64;
                 if !milliseconds.is_finite()
                     || milliseconds.fract() != 0.0
                     || milliseconds.abs() > limit
                 {
                     return Err(self.range_error(p, "Invalid epochMilliseconds".into()));
                 }
-                (milliseconds as i128) * INSTANT_NANOSECONDS_PER_MILLISECOND
+                (milliseconds as i128) * NANOSECONDS_PER_MILLISECOND
             }
             _ => unreachable!("not an epoch factory"),
         };
@@ -202,7 +202,7 @@ impl Vm {
                 Ok(self.allocate_cell(Cell::bigint(epoch.into())))
             }
             Native::TemporalInstantEpochMillisecondsGetter => Ok(Value::number(
-                epoch.div_euclid(INSTANT_NANOSECONDS_PER_MILLISECOND) as f64,
+                epoch.div_euclid(NANOSECONDS_PER_MILLISECOND) as f64,
             )),
             _ => unreachable!("not an Instant getter"),
         }

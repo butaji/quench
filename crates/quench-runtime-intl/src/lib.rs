@@ -117,6 +117,8 @@ pub(crate) mod intl_prelude {
     pub use crate::intl_relative::IntlRelativeVm;
     pub use crate::intl_segmenter::IntlSegmenterVm;
     pub use crate::temporal::TemporalVm;
+    pub use crate::temporal::now::TemporalNowVm;
+    pub use crate::temporal::native::TemporalDurationNativeVm;
     pub use crate::temporal_date::TemporalDateVm;
     pub use crate::temporal_date_arithmetic::TemporalDateArithmeticVm;
     pub use crate::temporal_date_difference::TemporalDateDifferenceVm;
