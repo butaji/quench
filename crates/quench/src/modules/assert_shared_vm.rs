@@ -7,9 +7,8 @@
 //! source for `ok`, and the throws/rejects/match families' explanations.
 use super::console_format_shared_vm::{self as format, Layout, Options};
 use super::util_comparisons_shared_vm::{self as comparisons, Mode};
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
@@ -199,24 +198,6 @@ fn readable(operator: &str) -> Option<&'static str> {
     })
 }
 
-use crate::modules::util_shared_vm::named_get as get;
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
 /// `typeof value === 'object' && value !== null || typeof value === 'function'`.
 fn is_object_like(c: &Context<'_>, value: RootId) -> bool {
     matches!(c.value_type_rooted(value), Some(ValueType::Object | ValueType::Function))
@@ -313,7 +294,7 @@ pub(crate) fn assert_constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]
     let global = c.global_root()?;
     let object = get(c, global, "Object")?;
     let assign = get(c, object, "assign")?;
-    let given = argument(c, args, 0);
+    let given = arg(c, args, 0);
     c.call_rooted(assign, object, &[options, given])?;
     let diff = get(c, options, "diff")?;
     if !is_undefined(c, diff) && !DIFFS.iter().any(|name| c.string_text(diff).ok().flatten().as_deref() == Some(name)) {
@@ -388,7 +369,7 @@ pub(crate) fn error_to_string(c: &mut Context<'_>, receiver: RootId, _: &[RootId
 
 /// `new AssertionError({ message, actual, expected, operator, stackStartFn, diff })`.
 pub(crate) fn error_constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     if !c.is_object_rooted(options)? {
         return Err(super::util_shared_vm::argument_type_error(c, options, "options", "Object")?);
     }
@@ -697,7 +678,7 @@ pub(crate) fn call(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Re
     let diff = receiver_diff(c, receiver)?;
     let call = Invocation { assertion, diff };
     let undefined = c.undefined();
-    let (actual, expected, message) = (argument(c, args, 0), argument(c, args, 1), argument(c, args, 2));
+    let (actual, expected, message) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     match assertion {
         Assertion::Ok | Assertion::Strict => ok(c, call, args)?,
         Assertion::Fail => return Err(fail(c, call, args)?),
@@ -759,11 +740,11 @@ pub(crate) fn call(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Re
 
 /// `innerOk`: a falsy value fails with the message, or with the falsy call's source.
 fn ok(c: &mut Context<'_>, call: Invocation, args: &[RootId]) -> Result<(), RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     if c.truthy_rooted(value)? {
         return Ok(());
     }
-    let message = argument(c, args, 1);
+    let message = arg(c, args, 1);
     let (message, generated) = if args.is_empty() {
         (c.string_rooted("No value argument passed to `assert.ok()`"), true)
     } else if is_nullish(c, message) {
@@ -810,15 +791,15 @@ fn assertion_source_message(source: &str) -> String {
 /// `fail(message)`, and the legacy `fail(actual, expected, message, operator)`.
 fn fail(c: &mut Context<'_>, call: Invocation, args: &[RootId]) -> Result<RootedError, RootedError> {
     let undefined = c.undefined();
-    let first = argument(c, args, 0);
+    let first = arg(c, args, 0);
     let internal = is_nullish(c, first) && args.len() <= 1;
     let (actual, expected, message, operator) = if internal {
         (undefined, undefined, c.string_rooted("Failed"), undefined)
     } else if args.len() == 1 {
         (undefined, undefined, first, undefined)
     } else {
-        let operator = if args.len() == 2 { c.string_rooted("!=") } else { argument(c, args, 3) };
-        (first, args[1], argument(c, args, 2), operator)
+        let operator = if args.len() == 2 { c.string_rooted("!=") } else { arg(c, args, 3) };
+        (first, args[1], arg(c, args, 2), operator)
     };
     let operator = if is_undefined(c, operator) { Assertion::Fail.name().to_owned() } else { c.to_string(operator)? };
     if c.is_error_rooted(message)? {
@@ -894,8 +875,8 @@ fn regexp_matches(c: &mut Context<'_>, regexp: RootId, string: RootId) -> Result
 /// `(error, message)` of a throws-family call, a string `error` being the message.
 fn error_and_message(c: &mut Context<'_>, call: Invocation, thrown: Option<RootId>, rest: &[RootId]) -> Result<(RootId, RootId), RootedError> {
     let assertion = call.assertion;
-    let error = argument(c, rest, 0);
-    let message = argument(c, rest, 1);
+    let error = arg(c, rest, 0);
+    let message = arg(c, rest, 1);
     if c.value_type_rooted(error) != Some(ValueType::String) {
         if !is_nullish(c, error) && !is_object_like(c, error) {
             return Err(invalid_error_argument(c, error)?);
@@ -1223,7 +1204,7 @@ fn is_promise_like(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErr
 fn awaiting(c: &mut Context<'_>, call: Invocation, args: &[RootId]) -> Result<RootId, RootedError> {
     let assertion = call.assertion;
     let promise = c.pending_promise_rooted()?;
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     let target = if c.is_callable_rooted(source)? {
         let undefined = c.undefined();
         match c.call_rooted(source, undefined, &[]) {
@@ -1289,7 +1270,7 @@ pub(crate) fn settled(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
 }
 
 pub(crate) fn rejected(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let reason = argument(c, args, 0);
+    let reason = arg(c, args, 0);
     settle(c, Some(reason))
 }
 

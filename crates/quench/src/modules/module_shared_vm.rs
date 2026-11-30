@@ -1,3 +1,4 @@
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
 
@@ -626,14 +627,7 @@ fn coded_module_error(
     code: &str,
     message: &str,
 ) -> Result<RootedError, RootedError> {
-    let error = if type_error {
-        context.type_error_rooted(message)?
-    } else {
-        context.error_rooted(message)?
-    };
-    let code = context.string_rooted(code);
-    set(context, error, "code", code)?;
-    Ok(context.throw(error))
+    Ok(throw_plain_coded(context, if type_error { Plain::TypeError } else { Plain::Error }, code, message))
 }
 
 fn invalid_url(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
@@ -839,7 +833,7 @@ fn set(
     }
 }
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 
 /// `module.constants.compileCacheStatus`.
 const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[("FAILED", 0.0), ("ENABLED", 1.0), ("ALREADY_ENABLED", 2.0), ("DISABLED", 3.0)];
@@ -901,10 +895,7 @@ pub(crate) fn enable_compile_cache(context: &mut NativeContext<'_>, _: RootId, a
         None => context.undefined(),
     };
     let invalid = |context: &mut NativeContext<'_>| -> Result<RootedError, RootedError> {
-        let error = context.type_error_rooted("The \"directory\" argument must be of type string.")?;
-        let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
-        set(context, error, "code", code)?;
-        Ok(context.throw(error))
+        Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"directory\" argument must be of type string."))
     };
     let undefined = context.rooted_value(options).is_some_and(|value| value.is_undefined());
     let null = context.rooted_value(options).is_some_and(|value| value.is_null());

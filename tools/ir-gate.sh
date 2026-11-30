@@ -9,14 +9,19 @@ Q=$1; MODE=$2; ROOT=$(cd "$(dirname "$0")/.." && pwd); BASE=$ROOT/tools/ir-gate.
 P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)
-measure() { # name js -> lines "name mode ir"
-  "$ROOT/tools/tier-ir.sh" "$Q" "$2" 2>/dev/null | awk -v n="$1" '$1!="profiles:"{print n, $1, $2}'
+# The primitives whose AOT build is a residual image also measure it (mode aot), so the residual compiler's code is
+# gated like every tier's. A fixture outside AOT_FIXTURES would build the engine image (minutes, and the release lib).
+AOT_FIXTURES=" p1_int_loop p2_struct_fields p3_mono_call p4_poly_dispatch "
+measure() { # name js -> lines "name mode ir" (and "name mode:miss count", mispredicted branches per run)
+  modes="no-jit default b-jit u-jit"; case $AOT_FIXTURES in *" $1 "*) modes="$modes aot";; esac
+  "$ROOT/tools/tier-ir.sh" "$Q" "$2" $modes 2>/dev/null | awk -v n="$1" '$1!="profiles:"{print n, $1, $2}'
 }
 for f in $FIXTURES; do
   name=${f%%:*}; js=${f#*:}
   a=$(measure "$name" "$js"); b=$(measure "$name" "$js")
   # tolerance: 0.01% of each mode's own count (allocator/page noise); anything above is non-determinism
-  [ "$a" = "$b" ] || { d=$(printf '%s\n%s\n' "$a" "$b" | awk '{k=$1" "$2; if (k in v) {x=$3-v[k]; if (x<0) x=-x; if (x > v[k]/10000) print k" "x} else v[k]=$3}');
+  # (a miss count, which is small, also takes 1% + 1000 of slack)
+  [ "$a" = "$b" ] || { d=$(printf '%s\n%s\n' "$a" "$b" | awk '{k=$1" "$2; if (k in v) {x=$3-v[k]; if (x<0) x=-x; t=($2 ~ /:miss$/) ? v[k]/100+1000 : v[k]/10000; if (x > t) print k" "x} else v[k]=$3}');
     [ -z "$d" ] || { echo "VARIANCE $name: runs differ: $d"; echo "$a"; echo "$b"; exit 3; } }
   echo "$a" >> "$OUT"
 done
@@ -48,8 +53,9 @@ grep -v '^jones total' "$OUT" > "$OUT.ir"
 while read -r name mode ir; do
   old=$(awk -v n="$name" -v m="$mode" '$1==n && $2==m {print $3}' "$BASE")
   [ -n "$old" ] || { echo "new  $name $mode $ir"; continue; }
-  # A rise beyond 0.01% fails the gate.
-  if [ "$ir" -gt $(( old + old / 10000 )) ]; then echo "RISE $name $mode $old -> $ir (+$(( ir - old )))"; fail=1; else echo "ok   $name $mode $old -> $ir"; fi
+  # A rise beyond 0.01% fails the gate; a miss count's beyond 1% + 1000 (a lost select costs ~1 per op).
+  slack=$(( old / 10000 )); case $mode in *:miss) slack=$(( old / 100 + 1000 ));; esac
+  if [ "$ir" -gt $(( old + slack )) ]; then echo "RISE $name $mode $old -> $ir (+$(( ir - old )))"; fail=1; else echo "ok   $name $mode $old -> $ir"; fi
 done < "$OUT.ir"
 # Every merge also runs the residual fixtures (implicit null check, method redefinition).
 sh "$ROOT/tools/residual-fixtures.sh" "$Q" || fail=1

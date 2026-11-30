@@ -1,13 +1,9 @@
 //! Native provider facts consumed by the configured SDK normalization policy.
-use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "crypto_provider_facts.rs"]
 pub(crate) mod native;
-type Context<'a> = NativeContext<'a>;
-fn get(c: &mut Context<'_>, o: RootId, name: &str) -> Result<RootId, RootedError> {
-    let name = c.string_rooted(name);
-    c.get_property_rooted(o, name)
-}
-use crate::modules::util_shared_vm::named_put as put;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
     // The same constructor/constant values must be available at both SDK ABIs.
@@ -38,7 +34,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             name,
             data,
         )?;
-        put(c, binding, name, function)?;
+        define(c, binding, name, function)?;
     }
     Ok(())
 }
@@ -59,24 +55,16 @@ pub(crate) fn operation(
                     value,
                     quench_runtime::BuiltinBrand::ArrayBufferView,
                 )? {
-                    let error = c.type_error_rooted(&format!(
+                    return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
                         "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
-                    ))?;
-                    let key = c.string_rooted("code");
-                    let code = c.string_rooted("ERR_INVALID_ARG_TYPE");
-                    c.define_data_property_rooted(error, key, code, true, true, true)?;
-                    return Err(c.throw(error));
+                    )));
                 }
                 bytes.push(c.view_bytes_rooted(value).ok_or_else(|| {
                     RootedError::host("ArrayBufferView lost its byte storage")
                 })?);
             }
             if bytes[0].len() != bytes[1].len() {
-                let error = c.range_error_rooted("Input buffers must have the same byte length")?;
-                let key = c.string_rooted("code");
-                let code = c.string_rooted("ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH");
-                c.define_data_property_rooted(error, key, code, true, true, true)?;
-                return Err(c.throw(error));
+                return Err(throw_plain_coded(c, Plain::RangeError, "ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH", "Input buffers must have the same byte length"));
             }
             let mut difference = 0u8;
             for (left, right) in bytes[0].iter().zip(&bytes[1]) {
@@ -89,13 +77,12 @@ pub(crate) fn operation(
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
         "secureBuffer" => {
             if native::secure_heap_initialized() {
-                let error = c.error_rooted(
+                return Err(throw_plain_coded(
+                    c,
+                    Plain::Error,
+                    "ERR_OPERATION_FAILED",
                     "Active OpenSSL secure heap requires native backing-store adoption",
-                )?;
-                let key = c.string_rooted("code");
-                let code = c.string_rooted("ERR_OPERATION_FAILED");
-                c.define_data_property_rooted(error, key, code, true, true, true)?;
-                return Err(c.throw(error));
+                ));
             }
             let value = args.first().copied().unwrap_or_else(|| c.undefined());
             let length = c

@@ -1,7 +1,7 @@
 //! Host function families: one registered operation per family, dispatching on the member
 //! index its function data leads with; the data's other entries are a closure's captures.
 
-use crate::modules::stream_shared_vm::{get, Context, Outcome};
+use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A family of host functions sharing one operation, which dispatches on the member index

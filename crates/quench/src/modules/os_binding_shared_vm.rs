@@ -2,27 +2,23 @@
 //!
 //! Every operation mirrors the source libuv reads for Node on the host
 //! platform, so the projected values keep Node's identities and units.
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, define, Context};
+use quench_runtime::{RootId, RootedError};
 use std::ffi::CStr;
-type Context<'a> = NativeContext<'a>;
 
-use crate::modules::util_shared_vm::named_put as put;
 fn text(c: &mut Context<'_>, object: RootId, name: &str, value: &str) -> Result<(), RootedError> {
     let value = c.string_rooted(value);
-    put(c, object, name, value)
+    define(c, object, name, value)
 }
 fn number(c: &mut Context<'_>, object: RootId, name: &str, value: f64) -> Result<(), RootedError> {
     let value = c.number(value);
-    put(c, object, name, value)
-}
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
+    define(c, object, name, value)
 }
 fn binding(c: &mut Context<'_>, functions: &[(&str, quench_runtime::HostFunctionId)]) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for &(name, operation) in functions {
         let function = c.host_function_named(operation, "")?;
-        put(c, result, name, function)?;
+        define(c, result, name, function)?;
     }
     Ok(result)
 }
@@ -63,13 +59,13 @@ fn build_os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ],
     )?;
     let endian = c.boolean(cfg!(target_endian = "big"));
-    put(c, result, "isBigEndian", endian)?;
+    define(c, result, "isBigEndian", endian)?;
     Ok(result)
 }
 fn build_credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let binding = binding(c, &[("getTempDir", crate::host::shared_vm::operation!("osBindingTempdir"))])?;
     let supported = c.boolean(cfg!(unix));
-    put(c, binding, "implementsPosixCredentials", supported)?;
+    define(c, binding, "implementsPosixCredentials", supported)?;
     Ok(binding)
 }
 fn system_error(
@@ -119,7 +115,7 @@ operation!(information, c, args, {
         let errno = std::io::Error::last_os_error()
             .raw_os_error()
             .unwrap_or(libc::EIO);
-        let ctx = argument(c, args, args.len().saturating_sub(1));
+        let ctx = arg(c, args, args.len().saturating_sub(1));
         system_error(c, ctx, errno, "uv_os_uname")?;
         return Ok(c.undefined());
     }
@@ -140,7 +136,7 @@ operation!(hostname, c, args, {
         let errno = std::io::Error::last_os_error()
             .raw_os_error()
             .unwrap_or(libc::EIO);
-        let ctx = argument(c, args, 0);
+        let ctx = arg(c, args, 0);
         system_error(c, ctx, errno, "uv_os_gethostname")?;
         return Ok(c.undefined());
     }
@@ -193,7 +189,7 @@ fn read_load_averages(averages: &mut [f64; LOAD_AVERAGE_SAMPLES]) -> bool {
 operation!(loadavg, c, args, {
     let mut averages = [0.0; LOAD_AVERAGE_SAMPLES];
     if read_load_averages(&mut averages) {
-        let array = argument(c, args, 0);
+        let array = arg(c, args, 0);
         for (index, value) in averages.into_iter().enumerate() {
             let key = c.string_rooted(&index.to_string());
             let value = c.number(value);
@@ -226,7 +222,7 @@ fn errno_location() -> *mut libc::c_int {
     unsafe { libc::__error() }
 }
 operation!(get_priority, c, args, {
-    let pid = argument(c, args, 0);
+    let pid = arg(c, args, 0);
     let pid = priority_pid(c, pid);
     // -1 is a valid nice value; errno distinguishes it from a failed call.
     unsafe {
@@ -235,16 +231,16 @@ operation!(get_priority, c, args, {
     let priority = unsafe { libc::getpriority(libc::PRIO_PROCESS, pid) };
     let errno = unsafe { *errno_location() };
     if errno != 0 {
-        let ctx = argument(c, args, 1);
+        let ctx = arg(c, args, 1);
         system_error(c, ctx, errno, "uv_os_getpriority")?;
         return Ok(c.undefined());
     }
     Ok(c.number(f64::from(priority)))
 });
 operation!(set_priority, c, args, {
-    let pid = argument(c, args, 0);
+    let pid = arg(c, args, 0);
     let pid = priority_pid(c, pid);
-    let priority = argument(c, args, 1);
+    let priority = arg(c, args, 1);
     let priority = c
         .rooted_value(priority)
         .and_then(|value| value.as_number())
@@ -253,7 +249,7 @@ operation!(set_priority, c, args, {
         let errno = std::io::Error::last_os_error()
             .raw_os_error()
             .unwrap_or(libc::EIO);
-        let ctx = argument(c, args, 2);
+        let ctx = arg(c, args, 2);
         system_error(c, ctx, errno, "uv_os_setpriority")?;
         return Ok(c.number(-f64::from(errno)));
     }
@@ -275,14 +271,14 @@ operation!(home, c, args, {
     match super::os_facts::user_info() {
         Ok(user) => Ok(c.string_rooted(&String::from_utf8_lossy(&user.homedir))),
         Err(errno) => {
-            let ctx = argument(c, args, 0);
+            let ctx = arg(c, args, 0);
             system_error(c, ctx, errno, "uv_os_homedir")?;
             Ok(c.undefined())
         }
     }
 });
 operation!(user_info, c, args, {
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let encoding = if c.is_object_rooted(options)? {
         let key = c.string_rooted("encoding");
         let value = c.get_property_rooted(options, key)?;
@@ -303,7 +299,7 @@ operation!(user_info, c, args, {
     let user = match super::os_facts::user_info() {
         Ok(user) => user,
         Err(errno) => {
-            let ctx = argument(c, args, 1);
+            let ctx = arg(c, args, 1);
             system_error(c, ctx, errno, "uv_os_get_passwd")?;
             return Ok(c.undefined());
         }
@@ -322,7 +318,7 @@ operation!(user_info, c, args, {
             let units = super::buffer_codec::decode_units(&bytes, encoding);
             c.string_units_rooted(&units)
         };
-        put(c, result, key, value)?;
+        define(c, result, key, value)?;
     }
     Ok(result)
 });
@@ -378,7 +374,7 @@ operation!(uptime, c, args, {
     match system_uptime() {
         Ok(seconds) => Ok(c.number(seconds)),
         Err(errno) => {
-            let ctx = argument(c, args, 0);
+            let ctx = arg(c, args, 0);
             system_error(c, ctx, errno, "uv_uptime")?;
             Ok(c.undefined())
         }
@@ -477,7 +473,7 @@ fn interface_list(
         let errno = std::io::Error::last_os_error()
             .raw_os_error()
             .unwrap_or(libc::EIO);
-        let ctx = argument(c, args, 0);
+        let ctx = arg(c, args, 0);
         system_error(c, ctx, errno, "uv_interface_addresses")?;
         return Ok(None);
     }
@@ -650,7 +646,7 @@ fn build_constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     ] {
         number(c, dlopen, name, f64::from(value))?;
     }
-    put(c, result, "dlopen", dlopen)?;
+    define(c, result, "dlopen", dlopen)?;
     let errno = c.null_object_rooted()?;
     // Node's OS constant inventory differs from libuv's error-name inventory.
     macro_rules! errno_constants {
@@ -737,9 +733,9 @@ fn build_constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         EWOULDBLOCK,
         EXDEV,
     ];
-    put(c, result, "errno", errno)?;
+    define(c, result, "errno", errno)?;
     let signals = super::os_shared_vm::signal_constants(c, super::process_signals_state::SIGNALS)?;
-    put(c, result, "signals", signals)?;
+    define(c, result, "signals", signals)?;
     let priority = c.null_object_rooted()?;
     const PRIORITIES: &[(&str, i32)] = &[
         ("PRIORITY_LOW", 19),
@@ -752,6 +748,6 @@ fn build_constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     for &(name, value) in PRIORITIES {
         number(c, priority, name, f64::from(value))?;
     }
-    put(c, result, "priority", priority)?;
+    define(c, result, "priority", priority)?;
     Ok(result)
 }

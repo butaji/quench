@@ -9,7 +9,8 @@
 
 use crate::host::NodeHost;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{is_undefined, Context};
+use quench_runtime::{RootId, RootedError};
 use rustc_hash::{FxHashMap, FxHashSet};
 use sha1::Digest;
 use std::path::{Path, PathBuf};
@@ -45,8 +46,6 @@ const HOT_METHODS: [(&str, MarkedOperation); 4] = [
     ("decline", marked_operation!("hmrHotDecline")),
     ("invalidate", marked_operation!("hmrHotInvalidate")),
 ];
-
-type Context<'a> = NativeContext<'a>;
 
 /// Whether `exec_argv` opts into HMR.
 pub(crate) fn requested(exec_argv: &[String]) -> bool {
@@ -751,10 +750,6 @@ fn release(context: &mut Context<'_>, root: Option<RootId>) {
     if let Some(root) = root {
         context.release_root(root);
     }
-}
-
-fn is_undefined(context: &mut Context<'_>, value: RootId) -> bool {
-    context.rooted_value(value).is_some_and(|value| value.is_undefined())
 }
 
 fn append(context: &mut Context<'_>, object: RootId, property: &str, value: RootId) -> Result<(), RootedError> {

@@ -2,7 +2,8 @@
 //! `Suite.run` (parent `before`, `beforeEach`, body, `afterEach`, `after`, or a suite's
 //! children), suspending on a returned thenable and resuming in its reaction.
 use super::failure::{self, Cause, FailureType, Inspection};
-use super::{context, function, get, put, with_state, Context, HookKind, Kind, NodeId, Output, State, ROOT};
+use super::{context, function, with_state, HookKind, Kind, NodeId, Output, State, ROOT};
+use crate::modules::js::{define, get, Context};
 use quench_runtime::{RootId, RootedError};
 use std::time::Instant;
 
@@ -759,34 +760,34 @@ pub(super) fn events(
     }
     let data = c.object_rooted()?;
     let name = c.string_rooted(&test.name);
-    put(c, data, "name", name)?;
+    define(c, data, "name", name)?;
     let nesting = c.number(test.nesting as f64);
-    put(c, data, "nesting", nesting)?;
+    define(c, data, "nesting", nesting)?;
     let number = c.number(test.number as f64);
-    put(c, data, "testNumber", number)?;
+    define(c, data, "testNumber", number)?;
     let details = c.object_rooted()?;
     let duration = c.number(test.duration_ms);
-    put(c, details, "duration_ms", duration)?;
+    define(c, details, "duration_ms", duration)?;
     let kind = c.string_rooted(if test.kind == super::report::Kind::Suite { "suite" } else { "test" });
-    put(c, details, "type", kind)?;
-    put(c, data, "details", details)?;
+    define(c, details, "type", kind)?;
+    define(c, data, "details", details)?;
     let path = c.string_rooted(file);
-    put(c, data, "file", path)?;
+    define(c, data, "file", path)?;
     match &test.directive {
         Some(super::report::Directive::Skip(message)) => {
             let message = if message.is_empty() { c.boolean(true) } else { c.string_rooted(message) };
-            put(c, data, "skip", message)?;
+            define(c, data, "skip", message)?;
         }
         Some(super::report::Directive::Todo(message)) => {
             let message = if message.is_empty() { c.boolean(true) } else { c.string_rooted(message) };
-            put(c, data, "todo", message)?;
+            define(c, data, "todo", message)?;
         }
         None => {}
     }
     let event = c.object_rooted()?;
     let kind = c.string_rooted(if test.passed { "test:pass" } else { "test:fail" });
-    put(c, event, "type", kind)?;
-    put(c, event, "data", data)?;
+    define(c, event, "type", kind)?;
+    define(c, event, "data", data)?;
     events.push(event);
     Ok(())
 }
@@ -804,15 +805,15 @@ pub(super) fn summary_event(c: &mut Context<'_>, counters: &super::report::Count
         ("topLevel", counters.top_level),
     ] {
         let value = c.number(value as f64);
-        put(c, totals, name, value)?;
+        define(c, totals, name, value)?;
     }
     let data = c.object_rooted()?;
-    put(c, data, "counts", totals)?;
+    define(c, data, "counts", totals)?;
     let success = c.boolean(counters.success());
-    put(c, data, "success", success)?;
+    define(c, data, "success", success)?;
     let event = c.object_rooted()?;
     let kind = c.string_rooted("test:summary");
-    put(c, event, "type", kind)?;
-    put(c, event, "data", data)?;
+    define(c, event, "type", kind)?;
+    define(c, event, "data", data)?;
     Ok(event)
 }

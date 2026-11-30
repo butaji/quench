@@ -2,10 +2,8 @@
 //! accessors projecting it, and the high water mark policy.
 
 use super::errors::{self, StreamError};
-use super::{
-    arg, call_method, define_accessor, define_methods, get, get_slot, intrinsic, is_nullish, is_undefined, put,
-    put_number, put_slot, Class, Context, Key, Outcome, Slot,
-};
+use super::{define_accessor, define_methods, get_slot, intrinsic, put_number, put_slot, Class, Key, Slot};
+use crate::modules::js::{arg, call_method, closure, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// Bits both states share (`internal/streams/utils`).
@@ -550,7 +548,7 @@ pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
     }
     put_number(c, this, "length", 0.0)?;
     put_number(c, this, "corked", 0.0)?;
-    let onwrite = super::closure(c, crate::host::shared_vm::operation!("streamOnWrite"), "bound onwrite", &[stream])?;
+    let onwrite = closure(c,crate::host::shared_vm::operation!("streamOnWrite"), "bound onwrite", &[stream])?;
     put(c, this, "onwrite", onwrite)?;
     put_number(c, this, "writelen", 0.0)?;
     reset_buffer(c, this)?;

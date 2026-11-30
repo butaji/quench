@@ -5,11 +5,11 @@
 //! `cursor`, `history`, ...) and its private fields under the symbols Node names them with;
 //! the legacy `readline.Interface` exposes those as `_`-prefixed members.
 
+use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
 use super::stream_shared_vm::{
-    inherit,
-    arg, call_method, captures, closure, emit, get, is_nullish, is_string, is_undefined, next_tick, number, on, once,
-    put, put_bool, put_number, remove_listener, truthy_member, Class, Context, Outcome,
+    emit, inherit, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member, Class,
 };
+use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
 use super::string_decoder_codec::{DecoderState, Layout, ENCODINGS};
 use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
 
@@ -182,9 +182,7 @@ fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<()
 
 /// `new AbortError(message)`.
 fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = c.error_rooted(message)?;
-    let code = text(c, "ABORT_ERR");
-    put(c, error, "code", code)?;
+    let error = plain_coded(c, Plain::Error, "ABORT_ERR", message)?;
     let name = text(c, "AbortError");
     put(c, error, "name", name)?;
     Ok(error)
@@ -1620,14 +1618,14 @@ pub(crate) fn tty_write(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let null = c.null();
     if matches!(name.as_deref(), Some("up" | "down")) && !ctrl && !meta && !shift {
         let search = get_slot(c, this, Slot::SubstringSearch)?;
-        if super::stream_shared_vm::is_null(c, search) {
+        if is_null(c, search) {
             let (line, cursor) = line_and_cursor(c, this)?;
             let prefix = c.string_units_rooted(&line[..cursor]);
             put_slot(c, this, Slot::SubstringSearch, prefix)?;
         }
     } else {
         let search = get_slot(c, this, Slot::SubstringSearch)?;
-        if !super::stream_shared_vm::is_null(c, search) {
+        if !is_null(c, search) {
             put_slot(c, this, Slot::SubstringSearch, null)?;
             let history = get(c, this, "history")?;
             if number(c, history, "length")? == number(c, this, "historyIndex")? {

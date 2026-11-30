@@ -5,12 +5,13 @@
 //! An entry's fields are one record in a private slot (`ENTRY_FIELDS`); the buffers,
 //! mark timings and connected observers are host state (`Timeline`), each entry retained
 //! while a buffer holds it.
-use super::event_target_shared_vm::{argument, get, is_nullish, is_undefined, missing_args, put};
+use super::event_target_shared_vm::missing_args;
 use super::perf_hooks::{
-    api, api_member, attach_slot, call_method, class, coded_error, define_getter, define_inspect, define_methods,
+    api, api_member, attach_slot, class, coded_error, define_getter, define_inspect, define_methods,
     define_tag, illegal_constructor, inspect_as, milestone_ms, number_of, plain_object, receiver_slot,
-    slot, to_text, type_error_arg, validate_function, validate_number, validate_object, Context, Getter, Method, Outcome,
+    slot, to_text, type_error_arg, validate_function, validate_number, validate_object, Getter, Method,
 };
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError, Runtime};
 use std::collections::HashMap;
 
@@ -427,7 +428,7 @@ pub(crate) fn resource_to_json(c: &mut Context<'_>, receiver: RootId, _: &[RootI
 /// `markResourceTiming(timingInfo, requestedUrl, initiatorType, global, cacheMode,
 /// bodyInfo, responseStatus, deliveryType = '')`: a resource entry, enqueued and buffered.
 pub(super) fn mark_resource_timing(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let [timing, url, initiator, _global, cache_mode, _body, status, delivery] = std::array::from_fn(|index| argument(c, args, index));
+    let [timing, url, initiator, _global, cache_mode, _body, status, delivery] = std::array::from_fn(|index| arg(c, args, index));
     let delivery = if is_undefined(c, delivery) { c.string_rooted("") } else { delivery };
     let entry_type = c.string_rooted("resource");
     let start = get(c, timing, "startTime")?;
@@ -541,7 +542,7 @@ pub(crate) fn mark_constructor(c: &mut Context<'_>, receiver: RootId, args: &[Ro
     let Some(&name) = args.first() else {
         return Err(missing_args(c, &["name"]));
     };
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let fields = mark_fields(c, name, options)?;
     let record = c.record_rooted(false, &ENTRY_FIELDS, &fields)?;
     attach_slot(c, receiver, api::ENTRY_SLOT, record)?;
@@ -845,7 +846,7 @@ fn entry_list(c: &mut Context<'_>, records: RootId) -> Outcome {
 /// `new PerformanceObserver(callback)`.
 pub(crate) fn observer_constructor(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     super::event_target_shared_vm::require_new(c, "PerformanceObserver")?;
-    let callback = argument(c, args, 0);
+    let callback = arg(c, args, 0);
     validate_function(c, callback, "callback")?;
     let undefined = c.undefined();
     let state = c.record_rooted(false, &OBSERVER_FIELDS, &[callback, undefined])?;
@@ -882,7 +883,7 @@ fn count_types(c: &mut Context<'_>, types: &[String], delta: f64) -> Result<(), 
 /// `options.type` (with what is buffered, when `options.buffered`).
 pub(crate) fn observer_observe(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> Outcome {
     let state = receiver_slot(c, receiver, api::OBSERVER_SLOT, "PerformanceObserver")?;
-    let options = argument(c, args, 0);
+    let options = arg(c, args, 0);
     let options = if is_undefined(c, options) { c.object_rooted()? } else { options };
     validate_object(c, options, "options")?;
     let entry_types = get(c, options, "entryTypes")?;
@@ -1097,7 +1098,7 @@ pub(crate) fn list_get_entries_by_name(c: &mut Context<'_>, receiver: RootId, ar
         return Err(missing_args(c, &["name"]));
     };
     let name = to_text(c, name)?;
-    let kind = argument(c, args, 1);
+    let kind = arg(c, args, 1);
     let kind = if is_nullish(c, kind) { None } else { c.string_text(kind)? };
     filtered(c, entries, Some(&name), kind.as_deref())
 }

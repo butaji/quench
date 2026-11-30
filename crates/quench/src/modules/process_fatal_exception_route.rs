@@ -1,16 +1,12 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use quench_runtime::{NativeContext, RootId, RootedError, Value};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, Context};
+use quench_runtime::{RootId, RootedError, Value};
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.host_as::<crate::host::NodeHost>()
         .shared_state()
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))
-}
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    let key = c.string_rooted(name);
-    c.get_property_rooted(object, key)
 }
 fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
     let key = c.string_rooted(name);

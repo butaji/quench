@@ -3,10 +3,8 @@
 
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, raw_bits};
-use super::{
-    arg, attempt, call_method, captures, closure, emit, emit_key, get, get_slot, intrinsic, is_nullish,
-    put, set_capture, tick, utils, Context, Outcome, Slot, Tick,
-};
+use super::{attempt, emit, emit_key, get_slot, intrinsic, tick, utils, Slot, Tick};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_nullish, put, set_capture, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream's `_readableState` and `_writableState`, each when present (truthy).

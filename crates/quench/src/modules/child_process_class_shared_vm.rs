@@ -3,10 +3,8 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, methods, put, Context, Outcome};
+use quench_runtime::{RootId, RootedError};
 
 /// The child's host id and its timeout and abort subscriptions.
 const CHILD_ID: &str = "__quenchChildId";
@@ -24,38 +22,6 @@ pub(crate) const STDERR: usize = 2;
 const POSIX_SHELL: &str = "/bin/sh";
 const ANDROID_SHELL: &str = "/system/bin/sh";
 const WINDOWS_SHELL: &str = "cmd.exe";
-
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)?;
-    Ok(())
-}
-
-fn hide(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
-    Ok(())
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined() || value.is_null())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, name)?;
-    c.call_rooted(function, object, args)
-}
 
 fn operation(c: &mut Context<'_>, name: quench_runtime::HostFunctionId) -> Outcome {
     c.host_function(name)
@@ -115,16 +81,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     )?;
     let key = c.string_rooted("spawn");
     c.define_data_property_rooted(prototype, key, spawn_method, true, false, true)?;
-    for (name, operation) in [
+    methods(c, prototype, &[
         ("kill", crate::host::shared_vm::operation!("childProcessKill")),
         ("ref", crate::host::shared_vm::operation!("childProcessRef")),
         ("unref", crate::host::shared_vm::operation!("childProcessUnref")),
         ("__quenchDispatch", crate::host::shared_vm::operation!("childProcessDispatch")),
-    ] {
-        let function = c.host_function_named(operation, name)?;
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
-    }
+    ])?;
     let dispose = c.host_function_named(crate::host::shared_vm::operation!("childProcessDisposeMethod"), "[Symbol.dispose]")?;
     c.define_data_property_rooted(prototype, dispose_key, dispose, true, false, true)?;
 
@@ -458,7 +420,7 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     let pid = if is_nullish(c, pid) { c.undefined() } else { pid };
     put(c, this, "pid", pid)?;
     let id = get(c, started, "id")?;
-    hide(c, this, CHILD_ID, id)?;
+    define_method(c, this, CHILD_ID, id)?;
     let piped = get(c, started, "piped")?;
     let piped = c.array_like_values_rooted(piped)?;
     let mut flags = Vec::with_capacity(piped.len());
@@ -494,8 +456,8 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     let signal = get(c, options, "signal")?;
     if c.truthy_rooted(signal)? {
         let abort = closure(c, crate::host::shared_vm::operation!("childProcessAbort"), &[this, signal, kill_signal])?;
-        hide(c, this, ABORT_SIGNAL, signal)?;
-        hide(c, this, ABORT_HANDLER, abort)?;
+        define_method(c, this, ABORT_SIGNAL, signal)?;
+        define_method(c, this, ABORT_HANDLER, abort)?;
         let aborted = get(c, signal, "aborted")?;
         if c.truthy_rooted(aborted)? {
             let undefined = c.undefined();
@@ -514,7 +476,7 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
         let expire = closure(c, crate::host::shared_vm::operation!("childProcessTimeout"), &[this, kill_signal])?;
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[expire, timeout])?;
-        hide(c, this, TIMEOUT_TIMER, timer)?;
+        define_method(c, this, TIMEOUT_TIMER, timer)?;
     }
     Ok(c.undefined())
 }

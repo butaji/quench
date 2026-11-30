@@ -7,9 +7,9 @@ use super::parser::{HeadOutcome, Kind};
 use super::parsing::{self, Executed};
 use super::{captured, class, current, function, get_slot, put_slot, throw_coded, Class, ErrorClass, Slot};
 use crate::modules::http_protocol::STATUS_CODES;
+use crate::modules::js::{arg, call_method, get, is_nullish, is_string, is_undefined, put, Context, Outcome};
 use crate::modules::stream_shared_vm::{
-    arg, call_method, emit, get, is_nullish, is_string, is_undefined, listener_count, next_tick, number, on, once,
-    put, put_bool, put_number, remove_listener, truthy_member, Context, Outcome,
+    emit, listener_count, next_tick, number, on, once, put_bool, put_number, remove_listener, truthy_member,
 };
 use quench_runtime::{RootId, RootedError};
 

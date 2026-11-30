@@ -1,8 +1,8 @@
 //! Raw directory scanning for the configured Node filesystem policy.
 use super::fs_shared_vm::{self as fs, UV_DIRENT_DIR, UV_DIRENT_LINK, UV_DIRENT_UNKNOWN};
-use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
-type Context<'a> = NativeContext<'a>;
 pub(crate) struct Entry {
     pub(crate) name: std::ffi::OsString,
     pub(crate) kind: i32,
@@ -96,7 +96,6 @@ fn bytes(path: &std::ffi::OsStr) -> Vec<u8> {
         path.to_string_lossy().as_bytes().to_vec()
     }
 }
-use crate::modules::util_shared_vm::named_get as get;
 fn encode(
     c: &mut Context<'_>,
     name: &std::ffi::OsStr,
@@ -275,8 +274,7 @@ fn error_at(
 /// `binding.writeFileUtf8(path | fd, data, flags, mode)`: `data`'s UTF-8 bytes, the whole
 /// file, with policy already applied by the caller.
 pub(crate) fn write_file_utf8(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let argument = |c: &mut Context<'_>, index: usize| args.get(index).copied().unwrap_or_else(|| c.undefined());
-    let (target, data, flags, mode) = (argument(c, 0), argument(c, 1), argument(c, 2), argument(c, 3));
+    let (target, data, flags, mode) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2), arg(c, args, 3));
     let file = fs::ops::file_argument(c, target)?;
     let bytes = c
         .string_utf8(data)?

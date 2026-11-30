@@ -1,11 +1,12 @@
 //! `internalBinding('buffer')` (src/node_buffer.cc): the byte, string and search
 //! primitives Node's lib/buffer.js and lib/internal/buffer.js build `Buffer` from.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::buffer_codec as codec;
 use super::buffer_shared_vm::view_bytes;
 use super::string_decoder_codec::ENCODINGS;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{BuiltinBrand, NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, define, Context};
+use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `kMaxLength`: v8::TypedArray::kMaxByteLength on 64-bit hosts, the largest integer
 /// a double represents exactly.
@@ -89,66 +90,22 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                     Registration::Fast => "",
                 };
                 let function = c.host_function_named_with_data(operation.id(), display, array_buffer)?;
-                put(c, binding, name, function)?;
+                define(c, binding, name, function)?;
             }
             let max_length = c.number(MAX_LENGTH as f64);
-            put(c, binding, "kMaxLength", max_length)?;
+            define(c, binding, "kMaxLength", max_length)?;
             let max_string_length = c.number(Context::MAX_STRING_CODE_UNITS as f64);
-            put(c, binding, "kStringMaxLength", max_string_length)?;
+            define(c, binding, "kStringMaxLength", max_string_length)?;
             Ok(binding)
         })
     })
 }
 
-use crate::modules::util_shared_vm::named_put as put;
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
-/// The error classes node_errors.h throws, each a plain error with an own `code`.
-enum Class {
-    Error,
-    Type,
-    Range,
-}
-
-fn throw(c: &mut Context<'_>, class: Class, code: &str, message: &str) -> RootedError {
-    let created = match class {
-        Class::Error => c.error_rooted(message),
-        Class::Type => c.type_error_rooted(message),
-        Class::Range => c.range_error_rooted(message),
-    };
-    let error = match created {
-        Ok(error) => error,
-        Err(error) => return error,
-    };
-    let key = c.string_rooted("code");
-    let value = c.string_rooted(code);
-    if let Err(error) = c.set_property_rooted(error, key, value, error) {
-        return error;
-    }
-    c.throw(error)
-}
-
-/// `THROW_AND_RETURN_IF_OOB`.
-fn index_out_of_range(c: &mut Context<'_>) -> RootedError {
-    throw(c, Class::Range, "ERR_OUT_OF_RANGE", "Index out of range")
-}
-
-/// `ERR_STRING_TOO_LONG` for a decoding past the engine's string length.
-fn string_too_long(c: &mut Context<'_>) -> RootedError {
-    let message = format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS);
-    throw(c, Class::Error, "ERR_STRING_TOO_LONG", &message)
-}
 
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
-        return Err(throw(c, Class::Type, "ERR_INVALID_ARG_TYPE", "argument must be a buffer"));
+        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "argument must be a buffer"));
     }
     Ok(byte_length(c, value))
 }
@@ -168,7 +125,7 @@ fn string_units(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedEr
 
 /// The TypeError a binding that takes a string throws for any other argument.
 fn not_a_string(c: &mut Context<'_>) -> RootedError {
-    throw(c, Class::Type, "ERR_INVALID_ARG_TYPE", "argument must be a string")
+    throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "argument must be a string")
 }
 
 /// `ParseArrayIndex`: `default` for undefined, `None` for a negative integer.
@@ -181,7 +138,7 @@ fn parse_array_index(c: &mut Context<'_>, value: RootId, default: usize) -> Resu
 }
 
 fn index(c: &mut Context<'_>, value: RootId, default: usize) -> Result<usize, RootedError> {
-    parse_array_index(c, value, default)?.ok_or_else(|| index_out_of_range(c))
+    parse_array_index(c, value, default)?.ok_or_else(|| throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "Index out of range"))
 }
 
 /// `Value::IntegerValue`: ToNumber truncated toward zero, NaN as zero.
@@ -213,7 +170,7 @@ fn encoding_id(c: &mut Context<'_>, args: &[RootId], position: usize) -> Result<
 
 /// `StringBytes::Encode`: decoded bytes as a string, within the engine's length limit.
 pub(crate) fn decode_bytes(c: &mut Context<'_>, bytes: &[u8], encoding: &str) -> Result<RootId, RootedError> {
-    decoded_string(c, bytes, encoding).ok_or_else(|| string_too_long(c))
+    decoded_string(c, bytes, encoding).ok_or_else(|| throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS)))
 }
 
 /// `bytes` decoded under `encoding` as a string, or `None` past the longest string.
@@ -264,7 +221,7 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
         return Ok(c.string_rooted(""));
     }
     if end > length {
-        return Err(index_out_of_range(c));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "Index out of range"));
     }
     // The text leaves the buffer's borrow as an owned copy before the string is made.
     let decoded = c.with_buffer_bytes_rooted(view, |bytes| {
@@ -276,7 +233,7 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     match decoded.flatten() {
         Some(Ok(text)) => Ok(c.decoded_string_rooted(&text)),
         Some(Err(units)) => Ok(c.string_units_rooted(&units)),
-        None => Err(string_too_long(c)),
+        None => Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS))),
     }
 }
 
@@ -316,7 +273,7 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     let offset = arg(c, args, 2);
     let offset = index(c, offset, 0)?;
     if offset > length {
-        return Err(throw(c, Class::Range, "ERR_BUFFER_OUT_OF_BOUNDS", "\"offset\" is outside of buffer bounds"));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_BUFFER_OUT_OF_BOUNDS", "\"offset\" is outside of buffer bounds"));
     }
     let remaining = length - offset;
     let capacity = arg(c, args, 3);
@@ -425,10 +382,10 @@ pub(crate) fn compare_offset(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     }
     let [target_start, source_start, target_end, source_end] = bounds;
     if source_start > source_length {
-        return Err(throw(c, Class::Range, "ERR_OUT_OF_RANGE", "The value of \"sourceStart\" is out of range."));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "The value of \"sourceStart\" is out of range."));
     }
     if target_start > target_length {
-        return Err(throw(c, Class::Range, "ERR_OUT_OF_RANGE", "The value of \"targetStart\" is out of range."));
+        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "The value of \"targetStart\" is out of range."));
     }
     let source_span = source_end.saturating_sub(source_start);
     let target_span = target_end.saturating_sub(target_start);

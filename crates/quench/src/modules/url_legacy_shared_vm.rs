@@ -1,8 +1,7 @@
 //! Node's legacy URL API (lib/url.js): the `Url` class with `parse`, `format`, `resolve`,
 //! `resolveObject` and `parseHost`, and the module functions over it.
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, get, Context};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 /// The `Url` fields, in the order its constructor creates them.
 const FIELDS: [&str; 12] = [
@@ -78,8 +77,6 @@ fn has_text(field: &Option<String>) -> bool {
 fn slashed(protocol: Option<&str>) -> bool {
     protocol.is_some_and(|protocol| SLASHED.contains(&protocol))
 }
-
-use crate::modules::util_shared_vm::named_get as get;
 
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
@@ -815,21 +812,14 @@ fn is_url_instance(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedErr
     c.instance_of_rooted(value, class)
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
 /// `url.parse(input, parseQueryString, slashesDenoteHost)` into `this`.
 fn parse_into(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<(), RootedError> {
-    let input = argument(c, args, 0);
+    let input = arg(c, args, 0);
     let Some(text) = c.string_text(input)? else {
         return Err(super::util_shared_vm::argument_type_error(c, input, "url", "string")?);
     };
-    let parse_query = argument(c, args, 1);
-    let slashes_denote_host = argument(c, args, 2);
+    let parse_query = arg(c, args, 1);
+    let slashes_denote_host = arg(c, args, 2);
     let request = ParseRequest { parse_query: c.truthy_rooted(parse_query)?, slashes_denote_host: c.truthy_rooted(slashes_denote_host)? };
     let mut url = Legacy::read(c, this)?;
     parse(c, &mut url, &text, &request)?;
@@ -843,7 +833,7 @@ pub(crate) fn parse_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 
 /// `urlParse(url, parseQueryString, slashesDenoteHost)`.
 pub(crate) fn parse_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let input = argument(c, args, 0);
+    let input = arg(c, args, 0);
     if is_url_instance(c, input)? {
         return Ok(input);
     }
@@ -887,13 +877,13 @@ fn resolved_object(c: &mut Context<'_>, source: &Legacy, relative: RootId) -> Re
 
 pub(crate) fn resolve_object_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let source = Legacy::read(c, this)?;
-    let relative = argument(c, args, 0);
+    let relative = arg(c, args, 0);
     resolved_object(c, &source, relative)
 }
 
 pub(crate) fn resolve_method(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let source = Legacy::read(c, this)?;
-    let relative = argument(c, args, 0);
+    let relative = arg(c, args, 0);
     let relative = relative_of(c, relative)?;
     let result = resolve_object(c, &source, &relative)?;
     let text = result.format(c)?;
@@ -915,9 +905,9 @@ fn source_of(c: &mut Context<'_>, source: RootId) -> Result<Legacy, RootedError>
 
 /// `url.resolve(source, relative)`.
 pub(crate) fn resolve_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let source = argument(c, args, 0);
+    let source = arg(c, args, 0);
     let source = source_of(c, source)?;
-    let relative = argument(c, args, 1);
+    let relative = arg(c, args, 1);
     let relative = relative_of(c, relative)?;
     let result = resolve_object(c, &source, &relative)?;
     let text = result.format(c)?;
@@ -926,8 +916,8 @@ pub(crate) fn resolve_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 
 /// `url.resolveObject(source, relative)`.
 pub(crate) fn resolve_object_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let source = argument(c, args, 0);
-    let relative = argument(c, args, 1);
+    let source = arg(c, args, 0);
+    let relative = arg(c, args, 1);
     if !c.truthy_rooted(source)? {
         return Ok(relative);
     }
@@ -937,7 +927,7 @@ pub(crate) fn resolve_object_function(c: &mut Context<'_>, _: RootId, args: &[Ro
 
 /// `url.format(urlObject, options)`.
 pub(crate) fn format_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let object = argument(c, args, 0);
+    let object = arg(c, args, 0);
     if let Some(text) = c.string_text(object)? {
         let mut url = Legacy::default();
         parse(c, &mut url, &text, &ParseRequest { parse_query: false, slashes_denote_host: false })?;
@@ -948,7 +938,7 @@ pub(crate) fn format_function(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
         return Err(super::util_shared_vm::argument_type_error_with_expected(c, object, "urlObject", "one of type object or string")?);
     }
     if super::url_shared_vm::is_url_like(c, object)? {
-        let options = argument(c, args, 1);
+        let options = arg(c, args, 1);
         let href = get(c, object, "href")?;
         return super::url_shared_vm::format_whatwg(c, href, options);
     }

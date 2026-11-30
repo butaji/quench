@@ -1,0 +1,123 @@
+//! The Node host's JS-binding vocabulary: the one spelling of the reads, writes, definitions,
+//! argument reads, predicates and host closures every binding module composes. A module
+//! imports these words; it never re-states them.
+
+use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
+
+pub(crate) use quench_runtime::NativeContext as Context;
+
+/// A binding step that yields a value.
+pub(crate) type Outcome = Result<RootId, RootedError>;
+/// A binding step run for its effect.
+pub(crate) type Done = Result<(), RootedError>;
+
+/// Argument `index` of a call, `undefined` where absent.
+#[inline]
+pub(crate) fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
+    match args.get(index) {
+        Some(value) => *value,
+        None => c.undefined(),
+    }
+}
+
+/// `object[name]`.
+#[inline]
+pub(crate) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
+    c.get_named_property_rooted(object, name)
+}
+
+/// `object[name] = value` in strict code (ES `[[Put]]` with throw): a refused write throws.
+#[inline]
+pub(crate) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
+    c.assign_named_property_rooted(object, name, value)
+}
+
+/// `object[name] = value` in sloppy code: a refused write is ignored.
+#[inline]
+pub(crate) fn set(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
+    c.set_named_property_rooted(object, name, value).map(drop)
+}
+
+/// `CreateDataProperty(object, name, value)`: writable, enumerable and configurable.
+#[inline]
+pub(crate) fn define(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
+    c.define_named_data_property_rooted(object, name, value, true, true, true).map(drop)
+}
+
+/// A method as a class body defines it: writable, non-enumerable and configurable.
+#[inline]
+pub(crate) fn define_method(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Done {
+    c.define_named_data_property_rooted(object, name, value, true, false, true).map(drop)
+}
+
+/// `target.emit(event, ...args)`, through the target's own `emit`.
+pub(crate) fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[RootId]) -> Done {
+    let event = c.string_rooted(event);
+    let mut arguments = Vec::with_capacity(args.len() + 1);
+    arguments.push(event);
+    arguments.extend_from_slice(args);
+    call_method(c, target, "emit", &arguments).map(drop)
+}
+
+/// `object[name](...args)`.
+pub(crate) fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
+    let method = get(c, object, name)?;
+    c.call_rooted(method, object, args)
+}
+
+pub(crate) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
+    c.rooted_value(value).is_some_and(|value| value.is_undefined())
+}
+
+pub(crate) fn is_null(c: &Context<'_>, value: RootId) -> bool {
+    c.rooted_value(value).is_some_and(|value| value.is_null())
+}
+
+/// `value === undefined || value === null`.
+pub(crate) fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
+    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
+}
+
+pub(crate) fn is_string(c: &Context<'_>, value: RootId) -> bool {
+    matches!(c.value_type_rooted(value), Some(ValueType::String))
+}
+
+/// A host closure: `operation` called with `captures` as its environment, an array the
+/// closure may also update (`set_capture`).
+pub(crate) fn closure(c: &mut Context<'_>, operation: HostFunctionId, name: &str, captures: &[RootId]) -> Outcome {
+    let environment = c.array_rooted(captures)?;
+    c.host_function_named_with_data(operation, name, environment)
+}
+
+/// The running closure's first `N` captures, `undefined` where absent.
+pub(crate) fn captures<const N: usize>(c: &mut Context<'_>) -> Result<[RootId; N], RootedError> {
+    let environment = c.host_function_data()?;
+    let values = c.array_like_values_rooted(environment)?;
+    let missing = c.undefined();
+    Ok(std::array::from_fn(|index| values.get(index).copied().unwrap_or(missing)))
+}
+
+/// Replaces the running closure's capture `index`.
+pub(crate) fn set_capture(c: &mut Context<'_>, index: usize, value: RootId) -> Done {
+    let environment = c.host_function_data()?;
+    put(c, environment, &index.to_string(), value)
+}
+
+/// Each `(name, operation)` as a method a class body defines (`define_method`).
+pub(crate) fn methods<O: Copy + Into<HostFunctionId>>(c: &mut Context<'_>, target: RootId, table: &[(&str, O)]) -> Done {
+    for &(name, operation) in table {
+        let function = c.host_function_named(operation.into(), name)?;
+        define_method(c, target, name, function)?;
+    }
+    Ok(())
+}
+
+/// Each `(name, operation)` as an enumerable data property (`define`), as a binding object
+/// or module namespace exposes its functions.
+pub(crate) fn functions<O: Copy + Into<HostFunctionId>>(c: &mut Context<'_>, target: RootId, table: &[(&str, O)]) -> Done {
+    for &(name, operation) in table {
+        let function = c.host_function_named(operation.into(), name)?;
+        define(c, target, name, function)?;
+    }
+    Ok(())
+}

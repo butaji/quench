@@ -6,9 +6,8 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, is_undefined, put, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// The generator's lifecycle: not yet run, waiting for ticks, or finished.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,16 +39,6 @@ pub(crate) use crate::modules::keys::HANDLE;
 pub(crate) use crate::modules::keys::SIGNAL;
 pub(crate) use crate::modules::keys::LISTENER;
 use crate::modules::keys::ABORT_EVENT;
-
-use crate::modules::util_shared_vm::named_get as get;
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
 
 fn phase(c: &mut Context<'_>, state: RootId) -> Result<Phase, RootedError> {
     let code = get(c, state, PHASE)?;

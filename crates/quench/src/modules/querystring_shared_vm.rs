@@ -1,8 +1,7 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{arg, Context};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
 const PLUS: u16 = b'+' as u16;
@@ -76,13 +75,6 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(module)
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
-
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
 /// `encodeStr(str, noEscape, hexTable)`: percent-encodes UTF-8, failing on a lone
@@ -134,7 +126,7 @@ fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
 
 /// `querystring.escape(str)`.
 pub(crate) fn escape(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
+    let value = arg(c, args, 0);
     let units = c.to_string_code_units(value)?;
     match encode_units(&units, unreserved) {
         Some(encoded) => Ok(c.string_units_rooted(&encoded)),
@@ -177,8 +169,8 @@ fn unescape_bytes(units: &[u16], decode_spaces: bool) -> (Vec<u8>, bool) {
 
 /// `querystring.unescapeBuffer(s, decodeSpaces)`.
 pub(crate) fn unescape_buffer(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
-    let decode_spaces = argument(c, args, 1);
+    let value = arg(c, args, 0);
+    let decode_spaces = arg(c, args, 1);
     let decode_spaces = c.truthy_rooted(decode_spaces)?;
     let units = c.to_string_code_units(value)?;
     let (bytes, _) = unescape_bytes(&units, decode_spaces);
@@ -200,8 +192,8 @@ fn unescape_units(c: &mut Context<'_>, value: RootId, decode_spaces: bool) -> Re
 
 /// `querystring.unescape(s, decodeSpaces)`.
 pub(crate) fn unescape(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let value = argument(c, args, 0);
-    let decode_spaces = argument(c, args, 1);
+    let value = arg(c, args, 0);
+    let decode_spaces = arg(c, args, 1);
     let decode_spaces = c.truthy_rooted(decode_spaces)?;
     let units = unescape_units(c, value, decode_spaces)?;
     Ok(c.string_units_rooted(&units))
@@ -270,7 +262,7 @@ fn stringify_value(c: &mut Context<'_>, value: RootId, encoder: Option<RootId>) 
 
 /// A separator argument: its code units, or the default when it is falsy.
 fn separator(c: &mut Context<'_>, args: &[RootId], index: usize, default: u16) -> Result<Vec<u16>, RootedError> {
-    let value = argument(c, args, index);
+    let value = arg(c, args, index);
     if c.truthy_rooted(value)? {
         c.to_string_code_units(value)
     } else {
@@ -280,10 +272,10 @@ fn separator(c: &mut Context<'_>, args: &[RootId], index: usize, default: u16) -
 
 /// `querystring.stringify(obj, sep, eq, options)`.
 pub(crate) fn stringify(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let object = argument(c, args, 0);
+    let object = arg(c, args, 0);
     let separator_units = separator(c, args, 1, DEFAULT_SEPARATOR)?;
     let equals_units = separator(c, args, 2, DEFAULT_EQUALS)?;
-    let options = argument(c, args, 3);
+    let options = arg(c, args, 3);
     let codecs = codecs(c)?;
     let mut encoder = c.get_named_property_rooted(codecs.module, "escape")?;
     if c.truthy_rooted(options)? {
@@ -380,7 +372,7 @@ fn add_pair(
 
 /// `querystring.parse(qs, sep, eq, options)`, Node's single-pass scanner.
 pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let input = argument(c, args, 0);
+    let input = arg(c, args, 0);
     let result = c.null_object_rooted()?;
     let units = match c.string_code_units(input)? {
         Some(units) if !units.is_empty() => units,
@@ -388,7 +380,7 @@ pub(crate) fn parse(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<R
     };
     let separator_units = separator(c, args, 1, DEFAULT_SEPARATOR)?;
     let equals_units = separator(c, args, 2, DEFAULT_EQUALS)?;
-    let options = argument(c, args, 3);
+    let options = arg(c, args, 3);
     let codecs = codecs(c)?;
     let mut pairs = DEFAULT_MAX_KEYS;
     let mut decoder = c.get_named_property_rooted(codecs.module, "unescape")?;

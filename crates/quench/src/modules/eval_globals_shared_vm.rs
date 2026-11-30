@@ -1,9 +1,7 @@
 //! CLI eval's lazy builtin globals, using the original Module loader and VM properties.
-use quench_runtime::{NativeContext, RootId, RootedError, Value};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{RootId, RootedError, Value};
 
-use crate::modules::util_shared_vm::named_get as get;
-use crate::modules::util_shared_vm::named_put as put;
 fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), RootedError> {
     let key = c.string_rooted("name");
     let value = c.string_rooted(name);
@@ -12,12 +10,12 @@ fn named(c: &mut Context<'_>, function: RootId, name: &str) -> Result<(), Rooted
 }
 fn descriptor(c: &mut Context<'_>, getter: RootId, setter: RootId) -> Result<RootId, RootedError> {
     let descriptor = c.null_object_rooted()?;
-    put(c, descriptor, "get", getter)?;
-    put(c, descriptor, "set", setter)?;
+    define(c, descriptor, "get", getter)?;
+    define(c, descriptor, "set", setter)?;
     let no = c.boolean(false);
-    put(c, descriptor, "enumerable", no)?;
+    define(c, descriptor, "enumerable", no)?;
     let yes = c.boolean(true);
-    put(c, descriptor, "configurable", yes)?;
+    define(c, descriptor, "configurable", yes)?;
     Ok(descriptor)
 }
 
@@ -43,18 +41,18 @@ pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
         // Setter data does not retain the dummy module after the initial getter
         // is replaced. Saved initial getters retain their original loader.
         let binding = c.null_object_rooted()?;
-        put(c, binding, "target", global)?;
-        put(c, binding, "key", key)?;
-        put(c, binding, "delete", delete)?;
+        define(c, binding, "target", global)?;
+        define(c, binding, "key", key)?;
+        define(c, binding, "delete", delete)?;
         let setter = c.host_function_with_data(
             crate::host::shared_vm::operation!("nodeEvalBuiltinSet"),
             binding,
         )?;
         named(c, setter, "setReal")?;
-        put(c, binding, "setter", setter)?;
+        define(c, binding, "setter", setter)?;
         let data = c.null_object_rooted()?;
-        put(c, data, "binding", binding)?;
-        put(c, data, "module", dummy)?;
+        define(c, data, "binding", binding)?;
+        define(c, data, "module", dummy)?;
         let getter = c.host_function_with_data(
             crate::host::shared_vm::operation!("nodeEvalBuiltinGet"),
             data,

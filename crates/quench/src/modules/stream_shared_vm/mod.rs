@@ -20,10 +20,9 @@ pub(crate) mod state;
 pub(crate) mod utils;
 pub(crate) mod writable;
 
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
-pub(crate) type Context<'a> = NativeContext<'a>;
-pub(crate) type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{call_method, get, is_undefined, put, Context, Outcome};
 
 /// The symbols the stream classes key their private and protocol slots with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -275,20 +274,8 @@ pub(crate) fn intrinsic<T>(c: &mut Context<'_>, pick: impl FnOnce(&Intrinsics) -
     picked.ok_or_else(|| RootedError::host("stream module is not initialized"))
 }
 
-pub(crate) fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    match args.get(index) {
-        Some(value) => *value,
-        None => c.undefined(),
-    }
-}
 
-pub(crate) fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
 
-pub(crate) fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    c.assign_named_property_rooted(object, name, value)
-}
 
 /// Makes `constructor` and its prototype inherit from `parent` and its prototype, as
 /// `class extends` does; returns the prototype.
@@ -310,21 +297,9 @@ pub(crate) fn put_slot(c: &mut Context<'_>, object: RootId, slot: Slot, value: R
     c.set_property_rooted(object, key, value, object).map(drop)
 }
 
-pub(crate) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
 
-pub(crate) fn is_null(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null())
-}
 
-pub(crate) fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_null() || value.is_undefined())
-}
 
-pub(crate) fn is_string(c: &Context<'_>, value: RootId) -> bool {
-    matches!(c.value_type_rooted(value), Some(quench_runtime::ValueType::String))
-}
 
 /// Whether `object[name]` is truthy.
 pub(crate) fn truthy_member(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
@@ -351,11 +326,6 @@ pub(crate) fn put_bool(c: &mut Context<'_>, object: RootId, name: &str, value: b
     put(c, object, name, value)
 }
 
-/// `object[name](...args)`.
-pub(crate) fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let method = get(c, object, name)?;
-    c.call_rooted(method, object, args)
-}
 
 /// `stream.emit(event, ...args)`, through the stream's own `emit`.
 pub(crate) fn emit(c: &mut Context<'_>, stream: RootId, event: &str, args: &[RootId]) -> Result<bool, RootedError> {
@@ -392,24 +362,8 @@ pub(crate) fn remove_listener(c: &mut Context<'_>, emitter: RootId, event: &str,
     call_method(c, emitter, "removeListener", &[event, listener]).map(drop)
 }
 
-/// A host closure: `operation` called with `captures` as its environment, an array the
-/// closure may also update (`set_capture`).
-pub(crate) fn closure(c: &mut Context<'_>, operation: quench_runtime::HostFunctionId, name: &str, captures: &[RootId]) -> Outcome {
-    let environment = c.array_rooted(captures)?;
-    c.host_function_named_with_data(operation, name, environment)
-}
 
-pub(crate) fn captures<const N: usize>(c: &mut Context<'_>) -> Result<[RootId; N], RootedError> {
-    let environment = c.host_function_data()?;
-    let values = c.array_like_values_rooted(environment)?;
-    let missing = c.undefined();
-    Ok(std::array::from_fn(|index| values.get(index).copied().unwrap_or(missing)))
-}
 
-pub(crate) fn set_capture(c: &mut Context<'_>, index: usize, value: RootId) -> Result<(), RootedError> {
-    let environment = c.host_function_data()?;
-    put(c, environment, &index.to_string(), value)
-}
 
 /// `process.nextTick(operation, ...args)` for one of the module's scheduled operations.
 pub(crate) fn tick(c: &mut Context<'_>, operation: Tick, args: &[RootId]) -> Result<(), RootedError> {

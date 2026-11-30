@@ -1,9 +1,8 @@
 //! `internal/net`: the symbols net's public classes and their consumers (tls, http) share,
 //! and the receiver adapter that presents a socket operation as a method of its socket.
 
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{RootId, RootedError};
 
 /// The private symbols `internal/net` exports, by their exported name and description.
 const SYMBOLS: [(&str, &str); 6] = [

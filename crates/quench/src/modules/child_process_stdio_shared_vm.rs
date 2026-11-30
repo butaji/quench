@@ -1,4 +1,5 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
 
@@ -135,18 +136,10 @@ fn normalize_for(
         };
         if matches!(*specification, Specification::Ipc) {
             if synchronous {
-                let error = context.error_rooted("IPC cannot be used with synchronous forks")?;
-                let key = context.string_rooted("code");
-                let code = context.string_rooted("ERR_IPC_SYNC_FORK");
-                context.define_data_property_rooted(error, key, code, true, true, true)?;
-                return Err(context.throw(error));
+                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_SYNC_FORK", "IPC cannot be used with synchronous forks"));
             }
             if ipc {
-                let error = context.error_rooted("Child process can have only one IPC pipe")?;
-                let key = context.string_rooted("code");
-                let code = context.string_rooted("ERR_IPC_ONE_PIPE");
-                context.set_property_rooted(error, key, code, error)?;
-                return Err(context.throw(error));
+                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_ONE_PIPE", "Child process can have only one IPC pipe"));
             }
             ipc = true;
         }
@@ -336,11 +329,7 @@ fn invalid(
             format!("The argument 'stdio' is invalid. Received {text}"),
         )
     };
-    let error = context.type_error_rooted(&message)?;
-    let key = context.string_rooted("code");
-    let code = context.string_rooted(code);
-    context.set_property_rooted(error, key, code, error)?;
-    Ok(context.throw(error))
+    Ok(throw_plain_coded(context, Plain::TypeError, code, &message))
 }
 
 use super::child_process_ipc_shared_vm::{IpcChannel, Serialization, SERIALIZATION_MODE_VARIABLE};

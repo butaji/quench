@@ -4,10 +4,8 @@
 //! module's operation table (its function data) for the transport operations it projects.
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, set, Context, Outcome};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// The transport operations, stream methods and symbols the members share.
 pub(crate) struct Operations {
@@ -90,38 +88,9 @@ const CLOSE_EMITTED: &str = "_quenchCloseEmitted";
 /// The largest IP type-of-service byte.
 const MAX_TYPE_OF_SERVICE: f64 = u8::MAX as f64;
 
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-fn put(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.set_property_rooted(object, key, value, object)?;
-    Ok(())
-}
-
 fn put_bool(c: &mut Context<'_>, object: RootId, name: &str, value: bool) -> Result<(), RootedError> {
     let value = c.boolean(value);
-    put(c, object, name, value)
-}
-
-/// A private field: writable and configurable, hidden from enumeration and inspection.
-fn hide(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
-    Ok(())
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined() || value.is_null())
+    set(c, object, name, value)
 }
 
 fn truthy(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
@@ -148,11 +117,6 @@ fn invoke(c: &mut Context<'_>, name: &str, args: &[RootId]) -> Outcome {
     let function = operation(c, name)?;
     let undefined = c.undefined();
     c.call_rooted(function, undefined, args)
-}
-
-fn call_method(c: &mut Context<'_>, object: RootId, name: &str, args: &[RootId]) -> Outcome {
-    let function = get(c, object, name)?;
-    c.call_rooted(function, object, args)
 }
 
 /// `Class.prototype.name.call(this, ...args)` for the stream or emitter class `class`.
@@ -326,7 +290,7 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     }
     let undefined = c.undefined();
     for name in ["read", "write", "writev", "final", "destroy", "construct"] {
-        put(c, stream_options, name, undefined)?;
+        set(c, stream_options, name, undefined)?;
     }
     put_bool(c, stream_options, "autoDestroy", true)?;
     let half_open = get(c, options, "allowHalfOpen")?;
@@ -340,7 +304,7 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     invoke(c, "initEnd", &[this, options, readable_end])?;
     let handle = get(c, options, "handle")?;
     let handle = if c.truthy_rooted(handle)? { handle } else { c.null() };
-    put(c, this, "_handle", handle)?;
+    set(c, this, "_handle", handle)?;
     let async_id = if has_method(c, handle, "getAsyncId")? {
         call_method(c, handle, "getAsyncId", &[])?
     } else {
@@ -351,14 +315,14 @@ pub(crate) fn socket_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     invoke(c, "initSocketOptions", &[this, options])?;
     put_bool(c, this, "connecting", false)?;
     let zero = c.number(0.0);
-    hide(c, this, "bytesRead", zero)?;
-    hide(c, this, "bytesWritten", zero)?;
-    hide(c, this, TIMEOUT, zero)?;
+    define_method(c, this, "bytesRead", zero)?;
+    define_method(c, this, "bytesWritten", zero)?;
+    define_method(c, this, TIMEOUT, zero)?;
     let null = c.null();
-    put(c, this, "server", null)?;
-    hide(c, this, "_server", null)?;
+    set(c, this, "server", null)?;
+    define_method(c, this, "_server", null)?;
     let null = c.null();
-    hide(c, this, TIMEOUT_TIMER, null)?;
+    define_method(c, this, TIMEOUT_TIMER, null)?;
     invoke(c, "initializeRead", &[this, options])?;
     Ok(this)
 }
@@ -377,7 +341,7 @@ pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result
         call_method(c, global, "clearTimeout", &[timer])?;
     }
     let null = c.null();
-    hide(c, socket, TIMEOUT_TIMER, null)
+    define_method(c, socket, TIMEOUT_TIMER, null)
 }
 
 /// Restart the inactivity timer of a connected socket with a timeout.
@@ -390,7 +354,7 @@ pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootI
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[fire, timeout])?;
         invoke(c, "unrefTimeout", &[timer])?;
-        hide(c, this, TIMEOUT_TIMER, timer)?;
+        define_method(c, this, TIMEOUT_TIMER, timer)?;
     }
     Ok(c.undefined())
 }
@@ -503,8 +467,8 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
         let method = if milliseconds == 0.0 { "removeListener" } else { "once" };
         call_method(c, this, method, &[event, callback])?;
     }
-    put(c, this, "timeout", timeout)?;
-    hide(c, this, TIMEOUT, timeout)?;
+    set(c, this, "timeout", timeout)?;
+    define_method(c, this, TIMEOUT, timeout)?;
     socket_reset_timeout(c, this, &[])?;
     Ok(this)
 }
@@ -557,7 +521,7 @@ pub(crate) fn socket_writev_part(c: &mut Context<'_>, _: RootId, args: &[RootId]
     let failure = get(c, barrier, "1")?;
     if !last {
         if is_undefined(c, failure) && c.truthy_rooted(error)? {
-            put(c, barrier, "1", error)?;
+            set(c, barrier, "1", error)?;
         }
         return Ok(c.undefined());
     }
@@ -775,7 +739,7 @@ pub(crate) fn server_construct(c: &mut Context<'_>, this: RootId, args: &[RootId
     let mut listener = arg(c, args, 1);
     invoke(c, "initServerEmitter", &[this])?;
     let null = c.null();
-    put(c, this, "_handle", null)?;
+    set(c, this, "_handle", null)?;
     put_bool(c, this, "_unref", false)?;
     if c.is_callable_rooted(options)? {
         listener = options;
@@ -834,7 +798,7 @@ pub(crate) fn server_abort_detach(c: &mut Context<'_>, _: RootId, _: &[RootId]) 
 pub(crate) fn server_listen(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     for name in [CLOSE_SCHEDULED, CLOSE_EMITTED, CLOSE_STARTED] {
         let no = c.boolean(false);
-        hide(c, this, name, no)?;
+        define_method(c, this, name, no)?;
     }
     let options = arg(c, args, 0);
     if c.is_object_rooted(options)? {
@@ -864,16 +828,16 @@ pub(crate) fn server_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
             return Ok(c.boolean(false));
         }
         let yes = c.boolean(true);
-        hide(c, this, CLOSE_EMITTED, yes)?;
+        define_method(c, this, CLOSE_EMITTED, yes)?;
         let no = c.boolean(false);
-        hide(c, this, CLOSE_SCHEDULED, no)?;
+        define_method(c, this, CLOSE_SCHEDULED, no)?;
     }
     call_inherited(c, "emitter", "emit", this, args)
 }
 
 pub(crate) fn server_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let yes = c.boolean(true);
-    hide(c, this, CLOSE_STARTED, yes)?;
+    define_method(c, this, CLOSE_STARTED, yes)?;
     let close = operation(c, "close")?;
     let callback = arg(c, args, 0);
     let arguments: &[RootId] = if is_undefined(c, callback) { &[] } else { &[callback] };
@@ -892,7 +856,7 @@ pub(crate) fn server_emit_close_if_drained(c: &mut Context<'_>, this: RootId, _:
         return Ok(this);
     }
     let yes = c.boolean(true);
-    hide(c, this, CLOSE_SCHEDULED, yes)?;
+    define_method(c, this, CLOSE_SCHEDULED, yes)?;
     let announce = c.host_function_named_with_data(crate::host::shared_vm::operation!("netServerAnnounceClose"), "", this)?;
     super::stream_shared_vm::next_tick(c, announce, &[])?;
     Ok(this)
@@ -901,7 +865,7 @@ pub(crate) fn server_emit_close_if_drained(c: &mut Context<'_>, this: RootId, _:
 pub(crate) fn server_announce_close(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let server = c.host_function_data()?;
     let no = c.boolean(false);
-    hide(c, server, CLOSE_SCHEDULED, no)?;
+    define_method(c, server, CLOSE_SCHEDULED, no)?;
     if server_drained(c, server)? {
         emit(c, server, "close", &[])?;
     }
@@ -971,12 +935,12 @@ fn normalize_args(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
                 number.is_nan() || number < 0.0
             };
             if path_like {
-                put(c, options, "path", first)?;
+                set(c, options, "path", first)?;
             } else {
-                put(c, options, "port", first)?;
+                set(c, options, "port", first)?;
                 if let Some(host) = args.get(1).copied() {
                     if c.string_text(host)?.is_some() {
-                        put(c, options, "host", host)?;
+                        set(c, options, "host", host)?;
                     }
                 }
             }

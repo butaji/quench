@@ -4,7 +4,7 @@
 use super::api::{Call, Reply};
 use super::args::{self, FsPath};
 use super::failure::{self, Coded, Syscall};
-use crate::modules::stream_shared_vm::{get, is_undefined, Context};
+use crate::modules::js::{Context, get, is_undefined};
 use quench_runtime::{PromiseSnapshot, RootId, RootedError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};

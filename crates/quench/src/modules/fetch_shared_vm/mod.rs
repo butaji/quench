@@ -10,11 +10,9 @@ pub(crate) mod request;
 pub(crate) mod response;
 
 use crate::modules::host_members::Members;
-use crate::modules::webstreams_shared_vm::{self as web, get, put, record};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-pub(crate) type Context<'a> = NativeContext<'a>;
-pub(crate) type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{get, put, Context, Outcome};
+use crate::modules::webstreams_shared_vm::{self as web, record};
+use quench_runtime::{RootId, RootedError};
 
 /// The `builtin_cache` key of the realm's fetch classes.
 const CLASSES: &str = "\0fetch:classes";
@@ -54,7 +52,8 @@ impl Slot {
 }
 
 pub(crate) mod private_slot {
-    use super::{Context, Slot};
+    use super::Slot;
+    use crate::modules::js::Context;
     use quench_runtime::{RootId, RootedError};
 
     pub(crate) fn read(c: &mut Context<'_>, object: RootId, slot: Slot) -> Result<Option<RootId>, RootedError> {

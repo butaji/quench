@@ -1,9 +1,9 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
 use crate::host::NodeHost;
-use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
+use crate::modules::js::{define, functions, Context};
+use quench_runtime::{RootId, RootedError, Runtime, Value};
 include!("performance_constants.rs");
-type Context<'a> = NativeContext<'a>;
 #[derive(Default)]
 pub(crate) struct State {
     counts: Option<RootId>,
@@ -14,7 +14,6 @@ pub(crate) struct State {
     pub(crate) api: Option<RootId>,
     pub(crate) timeline: super::perf_timeline::Timeline,
 }
-use crate::modules::util_shared_vm::named_put as put;
 fn unsupported<T>(c: &mut Context<'_>, message: &str) -> Result<T, RootedError> {
     let error = c.error_rooted(message)?;
     super::node_errors_shared_vm::decorate_error(c, error, "ERR_NOT_IMPLEMENTED")?;
@@ -53,14 +52,14 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let key = c.string_rooted("constants");
     c.define_data_property_rooted(module, key, constants, false, true, false)?;
     let counts = typed_array(c, "Uint32Array", ENTRIES.len())?;
-    put(c, module, "observerCounts", counts)?;
+    define(c, module, "observerCounts", counts)?;
     // Keep Node's public libuv metrics buffers present even on runtimes where
     // native loop counters are unavailable. Their zero initialization matches
     // the pre-event-loop snapshot and remains safe for number/bigint readers.
     let uv_metrics = typed_array(c, "Float64Array", 3)?;
-    put(c, module, "uvMetricsBuffer", uv_metrics)?;
+    define(c, module, "uvMetricsBuffer", uv_metrics)?;
     let uv_metrics_bigint = typed_array(c, "BigUint64Array", 3)?;
-    put(c, module, "uvMetricsBigIntBuffer", uv_metrics_bigint)?;
+    define(c, module, "uvMetricsBigIntBuffer", uv_metrics_bigint)?;
     let milestones = typed_array(c, "Float64Array", MILESTONES.len())?;
     for &(_, index) in MILESTONES {
         let key = c.string_rooted(&index.to_string());
@@ -69,7 +68,7 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     }
     set_time_origins(c, milestones)?;
     let shared = c.host_as::<crate::host::NodeHost>().shared_state();
-    put(c, module, "milestones", milestones)?;
+    define(c, module, "milestones", milestones)?;
     let retained_counts = c.retain(counts)?;
     let retained_milestones = match c.retain(milestones) {
         Ok(root) => root,
@@ -87,17 +86,14 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         state.performance_native.uv_metrics = Some(retained_uv_metrics);
         state.performance_native.uv_metrics_bigint = Some(retained_uv_metrics_bigint);
     }
-    for (name, operation) in [
+    functions(c, module, &[
         ("uvMetricsInfo", crate::host::shared_vm::operation!("performanceUvMetricsInfo")),
         ("now", crate::host::shared_vm::operation!("performanceNativeNow")),
         ("loopIdleTime", crate::host::shared_vm::operation!("performanceLoopIdleTime")),
         ("updateGarbageCollectionTracking", crate::host::shared_vm::operation!("performanceGcTracking")),
         ("notify", crate::host::shared_vm::operation!("performanceNotify")),
         ("markBootstrapComplete", crate::host::shared_vm::operation!("performanceBootstrapMark")),
-    ] {
-        let function = c.host_function_named(operation, name)?;
-        put(c, module, name, function)?;
-    }
+    ])?;
     Ok(module)
 }
 /// The gap Quench reports between successive start-up milestones before the event loop:

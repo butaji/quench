@@ -158,9 +158,9 @@ fn inspect(c: &mut Context<'_>, value: &Value<'_>, colors: bool) -> Result<Strin
     let inspect = get(c, util, "inspect")?;
     let options = c.object_rooted()?;
     let colors = c.boolean(colors);
-    super::put(c, options, "colors", colors)?;
+    crate::modules::js::define(c, options, "colors", colors)?;
     let unbounded = c.number(f64::INFINITY);
-    super::put(c, options, "breakLength", unbounded)?;
+    crate::modules::js::define(c, options, "breakLength", unbounded)?;
     let text = c.call_rooted(inspect, util, &[value, options])?;
     c.to_string(text)
 }

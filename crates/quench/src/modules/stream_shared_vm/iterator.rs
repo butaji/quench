@@ -5,10 +5,8 @@
 //! runs, `null` once it finished cleanly, the error once it failed.
 
 use super::errors;
-use super::{
-    arg, call_method, captures, closure, define_methods, get, intrinsic, is_null, is_undefined, iterator_result, on,
-    put, remove_listener, Context, Key, Outcome, Slot,
-};
+use super::{define_methods, intrinsic, iterator_result, on, remove_listener, Key, Slot};
+use crate::modules::js::{arg, call_method, captures, closure, get, is_null, is_undefined, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// How the generator stands between requests.

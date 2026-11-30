@@ -3,6 +3,7 @@
 //! Shared-runtime adapters own guest-visible behavior. Neutral modules own
 //! data and host state that those adapters consume.
 
+pub(crate) mod js;
 pub(crate) mod assert_shared_vm;
 pub(crate) mod napi;
 pub(crate) mod worker_shared_vm;

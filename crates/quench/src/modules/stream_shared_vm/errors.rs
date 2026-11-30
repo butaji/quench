@@ -1,6 +1,6 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
-use super::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream error, by its Node code.

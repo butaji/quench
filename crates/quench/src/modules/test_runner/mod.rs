@@ -13,10 +13,10 @@ pub(crate) mod run;
 pub(crate) mod wait_for;
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{HostFunctionId, NativeContext, RootId, RootedError};
+use crate::modules::js::{define, get, Context};
+use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
 
-type Context<'a> = NativeContext<'a>;
 pub(crate) type NodeId = usize;
 
 /// `test(name, options, body)`: the position of the body.
@@ -228,19 +228,15 @@ fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
     f(&mut shared.node_test)
 }
 
-use crate::modules::util_shared_vm::named_get as get;
-
-use crate::modules::util_shared_vm::named_put as put;
-
 fn function(c: &mut Context<'_>, operation: HostFunctionId, name: &str, data: RootId) -> Result<RootId, RootedError> {
     c.host_function_named_with_data(operation, name, data)
 }
 
 fn accessor(c: &mut Context<'_>, target: RootId, name: &str, getter: RootId) -> Result<(), RootedError> {
     let descriptor = c.null_object_rooted()?;
-    put(c, descriptor, "get", getter)?;
+    define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
-    put(c, descriptor, "configurable", yes)?;
+    define(c, descriptor, "configurable", yes)?;
     let key = c.string_rooted(name);
     c.define_property_descriptor_rooted(target, key, descriptor)?;
     Ok(())
@@ -284,25 +280,25 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let prefix = if base == test { "test" } else { "suite" };
         for variant in ["skip", "todo", "only"] {
             let value = factory(&format!("{prefix}.{variant}")).ok_or_else(|| RootedError::host("node:test factory missing"))?;
-            put(c, base, variant, value)?;
+            define(c, base, variant, value)?;
         }
     }
     let undefined = c.undefined();
     for name in ["after", "afterEach", "before", "beforeEach"] {
         let data = c.string_rooted(name);
         let hook = function(c, crate::host::shared_vm::operation!("nodeTestHook"), name, data)?;
-        put(c, test, name, hook)?;
+        define(c, test, name, hook)?;
     }
     let run = function(c, crate::host::shared_vm::operation!("nodeTestRun"), "run", undefined)?;
     for (name, value) in [("describe", suite), ("it", test), ("run", run), ("suite", suite), ("test", test)] {
-        put(c, test, name, value)?;
+        define(c, test, name, value)?;
     }
     let getter = function(c, crate::host::shared_vm::operation!("nodeTestRootMock"), "get mock", undefined)?;
     let descriptor = c.null_object_rooted()?;
-    put(c, descriptor, "get", getter)?;
+    define(c, descriptor, "get", getter)?;
     let yes = c.boolean(true);
-    put(c, descriptor, "enumerable", yes)?;
-    put(c, descriptor, "configurable", yes)?;
+    define(c, descriptor, "enumerable", yes)?;
+    define(c, descriptor, "configurable", yes)?;
     let key = c.string_rooted("mock");
     c.define_property_descriptor_rooted(test, key, descriptor)?;
     Ok(test)
@@ -799,10 +795,10 @@ pub(crate) fn run_files(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Resu
     let readable = get(c, stream, "Readable")?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
-    put(c, options, "objectMode", yes)?;
+    define(c, options, "objectMode", yes)?;
     let undefined = c.undefined();
     let read = function(c, crate::host::shared_vm::operation!("nodeTestRunRead"), "read", undefined)?;
-    put(c, options, "read", read)?;
+    define(c, options, "read", read)?;
     let readable = c.construct_rooted(readable, readable, &[options])?;
     let mut counters = report::Counters::default();
     let mut events = Vec::new();

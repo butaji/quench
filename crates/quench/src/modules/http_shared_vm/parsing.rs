@@ -5,7 +5,8 @@
 
 use super::parser::{Event, Head, HeadOutcome, Kind, ParseError, Parser};
 use super::{class, get_slot, put_slot, Class, Slot};
-use crate::modules::stream_shared_vm::{call_method, get, is_nullish, put, put_bool, put_number, Context, Outcome};
+use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{put_bool, put_number};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's default `parser.maxHeaderPairs`.

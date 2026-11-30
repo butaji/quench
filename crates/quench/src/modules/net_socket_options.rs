@@ -11,7 +11,7 @@ const FIELDS: [(&str, &str); 5] = [
     ("count", "kSetKeepAliveCount"),
 ];
 
-use crate::modules::util_shared_vm::named_get as get;
+use crate::modules::js::get;
 fn field(
     context: &mut NativeContext<'_>,
     data: RootId,

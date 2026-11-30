@@ -12,9 +12,8 @@ use super::{
     put_slot_number, set_flag, set_immediate, slot_number, slot_truthy, with_state, Class, SessionHandle, Slot,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
-use crate::modules::stream_shared_vm::{
-    attempt, call_method, emit, get, is_nullish, is_undefined, next_tick, on, once, put, truthy_member, Context, Outcome,
-};
+use crate::modules::js::{call_method, get, is_nullish, is_null, is_undefined, put, Context, Outcome};
+use crate::modules::stream_shared_vm::{attempt, emit, next_tick, on, once, truthy_member};
 use quench_runtime::{RootId, RootedError};
 
 /// Node's `NGHTTP2_SESSION_SERVER` and `NGHTTP2_SESSION_CLIENT`, a session's `type`.
@@ -1448,7 +1447,7 @@ fn socket_error(c: &mut Context<'_>, socket: RootId, error: RootId) -> Result<()
     let code = get(c, error, "code")?;
     let reset = c.string_text(code)?.as_deref() == Some("ECONNRESET");
     let goaway = get_slot(c, session, Slot::GoawayCode)?;
-    if reset && !crate::modules::stream_shared_vm::is_null(c, goaway) {
+    if reset && !is_null(c, goaway) {
         return call_method(c, session, "destroy", &[]).map(drop);
     }
     call_method(c, session, "destroy", &[error]).map(drop)

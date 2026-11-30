@@ -1,18 +1,15 @@
 //! UDPWrap native objects own genuine sockets and actual async identities.
-use super::{
-    event_constructor_shared_vm::get,
-    udp_transport::{Endpoint, Pending, SendMode, Submission},
-};
+use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
+use crate::modules::js::{define, functions, get, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     net::SocketAddr,
     rc::Rc,
 };
-type Context<'a> = NativeContext<'a>;
 #[derive(Default)]
 pub(crate) struct State {
     identities: Vec<(HostWeakRoot, u64)>,
@@ -48,7 +45,6 @@ impl State {
         self.endpoints.values().any(|s| s.io.has_work())
     }
 }
-use crate::modules::util_shared_vm::named_put as put;
 pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u64>, RootedError> {
     let entries = c.host_as::<crate::host::NodeHost>().shared_state().borrow().udp.identities.clone();
     for (weak, id) in entries {
@@ -104,7 +100,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let prototype = get(c, constructor, "prototype")?;
         let handle = super::tcp_binding::handle_prototype(c)?;
         c.set_prototype_rooted(prototype, handle)?;
-        for (name, op) in [
+        functions(c, prototype, &[
             ("open", marked_operation!("udpOpen")),
             ("bind", marked_operation!("udpBind")),
             ("bind6", marked_operation!("udpBind6")),
@@ -129,24 +125,21 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("dropMembership", marked_operation!("udpLeaveMembership")),
             ("addSourceSpecificMembership", marked_operation!("udpJoinSourceMembership")),
             ("dropSourceSpecificMembership", marked_operation!("udpLeaveSourceMembership")),
-        ] {
-            let f = c.host_function_named(op.id(), name)?;
-            put(c, prototype, name, f)?;
-        }
+        ])?;
         let getter = c.host_function(crate::host::shared_vm::operation!("udpFd"))?;
         let d = c.null_object_rooted()?;
-        put(c, d, "get", getter)?;
+        define(c, d, "get", getter)?;
         let yes = c.boolean(true);
-        put(c, d, "enumerable", yes)?;
+        define(c, d, "enumerable", yes)?;
         let key = c.string_rooted("fd");
         c.define_property_descriptor_rooted(prototype, key, d)?;
-        put(c, b, "UDP", constructor)?;
+        define(c, b, "UDP", constructor)?;
         let send =
             c.host_constructor_named(crate::host::shared_vm::operation!("udpSendWrap"), "SendWrap")?;
         let send_prototype = get(c, send, "prototype")?;
         let async_prototype = super::native_async_wrap::prototype(c)?;
         c.set_prototype_rooted(send_prototype, async_prototype)?;
-        put(c, b, "SendWrap", send)?;
+        define(c, b, "SendWrap", send)?;
         let constants = c.object_rooted()?;
         for (name, value) in [
             ("UV_UDP_IPV6ONLY", super::udp_transport::IPV6_ONLY),
@@ -154,9 +147,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             ("UV_UDP_REUSEPORT", super::udp_transport::REUSE_PORT),
         ] {
             let v = c.number(f64::from(value));
-            put(c, constants, name, v)?;
+            define(c, constants, name, v)?;
         }
-        put(c, b, "constants", constants)?;
+        define(c, b, "constants", constants)?;
         Ok(b)
     })
 }
@@ -289,11 +282,11 @@ fn name(
         Ok(a) => {
             let out = args.first().copied().unwrap_or_else(|| c.undefined());
             let ip = c.string_rooted(&super::udp_transport::display_ip(a));
-            put(c, out, "address", ip)?;
+            define(c, out, "address", ip)?;
             let family = c.string_rooted(if a.is_ipv4() { "IPv4" } else { "IPv6" });
-            put(c, out, "family", family)?;
+            define(c, out, "family", family)?;
             let port = c.number(f64::from(a.port()));
-            put(c, out, "port", port)?;
+            define(c, out, "port", port)?;
             Ok(c.number(0.0))
         }
         Err(e) => Ok(status(c, Err(e))),
@@ -586,9 +579,9 @@ pub(crate) fn deliver_message(
         let bytes = units.iter().map(|x| *x as u8).collect::<Vec<_>>();
         let buffer = super::buffer_shared_vm::from_bytes(c, &bytes)?;
         let address = c.object_rooted()?;
-        put(c, address, "address", args[2])?;
-        put(c, address, "port", args[3])?;
-        put(c, address, "family", args[4])?;
+        define(c, address, "address", args[2])?;
+        define(c, address, "port", args[3])?;
+        define(c, address, "family", args[4])?;
         (buffer, address)
     };
     let callback = get(c, receiver, "onmessage")?;
@@ -897,19 +890,19 @@ pub(crate) fn buffer_size(
             let ctx = args.get(2).copied().unwrap_or(missing);
             let errno = -error.raw_os_error().unwrap_or(libc::EIO);
             let number = c.number(errno as f64);
-            put(c, ctx, "errno", number)?;
+            define(c, ctx, "errno", number)?;
             let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
                 errno as f64,
             ));
-            put(c, ctx, "code", code)?;
+            define(c, ctx, "code", code)?;
             let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
-            put(c, ctx, "message", message)?;
+            define(c, ctx, "message", message)?;
             let syscall = c.string_rooted(if recv {
                 "uv_recv_buffer_size"
             } else {
                 "uv_send_buffer_size"
             });
-            put(c, ctx, "syscall", syscall)?;
+            define(c, ctx, "syscall", syscall)?;
             Ok(c.undefined())
         }
     }

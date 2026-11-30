@@ -21,12 +21,10 @@ pub(crate) mod x509;
 
 use crate::host::NodeHost;
 use errors::CryptoError;
-use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use quench_runtime::{BuiltinBrand, DescriptorFields, HostWeakRoot, RootId, RootedError, Runtime};
 
-pub(crate) use crate::modules::stream_shared_vm::{arg, attempt, call_method, get, inherit, is_null, is_nullish, is_undefined, put};
-
-pub(crate) type Context<'a> = NativeContext<'a>;
-pub(crate) type Outcome = Result<RootId, RootedError>;
+use crate::modules::js::{arg, call_method, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome};
+pub(crate) use crate::modules::stream_shared_vm::{attempt, inherit};
 
 /// The module's constructors, kept so instances made natively share them.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -254,10 +252,6 @@ pub(crate) mod accepts {
     pub(crate) const KEY_LIKE: &str =
         "of type string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey";
     pub(crate) const VIEW: &str = "an instance of Buffer, TypedArray, or DataView";
-}
-
-pub(crate) fn is_string(c: &Context<'_>, value: RootId) -> bool {
-    crate::modules::stream_shared_vm::is_string(c, value)
 }
 
 pub(crate) fn is_view(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {

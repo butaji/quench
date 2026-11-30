@@ -1,5 +1,6 @@
 //! Signals: `process.kill` and listening for process signals.
 
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
 
 pub(crate) fn kill_native(
@@ -215,7 +216,7 @@ pub(crate) fn stop_listening_signal(
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
-        let count = super::super::event_constructor_shared_vm::get(context, process, "listenerCount")?;
+        let count = crate::modules::js::get(context, process, "listenerCount")?;
         let count = context.call_rooted(count, process, &[event])?;
         let zero = context.number(0.0);
         if context.strict_equal_rooted(count, zero)? {

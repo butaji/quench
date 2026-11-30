@@ -19,7 +19,7 @@ imul quench-runtime-engine/src/dispatch_fast/loop_kernel/recur.rs:(NumberArithme
 imul quench-runtime-engine/src/dispatch_fast/loop_kernel/recur.rs:Part::Linear { start, step } => last!($a, |k: usize| start.wrapping_add(step.wrapping_mul(k as i32))),
 imul quench-runtime-engine/src/dispatch_fast/loop_kernel/recur.rs:Self::Linear { start, step } => start.wrapping_add(step.wrapping_mul(k as i32)),
 imul quench-runtime-engine/src/dispatch_fast/loop_kernel/recur.rs:WordOp::Arith(NumberArithmetic::Multiply) => map(out, a, b, i32::wrapping_mul),
-increment quench-runtime-engine/src/dispatch_fast/part_0.rs:if DECREMENT { integer.checked_sub(1) } else { integer.checked_add(1) }
+increment quench-runtime-engine/src/dispatch_fast/operands_and_in_place.rs:if DECREMENT { integer.checked_sub(1) } else { integer.checked_add(1) }
 increment quench-runtime/src/vm/dispatch/increment.rs:fn increment_delta(is_decrement: bool) -> f64 {
 increment quench-runtime/src/vm/dispatch/increment.rs:pub(in crate::vm) fn number_increment(input: Value, is_decrement: bool) -> Option<Value> {
 increment quench-runtime/src/vm/dispatch/increment.rs:integer.checked_sub(1)

@@ -1,6 +1,6 @@
 //! Node's LazyTransform defers stream state until it is observed.
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::Context;
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 pub(crate) fn constructor(c: &mut Context<'_>, transform: RootId) -> Result<RootId, RootedError> {
     let lazy = c.host_constructor_named(crate::host::shared_vm::operation!("cryptoLazyTransform"), "LazyTransform")?;

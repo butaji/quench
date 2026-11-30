@@ -1,11 +1,12 @@
 //! One pending next() owns its listener, resolver, and optional abort subscription.
-use super::{closed, get, method, nullish, operation, set};
+use super::{closed, method, operation};
+use crate::modules::js::{define, get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 fn done(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let result = context.null_object_rooted()?;
     let yes = context.boolean(true);
-    set(context, result, "done", yes)?;
+    define(context, result, "done", yes)?;
     Ok(result)
 }
 pub(crate) fn iterate(
@@ -27,8 +28,8 @@ pub(crate) fn next(
         return done(context);
     }
     let data = context.object_rooted()?;
-    set(context, data, "owner", owner)?;
-    set(context, data, "state", state)?;
+    define(context, data, "owner", owner)?;
+    define(context, data, "state", state)?;
     let executor = context.host_function_with_data(
         crate::host::shared_vm::operation!("fsRecursiveIteratorExecutor"),
         data,
@@ -54,19 +55,19 @@ pub(crate) fn executor(
     let data = context.host_function_data()?;
     let resolve = args.first().copied().unwrap_or_else(|| context.undefined());
     let reject = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    set(context, data, "resolve", resolve)?;
-    set(context, data, "reject", reject)?;
+    define(context, data, "resolve", resolve)?;
+    define(context, data, "reject", reject)?;
     let owner = get(context, data, "owner")?;
     let state = get(context, data, "state")?;
     let options = get(context, state, "options")?;
     let signal = get(context, options, "signal")?;
-    if !nullish(context, signal) {
-        set(context, data, "signal", signal)?;
+    if !is_nullish(context, signal) {
+        define(context, data, "signal", signal)?;
         let abort = context.host_function_with_data(
             crate::host::shared_vm::operation!("fsRecursiveIteratorAbort"),
             data,
         )?;
-        set(context, data, "abort", abort)?;
+        define(context, data, "abort", abort)?;
         let aborted = get(context, signal, "aborted")?;
         if context.truthy_rooted(aborted)? {
             let undefined = context.undefined();
@@ -98,7 +99,7 @@ pub(crate) fn change(
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let signal = get(context, data, "signal")?;
-    if !nullish(context, signal) {
+    if !is_nullish(context, signal) {
         let abort = get(context, data, "abort")?;
         let remove = get(context, signal, "removeEventListener")?;
         let event = context.string_rooted("abort");
@@ -107,10 +108,10 @@ pub(crate) fn change(
     let value = context.object_rooted()?;
     let kind = args.first().copied().unwrap_or_else(|| context.undefined());
     let filename = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    set(context, value, "eventType", kind)?;
-    set(context, value, "filename", filename)?;
+    define(context, value, "eventType", kind)?;
+    define(context, value, "filename", filename)?;
     let result = context.null_object_rooted()?;
-    set(context, result, "value", value)?;
+    define(context, result, "value", value)?;
     let resolve = get(context, data, "resolve")?;
     let undefined = context.undefined();
     context.call_rooted(resolve, undefined, &[result])

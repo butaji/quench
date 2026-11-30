@@ -6,11 +6,10 @@
 //! from the immediate queue as a threadpool completion arrives after the current turn.
 
 use crate::modules::shared_event_loop::{SharedCallback, SharedImmediateOwner};
-use crate::modules::stream_shared_vm::{
-    inherit,
-    arg, attempt, call_method, captures, closure, emit, eos, get, is_nullish, is_undefined, next_tick, number, once,
-    put, put_bool, put_number, truthy_member, Context, Outcome,
+use crate::modules::js::{
+    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
+use crate::modules::stream_shared_vm::{attempt, emit, eos, inherit, next_tick, number, once, put_bool, put_number, truthy_member};
 use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
 
 /// The default `highWaterMark` of a read stream: 64 KiB.
@@ -111,7 +110,7 @@ fn options_copy(c: &mut Context<'_>, options: RootId) -> Outcome {
     if is_nullish(c, options) || is_function(c, options) {
         return Ok(copy);
     }
-    if crate::modules::stream_shared_vm::is_string(c, options) {
+    if is_string(c, options) {
         put(c, copy, "encoding", options)?;
     } else if c.is_object_rooted(options)? {
         for key in c.enumerable_own_keys_rooted(options, false, true)? {
@@ -168,7 +167,7 @@ fn initialize_source(c: &mut Context<'_>, stream: RootId, path: RootId, options:
         let operations = get(c, options, "fs")?;
         let operations = if c.truthy_rooted(operations)? { operations } else { null };
         put_slot(c, stream, Slot::Fs, operations)?;
-        if !super::super::stream_shared_vm::is_null(c, operations) {
+        if !is_null(c, operations) {
             let open = get(c, operations, "open")?;
             require_function(c, open, "options.fs.open")?;
         }
@@ -197,7 +196,7 @@ fn auto_close(c: &mut Context<'_>, options: RootId) -> Result<bool, RootedError>
 /// The function `options.fs[name]`, checked as the constructor checks it.
 fn custom_operation(c: &mut Context<'_>, stream: RootId, name: &str) -> Result<Option<RootId>, RootedError> {
     let operations = get_slot(c, stream, Slot::Fs)?;
-    if super::super::stream_shared_vm::is_null(c, operations) {
+    if is_null(c, operations) {
         return Ok(None);
     }
     get(c, operations, name).map(Some)
@@ -553,7 +552,7 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     match result {
         Ok(chunk) => {
             let null = c.null();
-            let length = if super::super::stream_shared_vm::is_null(c, chunk) { 0.0 } else { number(c, chunk, "length")? };
+            let length = if is_null(c, chunk) { 0.0 } else { number(c, chunk, "length")? };
             let length = c.number(length);
             complete(c, done, &[null, length, chunk])?;
         }
@@ -611,7 +610,7 @@ pub(crate) fn read_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 /// The `pending` getter: whether the file is still opening.
 pub(crate) fn pending(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let fd = get(c, this, "fd")?;
-    let pending = super::super::stream_shared_vm::is_null(c, fd);
+    let pending = is_null(c, fd);
     Ok(c.boolean(pending))
 }
 

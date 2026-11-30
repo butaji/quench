@@ -1,13 +1,11 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
-use super::event_constructor_shared_vm::get;
 use super::util_shared_vm::validate_boolean;
 use crate::host::shared_vm::{commonjs, marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, define, functions, get, is_undefined, methods, Context};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::cell::Cell;
-
-type Context<'a> = NativeContext<'a>;
 
 /// Which source maps are honoured (`module.getSourceMapsSupport()`).
 #[derive(Clone, Copy)]
@@ -49,16 +47,6 @@ pub(crate) fn set_support(c: &mut Context<'_>, support: Support) {
     }
 }
 
-fn argument(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
-}
-
-use crate::modules::util_shared_vm::named_put as put;
-
 /// `module.getSourceMapsSupport()`: a frozen `{ enabled, nodeModules, generatedCode }`.
 pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let cell = commonjs::cached_native_binding(c, SUPPORT_OBJECT, |c| c.array_rooted(&[]))?;
@@ -74,7 +62,7 @@ pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
         ("generatedCode", support.generated_code),
     ] {
         let value = c.boolean(value);
-        put(c, object, name, value)?;
+        define(c, object, name, value)?;
     }
     c.prevent_extensions_rooted(object)?;
     for name in ["enabled", "nodeModules", "generatedCode"] {
@@ -82,15 +70,15 @@ pub(crate) fn get_support(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resul
         let fields = DescriptorFields { writable: Some(false), configurable: Some(false), ..DescriptorFields::default() };
         c.define_property_fields_rooted(object, key, fields)?;
     }
-    put(c, cell, "0", object)?;
+    define(c, cell, "0", object)?;
     Ok(object)
 }
 
 /// `module.setSourceMapsSupport(enabled[, { nodeModules, generatedCode }])`.
 pub(crate) fn set_support_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let enabled = argument(c, args, 0);
+    let enabled = arg(c, args, 0);
     let enabled = validate_boolean(c, enabled, "enabled")?;
-    let options = argument(c, args, 1);
+    let options = arg(c, args, 1);
     let mut switches = [false; 2];
     if !is_undefined(c, options) {
         super::perf_hooks::validate_object(c, options, "options")?;
@@ -115,10 +103,7 @@ const SUPPORT_FUNCTIONS: [(&str, MarkedOperation); 3] = [
 /// Defines `findSourceMap`, `getSourceMapsSupport`, `setSourceMapsSupport` and, for
 /// `node:module`, `SourceMap` on `target`.
 pub(crate) fn install(c: &mut Context<'_>, target: RootId, with_class: bool) -> Result<(), RootedError> {
-    for (name, operation) in SUPPORT_FUNCTIONS {
-        let function = c.host_function_named(operation.id(), name)?;
-        put(c, target, name, function)?;
-    }
+    functions(c, target, &SUPPORT_FUNCTIONS)?;
     if with_class {
         // The class is built on its first read: `module` holds it, and nearly no run reads it, while building it
         // was about 207K instructions of every start-up's 11.6M (hello.js, x86_64, 2026-11-26).
@@ -134,7 +119,7 @@ pub(crate) fn class_export(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resu
     let data = c.host_function_data()?;
     let target = get(c, data, "target")?;
     let class = source_map_class(c)?;
-    put(c, target, "SourceMap", class)?;
+    define(c, target, "SourceMap", class)?;
     Ok(c.undefined())
 }
 
@@ -242,21 +227,21 @@ pub(crate) fn maybe_cache(c: &mut Context<'_>, filename: &std::path::Path, sourc
     let entry = c.null_object_rooted()?;
     let lengths = line_lengths(source).into_iter().map(|length| c.number(length)).collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
-    put(c, entry, "lineLengths", lengths)?;
+    define(c, entry, "lineLengths", lengths)?;
     let data = match source_map_data(&module_url, map_url) {
         Some(json) => c.parse_json_rooted(&json)?,
         None => c.null(),
     };
-    put(c, entry, "data", data)?;
+    define(c, entry, "data", data)?;
     let cache = commonjs::cached_native_binding(c, MODULE_CACHE, |c| c.null_object_rooted())?;
-    put(c, cache, module_url.as_str(), entry)
+    define(c, cache, module_url.as_str(), entry)
 }
 
 /// `module.findSourceMap(path)`: the `SourceMap` of the loaded module at `path` (a path or
 /// URL), made on first request.
 pub(crate) fn find_source_map(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
-    let path = argument(c, args, 0);
+    let path = arg(c, args, 0);
     let Some(path) = c.string_text(path)? else {
         return Ok(undefined);
     };
@@ -285,10 +270,10 @@ pub(crate) fn find_source_map(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     }
     let options = c.null_object_rooted()?;
     let lengths = get(c, entry, "lineLengths")?;
-    put(c, options, "lineLengths", lengths)?;
+    define(c, options, "lineLengths", lengths)?;
     let constructor = source_map_class(c)?;
     let made = c.construct_rooted(constructor, constructor, &[data, options])?;
-    put(c, entry, "sourceMap", made)?;
+    define(c, entry, "sourceMap", made)?;
     Ok(made)
 }
 
@@ -310,11 +295,7 @@ pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedErro
             };
             c.define_property_fields_rooted(prototype, key, fields)?;
         }
-        for (name, operation) in [("findEntry", marked_operation!("sourceMapFindEntry")), ("findOrigin", marked_operation!("sourceMapFindOrigin"))] {
-            let function = c.host_function_named(operation.id(), name)?;
-            let key = c.string_rooted(name);
-            c.define_data_property_rooted(prototype, key, function, true, false, true)?;
-        }
+        methods(c, prototype, &[("findEntry", marked_operation!("sourceMapFindEntry")), ("findOrigin", marked_operation!("sourceMapFindOrigin"))])?;
         Ok(class)
     })
 }
@@ -452,8 +433,8 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
         let error = c.type_error_rooted("Class constructor SourceMap cannot be invoked without 'new'")?;
         return Err(c.throw(error));
     }
-    let payload = argument(c, args, 0);
-    let options = argument(c, args, 1);
+    let payload = arg(c, args, 0);
+    let options = arg(c, args, 1);
     let line_lengths = if is_undefined(c, options) { c.undefined() } else { get(c, options, "lineLengths")? };
     let payload = clone_payload(c, payload)?;
     let mut mappings = Vec::new();
@@ -555,15 +536,15 @@ fn entry_field(c: &mut Context<'_>, entry: RootId, index: usize) -> Result<RootI
 
 /// `findEntry(lineOffset, columnOffset)`, zero-based.
 pub(crate) fn find_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let line = argument(c, args, 0);
+    let line = arg(c, args, 0);
     let line = c.to_number(line)?;
-    let column = argument(c, args, 1);
+    let column = arg(c, args, 1);
     let column = c.to_number(column)?;
     let result = c.object_rooted()?;
     if let Some(entry) = entry_at(c, this, line, column)? {
         for (index, name) in ENTRY_FIELDS.iter().enumerate() {
             let value = entry_field(c, entry, index)?;
-            put(c, result, name, value)?;
+            define(c, result, name, value)?;
         }
     }
     Ok(result)
@@ -572,9 +553,9 @@ pub(crate) fn find_entry(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 /// `findOrigin(lineNumber, columnNumber)`, one-based: the original position, offset from
 /// the entry's as the request is from the entry's generated position.
 pub(crate) fn find_origin(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let line = argument(c, args, 0);
+    let line = arg(c, args, 0);
     let line = c.to_number(line)?;
-    let column = argument(c, args, 1);
+    let column = arg(c, args, 1);
     let column = c.to_number(column)?;
     let result = c.object_rooted()?;
     let Some(entry) = entry_at(c, this, line - 1.0, column - 1.0)? else {
@@ -591,11 +572,11 @@ pub(crate) fn find_origin(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
         return Ok(result);
     };
     let numbers = [generated_line, generated_column, original_line, original_column].map(|value| c.rooted_value(value).and_then(|value| value.as_number()).unwrap_or(f64::NAN));
-    put(c, result, "name", name)?;
-    put(c, result, "fileName", source)?;
+    define(c, result, "name", name)?;
+    define(c, result, "fileName", source)?;
     let line = c.number(numbers[2] + (line - numbers[0]));
-    put(c, result, "lineNumber", line)?;
+    define(c, result, "lineNumber", line)?;
     let column = c.number(numbers[3] + (column - numbers[1]));
-    put(c, result, "columnNumber", column)?;
+    define(c, result, "columnNumber", column)?;
     Ok(result)
 }

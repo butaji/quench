@@ -1,4 +1,6 @@
 //! ANSI color facts and native util.styleText policy.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{get, is_nullish, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_FOREGROUND: u16 = 39;
@@ -96,12 +98,12 @@ pub(crate) fn style_text(
     let format = args.first().copied().unwrap_or(undefined);
     let text = args.get(1).copied().unwrap_or(undefined);
     let options = args.get(2).copied().unwrap_or(undefined);
-    let validate = if nullish(context, options) {
+    let validate = if is_nullish(context, options) {
         undefined
     } else {
         get(context, options, "validateStream")?
     };
-    let validate = if nullish(context, validate) {
+    let validate = if is_nullish(context, validate) {
         context.boolean(true)
     } else {
         validate
@@ -113,7 +115,7 @@ pub(crate) fn style_text(
     if !context.truthy_rooted(validate)? {
         if let (Some(format_text), Some(units)) = (&format_text, &units) {
             let mut cache = get(context, data, "1")?;
-            if nullish(context, cache) {
+            if is_nullish(context, cache) {
                 cache = context.null_object_rooted()?;
                 set(context, data, "1", cache)?;
                 let colors = get(context, inspect, "colors")?;
@@ -137,7 +139,7 @@ pub(crate) fn style_text(
                 return Ok(text);
             }
             let cached = context.get_property_rooted(cache, format)?;
-            let style = if !nullish(context, cached) {
+            let style = if !is_nullish(context, cached) {
                 let open = get(context, cached, "0")?;
                 let close = get(context, cached, "1")?;
                 let keep = get(context, cached, "2")?;
@@ -188,12 +190,12 @@ pub(crate) fn style_text(
         }
     };
     let skip = if validate {
-        let stream = if nullish(context, options) {
+        let stream = if is_nullish(context, options) {
             undefined
         } else {
             get(context, options, "stream")?
         };
-        let stream = if nullish(context, stream) {
+        let stream = if is_nullish(context, stream) {
             let global = context.global_root()?;
             let process = get(context, global, "process")?;
             get(context, process, "stdout")?
@@ -376,27 +378,7 @@ fn invalid_format(
         let value = context.call_rooted(inspect, undefined, &[format])?;
         context.to_string(value)?
     };
-    let error = context.type_error_rooted(&format!(
+    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
         "The argument 'format' {requirement}. Received {received}"
-    ))?;
-    let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-    set(context, error, "code", code)?;
-    Err(context.throw(error))
-}
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
-
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.set_property_rooted(object, key, value, object)?;
-    Ok(())
+    )))
 }

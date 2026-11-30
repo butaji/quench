@@ -472,6 +472,10 @@ impl NumericStage for Emit<'_, '_> {
         left: ir::Value, right: ir::Value) -> (ir::Value, ir::Value) {
         numbers::checked_int32_arithmetic(self, operation, left, right)
     }
+    /// The wrapped result alone: plain integer arithmetic, which a small diamond can predicate (no overflow op).
+    fn int_wrapping(&mut self, operation: NumberArithmetic, left: ir::Value, right: ir::Value) -> ir::Value {
+        numbers::wrapping_int32_arithmetic(self, operation, left, right)
+    }
     /// The remainder of two binary64 words: where the integral remainder admits them (`number_machine::
     /// integral_remainder_operands`, the interpreter's bound and rule), its exact i64 form; else the shared leaf
     /// (`numbers::float_remainder`).

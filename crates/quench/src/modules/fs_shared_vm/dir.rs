@@ -5,7 +5,7 @@ use super::api::Reply;
 use super::args::{self, Encoding, UTF8};
 use super::classes::{self, Root};
 use super::failure::{self, Syscall};
-use crate::modules::stream_shared_vm::{arg, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -110,7 +110,7 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
 pub(crate) fn construct_dir(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     classes::require_new(c, "Dir")?;
     let handle = arg(c, args, 0);
-    if crate::modules::stream_shared_vm::is_nullish(c, handle) {
+    if crate::modules::js::is_nullish(c, handle) {
         let error = c.type_error_rooted("The \"handle\" argument must be specified")?;
         crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
         return Err(c.throw(error));
@@ -246,14 +246,14 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
         (args::function(c, args[0], "callback")?, c.undefined())
     };
     adjust_in_flight(c, state, 1.0)?;
-    let delivery = crate::modules::stream_shared_vm::closure(c, crate::host::shared_vm::operation!("fsDirDeliverRead"), "", &[state, deliver])?;
+    let delivery = crate::modules::js::closure(c, crate::host::shared_vm::operation!("fsDirDeliverRead"), "", &[state, deliver])?;
     super::streams::complete(c, delivery, &[])?;
     Ok(result)
 }
 
 /// The delivery of one in-flight `dir.read`: the next entry, as a settlement or a callback.
 pub(crate) fn deliver_read(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    let [state, deliver] = crate::modules::stream_shared_vm::captures::<2>(c)?;
+    let [state, deliver] = crate::modules::js::captures::<2>(c)?;
     adjust_in_flight(c, state, -1.0)?;
     let entry = next_entry(c, state)?;
     let ok = c.null();

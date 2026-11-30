@@ -35,17 +35,7 @@ pub(crate) struct State {
     watchers: Vec<Watcher>,
 }
 
-use crate::modules::util_shared_vm::named_get as get;
-fn set(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.define_data_property_rooted(object, key, value, true, true, true)?;
-    Ok(())
-}
+use crate::modules::js::{define, get};
 /// `fs.watchFile` or `fs.unwatchFile` (`name`), over the stat-watcher API built on first use.
 pub(crate) fn function(
     context: &mut NativeContext<'_>,
@@ -153,8 +143,8 @@ pub(crate) fn watch(
     let options = context.object_rooted()?;
     let default_interval = context.number(f64::from(DEFAULT_POLL_INTERVAL_MS));
     let persistent = context.boolean(true);
-    set(context, options, "interval", default_interval)?;
-    set(context, options, "persistent", persistent)?;
+    define(context, options, "interval", default_interval)?;
+    define(context, options, "persistent", persistent)?;
     let object = context.is_object_rooted(supplied)? && !context.is_callable_rooted(supplied)?;
     if object {
         for key in context.enumerable_own_keys_rooted(supplied, true, true)? {
@@ -201,7 +191,7 @@ pub(crate) fn watch(
         let constructor = get(context, api, "StatWatcher")?;
         let watcher = context.construct_rooted(constructor, constructor, &[])?;
         let handle = context.object_rooted()?;
-        set(context, watcher, "_handle", handle)?;
+        define(context, watcher, "_handle", handle)?;
         let identity = context.host_weak_root(watcher)?;
         let watcher = context.retain(watcher)?;
         let cache_root = context.retain(watcher)?;
@@ -269,7 +259,7 @@ pub(crate) fn stop(
             let undefined = context.undefined();
             super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;
             let null = context.null();
-            set(context, watcher, "_handle", null)?;
+            define(context, watcher, "_handle", null)?;
             context.release_root(active.watcher);
         }
     }

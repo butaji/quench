@@ -1,21 +1,7 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
+use crate::modules::js::{get, is_nullish};
 use quench_runtime::{NativeContext, RootId, RootedError};
-
-pub(crate) fn get(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-) -> Result<RootId, RootedError> {
-    context.get_named_property_rooted(object, name)
-}
-/// Strict-mode `object[key] = value`, the assignment the event configuration's guest
-/// `assign` operation performs.
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
 #[derive(Clone, Copy)]
@@ -184,7 +170,7 @@ pub(super) fn capture_result(
     event_args: RootId,
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
-    if nullish(context, result) {
+    if is_nullish(context, result) {
         return Ok(undefined);
     }
     let key = get(context, data, "captureKey")?;

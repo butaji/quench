@@ -4,11 +4,9 @@
 //! private slot: a SocketAddress one record, a BlockList its rules newest first.
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
+use crate::modules::js::{arg, define_method, get, is_undefined, methods, Context, Outcome};
+use quench_runtime::{DescriptorFields, RootId, RootedError};
 use std::net::{Ipv4Addr, Ipv6Addr};
-
-type Context<'a> = NativeContext<'a>;
-type Outcome = Result<RootId, RootedError>;
 
 const IPV4_MAPPED_PREFIX: u128 = 0xffff_0000_0000;
 const IPV4_BITS: u8 = 32;
@@ -209,30 +207,12 @@ fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     })
 }
 
-fn get(c: &mut Context<'_>, object: RootId, name: &str) -> Outcome {
-    c.get_named_property_rooted(object, name)
-}
-
-fn define(c: &mut Context<'_>, object: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
-    Ok(())
-}
-
 fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let registry = get(c, symbol, "for")?;
     let key = c.string_rooted(key);
     c.call_rooted(registry, symbol, &[key])
-}
-
-fn methods(c: &mut Context<'_>, target: RootId, members: &[(&str, MarkedOperation)]) -> Result<(), RootedError> {
-    for &(name, operation) in members {
-        let function = c.host_function_named(operation.id(), name)?;
-        define(c, target, name, function)?;
-    }
-    Ok(())
 }
 
 fn getters(c: &mut Context<'_>, target: RootId, members: &[(&str, MarkedOperation)]) -> Result<(), RootedError> {
@@ -254,9 +234,9 @@ fn getters(c: &mut Context<'_>, target: RootId, members: &[(&str, MarkedOperatio
 fn build(c: &mut Context<'_>) -> Outcome {
     let holder = c.null_object_rooted()?;
     let socket_slot = c.private_symbol_rooted(Some("kHandle"));
-    define(c, holder, "socketSlot", socket_slot)?;
+    define_method(c, holder, "socketSlot", socket_slot)?;
     let rules_slot = c.private_symbol_rooted(Some("kHandle"));
-    define(c, holder, "rulesSlot", rules_slot)?;
+    define_method(c, holder, "rulesSlot", rules_slot)?;
     let inspect = registered_symbol(c, "nodejs.util.inspect.custom")?;
 
     let socket_address = c.host_constructor_named(crate::host::shared_vm::operation!("netSocketAddressConstruct"), "SocketAddress")?;
@@ -274,7 +254,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
         ("isSocketAddress", marked_operation!("netIsSocketAddress")),
         ("parse", marked_operation!("netSocketAddressParse")),
     ])?;
-    define(c, holder, "SocketAddress", socket_address)?;
+    define_method(c, holder, "SocketAddress", socket_address)?;
 
     let block_list = c.host_constructor_named(crate::host::shared_vm::operation!("netBlockListConstruct"), "BlockList")?;
     let prototype = get(c, block_list, "prototype")?;
@@ -290,7 +270,7 @@ fn build(c: &mut Context<'_>) -> Outcome {
     let custom = c.host_function_named(crate::host::shared_vm::operation!("netBlockListInspect"), "[nodejs.util.inspect.custom]")?;
     c.define_data_property_rooted(prototype, inspect, custom, true, false, true)?;
     methods(c, block_list, &[("isBlockList", marked_operation!("netIsBlockList"))])?;
-    define(c, holder, "BlockList", block_list)?;
+    define_method(c, holder, "BlockList", block_list)?;
     Ok(holder)
 }
 
@@ -298,14 +278,6 @@ fn build(c: &mut Context<'_>) -> Outcome {
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let holder = crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:block-list", build)?;
     Ok((get(c, holder, "BlockList")?, get(c, holder, "SocketAddress")?))
-}
-
-fn arg(c: &mut Context<'_>, args: &[RootId], index: usize) -> RootId {
-    args.get(index).copied().unwrap_or_else(|| c.undefined())
-}
-
-fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
-    c.rooted_value(value).is_some_and(|value| value.is_undefined())
 }
 
 fn require_new(c: &mut Context<'_>, name: &str) -> Result<(), RootedError> {

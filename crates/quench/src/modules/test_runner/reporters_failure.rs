@@ -3,11 +3,8 @@
 use super::super::report::{Failure, Yaml};
 use super::text_of;
 use crate::host::shared_vm::commonjs::util_module;
-use crate::modules::stream_shared_vm::{get, put};
-use quench_runtime::{NativeContext, RootId, RootedError};
-
-
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{get, put, Context};
+use quench_runtime::{RootId, RootedError};
 
 /// A failing test's error, as Node's reporters show it: the error wrapper's `failureType`,
 /// the cause's message and stack, and the wrapper's `util.inspect`.

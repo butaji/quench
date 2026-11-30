@@ -1,7 +1,7 @@
 //! The `fs` module and `fs/promises`: every operation is one Rust implementation (`ops`)
 //! presented through the sync, callback and promise APIs (`api`).
 
-use crate::modules::stream_shared_vm::{arg, get, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, put};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) mod api;
@@ -443,7 +443,7 @@ pub(crate) fn create_stream(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 /// `fs._toUnixTimestamp(time, name)`.
 pub(crate) fn to_unix_timestamp(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
     let name = arg(c, args, 1);
-    let name = if crate::modules::stream_shared_vm::is_undefined(c, name) { "time".to_owned() } else { c.to_string(name)? };
+    let name = if crate::modules::js::is_undefined(c, name) { "time".to_owned() } else { c.to_string(name)? };
     let time = arg(c, args, 0);
     let time = args::timestamp(c, time, &name)?;
     Ok(c.number(time))
@@ -466,7 +466,7 @@ pub(crate) fn emit_deprecation(c: &mut Context<'_>, message: &str, code: &str, d
     let message = c.string_rooted(message);
     let kind = c.string_rooted("DeprecationWarning");
     let code = c.string_rooted(code);
-    crate::modules::stream_shared_vm::call_method(c, process, "emitWarning", &[message, kind, code, deprecated]).map(drop)
+    crate::modules::js::call_method(c, process, "emitWarning", &[message, kind, code, deprecated]).map(drop)
 }
 
 #[cfg(all(test, not(target_os = "linux")))]

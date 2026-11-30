@@ -4,9 +4,11 @@ use super::destroy::{self, error_or_destroy};
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, readable::*};
 use super::{
-    arg, call_method, captures, closure, define_methods, emit, get, get_slot, intrinsic, is_null,
-    is_nullish, is_string, is_undefined, listener_count, next_tick, number, on, once, put, put_bool, put_number,
-    remove_listener, tick, Class, Context, Key, Outcome, Slot, Tick,
+    define_methods, emit, get_slot, intrinsic, listener_count, next_tick, number, on, once, put_bool, put_number,
+    remove_listener, tick, Class, Key, Slot, Tick,
+};
+use crate::modules::js::{
+    arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
 use crate::modules::buffer_shared_vm::view_bytes;
 use quench_runtime::{BuiltinBrand, RootId, RootedError};

@@ -1,5 +1,6 @@
 //! Supplementary groups: `process.getgroups`, `setgroups` and `initgroups`.
 
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
 
 pub(crate) fn setgroups(

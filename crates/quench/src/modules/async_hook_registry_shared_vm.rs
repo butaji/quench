@@ -1,6 +1,7 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use super::event_constructor_shared_vm::get;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::get;
 use crate::host::NodeHost;
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
@@ -158,11 +159,7 @@ pub(crate) fn initialize_hook(
             .is_some_and(|v| v.is_undefined())
             && !context.is_callable_rooted(value)?
         {
-            let error =
-                context.type_error_rooted(&format!("hook.{} must be a function", kind.name()))?;
-            let code = context.string_rooted("ERR_ASYNC_CALLBACK");
-            context.assign_named_property_rooted(error, "code", code)?;
-            return Err(context.throw(error));
+            return Err(throw_plain_coded(context, Plain::TypeError, "ERR_ASYNC_CALLBACK", &format!("hook.{} must be a function", kind.name())));
         }
     }
     let track = args
@@ -190,10 +187,7 @@ pub(crate) fn initialize_hook(
         context.assign_property_rooted(hook, key, value)?;
     }
     if no_promise && context.is_callable_rooted(promise)? {
-        let error=context.type_error_rooted("The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false")?;
-        let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
-        context.assign_named_property_rooted(error, "code", code)?;
-        return Err(context.throw(error));
+        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false"));
     }
     let key = get(context, api, "noPromiseKey")?;
     let value = context.boolean(no_promise);

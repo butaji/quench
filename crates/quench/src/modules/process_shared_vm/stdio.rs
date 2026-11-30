@@ -1,5 +1,6 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
+use crate::modules::node_errors_shared_vm::throw_with_code;
 use super::*;
 
 /// Whether the stream's descriptor is a terminal, as `isTTY`. A build-time evaluation keeps

@@ -1,6 +1,7 @@
 //! Native incremental Sign/Verify handles for unchanged SDK sig.js.
 //! Each weak identity owns one EVP digest context. Finalization consumes it;
 //! no message chunks, private DER, or guest roots are retained here.
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::{
     crypto_asymmetric::KeyKind,
     crypto_asymmetric_operations::SignatureOptions,
@@ -8,8 +9,8 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
-use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
-type Context<'a> = NativeContext<'a>;
+use crate::modules::js::{define, functions, Context};
+use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Handle>,
@@ -18,53 +19,20 @@ struct Handle {
     identity: HostWeakRoot,
     value: Signature,
 }
-use crate::modules::util_shared_vm::named_put as put;
-fn coded(c: &mut Context<'_>, code: &str, message: &str, ty: bool) -> RootedError {
-    let root = if ty {
-        c.type_error_rooted(message)
-    } else {
-        c.error_rooted(message)
-    };
-    match root {
-        Ok(root) => {
-            let key = c.string_rooted("code");
-            let value = c.string_rooted(code);
-            match c.define_data_property_rooted(root, key, value, true, true, true) {
-                Ok(_) => c.throw(root),
-                Err(error) => error,
-            }
-        }
-        Err(error) => error,
-    }
-}
+
 fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
-        Error::UnknownDigest => coded(c, "ERR_CRYPTO_INVALID_DIGEST", "Invalid digest", true),
-        Error::NotInitialized => coded(c, "ERR_CRYPTO_INVALID_STATE", "Not initialised", false),
-        Error::UnsupportedOneShot => coded(
-            c,
-            "ERR_CRYPTO_UNSUPPORTED_OPERATION",
-            "Unsupported crypto operation",
-            false,
-        ),
+        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Invalid digest"),
+        Error::NotInitialized => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_INVALID_STATE", "Not initialised"),
+        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNSUPPORTED_OPERATION", "Unsupported crypto operation"),
         Error::Digest(super::crypto_digest::DigestError::OpenSsl(stack))
         | Error::Key(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
         Error::Key(super::crypto_asymmetric::KeyError::Unsupported("Malformed signature")) => {
-            coded(
-                c,
-                "ERR_CRYPTO_OPERATION_FAILED",
-                "Malformed signature",
-                false,
-            )
+            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Malformed signature")
         }
-        _ => coded(
-            c,
-            "ERR_CRYPTO_OPERATION_FAILED",
-            "Signature operation failed",
-            false,
-        ),
+        _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Signature operation failed"),
     }
 }
 fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
@@ -83,12 +51,7 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
             }
         }
     }
-    Err(coded(
-        c,
-        "ERR_INVALID_THIS",
-        "Invalid native signature receiver",
-        true,
-    ))
+    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", "Invalid native signature receiver"))
 }
 pub(crate) fn new(
     c: &mut Context<'_>,
@@ -222,19 +185,16 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         let property = c.string_rooted("name");
         c.define_data_property_rooted(constructor, property, text, false, false, true)?;
         let prototype = c.object_rooted()?;
-        for (name, operation) in [
+        functions(c, prototype, &[
             ("init", marked_operation!("cryptoNativeSignatureInit")),
             ("update", marked_operation!("cryptoNativeSignatureUpdate")),
             (final_name, final_operation),
-        ] {
-            let function = c.host_function_named(operation.id(), name)?;
-            put(c, prototype, name, function)?
-        }
+        ])?;
         let property = c.string_rooted("constructor");
         c.define_data_property_rooted(prototype, property, constructor, true, false, true)?;
         let property = c.string_rooted("prototype");
         c.define_data_property_rooted(constructor, property, prototype, true, false, false)?;
-        put(c, binding, name, constructor)?
+        define(c, binding, name, constructor)?
     }
     Ok(())
 }

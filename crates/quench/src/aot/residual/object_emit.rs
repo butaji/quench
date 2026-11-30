@@ -7,7 +7,7 @@ use super::heap::FIELD_BYTES;
 use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
 use super::ops;
-use quench_runtime::bytecode::{Op, RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
 use quench_layers::engine::closed;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder};
 use quench_runtime::staged::sealed;
@@ -35,21 +35,6 @@ impl Emitter<'_, '_> {
         Ok(Held::Bytes(bytes, length))
     }
 
-
-    /// A `JumpFalse` or `JumpTrue` on a boolean: to its target where the test fails, else on.
-    pub(super) fn branch(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        if let Some(only) = self.decided(pc, instruction) {
-            return self.jump(pc, only);
-        }
-        let kind = kinds::register(state, instruction.register_a())?;
-        let Held::Boolean(value) = self.read(usize::from(instruction.register_a()), &kind) else { return Err("a branch on no boolean".into()) };
-        let (on, taken) = (self.b.create_block(), self.b.create_block());
-        if instruction.op() == Op::JumpFalse { self.b.ins().brif(value, on, &[], taken, &[]); } else { self.b.ins().brif(value, taken, &[], on, &[]); }
-        self.b.switch_to_block(on);
-        self.jump(pc, pc + 1)?;
-        self.b.switch_to_block(taken);
-        self.jump(pc, instruction.jump_target() as usize)
-    }
 
     /// The function's object `this`.
     pub(super) fn this(&mut self) -> Held {

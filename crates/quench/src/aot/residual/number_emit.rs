@@ -5,8 +5,8 @@
 //! written here (Futamura's first projection of the one definition).
 use super::emit::{Emitter, Held};
 use super::kinds::{RANK_INT32, RANK_NUMBER};
-use quench_layers::engine::closed::{self, Homes};
-use quench_runtime::bytecode::Operand;
+use quench_layers::engine::closed::{self, Homes, Rep};
+use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::cranelift_codegen::ir;
 use quench_runtime::cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::{Domain, NumberOperation};
@@ -18,13 +18,22 @@ struct Operands {
     defined: Option<(ir::Value, Domain)>,
 }
 
+/// The representation a Number domain is held in.
+fn rep(domain: Domain) -> Rep {
+    match domain { Domain::Int32 => Rep::Int32, Domain::Float64 => Rep::Float64 }
+}
+
 impl Homes for Operands {
-    fn read(&mut self, _builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Domain)> {
-        self.read.iter().find(|(read, ..)| *read == operand).map(|(_, value, domain)| (*value, *domain))
+    fn fact(&self, register: Register) -> Rep {
+        self.read.iter().find(|(read, ..)| *read == Operand::register(register)).map_or(Rep::Static, |(.., domain)| rep(*domain))
     }
-    fn write(&mut self, _builder: &mut FunctionBuilder<'_>, _register: quench_runtime::bytecode::Register, value: ir::Value, domain: Domain) {
-        self.defined = Some((value, domain));
+    fn read(&mut self, _builder: &mut FunctionBuilder<'_>, operand: Operand) -> Option<(ir::Value, Rep)> {
+        self.read.iter().find(|(read, ..)| *read == operand).map(|(_, value, domain)| (*value, rep(*domain)))
     }
+    fn write(&mut self, _builder: &mut FunctionBuilder<'_>, _register: Register, value: ir::Value, rep: Rep) {
+        self.defined = match rep { Rep::Int32 => Some((value, Domain::Int32)), Rep::Float64 => Some((value, Domain::Float64)), _ => None };
+    }
+    fn copy(&mut self, _builder: &mut FunctionBuilder<'_>, _destination: Register, _source: Register) -> Option<ir::Value> { None }
 }
 
 /// The representation a numeric rank holds its values in.
