@@ -386,6 +386,57 @@ pub(crate) use quench_runtime::vm::engine_types::LaneView;
 
 
 
+/// The records a leaf's return forms, per leaf form, for `specialize_leaf_returns`.
+#[cfg(feature = "jit")]
+macro_rules! forms {
+    ($leaf:expr) => {{
+        // A constant right operand's record keeps its operator in the operand (`specialize_returning_operator`),
+        // so its operator's row decodes it; a register right operand is a `returning_row`.
+        macro_rules! pick {
+            ($op:expr) => {
+                [
+                    (returning_operator_row_of!($op, NOT_LEAF, true), returning_operator_row_of!($op, $leaf, true)),
+                    (returning_operator_row_of!($op, NOT_LEAF, false), returning_operator_row_of!($op, $leaf, false)),
+                ]
+            };
+        }
+        let returns = [
+            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, NOT_LEAF)) as Handler,
+                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)) as Handler),
+            (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)) as Handler,
+                return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf) as Handler),
+            (row_returning_field_first::<NOT_LEAF>, row_returning_field_first::<{ $leaf }>),
+            (row_returning_field_miss::<NOT_LEAF>, row_returning_field_miss::<{ $leaf }>),
+            (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)),
+                generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }))),
+            (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF)),
+                generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }))),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf) as Handler),
+            (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, NOT_LEAF) as Handler,
+                returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf) as Handler),
+        ];
+        returns.into_iter().chain(arithmetic_operators!(all pick).into_iter().flatten())
+            .chain(relation_operators!(all pick).into_iter().flatten()).collect::<Vec<(Handler, Handler)>>()
+    }};
+}
+
 #[quench_macros::ext(LaneViewOps1)]
 impl LaneView {
     /// Gives each return record of a leaf's records (`leaf_body`) its leaf form (`LeafForm`),
@@ -396,54 +447,6 @@ impl LaneView {
         #[cfg(not(feature = "jit"))] { let _ = form; }
         #[cfg(feature = "jit")]
         {
-        macro_rules! forms {
-            ($leaf:expr) => {{
-                // A constant right operand's record keeps its operator in the operand (`specialize_returning_operator`),
-                // so its operator's row decodes it; a register right operand is a `returning_row`.
-                macro_rules! pick {
-                    ($op:expr) => {
-                        [
-                            (returning_operator_row_of!($op, NOT_LEAF, true), returning_operator_row_of!($op, $leaf, true)),
-                            (returning_operator_row_of!($op, NOT_LEAF, false), returning_operator_row_of!($op, $leaf, false)),
-                        ]
-                    };
-                }
-                let returns = [
-                    (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, NOT_LEAF)) as Handler,
-                        return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(RETURN_KIND, $leaf)) as Handler),
-                    (return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, NOT_LEAF)) as Handler,
-                        return_row!(quench_runtime::bytecode::RETURN_ROW, returning_code(CONSTANT_KIND, $leaf)) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::UNARY_ROW, RETURNING_UNARY, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf) as Handler),
-                    (row_returning_field_first::<NOT_LEAF>, row_returning_field_first::<{ $leaf }>),
-                    (row_returning_field_miss::<NOT_LEAF>, row_returning_field_miss::<{ $leaf }>),
-                    (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, NOT_LEAF)),
-                        generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }))),
-                    (generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, NOT_LEAF)),
-                        generated_row!(FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }))),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_HOLDER, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_INHERITED, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_NESTED, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_PRIVATE, $leaf) as Handler),
-                    (returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, NOT_LEAF) as Handler,
-                        returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_GETTER, $leaf) as Handler),
-                ];
-                returns.into_iter().chain(arithmetic_operators!(all pick).into_iter().flatten())
-                    .chain(relation_operators!(all pick).into_iter().flatten()).collect::<Vec<(Handler, Handler)>>()
-            }};
-        }
         let forms = match form {
             CONTEXT_LEAF => forms!(CONTEXT_LEAF),
             CAPTURE_LEAF => forms!(CAPTURE_LEAF),
