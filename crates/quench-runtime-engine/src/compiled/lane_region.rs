@@ -416,6 +416,15 @@ impl ReceiverRecovery {
     }
 }
 
+/// The calls a region's entry admits: the callee bindings it guarded, the invariant receivers it recovers, and the
+/// inlined frames each makes (`Entry::calls`, `Entry::call_receivers`).
+struct EntryCalls {
+    admitted: smallvec::SmallVec<[(Register, super::lane_unit::CallTarget); 2]>,
+    receivers: smallvec::SmallVec<[(Register, ReceiverRecovery); 2]>,
+    calls: BitSet,
+    call_receivers: BitSet,
+}
+
 /// Region-wide facts proved at entry.
 struct Entry {
     receiver: LaneReceiver,
@@ -3151,25 +3160,50 @@ impl Lowering<'_, '_> {
     fn body_entry(&self) -> bool { matches!(self.analysis.coverage, Coverage::Prefix | Coverage::PrefixFrom(_)) }
 
     /// The facts every run proves once at entry.
-    fn entry_facts(&mut self, instructions: &[WideInstruction], _loops: &[(usize, usize)], _leaders: &BitSet) -> Entry {
-        let this_bits = match self.inputs.helpers {
-            LaneHelpers::Numeric => unreachable!("Number signatures have no receiver"),
-            LaneHelpers::Bound(..) => self.fixed_this(),
-            LaneHelpers::Linked(..) => unreachable!("helper table bound before entry facts"),
-            _ => self.entry_receiver_bits(),
-        };
+    fn entry_facts(&mut self, instructions: &[WideInstruction], loops: &[(usize, usize)], leaders: &BitSet) -> Entry {
+        let this_bits = self.entry_this_bits();
         let accesses_fields = self.accesses_fields(instructions);
-        // Code that holds the lane's `this` trust takes the receiver as a direct object (`StableFacts::this_trust`).
-        let trusted = accesses_fields && self.inputs.vm.this_trusted && self.inputs.vm.online.is_some() && self.analysis.completion == Completion::Body;
-        self.effects.stable.this_trust |= trusted;
-        let receiver = if accesses_fields { emit_lane_receiver(&mut self.builder, self.values.payload, this_bits, trusted) } else { self.absent_receiver() };
+        let receiver = self.entry_receiver(accesses_fields, this_bits);
         let this = self.builder.declare_var(types::I64);
         self.builder.def_var(this, this_bits);
         let receiver_shapes = self.entry_receiver_shapes(&receiver);
         let store_atoms = self.entry_store_atoms(instructions);
-        // The running activation's dense capture slots (`EnvironmentSlots::native_dense_view`),
-        // fixed for the run; each read loads its slot where it runs, after any call that may
-        // have stored to it.
+        let (capture_values, capture_len, capture_stores) = self.entry_capture_variables();
+        let environment = self.builder.declare_var(types::I64);
+        let storage = self.environment_word();
+        self.builder.def_var(environment, storage);
+        let mut miss = None;
+        let object_table = accesses_fields.then(|| self.entry_object_table(&mut miss));
+        let EntryCalls { calls, call_receivers, .. } = self.admit_entry_calls(instructions, &mut miss);
+        let fields = self.bind_entry_fields(instructions, loops, leaders, &mut miss, object_table);
+        self.admit_store_domains(instructions, &mut miss);
+        let records = self.entry_field_records(instructions, &receiver, object_table, &mut miss);
+        if let Some(miss) = miss { self.decline_entry(miss); }
+        Entry { receiver, object_table, records, receiver_shapes, store_atoms, capture_values, capture_len, capture_stores, environment, this, fields, calls, call_receivers }
+    }
+
+    /// The receiver's bits the entry's helpers start with.
+    fn entry_this_bits(&mut self) -> ir::Value {
+        match self.inputs.helpers {
+            LaneHelpers::Numeric => unreachable!("Number signatures have no receiver"),
+            LaneHelpers::Bound(..) => self.fixed_this(),
+            LaneHelpers::Linked(..) => unreachable!("helper table bound before entry facts"),
+            _ => self.entry_receiver_bits(),
+        }
+    }
+
+    /// The entry's receiver of `this_bits`: a direct object where the unit accesses fields, else none.
+    fn entry_receiver(&mut self, accesses_fields: bool, this_bits: ir::Value) -> LaneReceiver {
+        // Code that holds the lane's `this` trust takes the receiver as a direct object (`StableFacts::this_trust`).
+        let trusted = accesses_fields && self.inputs.vm.this_trusted && self.inputs.vm.online.is_some() && self.analysis.completion == Completion::Body;
+        self.effects.stable.this_trust |= trusted;
+        if accesses_fields { emit_lane_receiver(&mut self.builder, self.values.payload, this_bits, trusted) } else { self.absent_receiver() }
+    }
+
+    /// The variables of the running activation's dense capture slots (`EnvironmentSlots::native_dense_view`),
+    /// fixed for the run; each read loads its slot where it runs, after any call that may
+    /// have stored to it.
+    fn entry_capture_variables(&mut self) -> (Variable, Variable, Variable) {
         let capture_values = self.builder.declare_var(types::I64);
         let capture_len = self.builder.declare_var(types::I64);
         let capture_stores = self.builder.declare_var(types::I64);
@@ -3177,150 +3211,185 @@ impl Lowering<'_, '_> {
         self.builder.def_var(capture_values, values);
         self.builder.def_var(capture_len, len);
         self.builder.def_var(capture_stores, stores);
-        let environment = self.builder.declare_var(types::I64);
-        let storage = self.environment_word();
-        self.builder.def_var(environment, storage);
-        let mut miss = None;
-        let object_table = accesses_fields
-            .then(|| {
-                let base = emit_js_record_base(&mut self.builder, self.values.payload,
-                    std::mem::offset_of!(JsStepDispatch, head.object_record_base));
-                let exit = *miss.get_or_insert_with(|| self.builder.create_block());
-                CheckedObjectTable::prove(&mut self.builder, base, exit)
-            });
-        let mut calls = BitSet::with_capacity(self.inputs.unit.frames.len());
-        let mut call_receivers = BitSet::with_capacity(self.inputs.unit.frames.len());
-        if !self.analysis.completion.numeric() {
-            // Roots name canonical caller homes never written by this unit.
-            // Local Move aliases are valid only within their basic block.
-            let roots: Vec<_> = (0..self.inputs.unit.registers).map(|register|
-                (register < self.inputs.unit.caller_registers && !self.flow.written.contains(usize::from(register)))
-                    .then_some(register)).collect();
-            let mut aliases = roots.clone();
-            let mut admitted = smallvec::SmallVec::<[(Register, super::lane_unit::CallTarget); 2]>::new();
-            let mut receivers = smallvec::SmallVec::<[(Register, ReceiverRecovery); 2]>::new();
-            for (pc, instruction) in instructions.iter().copied().enumerate() {
-                if self.analysis.blocks[pc].is_some() { aliases.copy_from_slice(&roots); }
-                if !self.admits_at_entry(pc) { continue; }
-                if let Some(frame) = self.inputs.unit.markers.iter().position(|marker| *marker == pc) {
-                    let call = self.inputs.unit.frames[frame];
-                    let body = self.inputs.program.function(call.target.function as usize);
-                    let numeric = restartable_numeric_function(self.inputs.program, body, body.instructions());
-                    if !(call.recovery == super::lane_unit::CallRecovery::RestartCall && numeric)
-                        && let Some(root) = aliases[usize::from(call.receiver)] {
-                        let recovery = ReceiverRecovery::for_body(body);
-                        if let Some((_, required)) = receivers.iter_mut().find(|(owner, _)| *owner == root) {
-                            if recovery == ReceiverRecovery::Object { *required = recovery; }
-                        } else { receivers.push((root, recovery)); }
-                        call_receivers.insert(frame);
-                    }
-                    if call.alternative.is_none()
-                        && numeric
-                        && !self.closed_proves(frame)
-                        && let Some(root) = aliases[usize::from(call.callee_register)] {
-                        let binding = (root, call.target);
-                        if !admitted.contains(&binding) {
-                            let callee = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
-                            let matched = match call.target.callee {
-                                CalleeBinding::Function => self.function_binding(callee, call.target.function),
-                                CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => self.is_identity(callee, identity),
-                            };
-                            let exit = *miss.get_or_insert_with(|| self.builder.create_block());
-                            emit_js_guard(&mut self.builder, matched, exit);
-                            admitted.push(binding);
-                        }
-                        calls.insert(frame);
-                    }
-                }
-                let root = (matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })))
-                    .then(|| aliases[usize::from(instruction.register_b())]).flatten();
-                for register in writes(instruction) { aliases[usize::from(register)] = root; }
-            }
-            for (root, recovery) in receivers {
-                let receiver = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
-                let matched = self.receiver_recovery(receiver, recovery);
-                let exit = *miss.get_or_insert_with(|| self.builder.create_block());
-                emit_js_guard(&mut self.builder, matched, exit);
-            }
-        }
-        let fields = {
-            let mut fields = smallvec::SmallVec::new();
-            if matches!(self.inputs.helpers, LaneHelpers::Bound(..)) {
-                let mut uses = smallvec::SmallVec::<[(u16, bool, Type); INLINE_FIELD_BINDINGS]>::new();
-                for (pc, instruction) in instructions.iter().enumerate() {
-                    // An inlined call's later alternatives are entered by its switch, an edge
-                    // the bytecode facts do not see: their sites bind too, or they would read
-                    // through the VM's caches for the whole run.
-                    if !self.analysis.facts.reached(pc) && !matches!(self.inputs.unit.origins[pc], super::lane_unit::Origin::Inlined { .. }) { continue; }
-                    // A field chain names sequential sites, not alternatives for
-                    // one polymorphic access. Bind each distinct column once.
-                    let mut sites = smallvec::SmallVec::<[u16; 3]>::new();
-                    match () {
-                        _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) => match instruction.field_lookup() {
-                            Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
-                            Some(FieldLookup::Site(site)) => {
-                                let site = self.inputs.program.field_sites[site];
-                                sites.push(site.first.1);
-                                if let Some((_, cache)) = site.second { sites.push(cache); }
-                                if instruction.writes_current_this()
-                                    && let Some((_, cache)) = site.sink { sites.push(cache); }
-                            }
-                            _ => {},
-                        },
-                        _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => sites.push(instruction.cache_site_index()),
-                        _ => {},
-                    }
-                    let repeated = _loops.iter().any(|&(header, back)| (header..=back).contains(&pc));
-                    for site in sites {
-                        let writes = if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) {
-                            self.analysis.facts.before(pc, instruction.register_a(), instructions, _leaders,
-                                &self.inputs.program.constants, &writes, self.analysis.native_calls).machine()
-                        } else if instruction.writes_current_this()
-                            && matches!(instruction.field_lookup(), Some(FieldLookup::Site(index))
-                                if self.inputs.program.field_sites[index].sink.is_some_and(|(_, sink)| sink == site)) {
-                            Type::ANY
-                        } else { Type::NEVER };
-                        if let Some((_, reused, domain)) = uses.iter_mut().find(|(known, _, _)| *known == site) {
-                            *reused |= repeated;
-                            *domain = domain.join(writes);
-                        } else { uses.push((site, repeated, writes)); }
-                    }
-                }
-                for (site, repeated, writes) in uses {
-                    let exit = *miss.get_or_insert_with(|| self.builder.create_block());
-                    let mut binding = emit_js_field_binding(&mut self.builder, self.values.payload, site, exit, object_table);
-                    let slot = binding.slot.read(&mut self.builder);
-                    binding.slot = FieldSlot::Bound(slot);
-                    // A slot whose writes the run does not admit leaves only at its stores
-                    // (`EmitFrame::bound_store`): the rest of the run, which reads it by shape, holds.
-                    if writes != Type::NEVER { binding.admitted = Some(self.field_writes_admitted(&mut binding, writes)); }
-                    // The extra entry arithmetic pays for repeated receiver loads.
-                    // A one-off access keeps its cheaper storage-plus-slot form.
-                    if repeated {
-                        binding.arena = binding.arena.bind(&mut self.builder, slot);
-                    }
-                    fields.push((site, binding));
-                }
-            }
-            fields
+        (capture_values, capture_len, capture_stores)
+    }
+
+    /// The failure block of the entry's guards, made at the first guard that needs it.
+    fn miss_block(&mut self, miss: &mut Option<ir::Block>) -> ir::Block {
+        *miss.get_or_insert_with(|| self.builder.create_block())
+    }
+
+    /// This heap's object record table, proved non-null at entry.
+    fn entry_object_table(&mut self, miss: &mut Option<ir::Block>) -> CheckedObjectTable {
+        let base = emit_js_record_base(&mut self.builder, self.values.payload,
+            std::mem::offset_of!(JsStepDispatch, head.object_record_base));
+        let exit = self.miss_block(miss);
+        CheckedObjectTable::prove(&mut self.builder, base, exit)
+    }
+
+    /// Declines the whole run at its start through the entry's failure block `miss`, and continues in a block that
+    /// the admitted entry reaches.
+    fn decline_entry(&mut self, miss: ir::Block) {
+        let admitted = self.builder.create_block();
+        self.goto(admitted, &[]);
+        self.builder.switch_to_block(miss);
+        self.builder.set_cold_block(miss);
+        // No guest operation has run and canonical registers are untouched.
+        // Decline the whole run once, at its start, even for a speculative unused binding.
+        let origin = |pc: usize| match self.inputs.unit.origins[pc] {
+            super::lane_unit::Origin::Caller(pc) => u64::from(pc),
+            super::lane_unit::Origin::Inlined { .. } => unreachable!("a run starts in the caller"),
         };
-        self.admit_store_domains(instructions, &mut miss);
-        let records = self.entry_field_records(instructions, &receiver, object_table, &mut miss);
-        if let Some(miss) = miss {
-            let admitted = self.builder.create_block();
-            self.goto(admitted, &[]);
-            self.builder.switch_to_block(miss);
-            self.builder.set_cold_block(miss);
-            // No guest operation has run and canonical registers are untouched.
-            // Decline the whole run once, at its start, even for a speculative unused binding.
-            let origin = |pc: usize| match self.inputs.unit.origins[pc] {
-                super::lane_unit::Origin::Caller(pc) => u64::from(pc),
-                super::lane_unit::Origin::Inlined { .. } => unreachable!("a run starts in the caller"),
-            };
-            self.return_at(origin(self.analysis.coverage.entry()));
-            self.builder.switch_to_block(admitted);
+        self.return_at(origin(self.analysis.coverage.entry()));
+        self.builder.switch_to_block(admitted);
+    }
+
+    /// Admits the invariant receivers and callees of the unit's inlined calls at entry.
+    fn admit_entry_calls(&mut self, instructions: &[WideInstruction], miss: &mut Option<ir::Block>) -> EntryCalls {
+        let frames = self.inputs.unit.frames.len();
+        let mut found = EntryCalls { admitted: smallvec::SmallVec::new(), receivers: smallvec::SmallVec::new(),
+            calls: BitSet::with_capacity(frames), call_receivers: BitSet::with_capacity(frames) };
+        if self.analysis.completion.numeric() { return found; }
+        // Roots name canonical caller homes never written by this unit.
+        // Local Move aliases are valid only within their basic block.
+        let roots: Vec<_> = (0..self.inputs.unit.registers).map(|register|
+            (register < self.inputs.unit.caller_registers && !self.flow.written.contains(usize::from(register)))
+                .then_some(register)).collect();
+        let mut aliases = roots.clone();
+        for (pc, instruction) in instructions.iter().copied().enumerate() {
+            if self.analysis.blocks[pc].is_some() { aliases.copy_from_slice(&roots); }
+            if !self.admits_at_entry(pc) { continue; }
+            if let Some(frame) = self.inputs.unit.markers.iter().position(|marker| *marker == pc) {
+                self.admit_marked_call(frame, &aliases, &mut found, miss);
+            }
+            let root = (matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })))
+                .then(|| aliases[usize::from(instruction.register_b())]).flatten();
+            for register in writes(instruction) { aliases[usize::from(register)] = root; }
         }
-        Entry { receiver, object_table, records, receiver_shapes, store_atoms, capture_values, capture_len, capture_stores, environment, this, fields, calls, call_receivers }
+        for (root, recovery) in std::mem::take(&mut found.receivers) {
+            let receiver = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
+            let matched = self.receiver_recovery(receiver, recovery);
+            let exit = self.miss_block(miss);
+            emit_js_guard(&mut self.builder, matched, exit);
+        }
+        found
+    }
+
+    /// The admissions of the inlined call of `frame`, which the entry's marker names: its invariant receiver, and the
+    /// function its callee register holds, each through the register `aliases` name.
+    fn admit_marked_call(&mut self, frame: usize, aliases: &[Option<Register>], found: &mut EntryCalls, miss: &mut Option<ir::Block>) {
+        let call = self.inputs.unit.frames[frame];
+        let program = self.inputs.program;
+        let body = program.function(call.target.function as usize);
+        let numeric = restartable_numeric_function(program, body, body.instructions());
+        if !(call.recovery == super::lane_unit::CallRecovery::RestartCall && numeric)
+            && let Some(root) = aliases[usize::from(call.receiver)] {
+            let recovery = ReceiverRecovery::for_body(body);
+            if let Some((_, required)) = found.receivers.iter_mut().find(|(owner, _)| *owner == root) {
+                if recovery == ReceiverRecovery::Object { *required = recovery; }
+            } else { found.receivers.push((root, recovery)); }
+            found.call_receivers.insert(frame);
+        }
+        if call.alternative.is_none()
+            && numeric
+            && !self.closed_proves(frame)
+            && let Some(root) = aliases[usize::from(call.callee_register)] {
+            self.admit_callee_binding(root, call.target, found, miss);
+            found.calls.insert(frame);
+        }
+    }
+
+    /// Guards that the caller register `root` holds `target`'s callee, once per binding.
+    fn admit_callee_binding(&mut self, root: Register, target: super::lane_unit::CallTarget, found: &mut EntryCalls, miss: &mut Option<ir::Block>) {
+        let binding = (root, target);
+        if found.admitted.contains(&binding) { return; }
+        let callee = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
+        let matched = match target.callee {
+            CalleeBinding::Function => self.function_binding(callee, target.function),
+            CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => self.is_identity(callee, identity),
+        };
+        let exit = self.miss_block(miss);
+        emit_js_guard(&mut self.builder, matched, exit);
+        found.admitted.push(binding);
+    }
+
+    /// Binds each field site the unit's instructions use to its slot at entry, where the helpers are bound.
+    fn bind_entry_fields(&mut self, instructions: &[WideInstruction], loops: &[(usize, usize)], leaders: &BitSet,
+        miss: &mut Option<ir::Block>, object_table: Option<CheckedObjectTable>) -> smallvec::SmallVec<[(u16, FieldSlotBinding); INLINE_FIELD_BINDINGS]> {
+        let mut fields = smallvec::SmallVec::new();
+        if !matches!(self.inputs.helpers, LaneHelpers::Bound(..)) { return fields; }
+        for (site, repeated, writes) in self.entry_field_uses(instructions, loops, leaders) {
+            let exit = self.miss_block(miss);
+            let mut binding = emit_js_field_binding(&mut self.builder, self.values.payload, site, exit, object_table);
+            let slot = binding.slot.read(&mut self.builder);
+            binding.slot = FieldSlot::Bound(slot);
+            // A slot whose writes the run does not admit leaves only at its stores
+            // (`EmitFrame::bound_store`): the rest of the run, which reads it by shape, holds.
+            if writes != Type::NEVER { binding.admitted = Some(self.field_writes_admitted(&mut binding, writes)); }
+            // The extra entry arithmetic pays for repeated receiver loads.
+            // A one-off access keeps its cheaper storage-plus-slot form.
+            if repeated {
+                binding.arena = binding.arena.bind(&mut self.builder, slot);
+            }
+            fields.push((site, binding));
+        }
+        fields
+    }
+
+    /// Each field cache site the instructions use, whether a loop repeats its use, and the types the run stores through it.
+    fn entry_field_uses(&self, instructions: &[WideInstruction], loops: &[(usize, usize)], leaders: &BitSet)
+        -> smallvec::SmallVec<[(u16, bool, Type); INLINE_FIELD_BINDINGS]> {
+        let mut uses: smallvec::SmallVec<[(u16, bool, Type); INLINE_FIELD_BINDINGS]> = smallvec::SmallVec::new();
+        for (pc, instruction) in instructions.iter().enumerate() {
+            // An inlined call's later alternatives are entered by its switch, an edge
+            // the bytecode facts do not see: their sites bind too, or they would read
+            // through the VM's caches for the whole run.
+            if !self.analysis.facts.reached(pc) && !matches!(self.inputs.unit.origins[pc], super::lane_unit::Origin::Inlined { .. }) { continue; }
+            let repeated = loops.iter().any(|&(header, back)| (header..=back).contains(&pc));
+            for site in self.field_use_sites(instruction) {
+                let writes = self.site_write_domain(pc, instruction, site, instructions, leaders);
+                if let Some((_, reused, domain)) = uses.iter_mut().find(|(known, _, _)| *known == site) {
+                    *reused |= repeated;
+                    *domain = domain.join(writes);
+                } else { uses.push((site, repeated, writes)); }
+            }
+        }
+        uses
+    }
+
+    /// The field cache sites `instruction` accesses. A field chain names sequential sites, not alternatives for
+    /// one polymorphic access. Bind each distinct column once.
+    fn field_use_sites(&self, instruction: &WideInstruction) -> smallvec::SmallVec<[u16; 3]> {
+        let mut sites = smallvec::SmallVec::<[u16; 3]>::new();
+        match () {
+            _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) => match instruction.field_lookup() {
+                Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
+                Some(FieldLookup::Site(site)) => {
+                    let site = self.inputs.program.field_sites[site];
+                    sites.push(site.first.1);
+                    if let Some((_, cache)) = site.second { sites.push(cache); }
+                    if instruction.writes_current_this()
+                        && let Some((_, cache)) = site.sink { sites.push(cache); }
+                }
+                _ => {},
+            },
+            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => sites.push(instruction.cache_site_index()),
+            _ => {},
+        }
+        sites
+    }
+
+    /// The type the run stores through the field cache `site` of `instruction` at `pc`: the stored register's type, or
+    /// `ANY` through an inlined `this` write's sink, else none.
+    fn site_write_domain(&self, pc: usize, instruction: &WideInstruction, site: u16, instructions: &[WideInstruction], leaders: &BitSet) -> Type {
+        if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) {
+            self.analysis.facts.before(pc, instruction.register_a(), instructions, leaders,
+                &self.inputs.program.constants, &writes, self.analysis.native_calls).machine()
+        } else if instruction.writes_current_this()
+            && matches!(instruction.field_lookup(), Some(FieldLookup::Site(index))
+                if self.inputs.program.field_sites[index].sink.is_some_and(|(_, sink)| sink == site)) {
+            Type::ANY
+        } else { Type::NEVER }
     }
 
     /// Per receiver shape a field site folds, whether the receiver has it.
