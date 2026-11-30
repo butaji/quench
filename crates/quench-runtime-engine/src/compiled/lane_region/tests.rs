@@ -93,14 +93,7 @@ fn assert_entry_projection_admitted(source: &str, program: &ResidualProgram, cal
     let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
     let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
     loops.compute(&function, &cfg, &dom);
-    let calls: Vec<_> = function.layout.blocks().flat_map(|block|
-        function.layout.block_insts(block).map(move |inst| (block, inst))).filter(|&(_, inst)| {
-            if function.dfg.insts[inst].opcode() != ir::Opcode::CallIndirect { return false; }
-            let target = function.dfg.resolve_aliases(function.dfg.inst_args(inst)[0]);
-            let ir::ValueDef::Result(target, _) = function.dfg.value_def(target) else { return false };
-            matches!(function.dfg.insts[target], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm }
-                if imm.bits() as usize == addresses[LaneHelper::FunctionCapture as usize] as usize)
-        }).collect();
+    let calls = capture_calls(&function, addresses[LaneHelper::FunctionCapture as usize] as usize);
     assert_eq!(calls.len(), captures, "one shared capture projection per entry read");
     for (block, _) in calls {
         assert!(loops.innermost_loop(block).is_none(), "capture admission must precede the loop");
@@ -110,52 +103,71 @@ fn assert_entry_projection_admitted(source: &str, program: &ResidualProgram, cal
     assert!(!body.iter().any(|&inst| matches!(function.dfg.insts[inst],
         ir::InstructionData::FloatCompare { cond: FloatCC::Equal, .. })),
         "the admitted equality capture must not decode or compare f64 in the loop: {function}");
-    let entry_projection = |value| {
-        let mut pending = vec![value];
-        let mut seen = BTreeSet::new();
-        let mut origin = None;
-        while let Some(value) = pending.pop() {
-            let value = function.dfg.resolve_aliases(value);
-            if !seen.insert(value) { continue; }
-            match function.dfg.value_def(value) {
-                ir::ValueDef::Param(block, index) => {
-                    let before = pending.len();
-                    for predecessor in cfg.pred_iter(block) {
-                        for branch in function.dfg.insts[predecessor.inst]
-                            .branch_destination(&function.dfg.jump_tables, &function.dfg.exception_tables) {
-                            if branch.block(&function.dfg.value_lists) == block {
-                                let Some(value) = branch.args(&function.dfg.value_lists).nth(index)
-                                    .and_then(|arg| arg.as_value()) else { return false };
-                                pending.push(value);
-                            }
-                        }
-                    }
-                    if pending.len() == before { return false; }
-                }
-                ir::ValueDef::Result(inst, _) if function.dfg.insts[inst].opcode() == ir::Opcode::Ireduce
-                    && function.layout.inst_block(inst).is_some_and(|block| loops.innermost_loop(block).is_none()) => {
-                        if origin.is_some_and(|other| other != value) { return false; }
-                        origin = Some(value);
-                    }
-                _ => return false,
-            }
-        }
-        origin.is_some()
-    };
     assert!(body.iter().any(|&inst| {
         let ir::InstructionData::IntCompare { cond: IntCC::Equal, args, .. } = function.dfg.insts[inst]
             else { return false };
-        args.into_iter().any(|value| function.dfg.value_type(value) == types::I32 && entry_projection(value))
+        args.into_iter().any(|value| function.dfg.value_type(value) == types::I32 && entry_projected(&function, &cfg, &loops, value))
     }), "an entry-projected I32 capture must feed the native equality: {function}");
 }
 
-#[test]
-fn relation_capture_entry_preserves_noninteger_values_and_effects() {
-    for (operator, strict) in [("==", false), ("===", true)] {
-        for reversed in [false, true] {
-            let comparison = if reversed { format!("limit{operator}this.bits") }
-                else { format!("this.bits{operator}limit") };
-            let source = format!(r#"
+/// The calls of the capture admission `capture` names (its `Iconst` address feeds an indirect call), by block and instruction.
+fn capture_calls(function: &ir::Function, capture: usize) -> Vec<(ir::Block, ir::Inst)> {
+    function.layout.blocks().flat_map(|block|
+        function.layout.block_insts(block).map(move |inst| (block, inst))).filter(|&(_, inst)| {
+            if function.dfg.insts[inst].opcode() != ir::Opcode::CallIndirect { return false; }
+            let target = function.dfg.resolve_aliases(function.dfg.inst_args(inst)[0]);
+            let ir::ValueDef::Result(target, _) = function.dfg.value_def(target) else { return false };
+            matches!(function.dfg.insts[target], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm }
+                if imm.bits() as usize == capture)
+        }).collect()
+}
+
+/// Pushes the values the branches into `block` pass its parameter `index` (`cfg`'s predecessors). Whether every such branch
+/// passed a value, and at least one branch passed one.
+fn push_branch_arguments(function: &ir::Function, cfg: &cranelift_codegen::flowgraph::ControlFlowGraph, (block, index): (ir::Block, usize),
+    pending: &mut Vec<ir::Value>) -> bool {
+    let before = pending.len();
+    for predecessor in cfg.pred_iter(block) {
+        for branch in function.dfg.insts[predecessor.inst]
+            .branch_destination(&function.dfg.jump_tables, &function.dfg.exception_tables) {
+            if branch.block(&function.dfg.value_lists) == block {
+                let Some(value) = branch.args(&function.dfg.value_lists).nth(index)
+                    .and_then(|arg| arg.as_value()) else { return false };
+                pending.push(value);
+            }
+        }
+    }
+    pending.len() != before
+}
+
+/// Whether `value` is an int32 projection of one entry capture: its definitions reach one `Ireduce` outside the loops
+/// (`loops`), through the block parameters and branch arguments of the control flow (`cfg`).
+fn entry_projected(function: &ir::Function, cfg: &cranelift_codegen::flowgraph::ControlFlowGraph,
+    loops: &cranelift_codegen::loop_analysis::LoopAnalysis, value: ir::Value) -> bool {
+    let mut pending = vec![value];
+    let mut seen = BTreeSet::new();
+    let mut origin = None;
+    while let Some(value) = pending.pop() {
+        let value = function.dfg.resolve_aliases(value);
+        if !seen.insert(value) { continue; }
+        match function.dfg.value_def(value) {
+            ir::ValueDef::Param(block, index) => {
+                if !push_branch_arguments(function, cfg, (block, index), &mut pending) { return false; }
+            }
+            ir::ValueDef::Result(inst, _) if function.dfg.insts[inst].opcode() == ir::Opcode::Ireduce
+                && function.layout.inst_block(inst).is_some_and(|block| loops.innermost_loop(block).is_none()) => {
+                    if origin.is_some_and(|other| other != value) { return false; }
+                    origin = Some(value);
+                }
+            _ => return false,
+        }
+    }
+    origin.is_some()
+}
+
+/// The relation-capture program comparing the entry's `bits` to `limit` as `comparison` (`operator`, `strict` for `===`).
+fn relation_capture_source(comparison: &str, operator: &str, strict: bool) -> String {
+    format!(r#"
                 (function(){{
                     function make(limit){{class Entry{{constructor(){{this.bits=0;}}probe(){{return {comparison};}}}}
                         return {{entry:new Entry(),set(value){{limit=value;}},read(){{return limit;}}}};}}
@@ -182,19 +194,33 @@ fn relation_capture_entry_preserves_noninteger_values_and_effects() {
                     try{{cold(1);}}catch(error){{caught=error instanceof ReferenceError;}}if(!caught)throw 'tdz';
                     throw 42;
                 }})();
-            "#, usize::from(!strict), if strict { 0 } else { 7 }, usize::from(!strict), usize::from(!strict));
-            for typescript in [false, true] {
-                let program = if typescript { quench_runtime::Engine::specialize_typescript(&source, "relation-capture.cts") }
-                    else { quench_runtime::Engine::specialize(&source, "relation-capture.cjs") }.unwrap();
-                for mode in [quench_runtime::ExecutionMode::Interpreted, quench_runtime::ExecutionMode::Compiled] {
-                    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-                    vm.set_execution_mode(mode);
-                    vm.programs.enable_js_lane_methods();
-                    let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-                    assert_eq!(error.thrown_value(), Some(Value::integer(42)),
-                        "{operator}, reverse={reversed}, TS={typescript}, {mode:?}: {error}");
-                }
-            }
+            "#, usize::from(!strict), if strict { 0 } else { 7 }, usize::from(!strict), usize::from(!strict))
+}
+
+/// Runs the relation-capture program `source` as both sources and both execution modes, each of which throws 42.
+fn assert_relation_capture_throws(source: &str, operator: &str, reversed: bool) {
+    for typescript in [false, true] {
+        let program = if typescript { quench_runtime::Engine::specialize_typescript(source, "relation-capture.cts") }
+            else { quench_runtime::Engine::specialize(source, "relation-capture.cjs") }.unwrap();
+        for mode in [quench_runtime::ExecutionMode::Interpreted, quench_runtime::ExecutionMode::Compiled] {
+            let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
+            vm.set_execution_mode(mode);
+            vm.programs.enable_js_lane_methods();
+            let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
+            assert_eq!(error.thrown_value(), Some(Value::integer(42)),
+                "{operator}, reverse={reversed}, TS={typescript}, {mode:?}: {error}");
+        }
+    }
+}
+
+#[test]
+fn relation_capture_entry_preserves_noninteger_values_and_effects() {
+    for (operator, strict) in [("==", false), ("===", true)] {
+        for reversed in [false, true] {
+            let comparison = if reversed { format!("limit{operator}this.bits") }
+                else { format!("this.bits{operator}limit") };
+            let source = relation_capture_source(&comparison, operator, strict);
+            assert_relation_capture_throws(&source, operator, reversed);
         }
     }
 }
