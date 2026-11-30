@@ -14,6 +14,9 @@ pub struct AppendVec<T>(UnsafeCell<Storage<T>>);
 /// 7 MB of room for chunks its one stub would append, and kept it resident every eval).
 const MAPPED_HEADROOM_BYTES: usize = 64 << 10;
 
+/// The largest alignment a page-aligned mapping satisfies.
+const MAX_MAPPED_ALIGN: usize = 4096;
+
 enum Storage<T> {
     Heap(Vec<T>),
     /// `len` entries of `cap` at `ptr`, in a private anonymous mapping of `cap` entries.
@@ -49,7 +52,7 @@ impl<T> Storage<T> {
     #[cfg(unix)]
     fn mapped(entries: Vec<T>, cap: usize) -> Result<Self, Vec<T>> {
         let Some(bytes) = cap.checked_mul(size_of::<T>()).filter(|bytes| *bytes != 0) else { return Err(entries) };
-        if align_of::<T>() > 4096 {
+        if align_of::<T>() > MAX_MAPPED_ALIGN {
             return Err(entries);
         }
         // SAFETY: a fresh private anonymous mapping, owned by the storage until `Drop`.

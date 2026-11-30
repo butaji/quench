@@ -5,6 +5,9 @@ use super::{live_masks, register_dead, windows, RegisterSet, ROOT_MAP_REGISTERS}
 use crate::bytecode::{FieldSite, Function, Superinstruction};
 use std::mem::size_of_val;
 
+/// The words of a `Half` mask: the two `u64` chunks of a `u128`.
+const HALF_MASK_WORDS: usize = 2;
+
 /// A function's live registers before each instruction (`analyze`), held at the width they
 /// need: most functions use fewer than 64 registers, so their masks take half the space
 /// (V8-v7 RegExp: 95 KiB of masks at its heap's peak, all within 64 registers).
@@ -106,7 +109,7 @@ impl RegisterMasks {
         let per_set = RegisterSet::BITS as usize / WORD;
         match self {
             Self::Narrow(masks) => masks.get(pc).map(|&mask| if chunk == 0 { mask } else { 0 }),
-            Self::Half(masks) => masks.get(pc).map(|&mask| if chunk < 2 { (mask >> (WORD * chunk)) as u64 } else { 0 }),
+            Self::Half(masks) => masks.get(pc).map(|&mask| if chunk < HALF_MASK_WORDS { (mask >> (WORD * chunk)) as u64 } else { 0 }),
             Self::Wide(masks) => masks.get(pc).map(|set| set.word(chunk)),
             Self::Windowed { windows, masks } => masks.get(pc * usize::from(*windows) + chunk / per_set).map(|set| set.word(chunk % per_set)),
         }

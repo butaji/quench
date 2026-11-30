@@ -239,9 +239,12 @@ pub fn into(instruction: WideInstruction, frame: &Frame<'_>) -> Option<smallvec:
 
 /// How many caller instructions `into` makes of `instruction` where `value_is_result` says whether the value it
 /// returns is in the call's result register already.
+/// The instructions an always-completing continuation takes.
+const ALWAYS_COMPLETION_LENGTH: u32 = 2;
+
 pub fn length(instruction: WideInstruction, completion: Completion, value_is_result: bool) -> u32 {
     let completing = match completion {
-        Completion::Always => 2,
+        Completion::Always => ALWAYS_COMPLETION_LENGTH,
         Completion::Elide { last } => u32::from(!value_is_result) + u32::from(!last),
     };
     match (instruction.op() == Op::Return, returns_result(instruction)) {
