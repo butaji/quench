@@ -3141,6 +3141,7 @@ fn store_lane_view<'s>(
 ) -> *const crate::vm::engine_types::LaneView {
     view.get_or_init(|| {
         // Only a loop tier reads the masks; a collection derives them otherwise.
+        crate::clock::note_lowered(code.code.len());
         let live = || entry.residual.shared_register_root_masks(function);
         entry.residual.pin_tier0(function as usize);
         let view = derive(code, &entry.constants, entry.residual.kind, &live, &entry.residual.field_sites);

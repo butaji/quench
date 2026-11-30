@@ -2075,7 +2075,13 @@ static LANE_FUEL: TlsCell<*mut u32> = TlsCell(std::cell::Cell::new(std::ptr::nul
 /// termination request from another thread waits (it raises the floor, which the visit reads).
 const LANE_FUEL_BATCH: u32 = 4096;
 
-
+/// The backward jumps a lane run takes to its next safepoint visit: `LANE_FUEL_BATCH`, or the
+/// warmup's eighth of it while the process boots (`clock::lane_fuel`). A safepoint is the
+/// finest point a host's pace can act at, and a warmup faults code in far faster than a run
+/// reuses it.
+pub(super) fn lane_fuel() -> u32 {
+    quench_runtime::clock::lane_fuel(quench_runtime::clock::WARMUP_FUEL_BATCH, LANE_FUEL_BATCH)
+}
 
 /// A lane run's raised floor (`Vm::enter_lane_floor`): the VM's floor cell, and the cell and
 /// floor of the run it nests in, which leaving restores.

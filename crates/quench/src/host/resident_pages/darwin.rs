@@ -92,14 +92,25 @@ impl Region {
     }
 }
 
+/// The main image's admitted `__TEXT` (start, size): proved once, the first time a release
+/// takes it. A release remaps the same address, size and protections, and nothing else maps
+/// the main image, so the admission holds for the process's lifetime; a release whose first
+/// admission fails is not cached, and tries again.
+static ADMITTED: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
+
+/// The main image's `__TEXT` when it admits the release (`Region::is_main_text`), proved at
+/// most once.
 #[allow(deprecated)] // libc's public Darwin task/dyld declarations match the SDK.
-fn remap_main_text() -> bool {
+fn main_text_range() -> Option<(usize, usize)> {
+    if let Some(range) = ADMITTED.get() {
+        return Some(*range);
+    }
     let mut size = 0;
     // SAFETY: dyld owns the main image and getsegmentdata reads its load commands.
     let (header, start, page) = unsafe {
         let header = libc::_dyld_get_image_header(0);
         if header.is_null() {
-            return false;
+            return None;
         }
         (
             header,
@@ -107,14 +118,22 @@ fn remap_main_text() -> bool {
             libc::sysconf(libc::_SC_PAGESIZE),
         )
     };
-    let Ok(page) = usize::try_from(page) else {
-        return false;
-    };
+    let page = usize::try_from(page).ok()?;
     if start != header as usize
         || Region::read(start).is_none_or(|region| !region.is_main_text(start, size, page))
     {
-        return false;
+        return None;
     }
+    let range = (start, size);
+    let _ = ADMITTED.set(range);
+    Some(range)
+}
+
+#[allow(deprecated)] // libc's public Darwin task/dyld declarations match the SDK.
+fn remap_main_text() -> bool {
+    let Some((start, size)) = main_text_range() else {
+        return false;
+    };
     let mut target = start as u64;
     let (mut current, mut maximum) = (0, 0);
     // SAFETY: this is one complete, unwired, private RX/RX main-image region, not a
@@ -193,7 +212,12 @@ mod tests {
             remap_main_text(),
             "the test host must admit its live main text"
         );
-        // Admission after remapping checks the complete region and unchanged permissions.
+        // Admission is proved once (`main_text_range`), so the region the second release remaps
+        // is the first's, still one complete private region with unchanged permissions.
+        let (start, size) = main_text_range().expect("the admitted range");
+        assert_eq!(Some((start, size)), main_text_range());
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+        assert!(Region::read(start).is_some_and(|region| region.is_main_text(start, size, page)));
         assert!(remap_main_text());
     }
 }

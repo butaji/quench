@@ -240,6 +240,7 @@ impl Vm {
     /// next instruction.
     #[inline(always)]
     fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, span: usize) {
+        crate::clock::note_general_jump();
         let Some(hot) = cursor.back_edges.as_mut() else {
             return;
         };

@@ -1594,7 +1594,6 @@ function-lines crates/quench/src/host/node_host/snapshot.rs::tests::restored_mod
 function-lines crates/quench/src/host/resident_pages.rs::loaded_segments 54
 function-lines crates/quench/src/host/resident_pages.rs::map_read_only_file 43
 function-lines crates/quench/src/host/resident_pages.rs::map_touched_pages_only 50
-function-lines crates/quench/src/host/resident_pages/darwin.rs::remap_main_text 48
 function-lines crates/quench/src/host/shared_vm.rs::NodeHost::import_location 112
 function-lines crates/quench/src/host/shared_vm.rs::NodeHost::module_source 64
 function-lines crates/quench/src/host/shared_vm.rs::NodeHost::resolve_filesystem_import 85

@@ -398,8 +398,9 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
         if (*cx).backedges_left.is_some() {
             (*cx).fuel = 0;
         } else {
-            (*cx).fuel = LANE_FUEL_BATCH;
-            quench_runtime::clock::note_backedges(LANE_FUEL_BATCH);
+            let fuel = lane_fuel();
+            (*cx).fuel = fuel;
+            quench_runtime::clock::note_backedges(fuel);
         }
     }
     count_backedge(cx);
