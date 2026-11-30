@@ -24,7 +24,7 @@ use std::arch::x86_64::{
 use error_message::json_syntax_message;
 use heap_builder::{short_run_ends, JsonBuildError, JsonHeapBuilder, JsonRevivalBuilder, JsonSnapshot};
 use parse_stacks::{JsonFrame, JsonStacks};
-pub(super) use heap_builder::JsonParseCache;
+pub(super) use heap_builder::parse_cache::JsonParseCache;
 
 const JSON_NULL_INITIAL: u16 = b'n' as u16;
 const JSON_TRUE_INITIAL: u16 = b't' as u16;

@@ -1,6 +1,12 @@
 //! The heap side of JSON.parse: values built as the parse goes, objects taking the layout
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
+pub(super) mod parse_cache;
+use parse_cache::{JsonParseCache, JsonParseState};
+
+mod snapshot_nodes;
+pub(super) use snapshot_nodes::{JsonNode, JsonSnapshot};
+
 use super::*;
 
 /// A layout a parse met: the shape objects whose keys led here take, and the edge its latest
@@ -54,94 +60,6 @@ pub(super) struct JsonHeapBuilder<'v> {
 
 /// What JSON parses learn and later parses reuse (`JsonParseState`), boxed so a parse takes
 /// it from the VM and hands it back by moving one pointer.
-#[derive(Default)]
-pub(crate) struct JsonParseCache(Option<Box<JsonParseState>>);
-
-/// What JSON parses learn and later parses reuse: the layouts their objects took, their keys'
-/// atoms and their strings, as V8 keeps a JSON key list's map transitions. A collection
-/// renumbers shapes and frees the values, so these hold only within one collection epoch of
-/// one realm; atoms outlive collections, so `ascii_keys` stays.
-#[derive(Default)]
-struct JsonParseState {
-    /// The collection epoch and object prototype the layouts and strings belong to.
-    owner: Option<(u64, Value)>,
-    /// The layouts parses met, `JSON_EMPTY_LAYOUT` first, and the keys added to them.
-    layouts: Vec<JsonLayout>,
-    edges: Vec<JsonLayoutEdge>,
-    /// The first edge the latest object of each context took: objects that are the value
-    /// of one member, directly or within arrays, mostly share a layout, as V8's parse expects
-    /// of an array's elements. The context of an object under a member is one past the
-    /// edge of that member's key; `JSON_ROOT_CONTEXT` precedes them.
-    first_keys: Vec<u32>,
-    /// The edge of each (layout, key) add, for a key other than the one expected.
-    edge_index: rustc_hash::FxHashMap<(u32, Atom), u32>,
-    /// The ASCII text of each edge's key.
-    key_bytes: Vec<u8>,
-    /// The atom of each ASCII key parses met outside the expected edges: a JSON text
-    /// repeats a few keys, which this hashes a word at a time instead of interning unit by
-    /// unit (`intern_unit_run_atom`). Atoms outlive every collection.
-    ascii_keys: rustc_hash::FxHashMap<Box<[u8]>, Atom>,
-    /// The string value made of each ASCII run of the text parses met, with the run's
-    /// bytes in `string_bytes`: a string has no identity, so a run the text repeats takes
-    /// the value made once, as V8 internalizes a JSON text's repeated strings. The table
-    /// holds copies of the distinct runs, so the builder borrows nothing of the text.
-    strings: hashbrown::HashTable<(Range<u32>, Value)>,
-    string_bytes: Vec<u8>,
-    /// The stacks each parse gathers members on, empty between parses: their storage stays
-    /// for the next parse (`JsonBuilder::stacks`).
-    stacks: JsonStacks<Value, Atom, JsonObjectLayout>,
-}
-
-/// Bytes of keys and strings past which the cache is dropped rather than kept: a large text
-/// (a data literal) would otherwise stay resident through its strings.
-const JSON_CACHE_BYTES: usize = 1 << 16;
-/// Bytes of key and string text one layout edge may stand for: the edges a cache keeps are
-/// bounded by the cache's byte budget divided by this.
-const JSON_CACHE_BYTES_PER_EDGE: usize = 16;
-/// Distinct keys past which the atom table is cleared at the end of a parse, so texts with
-/// ever-new keys do not grow it without bound. Atoms are re-interned on their next use.
-const JSON_CACHE_KEYS: usize = 1 << 12;
-
-impl JsonParseState {
-    /// Readies this cache for a parse in `epoch` of the realm of `object_prototype`, whose
-    /// empty object takes `empty_shape()`: emptied of other epochs' layouts and strings.
-    #[inline(always)]
-    fn prepare(&mut self, epoch: u64, object_prototype: Value, empty_shape: impl FnOnce() -> u32) {
-        if self.owner != Some((epoch, object_prototype)) {
-            self.renew(epoch, object_prototype, empty_shape());
-        }
-    }
-
-    /// `prepare` of a cache another epoch or realm filled.
-    #[cold]
-    fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: u32) {
-        self.owner = Some((epoch, object_prototype));
-        self.layouts.clear();
-        self.layouts.push(JsonLayout { shape: empty_shape, expected: JSON_UNPLANNED });
-        self.edges.clear();
-        self.first_keys.clear();
-        self.first_keys.push(JSON_UNPLANNED);
-        self.edge_index.clear();
-        self.key_bytes.clear();
-        self.strings.clear();
-        self.string_bytes.clear();
-    }
-
-    /// Clears the atom table once it holds more keys than `JSON_CACHE_KEYS`, which keeps the
-    /// table from growing with every distinct key of every text parsed.
-    fn trim_keys(&mut self) {
-        if self.ascii_keys.len() > JSON_CACHE_KEYS {
-            self.ascii_keys.clear();
-        }
-    }
-
-    /// Whether the cache is within its byte and edge budgets, so the next parse keeps it.
-    fn small(&self) -> bool {
-        self.key_bytes.len() + self.string_bytes.len() <= JSON_CACHE_BYTES
-            && self.edges.len() <= JSON_CACHE_BYTES / JSON_CACHE_BYTES_PER_EDGE
-    }
-}
-
 pub(super) enum JsonBuildError {
     Parse(JsonParseError),
     Runtime(JsError),
@@ -417,75 +335,6 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     fn keep_stacks(&mut self, mut stacks: JsonStacks<Value, Atom, JsonObjectLayout>) {
         stacks.clear();
         self.cache.stacks = stacks;
-    }
-}
-
-/// A node of the parse-time snapshot (`JsonSnapshot`): a primitive, or a container whose
-/// children are a range of the snapshot's flat arrays.
-enum JsonNode {
-    /// A primitive's parse-time value, and the range of its token in the text the parse read:
-    /// UTF-8 bytes of an unflattened host text, else code units.
-    Primitive { value: Value, source: Range<usize> },
-    /// An array: its children's range in `JsonSnapshot::children`, by index.
-    Array(Range<usize>),
-    /// An object: its (key, child) range in `JsonSnapshot::members`, in source order. A key
-    /// the text repeats appears more than once, and the last of its entries wins.
-    Object(Range<usize>),
-}
-
-/// The parse-time snapshot of a JSON text that a reviver walks (`json_internalize`), taken by the
-/// same parse that builds the heap values. Nodes are indices into one arena, and a container's
-/// children are contiguous in the flat arrays, so the snapshot holds no boxed trees. A string
-/// primitive's value is rooted (`roots`) until the walk ends, because the reviver may collect.
-pub(super) struct JsonSnapshot {
-    /// The text parsed, which the source text of a primitive is sliced from.
-    text: JsString,
-    nodes: Vec<JsonNode>,
-    children: Vec<u32>,
-    members: Vec<(Atom, u32)>,
-    /// The roots of the string primitives' values; the caller releases them.
-    pub(super) roots: Vec<crate::heap::RootId>,
-    /// The node of the parse's root value.
-    pub(super) root: u32,
-}
-
-impl JsonSnapshot {
-    /// The value and the source range of the primitive at `node`; `None` for a container.
-    pub(super) fn primitive(&self, node: u32) -> Option<(Value, Range<usize>)> {
-        match &self.nodes[node as usize] {
-            JsonNode::Primitive { value, source } => Some((*value, source.clone())),
-            JsonNode::Array(_) | JsonNode::Object(_) => None,
-        }
-    }
-
-    /// The child of the array at `node` at `index`; `None` for a primitive or an object.
-    pub(super) fn array_child(&self, node: u32, index: usize) -> Option<u32> {
-        match &self.nodes[node as usize] {
-            JsonNode::Array(range) => self.children[range.clone()].get(index).copied(),
-            JsonNode::Primitive { .. } | JsonNode::Object(_) => None,
-        }
-    }
-
-    /// The child of the object at `node` for `key`: the last entry of that key, as the object's
-    /// value for it is; `None` for a primitive or an array.
-    pub(super) fn object_child(&self, node: u32, key: Atom) -> Option<u32> {
-        match &self.nodes[node as usize] {
-            JsonNode::Object(range) => self.members[range.clone()]
-                .iter()
-                .rev()
-                .find(|(name, _)| *name == key)
-                .map(|(_, child)| *child),
-            JsonNode::Primitive { .. } | JsonNode::Array(_) => None,
-        }
-    }
-
-    /// The source text of the token `source` spans, sliced from the text parsed. Only a
-    /// reviver that is handed the source makes this string.
-    pub(super) fn source_text(&self, source: Range<usize>) -> JsString {
-        match self.text.unflattened_host() {
-            Some(host) => JsString::from_str(&host[source]),
-            None => JsString::from_unit_run(self.text.units().slice(source)),
-        }
     }
 }
 
