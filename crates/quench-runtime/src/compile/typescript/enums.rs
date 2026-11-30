@@ -6,6 +6,13 @@
 use oxc_ast::ast::*;
 use rustc_hash::FxHashMap;
 
+/// The bits of a bitwise shift count that JavaScript keeps (`x << y` shifts by `y & 31`).
+const SHIFT_COUNT_MASK: i64 = 31;
+/// The quote characters around a quoted string.
+const QUOTES: usize = 2;
+/// The first code point that must be escaped as `\uXXXX`: the control characters below it.
+const FIRST_PRINTABLE_CODE_POINT: u32 = 0x20;
+
 #[derive(Clone)]
 pub(super) enum Value {
     Number(f64),
@@ -92,7 +99,7 @@ fn binary_fold(binary: &BinaryExpression<'_>, enum_name: &str, known: &FxHashMap
     }
     let (Value::Number(a), Value::Number(b)) = (left, right) else { return None };
     let (ia, ib) = (crate::value::number_to_i32(a), crate::value::number_to_i32(b));
-    let shift = (b as i64 & 31) as u32;
+    let shift = (b as i64 & SHIFT_COUNT_MASK) as u32;
     Some(Value::Number(match binary.operator {
         BinaryOperator::Addition => a + b,
         BinaryOperator::Subtraction => a - b,
@@ -122,13 +129,13 @@ pub(super) fn display(value: &Value) -> Option<String> {
 }
 
 pub(super) fn quote(text: &str) -> String {
-    let mut quoted = String::with_capacity(text.len() + 2);
+    let mut quoted = String::with_capacity(text.len() + QUOTES);
     quoted.push('"');
     for character in text.chars() {
         match character {
             '"' => quoted.push_str("\\\""),
             '\\' => quoted.push_str("\\\\"),
-            character if (character as u32) < 0x20 || matches!(character, '\u{2028}' | '\u{2029}') => {
+            character if (character as u32) < FIRST_PRINTABLE_CODE_POINT || matches!(character, '\u{2028}' | '\u{2029}') => {
                 quoted.push_str(&format!("\\u{:04x}", character as u32));
             }
             character => quoted.push(character),

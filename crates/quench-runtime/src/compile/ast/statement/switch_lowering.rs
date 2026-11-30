@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The factor by which a dense int switch's span may exceed its distinct label count: at
+/// least half of the span must be labelled.
+const DENSE_SWITCH_SPAN_FACTOR: i64 = 2;
+
 impl FunctionCompiler<'_, '_> {
     /// The operand of `switch (typeof x)` whose every case is a string literal or `default`:
     /// each case then tests the index of its name among `TYPEOF_NAMES` against the index of
@@ -59,7 +63,7 @@ impl FunctionCompiler<'_, '_> {
         let mut distinct: Vec<i32> = labels.iter().map(|(label, _)| *label).collect();
         distinct.sort_unstable();
         distinct.dedup();
-        (span <= MAXIMUM_SPAN && distinct.len() as i64 * 2 >= span).then_some(labels)
+        (span <= MAXIMUM_SPAN && distinct.len() as i64 * DENSE_SWITCH_SPAN_FACTOR >= span).then_some(labels)
     }
 
     /// The selector and branch table of a dense int switch (`IntCaseIndex`, `WasmBranchTable`): one `Jump` per label slot

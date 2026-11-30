@@ -12,6 +12,9 @@ use super::admit::Export;
 use super::enums::{self, Computed, Member, Value};
 use super::namespace_ast;
 
+/// The object properties an enum member emits: its key, and the reverse mapping of a number.
+const MAX_PROPERTIES_PER_MEMBER: usize = 2;
+
 /// The statements of enum `name`. `first`: the name's first declaration; `lexical`: the
 /// enclosing list's generated bindings are `let`; `values`: the runtime initializers in
 /// member order.
@@ -149,7 +152,7 @@ impl<'a> Emit<'a> {
     /// The object literal of an enum whose members all fold to exact values, with each
     /// number's reverse mapping; None when a member does not.
     fn object(&self, members: &[(String, Member)]) -> Option<Expression<'a>> {
-        let mut properties = ArenaVec::<ObjectPropertyKind<'a>>::with_capacity_in(members.len() * 2, &self.allocator);
+        let mut properties = ArenaVec::<ObjectPropertyKind<'a>>::with_capacity_in(members.len() * MAX_PROPERTIES_PER_MEMBER, &self.allocator);
         for (member, value) in members {
             let Member::Constant(value) = value else { return None };
             let text = enums::display(value)?;
