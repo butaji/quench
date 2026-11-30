@@ -47,6 +47,19 @@ pub const CLASS_COUNT_SHIFT: u32 = u32::BITS;
 pub const CASE_BIT: usize = 0x20;
 /// `Machine`'s unbounded count (`machine::UNBOUNDED`).
 const UNBOUNDED: u32 = machine::UNBOUNDED;
+/// The stage's subject pointer and length slots in `p`.
+const SUBJECT_SLOT: usize = 2;
+const LENGTH_SLOT: usize = 3;
+/// A frame's second word.
+const FRAME_SECOND_WORD: usize = 2;
+/// A bit set's word width in bits, and the mask of a unit's bit index within its word.
+const BITS_PER_MASK_WORD: usize = 64;
+const MASK_BIT_INDEX_MASK: usize = 63;
+/// The assertion codes past the first two (`assertion`'s order).
+const ASSERTION_START_BUFFER: u8 = 2;
+const ASSERTION_END_BUFFER: u8 = 3;
+const ASSERTION_END_BUFFER_OPTIONAL_NEWLINE: u8 = 4;
+const ASSERTION_BOUNDARY: u8 = 5;
 
 /// The class-ends leaf's signature (`native_class_ends`).
 type ClassEnds = unsafe extern "C" fn(usize, usize, *const u8, usize, usize, *mut usize, *mut usize, usize) -> usize;
@@ -81,10 +94,10 @@ pub(crate) const fn assertion(code: u8) -> Assertion {
     match code {
         0 => Assertion::Start,
         1 => Assertion::End,
-        2 => Assertion::StartBuffer,
-        3 => Assertion::EndBuffer,
-        4 => Assertion::EndBufferOptionalNewline,
-        5 => Assertion::Boundary,
+        ASSERTION_START_BUFFER => Assertion::StartBuffer,
+        ASSERTION_END_BUFFER => Assertion::EndBuffer,
+        ASSERTION_END_BUFFER_OPTIONAL_NEWLINE => Assertion::EndBufferOptionalNewline,
+        ASSERTION_BOUNDARY => Assertion::Boundary,
         _ => Assertion::NonBoundary,
     }
 }
@@ -129,7 +142,7 @@ impl Stencil {
             let frame = top as *mut usize;
             *frame = id;
             *frame.add(1) = first;
-            *frame.add(2) = second;
+            *frame.add(FRAME_SECOND_WORD) = second;
         }
         self.s.p[1] = after;
     }
@@ -202,7 +215,7 @@ impl Stencil {
 
     #[inline(always)]
     pub(crate) fn mask_has([low, high]: [u64; 2], unit: usize) -> bool {
-        (if unit & 64 == 0 { low } else { high }) >> (unit & 63) & 1 != 0 // a select: an indexed pair spills
+        (if unit & BITS_PER_MASK_WORD == 0 { low } else { high }) >> (unit & MASK_BIT_INDEX_MASK) & 1 != 0 // a select: an indexed pair spills
     }
 }
 
@@ -214,7 +227,7 @@ impl MatchStage for Stencil {
 
     #[inline(always)]
     fn length(&mut self) -> usize {
-        self.s.p[3]
+        self.s.p[LENGTH_SLOT]
     }
 
     #[inline(always)]
@@ -240,7 +253,7 @@ impl MatchStage for Stencil {
     #[inline(always)]
     fn unit_at(&mut self, index: usize) -> usize {
         // SAFETY: the subject holds `index`, which lies before its length.
-        unsafe { usize::from(*(self.s.p[2] as *const u8).add(index)) }
+        unsafe { usize::from(*(self.s.p[SUBJECT_SLOT] as *const u8).add(index)) }
     }
 
     /// An ASCII subject's unit: a literal at or past 128 matches none, a set by its ASCII table.
@@ -326,7 +339,7 @@ impl Machine for Stencil {
 
     #[inline(always)]
     fn ceiling(&mut self, position: usize, count: u32) -> usize {
-        let length = self.s.p[3];
+        let length = self.s.p[LENGTH_SLOT];
         if count == UNBOUNDED {
             return length;
         }
@@ -461,7 +474,7 @@ impl Machine for Stencil {
         // SAFETY: the record's leaf is `native_class_ends`, the classes its program's.
         let ends = unsafe {
             let leaf: ClassEnds = core::mem::transmute(self.program.class_ends);
-            leaf(self.program.classes, (class as usize) << 1 | backward as usize, self.s.p[2] as *const u8, self.s.p[3], position, top as *mut usize, self.context(CONTEXT_STACK_END) as *mut usize, choice)
+            leaf(self.program.classes, (class as usize) << 1 | backward as usize, self.s.p[SUBJECT_SLOT] as *const u8, self.s.p[LENGTH_SLOT], position, top as *mut usize, self.context(CONTEXT_STACK_END) as *mut usize, choice)
         };
         if ends == CLASS_OVERFLOW {
             self.overflowed = true;
