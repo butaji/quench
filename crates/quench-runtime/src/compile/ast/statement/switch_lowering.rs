@@ -105,18 +105,9 @@ impl FunctionCompiler<'_, '_> {
         let int_labels = typeof_operand.is_none().then(|| Self::dense_int_switch_labels(item)).flatten();
         let mut dense_edges = Vec::new();
         let no_match = if let Some(strings) = string_cases {
-            // Every test is a string literal, which evaluates to itself without effects: one
-            // selector finds the first case `===` the discriminant, and a table enters it.
-            let count = strings.len();
-            let start = self.owner.constant_run(strings);
-            let discriminant = self.load_atom(discriminant_binding);
-            let selector = self.reg();
-            self.emit(Op::StringCaseIndex, selector, count as u16, discriminant, start);
-            self.emit(Op::WasmBranchTable, selector, 0, 0, count as u32);
-            for case in &item.cases {
-                case_edges.push(case.test.as_ref().map(|_| self.emit(Op::Jump, 0, 0, 0, 0)));
-            }
-            self.emit(Op::Jump, 0, 0, 0, 0)
+            let (edges, no_match) = self.string_case_edges(item, strings, discriminant_binding);
+            case_edges = edges;
+            no_match
         } else if let Some(labels) = int_labels {
             // Dense int labels: one selector finds the label's slot, a branch table enters its `Jump`.
             for _ in &item.cases { case_edges.push(None); }
@@ -124,39 +115,9 @@ impl FunctionCompiler<'_, '_> {
             dense_edges = edges;
             no_match
         } else {
-            // Every case test is an expression evaluated before any clause body runs, so no
-            // statement boundary releases this register before the last test reads it: one load
-            // serves every comparison, not one per case (`switch (node.kind)` with dozens of
-            // cases tests them in turn).
-            let discriminant = item
-                .cases
-                .iter()
-                .any(|case| case.test.is_some())
-                .then(|| self.load_atom(discriminant_binding));
-            for case in &item.cases {
-                case_edges.push(case.test.as_ref().and_then(|test| {
-                    let test = match (typeof_operand, test) {
-                        (Some(_), Expression::StringLiteral(name)) => {
-                            let index = crate::bytecode::typeof_name_index(name.value.as_str())?;
-                            self.constant_operand(Constant::Number(index as f64))
-                        }
-                        _ => match binding_time::expression(test) {
-                            Some(constant) => self.constant_operand(constant),
-                            None => Operand::register(self.expression(test)),
-                        },
-                    };
-                    let discriminant = discriminant.expect("a case with a test loaded the discriminant");
-                    // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
-                    Some(self.emit(
-                        Op::JumpBinaryFalse,
-                        BinaryOperator::StrictInequality as u16,
-                        Operand::register(discriminant).0,
-                        test.0,
-                        0,
-                    ))
-                }));
-            }
-            self.emit(Op::Jump, 0, 0, 0, 0)
+            let (edges, no_match) = self.comparison_case_edges(item, typeof_operand, discriminant_binding);
+            case_edges = edges;
+            no_match
         };
         self.push_control(ControlKind::Switch, None);
         let mut targets = Vec::with_capacity(item.cases.len());
@@ -183,5 +144,64 @@ impl FunctionCompiler<'_, '_> {
         self.patch_edges(&control.breaks, end);
         self.resolve_control_destinations(&control, end, None);
         self.pop_lexical_scope();
+    }
+
+    /// The case edges of a switch whose every test is a string literal: one selector finds the
+    /// first case `===` the discriminant, and a table enters it.
+    fn string_case_edges(&mut self, item: &SwitchStatement<'_>, strings: Vec<Constant>, discriminant_binding: Atom) -> (Vec<Option<usize>>, usize) {
+        // Every test is a string literal, which evaluates to itself without effects: one
+        // selector finds the first case `===` the discriminant, and a table enters it.
+        let mut case_edges = Vec::with_capacity(item.cases.len());
+        let count = strings.len();
+        let start = self.owner.constant_run(strings);
+        let discriminant = self.load_atom(discriminant_binding);
+        let selector = self.reg();
+        self.emit(Op::StringCaseIndex, selector, count as u16, discriminant, start);
+        self.emit(Op::WasmBranchTable, selector, 0, 0, count as u32);
+        for case in &item.cases {
+            case_edges.push(case.test.as_ref().map(|_| self.emit(Op::Jump, 0, 0, 0, 0)));
+        }
+        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        (case_edges, no_match)
+    }
+
+    /// The case edges of a switch whose tests are compared in turn against one loaded
+    /// discriminant (`typeof` switches compare the index of their name instead).
+    fn comparison_case_edges(&mut self, item: &SwitchStatement<'_>, typeof_operand: Option<&Expression<'_>>, discriminant_binding: Atom) -> (Vec<Option<usize>>, usize) {
+        let mut case_edges = Vec::with_capacity(item.cases.len());
+        // Every case test is an expression evaluated before any clause body runs, so no
+        // statement boundary releases this register before the last test reads it: one load
+        // serves every comparison, not one per case (`switch (node.kind)` with dozens of
+        // cases tests them in turn).
+        let discriminant = item
+            .cases
+            .iter()
+            .any(|case| case.test.is_some())
+            .then(|| self.load_atom(discriminant_binding));
+        for case in &item.cases {
+            case_edges.push(case.test.as_ref().and_then(|test| {
+                let test = match (typeof_operand, test) {
+                    (Some(_), Expression::StringLiteral(name)) => {
+                        let index = crate::bytecode::typeof_name_index(name.value.as_str())?;
+                        self.constant_operand(Constant::Number(index as f64))
+                    }
+                    _ => match binding_time::expression(test) {
+                        Some(constant) => self.constant_operand(constant),
+                        None => Operand::register(self.expression(test)),
+                    },
+                };
+                let discriminant = discriminant.expect("a case with a test loaded the discriminant");
+                // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
+                Some(self.emit(
+                    Op::JumpBinaryFalse,
+                    BinaryOperator::StrictInequality as u16,
+                    Operand::register(discriminant).0,
+                    test.0,
+                    0,
+                ))
+            }));
+        }
+        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        (case_edges, no_match)
     }
 }
