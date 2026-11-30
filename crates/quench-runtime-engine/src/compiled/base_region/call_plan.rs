@@ -41,6 +41,9 @@ use crate::ext_traits::*;
 pub(crate) mod inline;
 pub(crate) mod chain;
 pub(crate) mod builtin;
+
+/// The most arguments a native call's row computes from (`Math.min(a, b)`, `parseInt(s, radix)`).
+pub(crate) const MAX_NATIVE_ARGUMENTS: u16 = 2;
 use builtin::BuiltinCall;
 pub(crate) use chain::ChainRead;
 use chain::chained_reads;

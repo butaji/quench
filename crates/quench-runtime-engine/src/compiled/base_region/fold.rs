@@ -9,7 +9,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
-use super::call_plan::{CallForm, CallShape};
+use super::call_plan::{CallForm, CallShape, MAX_NATIVE_ARGUMENTS};
 
 /// A field read folded into the call that invokes it: the read's PC, the call's, the call's row (which leaves at the read) and a
 /// returning call's completion.
@@ -62,7 +62,7 @@ fn fold_at(region: &LoopRegion, known: Known<'_>, plans: &impl Fn(WideInstructio
     let (plain, returning) = code[j].split_return();
     let shape = CallShape { returning, ..CallShape::of(at, plain, CallForm::Plain) };
     // One or two arguments: `row_of` takes exactly the arity the native's operation reads (`Math.sqrt(x)`, `Math.min(i, 777)`).
-    (shape.callee == callee && shape.this == receiver && (1..=2).contains(&shape.argc) && j + 1 < code.len() && !region.is_live(at + 1, callee)).then_some(())?;
+    (shape.callee == callee && shape.this == receiver && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc) && j + 1 < code.len() && !region.is_live(at + 1, callee)).then_some(())?;
     (reads.iter().all(|register| !writes.contains(register)) && !writes.contains(&receiver) && !writes.contains(&callee) && !reads.contains(&callee)).then_some(())?;
     let row = Decoded { holder: Some(holder), cell, ..row_of(native, &shape)? };
     let completion = shape.returning.then(|| Decoded { a: Some(Source::Register(shape.result)), ..Decoded::step(Step::Return, None) });

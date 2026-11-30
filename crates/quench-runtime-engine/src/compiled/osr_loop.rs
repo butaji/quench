@@ -2273,6 +2273,9 @@ fn exits_before_effects(instruction: WideInstruction) -> bool { !lowered_nativel
 /// The register a native run defines at an instruction: an exit's definition is the VM's.
 fn native_definition(at: WideInstruction) -> Option<Register> { at.defined_register().filter(|_| lowered_natively(at)) }
 
+/// The most successors an instruction has: a conditional jump's taken and fall-through PCs.
+const MAX_SUCCESSORS: usize = 2;
+
 /// The region PCs control continues at from the instruction at `pc`, and the PCs outside it
 /// where the lane resumes; as lowered.
 fn successors(region: &LoopRegion, pc: u32) -> Vec<u32> {
@@ -2280,7 +2283,7 @@ fn successors(region: &LoopRegion, pc: u32) -> Vec<u32> {
     if exits_before_effects(instruction) {
         return Vec::new();
     }
-    let mut successors = Vec::with_capacity(2);
+    let mut successors = Vec::with_capacity(MAX_SUCCESSORS);
     quench_runtime::bytecode::for_each_instruction_successor(pc as usize, instruction, |successor| {
         successors.push(successor as u32);
     });
