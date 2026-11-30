@@ -23,6 +23,11 @@ pub const DISPATCH_ALLOWANCE: f64 = 6.0;
 const SAME_RECORDS: f64 = 0.5;
 const SAME_COUNT: f64 = 0.5;
 const SAME_FRACTION: f64 = 0.001;
+/// The scale a ratcheted count rounds to: one decimal place.
+const TENTHS: f64 = 10.0;
+/// The columns of a floor row after the op's name: its records, then the b-jit and default ceilings.
+const B_JIT_COLUMN: usize = 2;
+const DEFAULT_COLUMN: usize = 3;
 
 fn tolerance(ceiling: f64) -> f64 {
     SAME_COUNT.max(ceiling * SAME_FRACTION)
@@ -39,7 +44,7 @@ pub fn parse(text: &str) -> BTreeMap<String, Floor> {
     let rows = text.lines().filter(|line| !line.starts_with('#')).map(|line| line.split_whitespace().collect::<Vec<_>>());
     rows.filter_map(|fields| {
         let number = |index: usize| fields.get(index).and_then(|field| field.parse::<f64>().ok());
-        Some(((*fields.first()?).to_owned(), Floor { records: number(1), jit: [number(2), number(3)] }))
+        Some(((*fields.first()?).to_owned(), Floor { records: number(1), jit: [number(B_JIT_COLUMN), number(DEFAULT_COLUMN)] }))
     })
     .collect()
 }
@@ -135,7 +140,7 @@ pub fn interpreter(ops: &[Op], c: &BTreeMap<String, f64>, floors: &mut BTreeMap<
     for op in ops {
         let Some(&c) = c.get(op.name) else { continue };
         let floor_row = floors.entry(op.name.to_owned()).or_default();
-        let measured = (op.records * 10.0).round() / 10.0;
+        let measured = (op.records * TENTHS).round() / TENTHS;
         let records = match floor_row.records {
             Some(recorded) if measured > recorded + SAME_RECORDS => {
                 grown.push(format!("{}: {measured:.1} records/iter dispatched, recorded {recorded:.1} (the C floor's allowance only shrinks) -> {}", op.name, owner(op.split.first().map_or("", |(handler, _)| handler))));
@@ -167,7 +172,7 @@ pub fn jit(index: usize, mode: &str, measured: &[(String, f64, &[(String, f64)])
     let mut rows: Vec<(f64, String)> = Vec::new();
     for (name, count, split) in measured {
         let (Some(&c), Some(&budget)) = (c.get(name), budgets.get(name)) else { continue };
-        let floor = (count * 10.0).ceil() / 10.0;
+        let floor = (count * TENTHS).ceil() / TENTHS;
         let row = floors.entry(name.clone()).or_default();
         let top = split.first().map_or("-", |(handler, _)| handler.as_str());
         match row.jit[index] {
