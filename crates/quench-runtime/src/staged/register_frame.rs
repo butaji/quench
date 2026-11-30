@@ -265,6 +265,13 @@ pub trait Frame<S: Stage> {
     #[inline(always)]
     fn environment_write(&mut self, _stage: &mut S, _slot: u16, _value: S::Word, _initialize: bool) -> Option<()> { None }
 
+    /// Copy register `source` into environment slot `slot` with every fact it carries, where the frame keeps
+    /// its environment locals as its own slots (a closed function's environment, scalar-replaced): a value the
+    /// frame holds by its Static fact alone moves with no word. `None` where it keeps no such slots.
+    #[cfg(not(stencil_build))]
+    #[inline(always)]
+    fn environment_copy(&mut self, _stage: &mut S, _slot: u16, _source: Register) -> Option<()> { None }
+
     /// The count of the arguments binding in local `slot`, an int32 word; `None` where the
     /// binding is not one only kept values answer.
     #[inline(always)]

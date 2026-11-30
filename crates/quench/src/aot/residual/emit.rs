@@ -142,13 +142,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 return self.jump(pc, pc + 1);
             }
             Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
-            Op::StoreEnvLocal => {
-                self.hand(instruction);
-                let kind = kinds::register(&state, instruction.register_a())?;
-                let held = self.read(usize::from(instruction.register_a()), &kind);
-                self.write(self.registers + instruction.local_slot(), &kind, held);
-                return self.jump(pc, pc + 1);
-            }
             _ => self.value(pc, &state, instruction)?,
         };
         // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
@@ -277,7 +270,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The value a non-call instruction defines.
     fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
@@ -287,13 +279,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
             _ if Operation::<u64, ()>::number_of(instruction).is_some() => return Err("a Number row of no numbers".into()),
             _ => Held::Known,
         })
-    }
-
-    /// The value of an environment local, which the frame holds past its registers.
-    fn load_env_local(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let slot = self.registers + instruction.local_slot();
-        let kind = state.get(slot).cloned().ok_or("an environment local past the frame")?;
-        Ok(self.read(slot, &kind))
     }
 
     /// The Number row a value instruction decodes to (`Operation::decode`: `++`/`--`, `+x`, `-x`) as the kinds

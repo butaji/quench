@@ -58,6 +58,7 @@ impl Emitter<'_, '_> {
             Some(Decoder::Generic) => return Ok(ClosedPlans { generic: instruction.op().control_flow_layout() == ControlFlowLayout::ConditionalJump,
                 number: self.number_plan(pc, state, instruction), ..ClosedPlans::default() }),
             Some(Decoder::Value) => return self.value_plan(pc, state, instruction),
+            Some(Decoder::Names) => return Ok(ClosedPlans { environment: true, ..ClosedPlans::default() }),
             _ => return Ok(ClosedPlans::default()),
         }
         if instruction.op().immediate_role() == ImmediateRole::FieldLookup {

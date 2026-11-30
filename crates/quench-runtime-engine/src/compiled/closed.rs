@@ -36,6 +36,12 @@ pub trait Homes {
     fn copy(&mut self, builder: &mut FunctionBuilder<'_>, destination: Register, source: Register) -> Option<ir::Value>;
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> { None }
+    /// Environment local `slot`, which the caller keeps in a frame slot (a closed function's environment,
+    /// scalar-replaced): its word and representation (`Rep::Static` and no meaningful word for a value the
+    /// build holds whole), `None` where it keeps no such slot.
+    fn local_load(&mut self, _builder: &mut FunctionBuilder<'_>, _slot: u16) -> Option<(ir::Value, Rep)> { None }
+    /// Copies register `source` into environment local `slot`'s frame slot, with every fact it carries.
+    fn local_store(&mut self, _builder: &mut FunctionBuilder<'_>, _slot: u16, _source: Register) -> Option<()> { None }
 }
 
 /// Where a field read of the running instruction is, by the closed program's layout facts: a sealed
@@ -65,6 +71,9 @@ pub struct ClosedPlans {
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
+    /// The row's environment steps (`CallOut::LoadEnvLocal`, `StoreEnvLocal`) are the caller's frame slots
+    /// (`Homes::local_load`, `local_store`): a closed function's environment is scalar-replaced into its frame.
+    pub environment: bool,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -182,6 +191,17 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     fn jump(&mut self, _stage: &mut Emit<'_, '_>) -> Flow { Flow::Jump }
     fn boolean(&mut self, _stage: &mut Emit<'_, '_>, condition: ir::Value) -> (ir::Value, Rep) { (condition, Rep::Byte) }
     fn ret(&mut self, _stage: &mut Emit<'_, '_>, register: Register) -> Option<Flow> { Some(Flow::Return(register)) }
+    /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
+    fn vm_step(&mut self, stage: &mut Emit<'_, '_>, call: staged::CallOut, _result: Option<Register>) -> Option<(ir::Value, Rep)> {
+        match call {
+            staged::CallOut::LoadEnvLocal { slot } if self.plans.environment => self.homes.local_load(stage.builder, slot),
+            _ => None,
+        }
+    }
+    fn environment_copy(&mut self, stage: &mut Emit<'_, '_>, slot: u16, source: Register) -> Option<()> {
+        if !self.plans.environment { return None }
+        self.homes.local_store(stage.builder, slot, source)
+    }
 }
 
 impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
@@ -306,6 +326,7 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         Some(Decoder::Value) => plans.number.is_some(),
+        Some(Decoder::Names) => plans.environment,
         _ => false,
     };
     let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };

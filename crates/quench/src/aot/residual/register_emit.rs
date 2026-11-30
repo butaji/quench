@@ -76,6 +76,8 @@ struct Registers<'v> {
     this: Option<Variable>,
     /// The machine's address type, `null`'s word (0).
     pointer: ir::Type,
+    /// The function's registers: its environment locals are the frame slots past them.
+    registers: usize,
 }
 
 impl Homes for Registers<'_> {
@@ -109,6 +111,22 @@ impl Homes for Registers<'_> {
     fn this(&mut self, builder: &mut FunctionBuilder<'_>) -> Option<ir::Value> {
         Some(builder.use_var(self.this?))
     }
+    /// An environment local is the frame slot past the registers that holds it (the closed function's
+    /// environment, scalar-replaced), read in its kind; a value the build holds whole has no word.
+    fn local_load(&mut self, builder: &mut FunctionBuilder<'_>, slot: u16) -> Option<(ir::Value, Rep)> {
+        let at = self.registers + usize::from(slot);
+        match rep_of(read_slot(builder, self.vars, at, self.before.get(at)?)) {
+            (Some(value), rep) => Some((value, rep)),
+            (None, _) => Some((builder.ins().iconst(self.pointer, 0), Rep::Static)),
+        }
+    }
+    fn local_store(&mut self, builder: &mut FunctionBuilder<'_>, slot: u16, source: Register) -> Option<()> {
+        let (from, at) = (usize::from(source), self.registers + usize::from(slot));
+        let kind = self.before.get(from)?;
+        let held = read_slot(builder, self.vars, from, kind);
+        write_slot(builder, self.vars, at, kind, held);
+        Some(())
+    }
 }
 
 impl Emitter<'_, '_> {
@@ -125,7 +143,7 @@ impl Emitter<'_, '_> {
         let plans = self.plans(pc, state, instruction)?;
         let after = self.after(pc)?;
         let this = self.kinds.this.is_pointer().then(|| self.vars.get(self.b, Key::This));
-        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after, this, pointer: self.module.pointer };
+        let mut homes = Registers { vars: &mut self.vars, before: state, after: &after, this, pointer: self.module.pointer, registers: self.registers };
         let stepped = closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| "a register row that leaves residue on its facts")?;
         match stepped {
             None => Ok(false),
