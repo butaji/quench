@@ -62,6 +62,9 @@ pub struct ClosedPlans {
     pub generic: bool,
     /// The Number operation a numeric operator is on its operands' facts (`NumericFrame::number_by_facts`).
     pub number: Option<NumberOperation>,
+    /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
+    /// int32 operand reads decline, so the row takes its binary64 arm.
+    pub float: bool,
 }
 
 impl staged::property::PlanSource for ClosedPlans {
@@ -238,6 +241,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
     fn int_operand(&mut self, stage: &mut Emit<'_, '_>, operand: Operand, _miss: ir::Block) -> Option<Int32<ir::Value>> {
+        if self.plans.float { return None }
         match self.operand(stage, operand)? {
             (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
             _ => None,
@@ -301,6 +305,7 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
+        Some(Decoder::Value) => plans.number.is_some(),
         _ => false,
     };
     let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };

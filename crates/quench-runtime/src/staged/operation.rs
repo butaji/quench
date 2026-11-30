@@ -855,6 +855,12 @@ impl Operation<u64, ()> {
         Self::decode(instruction, DecodeContext::EMPTY)
     }
 
+    /// The Number operation `instruction` decodes to, where it denotes one: the row a tier specializes by its
+    /// operands' facts (rule 1: domain, overflow) without naming the opcode.
+    pub fn number_of(instruction: WideInstruction) -> Option<NumberOperation> {
+        match Self::of(instruction)? { Self::Number(operation) => Some(operation), _ => None }
+    }
+
     /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and an
     /// `await` the lane's frame suspends.
     #[inline(always)]
