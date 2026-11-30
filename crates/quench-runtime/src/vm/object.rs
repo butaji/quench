@@ -534,6 +534,17 @@ impl Vm {
             self.shapes[child as usize].lookup_index = OnceCell::from(index);
         }
     }
+    /// Traces a transition `append_shape` makes, when the shape channel is on: which transitions keep
+    /// missing the cached child index, by key. A shape a repeated operation re-creates names the key
+    /// that fails to dedupe.
+    #[cfg(feature = "profile-memory")]
+    fn trace_shape_transition(&self, transition: &ShapeTransition) {
+        if crate::trace::Channel::Shapes.on() {
+            let label = self.shape_transition_label(transition);
+            shape_trace::record(label);
+        }
+    }
+
     /// The label `append_shape` traces for a transition, by its key.
     #[cfg(feature = "profile-memory")]
     fn shape_transition_label(&self, transition: &ShapeTransition) -> String {
@@ -577,12 +588,7 @@ impl Vm {
         storage_len: usize,
     ) -> u32 {
         #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Shapes.on() {
-            // Which transitions keep missing the cached child index, by key: a shape a
-            // repeated operation re-creates names the key that fails to dedupe.
-            let label = self.shape_transition_label(&transition);
-            shape_trace::record(label);
-        }
+        self.trace_shape_transition(&transition);
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
         let dictionary_trigger = match transition {
             ShapeTransition::Dictionary { trigger } => Some(trigger),
@@ -3241,19 +3247,29 @@ impl Vm {
         if matches!(legacy_cell, Some(Cell::TypedArray { .. }))
             && self.atom_class(atom).contains(AtomClass::VIRTUAL_FIELD)
         {
-            if let Some(value) = self.typed_array_geometry_read(object, atom) {
-                return Ok(value);
-            }
-            return self.finish_field_cache_read(p, object, atom, FieldCacheRead::Generic);
+            return self.typed_array_virtual_field_read(p, object, atom);
         }
-        let lookup = match legacy_cell {
-            Some(Cell::Proxy { .. }) => FieldCacheRead::Proxy,
-            Some(cell) if self.specialized && p.specialized => {
-                self.object_field_cache_read(cell, atom, site)
-            }
-            Some(_) | None => FieldCacheRead::Generic,
-        };
+        let lookup = self.legacy_cell_field_lookup(p, atom, site, legacy_cell);
         self.finish_field_cache_read(p, object, atom, lookup)
+    }
+
+    /// A virtual field of a typed array (its length or geometry) read by `get_non_record_field_uncached`,
+    /// which the typed array answers itself, and otherwise the generic read.
+    fn typed_array_virtual_field_read(&mut self, p: &ResidualProgram, object: Value, atom: Atom) -> Result<Value, JsError> {
+        if let Some(value) = self.typed_array_geometry_read(object, atom) {
+            return Ok(value);
+        }
+        self.finish_field_cache_read(p, object, atom, FieldCacheRead::Generic)
+    }
+
+    /// The field cache's answer for a read of `atom` from a legacy cell: a proxy is never cached,
+    /// and an object cell answers from the cache where the program is specialized.
+    fn legacy_cell_field_lookup(&self, p: &ResidualProgram, atom: Atom, site: u16, legacy_cell: Option<&Cell>) -> FieldCacheRead {
+        match legacy_cell {
+            Some(Cell::Proxy { .. }) => FieldCacheRead::Proxy,
+            Some(cell) if self.specialized && p.specialized => self.object_field_cache_read(cell, atom, site),
+            Some(_) | None => FieldCacheRead::Generic,
+        }
     }
 
     /// The cache hit a record receiver's own or holder field answers `get_field_uncached` with,
@@ -3754,21 +3770,33 @@ impl Vm {
             return;
         };
         self.record_accessor_fact(object, atom, receiver_layout, depth, slot, holder);
-        self.record_accessor_entry(
-            site,
-            AccessorFieldCache {
-                receiver: receiver_shape,
-                layout: receiver_layout,
-                prototype,
-                holder,
-                slot: slot as u16,
-                slot_accessor,
-                cell,
-                next: NO_ACCESSOR_FIELD,
-                getter: Value::UNDEFINED,
-                answer: super::AccessorForward::None,
-            },
-        );
+        let entry = Self::accessor_entry((receiver_shape, receiver_layout, prototype), holder, slot, slot_accessor, cell);
+        self.record_accessor_entry(site, entry);
+    }
+
+    /// The accessor cache entry for the receiver `(shape, layout, prototype)` whose accessor at `slot`
+    /// is named by `holder` (`OWN_ACCESSOR` for its own), with the slot's accessor and the chain's cell.
+    /// Its getter is not read yet.
+    fn accessor_entry(
+        receiver: (u32, u32, Value),
+        holder: Value,
+        slot: usize,
+        slot_accessor: super::SlotAccessor,
+        cell: crate::heap::ChainCell,
+    ) -> AccessorFieldCache {
+        let (receiver_shape, layout, prototype) = receiver;
+        AccessorFieldCache {
+            receiver: receiver_shape,
+            layout,
+            prototype,
+            holder,
+            slot: slot as u16,
+            slot_accessor,
+            cell,
+            next: NO_ACCESSOR_FIELD,
+            getter: Value::UNDEFINED,
+            answer: super::AccessorForward::None,
+        }
     }
 
     /// The entry of an own accessor at `slot` of the receiver `(shape, layout, prototype)` that
@@ -3780,21 +3808,8 @@ impl Vm {
         };
         let slot_accessor = self.slot_accessor(receiver_shape, slot);
         self.record_accessor_fact(object, atom, receiver_layout, 0, slot, Value::UNDEFINED);
-        self.record_accessor_entry(
-            site,
-            AccessorFieldCache {
-                receiver: receiver_shape,
-                layout: receiver_layout,
-                prototype,
-                holder: OWN_ACCESSOR,
-                slot: slot as u16,
-                slot_accessor,
-                cell,
-                next: NO_ACCESSOR_FIELD,
-                getter: Value::UNDEFINED,
-                answer: super::AccessorForward::None,
-            },
-        );
+        let entry = Self::accessor_entry((receiver_shape, receiver_layout, prototype), OWN_ACCESSOR, slot, slot_accessor, cell);
+        self.record_accessor_entry(site, entry);
     }
 
     /// The walk `record_accessor_field_cache` makes up the prototypes from `prototype` for `atom`:
@@ -4324,9 +4339,7 @@ impl Vm {
             }
             let data = self.inherited_chain_link(prototype, atom, function_links)?;
             let shape = data.shape();
-            if data.has_exotic_access()
-                || self.shape_is_dictionary(shape)
-            {
+            if data.has_exotic_access() || self.shape_is_dictionary(shape) {
                 return None;
             }
             shapes[depth] = shape;
