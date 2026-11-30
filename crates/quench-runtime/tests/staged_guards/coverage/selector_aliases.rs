@@ -2,6 +2,12 @@
 
 use super::*;
 
+use quench_runtime::bytecode::Op;
+use quench_runtime::staged::{self, Operation};
+
+type Row = Operation<u64, ()>;
+type Is = fn(&Row) -> bool;
+
 #[test]
 fn crate_alias_selectors_name_one_row() {
     let (names, failures) = quench_runtime::staged::alias_pins::crate_alias_failures();
@@ -10,13 +16,11 @@ fn crate_alias_selectors_name_one_row() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[test]
-fn alias_selectors_name_one_row() {
-    use quench_runtime::bytecode::{MethodSite, Op, WideInstruction};
-    use quench_runtime::staged::{self, Constant, DecodeContext, Operation};
-    type Row = Operation<u64, ()>;
-    type Is = fn(&Row) -> bool;
-    let aliases: Vec<(&str, fn(Op) -> bool, Is)> = vec![
+
+/// The aliases from `reads_named_field` through `requires_object_coercible`: each with the opcode test
+/// it names and the operation row it must decode to.
+fn alias_table_reads_and_writes() -> Vec<(&'static str, fn(Op) -> bool, Is)> {
+    vec![
         ("reads_named_field", staged::reads_named_field, |o| matches!(o, Operation::GetField { .. })),
         ("reads_element", staged::reads_element, |o| matches!(o, Operation::ElementRead { .. } | Operation::ElementReadOperand { .. })),
         ("writes_element", staged::writes_element, |o| matches!(o, Operation::ElementWrite { .. } | Operation::IndexWrite { .. })),
@@ -35,6 +39,12 @@ fn alias_selectors_name_one_row() {
         ("reads_environment_slot", staged::reads_environment_slot, |o| matches!(o, Operation::LoadEnvLocal { .. })),
         ("defines_array_element", staged::defines_array_element, |o| matches!(o, Operation::DefineElement { .. })),
         ("requires_object_coercible", staged::requires_object_coercible, |o| matches!(o, Operation::RequireObjectCoercible { .. })),
+    ]
+}
+
+/// The aliases from `writes_this_field` through `calls_method_site`, in the order `ALIAS_SELECTORS` pins.
+fn alias_table_control_and_calls() -> Vec<(&'static str, fn(Op) -> bool, Is)> {
+    vec![
         ("writes_this_field", staged::writes_this_field, |o| matches!(o, Operation::SetField { .. })),
         ("makes_closure", staged::makes_closure, |o| matches!(o, Operation::Allocate { .. })),
         ("clones_environment", staged::clones_environment, |o| matches!(o, Operation::CloneEnv { .. })),
@@ -53,7 +63,15 @@ fn alias_selectors_name_one_row() {
         ("binary", staged::binary, |o| matches!(o, Operation::Binary { .. } | Operation::Number(_) | Operation::Equality { .. })),
         ("copies_register", staged::copies_register, |o| matches!(o, Operation::Move { .. })),
         ("calls_method_site", staged::calls_method_site, |o| matches!(o, Operation::Call(_))),
-    ];
+    ]
+}
+
+#[test]
+fn alias_selectors_name_one_row() {
+    use quench_runtime::bytecode::{MethodSite, WideInstruction};
+    use quench_runtime::staged::{Constant, DecodeContext};
+    let mut aliases = alias_table_reads_and_writes();
+    aliases.extend(alias_table_control_and_calls());
     assert_eq!(aliases.iter().map(|(name, ..)| *name).collect::<Vec<_>>(), ALIAS_SELECTORS, "the test's aliases are ALIAS_SELECTORS, in order");
     let constants = [Constant::untyped(quench_runtime::Value::UNDEFINED); 4];
     let sites = [MethodSite::plain(8, 3, 0, 2); 4];

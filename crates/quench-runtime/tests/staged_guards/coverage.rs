@@ -82,23 +82,44 @@ fn undecoding_staged_files(root: &std::path::Path) -> Vec<String> {
             let path = entry.path();
             if path.is_dir() { pending.push(path); continue; }
             let file = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-            if !file.ends_with(".rs") || is_test_file(&file) || file.starts_with("staged/wasm_emit/") { continue; }
+            if !is_undecoding_scanned(&file) { continue; }
             let source = std::fs::read_to_string(&path).unwrap();
             let code = source.split("#[cfg(test)]\nmod ").next().unwrap();
             // Code only: an opcode named in a comment is no knowledge of it.
-            let code: String = code.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-            let arm = |prefix: &str| code.match_indices(prefix).any(|(at, _)| {
-                let rest = &code[at + prefix.len()..];
-                let name_end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
-                let after = rest[name_end..].trim_start();
-                after.starts_with("=>") || after.starts_with('|')
-            });
-            let names = code.contains("Op::") || code.contains("Class::");
-            let decodes = code.contains(".op()") || code.contains("Op::$") || arm("Op::") || arm("Class::");
-            if names && !decodes { found.push(file); }
+            let code = without_line_comments(code);
+            if names_opcodes(&code) && !decodes_opcodes(&code) { found.push(file); }
         }
     }
     found
+}
+
+/// Whether `file` (relative to `src`) is a source file the decode check reads: a non-test `.rs`
+/// file outside the Wasm compiler.
+fn is_undecoding_scanned(file: &str) -> bool {
+    file.ends_with(".rs") && !is_test_file(file) && !file.starts_with("staged/wasm_emit/")
+}
+
+/// Whether `code` names opcodes or opcode families (`Op::`, `Class::`).
+fn names_opcodes(code: &str) -> bool { code.contains("Op::") || code.contains("Class::") }
+
+/// Whether `code` decodes records or an opcode or class arm (`Op::X =>`, `Class::X |`).
+fn decodes_opcodes(code: &str) -> bool {
+    code.contains(".op()") || code.contains("Op::$") || opcode_arm(code, "Op::") || opcode_arm(code, "Class::")
+}
+
+/// Whether `code` has an arm `prefix X =>` or `prefix X |`.
+fn opcode_arm(code: &str, prefix: &str) -> bool {
+    code.match_indices(prefix).any(|(at, _)| {
+        let rest = &code[at + prefix.len()..];
+        let name_end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+        let after = rest[name_end..].trim_start();
+        after.starts_with("=>") || after.starts_with('|')
+    })
+}
+
+/// `code` without its line comments.
+fn without_line_comments(code: &str) -> String {
+    code.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
 }
 
 /// Opcode lists in the staged layer outside its decode arms: `op == Op::X`, `op != Op::X` and
@@ -106,8 +127,22 @@ fn undecoding_staged_files(root: &std::path::Path) -> Vec<String> {
 /// a list beside it is a second home of the same knowledge, so each opcode such a list names
 /// counts (`list:X`), as a tier's would.
 fn count_staged_opcode_lists(root: &std::path::Path, words: &Vocabulary, debt: &mut std::collections::BTreeMap<(String, String), usize>) {
-    let mut pending = vec![root.join("staged")];
+    for file in staged_source_files(root) {
+        if !file.ends_with(".rs") || is_test_file(&file) { continue; }
+        let source = std::fs::read_to_string(root.join(&file)).unwrap();
+        let code = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
+        let code = code.split("#[cfg(test)]\nmod ").next().unwrap();
+        let code = without_line_comments(code);
+        for name in list_opcodes(&code) {
+            if words.opcodes.contains(name.as_str()) { *debt.entry((file.clone(), format!("list:{name}"))).or_insert(0) += 1; }
+        }
+    }
+}
+
+/// Every file of `staged/`, and `staged.rs`, relative to `src`.
+fn staged_source_files(root: &std::path::Path) -> Vec<String> {
     let mut files = vec!["staged.rs".to_owned()];
+    let mut pending = vec![root.join("staged")];
     while let Some(directory) = pending.pop() {
         for entry in std::fs::read_dir(&directory).unwrap().map(Result::unwrap) {
             let path = entry.path();
@@ -115,37 +150,41 @@ fn count_staged_opcode_lists(root: &std::path::Path, words: &Vocabulary, debt: &
             files.push(path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
         }
     }
-    for file in files {
-        if !file.ends_with(".rs") || is_test_file(&file) { continue; }
-        let source = std::fs::read_to_string(root.join(&file)).unwrap();
-        let code = source.split("\n#[cfg(test)]\nmod ").next().unwrap();
-        let code = code.split("#[cfg(test)]\nmod ").next().unwrap();
-        let code: String = code.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
-        let mut add = |name: &str| if words.opcodes.contains(name) { *debt.entry((file.clone(), format!("list:{name}"))).or_insert(0) += 1; };
-        let opcode_after = |rest: &str| -> Option<String> {
-            let rest = rest.trim_start();
-            let rest = rest.strip_prefix("crate::bytecode::").or_else(|| rest.strip_prefix("bytecode::")).unwrap_or(rest);
-            rest.strip_prefix("Op::").map(|rest| rest.chars().take_while(|c| ident_char(*c)).collect())
-        };
-        for operator in ["==", "!="] {
-            for (at, _) in code.match_indices(operator) {
-                if let Some(name) = opcode_after(&code[at + 2..]) { add(&name); }
-            }
-        }
-        for (at, _) in code.match_indices("matches!(") {
-            let body = &code[at + 9..];
-            let mut depth = 1usize;
-            let end = body.char_indices().find_map(|(i, c)| { match c { '(' => depth += 1, ')' => { depth -= 1; if depth == 0 { return Some(i); } } _ => {} } None }).unwrap_or(body.len());
-            let Some((_, patterns)) = body[..end].split_once(',') else { continue };
-            let patterns = patterns.split(" if ").next().unwrap();
-            let alternatives: Vec<&str> = patterns.split('|').collect();
-            // A single-opcode alias the selector test pins (`ALIAS_SELECTORS`) is a checked name of its row.
-            if alternatives.len() == 1 && (ALIAS_SELECTORS.contains(&enclosing_function(&code, at)) || CRATE_ALIAS_SELECTORS.contains(&enclosing_function(&code, at))) { continue; }
-            for alternative in alternatives {
-                if let Some(name) = opcode_after(alternative) { add(&name); }
-            }
+    files
+}
+
+/// The opcodes the lists of `code` name: `== Op::X`, `!= Op::X`, and the alternatives of each `matches!`.
+fn list_opcodes(code: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for operator in ["==", "!="] {
+        for (at, _) in code.match_indices(operator) {
+            names.extend(opcode_after(&code[at + 2..]));
         }
     }
+    for (at, _) in code.match_indices("matches!(") {
+        names.extend(matches_opcodes(code, at));
+    }
+    names
+}
+
+/// The opcode a path names at the start of `rest` (`Op::X`, behind an optional `bytecode::`).
+fn opcode_after(rest: &str) -> Option<String> {
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix("crate::bytecode::").or_else(|| rest.strip_prefix("bytecode::")).unwrap_or(rest);
+    rest.strip_prefix("Op::").map(|rest| rest.chars().take_while(|c| ident_char(*c)).collect())
+}
+
+/// The opcodes named by the patterns of the `matches!(` at `at` in `code`; none for a single-opcode alias.
+fn matches_opcodes(code: &str, at: usize) -> Vec<String> {
+    let body = &code[at + 9..];
+    let mut depth = 1usize;
+    let end = body.char_indices().find_map(|(i, c)| { match c { '(' => depth += 1, ')' => { depth -= 1; if depth == 0 { return Some(i); } } _ => {} } None }).unwrap_or(body.len());
+    let Some((_, patterns)) = body[..end].split_once(',') else { return Vec::new() };
+    let patterns = patterns.split(" if ").next().unwrap();
+    let alternatives: Vec<&str> = patterns.split('|').collect();
+    // A single-opcode alias the selector test pins (`ALIAS_SELECTORS`) is a checked name of its row.
+    if alternatives.len() == 1 && (ALIAS_SELECTORS.contains(&enclosing_function(code, at)) || CRATE_ALIAS_SELECTORS.contains(&enclosing_function(code, at))) { return Vec::new(); }
+    alternatives.into_iter().filter_map(|alternative| opcode_after(alternative)).collect()
 }
 
 /// The name of the last function `code` opens before `at`: the function a position of a source falls in.
@@ -227,42 +266,9 @@ fn ident_at(code: &str, at: usize) -> &str {
 /// Adds each opcode decision in `code` to `debt` under `file`.
 fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut std::collections::BTreeMap<(String, String), usize>) {
     let mut add = |token: String| *debt.entry((file.to_owned(), token)).or_insert(0) += 1;
-    // Opcode identities: `Op::X`, `index::X` and the file's own aliases of the index module.
-    let mut paths = vec!["Op::".to_owned(), "index::".to_owned()];
-    for (at, _) in code.match_indices("index as ") {
-        paths.push(format!("{}::", ident_at(code, at + 9)));
-    }
-    for path in &paths {
-        for (at, _) in code.match_indices(path.as_str()) {
-            if code[..at].ends_with(ident_char) { continue; }
-            let name = ident_at(code, at + path.len());
-            if words.opcodes.contains(name) { add(format!("op:{name}")); }
-        }
-    }
-    // Opcode predicates (`.is_get_field()`), and family tags.
-    for (at, _) in code.match_indices(".is_") {
-        let name = ident_at(code, at + 1);
-        if words.predicates.contains(name) && code[at + 1 + name.len()..].starts_with('(') { add(format!("is:{name}")); }
-    }
-    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations), ("Operation::", &words.operations), ("Meaning::", &words.meanings)] {
-        for (at, _) in code.match_indices(tag) {
-            if code[..at].ends_with(ident_char) { continue; }
-            let name = ident_at(code, at + tag.len());
-            if variants.contains(name) { add(format!("{}{name}", &tag[..tag.len() - 1])); }
-        }
-    }
-    // Hand-written lane handlers: a `fn lane_` a macro did not generate.
-    // A `#[test]` function is no handler: it checks the lane, whatever its name. A handler that
-    // runs its staged step (`step_*_of`), itself or through a function of its own file that calls
-    // it, is that step's projection, as a stencil row is (rule (a)).
-    let bodies = named_function_bodies(code);
-    let lane_staged = lane_handlers_staged(&bodies);
-    for (at, _) in code.match_indices("fn lane_") {
-        let test = code[..at].trim_end().rsplit('\n').next().is_some_and(|line| line.trim() == "#[test]");
-        let name = ident_at(code, at + 3);
-        let staged = lane_staged.iter().any(|(function, staged)| *function == name && *staged);
-        if !code[..at].ends_with(ident_char) && !test && !staged { add("fn:lane_*".to_owned()); }
-    }
+    op_identity_decisions(code, words, &mut add);
+    predicate_and_family_decisions(code, words, &mut add);
+    lane_handler_decisions(code, &mut add);
     // Hand-written b-jit stencil rows: a function of a `stencils/*_rows.rs` file whose body runs
     // no staged step of its opcode: it neither names `staged::` nor calls a family step
     // (`step_of`, `step_local_of`, ...), one of the staged Wasm operators of `STAGED_WASM_STEPS` or
@@ -275,6 +281,51 @@ fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut std::c
     if file.contains("quench-bjit/stencils/") && file.ends_with("_rows.rs") {
         let staged = stencil_functions_staged(code, staged_stencil_functions());
         for runs in staged { if !runs { add("fn:stencil_hand".to_owned()); } }
+    }
+}
+
+/// Adds the opcode identities `code` names: `Op::X`, `index::X` and the file's own aliases of the index module.
+fn op_identity_decisions(code: &str, words: &Vocabulary, add: &mut dyn FnMut(String)) {
+    let mut paths = vec!["Op::".to_owned(), "index::".to_owned()];
+    for (at, _) in code.match_indices("index as ") {
+        paths.push(format!("{}::", ident_at(code, at + 9)));
+    }
+    for path in &paths {
+        for (at, _) in code.match_indices(path.as_str()) {
+            if code[..at].ends_with(ident_char) { continue; }
+            let name = ident_at(code, at + path.len());
+            if words.opcodes.contains(name) { add(format!("op:{name}")); }
+        }
+    }
+}
+
+/// Adds the opcode predicates (`.is_get_field()`) and family tags `code` names.
+fn predicate_and_family_decisions(code: &str, words: &Vocabulary, add: &mut dyn FnMut(String)) {
+    for (at, _) in code.match_indices(".is_") {
+        let name = ident_at(code, at + 1);
+        if words.predicates.contains(name) && code[at + 1 + name.len()..].starts_with('(') { add(format!("is:{name}")); }
+    }
+    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations), ("Operation::", &words.operations), ("Meaning::", &words.meanings)] {
+        for (at, _) in code.match_indices(tag) {
+            if code[..at].ends_with(ident_char) { continue; }
+            let name = ident_at(code, at + tag.len());
+            if variants.contains(name) { add(format!("{}{name}", &tag[..tag.len() - 1])); }
+        }
+    }
+}
+
+/// Adds the hand-written lane handlers of `code`: a `fn lane_` a macro did not generate.
+fn lane_handler_decisions(code: &str, add: &mut dyn FnMut(String)) {
+    // A `#[test]` function is no handler: it checks the lane, whatever its name. A handler that
+    // runs its staged step (`step_*_of`), itself or through a function of its own file that calls
+    // it, is that step's projection, as a stencil row is (rule (a)).
+    let bodies = named_function_bodies(code);
+    let lane_staged = lane_handlers_staged(&bodies);
+    for (at, _) in code.match_indices("fn lane_") {
+        let test = code[..at].trim_end().rsplit('\n').next().is_some_and(|line| line.trim() == "#[test]");
+        let name = ident_at(code, at + 3);
+        let staged = lane_staged.iter().any(|(function, staged)| *function == name && *staged);
+        if !code[..at].ends_with(ident_char) && !test && !staged { add("fn:lane_*".to_owned()); }
     }
 }
 
@@ -366,10 +417,15 @@ fn stencil_functions_staged(code: &str, elsewhere: &std::collections::BTreeSet<S
         || elsewhere.iter().any(|name| !own(name) && calls_function(body, name))).collect();
     let callees: Vec<Vec<usize>> = functions.iter().map(|(_, body)| (0..functions.len())
         .filter(|&callee| functions[callee].1 != *body && calls_function(body, functions[callee].0)).collect()).collect();
-    let mut staged = direct.clone();
+    settle_staged(direct, &callees)
+}
+
+/// Marks each function whose callees are all staged, repeatedly, from the directly staged ones.
+fn settle_staged(direct: Vec<bool>, callees: &[Vec<usize>]) -> Vec<bool> {
+    let mut staged = direct;
     loop {
         let mut grew = false;
-        for index in 0..functions.len() {
+        for index in 0..callees.len() {
             if staged[index] || callees[index].is_empty() { continue; }
             if callees[index].iter().all(|&callee| staged[callee]) { staged[index] = true; grew = true; }
         }
