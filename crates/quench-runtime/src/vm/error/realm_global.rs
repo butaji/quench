@@ -6,7 +6,7 @@ mod function_kinds;
 mod iterators;
 
 /// The attributes of a builtin data property that is neither writable nor enumerable.
-fn hidden_attributes(configurable: bool) -> PropertyAttributes {
+pub(super) fn hidden_attributes(configurable: bool) -> PropertyAttributes {
     PropertyAttributes {
         writable: false,
         enumerable: false,
