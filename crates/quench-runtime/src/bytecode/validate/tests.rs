@@ -91,7 +91,6 @@ fn binding_site_domains_are_validated() {
 
 #[test]
 fn name_binding_domains_are_validated() {
-    use crate::bytecode::EvalBindingLocation;
     let program = crate::Engine::specialize(
         "function outer() { const captured = 1; return function inner() { eval('0'); return captured; }; }",
         "name-bindings.js",
@@ -110,6 +109,13 @@ fn name_binding_domains_are_validated() {
         invalid
     };
     assert!(with_bindings(&|_| {}).validate().is_ok());
+    location_edits_are_rejected(&with_bindings);
+    order_and_atom_edits_are_rejected(&with_bindings);
+}
+
+/// Each binding location outside its frame or environment is rejected.
+fn location_edits_are_rejected(with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram) {
+    use crate::bytecode::EvalBindingLocation;
     for location in [
         EvalBindingLocation::Local(u16::MAX),
         EvalBindingLocation::Capture {
@@ -127,6 +133,10 @@ fn name_binding_domains_are_validated() {
                 .is_err()
         );
     }
+}
+
+/// Reordered, duplicated and out-of-range bindings are rejected.
+fn order_and_atom_edits_are_rejected(with_bindings: &dyn Fn(&dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)) -> ResidualProgram) {
     assert!(
         with_bindings(&|bindings| bindings.reverse())
             .validate()
@@ -164,58 +174,32 @@ fn environment_clone_domains_are_validated() {
 
 fn function(code: Vec<Instr>, registers: u16, root: u32) -> Function {
     Function {
-        parent: None,
-        name: None,
-        inferred_name: None,
-        is_arrow: false,
-        self_binding_slot: None,
-        source_span: None,
-        params: 0,
-        length: 0,
-        parameter_end_pc: 0,
-        parameter_atoms: vec![].into(),
-        rare: None,
-        rest: false,
-        is_async: false,
-        is_generator: false,
-        is_class_constructor: false,
-        derived_constructor: false,
-        constant_fields: Default::default(),
-        super_home_atom: None,
-        constructible: true,
-        class_initializer: false,
-        parameter_eval_arguments_error: false,
-        unaliased_arguments: false, rest_alias: false,
-        prototype_unobservable: false,
-        arguments_slot: None,
-        simple_parameters: true,
-        strict: false,
-        locals: 0,
-        local_atoms: vec![].into(),
-        environment_atoms: vec![].into(),
-        selective_capture_slots: None,
-        declared_functions: Default::default(),
-        declared_captures: Default::default(),
-        local_registers: vec![].into(),
-        inherited_with_scope: false,
-        lexical_atoms: vec![].into(),
-        name_bindings: Default::default(),
-        binding_sites: vec![].into(),
-        source_positions: Default::default(),
-        environment_clones: vec![].into(),
-        code,
-        wide: vec![],
-        registers,
-        dispatch: DispatchClass::General,
-        decoded: Default::default(),
-        plain_locals: Default::default(), caches: Default::default(),
-        lazy_flags: Default::default(),
-        call_plan: Default::default(),
-        handlers: vec![].into(),
-        register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX),
-        undefined_register: None,
-        parameter_registers: None,
-        initial_register: Default::default(),
+        parent: None, name: None,
+        inferred_name: None, is_arrow: false,
+        self_binding_slot: None, source_span: None,
+        params: 0, length: 0,
+        parameter_end_pc: 0, parameter_atoms: vec![].into(),
+        rare: None, rest: false,
+        is_async: false, is_generator: false,
+        is_class_constructor: false, derived_constructor: false,
+        constant_fields: Default::default(), super_home_atom: None,
+        constructible: true, class_initializer: false,
+        parameter_eval_arguments_error: false, unaliased_arguments: false, rest_alias: false,
+        prototype_unobservable: false, arguments_slot: None,
+        simple_parameters: true, strict: false,
+        locals: 0, local_atoms: vec![].into(),
+        environment_atoms: vec![].into(), selective_capture_slots: None,
+        declared_functions: Default::default(), declared_captures: Default::default(),
+        local_registers: vec![].into(), inherited_with_scope: false,
+        lexical_atoms: vec![].into(), name_bindings: Default::default(),
+        binding_sites: vec![].into(), source_positions: Default::default(),
+        environment_clones: vec![].into(), code,
+        wide: vec![], registers,
+        dispatch: DispatchClass::General, decoded: Default::default(),
+        plain_locals: Default::default(), caches: Default::default(), lazy_flags: Default::default(),
+        call_plan: Default::default(), handlers: vec![].into(),
+        register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX), undefined_register: None,
+        parameter_registers: None, initial_register: Default::default(),
     }
 }
 
@@ -252,6 +236,16 @@ fn program(function: Function) -> ResidualProgram {
 
 #[test]
 fn table_and_operand_references_are_checked_before_execution() {
+    wasm_constructor_counts_are_checked();
+    atomic_access_counts_are_checked();
+    invalid_atomic_and_constant_references_are_rejected();
+    invalid_shuffle_constants_are_checked();
+    invalid_selector_operands_are_checked();
+    invalid_field_and_call_references_are_rejected();
+}
+
+/// A Wasm constructor's operand count must reach its minimum, so only nonzero counts validate.
+fn wasm_constructor_counts_are_checked() {
     for (op, minimum) in [
         (
             Op::WasmExceptionNew,
@@ -279,6 +273,10 @@ fn table_and_operand_references_are_checked_before_execution() {
             assert_eq!(constructor.validate().is_ok(), count != 0);
         }
     }
+}
+
+/// An atomic access takes exactly its operator's input count.
+fn atomic_access_counts_are_checked() {
     for operator in [
         crate::wasm::atomic::AtomicOperator::I32AtomicLoad,
         crate::wasm::atomic::AtomicOperator::I64AtomicStore,
@@ -302,6 +300,10 @@ fn table_and_operand_references_are_checked_before_execution() {
             assert_eq!(access.validate().is_ok(), count == expected);
         }
     }
+}
+
+/// An unknown atomic operator and a constant that the function does not have are rejected.
+fn invalid_atomic_and_constant_references_are_rejected() {
     let invalid_atomic = program(
         function(
             vec![
@@ -315,7 +317,10 @@ fn table_and_operand_references_are_checked_before_execution() {
     let invalid_constant = program(
         function(vec![Instr::new(Op::LoadConst, 0, 0, 0, 0)], 1, u32::MAX));
     assert!(invalid_constant.validate().is_err());
+}
 
+/// A shuffle's v128 constant is checked against the constant table.
+fn invalid_shuffle_constants_are_checked() {
     let mut invalid_shuffle = program(
         function(
             vec![
@@ -334,6 +339,10 @@ fn table_and_operand_references_are_checked_before_execution() {
     invalid_shuffle.constants[0] =
         super::super::Constant::WasmV128([0; crate::wasm::V128_BYTES]);
     assert!(invalid_shuffle.validate().is_ok());
+}
+
+/// Each selector operand is checked: an unknown selector is rejected, a known one validates.
+fn invalid_selector_operands_are_checked() {
     let mut invalid_selector = program(
         function(
             vec![
@@ -358,6 +367,11 @@ fn table_and_operand_references_are_checked_before_execution() {
     invalid_selector.functions[0].code[0] =
         Instr::new(Op::WasmRefAsNonNull, 0, 0, 0, u32::from(u8::MAX));
     assert!(invalid_selector.validate().is_err());
+    reference_selectors_are_checked(&mut invalid_selector);
+}
+
+/// The reference-operation selectors (`WasmRefAsNonNull`, `WasmRefCast`) of an otherwise valid program.
+fn reference_selectors_are_checked(invalid_selector: &mut ResidualProgram) {
     for check in [
         crate::wasm::reference::NonNullCheck::Reference,
         crate::wasm::reference::NonNullCheck::Function,
@@ -381,7 +395,10 @@ fn table_and_operand_references_are_checked_before_execution() {
     assert!(invalid_selector.validate().is_ok());
     invalid_selector.functions[0].code[0] = Instr::new(Op::WasmSimd, 0, 0, 0, 0);
     assert!(invalid_selector.validate().is_ok());
+}
 
+/// A field read and a call whose immediates do not name a valid target are rejected.
+fn invalid_field_and_call_references_are_rejected() {
     let invalid_field = program(
         function(vec![Instr::new(Op::GetField, 0, 0, 0, 0)], 1, u32::MAX));
     assert!(invalid_field.validate().is_err());
