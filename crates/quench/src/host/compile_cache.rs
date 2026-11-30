@@ -185,8 +185,11 @@ pub(crate) fn map_file(path: &std::path::Path) -> Option<quench_runtime::KeptByt
 /// amount of work whatever the value, unlike `{:016x}`, whose padding costs per leading zero.
 pub(crate) fn hex16(value: u64) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let nibbles = u64::BITS / 4;
-    (0..nibbles).rev().map(|nibble| char::from(DIGITS[(value >> (nibble * 4)) as usize & 0xf])).collect()
+    let mut text = [0; 16];
+    for (at, digit) in text.iter_mut().enumerate() {
+        *digit = DIGITS[(value >> (60 - 4 * at)) as usize & 0xf];
+    }
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// The running executable's path, size and modification time with the runtime ABI: a rebuild
