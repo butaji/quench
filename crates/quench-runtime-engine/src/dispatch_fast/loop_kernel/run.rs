@@ -3,10 +3,21 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
-use super::shape::{Arg, NodeOp, Scalar, Stride};
+use super::shape::{Arg, NodeOp, Scalar, Stride, Store};
 use super::typed;
 use quench_runtime::tier_surface::TypedArrayKind;
 use super::*;
+
+mod ops;
+pub(crate) mod state;
+mod trips;
+
+pub(crate) use ops::{apply, arith, exact_int32};
+use ops::{Column, operate};
+pub(crate) use state::State;
+use state::Span;
+pub use state::StateOps1;
+use trips::{fits, hazard, trip_count};
 
 /// Iterations per chunk: each column holds this many f64s.
 pub(crate) const CHUNK: usize = 256;
@@ -18,274 +29,7 @@ const MAX_BASES: usize = 8;
 /// Slots of scalars, affine values and recurrences a run keeps on the stack.
 const SLOTS: usize = 32;
 
-/// A base array's storage for the run (`Heap::array_storage_span`).
-#[derive(Clone, Copy)]
-struct Span {
-    pub base: Value,
-    /// The first element: a `Value` of a record array, or of a typed array's kind.
-    pub values: *mut Value,
-    pub readable: usize,
-    pub writable: usize,
-    /// A typed array's element kind, and its buffer's bytes (which other views may share).
-    pub typed: Option<(TypedArrayKind, (usize, usize))>,
-    /// An array's double backing: its words are f64 bits, a hole `Value::DELETED`'s word.
-    pub double: bool,
-}
 
-const NO_SPAN: Span = Span { base: Value::UNDEFINED, values: std::ptr::null_mut(), readable: 0, writable: 0, typed: None, double: false };
-
-/// A run's state: the entry facts and the recurrences' current values.
-pub(crate) struct State {
-    pub scalars: [f64; SLOTS],
-    /// Each affine value's index at the run's first iteration.
-    pub firsts: [i64; SLOTS],
-    /// Each affine value's step per iteration.
-    pub steps: [i64; SLOTS],
-    pub spans: [Span; MAX_BASES],
-    pub phis: [f64; SLOTS],
-    /// The written registers' values at the last committed iteration: recurrences, then temps.
-    pub finals: [f64; 2 * SLOTS],
-    pub trip: u64,
-    pub limit: u64,
-    pub chunk: usize,
-}
-
-#[quench_macros::ext(StateOps1)]
-impl State {
-    pub(crate) const EMPTY: Self = Self {
-        scalars: [0.0; SLOTS],
-        firsts: [0; SLOTS],
-        steps: [0; SLOTS],
-        spans: [NO_SPAN; MAX_BASES],
-        phis: [0.0; SLOTS],
-        finals: [0.0; 2 * SLOTS],
-        trip: 0,
-        limit: 0,
-        chunk: CHUNK,
-    };
-}
-
-/// One f64 operand of a column operation.
-#[derive(Clone, Copy)]
-enum Column<'a> {
-    Col(&'a [f64]),
-    Scalar(f64),
-}
-
-#[inline(always)]
-fn map2(out: &mut [f64], a: Column, b: Column, f: impl Fn(f64, f64) -> f64) {
-    match (a, b) {
-        (Column::Col(x), Column::Col(y)) => out.iter_mut().zip(x).zip(y).for_each(|((o, &x), &y)| *o = f(x, y)),
-        (Column::Col(x), Column::Scalar(y)) => out.iter_mut().zip(x).for_each(|(o, &x)| *o = f(x, y)),
-        (Column::Scalar(x), Column::Col(y)) => out.iter_mut().zip(y).for_each(|(o, &y)| *o = f(x, y)),
-        (Column::Scalar(x), Column::Scalar(y)) => out.fill(f(x, y)),
-    }
-}
-
-/// `op` over two column operands, one loop per operator.
-fn operate(op: NodeOp, out: &mut [f64], a: Column, b: Column) {
-    if let NodeOp::Bits(operation) = op {
-        if bits_column(operation, out, a, b) {
-            return;
-        }
-    }
-    macro_rules! each {
-        ($($kind:ident :: $operation:ident => $f:ident),*) => {
-            match op {
-                $(NodeOp::$kind($kind::$operation) => map2(out, a, b, |x, y| $f($kind::$operation, x, y)),)*
-                // One loop per relation, its test folded into the loop.
-                NodeOp::Cmp(relation) => match relation {
-                    NumberRelation::LessThan => map2(out, a, b, |x, y| compare(NumberRelation::LessThan, x, y)),
-                    NumberRelation::LessEqual => map2(out, a, b, |x, y| compare(NumberRelation::LessEqual, x, y)),
-                    NumberRelation::GreaterThan => map2(out, a, b, |x, y| compare(NumberRelation::GreaterThan, x, y)),
-                    NumberRelation::GreaterEqual => map2(out, a, b, |x, y| compare(NumberRelation::GreaterEqual, x, y)),
-                    NumberRelation::Equal => map2(out, a, b, |x, y| compare(NumberRelation::Equal, x, y)),
-                    NumberRelation::NotEqual => map2(out, a, b, |x, y| compare(NumberRelation::NotEqual, x, y)),
-                },
-                NodeOp::Load { .. } | NodeOp::Iota { .. } => unreachable!("not an operator"),
-            }
-        };
-    }
-    type Arith = NumberArithmetic;
-    type Bits = NumberBitwise;
-    each!(
-        Arith::Add => arith, Arith::Subtract => arith, Arith::Multiply => arith, Arith::Divide => arith,
-        Bits::And => bits, Bits::Or => bits, Bits::Xor => bits,
-        Bits::ShiftLeft => bits, Bits::ShiftRight => bits, Bits::ShiftRightUnsigned => bits
-    )
-}
-
-/// The int32 words of a column operand into `words` (a scalar's once): `false` where one is no
-/// int32 Number (the per-element row then converts it). Branch-free, so the loop vectorizes.
-fn column_words<'a>(column: Column, words: &'a mut [i32]) -> Option<Result<i32, &'a [i32]>> {
-    const MAGIC: f64 = 6755399441055744.0;
-    const LIMIT: f64 = 2251799813685248.0;
-    match column {
-        Column::Scalar(x) => exact_int32(x).map(Ok),
-        Column::Col(xs) => {
-            // A column whose first element is no int32 (a quotient) rarely has only int32s: the
-            // per-element row takes it without a wasted pass.
-            if xs.first().is_some_and(|&x| exact_int32(x).is_none()) {
-                return None;
-            }
-            let mut exact = true;
-            for (o, &x) in words.iter_mut().zip(xs) {
-                let shifted = x + MAGIC;
-                *o = shifted.to_bits() as u32 as i32;
-                exact &= (shifted - MAGIC == x) & (x.abs() < LIMIT);
-            }
-            exact.then_some(Err(&words[..xs.len()]))
-        }
-    }
-}
-
-/// A bitwise column whose operands are int32 Numbers, on int32 words: `false` (nothing written)
-/// where an operand element is another Number.
-fn bits_column(operation: NumberBitwise, out: &mut [f64], a: Column, b: Column) -> bool {
-    let (mut left, mut right) = ([0i32; CHUNK], [0i32; CHUNK]);
-    let len = out.len();
-    let Some(a) = column_words(a, &mut left[..len]) else { return false };
-    let Some(b) = column_words(b, &mut right[..len]) else { return false };
-    let unsigned = operation == NumberBitwise::ShiftRightUnsigned;
-    macro_rules! words {
-        ($f:expr) => {{
-            let f = $f;
-            match (a, b) {
-                (Err(l), Err(r)) => out.iter_mut().zip(l).zip(r).for_each(|((o, &l), &r)| *o = f(l, r)),
-                (Err(l), Ok(r)) => out.iter_mut().zip(l).for_each(|(o, &l)| *o = f(l, r)),
-                (Ok(l), Err(r)) => out.iter_mut().zip(r).for_each(|(o, &r)| *o = f(l, r)),
-                (Ok(l), Ok(r)) => out.fill(f(l, r)),
-            }
-        }};
-    }
-    match operation {
-        NumberBitwise::And => words!(|l: i32, r: i32| f64::from(l & r)),
-        NumberBitwise::Or => words!(|l: i32, r: i32| f64::from(l | r)),
-        NumberBitwise::Xor => words!(|l: i32, r: i32| f64::from(l ^ r)),
-        _ if unsigned => words!(|l: i32, r: i32| f64::from(quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r) as u32)),
-        _ => words!(|l: i32, r: i32| f64::from(quench_runtime::vm::operations::int32_bitwise_bits(operation, l, r))),
-    }
-    true
-}
-
-/// `operation` of two Numbers as the staged Number row computes it: the interpreter's stage
-/// (`Concrete`) runs `NumericStage::float_arithmetic` on the binary64 words.
-#[inline(always)]
-pub(crate) fn arith(operation: NumberArithmetic, a: f64, b: f64) -> f64 {
-    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-    f64::from_bits(quench_runtime::staged::NumericStage::float_arithmetic(&mut stage, operation, a.to_bits(), b.to_bits()))
-}
-
-/// `operation` of two Numbers as the staged bitwise row computes it: both operands' ToInt32 (the
-/// interpreter's stage), the int32 bitwise word, then its Number (unsigned for a zero-fill shift).
-#[inline(always)]
-fn bits(operation: NumberBitwise, a: f64, b: f64) -> f64 {
-    use quench_runtime::staged::NumericStage;
-    // Two int32s (almost every bitwise operand: an int32 constant, an induction, another bitwise
-    // result) are their own ToInt32: the operation runs on them as is.
-    if let (Some(left), Some(right)) = (exact_int32(a), exact_int32(b)) {
-        let word = quench_runtime::vm::operations::int32_bitwise_bits(operation, left, right);
-        // A zero-fill shift's Number is its unsigned bits.
-        return if operation == NumberBitwise::ShiftRightUnsigned { f64::from(word as u32) } else { f64::from(word) };
-    }
-    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
-    let left = NumericStage::to_int32(&mut stage, a.to_bits(), ()).expect("the interpreter stage converts every Number");
-    let right = NumericStage::to_int32(&mut stage, b.to_bits(), ()).expect("the interpreter stage converts every Number");
-    let word = NumericStage::int_bitwise(&mut stage, operation, left, right);
-    f64::from_bits(if operation == NumberBitwise::ShiftRightUnsigned {
-        NumericStage::u32_to_f64(&mut stage, word)
-    } else {
-        NumericStage::i32_to_f64(&mut stage, word)
-    })
-}
-
-/// The int32 a Number that is a safe integer wraps to (its ToInt32), `None` for any other Number
-/// (`operations::safe_integer`, the one rule; `-0` as `0`).
-#[inline(always)]
-pub(crate) fn exact_int32(x: f64) -> Option<i32> {
-    quench_runtime::vm::operations::safe_integer(x).map(|integer| integer as i32)
-}
-
-/// `relation` of two Numbers as 1 or 0, as the staged relation row decides it (a NaN operand
-/// fails every relation but `!=`).
-#[inline(always)]
-fn compare(relation: NumberRelation, a: f64, b: f64) -> f64 {
-    let mut stage = quench_runtime::vm::operations::PartialOrderStage;
-    if relation.apply(&mut stage, a, b) { 1.0 } else { 0.0 }
-}
-
-#[inline(always)]
-pub(crate) fn apply(op: NodeOp, a: f64, b: f64) -> f64 {
-    match op {
-        NodeOp::Arith(operation) => arith(operation, a, b),
-        NodeOp::Bits(operation) => bits(operation, a, b),
-        NodeOp::Cmp(relation) => compare(relation, a, b),
-        NodeOp::Load { .. } | NodeOp::Iota { .. } => unreachable!("loads and iotas are column operations"),
-    }
-}
-
-/// The trip count of `counter REL bound` from `start`, stepping by `step`: how many
-/// iterations' tests hold before the first that fails (unbounded when the step moves the
-/// counter away from failing; the accesses' bounds then limit the run).
-fn trip_count(start: f64, step: f64, relation: NumberRelation, bound: f64) -> u64 {
-    let holds = |value: f64| match relation {
-        NumberRelation::LessThan => value < bound,
-        NumberRelation::LessEqual => value <= bound,
-        NumberRelation::GreaterThan => value > bound,
-        NumberRelation::GreaterEqual => value >= bound,
-        NumberRelation::Equal | NumberRelation::NotEqual => false,
-    };
-    if !holds(start) {
-        return 0;
-    }
-    let toward = matches!(relation, NumberRelation::LessThan | NumberRelation::LessEqual) == (step > 0.0);
-    if !toward {
-        return u64::MAX;
-    }
-    // An estimate from the distance, then exact steps around it.
-    let k = ((bound - start) / step).floor().clamp(0.0, 1e15) as u64;
-    // The estimate or the one before it is the last iteration whose test holds, but for
-    // rounding: test those two first, and step only past them (the compiler vectorized the
-    // steps, which made every entry pay for a long walk).
-    let at = |k: u64| holds(start + step * k as f64);
-    if !at(k + 1) {
-        if at(k) {
-            return k + 1;
-        }
-        if k > 0 && at(k - 1) {
-            return k;
-        }
-    }
-    trip_walk(k, at)
-}
-
-/// `trip_count`'s exact steps from the estimate `k`, where neither it nor the one before it is
-/// the last iteration whose test holds (`at`).
-#[cold]
-#[inline(never)]
-fn trip_walk(mut k: u64, at: impl Fn(u64) -> bool) -> u64 {
-    while k > 0 && !at(k) {
-        k -= 1;
-    }
-    while at(k + 1) {
-        k += 1;
-    }
-    k + 1
-}
-
-/// The iterations an access at the affine index `first + step * k` stays below `length` for.
-fn fits(first: i64, step: i64, length: usize) -> u64 {
-    let length = length as i64;
-    if first < 0 || first >= length {
-        0
-    } else if step == 0 {
-        u64::MAX
-    } else if step > 0 {
-        ((length - 1 - first) / step + 1) as u64
-    } else {
-        (first / -step + 1) as u64
-    }
-}
 
 /// `State::chunk` of an entry `enter` declined and counted itself (a short trip).
 const DECLINE_COUNTED: usize = usize::MAX;
@@ -316,6 +60,18 @@ impl LoopKernel {
         if scratch.len() < columns {
             scratch.resize(columns, 0.0);
         }
+        let done = self.chunks(state, scratch, cx, ip);
+        if done == 0 { return false; }
+        // The work clock counts the iterations the kernel ran in place of the records.
+        quench_runtime::clock::charge_work(done * WORK_PER_ITERATION);
+        self.write_back(state, r, done);
+        true
+    }
+
+    /// The run's chunks from its first iteration, until the limit, the run's safepoint, or a
+    /// chunk the kernel does not compute (the loop's records then run from there): the iterations
+    /// the chunks ran.
+    fn chunks(&self, state: &mut State, scratch: &mut [f64], cx: *mut LaneContext, ip: Ip) -> u64 {
         let mut done = 0u64;
         while done < state.limit {
             let len = (state.limit - done).min(state.chunk as u64) as usize;
@@ -333,11 +89,7 @@ impl LoopKernel {
                 break;
             }
         }
-        if done == 0 { return false; }
-        // The work clock counts the iterations the kernel ran in place of the records.
-        quench_runtime::clock::charge_work(done * WORK_PER_ITERATION);
-        self.write_back(state, r, done);
-        true
+        done
     }
 
     /// The run's entry facts, or `None` where the kernel runs nothing.
@@ -519,6 +271,12 @@ impl LoopKernel {
                 NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_) => {}
             }
         }
+        self.operators(state, scratch, len);
+        numbers
+    }
+
+    /// The operators that read no recurrence, in node order: each a column of its own (`columns`).
+    fn operators(&self, state: &State, scratch: &mut [f64], len: usize) {
         for (id, node) in self.shape.nodes.iter().enumerate() {
             if matches!(node.op, NodeOp::Arith(_) | NodeOp::Bits(_) | NodeOp::Cmp(_)) && !node.seq && !node.hoisted && !node.dead
                 && !self.recurrence.unread_column(id)
@@ -526,7 +284,6 @@ impl LoopKernel {
                 self.operator_column(state, scratch, id, len);
             }
         }
-        numbers
     }
 
     /// Node `id`'s operator over the columns and scalars it reads. A recurrence it reads is
@@ -613,43 +370,48 @@ impl LoopKernel {
     /// The chunk's stores, as `ArrayStorageProofs::replace` makes them.
     fn commit(&self, state: &State, scratch: &[f64], done: u64, len: usize) {
         for store in &self.shape.stores {
-            let span = state.spans[usize::from(store.base)];
-            let values = span.values;
-            let first = self.index(state, store.index, done) as isize;
-            let step = state.steps[usize::from(store.index)] as isize;
-            if let Some((kind, _)) = span.typed {
-                let numbers = (0..len).map(|k| self.value(state, scratch, store.value, k, done));
-                // SAFETY: `limit` keeps every index below the span's writable length.
-                unsafe { typed::store(kind, values.cast(), first, step, numbers) };
-                continue;
-            }
-            // SAFETY: `limit` keeps every index below the span's writable length.
-            if span.double {
-                unsafe { quench_runtime::double_write_run(values.cast(), (first as i64, step as i64), len, |k| self.value(state, scratch, store.value, k, done)) };
-                continue;
-            }
-            // SAFETY: as in `stores_present`; a Number needs no write barrier.
-            unsafe {
-                match store.value {
-                    Arg::Col(node) if step == 1 => {
-                        let mut bits = [0u64; CHUNK];
-                        let column = &scratch[usize::from(node) * CHUNK..][..len];
-                        for (bits, &x) in bits.iter_mut().zip(column) {
-                            *bits = Value::number_unpredictable(x).to_bits();
-                        }
-                        quench_runtime::staged::elements::concrete_replace_run(values, first as usize, &bits[..len])
-                    }
-                    Arg::Col(node) => {
-                        let column = scratch[usize::from(node) * CHUNK..][..len].iter().map(|&x| Value::number_unpredictable(x));
-                        quench_runtime::staged::elements::concrete_replace_elements(values, first, step, column)
-                    }
-                    value => {
-                        let numbers = (0..len).map(|k| Value::number_unpredictable(self.value(state, scratch, value, k, done)));
-                        quench_runtime::staged::elements::concrete_replace_elements(values, first, step, numbers)
-                    }
-                }
-            };
+            self.commit_store(state, scratch, store, done, len);
         }
+    }
+
+    /// The chunk's stores to one array, as `ArrayStorageProofs::replace` makes them (`commit`).
+    fn commit_store(&self, state: &State, scratch: &[f64], store: &Store, done: u64, len: usize) {
+        let span = state.spans[usize::from(store.base)];
+        let values = span.values;
+        let first = self.index(state, store.index, done) as isize;
+        let step = state.steps[usize::from(store.index)] as isize;
+        if let Some((kind, _)) = span.typed {
+            let numbers = (0..len).map(|k| self.value(state, scratch, store.value, k, done));
+            // SAFETY: `limit` keeps every index below the span's writable length.
+            unsafe { typed::store(kind, values.cast(), first, step, numbers) };
+            return;
+        }
+        // SAFETY: `limit` keeps every index below the span's writable length.
+        if span.double {
+            unsafe { quench_runtime::double_write_run(values.cast(), (first as i64, step as i64), len, |k| self.value(state, scratch, store.value, k, done)) };
+            return;
+        }
+        // SAFETY: as in `stores_present`; a Number needs no write barrier.
+        unsafe {
+            match store.value {
+                Arg::Col(node) if step == 1 => {
+                    let mut bits = [0u64; CHUNK];
+                    let column = &scratch[usize::from(node) * CHUNK..][..len];
+                    for (bits, &x) in bits.iter_mut().zip(column) {
+                        *bits = Value::number_unpredictable(x).to_bits();
+                    }
+                    quench_runtime::staged::elements::concrete_replace_run(values, first as usize, &bits[..len])
+                }
+                Arg::Col(node) => {
+                    let column = scratch[usize::from(node) * CHUNK..][..len].iter().map(|&x| Value::number_unpredictable(x));
+                    quench_runtime::staged::elements::concrete_replace_elements(values, first, step, column)
+                }
+                value => {
+                    let numbers = (0..len).map(|k| Value::number_unpredictable(self.value(state, scratch, value, k, done)));
+                    quench_runtime::staged::elements::concrete_replace_elements(values, first, step, numbers)
+                }
+            }
+        };
     }
 
     /// The written registers' values at the chunk's last iteration.
@@ -706,24 +468,5 @@ fn span(vm: &mut Vm, base: Value) -> Option<Span> {
     let typed = vm.typed_array_span(base)?;
     let writable = if typed.writable { typed.length } else { 0 };
     Some(Span { base, values: typed.first.cast(), readable: typed.length, writable, typed: Some((typed.kind, typed.store)), double: false })
-}
-
-/// The longest chunk for a load whose index is `distance` past a store's, both stepping by
-/// `step`, the load first in the body when `load_first`; `None` where no chunk is long
-/// enough to repay one.
-fn hazard(distance: i64, step: i64, load_first: bool) -> Option<usize> {
-    if step == 0 {
-        return (distance != 0).then_some(CHUNK);
-    }
-    if distance % step != 0 {
-        return Some(CHUNK);
-    }
-    // The load at iteration k reads what iteration k + distance / step stores.
-    let ahead = distance / step;
-    if ahead > 0 || (ahead == 0 && load_first) {
-        return Some(CHUNK);
-    }
-    let behind = usize::try_from(-ahead).ok()?;
-    (behind >= MIN_CHUNK).then_some(behind.min(CHUNK))
 }
 
