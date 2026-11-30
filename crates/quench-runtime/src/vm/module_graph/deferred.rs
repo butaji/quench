@@ -48,30 +48,8 @@ impl Vm {
             return Ok(namespace);
         };
         let cache_key = module_cache_key(&module.name, "javascript");
-        match self
-            .realm
-            .promise
-            .modules
-            .get(&cache_key)
-            .map(|record| record.outcome)
-        {
-            Some(ModuleOutcome::Errored(reason)) => {
-                return Err(JsError::thrown(
-                    reason,
-                    "deferred module evaluation failed".into(),
-                ));
-            }
-            Some(ModuleOutcome::Evaluated(evaluated)) => {
-                self.copy_module_namespace(evaluated, namespace, p)?;
-                return Ok(namespace);
-            }
-            Some(ModuleOutcome::Pending(ModulePhase::Evaluating)) => {
-                return Err(self.type_error(
-                    p,
-                    "deferred module is not ready for synchronous evaluation".into(),
-                ));
-            }
-            _ => {}
+        if let Some(namespace) = self.settled_deferred_namespace(p, namespace, &cache_key)? {
+            return Ok(namespace);
         }
         if !self.ready_for_sync_execution(p, &module, &mut FxHashSet::default())? {
             return Err(self.type_error(
@@ -86,6 +64,32 @@ impl Vm {
             return Ok(namespace);
         }
         let result = self.evaluate_javascript_module(p, &module);
+        self.finish_deferred_evaluation(p, namespace, cache_key, module, result)
+    }
+
+    /// The namespace answer for a module that has already settled: `Some` when the namespace
+    /// is answered, `None` when the module still has to be evaluated.
+    fn settled_deferred_namespace(&mut self, p: &ResidualProgram, namespace: Value, cache_key: &str) -> Result<Option<Value>, JsError> {
+        match self.realm.promise.modules.get(cache_key).map(|record| record.outcome) {
+            Some(ModuleOutcome::Errored(reason)) => Err(JsError::thrown(
+                reason,
+                "deferred module evaluation failed".into(),
+            )),
+            Some(ModuleOutcome::Evaluated(evaluated)) => {
+                self.copy_module_namespace(evaluated, namespace, p)?;
+                Ok(Some(namespace))
+            }
+            Some(ModuleOutcome::Pending(ModulePhase::Evaluating)) => Err(self.type_error(
+                p,
+                "deferred module is not ready for synchronous evaluation".into(),
+            )),
+            _ => Ok(None),
+        }
+    }
+
+    /// Settles a deferred module's own evaluation: the namespace takes the exports on success,
+    /// and the record settles either way.
+    fn finish_deferred_evaluation(&mut self, p: &ResidualProgram, namespace: Value, cache_key: String, module: ModuleSource, result: Result<Value, JsError>) -> Result<Value, JsError> {
         match result {
             Ok(evaluated) => {
                 self.copy_module_namespace(evaluated, namespace, p)?;

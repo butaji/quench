@@ -66,6 +66,32 @@ impl Vm {
         Ok(value)
     }
 
+    /// The `bytes` module value: an immutable Uint8Array over the module's bytes.
+    fn module_bytes_value(&mut self, module: &ModuleSource) -> Value {
+        let bytes = module.bytes().to_vec();
+        let length = bytes.len();
+        let kind = crate::heap::TypedArrayKind::Uint8;
+        let buffer = self.heap.alloc(Cell::ArrayBuffer {
+            object: Box::new(Self::empty_object(self.array_buffer_proto)),
+            bytes: bytes.into(),
+            shared: false,
+            detached: false,
+            max_byte_length: length,
+            resizable: false,
+            immutable: true,
+        });
+        let value = self.heap.alloc(Cell::TypedArray {
+            object: Box::new(crate::heap::BufferViewObject {
+                native: crate::heap::NativeView::typed(kind),
+                object: Self::empty_object(self.typed_array_proto(kind)),
+                offset: 0,
+            }),
+            buffer,
+            length: crate::heap::ViewLength::fixed(length),
+        });
+        value
+    }
+
     pub(in crate::vm) fn evaluate_dynamic_module(
         &mut self,
         p: &ResidualProgram,
@@ -78,27 +104,7 @@ impl Vm {
         }
         match module_type {
             "bytes" => {
-                let bytes = module.bytes().to_vec();
-                let length = bytes.len();
-                let kind = crate::heap::TypedArrayKind::Uint8;
-                let buffer = self.heap.alloc(Cell::ArrayBuffer {
-                    object: Box::new(Self::empty_object(self.array_buffer_proto)),
-                    bytes: bytes.into(),
-                    shared: false,
-                    detached: false,
-                    max_byte_length: length,
-                    resizable: false,
-                    immutable: true,
-                });
-                let value = self.heap.alloc(Cell::TypedArray {
-                    object: Box::new(crate::heap::BufferViewObject {
-                        native: crate::heap::NativeView::typed(kind),
-                        object: Self::empty_object(self.typed_array_proto(kind)),
-                        offset: 0,
-                    }),
-                    buffer,
-                    length: crate::heap::ViewLength::fixed(length),
-                });
+                let value = self.module_bytes_value(module);
                 self.module_namespace_default(value)
             }
             "text" => {

@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod compile;
+
 impl Vm {
     pub(in crate::vm) fn evaluate_static_module_request(
         &mut self,
@@ -63,28 +65,6 @@ impl Vm {
         self.static_module_analysis(module).early_error.clone()
     }
 
-    /// A static module's program kept by the host's compile cache
-    /// (`Host::kept_compiled_program`) for its exact text: compiled as this VM specializes,
-    /// after its early errors were ruled out, so neither repeats.
-    fn kept_static_module_program(&mut self, module: &ModuleSource) -> Option<ResidualProgram> {
-        let bytes = self.host.kept_compiled_program(
-            &module.name,
-            &[self.specialization_part(), module.compilation_goal(), &module.source],
-        )?;
-        let text = crate::bytecode::SourceText::Shared(module.source.clone());
-        let specialized = self.specialized;
-        self.decode_cached_program(bytes, text, 0, &module.name, specialized).ok()
-    }
-
-    /// Offers the host the compiled program of a static module (`kept_static_module_program`),
-    /// before its store releases its records, which encoding would compile again.
-    fn keep_static_module_program(&mut self, module: &ModuleSource, residual: &ResidualProgram) {
-        if let Some(bytes) = self.encode_cached_program(residual) {
-            self.host
-                .keep_compiled_program(&module.name, &[self.specialization_part(), module.compilation_goal(), &module.source], &bytes);
-        }
-    }
-
     pub(in crate::vm) fn collect_static_module_programs(
         &mut self,
         p: &ResidualProgram,
@@ -116,59 +96,23 @@ impl Vm {
         };
         let _stack =
             quench_stack::StackGuard::enter().map_err(|crate::stack::StackExhausted| self.stack_exhaustion_error())?;
-        let program = match precompiled {
-            Some(program) => program,
-            None if let Some(program) = self.kept_static_module_program(module) => self
-                .store_module_program(program)
-                .ok_or_else(|| self.type_error(p, "module program store is full".into()))?,
-            None => {
-                self.require_source_compilation(p)?;
-                // A typed module is analyzed first: its analysis checks the tree before admission,
-                // which the compilation's checks do not (`Engine::admit_typescript`).
-                if module.typescript
-                    && let Some(message) = self.static_module_early_error(module)
-                {
-                    return self.syntax_error_result(p, &message).map(|_| ());
-                }
-                // Compiled first otherwise: a module that compiles has no early error, as its
-                // compilation checks every body alone. Only one that does not is analyzed
-                // (`static_module_early_error`), which reports its early error as a load always has,
-                // and else its compilation failure.
-                let residual = match crate::Engine::specialize_module_with_atom_prefix(
-                    &module.source,
-                    &module.name,
-                    module.typescript,
-                    &*self,
-                    self.released_records(true),
-                ) {
-                    Ok(residual) => residual,
-                    Err(diagnostics) => {
-                        if let Some(message) = self.static_module_early_error(module) {
-                            return self
-                                .syntax_error_result(p, &message)
-                                .map(|_| ());
-                        }
-                        return Err(if diagnostics
-                            .iter()
-                            .any(crate::compile::Diagnostic::is_stack_exhausted)
-                        {
-                            self.stack_exhaustion_error()
-                        } else {
-                            self.type_error(
-                                p,
-                                format!("dynamic module compilation failed: {diagnostics:?}"),
-                            )
-                        });
-                    }
-                };
-                // Encoded with this VM's atoms, which storing it then finds interned.
-                let residual = self.intern_program_atoms(residual);
-                self.keep_static_module_program(module, &residual);
-                self
-                    .store_module_program(residual)
-                    .ok_or_else(|| self.type_error(p, "module program store is full".into()))?
-            }
+        let Some(program) = self.static_module_program(p, module, precompiled)? else {
+            return Ok(());
         };
+        let residual = self.instantiate_static_module(p, module, key, program, graph)?;
+        self.link_static_module_requests(p, module, &residual, graph)
+    }
+
+    /// Records a static module's program and namespace, instantiates its environment, and adds it
+    /// to the graph. Returns the program.
+    fn instantiate_static_module(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        key: String,
+        program: ProgramId,
+        graph: &mut Vec<(ModuleSource, ProgramId)>,
+    ) -> Result<Rc<ResidualProgram>, JsError> {
         let residual = self
             .programs
             .get(program)
@@ -196,6 +140,18 @@ impl Vm {
         // guest instruction. The record and program store now own all roots.
         self.maybe_collect(p);
         graph.push((module.clone(), program));
+        Ok(residual)
+    }
+
+    /// Resolves a loaded static module's requests, records their names on its record, and collects
+    /// the programs of its evaluation requests.
+    fn link_static_module_requests(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        residual: &ResidualProgram,
+        graph: &mut Vec<(ModuleSource, ProgramId)>,
+    ) -> Result<(), JsError> {
         let dependencies = residual
             .module_requests
             .iter()
@@ -236,73 +192,12 @@ impl Vm {
             return Ok(());
         }
         let cache_key = module_cache_key(&module.name, "javascript");
-        if self
-            .realm
-            .promise
-            .modules
-            .get(&cache_key)
-            .is_none_or(|record| record.phase() == ModulePhase::Loading)
-        {
-            self.realm
-                .promise
-                .modules
-                .entry(cache_key.clone())
-                .or_insert_with(ModuleRecord::loading_static);
-            if let Err(error) = self.instantiate_static_module_graph(p, &module, None) {
-                return self.reject_module_instantiation(p, &cache_key, error);
-            }
+        if !self.load_static_module_for_evaluation(p, &module, &cache_key)? {
+            return Ok(());
         }
-        let resuming_waiting = matches!(
-            self.realm
-                .promise
-                .modules
-                .get(&cache_key)
-                .map(|record| record.outcome),
-            Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies))
-        );
-        match self
-            .realm
-            .promise
-            .modules
-            .get(&cache_key)
-            .map(|record| record.outcome)
-        {
-            Some(ModuleOutcome::Evaluated(_)) => return Ok(()),
-            Some(ModuleOutcome::Pending(ModulePhase::Linking | ModulePhase::Instantiated)) => {
-                self.realm
-                    .promise
-                    .modules
-                    .get_mut(&cache_key)
-                    .unwrap()
-                    .begin_evaluation();
-            }
-
-            Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies)) => {
-                if self.static_module_has_pending_dependencies(p, &module)? {
-                    return Ok(());
-                }
-                if !self
-                    .realm
-                    .promise
-                    .modules
-                    .get_mut(&cache_key)
-                    .is_some_and(ModuleRecord::begin_after_dependencies)
-                {
-                    return Ok(());
-                }
-            }
-            Some(ModuleOutcome::Pending(_)) => return Ok(()),
-            Some(ModuleOutcome::Deferred(namespace)) => {
-                self.evaluate_deferred_module_namespace(p, namespace)?;
-                return Ok(());
-            }
-            Some(ModuleOutcome::Errored(reason)) => {
-                return Err(JsError::thrown(
-                    reason,
-                    "static module evaluation failed".into(),
-                ));
-            }
-            None => {}
+        let resuming_waiting = self.static_module_resumes_waiting(&cache_key);
+        if !self.static_module_begins_evaluation(p, &module, &cache_key)? {
+            return Ok(());
         }
         if let Some(message) = self.static_module_early_error(&module) {
             return self
@@ -321,21 +216,131 @@ impl Vm {
         active.enter(identity.clone());
         let result = self.evaluate_static_module_body(p, &module, &plan, active);
         active.leave(&identity);
+        self.settle_static_module_evaluation(p, module, &cache_key, result)
+    }
+
+    /// Instantiates a static module's graph when it has no record yet or its record is still
+    /// loading. `false` when instantiation rejected the module, which is then the outcome.
+    fn load_static_module_for_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        cache_key: &String,
+    ) -> Result<bool, JsError> {
+        if self
+            .realm
+            .promise
+            .modules
+            .get(cache_key)
+            .is_none_or(|record| record.phase() == ModulePhase::Loading)
+        {
+            self.realm
+                .promise
+                .modules
+                .entry(cache_key.clone())
+                .or_insert_with(ModuleRecord::loading_static);
+            if let Err(error) = self.instantiate_static_module_graph(p, module, None) {
+                return self.reject_module_instantiation(p, cache_key, error).map(|()| false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether a static module's record is waiting for its dependencies, so it resumes rather than
+    /// starts.
+    fn static_module_resumes_waiting(&self, cache_key: &String) -> bool {
+        matches!(
+            self.realm
+                .promise
+                .modules
+                .get(cache_key)
+                .map(|record| record.outcome),
+            Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies))
+        )
+    }
+
+    /// Moves a static module's record toward evaluation according to its state. `false` when the
+    /// state already settles the evaluation: it is complete, deferred, or still waiting.
+    fn static_module_begins_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        cache_key: &String,
+    ) -> Result<bool, JsError> {
+        match self
+            .realm
+            .promise
+            .modules
+            .get(cache_key)
+            .map(|record| record.outcome)
+        {
+            Some(ModuleOutcome::Pending(ModulePhase::Linking | ModulePhase::Instantiated)) => {
+                self.realm.promise.modules.get_mut(cache_key).unwrap().begin_evaluation();
+            }
+            Some(ModuleOutcome::Pending(ModulePhase::WaitingForDependencies)) => {
+                if !self.resume_waiting_static_module(p, module, cache_key)? {
+                    return Ok(false);
+                }
+            }
+            Some(ModuleOutcome::Evaluated(_) | ModuleOutcome::Pending(_)) => return Ok(false),
+            Some(ModuleOutcome::Deferred(namespace)) => {
+                self.evaluate_deferred_module_namespace(p, namespace)?;
+                return Ok(false);
+            }
+            Some(ModuleOutcome::Errored(reason)) => {
+                return Err(JsError::thrown(
+                    reason,
+                    "static module evaluation failed".into(),
+                ));
+            }
+            None => {}
+        }
+        Ok(true)
+    }
+
+    /// Whether a static module waiting for its dependencies can resume now: none of them is still
+    /// pending, and its record begins again.
+    fn resume_waiting_static_module(
+        &mut self,
+        p: &ResidualProgram,
+        module: &ModuleSource,
+        cache_key: &String,
+    ) -> Result<bool, JsError> {
+        if self.static_module_has_pending_dependencies(p, module)? {
+            return Ok(false);
+        }
+        Ok(self
+            .realm
+            .promise
+            .modules
+            .get_mut(cache_key)
+            .is_some_and(ModuleRecord::begin_after_dependencies))
+    }
+
+    /// Settles a static module's evaluation: its namespace when it completed, else it waits for
+    /// its dependencies (queued for a later pass), or it failed.
+    fn settle_static_module_evaluation(
+        &mut self,
+        p: &ResidualProgram,
+        module: ModuleSource,
+        cache_key: &String,
+        result: Result<Option<Value>, JsError>,
+    ) -> Result<(), JsError> {
         match result {
-            Ok(Some(namespace)) => self.settle_static_module(p, &cache_key, Ok(namespace)),
+            Ok(Some(namespace)) => self.settle_static_module(p, cache_key, Ok(namespace)),
             Ok(None) => {
                 let waiting = self
                     .realm
                     .promise
                     .modules
-                    .get_mut(&cache_key)
+                    .get_mut(cache_key)
                     .is_some_and(ModuleRecord::wait_for_dependencies);
                 if waiting {
                     self.realm.promise.waiting_static_modules.push(module);
                 }
                 Ok(())
             }
-            Err(error) => self.settle_static_module(p, &cache_key, Err(error)),
+            Err(error) => self.settle_static_module(p, cache_key, Err(error)),
         }
     }
 

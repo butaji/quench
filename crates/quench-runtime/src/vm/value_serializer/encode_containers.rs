@@ -2,6 +2,30 @@
 
 use super::*;
 
+mod buffers;
+
+/// The receiver kinds `wire_other_receiver` dispatches on, past arrays and ordinary objects.
+enum ReceiverKind {
+    Date(f64),
+    RegExp(JsString, String),
+    Map(Vec<Value>),
+    Set(Vec<Value>),
+    ArrayBuffer,
+    View,
+    Other,
+}
+
+/// `WriteJSRegExp`: the source, then the flags as bits.
+fn put_regexp(output: &WireOutput, source: &JsString, flags: &str) {
+    let bits = flags
+        .chars()
+        .filter_map(|flag| REGEXP_FLAG_BITS.iter().find(|(name, _)| *name == flag))
+        .fold(0u32, |bits, (_, bit)| bits | (1 << bit));
+    put_tag(output, tag::REGEXP);
+    put_string(output, source.units());
+    put_varint(output, u64::from(bits));
+}
+
 impl Vm {
     /// `WriteJSReceiver`: a reference to an earlier object, or a newly numbered one.
     pub(super) fn wire_receiver<D: WriteHooks + ?Sized>(
@@ -27,6 +51,19 @@ impl Vm {
         if self.object_data(value).is_some_and(Object::is_arguments_object) {
             return Err(self.uncloneable_with(program, hooks, value));
         }
+        self.wire_numbered_receiver(program, serializer, hooks, value, &output)
+    }
+
+    /// `WriteJSReceiver` once the receiver has its id: host objects, errors, wrappers,
+    /// ordinary objects, arrays, then the other kinds.
+    fn wire_numbered_receiver<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        value: Value,
+        output: &WireOutput,
+    ) -> Result<(), JsError> {
         if let Some(object) = self.heap.object_record(value) {
             if object.structured_serialization() != crate::heap::StructuredSerialization::Ordinary {
                 return self.wire_host_object(program, serializer, hooks, value);
@@ -38,67 +75,94 @@ impl Vm {
                 return Err(self.uncloneable_with(program, hooks, value));
             }
             if let Some((_, inner)) = self.boxed_primitive_data(value) {
-                return self.wire_primitive_wrapper(program, &output, hooks, value, inner);
+                return self.wire_primitive_wrapper(program, output, hooks, value, inner);
             }
-            put_tag(&output, tag::BEGIN_JS_OBJECT);
-            let keys = self.wire_enumerable_keys(program, value, false)?;
-            let written = self.wire_properties(program, serializer, hooks, value, &keys)?;
-            put_tag(&output, tag::END_JS_OBJECT);
-            put_varint(&output, u64::from(written));
-            return Ok(());
+            return self.wire_plain_object(program, serializer, hooks, value, output);
         }
         if self.heap.array(value).is_some() {
             return self.wire_array(program, serializer, hooks, value);
         }
-        enum Kind {
-            Date(f64),
-            RegExp(JsString, String),
-            Map(Vec<Value>),
-            Set(Vec<Value>),
-            ArrayBuffer,
-            View,
-            Other,
+        self.wire_other_receiver(program, serializer, hooks, value, output)
+    }
+
+    /// `WriteJSObject` of an ordinary object: its enumerable keys, then their values.
+    fn wire_plain_object<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        value: Value,
+        output: &WireOutput,
+    ) -> Result<(), JsError> {
+        put_tag(output, tag::BEGIN_JS_OBJECT);
+        let keys = self.wire_enumerable_keys(program, value, false)?;
+        let written = self.wire_properties(program, serializer, hooks, value, &keys)?;
+        put_tag(output, tag::END_JS_OBJECT);
+        put_varint(output, u64::from(written));
+        Ok(())
+    }
+
+    /// The receiver kinds past arrays and ordinary objects: dates, regular expressions,
+    /// collections, buffers and views.
+    fn wire_other_receiver<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        value: Value,
+        output: &WireOutput,
+    ) -> Result<(), JsError> {
+        match self.receiver_kind(value) {
+            ReceiverKind::Date(milliseconds) => {
+                put_tag(output, tag::DATE);
+                put_double(output, milliseconds);
+                Ok(())
+            }
+            ReceiverKind::RegExp(source, flags) => {
+                put_regexp(output, &source, &flags);
+                Ok(())
+            }
+            ReceiverKind::Map(entries) | ReceiverKind::Set(entries) => {
+                self.wire_collection(program, serializer, hooks, value, output, entries)
+            }
+            ReceiverKind::ArrayBuffer => self.wire_array_buffer(program, serializer, hooks, value),
+            ReceiverKind::View if serializer.views_as_host_objects => self.wire_host_object(program, serializer, hooks, value),
+            ReceiverKind::View => self.wire_view(program, output, hooks, value),
+            ReceiverKind::Other => Err(self.uncloneable_with(program, hooks, value)),
         }
-        let kind = match self.heap.get(value) {
-            Some(Cell::Date { milliseconds, .. }) => Kind::Date(*milliseconds),
-            Some(Cell::RegExp { meta, .. }) => Kind::RegExp(meta.source.clone(), meta.flags.text()),
+    }
+
+    /// The kind of a receiver that is neither an array nor an ordinary object.
+    fn receiver_kind(&self, value: Value) -> ReceiverKind {
+        match self.heap.get(value) {
+            Some(Cell::Date { milliseconds, .. }) => ReceiverKind::Date(*milliseconds),
+            Some(Cell::RegExp { meta, .. }) => ReceiverKind::RegExp(meta.source.clone(), meta.flags.text()),
             // Copy the entries first: serializing them can run guest code.
-            _ if let Some(entries) = self.heap.map_entries(value) => Kind::Map(entries.iter().flat_map(|(key, value)| [key, value]).collect()),
-            _ if let Some(entries) = self.heap.set_entries(value) => Kind::Set(entries.iter().collect()),
-            Some(Cell::ArrayBuffer { .. }) => Kind::ArrayBuffer,
-            Some(Cell::TypedArray { .. } | Cell::DataView { .. }) => Kind::View,
-            _ => Kind::Other,
-        };
-        match kind {
-            Kind::Date(milliseconds) => {
-                put_tag(&output, tag::DATE);
-                put_double(&output, milliseconds);
-                Ok(())
-            }
-            Kind::RegExp(source, flags) => {
-                let bits = flags
-                    .chars()
-                    .filter_map(|flag| REGEXP_FLAG_BITS.iter().find(|(name, _)| *name == flag))
-                    .fold(0u32, |bits, (_, bit)| bits | (1 << bit));
-                put_tag(&output, tag::REGEXP);
-                put_string(&output, source.units());
-                put_varint(&output, u64::from(bits));
-                Ok(())
-            }
-            Kind::Map(entries) | Kind::Set(entries) => {
-                let map = self.heap.is_map(value);
-                let roots: Vec<RootId> = entries.into_iter().map(|entry| self.heap.root(entry)).collect();
-                put_tag(&output, if map { tag::BEGIN_JS_MAP } else { tag::BEGIN_JS_SET });
-                let written = self.wire_rooted_sequence(program, serializer, hooks, &roots);
-                put_tag(&output, if map { tag::END_JS_MAP } else { tag::END_JS_SET });
-                put_varint(&output, roots.len() as u64);
-                written
-            }
-            Kind::ArrayBuffer => self.wire_array_buffer(program, serializer, hooks, value),
-            Kind::View if serializer.views_as_host_objects => self.wire_host_object(program, serializer, hooks, value),
-            Kind::View => self.wire_view(program, &output, hooks, value),
-            Kind::Other => Err(self.uncloneable_with(program, hooks, value)),
+            _ if let Some(entries) = self.heap.map_entries(value) => ReceiverKind::Map(entries.iter().flat_map(|(key, value)| [key, value]).collect()),
+            _ if let Some(entries) = self.heap.set_entries(value) => ReceiverKind::Set(entries.iter().collect()),
+            Some(Cell::ArrayBuffer { .. }) => ReceiverKind::ArrayBuffer,
+            Some(Cell::TypedArray { .. } | Cell::DataView { .. }) => ReceiverKind::View,
+            _ => ReceiverKind::Other,
         }
+    }
+
+    /// `WriteJSMap` or `WriteJSSet`: the entries, rooted while they are written.
+    fn wire_collection<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        value: Value,
+        output: &WireOutput,
+        entries: Vec<Value>,
+    ) -> Result<(), JsError> {
+        let map = self.heap.is_map(value);
+        let roots: Vec<RootId> = entries.into_iter().map(|entry| self.heap.root(entry)).collect();
+        put_tag(output, if map { tag::BEGIN_JS_MAP } else { tag::BEGIN_JS_SET });
+        let written = self.wire_rooted_sequence(program, serializer, hooks, &roots);
+        put_tag(output, if map { tag::END_JS_MAP } else { tag::END_JS_SET });
+        put_varint(output, roots.len() as u64);
+        written
     }
 
     /// `WriteHostObject`: the tag, then the embedder's contents.
@@ -201,16 +265,7 @@ impl Vm {
                         return Ok(());
                     }
                     let value = self.get_index(program, object, key)?;
-                    let value_root = self.heap.root(value);
-                    let key = self.heap.root_value(*key_root).unwrap();
-                    let outcome = self
-                        .wire_property_key(program, serializer, hooks, key)
-                        .and_then(|()| {
-                            let value = self.heap.root_value(value_root).unwrap();
-                            self.wire_write(program, serializer, hooks, value)
-                        });
-                    self.heap.release_root(value_root);
-                    outcome?;
+                    self.wire_property_value(program, serializer, hooks, *key_root, value)?;
                     written += 1;
                     Ok(())
                 })();
@@ -219,6 +274,27 @@ impl Vm {
         }
         self.heap.release_root(object_root);
         result.map(|()| written)
+    }
+
+    /// One property's value, written after its key; the key root stays with the caller.
+    fn wire_property_value<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        key_root: RootId,
+        value: Value,
+    ) -> Result<(), JsError> {
+        let value_root = self.heap.root(value);
+        let key = self.heap.root_value(key_root).unwrap();
+        let outcome = self
+            .wire_property_key(program, serializer, hooks, key)
+            .and_then(|()| {
+                let value = self.heap.root_value(value_root).unwrap();
+                self.wire_write(program, serializer, hooks, value)
+            });
+        self.heap.release_root(value_root);
+        outcome
     }
 
     /// Array index keys are numbers on the wire.
@@ -265,10 +341,27 @@ impl Vm {
         }
         put_tag(&output, tag::BEGIN_DENSE_JS_ARRAY);
         put_varint(&output, length as u64);
-        let elements = self.heap.array_elements(array).map(|elements| elements.to_vec()).unwrap_or_default();
-        // A numeric array holding any non-Smi has double elements: all write as doubles.
-        let doubles = elements.iter().all(|element| element.as_number().is_some())
-            && elements.iter().any(|element| element.as_number().and_then(smi).is_none());
+        let array = self.wire_dense_elements(program, serializer, hooks, &output, array, length)?;
+        let keys = self.wire_enumerable_keys(program, array, true)?;
+        let written = self.wire_properties(program, serializer, hooks, array, &keys)?;
+        put_tag(&output, tag::END_DENSE_JS_ARRAY);
+        put_varint(&output, u64::from(written));
+        put_varint(&output, length as u64);
+        Ok(())
+    }
+
+    /// A numeric array holding any non-Smi has double elements: all of its numbers write as doubles.
+    fn dense_elements_are_doubles(&self, array: Value) -> bool {
+        self.heap.array_elements(array).is_some_and(|elements| {
+            elements.iter().all(|element| element.as_number().is_some())
+                && elements.iter().any(|element| element.as_number().and_then(smi).is_none())
+        })
+    }
+
+    /// The elements of a dense array, in index order; returns the array as it stands
+    /// afterwards, for the properties that follow.
+    fn wire_dense_elements<D: WriteHooks + ?Sized>(&mut self, program: &ResidualProgram, serializer: &mut ValueSerializer, hooks: &mut D, output: &WireOutput, array: Value, length: usize) -> Result<Value, JsError> {
+        let doubles = self.dense_elements_are_doubles(array);
         let array_root = self.heap.root(array);
         let mut result = Ok(());
         for index in 0..length {
@@ -281,7 +374,7 @@ impl Vm {
                 .filter(|element| !element.is_deleted());
             result = match element {
                 None if !self.has_own_array_index(array, index) => {
-                    put_tag(&output, tag::THE_HOLE);
+                    put_tag(output, tag::THE_HOLE);
                     Ok(())
                 }
                 None => {
@@ -290,8 +383,8 @@ impl Vm {
                         .and_then(|element| self.wire_write(program, serializer, hooks, element))
                 }
                 Some(element) if doubles && element.as_number().is_some() => {
-                    put_tag(&output, tag::DOUBLE);
-                    put_double(&output, element.as_number().unwrap());
+                    put_tag(output, tag::DOUBLE);
+                    put_double(output, element.as_number().unwrap());
                     Ok(())
                 }
                 Some(element) => self.wire_write(program, serializer, hooks, element),
@@ -303,108 +396,7 @@ impl Vm {
         let array = self.heap.root_value(array_root).unwrap();
         self.heap.release_root(array_root);
         result?;
-        let keys = self.wire_enumerable_keys(program, array, true)?;
-        let written = self.wire_properties(program, serializer, hooks, array, &keys)?;
-        put_tag(&output, tag::END_DENSE_JS_ARRAY);
-        put_varint(&output, u64::from(written));
-        put_varint(&output, length as u64);
-        Ok(())
-    }
-
-    pub(super) fn wire_array_buffer<D: WriteHooks + ?Sized>(
-        &mut self,
-        program: &ResidualProgram,
-        serializer: &mut ValueSerializer,
-        hooks: &mut D,
-        buffer: Value,
-    ) -> Result<(), JsError> {
-        let output = serializer.output.clone();
-        let Some(Cell::ArrayBuffer { bytes, shared, detached, max_byte_length, resizable, immutable, .. }) = self.heap.get(buffer) else {
-            unreachable!("dispatched as an ArrayBuffer");
-        };
-        let (shareable, shared, detached, length, max_byte_length, resizable, immutable) =
-            (bytes.shared_backing().is_some(), *shared, *detached, bytes.len(), *max_byte_length, *resizable, *immutable);
-        if shared {
-            if !shareable {
-                return Err(self.uncloneable_with(program, hooks, buffer));
-            }
-            let id = hooks.shared_array_buffer_id(self, program, buffer)?;
-            put_tag(&output, tag::SHARED_ARRAY_BUFFER);
-            put_varint(&output, u64::from(id));
-            return Ok(());
-        }
-        if let Some(id) = serializer.transfers.get(&buffer) {
-            put_tag(&output, tag::ARRAY_BUFFER_TRANSFER);
-            put_varint(&output, u64::from(*id));
-            return Ok(());
-        }
-        if detached {
-            return Err(hooks.data_clone_error(self, program, DETACHED_MESSAGE));
-        }
-        if u32::try_from(length).is_err() || (resizable && u32::try_from(max_byte_length).is_err()) {
-            return Err(self.uncloneable_with(program, hooks, buffer));
-        }
-        put_tag(&output, if resizable {
-            tag::RESIZABLE_ARRAY_BUFFER
-        } else if immutable {
-            tag::IMMUTABLE_ARRAY_BUFFER
-        } else {
-            tag::ARRAY_BUFFER
-        });
-        put_varint(&output, length as u64);
-        if resizable {
-            put_varint(&output, max_byte_length as u64);
-        }
-        if let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) {
-            output.borrow_mut().extend_from_slice(&bytes.read());
-        }
-        Ok(())
-    }
-
-    /// `WriteJSArrayBufferView`; its buffer was written just before.
-    pub(super) fn wire_view<D: WriteHooks + ?Sized>(
-        &mut self,
-        program: &ResidualProgram,
-        output: &WireOutput,
-        hooks: &mut D,
-        view: Value,
-    ) -> Result<(), JsError> {
-        let (subtag, offset, byte_length, length_tracking, buffer) = match self.heap.get(view) {
-            Some(Cell::TypedArray { object, buffer, length }) => {
-                let (kind, offset, length, buffer) = (object.native.kind(), object.offset, *length, *buffer);
-                // Only views on live resizable buffers can be out of bounds (V8's
-                // `IsOutOfBounds`).
-                let out_of_bounds = !self.array_buffer_detached(buffer)
-                    && self.array_buffer_resizable(buffer)
-                    && !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { shared: true, .. }))
-                    && self.typed_array_out_of_bounds(view);
-                if out_of_bounds {
-                    return Err(self.uncloneable_with(program, hooks, view));
-                }
-                let subtag = VIEW_TAGS.iter().find(|(candidate, _)| *candidate == kind).map(|(_, tag)| *tag).unwrap();
-                // Length-tracking views carry no fixed length.
-                let byte_length = length.get().map_or(0, |length| length * kind.width());
-                (subtag, offset, byte_length, length.is_tracking(), buffer)
-            }
-            Some(Cell::DataView { object, buffer, length }) => {
-                let (offset, length, buffer) = (object.offset, *length, *buffer);
-                let required = length.get().unwrap_or(0);
-                if self.array_buffer_resizable(buffer) && self.array_buffer_out_of_bounds(buffer, offset, required) {
-                    return Err(self.uncloneable_with(program, hooks, view));
-                }
-                (DATA_VIEW_TAG, offset, required, length.is_tracking(), buffer)
-            }
-            _ => unreachable!("dispatched as a view"),
-        };
-        let backed_by_resizable = self.array_buffer_resizable(buffer) && !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { shared: true, .. }));
-        put_tag(output, tag::ARRAY_BUFFER_VIEW);
-        put_varint(output, u64::from(subtag));
-        put_varint(output, offset as u64);
-        put_varint(output, byte_length as u64);
-        let flags = (if length_tracking { VIEW_LENGTH_TRACKING } else { 0 })
-            | (if backed_by_resizable { VIEW_BACKED_BY_RESIZABLE } else { 0 });
-        put_varint(output, u64::from(flags));
-        Ok(())
+        Ok(array)
     }
 
     /// `WriteJSError`: prototype, message and stack, then a cause that may refer back.
@@ -427,39 +419,50 @@ impl Vm {
                 fields[index] = Some(self.heap.root(value));
             }
         }
-        let result = (|| {
-            put_tag(&output, tag::ERROR);
-            let name_atom = self.intern_atom("name");
-            let error = self.heap.root_value(error_root).unwrap();
-            let name = self.get_property(program, error, name_atom)?;
-            let name = self.to_string(program, name)?;
-            if let Some((_, _, prototype)) = ERROR_PROTOTYPES.iter().find(|(candidate, _, _)| *candidate == name) {
-                put_varint(&output, u64::from(*prototype));
-            }
-            if let Some(message) = fields[0] {
-                let message = self.heap.root_value(message).unwrap();
-                let message = self.coerce_js_string(program, message)?;
-                put_varint(&output, u64::from(error_tag::MESSAGE));
-                put_string(&output, message.units());
-            }
-            let stack_atom = self.intern_atom("stack");
-            let error = self.heap.root_value(error_root).unwrap();
-            let stack = self.get_property(program, error, stack_atom)?;
-            if let Some(stack) = self.heap.string(stack).cloned() {
-                put_varint(&output, u64::from(error_tag::STACK));
-                put_string(&output, stack.units());
-            }
-            if let Some(cause) = fields[1] {
-                put_varint(&output, u64::from(error_tag::CAUSE));
-                let cause = self.heap.root_value(cause).unwrap();
-                self.wire_write(program, serializer, hooks, cause)?;
-            }
-            put_varint(&output, u64::from(error_tag::END));
-            Ok(())
-        })();
+        let result = self.wire_error_body(program, serializer, hooks, &output, error_root, &fields);
         for root in fields.into_iter().flatten().chain([error_root]) {
             self.heap.release_root(root);
         }
         result
+    }
+
+    /// The written form of `WriteJSError` once its message and cause are rooted.
+    fn wire_error_body<D: WriteHooks + ?Sized>(
+        &mut self,
+        program: &ResidualProgram,
+        serializer: &mut ValueSerializer,
+        hooks: &mut D,
+        output: &WireOutput,
+        error_root: RootId,
+        fields: &[Option<RootId>; 2],
+    ) -> Result<(), JsError> {
+        put_tag(output, tag::ERROR);
+        let name_atom = self.intern_atom("name");
+        let error = self.heap.root_value(error_root).unwrap();
+        let name = self.get_property(program, error, name_atom)?;
+        let name = self.to_string(program, name)?;
+        if let Some((_, _, prototype)) = ERROR_PROTOTYPES.iter().find(|(candidate, _, _)| *candidate == name) {
+            put_varint(output, u64::from(*prototype));
+        }
+        if let Some(message) = fields[0] {
+            let message = self.heap.root_value(message).unwrap();
+            let message = self.coerce_js_string(program, message)?;
+            put_varint(output, u64::from(error_tag::MESSAGE));
+            put_string(output, message.units());
+        }
+        let stack_atom = self.intern_atom("stack");
+        let error = self.heap.root_value(error_root).unwrap();
+        let stack = self.get_property(program, error, stack_atom)?;
+        if let Some(stack) = self.heap.string(stack).cloned() {
+            put_varint(output, u64::from(error_tag::STACK));
+            put_string(output, stack.units());
+        }
+        if let Some(cause) = fields[1] {
+            put_varint(output, u64::from(error_tag::CAUSE));
+            let cause = self.heap.root_value(cause).unwrap();
+            self.wire_write(program, serializer, hooks, cause)?;
+        }
+        put_varint(output, u64::from(error_tag::END));
+        Ok(())
     }
 }
