@@ -1,5 +1,12 @@
 use super::*;
 
+/// The date, clock, and calendar of a ZonedDateTime.with result before its offset applies.
+type ZonedWithLocal = (
+    crate::temporal_date::IsoDate,
+    [i32; ZONED_TIME_FIELD_COUNT],
+    String,
+);
+
 #[quench_macros::ext(TemporalZonedDateTimeWithVm)]
 impl Vm {
     fn temporal_zoned_date_time_with_calendar(
@@ -18,7 +25,7 @@ impl Vm {
         let record_time_zone = instant.time_zone.clone();
         let calendar_like = args.first().copied().unwrap_or(Value::UNDEFINED);
         let calendar = match self.heap_reads().get(calendar_like) {
-            _ if self.heap_reads().is_string(calendar_like)  => {
+            _ if self.heap_reads().is_string(calendar_like) => {
                 let text = self.to_string(p, calendar_like)?;
                 crate::temporal_date_parse::calendar_identifier_from_string(&text)
                     .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))?
@@ -121,7 +128,8 @@ impl Vm {
         let receiver = self.zoned_receiver(p, this)?;
         let partial = args.first().copied().unwrap_or(Value::UNDEFINED);
         let supplied = self.zoned_with_partial_fields(p, partial, &receiver.calendar)?;
-        let options = self.zoned_with_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        let options =
+            self.zoned_with_options(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         self.check_zoned_with_fields(p, &supplied)?;
         let (epoch_nanoseconds, calendar) =
             self.zoned_with_resolved(p, &receiver, &supplied, &options)?;
@@ -167,9 +175,34 @@ impl Vm {
         supplied: &[(&str, ZonedFieldValue)],
         options: &ZonedWithOptions,
     ) -> Result<(i128, String), JsError> {
+        let (date, time, calendar) =
+            self.zoned_with_local_fields(p, receiver, supplied, options)?;
+        if options.primitive {
+            return Err(self.type_error(p, "Invalid options".into()));
+        }
+        let epoch_nanoseconds = self.zoned_with_epoch(
+            p,
+            supplied,
+            date,
+            time.map(|field| field as u32),
+            receiver,
+            options,
+        )?;
+        Ok((epoch_nanoseconds, calendar))
+    }
+
+    /// The date, clock, and calendar that a ZonedDateTime.with object resolves to before its
+    /// offset is applied.
+    fn zoned_with_local_fields(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: &ZonedDateTimeRecord,
+        supplied: &[(&str, ZonedFieldValue)],
+        options: &ZonedWithOptions,
+    ) -> Result<ZonedWithLocal, JsError> {
         let fields = zoned_date_time_fields(receiver.epoch_nanoseconds, &receiver.time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let [year, month, day, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        let [year, month, day, ..] = fields;
         let date = self.zoned_with_date(
             p,
             supplied,
@@ -178,23 +211,27 @@ impl Vm {
             &options.overflow,
         )?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
-        let time = self.zoned_with_time(
-            p,
-            supplied,
-            [hour, minute, second, millisecond, microsecond, nanosecond],
-            &options.overflow,
-        )?;
-        if options.primitive {
-            return Err(self.type_error(p, "Invalid options".into()));
-        }
-        let epoch_nanoseconds = self.zoned_with_epoch(
-            p,
-            supplied,
+        let time = self.zoned_with_time(p, supplied, clock_fields(fields), &options.overflow)?;
+        Ok((
             crate::temporal_date::IsoDate { year, month, day },
-            time.map(|field| field as u32),
-            receiver,
-            options,
-        )?;
-        Ok((epoch_nanoseconds, calendar))
+            time,
+            calendar,
+        ))
     }
+}
+
+/// The hour, minute, second, and sub-second fields of a zoned field array.
+fn clock_fields(fields: [i32; 9]) -> [i32; ZONED_TIME_FIELD_COUNT] {
+    let [
+        _,
+        _,
+        _,
+        hour,
+        minute,
+        second,
+        millisecond,
+        microsecond,
+        nanosecond,
+    ] = fields;
+    [hour, minute, second, millisecond, microsecond, nanosecond]
 }

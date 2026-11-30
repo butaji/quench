@@ -24,7 +24,9 @@ impl Vm {
         value: Value,
         options: Value,
     ) -> Result<ZonedDateTimeRecord, JsError> {
-        if self.heap_reads().object_record(value).is_some() || self.heap_reads().is_function_value(value) {
+        if self.heap_reads().object_record(value).is_some()
+            || self.heap_reads().is_function_value(value)
+        {
             return self.temporal_zoned_date_time_property_bag(p, value, options);
         }
         match self.heap_reads().get(value).cloned() {
@@ -38,7 +40,7 @@ impl Vm {
                     calendar: *calendar,
                 })
             }
-            _ if self.heap_reads().is_string(value)  => {
+            _ if self.heap_reads().is_string(value) => {
                 let text = self.to_string(p, value)?;
                 crate::temporal_plain_date_time_conversion::validate_annotations(self, p, &text)?;
                 let parsed = parse_zoned_date_time_string(&text)
@@ -47,7 +49,9 @@ impl Vm {
                 resolve_zoned_date_time_string(parsed, &options.offset, &options.disambiguation)
                     .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))
             }
-            Some(Cell::Proxy { .. }) => self.temporal_zoned_date_time_property_bag(p, value, options),
+            Some(Cell::Proxy { .. }) => {
+                self.temporal_zoned_date_time_property_bag(p, value, options)
+            }
             _ => Err(self.type_error(p, "Invalid ZonedDateTime value".into())),
         }
     }
@@ -108,4 +112,3 @@ impl Vm {
         Ok(value)
     }
 }
-

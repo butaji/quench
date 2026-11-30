@@ -19,7 +19,9 @@ impl Vm {
             Native::TemporalZonedDateTimeStartOfDay => {
                 self.temporal_zoned_date_time_start_of_day(p, this)
             }
-            Native::TemporalZonedDateTimeRound => self.temporal_zoned_date_time_round(p, this, args),
+            Native::TemporalZonedDateTimeRound => {
+                self.temporal_zoned_date_time_round(p, this, args)
+            }
             Native::TemporalZonedDateTimeUntil | Native::TemporalZonedDateTimeSince => {
                 self.temporal_zoned_date_time_difference(p, native, this, args)
             }
@@ -61,12 +63,18 @@ impl Vm {
             | Native::TemporalZonedDateTimeToPlainDate
             | Native::TemporalZonedDateTimeToPlainDateTime
             | Native::TemporalZonedDateTimeToPlainTime
-            | Native::TemporalZonedDateTimeValueOf => self.zoned_date_time_conversion(p, native, this),
+            | Native::TemporalZonedDateTimeValueOf => {
+                self.zoned_date_time_conversion(p, native, this)
+            }
             _ => self.temporal_zoned_date_time_getter_native(p, native, this),
         }
     }
 
-    fn zoned_date_time_from(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn zoned_date_time_from(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let input = self.temporal_zoned_date_time_record(
             p,
@@ -77,7 +85,11 @@ impl Vm {
         self.make_temporal_zoned_date_time(p, constructor, input)
     }
 
-    fn zoned_date_time_compare(&mut self, p: &ResidualProgram, args: &[Value]) -> Result<Value, JsError> {
+    fn zoned_date_time_compare(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
         let left = self.temporal_zoned_date_time_compare_record(
             p,
             args.first().copied().unwrap_or(Value::UNDEFINED),
@@ -121,7 +133,10 @@ impl Vm {
         self.make_temporal_zoned_date_time(
             p,
             constructor,
-            ZonedDateTimeRecord { time_zone, ..receiver },
+            ZonedDateTimeRecord {
+                time_zone,
+                ..receiver
+            },
         )
     }
 
@@ -143,4 +158,3 @@ impl Vm {
         self.temporal_zoned_date_time_to_string(p, this, options)
     }
 }
-

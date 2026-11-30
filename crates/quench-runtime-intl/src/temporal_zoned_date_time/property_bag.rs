@@ -98,7 +98,11 @@ impl Vm {
     }
 
     /// The `offset` field of a property bag, validated as an offset string when present.
-    fn read_bag_offset(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<String>, JsError> {
+    fn read_bag_offset(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<String>, JsError> {
         let offset_atom = self.intern_atom("offset");
         let offset_value = self.get_property(p, value, offset_atom)?;
         if offset_value.is_undefined() {
@@ -232,5 +236,6 @@ fn bag_time_fields(
     microsecond: Option<i32>,
     nanosecond: Option<i32>,
 ) -> [u32; ZONED_TIME_FIELD_COUNT] {
-    [hour, minute, second, millisecond, microsecond, nanosecond].map(|field| field.unwrap_or(0) as u32)
+    [hour, minute, second, millisecond, microsecond, nanosecond]
+        .map(|field| field.unwrap_or(0) as u32)
 }

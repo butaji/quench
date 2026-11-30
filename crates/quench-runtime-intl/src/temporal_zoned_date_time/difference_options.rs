@@ -163,9 +163,7 @@ impl Vm {
         let fields = duration_fields_from_time(time, rounded.signum());
         self.make_temporal_duration(p, fields)
     }
-
 }
-
 
 /// The default largestUnit of a difference: the smallestUnit when it is finer than an hour,
 /// otherwise an hour.

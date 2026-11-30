@@ -140,7 +140,9 @@ impl Vm {
     }
 }
 
-pub(super) fn zoned_date_time_rounding_quantum(options: &ZonedDateTimeStringOptions) -> Option<i128> {
+pub(super) fn zoned_date_time_rounding_quantum(
+    options: &ZonedDateTimeStringOptions,
+) -> Option<i128> {
     if let Some(unit) = options.smallest_unit.as_deref() {
         return match unit {
             "hour" => Some(NANOSECONDS_PER_HOUR),
@@ -157,6 +159,16 @@ pub(super) fn zoned_date_time_rounding_quantum(options: &ZonedDateTimeStringOpti
         .map(|digits| i128::from(DECIMAL_RADIX).pow((MAX_FRACTION_DIGITS - digits) as u32))
 }
 
+/// The nanoseconds of a zoned field array's clock, from its hour down to its nanosecond.
+fn day_nanoseconds(fields: [i32; 9]) -> i128 {
+    i128::from(fields[ZONED_FIELD_HOUR]) * NANOSECONDS_PER_HOUR
+        + i128::from(fields[ZONED_FIELD_MINUTE]) * NANOSECONDS_PER_MINUTE
+        + i128::from(fields[ZONED_FIELD_SECOND]) * NANOSECONDS_PER_SECOND
+        + i128::from(fields[ZONED_FIELD_MILLISECOND]) * i128::from(NANOSECONDS_PER_MILLISECOND)
+        + i128::from(fields[ZONED_FIELD_MICROSECOND]) * i128::from(NANOSECONDS_PER_MICROSECOND)
+        + i128::from(fields[ZONED_FIELD_NANOSECOND])
+}
+
 pub(super) fn round_zoned_date_time_epoch(
     epoch: i128,
     time_zone: &str,
@@ -166,13 +178,12 @@ pub(super) fn round_zoned_date_time_epoch(
         return Some(epoch);
     };
     let fields = zoned_date_time_fields(epoch, time_zone)?;
-    let date = chrono::NaiveDate::from_ymd_opt(fields[ZONED_FIELD_YEAR], fields[ZONED_FIELD_MONTH] as u32, fields[ZONED_FIELD_DAY] as u32)?;
-    let nanoseconds = i128::from(fields[ZONED_FIELD_HOUR]) * NANOSECONDS_PER_HOUR
-        + i128::from(fields[ZONED_FIELD_MINUTE]) * NANOSECONDS_PER_MINUTE
-        + i128::from(fields[ZONED_FIELD_SECOND]) * NANOSECONDS_PER_SECOND
-        + i128::from(fields[ZONED_FIELD_MILLISECOND]) * i128::from(NANOSECONDS_PER_MILLISECOND)
-        + i128::from(fields[ZONED_FIELD_MICROSECOND]) * i128::from(NANOSECONDS_PER_MICROSECOND)
-        + i128::from(fields[ZONED_FIELD_NANOSECOND]);
+    let date = chrono::NaiveDate::from_ymd_opt(
+        fields[ZONED_FIELD_YEAR],
+        fields[ZONED_FIELD_MONTH] as u32,
+        fields[ZONED_FIELD_DAY] as u32,
+    )?;
+    let nanoseconds = day_nanoseconds(fields);
     let rounded =
         quench_temporal::round_temporal_nanoseconds(nanoseconds, quantum, &options.rounding_mode)
             * quantum;
@@ -210,7 +221,13 @@ pub(super) fn round_zoned_local_nanoseconds(
     let local_nanoseconds = epoch_nanoseconds.checked_add(offset_nanoseconds)?;
     let quotient = local_nanoseconds.div_euclid(quantum);
     let remainder = local_nanoseconds.rem_euclid(quantum);
-    let round_up = rounds_up(rounding_mode, local_nanoseconds, quantum, quotient, remainder)?;
+    let round_up = rounds_up(
+        rounding_mode,
+        local_nanoseconds,
+        quantum,
+        quotient,
+        remainder,
+    )?;
     quotient
         .checked_add(i128::from(round_up))?
         .checked_mul(quantum)?
@@ -277,4 +294,3 @@ pub(super) fn round_zoned_date_time_day(
     };
     Some(if round_up { next } else { start })
 }
-

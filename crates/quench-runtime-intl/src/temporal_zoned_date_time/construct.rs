@@ -113,9 +113,16 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let epoch = self.constructor_epoch_argument(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        let timezone = self.constructor_time_zone_argument(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
-        let calendar = self.constructor_calendar_argument(p, args.get(CALENDAR_ARG_INDEX).copied().unwrap_or(Value::UNDEFINED))?;
+        let epoch =
+            self.constructor_epoch_argument(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
+        let timezone = self
+            .constructor_time_zone_argument(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
+        let calendar = self.constructor_calendar_argument(
+            p,
+            args.get(CALENDAR_ARG_INDEX)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
         let prototype = self.constructor_prototype_value(p, new_target)?;
         let prototype = if self.is_object_like(prototype) {
             prototype
@@ -133,7 +140,11 @@ impl Vm {
     }
 
     /// The epoch nanoseconds argument of the constructor: a BigInt or a boolean, in range.
-    fn constructor_epoch_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<i128, JsError> {
+    fn constructor_epoch_argument(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<i128, JsError> {
         let epoch = match value {
             value if matches!(self.heap_reads().get(value), Some(Cell::BigInt(_))) => {
                 let Some(Cell::BigInt(text)) = self.heap_reads().get(value) else {
@@ -152,7 +163,11 @@ impl Vm {
     }
 
     /// The time zone argument of the constructor, which must not be a date-time identifier.
-    fn constructor_time_zone_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn constructor_time_zone_argument(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         if self.is_string(value) {
             let timezone = self.to_string(p, value)?;
             if time_zone_from_datetime_identifier(&timezone).is_some() {
@@ -163,7 +178,11 @@ impl Vm {
     }
 
     /// The calendar argument of the constructor: an ISO default, or a calendar identifier.
-    fn constructor_calendar_argument(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
+    fn constructor_calendar_argument(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<String, JsError> {
         if value.is_undefined() {
             Ok("iso8601".to_owned())
         } else if self.heap_reads().is_string(value) {
@@ -208,8 +227,15 @@ impl Vm {
     }
 
     /// The epoch, time zone, and calendar of a ZonedDateTime receiver.
-    fn zoned_receiver(&mut self, p: &ResidualProgram, this: Value) -> Result<ZonedDateTimeRecord, JsError> {
-        let Some(Cell::TemporalZonedDateTime { instant, calendar, .. }) = self.heap_reads().get(this) else {
+    fn zoned_receiver(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<ZonedDateTimeRecord, JsError> {
+        let Some(Cell::TemporalZonedDateTime {
+            instant, calendar, ..
+        }) = self.heap_reads().get(this)
+        else {
             return Err(self.type_error(
                 p,
                 "Temporal.ZonedDateTime method called on incompatible receiver".into(),
@@ -257,4 +283,3 @@ impl Vm {
         }))
     }
 }
-

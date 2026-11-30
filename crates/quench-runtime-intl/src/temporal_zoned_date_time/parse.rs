@@ -143,8 +143,13 @@ pub(super) fn resolve_zoned_local_epoch(
     if offset_mode == "ignore" {
         return zone_epoch();
     }
-    match offset_matches_zone(local_epoch, offset_epoch, offset, time_zone, offset_minute_precision)
-    {
+    match offset_matches_zone(
+        local_epoch,
+        offset_epoch,
+        offset,
+        time_zone,
+        offset_minute_precision,
+    ) {
         OffsetMatch::Resolved(epoch) => epoch,
         OffsetMatch::Unmatched => (offset_mode == "prefer").then(zone_epoch).flatten(),
     }

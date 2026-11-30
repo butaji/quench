@@ -141,7 +141,8 @@ pub(crate) fn zoned_local_epoch_with_disambiguation(
             + i128::from(utc.timestamp_subsec_nanos())
     } else {
         let zone = zone.parse::<chrono_tz::Tz>().ok()?;
-        let instant = quench_runtime::vm::local_time::resolve_local_datetime(local, &zone, disambiguation)?;
+        let instant =
+            quench_runtime::vm::local_time::resolve_local_datetime(local, &zone, disambiguation)?;
         i128::from(instant.timestamp()) * NANOSECONDS_PER_SECOND
             + i128::from(instant.timestamp_subsec_nanos())
     };
@@ -269,7 +270,11 @@ pub(super) fn zoned_fields_from_date_and_time(
     ])
 }
 
-pub(super) fn find_time_zone_transition(time_zone: &str, epoch: i128, direction: &str) -> Option<i128> {
+pub(super) fn find_time_zone_transition(
+    time_zone: &str,
+    epoch: i128,
+    direction: &str,
+) -> Option<i128> {
     if time_zone.starts_with(['+', '-']) || time_zone.eq_ignore_ascii_case("utc") {
         return None;
     }
@@ -346,7 +351,10 @@ fn bisect_offset_change(
     Some(high)
 }
 
-pub(super) fn zoned_date_time_day_bounds(epoch_nanoseconds: i128, time_zone: &str) -> Option<(i128, i128)> {
+pub(super) fn zoned_date_time_day_bounds(
+    epoch_nanoseconds: i128,
+    time_zone: &str,
+) -> Option<(i128, i128)> {
     let fields = zoned_date_time_fields(epoch_nanoseconds, time_zone)?;
     let date = chrono::NaiveDate::from_ymd_opt(
         fields[ZONED_FIELD_YEAR],

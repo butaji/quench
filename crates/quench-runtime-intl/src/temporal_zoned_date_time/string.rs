@@ -80,7 +80,11 @@ impl Vm {
     }
 
     /// The text of an option value, or `None` when the value is undefined.
-    fn option_text(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<String>, JsError> {
+    fn option_text(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<String>, JsError> {
         if value.is_undefined() {
             Ok(None)
         } else {
@@ -98,8 +102,7 @@ impl Vm {
         if value.is_undefined() {
             Ok(None)
         } else {
-            self.to_string(p, value)
-                .map(Some)
+            self.to_string(p, value).map(Some)
         }
     }
 

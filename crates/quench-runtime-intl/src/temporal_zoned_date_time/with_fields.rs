@@ -22,7 +22,11 @@ impl Vm {
 
     /// Rejects a ZonedDateTime.with partial object that is not a plain object of fields, or that
     /// carries a calendar or time zone.
-    fn check_with_partial_object(&mut self, p: &ResidualProgram, partial: Value) -> Result<(), JsError> {
+    fn check_with_partial_object(
+        &mut self,
+        p: &ResidualProgram,
+        partial: Value,
+    ) -> Result<(), JsError> {
         let is_plain_time = self
             .heap_reads()
             .object_record(partial)
@@ -92,8 +96,13 @@ impl Vm {
             &DISAMBIGUATION_OPTIONS,
             "compatible",
         )?;
-        let offset_mode =
-            self.read_zoned_with_option(p, (options, primitive), "offset", &OFFSET_OPTIONS, "prefer")?;
+        let offset_mode = self.read_zoned_with_option(
+            p,
+            (options, primitive),
+            "offset",
+            &OFFSET_OPTIONS,
+            "prefer",
+        )?;
         let overflow = self.read_zoned_with_option(
             p,
             (options, primitive),
@@ -171,8 +180,10 @@ impl Vm {
         let changes = self.object();
         let mut has_date_change = false;
         for (name, value) in supplied {
-            if matches!(*name, "year" | "month" | "monthCode" | "day" | "era" | "eraYear")
-                && !matches!(value, ZonedFieldValue::Undefined)
+            if matches!(
+                *name,
+                "year" | "month" | "monthCode" | "day" | "era" | "eraYear"
+            ) && !matches!(value, ZonedFieldValue::Undefined)
             {
                 let key = self.intern_atom(name);
                 let value = match value {
@@ -221,6 +232,25 @@ impl Vm {
         Ok(time)
     }
 
+    /// The offset that a ZonedDateTime.with object supplies, parsed, or `None` when it has none.
+    fn supplied_offset(
+        &mut self,
+        p: &ResidualProgram,
+        supplied: &[(&str, ZonedFieldValue)],
+    ) -> Result<Option<i128>, JsError> {
+        supplied
+            .iter()
+            .find_map(|(name, value)| match (name, value) {
+                (&"offset", ZonedFieldValue::String(value)) => Some(value),
+                _ => None,
+            })
+            .map(|value| {
+                parse_offset_nanoseconds(value)
+                    .ok_or_else(|| self.range_error(p, "Invalid offset".into()))
+            })
+            .transpose()
+    }
+
     /// The epoch nanoseconds of a ZonedDateTime.with local date-time, resolved with its offset.
     fn zoned_with_epoch(
         &mut self,
@@ -231,20 +261,12 @@ impl Vm {
         receiver: &ZonedDateTimeRecord,
         options: &ZonedWithOptions,
     ) -> Result<i128, JsError> {
-        let offset = supplied
-            .iter()
-            .find_map(|(name, value)| match (name, value) {
-                (&"offset", ZonedFieldValue::String(value)) => Some(value),
-                _ => None,
-            })
-            .map(|value| {
-                parse_offset_nanoseconds(value)
-                    .ok_or_else(|| self.range_error(p, "Invalid offset".into()))
-            })
-            .transpose()?;
+        let offset = self.supplied_offset(p, supplied)?;
         let offset = offset.or_else(|| {
             (options.offset_mode != "ignore")
-                .then(|| timezone_offset_nanoseconds(&receiver.time_zone, receiver.epoch_nanoseconds))
+                .then(|| {
+                    timezone_offset_nanoseconds(&receiver.time_zone, receiver.epoch_nanoseconds)
+                })
                 .flatten()
         });
         let local_epoch = local_epoch_from_iso_fields(date, time);
@@ -262,4 +284,3 @@ impl Vm {
         .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime".into()))
     }
 }
-

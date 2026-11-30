@@ -159,12 +159,10 @@ impl Vm {
         target: &ZonedDateTimeRecord,
         options: &ZonedDateTimeDifferenceOptions,
     ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], i128), JsError> {
-        let [sy, sm, sd, start_time @ ..] =
-            self.difference_endpoint_fields(p, start.epoch_nanoseconds, &start.time_zone)?;
-        let [ey, em, ed, end_time @ ..] =
-            self.difference_endpoint_fields(p, target.epoch_nanoseconds, &start.time_zone)?;
-        let start_date = plain_iso_date(sy, sm, sd);
-        let end_date = plain_iso_date(ey, em, ed);
+        let (start_date, start_time) =
+            self.difference_endpoint(p, start.epoch_nanoseconds, &start.time_zone)?;
+        let (end_date, end_time) =
+            self.difference_endpoint(p, target.epoch_nanoseconds, &start.time_zone)?;
         if start_date == end_date {
             return Ok(([0.0; TEMPORAL_DURATION_FIELDS], start.epoch_nanoseconds));
         }
@@ -187,22 +185,23 @@ impl Vm {
             if (target.epoch_nanoseconds - endpoint).signum() == -direction {
                 continue;
             }
-            let fields = self.date_difference_fields(p, start, start_date, intermediate, options)?;
+            let fields =
+                self.date_difference_fields(p, start, start_date, intermediate, options)?;
             return Ok((fields, endpoint));
         }
         Err(self.range_error(p, "Invalid ZonedDateTime difference".into()))
     }
 
-    /// The calendar fields of a ZonedDateTime endpoint, which a difference reads as a date and a
-    /// time.
-    fn difference_endpoint_fields(
+    /// The ISO date and the clock fields of a ZonedDateTime endpoint in a time zone.
+    fn difference_endpoint(
         &mut self,
         p: &ResidualProgram,
         epoch: i128,
         time_zone: &str,
-    ) -> Result<[i32; 9], JsError> {
-        zoned_date_time_fields(epoch, time_zone)
-            .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))
+    ) -> Result<(crate::temporal_date::IsoDate, [i32; 6]), JsError> {
+        let [year, month, day, time @ ..] = zoned_date_time_fields(epoch, time_zone)
+            .ok_or_else(|| self.range_error(p, "Invalid ZonedDateTime difference".into()))?;
+        Ok((plain_iso_date(year, month, day), time))
     }
 
     /// The date-part duration fields from the start date to an intermediate date, in the
@@ -217,11 +216,13 @@ impl Vm {
     ) -> Result<[f64; TEMPORAL_DURATION_FIELDS], JsError> {
         let days = quench_temporal::days_from_civil(intermediate)
             - quench_temporal::days_from_civil(start_date.into());
-        let date_fields = self.largest_date_fields(p, start, start_date, intermediate, days, options)?;
+        let date_fields =
+            self.largest_date_fields(p, start, start_date, intermediate, days, options)?;
         let mut fields = [0.0; TEMPORAL_DURATION_FIELDS];
-        for (field, value) in fields
-            .iter_mut()
-            .zip([date_fields.0, date_fields.1, date_fields.2, date_fields.3])
+        for (field, value) in
+            fields
+                .iter_mut()
+                .zip([date_fields.0, date_fields.1, date_fields.2, date_fields.3])
         {
             *field = value as f64;
         }
@@ -263,7 +264,6 @@ impl Vm {
         })
     }
 }
-
 
 /// Whether a difference rounded to a time unit keeps the endpoints in the same calendar date
 /// after rounding, in which case the elapsed time is the answer.

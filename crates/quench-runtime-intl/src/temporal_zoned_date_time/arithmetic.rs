@@ -169,7 +169,11 @@ impl Vm {
     }
 
     /// The direction of a transition search: a string, or the `direction` of an options object.
-    fn read_transition_direction(&mut self, p: &ResidualProgram, options: Value) -> Result<String, JsError> {
+    fn read_transition_direction(
+        &mut self,
+        p: &ResidualProgram,
+        options: Value,
+    ) -> Result<String, JsError> {
         let direction = if let Some(value) = self.heap_reads().string(options) {
             value.to_string()
         } else {
@@ -220,7 +224,6 @@ impl Vm {
         )
     }
 }
-
 
 /// The nanoseconds of a duration's time part, from its hours down to its nanoseconds.
 fn time_delta_nanoseconds(duration: &[f64; TEMPORAL_DURATION_FIELDS]) -> i128 {
