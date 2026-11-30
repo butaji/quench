@@ -13,6 +13,7 @@ mod host_operations;
 pub(crate) mod image;
 pub use graph::{DependencyGraph, GraphRequirement};
 mod variant;
+mod mini;
 mod compiler;
 mod builtin_families;
 pub(crate) mod prefix;

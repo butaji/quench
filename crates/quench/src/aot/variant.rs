@@ -8,13 +8,18 @@ use super::{DependencyGraph, GraphRequirement};
 use quench_runtime::{NativeImageSupport, SourceKind};
 
 /// Support tiers, from most capable to least: `Full` and `Static` link the matching
-/// `NativeImageSupport` archive; `Core` executes with static support on the runtime's own host.
+/// `NativeImageSupport` archive; `Mini` and `Core` execute with static support on the runtime's
+/// own host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Variant {
     /// Interpreter and JIT for dynamic source, the Wasm frontend and the Node host.
     Full,
     /// No interpreter or JIT; the Wasm frontend and the Node host remain.
     Static,
+    /// The runtime's realm on the mini host (`aot::mini`): `process` and the builtin modules
+    /// written in JavaScript, both compiled into the image. No Node host library, bootstrap
+    /// snapshot or operation table.
+    Mini,
     /// Standard ECMAScript and the runtime's own `console`, on `SystemHost`: no Node host, no
     /// bootstrap snapshot, no operation table. The smallest executable an image can be.
     Core,
@@ -25,6 +30,7 @@ impl Variant {
         match self {
             Self::Full => "full",
             Self::Static => "static",
+            Self::Mini => "mini",
             Self::Core => "core",
         }
     }
@@ -33,7 +39,16 @@ impl Variant {
     pub const fn image_support(self) -> NativeImageSupport {
         match self {
             Self::Full => NativeImageSupport::DynamicSource,
-            Self::Static | Self::Core => NativeImageSupport::Static,
+            Self::Static | Self::Mini | Self::Core => NativeImageSupport::Static,
+        }
+    }
+
+    /// The host the image's catalog and driver name.
+    pub const fn image_host(self) -> super::ImageHost {
+        match self {
+            Self::Full | Self::Static => super::ImageHost::Node,
+            Self::Mini => super::ImageHost::Mini,
+            Self::Core => super::ImageHost::Core,
         }
     }
 }
@@ -49,6 +64,7 @@ pub fn select(explicit: Option<NativeImageSupport>, graph: &DependencyGraph) -> 
     match NativeImageSupport::select(explicit, graph.requires_dynamic_source || dynamic_load) {
         NativeImageSupport::DynamicSource => Variant::Full,
         NativeImageSupport::Static if core_eligible(graph) => Variant::Core,
+        NativeImageSupport::Static if super::mini::eligible(graph) => Variant::Mini,
         NativeImageSupport::Static => Variant::Static,
     }
 }

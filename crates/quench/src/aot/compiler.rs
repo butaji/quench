@@ -11,42 +11,44 @@ use source_pool::SourcePool;
 pub(super) const NATIVE_ENTRY_NAME: &str = "<quench:aot-entry>";
 pub(super) const NATIVE_ENTRY_UNIT: &str = "entry";
 
-/// The host an image executes on: the Node host (`quench`) or the runtime's own `SystemHost`.
-/// The catalog and driver are the only places the choice appears; the compiled program, the
-/// image objects and the link pipeline are one.
+/// The host an image executes on: the Node host (`quench`), the mini host (the runtime's realm
+/// with `process` and the builtin modules written in JavaScript), or the runtime's own
+/// `SystemHost`. The catalog and driver are the only places the choice appears; the compiled
+/// program, the image objects and the link pipeline are one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ImageHost {
     Node,
+    Mini,
     Core,
 }
 
 impl ImageHost {
-    pub const fn of(core: bool) -> Self {
-        if core { Self::Core } else { Self::Node }
-    }
-
     pub const fn crate_path(self) -> &'static str {
         match self {
             Self::Node => "quench",
-            Self::Core => "quench_runtime",
+            Self::Mini | Self::Core => "quench_runtime",
         }
     }
 
     pub const fn host_type(self) -> &'static str {
         match self {
             Self::Node => "quench::NodeHost",
+            Self::Mini => "crate::MiniHost",
             Self::Core => "quench_runtime::SystemHost",
         }
     }
 
-    /// Whether the catalog binds the program's module assets (only the Node loader reads them).
+    /// Whether the catalog binds the program's module texts and edges: a host that resolves
+    /// modules itself (`Node`'s loader, `Mini`'s builtin modules) reads them.
     pub const fn carries_modules(self) -> bool {
-        matches!(self, Self::Node)
+        matches!(self, Self::Node | Self::Mini)
     }
 
-    /// Whether the host library exports the lane helpers (the Node host does, from `aot::lane_helper_symbols`).
-    pub const fn exports_lane_helpers(self) -> bool {
-        matches!(self, Self::Core)
+    /// Whether the image runs on the runtime's own host rather than a host library: it defines
+    /// its lane helper trampolines in its catalog (`aot::lane_helper_symbols`) and links only the
+    /// intrinsic families its program reaches.
+    pub const fn runs_on_runtime_host(self) -> bool {
+        matches!(self, Self::Mini | Self::Core)
     }
 }
 
@@ -84,7 +86,7 @@ impl CompiledSources {
     }
 
     pub fn emit(self, directory: &Path, target: &NativeTarget, host: ImageHost) -> Result<NativeImageInputs, String> {
-        let families = if host == ImageHost::Core { self.builtin_families() } else { quench_runtime::BuiltinFamilies::ALL };
+        let families = if host.runs_on_runtime_host() { self.builtin_families() } else { quench_runtime::BuiltinFamilies::ALL };
         fs::create_dir(directory).map_err(|error| error.to_string())?;
         let directory = directory.canonicalize().map_err(|error| error.to_string())?;
         let mut texts = Vec::new();
@@ -134,9 +136,10 @@ impl CompiledSources {
             .map_err(|error| error.to_string())?;
         writeln!(catalog, "const _: () = assert!(quench_runtime::ResidualProgram::RUNTIME_ABI_FINGERPRINT == {:#x}, \"native metadata ABI mismatch\");", ResidualProgram::RUNTIME_ABI_FINGERPRINT)
             .map_err(|error| error.to_string())?;
-        if host == ImageHost::Core { write_builtin_table(&mut catalog, families)?; }
+        if host.runs_on_runtime_host() { write_builtin_table(&mut catalog, families)?; }
         let sources_macro = match host {
             ImageHost::Node => "quench::linked_native_sources! {".to_owned(),
+            ImageHost::Mini => "quench_runtime::linked_native_sources! {\nhost crate::MiniHost;".to_owned(),
             ImageHost::Core => "quench_runtime::linked_native_sources! {\nhost quench_runtime::SystemHost;".to_owned(),
         };
         writeln!(catalog, "{sources_macro}\nentry bind_entry: entry_table => ({entry_symbol:?}, {:?});\nresolver resolve {{", entry.to_str().ok_or("native image path is not UTF-8")?)
@@ -155,7 +158,7 @@ impl CompiledSources {
                 .map_err(|error| error.to_string())?;
         }
         writeln!(catalog, "}}\n}}").map_err(|error| error.to_string())?;
-        if host.carries_modules() { write_module_assets(&mut catalog, &directory, &self.assets, &pool)?; }
+        write_host_modules(host, &mut catalog, &directory, &self.assets, &pool)?;
         fs::write(directory.join(REQUIRED_EXPORTS_FILENAME), required_exports.iter().map(String::as_str).collect::<Vec<_>>().join("\n") + "\n")
             .map_err(|error| error.to_string())?;
         // The image's lane helper imports are defined by this library (`aot::lane_helper_symbols`), and the
@@ -167,15 +170,40 @@ impl CompiledSources {
             .map(|name| format!("{name:?}")).collect::<Vec<_>>();
         // The Node host defines the lane helper trampolines from its own library
         // (`aot::lane_helper_symbols`); a core image has no host library, so its catalog does.
-        if host.exports_lane_helpers() { exports.push("\"quench_lane_helper_symbols\"".to_owned()); }
+        if host.runs_on_runtime_host() { exports.push("\"quench_lane_helper_symbols\"".to_owned()); }
         writeln!(catalog, "quench_runtime::export_native_js_operations!({}, semantic_exports, [{}]);", host.host_type(), exports.join(","))
             .map_err(|error| error.to_string())?;
         let host_exports = match host {
             ImageHost::Node => crate::modules::napi::exported_symbol_names().map(str::to_owned)
                 .chain(std::iter::once(crate::host::resident_pages::COMPILED_ENTRY_SYMBOL.to_owned())).collect(),
-            ImageHost::Core => std::collections::BTreeSet::new(),
+            ImageHost::Mini | ImageHost::Core => std::collections::BTreeSet::new(),
         };
         Ok(NativeImageInputs::new(directory, objects, host_exports))
+    }
+}
+
+/// The image driver of `host`: the code this compiler links the image's executable from.
+pub(super) const fn driver_source(host: ImageHost) -> &'static str {
+    match host {
+        ImageHost::Node => include_str!("image_driver.rs"),
+        ImageHost::Mini => include_str!("image_driver_mini.rs"),
+        ImageHost::Core => include_str!("image_driver_core.rs"),
+    }
+}
+
+/// The module texts the image's host resolves with: the Node loader's assets, the mini host's
+/// builtin modules, or none for a core image.
+fn write_host_modules(
+    host: ImageHost,
+    catalog: &mut fs::File,
+    directory: &Path,
+    assets: &ModuleAssets,
+    pool: &SourcePool,
+) -> Result<(), String> {
+    match host {
+        ImageHost::Node => write_module_assets(catalog, directory, assets, pool),
+        ImageHost::Mini => super::mini::write_catalog(catalog, directory, assets),
+        ImageHost::Core => Ok(()),
     }
 }
 

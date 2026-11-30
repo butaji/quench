@@ -216,8 +216,7 @@ fn compile(options: Options) -> Result<(), String> {
     // A strict compile that reads a dynamic input falls back to full support: the resume image
     // installs the lane rows (`quench::lane_rows`), which the static support leaves out with the
     // JIT; the full archive also keeps the interpreter its link audit then refuses (TOD-2196).
-    let variant = if options.strict { variant::Variant::Full } else { variant::select(explicit, &graph) };
-    let core = variant == variant::Variant::Core;
+    let mut variant = if options.strict { variant::Variant::Full } else { variant::select(explicit, &graph) };
     let support = variant.image_support();
     let report_path = options.report.as_deref().map(absolute_output).transpose()?;
     if report_path.as_ref().is_some_and(|path| path.is_dir()) {
@@ -295,18 +294,22 @@ fn compile(options: Options) -> Result<(), String> {
         }
         super::strict::Outcome::Waits(_) | super::strict::Outcome::Dynamic => {}
     }
-    super::image::capture_bootstrap(core, &graph, &mut manifest)?;
+    // The mini host stages its own builtin modules in place of the Node host's.
+    super::mini::stage(&mut variant, &graph, &entry, &mut manifest, &mut report)?;
+    let host = variant.image_host();
+    super::image::capture_bootstrap(host, &graph, &mut manifest)?;
     report["source_units"] = json!(manifest.units().len());
     report["archived_module_sources"] = json!(manifest.assets().modules.len());
     report["static_import_resolutions"] = json!(manifest.assets().imports.len());
     report["sdk_source_views"] = json!(manifest.assets().views.len());
-    let compiled = super::image::compile_sources(core, &graph, &entry, manifest)?;
+    let compiled = super::image::compile_sources(host, &graph, &entry, manifest)?;
+    let core = host == super::ImageHost::Core;
     if super::standalone::compile(core, &compiled.entry, &output, report_path.as_deref(), &mut report)? { return Ok(()); }
     super::standalone::report_builtin_families(core, compiled.builtin_families().bits(), &mut report);
     report["native_code_units"] = json!(compiled.units.len());
     report["deferred_syntax_errors"] = json!(compiled.syntax_errors.len());
     let images = work.0.join("images");
-    let inputs = compiled.emit(&images, &options.target, super::compiler::ImageHost::of(core))?;
+    let inputs = compiled.emit(&images, &options.target, host)?;
     // A program that loads no native addon and nothing at run time needs no dynamic interface.
     let inputs = if graph.requirements.iter().any(|requirement| requirement.is_dynamic_load() || matches!(requirement, super::GraphRequirement::NativeAddon { .. })) {
         inputs
@@ -315,7 +318,7 @@ fn compile(options: Options) -> Result<(), String> {
     };
     report["self_contained"] = json!(inputs.is_self_contained());
     let native_entry = images.join(format!("{}.bin", super::compiler::NATIVE_ENTRY_UNIT));
-    let (inputs, held, saved_waits) = super::image::stage_image(core, options.strict, &graph, &work.0, &native_entry, inputs, &waits, &mut report)?;
+    let (inputs, held, saved_waits) = super::image::stage_image(host, options.strict, &graph, &work.0, &native_entry, inputs, &waits, &mut report)?;
     let support_report = match &options.sdk_report {
         Some(path) => {
             fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?
@@ -344,7 +347,7 @@ fn compile(options: Options) -> Result<(), String> {
     support.check_build()?;
     report["support_artifacts"] = support.report();
     let staged = work.0.join("native-image");
-    let audit = super::image::link_image(core, &support, &inputs, &work.0, &staged, &graph, held, &mut report)?;
+    let audit = super::image::link_image(host, &support, &inputs, &work.0, &staged, &graph, held, &mut report)?;
     report["semantic_exports"] = json!(audit.semantic_exports());
     report["dynamic_interface"] = json!(audit.dynamic_interface);
     report["footprint_before_symbol_removal"] = json!(audit.footprint);

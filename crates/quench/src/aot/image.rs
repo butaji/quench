@@ -2,7 +2,7 @@
 //! runs it saves at their first wait for input, and the driver its executable is linked from.
 
 use super::cli::{BOOTSTRAP_WORKER_OPTION, WAIT_WORKER_OPTION};
-use super::{CompiledSources, DependencyGraph, NativeSupport, SourceManifest};
+use super::{CompiledSources, DependencyGraph, ImageHost, NativeSupport, SourceManifest};
 use quench_runtime::native_link::{NativeImageInputs, NativeLinkAudit};
 use serde_json::{json, Value};
 use std::{
@@ -13,20 +13,21 @@ use std::{
     process::Command,
 };
 
-/// Stage the Node bootstrap's source units for a Node image; a core image runs no bootstrap.
-pub(super) fn capture_bootstrap(core: bool, graph: &DependencyGraph, manifest: &mut SourceManifest) -> Result<(), String> {
-    if !core {
+/// Stage the Node bootstrap's source units for a Node image; a mini or core image runs no
+/// bootstrap.
+pub(super) fn capture_bootstrap(host: ImageHost, graph: &DependencyGraph, manifest: &mut SourceManifest) -> Result<(), String> {
+    if host == ImageHost::Node {
         manifest.extend(SourceManifest::capture_for_graph(graph)?)?;
     }
     Ok(())
 }
 
-/// Compile the image's sources: the Node loader's empty entry plus its graph units, or a core
-/// image's whole source as the entry itself.
+/// Compile the image's sources: the Node loader's empty entry plus its graph units, a mini
+/// image's staged module units, or a core image's whole source as the entry itself.
 pub(super) fn compile_sources(
-    core: bool, graph: &DependencyGraph, entry: &Path, manifest: SourceManifest,
+    host: ImageHost, graph: &DependencyGraph, entry: &Path, manifest: SourceManifest,
 ) -> Result<CompiledSources, String> {
-    if !core {
+    if host != ImageHost::Core {
         return manifest.compile();
     }
     let file = graph.files.get(entry).ok_or("core entry is not in the module graph")?;
@@ -40,7 +41,7 @@ pub(super) fn compile_sources(
 /// keeps, and its saved runs (`dump_saved_waits`). A `strict` image whose entry reads a process
 /// input runs it from the startup snapshot alone (`RESTORED`).
 pub(super) fn stage_image(
-    core: bool,
+    host: ImageHost,
     strict: bool,
     graph: &DependencyGraph,
     work: &Path,
@@ -49,9 +50,9 @@ pub(super) fn stage_image(
     waits: &[super::strict::Answers],
     report: &mut Value,
 ) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
-    if core {
+    if host != ImageHost::Node {
         report["unlinked_host_operations"] = json!(0);
-        report["bootstrap"] = json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});
+        report["bootstrap"] = json!({"status": "not_required", "reason": "the image runs on the runtime's own host"});
         return Ok((inputs, None, Vec::new()));
     }
     // A program whose build-time runs wait for input before reading any resumes the run whose
@@ -426,7 +427,7 @@ fn bootstrap_inputs(graph: &DependencyGraph, work: &Path, native_entry: &Path, i
 /// Link the staged image with the driver of its host: the Node host's loader image, or the
 /// runtime's own host for a core image.
 pub(super) fn link_image(
-    core: bool,
+    host: ImageHost,
     support: &NativeSupport,
     inputs: &NativeImageInputs,
     work: &Path,
@@ -436,9 +437,8 @@ pub(super) fn link_image(
     report: &mut Value,
 ) -> Result<NativeLinkAudit, String> {
     let driver = work.join("driver.rs");
-    let source = if core { include_str!("image_driver_core.rs") } else { include_str!("image_driver.rs") };
-    fs::write(&driver, source).map_err(|error| error.to_string())?;
-    if core {
+    fs::write(&driver, super::compiler::driver_source(host)).map_err(|error| error.to_string())?;
+    if host != ImageHost::Node {
         return support.link_audited_core(inputs, &driver, staged);
     }
     super::host_operations::link_with_reached_operations(support, inputs, &driver, staged, graph, held, report)

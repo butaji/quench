@@ -53,6 +53,43 @@ macro_rules! linked_native_sources {
     (@decode $namespace:ident, $bytes:ident, $source:expr) => { $namespace.decode_with_static_source($bytes, $source) };
 }
 
+/// The module texts a host that implements builtin modules in JavaScript resolves with: each
+/// module's name and compiled source, and the edge each importer's specifier resolves by. The
+/// resolver answers exactly the names the compiler linked, so a module's program key is the
+/// same text at compile time and at run time.
+#[macro_export]
+macro_rules! linked_module_texts {
+    (entry $entry:expr; modules {
+        $($name:literal => ($source:literal, $typescript:expr),)*
+    } edges {
+        $(($parent:literal, $specifier:literal) => $target:literal,)*
+    }) => {
+        /// The linked module texts, with the one lookup rule each host reads.
+        pub struct LinkedModuleTexts {
+            pub entry: &'static str,
+            pub modules: &'static [(&'static str, &'static str, bool)],
+            pub edges: &'static [(&'static str, &'static str, &'static str)],
+        }
+        impl LinkedModuleTexts {
+            /// The compiled text of the module `name`, if the image holds one.
+            pub fn module(&self, name: &str) -> Option<$crate::ModuleSource> {
+                self.modules.iter().find(|(module, _, _)| *module == name).map(|(_, source, typescript)|
+                    $crate::ModuleSource::text(name, *source).with_typescript(*typescript))
+            }
+            /// The module `parent`'s `specifier` names, if the image holds one.
+            pub fn resolve(&self, parent: &str, specifier: &str) -> Option<$crate::ModuleSource> {
+                self.edges.iter().find(|(referrer, request, _)| *referrer == parent && *request == specifier)
+                    .and_then(|(_, _, target)| self.module(target))
+            }
+        }
+        pub static LINKED_MODULE_TEXTS: LinkedModuleTexts = LinkedModuleTexts {
+            entry: $entry,
+            modules: &[$(($name, $source, $typescript),)*],
+            edges: &[$(($parent, $specifier, $target),)*],
+        };
+    };
+}
+
 /// Support selected by the compiler for a linked image. Static roots use the
 /// same native entries in both policies; only dynamic source execution differs.
 #[cfg(feature = "native-execution")]
