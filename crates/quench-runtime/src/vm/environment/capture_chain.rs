@@ -244,8 +244,22 @@ impl Vm {
             super::super::lane_exits::capture(super::super::lane_exits::CaptureEvent::WalkHit);
             return Some((walk.cache.slots, walk.cache.root));
         }
+        self.refill_capture_walk(index, env, captured, depth, epoch)
+    }
+
+    /// Resolves the capture slots of `env` at `depth` on a walk-cache miss, and stores them in walk
+    /// `index` for the current epoch.
+    fn refill_capture_walk(
+        &mut self,
+        index: usize,
+        env: Value,
+        captured: bool,
+        depth: u16,
+        epoch: u64,
+    ) -> Option<(*const crate::heap::EnvironmentSlots, Option<Option<u32>>)> {
         #[cfg(feature = "profile-lane-exits")]
         {
+            let walk = &self.capture_walks[index];
             super::super::lane_exits::capture(super::super::lane_exits::CaptureEvent::WalkMiss);
             super::super::lane_exits::record_detail(format!(
                 "capture miss empty={} same_epoch={} same_env={} same_depth={} same_captured={} requested_depth={depth}",
