@@ -33,6 +33,29 @@ fn slot_widening_unlinks_compiled_readers_without_releasing_active_code() {
     assert!(weak.upgrade().is_none());
 }
 
+fn assert_integer_results(compiled: &CompiledJsFunction, interrupt: &quench_runtime::ExecutionInterrupt, format: NativeNumberResult, source: &str) {
+    for n in [-1, 0, 3] { for x in [i32::MIN, -1, 0, i32::MAX] {
+        let expected = if format == NativeNumberResult::Int32 && n >= 0 { x.wrapping_add(n) } else { x };
+        let result = direct_call(compiled, &[Value::integer(n), Value::integer(x)], interrupt);
+        assert!(matches!(result, Some(value) if value.to_bits() == Value::integer(expected).to_bits()),
+            "{source}:n={n},x={x}");
+    }}
+}
+
+fn assert_float_results_preserved(compiled: &CompiledJsFunction, interrupt: &quench_runtime::ExecutionInterrupt) {
+    for x in [-0.0, 1.5, f64::MIN_POSITIVE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let result = direct_call(compiled, &[Value::integer(1), Value::number(x)], interrupt);
+        assert!(matches!(result, Some(value) if value.to_bits() == Value::number(x).to_bits()),
+            "mixed result preserves {x:?}");
+    }
+}
+
+fn assert_annotations_are_not_proofs(compiled: &CompiledJsFunction, interrupt: &quench_runtime::ExecutionInterrupt) {
+    for value in [Value::UNDEFINED, Value::TRUE, Value::NULL] {
+        assert!(direct_call(compiled, &[value, Value::integer(1)], interrupt).is_none(), "TS annotations are not input proofs");
+    }
+}
+
 #[test]
 fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
     let integer = "function choose(n,x){n=n|0;x=x|0;if(n<0)return x|0;for(let i=0;i<n;i=(i+1)|0)x=(x+1)|0;return x|0;}";
@@ -46,22 +69,11 @@ fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
             assert_eq!(artifact.result, format);
             let compiled = CompiledJsFunction::from_artifact(artifact).unwrap();
             let interrupt = quench_runtime::ExecutionInterrupt::default();
-            for n in [-1, 0, 3] { for x in [i32::MIN, -1, 0, i32::MAX] {
-                let expected = if format == NativeNumberResult::Int32 && n >= 0 { x.wrapping_add(n) } else { x };
-                let result = direct_call(&compiled, &[Value::integer(n), Value::integer(x)], &interrupt);
-                assert!(matches!(result, Some(value) if value.to_bits() == Value::integer(expected).to_bits()),
-                    "{source}:n={n},x={x}");
-            }}
+            assert_integer_results(&compiled, &interrupt, format, &source);
             if format == NativeNumberResult::Float64 {
-                for x in [-0.0, 1.5, f64::MIN_POSITIVE, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                    let result = direct_call(&compiled, &[Value::integer(1), Value::number(x)], &interrupt);
-                    assert!(matches!(result, Some(value) if value.to_bits() == Value::number(x).to_bits()),
-                        "mixed result preserves {x:?}");
-                }
+                assert_float_results_preserved(&compiled, &interrupt);
             }
-            for value in [Value::UNDEFINED, Value::TRUE, Value::NULL] {
-                assert!(direct_call(&compiled, &[value, Value::integer(1)], &interrupt).is_none(), "TS annotations are not input proofs");
-            }
+            assert_annotations_are_not_proofs(&compiled, &interrupt);
             interrupt.request_termination();
             assert!(direct_call(&compiled, &[Value::integer(1), Value::integer(1)], &interrupt).is_none());
         }
