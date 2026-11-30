@@ -225,7 +225,6 @@ fn method_cache_gc_retains_live_and_rejects_reused_handles() {
         Some(CallTarget::User(_, 1, env)) if env == live
     ));
     assert!(vm.method_caches[0][1].target.is_none());
-
     let reused = vm.heap.alloc_environment(
         crate::Value::NULL,
         u32::MAX,

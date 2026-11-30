@@ -234,7 +234,6 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
         vm.call_value(&program, sum_list, Value::UNDEFINED, &[head]).unwrap(),
         Value::number(528.0)
     );
-
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(diagnostics.currently_compiled_sites, 1, "OSR diagnostics: {diagnostics:?}");
     assert!(
@@ -336,7 +335,6 @@ fn shared_osr_reloads_changing_field_receivers_and_enters_native() {
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
-
     let diagnostics = main_osr(&vm, function_id);
     assert_eq!(diagnostics.currently_compiled_sites, 1, "OSR diagnostics: {diagnostics:?}");
     assert!(
