@@ -1,0 +1,293 @@
+//! Destructuring compilation: assignment references.
+
+use super::*;
+
+impl FunctionCompiler<'_, '_> {
+    pub(in crate::compile::ast) fn load_assignment_reference(&mut self, reference: AssignmentReference) -> Register {
+        match reference {
+            AssignmentReference::Abrupt(result) => result,
+            AssignmentReference::Name { atom, environment } => {
+                if let Some(environment) = environment {
+                    let value = self.reg();
+                    self.emit(
+                        Op::LoadResolvedName,
+                        value,
+                        environment,
+                        u16::from(self.strict),
+                        atom,
+                    );
+                    value
+                } else {
+                    self.load_atom(atom)
+                }
+            }
+            AssignmentReference::ThisField(atom) => {
+                let object = self.load_this_value();
+                let value = self.reg();
+                let cache = self.owner.cache_site();
+                self.emit(
+                    Op::GetField,
+                    value,
+                    FieldBase::register(object).0,
+                    cache,
+                    atom,
+                );
+                value
+            }
+            AssignmentReference::Field { object, atom, .. } => {
+                let value = self.reg();
+                let cache = self.owner.cache_site();
+                self.emit(
+                    Op::GetField,
+                    value,
+                    FieldBase::register(object).0,
+                    cache,
+                    atom,
+                );
+                value
+            }
+            AssignmentReference::SuperField {
+                base,
+                key,
+                receiver,
+            } => self.super_get(base, key, receiver),
+            AssignmentReference::PrivateField { object, atom } => {
+                let value = self.reg();
+                let cache = self.owner.cache_site();
+                self.emit(
+                    Op::GetField,
+                    value,
+                    FieldBase::register(object).0,
+                    cache,
+                    atom,
+                );
+                value
+            }
+            AssignmentReference::Index { object, key } => {
+                let value = self.reg();
+                self.emit(Op::GetIndex, value, object, key, 0);
+                value
+            }
+            AssignmentReference::SuperIndex {
+                base,
+                key,
+                receiver,
+            } => self.super_get(base, key, receiver),
+        }
+    }
+
+    pub(super) fn assignment_identifier_name(&mut self, target: &AssignmentTarget<'_>) -> Option<Atom> {
+        let SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) =
+            target.as_simple_assignment_target()?
+        else {
+            return None;
+        };
+        let span = target.span();
+        let source = self
+            .owner
+            .text
+            .get(span.start as usize..span.end as usize)?
+            .trim();
+        let before = self.owner.text[..span.start as usize]
+            .trim_end()
+            .chars()
+            .next_back();
+        let after = self.owner.text[span.end as usize..]
+            .trim_start()
+            .chars()
+            .next();
+        if before == Some('(') && after == Some(')') {
+            return None;
+        }
+        (source == identifier.name.as_str()).then(|| self.owner.atom(source))
+    }
+
+    pub(in crate::compile::ast) fn canonicalize_assignment_reference(
+        &mut self,
+        reference: AssignmentReference,
+        require_object: bool,
+    ) -> AssignmentReference {
+        match reference {
+            AssignmentReference::Index { object, key } => {
+                if require_object {
+                    self.emit(Op::RequireObjectCoercible, 0, object, 0, 0);
+                }
+                AssignmentReference::Index { object, key }
+            }
+            AssignmentReference::SuperIndex {
+                base,
+                key,
+                receiver,
+            } => {
+                if require_object {
+                    self.emit(Op::RequireObjectCoercible, 0, base, 0, 0);
+                }
+                let converted = self.reg();
+                self.emit(Op::ToPropertyKey, converted, key, 0, 0);
+                AssignmentReference::SuperIndex {
+                    base,
+                    key: converted,
+                    receiver,
+                }
+            }
+            other => other,
+        }
+    }
+
+    pub(in crate::compile::ast) fn prepare_assignment_reference(
+        &mut self,
+        target: &SimpleAssignmentTarget<'_>,
+    ) -> AssignmentReference {
+        self.prepare_assignment_reference_settled(target, false)
+    }
+
+    /// `prepare_assignment_reference` where `settled` holds when no guest code can run between the
+    /// reference's resolution and a read of the name that throws where it is unresolvable
+    /// (`strict_global_name_settled`): a compound or update assignment, which reads the name at once,
+    /// or a plain one whose right side reads it first or runs no guest code. A strict store to a global
+    /// name then needs no captured reference: the name resolves the same at the store as it did there.
+    pub(in crate::compile::ast) fn prepare_assignment_reference_settled(
+        &mut self,
+        target: &SimpleAssignmentTarget<'_>,
+        settled: bool,
+    ) -> AssignmentReference {
+        if let Some(call) = crate::compile::annex_b_targets::call_target(target) {
+            return AssignmentReference::Abrupt(self.throw_invalid_call_assignment(call));
+        }
+        match target {
+            SimpleAssignmentTarget::AssignmentTargetIdentifier(identifier) => {
+                let atom = self.owner.atom(identifier.name.as_str());
+                self.prepare_assignment_name_settled(atom, settled)
+            }
+            SimpleAssignmentTarget::StaticMemberExpression(member) => {
+                let atom = self.owner.atom(member.property.name.as_str());
+                if matches!(&member.object, Expression::Super(_)) {
+                    let base = self.expression(&member.object);
+                    let receiver = self.load_this_value();
+                    let key = self.literal(Constant::String(member.property.name.as_str().into()));
+                    AssignmentReference::SuperField {
+                        base,
+                        key,
+                        receiver,
+                    }
+                } else if matches!(&member.object, Expression::ThisExpression(_)) {
+                    AssignmentReference::ThisField(atom)
+                } else {
+                    let object = self.expression(&member.object);
+                    AssignmentReference::Field { object, atom }
+                }
+            }
+            SimpleAssignmentTarget::PrivateFieldExpression(member) => {
+                let atom = self.owner.private_name_atom(member.field.span);
+                let object = self.expression(&member.object);
+                AssignmentReference::PrivateField { object, atom }
+            }
+            SimpleAssignmentTarget::ComputedMemberExpression(member) => {
+                if matches!(&member.object, Expression::Super(_)) {
+                    let receiver = self.load_this_value();
+                    let key = self.expression(&member.expression);
+                    // Evaluate the key expression before GetSuperBase, but
+                    // retain the resulting base before ToPropertyKey (which
+                    // occurs when the reference is consumed).
+                    let base = self.expression(&member.object);
+                    AssignmentReference::SuperIndex {
+                        base,
+                        key,
+                        receiver,
+                    }
+                } else {
+                    self.computed_reference(member)
+                }
+            }
+            _ => {
+                self.owner
+                    .reject(target.span(), ASSIGNMENT_TARGET_UNSUPPORTED);
+                AssignmentReference::Name {
+                    atom: self.owner.atom("undefined"),
+                    environment: None,
+                }
+            }
+        }
+    }
+
+    pub(in crate::compile::ast) fn store_assignment_reference(
+        &mut self,
+        reference: AssignmentReference,
+        value: Register,
+    ) {
+        match reference {
+            AssignmentReference::Abrupt(_) => {}
+            AssignmentReference::Name {
+                atom,
+                environment: Some(environment),
+            } => {
+                self.emit(
+                    Op::StoreResolvedName,
+                    value,
+                    environment,
+                    u16::from(self.strict),
+                    atom,
+                );
+            }
+            AssignmentReference::Name {
+                atom,
+                environment: None,
+            } => self.store_atom(atom, value),
+            AssignmentReference::ThisField(atom) => {
+                let site = self.owner.cache_site();
+                self.emit_set_this_field(value, site, atom);
+            }
+            AssignmentReference::Field { object, atom } => {
+                let site = self.owner.cache_site();
+                self.emit_set_field(value, object, site, atom);
+            }
+            AssignmentReference::SuperField {
+                base,
+                key,
+                receiver,
+            }
+            | AssignmentReference::SuperIndex {
+                base,
+                key,
+                receiver,
+            } => self.super_set(base, key, value, receiver),
+            AssignmentReference::PrivateField { object, atom } => {
+                self.emit(Op::CheckPrivate, object, 0, 0, atom);
+                let site = self.owner.cache_site();
+                self.emit_set_field(value, object, site, atom);
+            }
+            AssignmentReference::Index { object, key } => {
+                self.emit(Op::SetIndex, value, object, key, u32::from(self.strict));
+            }
+        }
+    }
+
+    pub(super) fn prepare_assignment_name(&mut self, atom: Atom) -> AssignmentReference {
+        self.prepare_assignment_name_settled(atom, false)
+    }
+
+    pub(super) fn prepare_assignment_name_settled(&mut self, atom: Atom, settled: bool) -> AssignmentReference {
+        let capture_global_reference = !settled && self.needs_strict_global_reference_capture(atom);
+        // RHS eval can introduce a nearer binding, but PutValue must retain
+        // the environment selected by the LHS. Own local slots are stable.
+        let capture_eval_reference = self.dynamic_eval
+            && !self.local_slots.contains_key(&self.resolve_lexical(atom));
+        let resolve_reference =
+            self.with_depth != 0 || capture_global_reference || capture_eval_reference;
+        let environment = if resolve_reference {
+            let resolved = self.reg();
+            let cache = self.owner.cache_site();
+            self.emit(
+                Op::ResolveName,
+                resolved,
+                u16::from(capture_global_reference),
+                cache,
+                atom,
+            );
+            Some(resolved)
+        } else {
+            None
+        };
+        AssignmentReference::Name { atom, environment }
+    }
+}

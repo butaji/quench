@@ -1,0 +1,167 @@
+//! Expression compilation: atom stores.
+
+use super::*;
+
+impl FunctionCompiler<'_, '_> {
+    /// Whether `store_atom_with_initialization` of `atom` writes only this activation's
+    /// own local (a register or a local slot): no `with` object, dynamic scope, global mirror
+    /// or immutable binding can observe or refuse it, so it runs no guest code and never throws.
+    pub(in crate::compile::ast) fn stores_locally(&self, atom: Atom, initializing: bool) -> bool {
+        let source_atom = self.parameter_binding_atom(atom);
+        let binding_kind = self.lexical_binding_kind(source_atom);
+        if self.dynamic_eval || self.with_depth != 0 || self.with_depth != self.inherited_with_depth
+            || (!initializing && binding_kind != LexicalBindingKind::Mutable)
+            || self.owner.atoms[source_atom as usize].contains("\0quench:class-binding:")
+        {
+            return false;
+        }
+        let lexical = self.active_lexical_binding(source_atom);
+        let compiler_binding = self.is_compiler_binding(source_atom);
+        let atom = lexical.unwrap_or(source_atom);
+        if self.owner.atoms[atom as usize].contains("\0quench:class-binding:") {
+            return false;
+        }
+        let mirrored = lexical.is_none() && !compiler_binding && self.function_id == 0 && !self.owner.module_goal;
+        !mirrored && (self.frame_var(atom) || lexical.is_some() || compiler_binding) && self.local_slots.contains_key(&atom)
+    }
+
+    pub(crate) fn store_atom(&mut self, atom: Atom, value: Register) {
+        self.store_atom_with_initialization(atom, value, false);
+    }
+
+    pub(crate) fn initialize_atom(&mut self, atom: Atom, value: Register) {
+        self.store_atom_with_initialization(atom, value, true);
+    }
+
+    /// The promoted register that `store_atom` writes an assignment to `atom` into with a plain
+    /// `Move`, after the value is computed: no check or environment lookup comes before it that
+    /// could throw. The value may then be computed straight into the register (`expression_into`).
+    /// `None` for any other binding, which keeps the value in its own register.
+    pub(in crate::compile::ast) fn plain_store_register(&self, atom: Atom) -> Option<Register> {
+        let source_atom = self.parameter_binding_atom(atom);
+        if self.dynamic_eval
+            || self.with_depth != self.inherited_with_depth
+            || self.active_lexical_binding(source_atom).is_some()
+            || self.is_compiler_binding(source_atom)
+            || self.lexical_binding_kind(source_atom) != LexicalBindingKind::Mutable
+            || !self.frame_var(source_atom)
+            || !self.local_slots.contains_key(&source_atom)
+        {
+            return None;
+        }
+        self.local_register(source_atom)
+    }
+
+    pub(in crate::compile::ast) fn store_atom_with_initialization(
+        &mut self,
+        atom: Atom,
+        value: Register,
+        initializing: bool,
+    ) {
+        let source_atom = self.parameter_binding_atom(atom);
+        let binding_kind = self.lexical_binding_kind(source_atom);
+        let immutable_lexical = !initializing
+            && binding_kind == LexicalBindingKind::Immutable
+            && (self.with_depth == self.inherited_with_depth
+                || self.active_lexical_binding(source_atom).is_some());
+        let compiler_binding = self.is_compiler_binding(source_atom);
+        let lexical = if self.dynamic_eval && binding_kind == LexicalBindingKind::FunctionName {
+            None
+        } else {
+            self.active_lexical_binding(source_atom)
+        };
+        let atom = lexical.unwrap_or(source_atom);
+        // A captured binding is only reached when no local binding shadows it.
+        let local = self.local_slots.contains_key(&atom);
+        let function_name_binding = !initializing
+            && ((!self.dynamic_eval
+                && binding_kind == LexicalBindingKind::FunctionName
+                && (self.with_depth == self.inherited_with_depth || lexical.is_some()))
+                || (self.with_depth == 0
+                    && !self.dynamic_eval
+                    && !local
+                    && self.has_function_name_capture(source_atom)));
+        if function_name_binding {
+            if self.strict {
+                self.throw_immutable_binding(source_atom);
+            }
+            return;
+        }
+        if self.owner.atoms[atom as usize].contains("\0quench:class-binding:")
+            || immutable_lexical
+            || (self.with_depth == 0
+                && !self.dynamic_eval
+                && !local
+                && self.has_immutable_capture(atom))
+        {
+            self.throw_immutable_binding(atom);
+            return;
+        }
+        if (self.with_depth == self.inherited_with_depth || lexical.is_some() || compiler_binding)
+            && (self.frame_var(atom) || lexical.is_some() || compiler_binding)
+            && let Some(slot) = self.local_slots.get(&atom).copied()
+        {
+            if let Some(register) = self.local_register(atom) {
+                if register != value {
+                    self.emit(Op::Move, register, value, 0, 0);
+                }
+            } else {
+                self.emit(
+                    Op::StoreLocal,
+                    value,
+                    0,
+                    u16::from(initializing),
+                    u32::from(slot),
+                );
+            }
+            // A root `var` is the global object's property too, except in strict eval code,
+            // whose vars are the eval's own (`ResidualProgram::root_variables_are_local`).
+            if lexical.is_none()
+                && !compiler_binding
+                && self.function_id == 0
+                && !self.owner.module_goal
+                && !(self.strict && self.owner.eval_context.is_some())
+            {
+                let cache = self.owner.cache_site();
+                self.emit(
+                    Op::StoreName,
+                    value,
+                    u16::from(initializing),
+                    cache,
+                    source_atom,
+                );
+            }
+        } else if (self.with_depth == 0 || initializing)
+            && (self.outer_names_static() || compiler_binding)
+            && let Some((depth, slot)) = self.scopes.find(atom)
+        {
+            self.emit(
+                Op::StoreCapture,
+                value,
+                0,
+                0,
+                crate::bytecode::ImmediateLayout::capture_immediate(depth, slot),
+            );
+        } else if let Some(declaration) = self.root_lexical_declaration(atom) {
+            let cache = self.owner.cache_site();
+            self.emit(Op::StoreGlobalLexical, value, u16::from(initializing), cache, declaration);
+        } else {
+            let cache = self.owner.cache_site();
+            self.emit(Op::StoreName, value, u16::from(initializing), cache, atom);
+        }
+    }
+
+    pub(in crate::compile::ast) fn store_annex_b_outer(
+        &mut self,
+        atom: Atom,
+        value: Register,
+        declaration_start: u32,
+    ) {
+        if !self.annex_b_outer_binding_allowed(atom, declaration_start) {
+            return;
+        }
+        if let Some(slot) = self.local_slots.get(&atom).copied() {
+            self.emit(Op::StoreVarBinding, value, 0, 0, u32::from(slot));
+        }
+    }
+}
