@@ -57,7 +57,50 @@ impl ImmediateRole {
             | Self::MethodSiteIndex
             | Self::ObjectSiteIndex
             | Self::FieldLookup => BindingTime::Site,
-            _ => BindingTime::Static,
+            Self::Unused
+            | Self::ConstantIndex
+            | Self::EnvironmentCloneIndex
+            | Self::ClosureFunctionIndex
+            | Self::ArrayLength
+            | Self::AtomIndex
+            | Self::GlobalLexicalIndex
+            | Self::IntCaseMinimum
+            | Self::FunctionNamePrefix
+            | Self::PropertyDefinitionMode
+            | Self::BooleanFlag
+            | Self::ArrayIndex
+            | Self::BinaryOperator
+            | Self::AdditionOperator
+            | Self::MultiplicationOperator
+            | Self::UnaryOperator
+            | Self::WasmSignatureIndex
+            | Self::WasmFunctionIndex
+            | Self::WasmSimdOperator
+            | Self::WasmMemoryLoadOperator
+            | Self::WasmMemoryStoreOperator
+            | Self::WasmMemoryOffset
+            | Self::WasmAtomicOperator
+            | Self::WasmI32Immediate
+            | Self::WasmI32UnaryOperator
+            | Self::WasmI31Operator
+            | Self::WasmExternalConversion
+            | Self::WasmReferenceTarget
+            | Self::WasmNonNullCheck
+            | Self::WasmGcTypeIndex
+            | Self::WasmGcField
+            | Self::WasmExceptionFieldIndex
+            | Self::WasmI64BinaryOperator
+            | Self::WasmI64UnaryOperator
+            | Self::WasmScalarConversionOperator
+            | Self::WasmF32BinaryOperator
+            | Self::WasmF32UnaryOperator
+            | Self::WasmF64BinaryOperator
+            | Self::WasmF64UnaryOperator
+            | Self::LiteralTemplateIndex
+            | Self::JumpTarget
+            | Self::BranchTableCases
+            | Self::SuperinstructionIndex
+            | Self::WideInstructionIndex => BindingTime::Static,
         }
     }
 }
