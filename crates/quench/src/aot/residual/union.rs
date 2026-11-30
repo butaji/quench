@@ -1,5 +1,5 @@
-//! Objects of a closed set of classes (`Val::Union`) and elements read at a masked index
-//! (`Val::Masked`) in a residual program. The set of classes a value may be of is a fact of the
+//! Objects of a closed set of classes (`Val::Union`) and elements read at an index of a
+//! bounded range (`Val::Int`) in a residual program. The set of classes a value may be of is a fact of the
 //! closed program the analysis joins (Futamura: the polymorphic site specialized to the classes
 //! that reach it), so a field the classes keep at one place reads with one load, and a method
 //! call picks its callee by the object's class word among direct calls: no lookup, no cache, no

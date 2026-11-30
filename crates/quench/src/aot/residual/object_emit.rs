@@ -115,7 +115,8 @@ impl Emitter<'_, '_> {
         let register = usize::from(instruction.operand_b().register_index().ok_or("an array in no register")?);
         let Held::Pointer(array) = self.read(register, &Val::Array(function, pc)) else { return Err("an array without its words".into()) };
         let Some(index) = ops::static_index(&self.context(), instruction.operand_c()) else {
-            let Ok(Val::Masked(mask)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
+            let Ok(Val::Int(range)) = kinds::operand(&self.context(), state, instruction.operand_c()) else { return Err("an element at an index the build does not know".into()) };
+            let mask = ops::masked(range)?;
             let element = super::union::masked_element(&self.context(), (function, pc), mask)?;
             let index = instruction.operand_c().register_index().ok_or("a masked index in no register")?;
             return self.masked_element(array, index, &element, state);

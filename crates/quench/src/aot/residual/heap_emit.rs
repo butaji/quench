@@ -73,7 +73,7 @@ impl Emitter<'_, '_> {
         let kind = match base.register_index() { Some(register) => kinds::register(state, register)?, None => self.kinds.this.clone() };
         if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
             return Ok(FieldAt::Known(match result {
-                Val::Int32 => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
+                Val::Int(_) => Some((self.edge_call(Edge::ArgumentCount, &[])[0], Rep::Int32)),
                 _ => None,
             }));
         }

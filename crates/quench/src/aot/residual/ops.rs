@@ -1,14 +1,11 @@
 //! The value each residual instruction defines (`kinds::transfer`), and the numeric operators'
 //! kinds, which the lowering emits by the same rules (`lower`).
-use super::kinds::{constant, operand, register, Context, Piece, Val, INT32_BITS, RANK_INT32};
+use super::kinds::{constant, operand, register, Context, Piece, Val, INT32, RANK_INT32};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::staged::{numeric, Domain, NegativeZero, NumberOperation, Overflow};
+use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
-
-/// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so a
-/// truncated integer operation whose exact result stays within it computes as the wrapping int32 one.
-pub(super) const EXACT_BITS: u8 = 53;
 
 /// The staged Number operation a numeric `Binary` is (`staged::numeric::binary_operation`, the one
 /// decode every tier takes), with the domain and overflow its operands' kinds decide, and the kind it
@@ -23,9 +20,11 @@ pub(super) fn number(instruction: WideInstruction, kinds: (&Val, &Val), constant
             let integral = |domain, overflow, zero| NumberOperation::Arithmetic { destination, left, right, operation, domain, overflow, zero };
             // A product of an int32 and a positive constant is never -0; a truncated one's sign is never read.
             let zero = if truncated || constants.iter().flatten().all(|constant| *constant > 0.0) { NegativeZero::Ignore } else { NegativeZero::Exit };
-            Some(match integer_bits(operation, kinds, constants) {
-                Some(bits) if bits < INT32_BITS => (integral(Domain::Int32, Overflow::Impossible, zero), Val::Exact(bits)),
-                Some(bits) if truncated => (integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore), Val::Wrapped(bits)),
+            // Every integer of `IntRange::EXACT` is a binary64, so a truncated operation whose exact result stays
+            // within it computes as the wrapping int32 one.
+            Some(match integer_range(operation, kinds, constants) {
+                Some(range) if range.fits_int32() => (integral(Domain::Int32, Overflow::Impossible, zero), Val::Int(range)),
+                Some(range) if truncated && IntRange::EXACT.contains(range) => (integral(Domain::Int32, Overflow::Wrap, NegativeZero::Ignore), Val::Wrapped(range)),
                 _ => (decoded, Val::Number),
             })
         }
@@ -34,42 +33,43 @@ pub(super) fn number(instruction: WideInstruction, kinds: (&Val, &Val), constant
     }
 }
 
-/// The magnitude bits of an integer `+`, `-` or `*` of two kinds (`Val::magnitude`, a constant's own),
-/// where they stay within `EXACT_BITS`. A product needs a constant side, so it stays linear.
-fn integer_bits(operation: NumberArithmetic, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<u8> {
-    let (a, b) = (magnitude(left, constants[0])?, magnitude(right, constants[1])?);
-    let bits = match operation {
-        NumberArithmetic::Add | NumberArithmetic::Subtract => a.max(b) + 1,
-        NumberArithmetic::Multiply if constants.iter().any(Option::is_some) => a + b,
-        _ => return None,
-    };
-    (bits <= EXACT_BITS).then_some(bits)
+/// The integers an integer `+`, `-` or `*` of two kinds may be (`typed_ir::IntRange`'s own arithmetic).
+fn integer_range(operation: NumberArithmetic, (left, right): (&Val, &Val), constants: [Option<f64>; 2]) -> Option<IntRange> {
+    let (a, b) = (range(left, constants[0])?, range(right, constants[1])?);
+    match operation {
+        NumberArithmetic::Add => a.add(b),
+        NumberArithmetic::Subtract => a.subtract(b),
+        NumberArithmetic::Multiply => a.multiply(b),
+        _ => None,
+    }
 }
 
-/// The magnitude bits of an operand: its constant's (|c| <= 2^bits) where it is a whole one, else its kind's.
-fn magnitude(kind: &Val, constant: Option<f64>) -> Option<u8> {
+/// The integers an operand may be: its constant where it is a whole one, else its kind's.
+fn range(kind: &Val, constant: Option<f64>) -> Option<IntRange> {
     match constant {
-        Some(constant) if constant == constant.trunc() && constant.abs() <= f64::from(u32::MAX) => Some(constant.abs().log2().ceil().max(0.0) as u8),
+        Some(constant) if constant == constant.trunc() && constant.abs() <= f64::from(u32::MAX) => Some(IntRange::singleton(constant as i64)),
         Some(_) => None,
-        None => kind.magnitude(),
+        None => kind.range(),
     }
 }
 
 /// The kind a bitwise operation defines: an int32 in `0..=k` for a mask by a constant `k` of
-/// `0..=i32::MAX` on either side (`x & k`), else an int32. A zero-fill shift is an int32 only by
-/// a constant count of 1 to 31, where the row's test of a zero count folds away (`None` otherwise).
+/// `0..=i32::MAX` on either side (`x & k`), else an int32. A zero-fill shift is an int32 (of the range
+/// `IntRange::shift_right_unsigned` gives) only by a constant count of 1 to 31, where the row's test of a
+/// zero count folds away (`None` otherwise).
 fn bitwise(operation: NumberBitwise, constants: [Option<f64>; 2]) -> Option<Val> {
     let whole = |constant: &f64| *constant == constant.trunc();
     Some(match operation {
         NumberBitwise::And => match constants[1].or(constants[0]) {
-            Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => Val::Masked(mask as u32),
-            _ => Val::Int32,
+            Some(mask) if whole(&mask) && (0.0..=f64::from(i32::MAX)).contains(&mask) => Val::Int(IntRange::bounds(0, mask as i64)?),
+            _ => INT32,
         },
         NumberBitwise::ShiftRightUnsigned => match constants[1] {
-            Some(count) if whole(&count) && (1.0..f64::from(u32::BITS)).contains(&count) => Val::Int32,
+            Some(count) if whole(&count) && (1.0..f64::from(u32::BITS)).contains(&count) =>
+                Val::Int(IntRange::FULL.shift_right_unsigned(IntRange::singleton(count as i64))?),
             _ => return None,
         },
-        _ => Val::Int32,
+        _ => INT32,
     })
 }
 
@@ -155,7 +155,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
-        (Val::Argv, Some("length")) => Val::Int32,
+        (Val::Argv, Some("length")) => Val::Int(IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL)),
         (Val::Console, Some("log")) => Val::Log,
         (base, name) => return Err(format!("the field {name:?} of {base:?}")),
     })
@@ -165,11 +165,11 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
 fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
     match (operand(cx, state, instruction.operand_b())?, operand(cx, state, instruction.operand_c())?) {
         (Val::Argv, index) if index.rank().is_some() => Ok(Val::Argument),
-        (Val::Array(function, pc), Val::Int32 | Val::Exact(_)) => {
-            let index = static_index(cx, instruction.operand_c()).ok_or("an element at an index the build does not know")?;
-            Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset))
-        }
-        (Val::Array(function, pc), Val::Masked(mask)) => super::union::masked_element(cx, (function, pc), mask),
+        // At an index the build fixes, the element there; at one a range bounds, the join of those it may read.
+        (Val::Array(function, pc), Val::Int(range)) => match static_index(cx, instruction.operand_c()) {
+            Some(index) => Ok(cx.facts.element((function, pc), index).cloned().unwrap_or(Val::Unset)),
+            None => super::union::masked_element(cx, (function, pc), masked(range)?),
+        },
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
         (base, _) => Err(format!("an element of {base:?}")),
     }
@@ -188,9 +188,13 @@ pub(super) fn static_index(cx: &Context<'_>, operand: Operand) -> Option<usize> 
     }
 }
 
-/// The kind of an update: `++` or `--` of a numeric register keeps an int53 or a Number.
-/// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an
-/// int32 found below another int32 (`i < n`, `n > i`) is `Bounded` there.
+/// The largest index a range of indices reaches, where none is negative.
+pub(super) fn masked(range: IntRange) -> Result<u32, String> {
+    match range.min >= 0 { true => u32::try_from(range.max).map_err(|error| error.to_string()), false => Err("an element at an index the build does not know".into()) }
+}
+
+/// `state` on the branch of a comparison jump where its comparison holds (`taken` false): an int32
+/// found below another int32 (`i < n`, `n > i`) is at most one below the other's largest there.
 pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, taken: bool) -> Vec<Val> {
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse || taken {
@@ -202,25 +206,28 @@ pub(super) fn bounded(cx: &Context<'_>, state: &[Val], instruction: WideInstruct
         op if op == B::GreaterThan as u32 => (instruction.operand_c(), instruction.operand_b()),
         _ => return state,
     };
-    let int32 = |side| operand(cx, &state, side).ok().and_then(|kind| kind.rank()) == Some(RANK_INT32);
-    if let (Some(register), true, true) = (low.register_index(), int32(low), int32(high)) {
-        state[usize::from(register)] = Val::Bounded;
+    let int32 = |side| operand(cx, &state, side).ok().filter(|kind| kind.rank() == Some(RANK_INT32)).and_then(|kind| kind.range());
+    if let (Some(register), Some(Val::Int(below)), Some(above)) = (low.register_index(), operand(cx, &state, low).ok(), int32(high)) {
+        let above = above.intersect(IntRange::FULL).unwrap_or(IntRange::FULL);
+        if let Some(range) = IntRange::bounds(i64::MIN, above.max - 1).and_then(|bound| below.intersect(bound)) {
+            state[usize::from(register)] = Val::Int(range);
+        }
     }
     state
 }
 
-/// The kind `++` or `--` defines: an int32 where a branch bounds an increment (`Val::Bounded`) or
-/// the operand's magnitude keeps the step inside int32 (`Val::Exact`), else a Number.
+/// The kind `++` or `--` defines: an int32 where the operand's range keeps the step inside int32's (a
+/// branch's bound below another int32, a narrow integer), else a Number.
 pub(super) fn inc_dec(state: &[Val], instruction: WideInstruction) -> Result<Val, String> {
-    Ok(match register(state, instruction.register_b())? {
-        Val::Bounded if instruction.boolean_flag() == Some(false) => Val::Int32,
-        kind @ (Val::Exact(_) | Val::Masked(_)) if instruction.boolean_flag().is_some() => match kind.magnitude() {
-            Some(bits) if bits + 1 < INT32_BITS => Val::Exact(bits + 1),
+    let one = IntRange::singleton(1);
+    Ok(match (register(state, instruction.register_b())?, instruction.boolean_flag()) {
+        (Val::Int(range), Some(decrement)) => match if decrement { range.subtract(one) } else { range.add(one) } {
+            Some(stepped) if stepped.fits_int32() => Val::Int(stepped),
             _ => Val::Number,
         },
-        Val::Int32 | Val::Bounded | Val::Number if instruction.boolean_flag().is_some() => Val::Number,
-        Val::Unset => Val::Unset,
-        other => return Err(format!("an update of {other:?}")),
+        (Val::Number, Some(_)) => Val::Number,
+        (Val::Unset, _) => Val::Unset,
+        (other, _) => return Err(format!("an update of {other:?}")),
     })
 }
 
@@ -264,7 +271,7 @@ fn pieces_of(pc: usize, side: u8, value: Val) -> Result<Vec<Piece>, String> {
         Val::Text(text) => vec![Piece::Text(text)],
         Val::Concat(pieces) => pieces.to_vec(),
         Val::Undefined => vec![Piece::Text("undefined".into())],
-        Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Exact(_) | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
+        Val::Int(_) | Val::Argument => vec![Piece::Value { pc: pc as u32, side, kind: value }],
         other => return Err(format!("a string of {other:?}")),
     })
 }
@@ -303,7 +310,7 @@ pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
 /// Whether `console.log` writes `value` as a residual line keeps it.
 pub(super) fn printable(value: &Val) -> Result<(), String> {
     match value {
-        Val::Text(_) | Val::Concat(_) | Val::Int32 | Val::Bounded | Val::Masked(_) | Val::Exact(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
+        Val::Text(_) | Val::Concat(_) | Val::Int(_) | Val::Argument | Val::Undefined | Val::Unset => Ok(()),
         other => Err(format!("console.log of {other:?}")),
     }
 }
