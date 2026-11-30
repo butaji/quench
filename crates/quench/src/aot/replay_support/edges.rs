@@ -131,6 +131,19 @@ pub unsafe extern "C" fn quench_text_equal(a: *const u8, a_length: usize, b: *co
     i8::from(a == b)
 }
 
+/// Whether `text` begins with `prefix`: a `String.prototype.startsWith` edge row.
+///
+/// # Safety
+/// Each pointer must address its length's readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_text_starts_with(text: *const u8, text_length: usize, prefix: *const u8, prefix_length: usize) -> i8 {
+    // SAFETY: the caller's contract.
+    let text = unsafe { core::slice::from_raw_parts(text, text_length) };
+    // SAFETY: as above.
+    let prefix = unsafe { core::slice::from_raw_parts(prefix, prefix_length) };
+    i8::from(text.starts_with(prefix))
+}
+
 /// Appends the decimal digits of the integer `value`, as Number's `toString` writes an integer
 /// below 2^53.
 #[unsafe(no_mangle)]

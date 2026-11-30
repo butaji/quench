@@ -23,6 +23,7 @@ impl Emitter<'_, '_> {
                 Ok(Held::Known)
             }
             HostFunction::ReadlineHistoryJoin => self.history_join(state, instruction),
+            HostFunction::TextStartsWith => self.text_starts_with(state, instruction),
             HostFunction::ReadlineSetPrompt => self.set_prompt(state, instruction),
             HostFunction::ReadlinePrompt => {
                 self.edge_call(Edge::ReadlinePrompt, &[]);
@@ -30,6 +31,19 @@ impl Emitter<'_, '_> {
             }
             other => Err(format!("a host call of {other:?} this projection does not emit")),
         }
+    }
+
+    /// `text.startsWith(prefix)`: the receiver and its first argument as runtime texts.
+    fn text_starts_with(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+        let receiver = kinds::register(state, instruction.register_c())?;
+        let receiver = self.read(usize::from(instruction.register_c()), &receiver);
+        let receiver = self.text_bytes(&receiver, &kinds::register(state, instruction.register_c())?)?;
+        let window = instruction.call_window();
+        let prefix = if window.count > 0 { kinds::register(state, window.base)? } else { Val::Undefined };
+        let prefix = self.read(usize::from(window.base), &prefix);
+        let prefix = self.text_bytes(&prefix, &kinds::register(state, window.base)?)?;
+        let found = self.edge_call(Edge::TextStartsWith, &[receiver.0, receiver.1, prefix.0, prefix.1])[0];
+        Ok(Held::Boolean(found))
     }
 
     /// `history.join(separator)`: the non-terminal host keeps no history, so the joined text is

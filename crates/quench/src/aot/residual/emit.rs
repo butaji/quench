@@ -241,7 +241,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// A text operand's bytes and length: the runtime pair, or a known text's data address.
-    fn text_bytes(&mut self, held: &Held, kind: &Val) -> Result<(ir::Value, ir::Value), String> {
+    pub(super) fn text_bytes(&mut self, held: &Held, kind: &Val) -> Result<(ir::Value, ir::Value), String> {
         match (held, kind) {
             (Held::Bytes(bytes, length), _) => Ok((*bytes, *length)),
             (_, Val::Text(text)) => {

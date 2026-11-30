@@ -86,6 +86,7 @@ pub(super) enum HostFunction {
     ReadlineOn,
     ReadlineClose,
     ReadlineHistoryJoin,
+    TextStartsWith,
 }
 
 /// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.

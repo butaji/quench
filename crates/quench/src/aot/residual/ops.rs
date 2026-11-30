@@ -207,6 +207,7 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (Val::Module(namespace), Some(name)) => super::kinds::module_export(namespace.as_ref(), name)?,
         (Val::Readline, Some("history")) => Val::History,
         (Val::History, Some("join")) => Val::HostFunction(super::kinds::HostFunction::ReadlineHistoryJoin),
+        (Val::Text(_) | Val::Line | Val::Argument, Some("startsWith")) => Val::HostFunction(super::kinds::HostFunction::TextStartsWith),
         (Val::Readline, Some("question")) => Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion),
         (Val::Readline, Some("setPrompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlineSetPrompt),
         (Val::Readline, Some("prompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlinePrompt),
@@ -368,6 +369,7 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
         Val::HostFunction(super::kinds::HostFunction::ReadlineCreateInterface) => Ok(Val::Readline),
         Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion) => Ok(Val::Line),
         Val::HostFunction(super::kinds::HostFunction::ReadlineHistoryJoin) => Ok(Val::Line),
+        Val::HostFunction(super::kinds::HostFunction::TextStartsWith) => Ok(Val::Boolean),
         Val::HostFunction(super::kinds::HostFunction::ReadlineOn) => {
             let event = arguments.first().ok_or("a listener without an event")?;
             let callback = arguments.get(1).ok_or("a listener without a callback")?;

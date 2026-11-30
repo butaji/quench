@@ -7,6 +7,7 @@ const PROGRAM: &str = r#"import * as readline from "node:readline/promises";
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const name = await rl.question("Your name? ");
 console.log("hi, " + name);
+if ("history".startsWith(name)) console.log("match");
 rl.close();
 "#;
 
@@ -27,9 +28,9 @@ fn a_readline_question_compiles_to_a_residual_image() {
     let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
     assert_eq!(report["support_variant"], "residual", "{report}");
     let mut child = Command::new(&binary).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(b"Ada\n").unwrap();
+    child.stdin.take().unwrap().write_all(b"hist\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "Your name? hi, Ada\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Your name? hi, hist\nmatch\n");
     fs::remove_dir_all(directory).unwrap();
 }
