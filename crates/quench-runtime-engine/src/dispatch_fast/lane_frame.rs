@@ -642,6 +642,9 @@ struct GlobalStore {
 }
 
 
+/// The ops of an own-slot plan (`RecordPlan::own`): the layout guard and the slot load.
+const OWN_PLAN_OPS: usize = 2;
+
 /// A named read's plan as a lane record holds it: the ops the record's own-field hint proves
 /// (`staged::ic`), over the object record table the lane bound. The generated row reads it as a
 /// specializer reads the plan its site proved (`PlanSource`), so the record's quickened state is
@@ -720,7 +723,7 @@ impl RecordPlan {
         use quench_runtime::staged::ic::IcOp;
         let load = IcOp::LoadSlot { slot, form: quench_runtime::staged::ic::form_of_layout(layout), storage_len: usize::from(slot) + 1,
             rep: quench_runtime::typed_ir::Representation::Tagged };
-        Self { ops: [IcOp::GuardLayout(layout), load], len: 2, records, other: None, word: false, store: None, functions: false, nested: None, host: None, entry: None, own: None }
+        Self { ops: [IcOp::GuardLayout(layout), load], len: OWN_PLAN_OPS, records, other: None, word: false, store: None, functions: false, nested: None, host: None, entry: None, own: None }
     }
 
     /// `own` of a receiver of any object part (`Heap::held_other_receiver`): a function's record
@@ -3069,7 +3072,7 @@ pub(crate) const PROVEN_STEP: u8 = 0x40;
 pub(crate) const fn target_comparison_of(code: u8) -> (u32, bool) {
     // Code 0 (no fixed comparison) is evaluated too where its arm is not taken: it reads the first.
     let index = code.saturating_sub(1) as usize;
-    (TARGET_COMPARISONS[index / 2], index % 2 == 1)
+    (TARGET_COMPARISONS[index / OPERAND_FORMS_INDEX], index % OPERAND_FORMS_INDEX == 1)
 }
 
 /// The fixed comparison code of the `JumpBinaryFalse` record `test` (`target_run`'s `$cmp`): its
@@ -3083,7 +3086,7 @@ pub(crate) fn target_comparison(test: &crate::dispatch_fast::LaneInstruction) ->
         (Some(Register), Some(Constant)) => true,
         _ => return 0,
     };
-    1 + (index * 2) as u8 + u8::from(constant)
+    1 + (index * OPERAND_FORMS_INDEX) as u8 + u8::from(constant)
 }
 
 /// The operators a `Binary` fused with a truth jump fixes at install (`fused::equality_fusion`), by index: `==`, `!=`, `===`, `!==`.
@@ -3165,20 +3168,24 @@ const FLAG_COMPARE: u8 = 200;
 /// the equalities and relations (0 to 7), then `in` and `instanceof`.
 const COMPARE_OPERATORS: u8 = 10;
 
+/// The slots of `in` and `instanceof` among `COMPARE_OPERATORS`, after the equalities and relations' slots.
+const IN_SLOT: u8 = 8;
+const INSTANCEOF_SLOT: u8 = 9;
+
 /// The slot of comparison `operator` among `COMPARE_OPERATORS`; `None` for an arithmetic operator,
 /// which no comparison jump tests.
 const fn compare_slot(operator: u32) -> Option<u8> {
     use oxc_ast::ast::BinaryOperator as B;
     if operator <= B::GreaterEqualThan as u32 { Some(operator as u8) }
-    else if operator == B::In as u32 { Some(8) }
-    else if operator == B::Instanceof as u32 { Some(9) }
+    else if operator == B::In as u32 { Some(IN_SLOT) }
+    else if operator == B::Instanceof as u32 { Some(INSTANCEOF_SLOT) }
     else { None }
 }
 
 /// `compare_slot`'s inverse.
 const fn slot_operator(slot: u8) -> u32 {
     use oxc_ast::ast::BinaryOperator as B;
-    match slot { 8 => B::In as u32, 9 => B::Instanceof as u32, slot => slot as u32 }
+    match slot { IN_SLOT => B::In as u32, INSTANCEOF_SLOT => B::Instanceof as u32, slot => slot as u32 }
 }
 
 /// The comparisons whose jumps also have instances that fix their operand kinds (`FLAG_COMPARE_FORMED`):
@@ -3259,10 +3266,15 @@ fn boolean_jump_row<const BACKWARD: bool>(operator: u32, constant: Value) -> Opt
 const FLAG_COMPARE_PROVEN: u8 = FLAG_COMPARE_BOOLEAN + BOOLEAN_TESTS.len() as u8;
 const _: () = assert!(FLAG_COMPARE_PROVEN as usize + 2 * FORMED_COMPARISONS.len() <= 256);
 
+/// The operand forms of a comparison jump's operator instance: two registers, then a register and a constant
+/// (`compare_operands`); `OPERAND_FORMS_INDEX` is the same count as a `usize`.
+const OPERAND_FORMS: u8 = 2;
+const OPERAND_FORMS_INDEX: usize = 2;
+
 /// The `2 * entry + form` offset of a comparison jump's operator-and-operands instance, formed or proven
 /// (`FLAG_COMPARE_FORMED`, `FLAG_COMPARE_PROVEN`); `None` for any other flag.
 const fn operand_fixed_offset(flag: u8) -> Option<u8> {
-    let len = 2 * FORMED_COMPARISONS.len();
+    let len = OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len();
     if flag >= FLAG_COMPARE_FORMED && ((flag - FLAG_COMPARE_FORMED) as usize) < len {
         Some(flag - FLAG_COMPARE_FORMED)
     } else if flag >= FLAG_COMPARE_PROVEN && ((flag - FLAG_COMPARE_PROVEN) as usize) < len {
@@ -3276,7 +3288,7 @@ const fn operand_fixed_offset(flag: u8) -> Option<u8> {
 const fn compare_flag(flag: u8) -> Option<u32> {
     if flag >= FLAG_COMPARE && flag < FLAG_COMPARE + COMPARE_OPERATORS { return Some(slot_operator(flag - FLAG_COMPARE)) }
     if let Some(offset) = operand_fixed_offset(flag) {
-        return Some(FORMED_COMPARISONS[(offset / 2) as usize]);
+        return Some(FORMED_COMPARISONS[(offset / OPERAND_FORMS) as usize]);
     }
     None
 }
@@ -3285,14 +3297,14 @@ const fn compare_flag(flag: u8) -> Option<u32> {
 /// (`Some(true)`), its left one being a register; `None` where it fixes no operand kinds.
 const fn compare_operands(flag: u8) -> Option<bool> {
     match operand_fixed_offset(flag) {
-        Some(offset) => Some(offset % 2 == 1),
+        Some(offset) => Some(offset % OPERAND_FORMS == 1),
         None => None,
     }
 }
 
 /// Whether a comparison jump's `flag` is a proven instance (`FLAG_COMPARE_PROVEN`), whose operands are int32s.
 const fn proven_compare_flag(flag: u8) -> bool {
-    flag >= FLAG_COMPARE_PROVEN && ((flag - FLAG_COMPARE_PROVEN) as usize) < 2 * FORMED_COMPARISONS.len()
+    flag >= FLAG_COMPARE_PROVEN && ((flag - FLAG_COMPARE_PROVEN) as usize) < OPERAND_FORMS_INDEX * FORMED_COMPARISONS.len()
 }
 
 /// The proven instance of a comparison jump at `2 * entry + form` (`proven_compare_flag`), for the record's direction.
@@ -3718,12 +3730,21 @@ const fn accumulator_readable(op: Op, acc: u8) -> bool {
     acc == ACC_PAIR && matches!(op.immediate_layout(), ImmediateLayout::RegisterPair)
 }
 
+/// The multipliers of `generated_row_shard`'s hash of the opcode and the site fact.
+const OP_HASH_MULTIPLIER: usize = 7;
+const FLAG_HASH_MULTIPLIER: usize = 3;
+/// The first numeric shard module, and how many numeric shards there are after it.
+const NUMERIC_SHARD_BASE: usize = 16;
+const NUMERIC_SHARDS: usize = 4;
+/// The shard modules of every other row.
+const GENERIC_SHARDS: usize = 16;
+
 /// The shard module of `generated_row!(OP, ACC, FLAG)`'s body (`generated_rows_*`): 16 to 19 for a numeric row
 /// (`numeric_row`), so an edit to the Number step recompiles only those units (its 75 rows were in all 16 beside
 /// 1,224 others); every other row keeps its module, so its unit's inlining stays as it was.
 const fn generated_row_shard(op: u16, acc: u8, flag: u8) -> usize {
-    let hash = op as usize * 7 + flag as usize * 3 + acc as usize;
-    if crate::dispatch_fast::numeric_row(&[op]) { 16 + hash % 4 } else { hash % 16 }
+    let hash = op as usize * OP_HASH_MULTIPLIER + flag as usize * FLAG_HASH_MULTIPLIER + acc as usize;
+    if crate::dispatch_fast::numeric_row(&[op]) { NUMERIC_SHARD_BASE + hash % NUMERIC_SHARDS } else { hash % GENERIC_SHARDS }
 }
 
 /// The lane handler of opcode `OP`'s staged row at accumulator field `ACC` and site fact `FLAG`
@@ -3760,6 +3781,10 @@ pub(crate) const fn generated_row_handler<const OP: u16, const ACC: u8, const FL
 /// static parameters (an argument count, a leaf form, a plain bit), which its `*_miss_of`
 /// table turns into the instantiation the record had.
 pub(crate) mod protocol_family {
+    /// The family bits of a miss (its high byte), and its parameter bits (its low byte).
+    const FAMILY_MASK: u16 = 0xff00;
+    const PARAMETER_MASK: u16 = 0xff;
+
     /// Keyed reads and writes, deletes and named reads past their rows (`element_miss_of`).
     pub(crate) const ELEMENT: u16 = 1 << 8;
     /// Private names and defined fields (`private_miss_of`).
@@ -3787,9 +3812,9 @@ pub(crate) mod protocol_family {
     /// Generator resumes and suspensions (`generator_miss_of`).
     pub(crate) const GENERATOR: u16 = 13 << 8;
     /// The family of `miss`.
-    pub(crate) const fn of(miss: u16) -> u16 { miss & 0xff00 }
+    pub(crate) const fn of(miss: u16) -> u16 { miss & FAMILY_MASK }
     /// The family's static parameters in `miss`.
-    pub(crate) const fn parameters(miss: u16) -> u8 { (miss & 0xff) as u8 }
+    pub(crate) const fn parameters(miss: u16) -> u8 { (miss & PARAMETER_MASK) as u8 }
 }
 
 /// The body that completes protocol record `miss` (`protocol_row`) when its row leaves the record
@@ -3949,6 +3974,12 @@ pub(crate) const fn call_form(miss: u16) -> Option<CallForm> {
     }
 }
 
+/// The argument counts `call_activation` instantiates on their own arms, besides 0 and 1.
+const ARGC_TWO: u16 = 2;
+const ARGC_THREE: u16 = 3;
+/// The last fixed argument count an arm instantiates: `FIXED_ARGUMENT_COPIES`, past which an activation takes `ANY_ARGC`.
+const LAST_FIXED_ARGC: u16 = 4;
+
 /// The hand-off of the call row whose miss is `miss` (`call_form`): its leaf form's run at its
 /// argument count (`leaf_call_activation`), else the plain activation at its argument count
 /// (`plain_call_activation`), each an instantiation whose count and form are constants.
@@ -3959,9 +3990,9 @@ const fn call_activation(miss: u16) -> CallActivation {
             match form.argc {
                 0 => leaf_call_activation::<$form, 0> as CallActivation,
                 1 => leaf_call_activation::<$form, 1>,
-                2 => leaf_call_activation::<$form, 2>,
-                3 => leaf_call_activation::<$form, 3>,
-                _ => leaf_call_activation::<$form, 4>,
+                ARGC_TWO => leaf_call_activation::<$form, ARGC_TWO>,
+                ARGC_THREE => leaf_call_activation::<$form, ARGC_THREE>,
+                _ => leaf_call_activation::<$form, LAST_FIXED_ARGC>,
             }
         };
     }
@@ -3973,9 +4004,9 @@ const fn call_activation(miss: u16) -> CallActivation {
         _ => match form.argc {
             0 => plain_call_activation::<0> as CallActivation,
             1 => plain_call_activation::<1>,
-            2 => plain_call_activation::<2>,
-            3 => plain_call_activation::<3>,
-            4 => plain_call_activation::<4>,
+            ARGC_TWO => plain_call_activation::<ARGC_TWO>,
+            ARGC_THREE => plain_call_activation::<ARGC_THREE>,
+            LAST_FIXED_ARGC => plain_call_activation::<LAST_FIXED_ARGC>,
             _ => plain_call_activation::<ANY_ARGC>,
         },
     }
