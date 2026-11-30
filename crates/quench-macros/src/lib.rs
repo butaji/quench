@@ -339,56 +339,12 @@ fn derive_extension(name: syn::Ident, mut block: syn::ItemImpl) -> syn::Result<p
     }
     let mut declarations = Vec::new();
     for item in &mut block.items {
-        match item {
-            syn::ImplItem::Fn(function) => {
-                function.vis = syn::Visibility::Inherited;
-                function.defaultness = None;
-                function.sig.constness = None;
-                let mut signature = function.sig.clone();
-                for input in &mut signature.inputs {
-                    match input {
-                        FnArg::Typed(typed) => typed.pat = Box::new(syn::parse_quote!(_)),
-                        // `mut self` is a pattern, which a declaration may not carry.
-                        FnArg::Receiver(receiver) if receiver.reference.is_none() => receiver.mutability = None,
-                        FnArg::Receiver(_) => {}
-                    }
-                }
-                let attributes = declaration_attributes(&function.attrs);
-                declarations.push(quote! { #(#attributes)* #signature; });
-            }
-            syn::ImplItem::Const(constant) => {
-                constant.vis = syn::Visibility::Inherited;
-                let attributes = declaration_attributes(&constant.attrs);
-                let (ident, ty) = (&constant.ident, &constant.ty);
-                declarations.push(quote! { #(#attributes)* const #ident: #ty; });
-            }
-            other => return Err(syn::Error::new_spanned(other, "`ext` supports functions and constants")),
-        }
+        declarations.push(extension_declaration(item)?);
     }
-    let (impl_generics, type_generics, where_clause) = block.generics.split_for_impl();
-    let _ = type_generics;
+    let (impl_generics, _, where_clause) = block.generics.split_for_impl();
     let self_ty = &block.self_ty;
     let attributes = &block.attrs;
-    let generic_params = &block.generics.params;
-    let trait_generics = if generic_params.is_empty() {
-        quote! {}
-    } else {
-        let arguments = generic_params.iter().map(|param| match param {
-            syn::GenericParam::Type(ty) => {
-                let ident = &ty.ident;
-                quote! { #ident }
-            }
-            syn::GenericParam::Lifetime(lifetime) => {
-                let lifetime = &lifetime.lifetime;
-                quote! { #lifetime }
-            }
-            syn::GenericParam::Const(constant) => {
-                let ident = &constant.ident;
-                quote! { #ident }
-            }
-        });
-        quote! { <#(#arguments),*> }
-    };
+    let trait_generics = trait_arguments(&block.generics.params);
     let items = &block.items;
     Ok(quote! {
         #(#attributes)*
@@ -400,6 +356,62 @@ fn derive_extension(name: syn::Ident, mut block: syn::ItemImpl) -> syn::Result<p
             #(#items)*
         }
     })
+}
+
+/// The declaration an `ext` impl item leaves in its trait: a function's signature without its
+/// body, or a constant's name and type. Only functions and constants are allowed.
+fn extension_declaration(item: &mut syn::ImplItem) -> syn::Result<proc_macro2::TokenStream> {
+    match item {
+        syn::ImplItem::Fn(function) => Ok(function_declaration(function)),
+        syn::ImplItem::Const(constant) => {
+            constant.vis = syn::Visibility::Inherited;
+            let attributes = declaration_attributes(&constant.attrs);
+            let (ident, ty) = (&constant.ident, &constant.ty);
+            Ok(quote! { #(#attributes)* const #ident: #ty; })
+        }
+        other => Err(syn::Error::new_spanned(other, "`ext` supports functions and constants")),
+    }
+}
+
+/// A function of an `ext` impl as the trait declares it: public, not `const` or `default`, with
+/// every argument unnamed (a declaration may not bind patterns).
+fn function_declaration(function: &mut ImplItemFn) -> proc_macro2::TokenStream {
+    function.vis = syn::Visibility::Inherited;
+    function.defaultness = None;
+    function.sig.constness = None;
+    let mut signature = function.sig.clone();
+    for input in &mut signature.inputs {
+        match input {
+            FnArg::Typed(typed) => typed.pat = Box::new(syn::parse_quote!(_)),
+            // `mut self` is a pattern, which a declaration may not carry.
+            FnArg::Receiver(receiver) if receiver.reference.is_none() => receiver.mutability = None,
+            FnArg::Receiver(_) => {}
+        }
+    }
+    let attributes = declaration_attributes(&function.attrs);
+    quote! { #(#attributes)* #signature; }
+}
+
+/// The trait's generic arguments: the impl's parameters, named (`<T, 'a, N>`), or none.
+fn trait_arguments(params: &syn::punctuated::Punctuated<syn::GenericParam, syn::Token![,]>) -> proc_macro2::TokenStream {
+    if params.is_empty() {
+        return quote! {};
+    }
+    let arguments = params.iter().map(|param| match param {
+        syn::GenericParam::Type(ty) => {
+            let ident = &ty.ident;
+            quote! { #ident }
+        }
+        syn::GenericParam::Lifetime(lifetime) => {
+            let lifetime = &lifetime.lifetime;
+            quote! { #lifetime }
+        }
+        syn::GenericParam::Const(constant) => {
+            let ident = &constant.ident;
+            quote! { #ident }
+        }
+    });
+    quote! { <#(#arguments),*> }
 }
 
 /// Makes a crate-private item public under the `test-support` feature of the crate it is in, and
