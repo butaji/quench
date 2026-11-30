@@ -1,8 +1,8 @@
 //! The edge rows a residual image calls (`aot::residual`): the process's arguments as
 //! `process.argv` holds them, a string's Number (`number_text`), the line `console.log`
-//! writes, and an int32 of a Number. Each is a function the image's lowering names by its
+//! writes. Each is a function the image's lowering names by its
 //! symbol; the link keeps the rows it names and drops the rest.
-use super::number_text::{DECIMAL_BASE, EXPONENT_BIAS, FRACTION_BITS, FRACTION_MASK};
+use super::number_text::DECIMAL_BASE;
 
 /// The longest executable path `process.argv[0]` holds.
 const PATH_BYTES: usize = 4096;
@@ -10,17 +10,6 @@ const PATH_BYTES: usize = 4096;
 const LINE_BYTES: usize = 8192;
 /// The most decimal digits a u64 holds: the digits of the widest integer a line writes.
 const MAX_INTEGER_DIGITS: usize = 20;
-/// The hidden bit of a binary64 significand, just above its fraction field.
-const HIDDEN_BIT: u64 = 1 << FRACTION_BITS;
-/// The mask of a binary64's 11-bit biased exponent field, once shifted down past the fraction.
-const EXPONENT_FIELD_MASK: u64 = 0x7ff;
-/// The biased exponent at which a binary64 significand's lowest bit is 2^0: the bias plus the
-/// fraction bits.
-const UNIT_EXPONENT: i64 = EXPONENT_BIAS as i64 + FRACTION_BITS as i64;
-/// Bits of an int32, the width ToInt32 keeps of a Number's integer part.
-const INT32_BITS: i64 = 32;
-/// 2^63, past which a Number's integer part no longer fits an i64.
-const TWO_63: f64 = 9_223_372_036_854_775_808.0;
 
 static mut PATH: [u8; PATH_BYTES] = [0; PATH_BYTES];
 static mut LINE: [u8; LINE_BYTES] = [0; LINE_BYTES];
@@ -71,23 +60,6 @@ pub unsafe extern "C" fn quench_string_number(text: *const u8, length: usize) ->
     }
     // SAFETY: the caller's contract.
     super::number_text::parse(unsafe { core::slice::from_raw_parts(text, length) })
-}
-
-/// ECMAScript's ToInt32 of `value`: its integer part modulo 2^32, 0 for NaN and infinities.
-#[unsafe(no_mangle)]
-pub extern "C" fn quench_to_int32(value: f64) -> i32 {
-    if value.is_nan() || value.is_infinite() {
-        return 0;
-    }
-    if value.abs() < TWO_63 {
-        return value as i64 as i32;
-    }
-    // At or past 2^63 the value is an integer whose low 32 bits are its mantissa shifted.
-    let bits = value.to_bits();
-    let exponent = ((bits >> FRACTION_BITS) & EXPONENT_FIELD_MASK) as i64 - UNIT_EXPONENT;
-    let mantissa = (bits & FRACTION_MASK) | HIDDEN_BIT;
-    let low = if exponent >= INT32_BITS { 0 } else { (mantissa << exponent) as u32 };
-    if value < 0.0 { low.wrapping_neg() as i32 } else { low as i32 }
 }
 
 /// Appends `bytes` to the line, writing the line first where they do not fit.

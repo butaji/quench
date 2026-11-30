@@ -259,6 +259,8 @@ fn forced_or(ok: ir::Block, fail: ir::Block) -> ir::Block {
     ok
 }
 pub(crate) mod object_slots;
+/// The closed-world projection: staged rows over an AOT image's Static facts.
+pub mod closed;
 pub(crate) mod regions;
 pub(crate) use object_slots::NativeFieldLoad;
 pub(crate) mod residuals;

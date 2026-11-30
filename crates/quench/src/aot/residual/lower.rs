@@ -23,12 +23,11 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 12] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 11] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
     ("quench_string_number", &[T::P, T::P], &[T::F64]),
-    ("quench_to_int32", &[T::F64], &[T::I32]),
     ("quench_line_text", &[T::P, T::P], &[]),
     ("quench_line_integer", &[T::I64], &[]),
     ("quench_line_space", &[], &[]),
@@ -45,7 +44,6 @@ pub(super) enum Edge {
     ArgumentCount,
     Argument,
     StringNumber,
-    ToInt32,
     LineText,
     LineInteger,
     LineSpace,
@@ -57,7 +55,7 @@ pub(super) enum Edge {
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
 pub(super) fn rank_type(rank: u8) -> ir::Type {
-    [types::I32, types::I64, types::F64][usize::from(rank)]
+    if rank == super::kinds::RANK_INT32 { types::I32 } else { types::F64 }
 }
 
 /// What the module knows of every function while it lowers one: its declaration index and

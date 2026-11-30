@@ -17,10 +17,13 @@ mod effects;
 mod flow;
 mod gate;
 mod scope;
+mod truncation;
 mod types;
 mod value;
 #[cfg(test)]
 mod tests;
+
+pub use truncation::truncated;
 
 use std::collections::BTreeMap;
 
