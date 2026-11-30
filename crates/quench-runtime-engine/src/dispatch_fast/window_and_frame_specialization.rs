@@ -1,0 +1,283 @@
+//! dispatch_fast: window and frame specialization.
+#![allow(unused_imports)]
+use super::*;
+
+/// An environment-window record's own immediate and the window's register count.
+#[inline(always)]
+pub(super) fn environment_window_fields(i: &LaneInstruction) -> (usize, u16) {
+    let imm = i.imm();
+    (usize::from(quench_runtime::staged::window_slot(imm)), quench_runtime::staged::window_base(imm))
+}
+
+/// Gives a function whose locals an environment activation or a suspended frame's window could
+/// hold (`CallPlan::environment_activation`, `CallPlan::suspended_environment`) the records that read
+/// its locals or make its closures a window's: each record's immediate carries the window's register
+/// count above its slot (`environment_window_fields`). A plain slot's local record takes its generated
+/// row with `FLAG_WINDOW` (`window_records::window_local_handler`), which reads the window's locals in an
+/// activation's run; any other local record takes its miss. Returns the window every record names.
+pub(super) fn specialize_environment_window(
+    function: &Function,
+    decoded: &[WideInstruction],
+    records: &mut [LaneInstruction],
+) -> Option<EnvironmentWindow> {
+    if u32::from(function.locals) > u64::BITS
+        || (function.arguments_slot.is_some() && !function.reads_passed_arguments_only() && !function.arguments_ride_window())
+    {
+        return None;
+    }
+    // A function that resolves names at run time stores and makes closures through the scope
+    // its activation carries (`scoped_names`).
+    let scoped = function.has_dynamic_scope_access();
+    let registers = function.registers;
+    let mut replacements = Vec::new();
+    for (pc, &instruction) in decoded.iter().enumerate() {
+        match window_record(function, instruction) {
+            WindowRecord::Keeps => {}
+            WindowRecord::Eval => replacements.push((pc, Some(lane_eval::direct_eval_row_handler()), instruction.imm())),
+            WindowRecord::Local(own) => {
+                if own > ENVIRONMENT_WINDOW_FIELD {
+                    return None;
+                }
+                let handler = window_local_handler(function, instruction.op(), own as usize, scoped);
+                replacements.push((pc, handler, own | u32::from(registers) << ENVIRONMENT_WINDOW_SHIFT));
+            }
+        }
+    }
+    for (pc, handler, imm) in replacements {
+        if let Some(handler) = handler {
+            records[pc].handler = handler as *const ();
+        }
+        records[pc].operand = LaneOperand { imm };
+    }
+    Some(EnvironmentWindow {
+        locals: function.locals,
+        captured: (0..usize::from(function.locals))
+            .filter(|slot| function.local_slot_uses_environment(*slot))
+            .fold(0, |mask, slot| mask | 1 << slot),
+        rest: function.rest,
+        self_binding: function.self_binding_slot,
+        parameter_registers: function.parameters_promoted_in_place(),
+    })
+}
+
+/// Gives each capture record its handler by the capture's depth, which the bytecode fixes. A
+/// record past the function's own scope keeps its row: an outer `LoadCapture` reads through the
+/// lane's remembered walks (`Reads::of_captures`), an outer `StoreCapture` takes the general step.
+/// A depth-0 record is its row read as
+/// the zero depth it is (`row_near`).
+pub(super) fn specialize_captures(records: &mut [LaneInstruction]) {
+    for pc in 0..records.len() {
+        let record = &records[pc];
+        let own = ImmediateLayout::capture_depth(record.imm()) == 0;
+        let handler: Handler = if !own {
+            continue;
+        } else if let Some(near) = row_near::<CAPTURE_READ>(record.handler).or_else(|| row_near::<CAPTURE_WRITE>(record.handler)) {
+            // Its own scope's capture: the row reads its depth as the zero it is.
+            near
+        } else {
+            continue;
+        };
+        records[pc].handler = handler as *const ();
+    }
+}
+
+/// Gives each plain two-operand arithmetic record whose operands are both registers its row at
+/// `FLAG_REGISTERS`, which reads them without testing their tags. Runs after the fusion passes, which
+/// find the rows by their plain handlers.
+pub(super) fn specialize_register_operands(records: &mut [LaneInstruction]) {
+    for record in records.iter_mut() {
+        if !lane_frame::register_operands(record) {
+            continue;
+        }
+        let row = lane_frame::registers_row::<{ quench_runtime::staged::BINARY_ROW }>(record.handler)
+            .or_else(|| lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(record.handler))
+            .or_else(|| lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(record.handler));
+        if let Some(row) = row {
+            record.handler = row as *const ();
+        }
+    }
+}
+
+/// Gives each frame `LoadLocal` record the handler of its slot's static binding facts
+/// (`LOCAL_LOAD_ROW`): a slot a mapped `arguments` mirrors, or a self binding, keeps the
+/// general handler. A `StoreLocal` keeps the row for every slot: its binding is resolved there
+/// (the row's frame, else the general step), which also covers a captured environment's slot.
+pub(super) fn specialize_frame_locals(function: &Function, records: &mut [LaneInstruction]) {
+    for record in records.iter_mut() {
+        let slot = record.imm() as usize;
+        let load = is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.handler);
+        let store = is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.handler);
+        if (!load && !store) || quench_runtime::vm::arguments::mapped_arguments_slot(function, slot).is_some() {
+            continue;
+        }
+        // A slot the frame's captured environment holds is read by its `Names` row; one it does not hold is the frame's own local, which the generated
+        // LoadLocal and StoreLocal rows read and write.
+        let environment = function.local_slot_uses_environment(slot);
+        let handler: Handler = match (load, environment) {
+            // A captured slot's load keeps its environment row (`LoadEnvLocal`'s `Names` row).
+            (true, true) => continue,
+            (true, false) => generated_row!(quench_runtime::staged::LOCAL_LOAD_ROW, ACC_NONE, FLAG_UNREAD),
+            _ if function.is_self_binding_slot(slot) => continue,
+            // An environment slot's store keeps its row, which misses to the general store.
+            (false, true) => continue,
+            (false, false) => generated_row!(quench_runtime::staged::LOCAL_STORE_ROW, ACC_NONE, FLAG_UNREAD),
+        };
+        record.handler = handler as *const ();
+    }
+}
+
+/// Gives a returning `Binary` record of an arithmetic operator on a register and a constant its
+/// operator's `returning_operator_row`, its fields resolved as `specialize_register_operands`
+/// resolves a non-returning one's. A record whose right operand is a register, and any other,
+/// keeps its `returning_row`: a constant operand replaces the record's operator field (the
+/// operand is one union with it), so the row's operator is its static parameter instead.
+pub(super) fn specialize_returning_operator(instruction: WideInstruction, constants: &[Value], record: &mut LaneInstruction) {
+    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    let (left, right) = (instruction.operand_b(), instruction.operand_c());
+    if left.kind() != Some(Register) || instruction.numeric_local_target().is_some() {
+        return;
+    }
+    let constant = match right.kind() {
+        Some(Constant) => match constants.get(usize::from(right.payload())) {
+            Some(constant) => *constant,
+            None => return,
+        },
+        _ => return,
+    };
+    let int32 = constant.as_int().is_some();
+    macro_rules! pick {
+        ($op:expr) => {
+            if int32 { returning_operator_row_of!($op, NOT_LEAF, true) } else { returning_operator_row_of!($op, NOT_LEAF, false) }
+        };
+    }
+    let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick)
+        .or_else(|| relation_operators!(instruction.binary_operator(), pick))
+    else {
+        return;
+    };
+    record.handler = handler as *const ();
+    record.b = left.payload();
+    record.operand = LaneOperand { constant };
+}
+
+/// Whether some loop of `function`, from a backward jump's target through the jump, has no
+/// instruction the lane exits at.
+/// Whether one activation of `function` may run an instruction more than once: it has a
+/// backward jump, or a branch table, whose entries may jump back.
+pub(super) fn may_loop(function: &Function) -> bool {
+    function.code.iter().enumerate().any(|(pc, packed)| {
+        let instruction = function.widened(*packed);
+        quench_runtime::staged::wasm_branch_table(instruction.op())
+            || (instruction.op().immediate_role() == ImmediateRole::JumpTarget
+                && instruction.imm() as usize <= pc)
+    })
+}
+
+/// How many lane records control reaches from each PC before one that exits, counted up
+/// to `cap`: where `follows_jumps`, a `Jump` continues at its target, as a resumed loop body
+/// does, and any other record at the next PC. Each pass extends every count by one step, so
+/// `cap` passes reach the fixed point the capped counts allow; without jumps one pass does.
+/// An `Await` counts as `cap`: a resumed async frame's lane run that stops there suspends
+/// without the general loop (`Vm::stop_awaits_in_lane`), so a short run to it repays its entry.
+pub(super) fn runs_ahead_in_lane(decoded: &[WideInstruction], exits: &[bool], cap: usize, follows_jumps: bool) -> Vec<usize> {
+    let next = |pc: usize| match decoded[pc].op() {
+        _ if follows_jumps && quench_runtime::staged::jump_family(decoded[pc].op()) => decoded[pc].imm() as usize,
+        _ => pc + 1,
+    };
+    let mut runs = vec![0usize; exits.len()];
+    for _ in 0..cap {
+        let mut changed = false;
+        for pc in (0..exits.len()).rev() {
+            let run = if quench_runtime::staged::awaits(decoded[pc].op()) {
+                cap
+            } else if exits[pc] {
+                0
+            } else {
+                (1 + runs.get(next(pc)).copied().unwrap_or(0)).min(cap)
+            };
+            changed |= run != runs[pc];
+            runs[pc] = run;
+        }
+        if !changed {
+            break;
+        }
+    }
+    runs
+}
+
+/// Whether the straight-line run from the first instruction, through its unconditional jumps,
+/// reaches a `Return` before any record the lane exits at.
+pub(super) fn entry_run_returns(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+    let mut pc = 0;
+    for _ in 0..decoded.len() {
+        if exits.get(pc).is_none_or(|exits| *exits) {
+            return false;
+        }
+        match decoded[pc].op() {
+            _ if quench_runtime::staged::return_family(decoded[pc].op()) => return true, _ if decoded[pc].returns_from_frame() => return true, // fused with its return
+            _ if quench_runtime::staged::jump_family(decoded[pc].op()) => pc = decoded[pc].imm() as usize,
+            _ => pc += 1,
+        }
+    }
+    false
+}
+
+pub(super) fn closes_loop(decoded: &[WideInstruction], exits: &[bool]) -> bool {
+    decoded.iter().enumerate().any(|(pc, &instruction)| {
+        let target = instruction.imm() as usize;
+        instruction.op().immediate_role() == ImmediateRole::JumpTarget
+            && target <= pc
+            && !exits[target..=pc].contains(&true)
+    })
+}
+
+/// The register field of `instruction` that reads `register`, as an
+/// accumulator position; `ACC_NONE` when no register field reads it, or more
+/// than one does. A register pair's first register is the last resort.
+pub(super) fn accumulator_field(instruction: WideInstruction, register: u16) -> u8 {
+    let mut fields = InstructionField::ALL.iter().copied().filter(|&field| {
+        instruction.op().field_layout(field).reads_register()
+            && instruction.field_value(field) == register
+    });
+    match (fields.next(), fields.next()) {
+        (Some(field), None) => field.accumulator(),
+        (None, _)
+            if instruction.op().immediate_layout() == ImmediateLayout::RegisterPair
+                && ImmediateLayout::register_pair(instruction.imm()).0 == register =>
+        {
+            ACC_PAIR
+        }
+        _ => ACC_NONE,
+    }
+}
+
+/// The records of every branch table's entries, whose jump offsets the table reads.
+pub(super) fn branch_table_entry_records(instructions: &[WideInstruction]) -> InstructionSet {
+    let mut entries = InstructionSet::new(instructions.len());
+    for (pc, &instruction) in instructions.iter().enumerate() {
+        if quench_runtime::staged::wasm_branch_table(instruction.op()) {
+            for entry in quench_runtime::bytecode::branch_table_entries(pc, instruction) {
+                entries.insert(entry);
+            }
+        }
+    }
+    entries
+}
+
+/// The records control enters other than from the record before: jump targets, and the end of
+/// a generator's parameter initialization, where its first resumption starts.
+pub(super) fn entered_records(instructions: &[WideInstruction], parameter_end_pc: u32) -> InstructionSet {
+    let mut targets = InstructionSet::new(instructions.len());
+    for instruction in instructions {
+        let target = instruction.imm() as usize;
+        if instruction.op().immediate_role() == ImmediateRole::JumpTarget
+            && target < instructions.len()
+        {
+            targets.insert(target);
+        }
+    }
+    if parameter_end_pc != 0 {
+        targets.insert(parameter_end_pc as usize);
+    }
+    targets
+}

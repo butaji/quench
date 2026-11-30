@@ -1,0 +1,203 @@
+//! dispatch_fast: kept arguments.
+#![allow(unused_imports)]
+use super::*;
+
+/// The values the running function kept for its forwarded `arguments`: a forwarding
+/// activation's, after its registers, or a frame's `original_arguments`.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+pub(super) unsafe fn kept_arguments_in_lane(cx: *mut LaneContext) -> Option<ActivationArguments> {
+    let vm = unsafe { vm(cx) };
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        let frame = &vm.frames[unsafe { (*cx).frame() }];
+        return Some(ActivationArguments::Kept(
+            frame.original_arguments.as_ptr(),
+            frame.original_arguments.len(),
+        ));
+    }
+    let activation = vm.lane_stack.top_frame()?;
+    let script = activation.script().filter(|script| script.forwards)?;
+    let registers = usize::from(unsafe { &*(*cx).code }.function(activation.function() as usize).registers);
+    // SAFETY: the activation's window holds its registers, then its kept values.
+    let values = unsafe { activation.window_ptr().add(registers) };
+    Some(ActivationArguments::Kept(values, usize::from(script.argc)))
+}
+
+/// The values the running function kept for its unmaterialized `arguments` binding, in the
+/// local slot `slot` (`kept_arguments_in_lane`): `None` where a frame's binding was
+/// materialized, which the general path then reads.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `slot` its function's validated local slot.
+#[inline(always)]
+pub(super) unsafe fn unmaterialized_arguments_in_lane(
+    cx: *mut LaneContext,
+    slot: usize,
+) -> Option<(*const Value, usize)> {
+    if unsafe { (*cx).registers }.env().is_deleted()
+        && unsafe { vm(cx).read_validated_local((*cx).frame(), slot) }
+            != Value::UNMATERIALIZED_ARGUMENTS
+    {
+        return None;
+    }
+    match unsafe { kept_arguments_in_lane(cx) }? {
+        ActivationArguments::Kept(values, count) => Some((values, count)),
+        ActivationArguments::Window(_) => None,
+    }
+}
+
+/// The running keeping activation's kept-value count and its function, when the lane runs
+/// one (`ScriptActivation::forwards`): its values follow its registers in its window, which
+/// `r` names. `None` for a frame or any other activation.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+#[inline(always)]
+pub(super) unsafe fn keeping_activation_in_lane(cx: *mut LaneContext) -> Option<(u16, u32)> {
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        return None;
+    }
+    let activation = unsafe { vm(cx) }.lane_stack.top_frame()?;
+    let script = activation.script().filter(|script| script.forwards)?;
+    Some((script.argc, activation.function()))
+}
+
+/// The count of the running function's `arguments` binding in local `slot`, for the
+/// `ArgumentsLength` row (`Frame::arguments_length`): a keeping activation's kept-value count.
+/// `KEPT`: the view proved `slot` its function's kept arguments (`Function::kept_arguments`).
+/// `None` leaves the count to the row's general step, which reads the frame's or window's binding.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `slot` its function's validated local slot.
+#[inline(always)]
+pub(super) unsafe fn arguments_count<const KEPT: bool>(cx: *mut LaneContext, slot: u16) -> Option<Value> {
+    if let Some((argc, function)) = unsafe { keeping_activation_in_lane(cx) }
+        // SAFETY: the context's program outlives the lane run.
+        && (KEPT || unsafe { &*(*cx).code }.function(function as usize).arguments_slot == Some(slot))
+    {
+        return Some(Value::integer(i32::from(argc)));
+    }
+    None
+}
+
+/// The keeping activation's `arguments` binding a local read of its slot takes (`Frame::arguments_binding`): a
+/// frame run reads its own binding as the general path does (`Vm::read_validated_local`, which materializes it);
+/// a frameless activation's is the unmaterialized marker a forwarding read passes on (`OBJECT` false), or the
+/// object made from the values it kept (`OBJECT` true, `Vm::activation_arguments_object`), which the keeping
+/// activation's last read makes. `None` where the object cannot be made: the row leaves to its miss.
+/// Subsumes the hand loads `lane_load_forwarded_arguments` and `lane_load_kept_arguments_object` of the lane.
+///
+/// # Safety
+/// `cx` is the running lane's context, and `r` its register file.
+pub(super) unsafe fn kept_arguments_binding<const OBJECT: bool>(cx: *mut (), r: Registers, slot: u16) -> Option<Value> {
+    let cx = cx.cast::<LaneContext>();
+    let vm = unsafe { vm(cx) };
+    // The forwarding check: a frame run's registers hold the deleted environment marker.
+    if unsafe { (*cx).registers }.env().is_deleted() {
+        // SAFETY: validated bytecode bounds the slot by Function.locals, and the frame is the running one.
+        return Some(unsafe { vm.read_validated_local((*cx).frame(), usize::from(slot)) });
+    }
+    if !OBJECT {
+        return Some(Value::UNMATERIALIZED_ARGUMENTS);
+    }
+    let Some((function, Some(script))) =
+        vm.lane_stack.top_frame().map(|activation| (activation.function(), activation.script()))
+    else {
+        return None;
+    };
+    // SAFETY: the context's program outlives the lane run.
+    let body = unsafe { &*(*cx).code }.function(function as usize);
+    // A keeping activation's values follow its registers (`activate_keeping_in_lane`).
+    let kept = (0..script.argc)
+        .map(|index| r.get(body.registers + index))
+        .collect::<SmallVec<[Value; GATHERED_INLINE_VALUES]>>();
+    let context = CallContext::user_function(function, script.callee);
+    let arguments = vm.activation_arguments_object(body, context, &kept).ok()?;
+    note_allocation(vm);
+    Some(arguments)
+}
+
+/// The frameless target of a lane call to `callee`, resolved on first use.
+/// Whether `callee` is the target of a `new` whose `new.target` the general path still
+/// holds (`Vm::construct_target`): a lane activation would not bind it.
+#[inline(always)]
+pub(super) fn constructing_in_lane(vm: &Vm, callee: Value) -> bool {
+    vm.construct_target
+        .is_some_and(|target| target.callee == callee)
+}
+
+#[inline(always)]
+pub(super) fn script_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<ScriptCallTarget> {
+    script_target_in_in_lane(cx, callee, &mut None).copied()
+}
+
+/// `script_target_in_lane`'s target, read in place where the cache holds it, else resolved
+/// into `resolved`. The cache's entry holds until the next resolution or collection.
+#[inline(always)]
+pub(super) fn script_target_in_in_lane(
+    cx: *mut LaneContext,
+    callee: Value,
+    resolved: &mut Option<ScriptCallTarget>,
+) -> Option<&ScriptCallTarget> {
+    let vm = unsafe { vm(cx) };
+    // The paths besides a plain call (constructions, getters, forwarded and applied calls)
+    // activate callees of the running program alone. Another program's callee, once
+    // resolved, is held apart (`cross_call_entry`) for the callers that activate across
+    // programs; resolving it again would only find it so.
+    // The cached entry is tested and used in place; `script_call_holds` admitted it for the
+    // active program already.
+    if let Some(entry) = vm.script_call_entry(callee) {
+        // SAFETY: the entry is read before anything else touches the cache.
+        let target = unsafe { &*entry };
+        return admits_activation_in_lane(target).then_some(target);
+    }
+    // A cached entry or cross entry is admitted by its link's compare, which refuses under
+    // any condition (no script calls, a construction pending); a resolve makes no compare, so
+    // the conditions refuse it here, once, for every unlinked caller.
+    if vm.lane_stack.refuses_any() || vm.cross_call_entry(callee).is_some() {
+        return None;
+    }
+    let active = vm.active_program;
+    *resolved = vm.resolve_script_call_target(unsafe { &*(*cx).code }, callee)
+        .filter(|target| target.program() == active && admits_activation_in_lane(target));
+    resolved.as_ref()
+}
+
+/// The instance environment the running Wasm function reads its bindings from: the
+/// export's (`LaneContext::instance`) above a JavaScript call of it, else its frame's.
+#[inline(always)]
+pub(super) fn instance_env_in_lane(cx: *mut LaneContext) -> Value {
+    // SAFETY: the context outlives the lane run.
+    let instance = unsafe { (*cx).instance };
+    if !instance.is_deleted() {
+        return instance;
+    }
+    unsafe { vm(cx).frames[(*cx).frame()].env }
+}
+
+/// Make `program` the lane's running program, as a call into or a return to one of its
+/// functions makes it the general loop's executing one: the residual, lane views and
+/// constants its records read, and the VM's active program, whose cache layout its sites
+/// index.
+#[inline(always)]
+pub(super) fn enter_program_in_lane(cx: *mut LaneContext, program: ProgramId) {
+    let vm = unsafe { vm(cx) };
+    let context = vm.program_context_in_lane(program);
+    vm.activate_context(program, context);
+    // The innermost plain activation's caller program (`PlainFrames::program`) is the program
+    // the next plain push runs under. An emitted direct call bumps the plain depth without
+    // writing it, so after a crossing push (whose side record keeps its own caller program)
+    // the word must name the entered program, or a plain frame pushed above it by emitted
+    // code reads its caller as the crossing frame's caller program.
+    vm.lane_stack.plain.program.set(program);
+    // SAFETY: the context outlives the lane run; the store keeps the program's residual,
+    // views and constants for it, and its context names them.
+    unsafe {
+        (*cx).code = (*context).code;
+        (*cx).program = program;
+        (*cx).views = (*context).views;
+        (*cx).constants = (*context).constants;
+    }
+}

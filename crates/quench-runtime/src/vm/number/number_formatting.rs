@@ -1,0 +1,131 @@
+//! Number builtins: number formatting.
+
+use super::*;
+
+impl Vm {
+    pub(in crate::vm) fn number_receiver_value(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+    ) -> Result<f64, JsError> {
+        if let Some(number) = receiver.as_number() {
+            return Ok(number);
+        }
+        self.boxed_primitive_value(receiver)
+            .and_then(Value::as_number)
+            .ok_or_else(|| {
+                self.type_error(p, "Number method called on incompatible receiver".into())
+            })
+    }
+
+    pub(in crate::vm) fn number_format(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        args: &[Value],
+        kind: Native,
+    ) -> Result<Value, JsError> {
+        let number = self.number_receiver_value(p, receiver)?;
+        let number = if number == 0.0 { 0.0 } else { number };
+        let digits_value = args.first().copied().filter(|value| !value.is_undefined());
+        if !number.is_finite() {
+            if let Some(value) = digits_value {
+                if kind == Native::NumberFixed {
+                    let _ = self.number_format_digits(p, value)?;
+                } else {
+                    let _ = self.to_number(p, value)?;
+                }
+            }
+            return Ok(self
+                .heap
+                .alloc_string(number_to_decimal(number).into()));
+        }
+        let digits = digits_value
+            .map(|value| self.number_format_digits(p, value))
+            .transpose()?;
+        let text = match kind {
+            Native::NumberFixed if number.abs() < FIXED_EXPONENTIAL_FROM => {
+                return Ok(with_fixed_text(number, digits.unwrap_or(0), |text| self.heap.alloc_ascii_run(text)));
+            }
+            Native::NumberFixed => number_to_decimal(number),
+            Native::NumberPrecision => match digits {
+                None => number_to_decimal(number),
+                Some(0) => return Err(self.range_error(p, "Invalid precision".into())),
+                Some(digits) => {
+                    let magnitude = if number == 0.0 {
+                        0
+                    } else {
+                        number.abs().log10().floor() as i32
+                    };
+                    if magnitude >= digits as i32 || magnitude < -6 {
+                        format_scientific(number, digits - 1)
+                    } else {
+                        format!(
+                            "{number:.precision$}",
+                            precision = (digits as i32 - magnitude - 1) as usize
+                        )
+                    }
+                }
+            },
+            _ => unreachable!(),
+        };
+        Ok(self.heap.alloc_string(text.into()))
+    }
+
+    pub(super) fn number_format_digits(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<usize, JsError> {
+        let value = self.to_number(p, value)?;
+        if value.is_nan() {
+            return Ok(0);
+        }
+        if !value.is_finite() || !(0.0..=MAX_NUMBER_FORMAT_DIGITS as f64).contains(&value.trunc()) {
+            return Err(self.range_error(p, "Invalid precision".into()));
+        }
+        Ok(value.trunc() as usize)
+    }
+
+    pub(in crate::vm) fn number_exponential(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let number = self.number_receiver_value(p, receiver)?;
+        let number = if number == 0.0 { 0.0 } else { number };
+        let digits = match args.first().copied() {
+            None | Some(Value::UNDEFINED) => None,
+            Some(value) => {
+                let value = self.to_number(p, value)?;
+                let digits = if value.is_nan() || value == 0.0 || !number.is_finite() {
+                    0
+                } else if !value.is_finite() || value.trunc() < 0.0 {
+                    return Err(self.range_error(p, "toExponential() argument out of range".into()));
+                } else {
+                    value.trunc() as usize
+                };
+                if number.is_finite() && digits > MAX_NUMBER_FORMAT_DIGITS {
+                    return Err(self.range_error(p, "toExponential() argument out of range".into()));
+                }
+                Some(digits)
+            }
+        };
+        let text = if number.is_nan() {
+            "NaN".to_owned()
+        } else if number.is_infinite() {
+            if number.is_sign_negative() {
+                "-Infinity".to_owned()
+            } else {
+                "Infinity".to_owned()
+            }
+        } else {
+            match digits {
+                Some(digits) => format_scientific_exponential(number, digits),
+                None => normalize_exponent_sign(&format!("{number:e}")),
+            }
+        };
+        Ok(self.heap.alloc_string(text.into()))
+    }
+}

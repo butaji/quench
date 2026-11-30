@@ -1,6 +1,9 @@
 use super::*;
 use super::native_rows::Holder;
 
+mod installation;
+mod element_read_write;
+
 const DATA_VIEW_ACCESSORS: &[(&str, Native)] = &[
     ("buffer", Native::DataViewBufferGetter),
     ("byteLength", Native::DataViewByteLengthGetter),
@@ -15,133 +18,6 @@ const DATA_VIEW_GET_ENDIAN_ARGUMENT: usize = 1;
 const DATA_VIEW_SET_ENDIAN_ARGUMENT: usize = 2;
 
 impl Vm {
-    pub(super) fn install_data_view(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        let constructor = self.native_value(Native::DataView);
-        self.set_builtin_function_name(constructor, "DataView")?;
-        self.data_view_proto = self
-            .heap
-            .alloc_object(Self::empty_object(self.object_proto));
-        let prototype = self.data_view_proto;
-        self.install_data_view_for_realm(program, self.realm.globals, constructor, prototype)?;
-        self.seal_initialized_intrinsic(constructor);
-        self.seal_initialized_intrinsic(prototype);
-        Ok(())
-    }
-
-    pub(super) fn install_data_view_for_realm(
-        &mut self,
-        program: &ResidualProgram,
-        global: Value,
-        constructor: Value,
-        prototype: Value,
-    ) -> Result<(), JsError> {
-        self.realm
-            .intrinsics
-            .builtin_prototypes
-            .insert((global, Native::DataView), prototype);
-        self.set_builtin_function_name(constructor, "DataView")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes {
-                writable: false,
-                enumerable: false,
-                configurable: false,
-                accessor: false,
-                getter: None,
-                setter: None,
-            },
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
-        self.install_realm_native_rows(prototype, Holder::DataViewPrototype, global)?;
-        for (name, native) in DATA_VIEW_ACCESSORS {
-            let getter = self.native_with_realm(*native, global, global);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let atom = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                atom,
-                getter,
-                PropertyAttributes {
-                    writable: false,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: true,
-                    getter: Some(getter),
-                    setter: None,
-                },
-            )?;
-        }
-        if self.well_known_symbols.get(WellKnownSymbol::ToStringTag).is_some() {
-            self.install_builtin_to_string_tag(prototype, "DataView")?;
-        }
-        if global == self.realm.globals {
-            self.global(program, "DataView", constructor)
-        } else {
-            let atom = self.intern_atom("DataView");
-            self.set_property_with_attributes(
-                global,
-                atom,
-                constructor,
-                PropertyAttributes {
-                    writable: true,
-                    enumerable: false,
-                    configurable: true,
-                    accessor: false,
-                    getter: None,
-                    setter: None,
-                },
-            )?;
-            Ok(())
-        }
-    }
-
-    pub(super) fn construct_data_view_native(
-        &mut self,
-        p: &ResidualProgram,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { .. })) {
-            return Err(self.type_error(p, "DataView buffer is invalid".into()));
-        }
-        let offset = self.data_view_index(p, args.get(1).copied())?;
-        self.require_attached_buffer(p, buffer)?;
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
-            unreachable!("validated DataView buffer")
-        };
-        let buffer_length = bytes.len();
-        if offset > buffer_length {
-            return Err(self.range_error(p, "DataView byte offset is out of range".into()));
-        }
-        let requested_length = args.get(2).copied().filter(|value| !value.is_undefined());
-        let length = match requested_length {
-            Some(value) => self.data_view_index(p, Some(value))?,
-            None => buffer_length - offset,
-        };
-        self.require_attached_buffer(p, buffer)?;
-        if offset.saturating_add(length) > buffer_length {
-            return Err(self.range_error(p, "DataView length is out of range".into()));
-        }
-        let prototype = self
-            .realm
-            .intrinsics
-            .builtin_prototypes
-            .get(&(self.realm.globals, Native::DataView))
-            .copied()
-            .unwrap_or(self.data_view_proto);
-        Ok(self.heap.alloc(Cell::DataView {
-            object: Box::new(crate::heap::BufferViewObject {
-                native: Default::default(),
-                object: Self::empty_object(prototype),
-                offset,
-            }),
-            buffer,
-            length: crate::heap::ViewLength::new(length, self.array_buffer_resizable(buffer) && requested_length.is_none()),
-        }))
-    }
 
     /// A `TypeError` for a detached `buffer`.
     fn require_attached_buffer(&mut self, p: &ResidualProgram, buffer: Value) -> Result<(), JsError> {
@@ -381,92 +257,6 @@ impl Vm {
         }
     }
 
-    fn data_view_write_error(
-        &mut self,
-        p: &ResidualProgram,
-        buffer: Value,
-        offset: usize,
-        length: usize,
-    ) -> JsError {
-        if self.array_buffer_detached(buffer) {
-            self.type_error(p, "Detached DataView".into())
-        } else if self.array_buffer_out_of_bounds(buffer, offset, length) {
-            self.type_error(p, "DataView is out of bounds".into())
-        } else {
-            self.range_error(p, "Offset is outside the bounds of the DataView".into())
-        }
-    }
-
-
-    /// The `width` bytes at `index` as an unsigned integer in the given byte order: one read
-    /// of the buffer for the whole field (`staged::typed_view::data_view_bits`).
-    fn data_view_read(
-        &self,
-        buffer: Value,
-        index: usize,
-        width: usize,
-        little_endian: bool,
-    ) -> Result<u64, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
-            return Err(JsError("DataView buffer is invalid".into()));
-        };
-        let bytes = bytes.read();
-        crate::staged::typed_view::data_view_bits(&bytes[..], index, width, little_endian)
-            .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
-    }
-
-    /// Writes the low `width` bytes of `value` at `index` in the given byte order: one write
-    /// of the buffer for the whole field (`staged::typed_view::data_view_store_bits`).
-    fn data_view_write(
-        &mut self,
-        buffer: Value,
-        index: usize,
-        width: usize,
-        value: u64,
-        little_endian: bool,
-    ) -> Result<(), JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.buffer_bytes_mut(buffer) else {
-            return Err(JsError("DataView buffer is invalid".into()));
-        };
-        let mut guard = bytes.make_mut();
-        crate::staged::typed_view::data_view_store_bits(&mut guard[..], index, width, value, little_endian)
-            .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
-    }
-
-    /// The Number of the element `kind` at `index` of `buffer` in the given byte order: the
-    /// same body as the fast path's read (`staged::typed_view::data_view_get`).
-    fn data_view_read_number(
-        &self,
-        buffer: Value,
-        index: usize,
-        kind: TypedArrayKind,
-        little_endian: bool,
-    ) -> Result<f64, JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.get(buffer) else {
-            return Err(JsError("DataView buffer is invalid".into()));
-        };
-        let bytes = bytes.read();
-        crate::staged::typed_view::data_view_get(&bytes[..], index, kind, little_endian)
-            .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
-    }
-
-    /// Writes the Number `value` as the element `kind` at `index` of `buffer` in the given byte
-    /// order: the same body as the fast path's write (`staged::typed_view::data_view_set`).
-    fn data_view_write_number(
-        &mut self,
-        buffer: Value,
-        index: usize,
-        kind: TypedArrayKind,
-        value: f64,
-        little_endian: bool,
-    ) -> Result<(), JsError> {
-        let Some(Cell::ArrayBuffer { bytes, .. }) = self.heap.buffer_bytes_mut(buffer) else {
-            return Err(JsError("DataView buffer is invalid".into()));
-        };
-        let mut guard = bytes.make_mut();
-        crate::staged::typed_view::data_view_set(&mut guard[..], index, kind, value, little_endian)
-            .ok_or_else(|| JsError("DataView byte offset is out of range".into()))
-    }
 }
 
 /// Whether `native` is a DataView element `get` or `set` method.

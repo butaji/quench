@@ -8809,21 +8809,120 @@ pub(crate) mod leaf_call_tests;
 #[cfg(test)]
 pub(crate) mod retirement_tests;
 
-mod part_0;
+mod this_trust;
 #[allow(unused_imports)]
-pub use part_0::*;
-mod part_1;
+pub use this_trust::*;
+mod lane_context;
 #[allow(unused_imports)]
-pub use part_1::*;
-mod part_2;
+pub use lane_context::*;
+mod operands_and_in_place;
 #[allow(unused_imports)]
-pub use part_2::*;
-mod part_3;
+pub use operands_and_in_place::*;
+mod binary_operands;
 #[allow(unused_imports)]
-pub use part_3::*;
-mod part_4;
+pub use binary_operands::*;
+mod indexed_rows;
 #[allow(unused_imports)]
-pub use part_4::*;
-mod part_5;
+pub use indexed_rows::*;
+mod captures_and_literals;
 #[allow(unused_imports)]
-pub use part_5::*;
+pub use captures_and_literals::*;
+mod field_bases;
+#[allow(unused_imports)]
+pub use field_bases::*;
+mod field_sites;
+#[allow(unused_imports)]
+pub use field_sites::*;
+mod field_hints_and_polymorphic;
+#[allow(unused_imports)]
+pub use field_hints_and_polymorphic::*;
+mod nested_reads;
+#[allow(unused_imports)]
+pub use nested_reads::*;
+mod field_activations;
+#[allow(unused_imports)]
+pub use field_activations::*;
+mod loop_native_runs;
+#[allow(unused_imports)]
+pub use loop_native_runs::*;
+mod loop_regions;
+#[allow(unused_imports)]
+pub use loop_regions::*;
+mod inlined_regions;
+#[allow(unused_imports)]
+pub use inlined_regions::*;
+mod frame_memory_and_safepoints;
+#[allow(unused_imports)]
+pub use frame_memory_and_safepoints::*;
+mod script_call_rows;
+#[allow(unused_imports)]
+pub use script_call_rows::*;
+mod forwarded_calls;
+#[allow(unused_imports)]
+pub use forwarded_calls::*;
+mod lane_native_calls;
+#[allow(unused_imports)]
+pub use lane_native_calls::*;
+mod frame_calls_and_construction;
+#[allow(unused_imports)]
+pub use frame_calls_and_construction::*;
+mod construction_activations;
+#[allow(unused_imports)]
+pub use construction_activations::*;
+mod kept_arguments;
+#[allow(unused_imports)]
+pub use kept_arguments::*;
+mod body_entry;
+#[allow(unused_imports)]
+pub use body_entry::*;
+mod body_targets_and_rooms;
+#[allow(unused_imports)]
+pub use body_targets_and_rooms::*;
+mod body_exits;
+#[allow(unused_imports)]
+pub use body_exits::*;
+mod cell_bodies_and_windows;
+#[allow(unused_imports)]
+pub use cell_bodies_and_windows::*;
+mod environment_activation;
+#[allow(unused_imports)]
+pub use environment_activation::*;
+mod window_environments;
+#[allow(unused_imports)]
+pub use window_environments::*;
+mod keeping_activations;
+#[allow(unused_imports)]
+pub use keeping_activations::*;
+mod returns_and_completion;
+#[allow(unused_imports)]
+pub use returns_and_completion::*;
+mod read_memos;
+#[allow(unused_imports)]
+pub use read_memos::*;
+mod async_and_frame_calls;
+#[allow(unused_imports)]
+pub use async_and_frame_calls::*;
+mod handlers_and_fits;
+#[allow(unused_imports)]
+pub use handlers_and_fits::*;
+mod local_rows;
+#[allow(unused_imports)]
+pub use local_rows::*;
+mod lane_view_derivation;
+#[allow(unused_imports)]
+pub use lane_view_derivation::*;
+mod loop_site_installation;
+#[allow(unused_imports)]
+pub use loop_site_installation::*;
+mod operator_specialization;
+#[allow(unused_imports)]
+pub use operator_specialization::*;
+mod target_fusion;
+#[allow(unused_imports)]
+pub use target_fusion::*;
+mod window_and_frame_specialization;
+#[allow(unused_imports)]
+pub use window_and_frame_specialization::*;
+mod prepared_entries;
+#[allow(unused_imports)]
+pub use prepared_entries::*;

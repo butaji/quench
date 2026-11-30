@@ -1,0 +1,179 @@
+//! Array builtins: slice concat join.
+
+use super::*;
+
+impl Vm {
+    /// Array.prototype.concat: the dense body (`array_concat_dense`) first, on the boxed receiver,
+    /// which answers when no step can be observed; otherwise the general steps, which read each
+    /// item's `@@isConcatSpreadable` (`concat_item_spreadable`) and length and copy its elements
+    /// through `copy_present_range`.
+    pub(in crate::vm) fn array_concat_native(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let source = self.box_object_or_type_error(p, this)?;
+        // The dense prefix, unless the dispatcher just ran it and it declined (`fast_declined`).
+        if self.declined_fast.take() != Some(Native::ArrayConcat)
+            && let Some(result) = self.array_concat_dense(source, args)
+        {
+            return Ok(result);
+        }
+        let target = self.array_species_create(p, source, 0)?;
+        // `target` is held only here while guest code (getters, traps) can collect.
+        self.with_call_roots([target], |vm| {
+            let spreadable_atom = vm
+                .well_known_symbols
+                .get(WellKnownSymbol::IsConcatSpreadable)
+                .ok_or_else(|| JsError("Symbol.isConcatSpreadable is not initialized".into()))?;
+            let mut next = 0usize;
+            for item in std::iter::once(source).chain(args.iter().copied()) {
+                if !vm.concat_item_spreadable(p, item, spreadable_atom)? {
+                    if next as f64 >= MAX_SAFE_INTEGER {
+                        return Err(
+                            vm.type_error(p, "array concat index exceeds safe integer".into())
+                        );
+                    }
+                    vm.create_data_property_or_throw(p, target, next, item)?;
+                    next += 1;
+                    continue;
+                }
+                let length = vm.array_like_length(p, item)?;
+                if next.saturating_add(length) as f64 > MAX_SAFE_INTEGER {
+                    return Err(vm.type_error(p, "array concat length exceeds safe integer".into()));
+                }
+                vm.copy_present_range(p, target, next, item, 0..length)?;
+                next += length;
+            }
+            vm.set_array_like_length(p, target, next)?;
+            Ok(target)
+        })
+    }
+
+    /// Array.prototype.slice: the dense body (`plain_array_slice`) first, which answers an array
+    /// of this realm's ArrayCreate whose range is present own data elements, with immediate
+    /// bounds; otherwise the general steps (ArraySpeciesCreate, [[Get]] per index).
+    pub(in crate::vm) fn array_slice_native(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if self.declined_fast.take() != Some(Native::ArraySlice)
+            && let Some(sliced) = self.plain_array_slice(this, args)
+        {
+            return Ok(sliced);
+        }
+        let object = self.box_object_or_type_error(p, this)?;
+        let length = self.array_like_length(p, object)?;
+        let start = args
+            .first()
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .map(|value| self.to_relative_index(p, value, length))
+            .transpose()?
+            .unwrap_or(0);
+        let end = args
+            .get(1)
+            .copied()
+            .filter(|value| !value.is_undefined())
+            .map(|value| self.to_relative_index(p, value, length))
+            .transpose()?
+            .unwrap_or(length);
+        let count = end.saturating_sub(start);
+        let result = self.array_species_create(p, object, count)?;
+        // `result` is held only here while guest code (getters, traps) can collect.
+        self.with_call_roots([result], |vm| {
+            vm.copy_present_range(p, result, 0, object, start..start + count)?;
+            vm.set_array_like_length(p, result, count)?;
+            Ok(result)
+        })
+    }
+
+    /// Array.prototype.includes: the dense search (`dense_search_resume`) first, which decides a
+    /// dense array from an immediate or absent `fromIndex`; otherwise the general steps, which
+    /// resume the dense search at a hole a prototype may hold and read the rest by [[Get]].
+    /// A dispatcher's declined walk (`fast_search_declined`) supplies its resume index instead.
+    pub(in crate::vm) fn array_includes_native(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        let declined = self.declined_fast.take() == Some(Native::ArrayIncludes);
+        let recorded = self.declined_resume.take();
+        let resume = if declined {
+            recorded
+        } else {
+            match self.dense_search_resume(Native::ArrayIncludes, this, args) {
+                Ok(found) => return Ok(found),
+                Err(resume) => resume,
+            }
+        };
+        let object = self.box_object_or_type_error(p, this)?;
+        let length = self.array_like_length(p, object)?;
+        if length == 0 {
+            return Ok(Value::FALSE);
+        }
+        let search = args.first().copied().unwrap_or(Value::UNDEFINED);
+        let from = args
+            .get(1)
+            .copied()
+            .map(|value| self.to_number(p, value))
+            .transpose()?
+            .unwrap_or(0.0);
+        let start = match resume {
+            Some(index) => index,
+            None => {
+                let range = crate::units::relative_index(from, length);
+                match self.search_dense(object, range..length, false, search, Match::SameValueZero) {
+                    Search::Found(_) => return Ok(Value::TRUE),
+                    Search::Missing => return Ok(Value::FALSE),
+                    Search::Resume(index) => index,
+                }
+            }
+        };
+        for index in start..length {
+            let value = self.get_index(p, object, Value::number(index as f64))?;
+            if self.same_value_zero(value, search) {
+                return Ok(Value::TRUE);
+            }
+        }
+        Ok(Value::FALSE)
+    }
+
+    pub(in crate::vm) fn array_join_native(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
+            let object = vm.box_object_or_type_error(p, this)?;
+            vm.with_call_roots([object], |vm| {
+                let length = vm.array_like_length(p, object)?;
+                let separator = match args.first().copied() {
+                    None | Some(Value::UNDEFINED) => JsString::from_str(","),
+                    Some(value) => vm.coerce_js_string(p, value)?,
+                };
+                let mut output = super::super::wtf16::JsStringBuilder::default();
+                // The dense prefix is the one join body (`plain_join_prefix`); the rest is the spec's.
+                let (prefix, stop) = vm.plain_join_prefix(object, length, &separator);
+                output.append(&prefix);
+                for index in stop..length {
+                    if index != 0 {
+                        output.append(&separator);
+                    }
+                    let value = vm.get_index(p, object, Value::number(index as f64))?;
+                    if value.is_null() || value.is_undefined() {
+                        continue;
+                    }
+                    output.append(&vm.coerce_js_string(p, value)?);
+                }
+                let output = vm.string_build_result(p, output.finish())?;
+                Ok(vm.heap.alloc_string(output))
+            })
+        })
+    }
+}

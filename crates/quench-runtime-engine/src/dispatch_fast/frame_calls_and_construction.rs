@@ -1,0 +1,300 @@
+//! dispatch_fast: frame calls and construction.
+#![allow(unused_imports)]
+use super::*;
+
+/// Whether `args` lie in the running function's registers, as its call record's window does:
+/// the frame parked at the call (the lane's own, or the one the innermost activation becomes,
+/// which a collection makes first) holds them live at the call's pc, where the collector scans
+/// a parked frame (`Frame::source_instruction_pc`). Values a call made of others (an `apply`'s
+/// array elements, a bound prefix) lie elsewhere. Only addresses are compared.
+#[inline(always)]
+pub(super) fn arguments_in_window(cx: *mut LaneContext, args: &[Value]) -> bool {
+    if args.is_empty() {
+        return true;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let count = usize::from(code.function(running_function_in_lane(cx) as usize).registers);
+    let registers = unsafe { (*cx).registers.0 }.cast_const();
+    let first = args.as_ptr();
+    registers <= first && first.wrapping_add(args.len()) <= registers.wrapping_add(count)
+}
+
+/// Whether the lane's registers are its frame's register file, which stays where it is while
+/// the frame is parked at a call.
+#[inline(always)]
+pub(super) fn registers_are_frames(vm: &Vm, cx: *mut LaneContext) -> bool {
+    // SAFETY: the lane runs, so its context lives.
+    unsafe { (*cx).has_frame() && vm.frames[(*cx).frame()].registers.as_ptr() == (*cx).registers.0.cast_const() }
+}
+
+/// A native call at the lane `Call` record `ip` made from the running frame: the callee
+/// observes the frame stack, so lane activations become frames first, as leaving the lane
+/// would make them, and `call` runs from the innermost one. `None` leaves the error it raised
+/// in `Vm::lane_raised`.
+#[inline(always)]
+pub(super) fn call_from_frame_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    call: impl FnOnce(&mut Vm, &ResidualProgram) -> Result<Value, JsError>,
+) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: `ip` is a record of the active view, which is the running function's.
+    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    vm.materialize_lane_activations(cx);
+    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
+    // active view, which is the running frame's.
+    let (code, frame) = unsafe { (&*(*cx).code, (*cx).frame()) };
+    vm.frames[frame].pc = call_pc + 1;
+    vm.frames[frame].pc_is_resume = true;
+    // The native branch of `Vm::call_value_with_target_inner`, whose callee this is; its
+    // calls of JavaScript run in this lane while it runs from this frame.
+    let site = LaneNativeCall { cx: cx.cast(), call: ip, frames: vm.frames.len() };
+    let outer = vm.lane_native.replace(site);
+    let result = call(vm, code);
+    vm.lane_native = outer;
+    // The native's allocations may make a collection due, which the lane's safepoints take.
+    note_allocation(vm);
+    // A host edge can change the thread's guest-call allowance. Rebind the
+    // capacity certificate here, before any lane/native entry consumes it.
+    vm.lane_stack.refresh_activation_limit();
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            vm.lane_completion.raise(error);
+            None
+        }
+    }
+}
+
+/// A lane `new` of a native that `Native::constructs_from_lane` admits, made as the general
+/// path makes it (`Vm::construct_value_with_new_target`) from the running frame, after
+/// activations become frames, as `call_native_in_lane` makes a call. `None` exits to the general
+/// path, which raises the error the construction stashed in `Vm::lane_raised` or makes one
+/// this does not admit.
+#[inline(never)]
+pub(super) fn construct_native_in_lane(
+    cx: *mut LaneContext,
+    ip: Ip,
+    callee: Value,
+    new_target: Value,
+    args: &[Value],
+) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    if !unsafe { (*cx).script_calls } || vm.construct_target.is_some() {
+        return None;
+    }
+    // The values are copied before activations become frames, which moves the registers
+    // they may lie in; the frames then root what the construction passes.
+    let arguments = quench_runtime::vm::call_arguments::CallArguments::from_slice(args);
+    // SAFETY: the context's program outlives the lane run, and `ip` is a record of the
+    // running function's view.
+    let call_pc = unsafe { record_pc(cx, ip) } as usize;
+    // A native's construction runs beside the activations, as a native call beside them
+    // runs (`call_native_in_lane`): the first point that observes frames makes them frames.
+    let beside = vm.lane_stack.has_frames() && vm.constructs_beside_activations(callee);
+    if beside {
+        vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc, frames: vm.frames.len() });
+    } else {
+        vm.materialize_lane_activations(cx);
+        let frame = unsafe { (*cx).frame() };
+        vm.frames[frame].pc = call_pc + 1;
+        vm.frames[frame].pc_is_resume = true;
+    }
+    // SAFETY: as above; the construction runs from the running function's program.
+    let code = unsafe { &*(*cx).code };
+    let result = vm.construct_value_with_new_target(code, callee, new_target, arguments.as_slice());
+    // The construction's allocations may make a collection due, which the lane's safepoints
+    // take.
+    note_allocation(vm);
+    let unobserved = beside && vm.lane_deferred.take().is_some();
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            // The general path raises it from the frames the activations become.
+            if unobserved {
+                vm.lane_deferred = Some(DeferredLaneCall { cx: cx.cast(), call_pc, frames: vm.frames.len() });
+                vm.materialize_deferred_lane();
+            }
+            vm.lane_completion.raise(error);
+            None
+        }
+    }
+}
+
+/// The native parent a `new` of `callee` constructs in its place: `callee`'s own parent
+/// (`[[GetPrototypeOf]]`) when its constructor only constructs it
+/// (`Function::super_forwarding`) and that parent is a native the lane constructs other
+/// than an error constructor, with what the constructor passes on.
+#[inline(never)]
+pub(super) fn super_forwarded_parent_in_lane(vm: &Vm, callee: Value) -> Option<(Value, quench_runtime::bytecode::SuperForwarded)> {
+    // A plan with a recorded user parent (`super_construction`) is no native forwarding: its
+    // construction goes straight to that plan, not decoding the constructor's body each time.
+    if holding_construct_plan_index(vm, callee).is_some_and(|index| vm.lane_stack.construct_plans[index].super_parent != Value::UNDEFINED) {
+        return None;
+    }
+    let Some(FunctionRecord { kind: FunctionKind::User(program, function), .. }) = vm.function_record(callee) else {
+        return None;
+    };
+    let code = vm.programs.residual(*program)?;
+    let body = code.function_get(*function as usize)?;
+    if !body.derived_constructor {
+        return None;
+    }
+    // The parent first: a class whose parent is no native the lane constructs, as every
+    // user class hierarchy's, declines here without decoding its constructor's body
+    // (`Function::super_forwarding`, ~900 Ir), which every `new` of it would otherwise pay.
+    let parent = vm.object_data(callee)?.proto();
+    match vm.function_record(parent) {
+        // An error's stack starts past its constructors' frames, which this construction
+        // would not make.
+        Some(FunctionRecord { kind: FunctionKind::Native(native), .. })
+            if (native.constructs_from_lane() && !native.is_error_constructor()) || *native == Native::Array =>
+        {
+            Some((parent, body.super_forwarding(&code.atoms, &code.constants)?))
+        }
+        _ => None,
+    }
+}
+
+/// `new callee(...)` of a class whose constructor only constructs its native `parent`
+/// (`super_forwarded_parent_in_lane`): the parent's construction with what the constructor
+/// passes on (every value, or its parameters with missing ones `undefined`) and `callee`
+/// as `new.target`, as the body's `super(...)` makes it; its receiver is the construction's
+/// value.
+#[inline(never)]
+pub(super) fn construct_forwarded_parent_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    callee: Value,
+    (parent, forwarded): (Value, quench_runtime::bytecode::SuperForwarded),
+) -> Resumed {
+    let argc = usize::from(ImmediateLayout::argument_count(i.imm()));
+    let count = match forwarded {
+        quench_runtime::bytecode::SuperForwarded::Passed => argc,
+        quench_runtime::bytecode::SuperForwarded::Parameters(count) => usize::from(count),
+    };
+    let passed = (0..count)
+        .map(|index| if index < argc { r.get(i.c + index as u16) } else { Value::UNDEFINED })
+        .collect::<smallvec::SmallVec<[Value; GATHERED_INLINE_VALUES]>>();
+    let vm = unsafe { vm(cx) };
+    // An array subclass's `super(...)`: the intrinsic's array with the class's `prototype`,
+    // made in place and named as the general path names it (`capture_constructed_value`).
+    if vm.construct_target.is_none()
+        && matches!(vm.function_record(parent), Some(FunctionRecord { kind: FunctionKind::Native(Native::Array), .. }))
+        && let Some(array) = vm.array_construction_by(callee, &passed)
+    {
+        vm.capture_constructed_value(array, parent, false);
+        note_allocation(vm);
+        return native_complete_in_lane(cx, ip, i, Some(array));
+    }
+    let value = construct_native_in_lane(cx, ip, parent, callee, &passed);
+    native_complete_in_lane(cx, ip, i, value)
+}
+
+/// `script_call_keeping_miss`'s activation: the callee's registers and first record, the
+/// record to continue at, or `None` for a callee whose target keeps nothing, which the full
+/// form calls. Inline in its one handler, which is itself out of line.
+#[inline(always)]
+pub(super) fn call_keeping_activation_in_lane(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> Result<(Registers, Ip), Option<Ip>> {
+    if !unsafe { (*cx).script_calls } {
+        return Err(Some(exit(ip)));
+    }
+    let vm = unsafe { vm(cx) };
+    let callee = r.get(i.b);
+    // The site's linked entry, as `script_call_environment_miss` reads it, read in place: only
+    // an activation that allocates (a rest array) copies it first; any other callee takes the
+    // general lookup.
+    let linked = if constructing_in_lane(vm, callee) {
+        None
+    } else {
+        // SAFETY: as `Vm::script_call_entry`; nothing before the activation resolves a target.
+        vm.linked_script_call_entry(callee, &i.call_link)
+            .map(|target| unsafe { &*target })
+            .filter(|target| admits_activation_in_lane(target))
+    };
+    let resolved;
+    let target: &ScriptCallTarget = match linked {
+        Some(target) => target,
+        None => {
+            let Some(target) = script_target_in_lane(cx, callee) else {
+                return Err(None);
+            };
+            resolved = target;
+            &resolved
+        }
+    };
+    if !target.forwards() {
+        return Err(None);
+    }
+    #[cfg(feature = "profile-lane-exits")]
+    profile_script_call_target(cx, ip, callee, &target);
+    let receiver = r.get(i.c);
+    let Some(this) = call_this_in_lane(vm, &target, receiver) else {
+        return Err(Some(exit(ip)));
+    };
+    let window = ImmediateLayout::call_window_base(i.imm());
+    if target.entry == CallEntry::Gathers && target.forms & TARGET_GATHERS_KEEPING == 0 {
+        // SAFETY: the call's window of `r` holds its `argc` values.
+        let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
+        return activate_gathering_in_lane(cx, r, ip, &target, passed, ImmediateLayout::argument_count(i.imm()), this).map_err(Some);
+    }
+    if target.entry == CallEntry::Keeps {
+        return activate_keeping_window_in_lane::<false>(cx, r, ip, &target, window, this).map_err(Some);
+    }
+    let arguments = ActivationArguments::Window(window);
+    // This activation may allocate its rest array before it reads the target: a copy.
+    activate_keeping_in_lane::<false>(cx, r, ip, &{ *target }, arguments, this, false, None).map_err(Some)
+}
+
+/// The keeping activation of a target of the running program that keeps the values it was
+/// passed (`CallEntry::Keeps`), called with its window at `arguments` of `r`, made as a plain
+/// call's push is (`fill_window_in_lane`, `enter_window_in_lane`) with the values kept after its
+/// registers, as `activate_keeping_in_lane` keeps them, and the activation marked keeping.
+#[inline(always)]
+pub(super) fn activate_keeping_window_in_lane<const GENERAL: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    target: &ScriptCallTarget,
+    arguments: u16,
+    this: Value,
+) -> Result<(Registers, Ip), Ip> {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: `ip` is a record of the running view.
+    let i = unsafe { &*ip };
+    let returns = i.a & quench_runtime::bytecode::RETURN_REGISTER != 0;
+    if (returns && !returning_call_admitted(cx)) || vm.with_scope_entered {
+        return Err(exit(ip));
+    }
+    let argc = ImmediateLayout::argument_count(i.imm());
+    let count = usize::from(target.registers);
+    let window_size = quench_runtime::staged::call_keeping::keeping_window_words(target.registers, usize::from(argc), true);
+    let room = fill_room::<ACTIVATION_FILL_BLOCK>(window_size).max(usize::from(target.room));
+    if !quench_runtime::staged::call_keeping::concrete_admits_keeping(
+        vm.lane_stack.activation_count(), vm.lane_stack.activation_limit.get(), vm.lane_stack.values.room(), room,
+    ) {
+        return Err(script_call_frame_in_lane(ip, room));
+    }
+    // SAFETY: the call's window of `r` holds its `argc` values; capacity holds the window
+    // and the kept values after it, each written before the length covers it. The registers
+    // are the admitted fill's (`fill_window_in_lane`), the kept values the keeping row's.
+    let callee_registers = unsafe {
+        let passed = r.0.add(usize::from(arguments)).cast_const();
+        let registers = fill_window_in_lane(vm, target, passed, argc.min(target.params));
+        quench_runtime::staged::call_keeping::keep_passed(
+            &mut quench_runtime::staged::Concrete::new(std::ptr::null()), registers.0.add(count).expose_provenance() as u64,
+            passed.expose_provenance() as u64, argc,
+        );
+        vm.lane_stack.values.set_top(registers.0.add(window_size + lane_values::CONTEXT));
+        registers
+    };
+    Ok(enter_window_in_lane::<GENERAL, false>(cx, r, ip, target, callee_registers, argc, this, false, None, Some(target.registers)))
+}
