@@ -458,7 +458,7 @@ fn keyed(directory: &std::path::Path, host: &crate::host::NodeHost) -> std::path
     for name in KEYED_VARIABLES {
         std::hash::Hash::hash(&std::env::var_os(name), &mut hasher);
     }
-    directory.join(format!("{:016x}", host.compile_cache.build())).join(format!("{:016x}", std::hash::Hasher::finish(&hasher)))
+    directory.join(super::compile_cache::hex16(host.compile_cache.build())).join(super::compile_cache::hex16(std::hash::Hasher::finish(&hasher)))
 }
 
 /// Where the startup images live: beside the executable where it may write there, as the part

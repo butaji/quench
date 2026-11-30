@@ -59,6 +59,8 @@ done
 
 ops_of() { grep -o 'OPS_PER_ITER=[0-9]*' "$DIR/$1.js" | head -1 | cut -d= -f2; }
 
+# Profiles run in a fixed environment: a start reads it, so the shell's would move the counts from one run to the next.
+fixed_env() { env -i PATH=/usr/bin:/bin HOME="$HOME" QUENCH_STARTUP_SNAPSHOT="$QUENCH_STARTUP_SNAPSHOT" "$@"; }
 job() { # fixture engine N kind(cg|time)
   local f=$1 e=$2 n=$3 k=$4 out="$W/$1.$2.$3.$4" cmd envs=()
   case $e in
@@ -79,26 +81,30 @@ job() { # fixture engine N kind(cg|time)
   if [ "$k" = cg ]; then
     # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
     # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
-    # A fixed environment too: a start reads it, so its size would move the counts from one shell to the next.
     local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
-    env -i PATH=/usr/bin:/bin HOME="$HOME" QUENCH_STARTUP_SNAPSHOT="$QUENCH_STARTUP_SNAPSHOT" "${envs[@]}" "${dev[@]}" \
-      setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
+    fixed_env "${envs[@]}" "${dev[@]}" setarch -R valgrind --tool=callgrind --dump-instr=no --smc-check=all --callgrind-out-file="$out.cg" \
       "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   else
     env "${envs[@]}" "$W/rss-run" "$out.rss" "${cmd[@]}" > "$out.stdout" 2> "$out.err"
   fi
 }
-export -f job ops_of
+export -f job ops_of fixed_env
 
 # A startup fixture's Quench runs start as shipped: each mode's compile cache warm and the startup image built
-# beside the binary by the first eligible run (host/startup_image.rs), which this waits for (bounded).
+# beside the binary by the first eligible run of each (host/startup_image.rs), which this waits for (bounded).
 warm_start() { # fixture
   local e flag
   for e in no-jit b-jit u-jit default; do
     flag=(); [ "$e" = default ] || flag=("--$e")
+    # An image is per command line and environment: the timed runs' (N=6, as shipped) and the profile's (N=2, fixed).
     for _ in 1 2; do env XDG_CACHE_HOME="$W/xdg-$e" "$QR" "${flag[@]}" "$DIR/$1.js" 6 > /dev/null 2>&1; done
+    for _ in 1 2; do fixed_env XDG_CACHE_HOME="$W/xdg-$e" "$QR" "${flag[@]}" "$DIR/$1.js" 2 > /dev/null 2>&1; done
   done
-  for _ in $(seq 1 60); do ls "$W/bin"/.quench-startup/*/*.qsi > /dev/null 2>&1 && break; sleep 1; done
+  # Every image the runs scheduled: a builder holds its image's lock until the image is written.
+  local images="$W/bin/.quench-startup"
+  for _ in $(seq 1 60); do
+    ls "$images"/*/*.qsi > /dev/null 2>&1 && ! ls "$images"/*/*.lock > /dev/null 2>&1 && break; sleep 1
+  done
 }
 # Timed runs each engine makes of a fixture: its wall and peak RSS are the best of them. They run one at a
 # time after the parallel jobs, engines interleaved, so no run shares the machine with a profile and a noisy
