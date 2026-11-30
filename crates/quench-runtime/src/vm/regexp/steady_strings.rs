@@ -4,6 +4,9 @@ use super::*;
 use super::replacement::{ReplaceResult, has_substitution};
 use super::ascii::AsciiReplace;
 
+/// The `(search, replacement)` arguments of `String.prototype.replace`.
+const REPLACE_ARGUMENTS: usize = 2;
+
 impl Vm {
     /// `String.prototype.match(regexp)` of a string under `steady_string_replace`'s proofs
     /// for `@@match`: a non-global match is the builtin exec of the string
@@ -157,7 +160,7 @@ impl Vm {
         this: Value,
         arguments: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        let [_, replacement] = *arguments.get(..2)?.as_array::<2>()?;
+        let [_, replacement] = *arguments.get(..REPLACE_ARGUMENTS)?.as_array::<REPLACE_ARGUMENTS>()?;
         if has_substitution(self.heap.string(replacement)?) {
             return None;
         }
@@ -173,7 +176,7 @@ impl Vm {
         arguments: &[Value],
         build: ReplaceResult,
     ) -> Option<Result<Value, JsError>> {
-        let [search, replacement] = *arguments.get(..2)?.as_array::<2>()?;
+        let [search, replacement] = *arguments.get(..REPLACE_ARGUMENTS)?.as_array::<REPLACE_ARGUMENTS>()?;
         if native != Native::StringReplace || !self.is_string(replacement) {
             return None;
         }
