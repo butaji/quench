@@ -56,6 +56,11 @@ impl Step {
         if let Some(step) = Call::of(op) {
             return Some(Self::Call(step));
         }
+        Self::of_rest(op, tag)
+    }
+
+    /// `of` past its numeric, instance, memory, flow and call steps: the table, SIMD, GC, exception and atomic steps.
+    const fn of_rest(op: Op, tag: u32) -> Option<Self> {
         if let Some(step) = TableOp::of(op) {
             return Some(Self::Table(step));
         }

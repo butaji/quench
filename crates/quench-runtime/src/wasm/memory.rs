@@ -5,6 +5,9 @@ use crate::bytecode::Register;
 use crate::staged::wasm_emit;
 use std::ops::Range;
 
+/// The registers a store reserves with its value and its address, until both are read.
+const OPERAND_DEPTH_WITH_VALUE: u16 = 2;
+
 /// One linear memory's backing store. The memory type decides the variant:
 /// an unshared memory belongs to one agent, so a borrow flag serializes its
 /// accesses; agents sharing a backing store synchronize through its lock.
@@ -641,7 +644,7 @@ impl super::Lowering<'_> {
         let address = self.pop()?;
         let depth = self.depth;
         // Reserve the consumed registers until both operands have been read.
-        self.depth = address + if value.is_some() { 2 } else { 1 };
+        self.depth = address + if value.is_some() { OPERAND_DEPTH_WITH_VALUE } else { 1 };
         let memory = self.memory_binding(arg.memory)?;
         let effective = self.push()?;
         let offset = self.scalar_constant(WasmValue::I64(arg.offset as i64))?;
@@ -848,38 +851,4 @@ enum BulkOperator {
 mod direct;
 pub use direct::addressable_in_place;
 #[cfg(test)]
-mod storage_tests {
-    use super::SharedMemory as MemoryStorage;
-    use std::sync::{Arc, Barrier};
-
-    #[test]
-    fn shared_backing_preserves_mutations_and_orders_opposing_copy_locks() {
-        let first = Arc::new(MemoryStorage::new(super::LinearBytes::heap(vec![1; 32])));
-        let second = Arc::new(MemoryStorage::new(super::LinearBytes::heap(vec![2; 32])));
-        let start = Arc::new(Barrier::new(2));
-        std::thread::scope(|scope| {
-            for (destination, source) in [(&first, &second), (&second, &first)] {
-                let start = start.clone();
-                scope.spawn(move || {
-                    start.wait();
-                    for _ in 0..100 {
-                        destination.copy_from(source, 0..32, 0..32);
-                    }
-                });
-            }
-        });
-        assert_eq!(&**first.lock(), &**second.lock());
-        let backing = first.clone();
-        std::thread::spawn(move || {
-            let mut bytes = backing.lock();
-            assert!(bytes.grow_to(64));
-            bytes[48] = 7;
-        })
-        .join()
-        .unwrap();
-        assert_eq!(first.len(), 64);
-        assert_eq!(first.lock()[48], 7);
-        first.copy_from(&first, 48..49, 49..50);
-        assert_eq!(first.lock()[49], 7);
-    }
-}
+mod storage_tests;

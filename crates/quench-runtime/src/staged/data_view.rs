@@ -13,6 +13,31 @@ use super::typed_view::{kind_view, TypedRecords};
 use super::{NumericStage, Stage};
 use crate::heap::NO_KIND;
 
+/// Bytes in a 16-bit element.
+const HALF_WORD_BYTES: usize = 2;
+/// Bytes in a 32-bit element.
+const WORD_BYTES: usize = 4;
+/// Bytes in a 64-bit element.
+const DOUBLE_WORD_BYTES: usize = 8;
+/// Bits in a byte.
+const BYTE_BITS: u32 = 8;
+/// Bits in an int32 word.
+const INT32_BITS: u32 = 32;
+/// The largest index an int32 word can hold non-negative: a negative int32 is a larger unsigned word.
+const INDEX_LIMIT: u64 = 0x7fff_ffff;
+/// One byte of a word.
+const BYTE_MASK: u64 = 0xff;
+/// The low 16 bits of a word.
+const HALF_WORD_MASK: u64 = 0xffff;
+/// The low 32 bits of a word.
+const WORD_MASK: u64 = 0xffff_ffff;
+/// The second byte of a 32-bit word, in place.
+const SECOND_BYTE_MASK: u64 = 0xff00;
+/// The third byte of a 32-bit word, in place.
+const THIRD_BYTE_MASK: u64 = 0xff_0000;
+/// The shift that brings a 32-bit word's top byte down.
+const TOP_BYTE_SHIFT: u32 = 24;
+
 /// The fixed-width element kinds a DataView reads and writes in place (Float16 and BigInt stay on the general path).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DataViewElement {
@@ -31,9 +56,9 @@ impl DataViewElement {
     pub(crate) const fn width(self) -> usize {
         match self {
             Self::Int8 | Self::Uint8 => 1,
-            Self::Int16 | Self::Uint16 => 2,
-            Self::Int32 | Self::Uint32 | Self::Float32 => 4,
-            Self::Float64 => 8,
+            Self::Int16 | Self::Uint16 => HALF_WORD_BYTES,
+            Self::Int32 | Self::Uint32 | Self::Float32 => WORD_BYTES,
+            Self::Float64 => DOUBLE_WORD_BYTES,
         }
     }
 
@@ -65,7 +90,7 @@ pub fn prove_data_view<S: Stage>(stage: &mut S, records: TypedRecords<S::Word>, 
 #[inline(always)]
 fn element_address<S: Stage>(stage: &mut S, view: DataViewWords<S::Word>, index: S::Word, width: usize, miss: S::Miss) -> Option<S::Word> {
     // A negative int32 is a huge unsigned word, so one test keeps the index non-negative and below 2^31.
-    let negative = stage.ugt_imm(index, 0x7fff_ffffu64);
+    let negative = stage.ugt_imm(index, INDEX_LIMIT);
     let in_range = stage.not(negative);
     stage.guard(in_range, miss)?;
     // `index + width <= length`, as `index + width < length + 1` with no wrap.
@@ -81,7 +106,7 @@ fn element_address<S: Stage>(stage: &mut S, view: DataViewWords<S::Word>, index:
 fn load_unsigned<S: Stage>(stage: &mut S, address: S::Word, width: usize) -> S::Word {
     match width {
         1 => stage.load_u8(Region::Elements.mutable(), address, 0),
-        2 => stage.load_u16(Region::Elements.mutable(), address, 0),
+        HALF_WORD_BYTES => stage.load_u16(Region::Elements.mutable(), address, 0),
         _ => stage.load_u32(Region::Elements.mutable(), address, 0),
     }
 }
@@ -90,20 +115,20 @@ fn load_unsigned<S: Stage>(stage: &mut S, address: S::Word, width: usize) -> S::
 #[inline(always)]
 fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
     match width {
-        2 => {
-            let low = stage.and_imm(word, 0xffu64);
-            let up = stage.mul_imm(low, 1u64 << 8);
-            let high = stage.shr_imm(word, 8u32);
+        HALF_WORD_BYTES => {
+            let low = stage.and_imm(word, BYTE_MASK);
+            let up = stage.mul_imm(low, 1u64 << BYTE_BITS);
+            let high = stage.shr_imm(word, BYTE_BITS);
             stage.or(up, high)
         }
-        4 => {
-            let byte0 = stage.and_imm(word, 0xffu64);
-            let byte1 = stage.and_imm(word, 0xff00u64);
-            let byte2 = stage.and_imm(word, 0xff_0000u64);
-            let byte3 = stage.shr_imm(word, 24u32);
-            let a = stage.mul_imm(byte0, 1u64 << 24);
-            let b = stage.mul_imm(byte1, 1u64 << 8);
-            let c = stage.shr_imm(byte2, 8u32);
+        WORD_BYTES => {
+            let byte0 = stage.and_imm(word, BYTE_MASK);
+            let byte1 = stage.and_imm(word, SECOND_BYTE_MASK);
+            let byte2 = stage.and_imm(word, THIRD_BYTE_MASK);
+            let byte3 = stage.shr_imm(word, TOP_BYTE_SHIFT);
+            let a = stage.mul_imm(byte0, 1u64 << TOP_BYTE_SHIFT);
+            let b = stage.mul_imm(byte1, 1u64 << BYTE_BITS);
+            let c = stage.shr_imm(byte2, BYTE_BITS);
             let ab = stage.or(a, b);
             let cd = stage.or(c, byte3);
             stage.or(ab, cd)
@@ -115,7 +140,7 @@ fn swap_bytes<S: Stage>(stage: &mut S, word: S::Word, width: usize) -> S::Word {
 /// The int32 word of `unsigned`, a `width`-byte value zero-extended, sign-extended from its top bit where the element is signed.
 #[inline(always)]
 fn sign_extend<S: Stage>(stage: &mut S, unsigned: S::Word, width: usize) -> S::Word {
-    let shift = 32 - 8 * width as u32;
+    let shift = INT32_BITS - BYTE_BITS * width as u32;
     let up = stage.mul_imm(unsigned, 1u64 << shift);
     stage.sar32_imm(up, shift)
 }
@@ -176,9 +201,9 @@ pub fn data_view_write<S: NumericStage>(stage: &mut S, view: DataViewWords<S::Wo
         _ => {
             let word = stage.to_int32(number, miss)?;
             let low = match width {
-                1 => stage.and_imm(word, 0xffu64),
-                2 => stage.and_imm(word, 0xffffu64),
-                _ => stage.and_imm(word, 0xffff_ffffu64),
+                1 => stage.and_imm(word, BYTE_MASK),
+                HALF_WORD_BYTES => stage.and_imm(word, HALF_WORD_MASK),
+                _ => stage.and_imm(word, WORD_MASK),
             };
             let stored = if width == 1 {
                 low
@@ -188,7 +213,7 @@ pub fn data_view_write<S: NumericStage>(stage: &mut S, view: DataViewWords<S::Wo
             };
             match width {
                 1 => stage.store_u8(Region::Elements.mutable(), address, 0, stored),
-                2 => stage.store_u16(Region::Elements.mutable(), address, 0, stored),
+                HALF_WORD_BYTES => stage.store_u16(Region::Elements.mutable(), address, 0, stored),
                 _ => {
                     let stored = stage.uextend32(stored);
                     stage.store_u32(Region::Elements.mutable(), address, 0, stored);

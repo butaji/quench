@@ -37,10 +37,15 @@ struct Region {
     binaries: [u64; 2],
 }
 
-pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgram) {
-    let mut regions = Vec::new();
-    let mut general = [0u64; 2];
-    let mut numeric_dispatch_binaries = 0u64;
+/// The regions a program's backward jumps make, and its general and numeric binary counts, for `report`.
+fn collect_regions(
+    profile: &Profile,
+    program_id: u32,
+    program: &ResidualProgram,
+    regions: &mut Vec<Region>,
+    general: &mut [u64; 2],
+    numeric_dispatch_binaries: &mut u64,
+) {
     for (id, function) in program.functions.iter().enumerate().filter_map(|(id, slot)| slot.record().map(|function| (id, function))) {
         let counts = profile
             .site_counts
@@ -49,7 +54,7 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         if function.dispatch == DispatchClass::Numeric {
-            numeric_dispatch_binaries += binary_count(function, counts);
+            *numeric_dispatch_binaries += binary_count(function, counts);
             continue;
         }
         for (&(site_program, function_id, _), counts) in &profile.regional_binary_inputs {
@@ -67,6 +72,13 @@ pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgr
             regions.push(region(profile, program_id, id, target, source, counts));
         }
     }
+}
+
+pub(super) fn report(profile: &Profile, program_id: u32, program: &ResidualProgram) {
+    let mut regions = Vec::new();
+    let mut general = [0u64; 2];
+    let mut numeric_dispatch_binaries = 0u64;
+    collect_regions(profile, program_id, program, &mut regions, &mut general, &mut numeric_dispatch_binaries);
     regions.sort_unstable_by_key(|region| std::cmp::Reverse(region.binaries.iter().sum::<u64>()));
     eprint!(
         "{{\"kind\":\"quench-regional-numeric\",\"general_binary\":{{\"fast_integer\":{},\"fallback\":{},\"total\":{}}},\"numeric_dispatch_binary\":{numeric_dispatch_binaries},\"backward_regions\":[",

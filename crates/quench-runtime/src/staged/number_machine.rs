@@ -6,6 +6,9 @@
 
 use super::machine::{Binary, Lane, MachineAccess, MachineScalar, Relation, Unary};
 use super::{Domain, NumericStage};
+
+/// The factor an unsigned range check doubles its limit by.
+const UNSIGNED_RANGE_FACTOR: i64 = 2;
 use crate::vm::operations::{
     number_truthiness, NumberArithmetic, NumberBitwise, NumberRelation, NumberTruthinessStage,
     WORD32_SHIFT_MASK,
@@ -107,7 +110,7 @@ pub fn integral_remainder_operands<M: MachineScalar>(machine: &mut M, left: M::W
         let back = machine.raw_unary(Unary::FromSigned(Lane::F64), integer);
         let exact = machine.raw_compare(Relation::FloatEqual, back, value);
         let shifted = machine.raw_binary_imm(Binary::Add, integer, limit);
-        let small = machine.raw_compare_imm(Relation::UnsignedLessEqual, shifted, 2 * limit);
+        let small = machine.raw_compare_imm(Relation::UnsignedLessEqual, shifted, UNSIGNED_RANGE_FACTOR * limit);
         (integer, machine.raw_binary(Binary::And, exact, small))
     };
     let (dividend, dividend_ok) = integral(machine, left);

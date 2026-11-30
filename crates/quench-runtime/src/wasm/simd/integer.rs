@@ -3,6 +3,21 @@
 use super::{WasmValue, lane, width_mask, map_lanes, replace};
 use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 
+/// The i16 lanes of a dot product's operand, eight of them.
+const DOT_I16_LANES: usize = 8;
+
+/// Bytes in an i16 lane of a dot product's operand.
+const DOT_I16_BYTES: usize = 2;
+
+/// The i32 lanes of a dot product's result, four of them.
+const DOT_I32_LANES: usize = 4;
+
+/// Bytes in an i32 lane of a dot product's result.
+const DOT_I32_BYTES: usize = 4;
+
+/// Bytes in a v128 vector: a dot product's result.
+const DOT_V128_BYTES: usize = 16;
+
 const PAIR_LANES: u32 = 2;
 const Q15_FRACTION_BITS: u32 = i16::BITS - 1;
 const Q15_ROUNDING_BIAS: i128 = 1 << (Q15_FRACTION_BITS - 1);
@@ -342,16 +357,18 @@ pub(super) fn dot(left: u128, right: u128) -> WasmValue {
     // The i16 lanes as arrays, so each sum of two products is plain lane arithmetic.
     let lanes = |bits: u128| {
         let bytes = bits.to_le_bytes();
-        std::array::from_fn::<i32, 8, _>(|index| i32::from(i16::from_le_bytes([bytes[2 * index], bytes[2 * index + 1]])))
+        std::array::from_fn::<i32, DOT_I16_LANES, _>(|index| {
+            i32::from(i16::from_le_bytes([bytes[DOT_I16_BYTES * index], bytes[DOT_I16_BYTES * index + 1]]))
+        })
     };
     let (a, b) = (lanes(left), lanes(right));
-    let sums: [u32; 4] = std::array::from_fn(|index| {
+    let sums: [u32; DOT_I32_LANES] = std::array::from_fn(|index| {
         let (low, high) = (PAIR_LANES as usize * index, PAIR_LANES as usize * index + 1);
         (a[low] * b[low]).wrapping_add(a[high] * b[high]) as u32
     });
-    let mut bytes = [0u8; 16];
+    let mut bytes = [0u8; DOT_V128_BYTES];
     for (index, sum) in sums.into_iter().enumerate() {
-        bytes[4 * index..4 * index + 4].copy_from_slice(&sum.to_le_bytes());
+        bytes[DOT_I32_BYTES * index..DOT_I32_BYTES * index + DOT_I32_BYTES].copy_from_slice(&sum.to_le_bytes());
     }
     WasmValue::V128(u128::from_le_bytes(bytes))
 }

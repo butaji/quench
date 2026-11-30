@@ -14,6 +14,9 @@ use crate::vm::wtf16::Units;
 use super::Stage;
 use super::spans::{concrete_span, UnitSpan};
 
+/// The index of a word's sign bit, shifted down to read it.
+const STRING_SIGN_BIT_INDEX: u64 = 63;
+
 /// The end argument `substr` takes when it is left out: every unit from the start. `i64::MAX`
 /// reaches the end from any start, so `cut` needs no length for it.
 pub(crate) const SUBSTR_REST: i64 = i64::MAX;
@@ -121,7 +124,7 @@ pub enum CutMethod {
 /// Whether the integer word `a` is below zero.
 #[inline(always)]
 fn negative<S: Stage>(stage: &mut S, a: S::Word) -> S::Cond {
-    let sign = stage.shr_imm(a, 63u64);
+    let sign = stage.shr_imm(a, STRING_SIGN_BIT_INDEX);
     stage.ne_imm(sign, 0u64)
 }
 

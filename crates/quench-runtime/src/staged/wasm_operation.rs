@@ -141,6 +141,19 @@ impl WasmOperation {
     /// The float and conversion operations, whose operator is a selector operand.
     const fn floating(class: Class, tag: u32) -> Option<Self> {
         match class {
+            Class::WasmFloatBinary32 | Class::WasmFloatBinary64 | Class::WasmFloatBinary64Raw => Self::floating_binary(class, tag),
+            Class::WasmFloatUnary32 | Class::WasmFloatUnary64 | Class::WasmFloatUnary64Raw => Self::floating_unary(class, tag),
+            Class::WasmScalarConvert => match ScalarConversionOperator::from_tag(tag) {
+                Some(operator) => Some(Self::Convert { operator }),
+                None => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The float binary operations of `floating`, by the operator a selector names in the class's width.
+    const fn floating_binary(class: Class, tag: u32) -> Option<Self> {
+        match class {
             Class::WasmFloatBinary32 => match F32BinaryOperator::from_tag(tag) {
                 Some(operator) => Some(Self::FloatBinary {
                     operator: operator.widen(),
@@ -155,6 +168,13 @@ impl WasmOperation {
                 }),
                 None => None,
             },
+            _ => None,
+        }
+    }
+
+    /// The float unary operations of `floating`, by the operator a selector names in the class's width.
+    const fn floating_unary(class: Class, tag: u32) -> Option<Self> {
+        match class {
             Class::WasmFloatUnary32 => match F32UnaryOperator::from_tag(tag) {
                 Some(operator) => Some(Self::FloatUnary {
                     operator: operator.widen(),
@@ -169,10 +189,6 @@ impl WasmOperation {
                 }),
                 None => None,
             },
-            Class::WasmScalarConvert => match ScalarConversionOperator::from_tag(tag) {
-                Some(operator) => Some(Self::Convert { operator }),
-                None => None,
-            },
             _ => None,
         }
     }
@@ -180,22 +196,9 @@ impl WasmOperation {
     /// The integer operations whose operator is a selector operand.
     const fn selected(class: Class, tag: u32) -> Option<Self> {
         match class {
-            Class::WasmI64Binary | Class::WasmI64BinaryRaw => match Binary::from_tag(tag) {
-                Some(operator) => Some(Self::Binary {
-                    operator,
-                    width: Width::I64,
-                    form: Form::Register,
-                }),
-                None => None,
-            },
-            Class::WasmI64BinaryImmediate | Class::WasmI64BinaryImmediateRaw => match Binary::from_tag(tag) {
-                Some(operator) => Some(Self::Binary {
-                    operator,
-                    width: Width::I64,
-                    form: Form::Short,
-                }),
-                None => None,
-            },
+            Class::WasmI64Binary | Class::WasmI64BinaryRaw | Class::WasmI64BinaryImmediate | Class::WasmI64BinaryImmediateRaw => {
+                Self::selected_binary(class, tag)
+            }
             Class::WasmI64Unary | Class::WasmI64UnaryRaw => match Unary::from_tag(tag) {
                 Some(operator) => Some(Self::Unary {
                     operator,
@@ -215,6 +218,22 @@ impl WasmOperation {
             Class::WasmJumpI32NonZero => Some(Self::Test { nonzero: true }),
             Class::WasmJumpI32Zero => Some(Self::Test { nonzero: false }),
             _ => None,
+        }
+    }
+
+    /// The 64-bit binary operations of `selected`: a register or a short immediate operand.
+    const fn selected_binary(class: Class, tag: u32) -> Option<Self> {
+        let form = match class {
+            Class::WasmI64Binary | Class::WasmI64BinaryRaw => Form::Register,
+            _ => Form::Short,
+        };
+        match Binary::from_tag(tag) {
+            Some(operator) => Some(Self::Binary {
+                operator,
+                width: Width::I64,
+                form,
+            }),
+            None => None,
         }
     }
 

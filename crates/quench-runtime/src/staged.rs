@@ -548,6 +548,9 @@ pub const FUSED_CHAINS: [[u16; 4]; 42] = [
 
 /// Whether every `FUSED_ROWS` pair and `FUSED_CHAINS` chain joins rows of one representation
 /// (`raw_representation`): a raw word is not a boxed value, so no fused record mixes them.
+/// The links a fused chain's record holds: `FUSED_CHAINS` rows and `chain` arguments are this long.
+const CHAIN_LINKS: usize = 4;
+
 const fn fused_links_share_representation() -> bool {
     let mut pair = 0;
     while pair < FUSED_ROWS.len() {
@@ -567,7 +570,7 @@ const fn fused_links_share_representation() -> bool {
         let links = FUSED_CHAINS[chain];
         let mut link = 0;
         let mut first: Option<bool> = None;
-        while link < 4 {
+        while link < CHAIN_LINKS {
             if links[link] != NO_LINK {
                 let Some(op) = Op::from_index(links[link] as usize) else { return false };
                 let raw = raw_representation(op);
@@ -618,7 +621,8 @@ pub const MODE_RAW_OUT: u64 = raw_bit(CHAIN_RAW_OUT);
 pub const fn raw_mask_word(raw: u8) -> u64 { (raw as u64) << RAW_SHIFT }
 /// The row of a chain's last link (its last entry that is not `NO_LINK`).
 pub const fn chain_last_row(chain: [u16; 4]) -> u16 {
-    if chain[3] == NO_LINK { chain[2] } else { chain[3] }
+    let [.., penultimate, last] = chain;
+    if last == NO_LINK { penultimate } else { last }
 }
 /// The raw-mask bits `fuse_chains` may set for `chain`: `chain_raw_links`, plus `CHAIN_RAW_OUT` where the
 /// chain's last link is a Number operator (its raw result may feed the record after the chain).
@@ -645,7 +649,7 @@ pub const NUMERIC_MULTIPLY_ROW: u16 = Op::NumericMultiply as u16;
 pub(crate) const fn chain_raw_links(chain: [u16; 4]) -> u8 {
     let mut mask = 0;
     let mut k = 0;
-    while k < 3 {
+    while k < CHAIN_LINKS - 1 {
         if chain[k + 1] != NO_LINK && raw_result_link(row_op(chain[k]), row_op(chain[k + 1])) { mask |= 1 << k; }
         k += 1;
     }
@@ -1294,7 +1298,10 @@ pub mod alias_pins;
 /// Whether the staged layer gives `op` its meaning: a staged decoder of the catalog, a Wasm step
 /// (`wasm_step::Step`), or nothing to derive (`NO_STEP`: `Nop`, and the never-dispatched `Wide`).
 /// The coverage guard (`tests/staged_guards/coverage.rs`) counts every other opcode as debt.
+/// The wasm step tags `op_has_row` scans for a row an operator's wasm step is keyed by.
+const STEP_TAG_SCAN_LIMIT: u32 = 1024;
+
 pub fn op_has_row(op: crate::bytecode::Op) -> bool {
     op.staged().is_some() || op.traits().has(crate::bytecode::Traits::NO_STEP)
-        || (0..1024).any(|tag| wasm_step::Step::of(op, tag).is_some())
+        || (0..STEP_TAG_SCAN_LIMIT).any(|tag| wasm_step::Step::of(op, tag).is_some())
 }

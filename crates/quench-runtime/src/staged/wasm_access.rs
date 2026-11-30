@@ -64,19 +64,11 @@ impl WasmAccessOperation {
     /// address takes its index from `b`, its memory from `c`, and its offset from its constant
     /// (read through `context`, or the lane's own constant).
     pub(crate) fn decode<F: Fields>(instruction: F, context: DecodeContext<'_>) -> Option<Self> {
+        if let Some(direct) = Self::decode_direct(instruction) {
+            return Some(direct);
+        }
         let op = instruction.op();
         let wide = instruction.wide();
-        if let Some(access) = MemoryLoad::from_direct_op(op).and_then(Access::of_load) {
-            return Some(Self::Load { access, destination: wide.a(), address: wide.c(), offset: wide.imm() });
-        }
-        if let Some(store) = MemoryStore::from_direct_op(op) {
-            return Some(Self::Store {
-                access: Access::of_store(store),
-                source: wide.a(),
-                address: wide.c(),
-                offset: wide.imm(),
-            });
-        }
         match op.class() {
             Class::WasmMemoryLoad => Some(Self::GenericLoad {
                 operator: MemoryLoad::from_tag(wide.imm())?,
@@ -107,6 +99,24 @@ impl WasmAccessOperation {
             }
             _ => None,
         }
+    }
+
+    /// `decode`'s direct loads and stores, whose address and offset are the instruction's own fields.
+    fn decode_direct<F: Fields>(instruction: F) -> Option<Self> {
+        let op = instruction.op();
+        let wide = instruction.wide();
+        if let Some(access) = MemoryLoad::from_direct_op(op).and_then(Access::of_load) {
+            return Some(Self::Load { access, destination: wide.a(), address: wide.c(), offset: wide.imm() });
+        }
+        if let Some(store) = MemoryStore::from_direct_op(op) {
+            return Some(Self::Store {
+                access: Access::of_store(store),
+                source: wide.a(),
+                address: wide.c(),
+                offset: wide.imm(),
+            });
+        }
+        None
     }
 }
 

@@ -212,12 +212,13 @@ impl ValueArena {
     #[inline(always)]
     pub(super) fn bucket(capacity: usize) -> usize {
         debug_assert_eq!(capacity_class(capacity), capacity, "a range capacity is a size class");
-        let bucket = if capacity < 2 * MIN_CAPACITY {
+        let bucket = if capacity < CLASS_DOUBLING * MIN_CAPACITY {
             usize::from(capacity != MIN_CAPACITY)
         } else {
             let octave = capacity.ilog2();
             let floor = 1usize << octave;
-            2 + 4 * (octave - (2 * MIN_CAPACITY).ilog2()) as usize + (capacity - floor) / (floor / 4)
+            FIRST_OCTAVE_BUCKET + CLASS_BUCKETS_PER_OCTAVE * (octave - (CLASS_DOUBLING * MIN_CAPACITY).ilog2()) as usize
+                + (capacity - floor) / (floor / CLASS_BUCKETS_PER_OCTAVE)
         };
         assert!(bucket < BUCKETS, "property arena bucket overflow");
         bucket
@@ -228,11 +229,11 @@ impl ValueArena {
     #[inline] pub(super) fn bucket_capacity(bucket: usize) -> usize {
         match bucket {
             0 => MIN_CAPACITY,
-            1 => MIN_CAPACITY + MIN_CAPACITY / 2,
+            1 => MIN_CAPACITY + MIN_CAPACITY / CLASS_DOUBLING,
             _ => {
-                let octave = 3 + (bucket - 2) / 4;
+                let octave = FIRST_OCTAVE + (bucket - FIRST_OCTAVE_BUCKET) / CLASS_BUCKETS_PER_OCTAVE;
                 let floor = 1usize << octave;
-                floor + (bucket - 2) % 4 * (floor / 4)
+                floor + (bucket - FIRST_OCTAVE_BUCKET) % CLASS_BUCKETS_PER_OCTAVE * (floor / CLASS_BUCKETS_PER_OCTAVE)
             }
         }
     }
@@ -244,7 +245,7 @@ impl ValueArena {
     /// (`FreeRuns::unreleased`).
     pub(crate) fn return_free_pages(&mut self) {
         let bytes = self.values.capacity() * size_of::<Value>();
-        if bytes < FREE_PAGES_MIN_BYTES || self.released_values * 2 <= self.values.len() {
+        if bytes < FREE_PAGES_MIN_BYTES || self.released_values * RETURN_PAGES_RELEASED_FACTOR <= self.values.len() {
             return;
         }
         for bucket in 0..BUCKETS {

@@ -10,6 +10,12 @@ use crate::WasmTypes;
 use std::ops::Range;
 use wasmparser::{CompositeInnerType, StorageType, ValType};
 
+/// Bytes a 16-bit packed field takes in a payload.
+const STORAGE_I16_BYTES: usize = 2;
+
+/// Bytes a 32-bit narrow number takes in a payload.
+const STORAGE_NARROW_BYTES: usize = 4;
+
 /// A word: a `Value`'s bits, an array's length, a descriptor.
 const WORD: usize = 8;
 
@@ -107,8 +113,8 @@ impl ObjectLayout {
 fn storage_bytes(storage: StorageType) -> usize {
     match storage {
         StorageType::I8 => 1,
-        StorageType::I16 => 2,
-        StorageType::Val(ValType::I32 | ValType::F32) => 4,
+        StorageType::I16 => STORAGE_I16_BYTES,
+        StorageType::Val(ValType::I32 | ValType::F32) => STORAGE_NARROW_BYTES,
         StorageType::Val(_) => WORD,
     }
 }

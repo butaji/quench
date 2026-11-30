@@ -2,6 +2,12 @@
 //! `Concrete` and the tiers generate with `Emit`.
 use super::*;
 
+/// The out-of-line step shards a frame's `STEP_SHARD` picks among.
+const STEP_SHARDS: u8 = 4;
+
+/// The shard index of `out_of_line::s2`, which the match names as a constant.
+const SHARD_TWO: u8 = 2;
+
 /// `step` out of line, for a generated row whose opcode has no family step (`RowStep::Full`): one instance per
 /// stage and frame type rather than the whole interpreter inlined into every such row's instance (`row_step!`).
 /// The instance sits in its frame type's shard module (`NumericFrame::STEP_SHARD`): all instances of one function
@@ -10,7 +16,7 @@ use super::*;
 #[inline(always)]
 pub fn step_out_of_line<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
     let shard: fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> =
-        const { match F::STEP_SHARD % 4 { 0 => out_of_line::s0::step, 1 => out_of_line::s1::step, 2 => out_of_line::s2::step, _ => out_of_line::s3::step } };
+        const { match F::STEP_SHARD % STEP_SHARDS { 0 => out_of_line::s0::step, 1 => out_of_line::s1::step, SHARD_TWO => out_of_line::s2::step, _ => out_of_line::s3::step } };
     shard(stage, frame, operation)
 }
 
@@ -411,31 +417,58 @@ pub const fn row_step(op: Op) -> RowStep {
     match op.staged() {
         Some(Decoder::Flow) => RowStep::Flow,
         Some(Decoder::Local) => RowStep::Local,
-        Some(Decoder::WasmInt) => RowStep::WasmInt,
         Some(Decoder::Names) | Some(Decoder::Proved) => RowStep::Names,
         Some(Decoder::Property) => if matches!(op, Op::Delete) { RowStep::Keyed } else { RowStep::Property },
         Some(Decoder::Element) => RowStep::Keyed,
-        Some(Decoder::WasmFloat) => RowStep::WasmFloat,
-        // `IntCaseIndex` decodes to a Number operation (`NumberOperation::IntCase`), which the generic step does not run.
-        Some(Decoder::Generic) => if matches!(op, Op::IntCaseIndex) { RowStep::Number }
-            else if matches!(op, Op::Unary | Op::Binary | Op::NumericAdd | Op::NumericMultiply) { RowStep::Arith } else { RowStep::Generic },
-        Some(Decoder::WasmJump) => RowStep::WasmJump,
-        Some(Decoder::WasmState) => RowStep::WasmState,
-        Some(Decoder::WasmMemory) => RowStep::WasmMemory,
-        Some(Decoder::WasmVector) => RowStep::WasmVector,
-        Some(Decoder::Lane) => match op {
-            Op::TierPrologue | Op::BodyEntry => RowStep::Entry,
-            _ => RowStep::Full,
-        },
-        Some(Decoder::Value) => match op {
-            Op::LoadCapture | Op::StoreCapture => RowStep::Names,
-            Op::IncDec | Op::ToNumeric => RowStep::Number,
-            // A unary decodes to the operations the arithmetic step runs (`decode_unary`): a `typeof`
-            // test or name, `!`, a Number operator or the VM's.
-            Op::Unary => RowStep::Arith,
-            Op::LoadThis | Op::LoadCallee | Op::RequireObjectCoercible | Op::RequireIteratorResult => RowStep::Value,
-            _ => RowStep::Full,
-        },
+        Some(decoder) => decoder_row_step(op, decoder),
+        None => RowStep::Full,
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of the decoders past its first arms: the Wasm rows, and the generic, lane and value rows.
+const fn decoder_row_step(op: Op, decoder: Decoder) -> RowStep {
+    match decoder {
+        Decoder::WasmInt => RowStep::WasmInt,
+        Decoder::WasmFloat => RowStep::WasmFloat,
+        Decoder::WasmJump => RowStep::WasmJump,
+        Decoder::WasmState => RowStep::WasmState,
+        Decoder::WasmMemory => RowStep::WasmMemory,
+        Decoder::WasmVector => RowStep::WasmVector,
+        Decoder::Generic => generic_row_step(op),
+        Decoder::Lane => lane_row_step(op),
+        Decoder::Value => value_row_step(op),
+        _ => RowStep::Full,
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of a generic-decoded opcode.
+const fn generic_row_step(op: Op) -> RowStep {
+    // `IntCaseIndex` decodes to a Number operation (`NumberOperation::IntCase`), which the generic step does not run.
+    if matches!(op, Op::IntCaseIndex) { RowStep::Number }
+    else if matches!(op, Op::Unary | Op::Binary | Op::NumericAdd | Op::NumericMultiply) { RowStep::Arith } else { RowStep::Generic }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of a lane-decoded opcode.
+const fn lane_row_step(op: Op) -> RowStep {
+    match op {
+        Op::TierPrologue | Op::BodyEntry => RowStep::Entry,
+        _ => RowStep::Full,
+    }
+}
+
+#[cfg(not(stencil_build))]
+/// `row_step` of a value-decoded opcode.
+const fn value_row_step(op: Op) -> RowStep {
+    match op {
+        Op::LoadCapture | Op::StoreCapture => RowStep::Names,
+        Op::IncDec | Op::ToNumeric => RowStep::Number,
+        // A unary decodes to the operations the arithmetic step runs (`decode_unary`): a `typeof`
+        // test or name, `!`, a Number operator or the VM's.
+        Op::Unary => RowStep::Arith,
+        Op::LoadThis | Op::LoadCallee | Op::RequireObjectCoercible | Op::RequireIteratorResult => RowStep::Value,
         _ => RowStep::Full,
     }
 }

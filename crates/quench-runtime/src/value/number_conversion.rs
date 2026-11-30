@@ -10,6 +10,9 @@ mod float_layout;
 #[cfg(stencil_build)]
 use float_layout::binary64_parts;
 
+/// The bits of a binary64 below its sign bit: its magnitude.
+const BINARY64_MAGNITUDE_MASK: u64 = !(1 << 63);
+
 /// `value` truncated toward zero when it fits `i32`; any other result is some `i32` whose
 /// conversion back differs from `value`. x86-64 truncates directly (out-of-range and NaN
 /// inputs give `i32::MIN`), skipping the saturation a Rust cast adds.
@@ -84,7 +87,7 @@ pub(crate) fn exact_int32(value: f64) -> Option<i32> {
 /// the bits, so it is one integer compare and needs no float constant.
 #[inline(always)]
 pub(crate) fn exact_uint32(value: f64) -> Option<u32> {
-    let magnitude = value.to_bits() & !(1 << 63);
+    let magnitude = value.to_bits() & BINARY64_MAGNITUDE_MASK;
     (magnitude < EXACT_I64_TRUNCATION_LIMIT_BITS).then(|| truncate_to_i64(value) as u32)
 }
 
