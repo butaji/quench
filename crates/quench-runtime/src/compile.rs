@@ -4201,6 +4201,51 @@ impl<'a> Compiler<'a> {
     /// parameters, whose own `arguments` binding a body may read; an arrow has none, so any
     /// `arguments` it names keeps its locals in frame slots.
     #[allow(clippy::too_many_arguments)]
+    /// Whether a sloppy `arguments` object over `own_arguments` never aliases the parameters in
+    /// a way the body can see: a strict one is a copy, and so is one the body cannot observe.
+    fn arguments_unaliased(&self, eligible: bool, own_arguments: Option<(bool, &[Atom])>, register_local_facts: &early::FixedRegisterLocalFacts<'_>) -> bool {
+        let rebinds_parameter = |parameters: &[Atom]| {
+            parameters
+                .iter()
+                .any(|atom| register_local_facts.bound_names.contains(&self.atoms[*atom as usize]))
+        };
+        // A strict `arguments` object is a copy of the values passed, which no parameter
+        // write reaches; a sloppy one aliases the parameters (`Function::arguments_alias_parameters`)
+        // unless the body rebinds no parameter and cannot observe the mapping
+        // (`FixedRegisterLocalFacts::arguments_mapping_unobserved`).
+        eligible
+            && own_arguments.is_some_and(|(strict, parameters)| {
+                !strict
+                    && !rebinds_parameter(parameters)
+                    && register_local_facts.arguments_mapping_unobserved(
+                        parameters.iter().map(|atom| &self.atoms[*atom as usize]),
+                    )
+            })
+    }
+
+    /// Whether the body's `arguments` use lets its locals promote: a body that never reads
+    /// `arguments` always lets them, and one that does only with a strict or unaliased object.
+    fn arguments_allow_promotion(arguments: early::ArgumentsUse, own_arguments: Option<(bool, &[Atom])>, unaliased_arguments: bool) -> bool {
+        match (arguments, own_arguments) {
+            (early::ArgumentsUse::None, _) => true,
+            (_, None) => false,
+            (_, Some((strict, _))) => strict || unaliased_arguments,
+        }
+    }
+
+    /// The promoted locals whose names a nested function writes, which such a function may clobber.
+    fn clobbered_local_slots(&self, promoted_local_slots: &[u16], locals: &[Atom], register_local_facts: &early::FixedRegisterLocalFacts<'_>) -> Vec<u16> {
+        promoted_local_slots
+            .iter()
+            .copied()
+            .filter(|&slot| {
+                register_local_facts
+                    .nested_written_names
+                    .contains(&self.atoms[locals[usize::from(slot)] as usize])
+            })
+            .collect()
+    }
+
     fn promoted_local_plan(
         &mut self,
         eligible: bool,
@@ -4215,28 +4260,8 @@ impl<'a> Compiler<'a> {
         self_binding_slot: Option<u16>,
     ) -> PromotedLocalPlan {
         let register_local_facts = early::fixed_register_local_facts(body, expression_body);
-        let rebinds_parameter = |parameters: &[Atom]| {
-            parameters
-                .iter()
-                .any(|atom| register_local_facts.bound_names.contains(&self.atoms[*atom as usize]))
-        };
-        // A strict `arguments` object is a copy of the values passed, which no parameter
-        // write reaches; a sloppy one aliases the parameters (`Function::arguments_alias_parameters`)
-        // unless the body rebinds no parameter and cannot observe the mapping
-        // (`FixedRegisterLocalFacts::arguments_mapping_unobserved`).
-        let unaliased_arguments = eligible
-            && own_arguments.is_some_and(|(strict, parameters)| {
-                !strict
-                    && !rebinds_parameter(parameters)
-                    && register_local_facts.arguments_mapping_unobserved(
-                        parameters.iter().map(|atom| &self.atoms[*atom as usize]),
-                    )
-            });
-        let arguments_allow_promotion = match (register_local_facts.arguments, own_arguments) {
-            (early::ArgumentsUse::None, _) => true,
-            (_, None) => false,
-            (_, Some((strict, _))) => strict || unaliased_arguments,
-        };
+        let unaliased_arguments = self.arguments_unaliased(eligible, own_arguments, &register_local_facts);
+        let arguments_allow_promotion = Self::arguments_allow_promotion(register_local_facts.arguments, own_arguments, unaliased_arguments);
         // A suspension saves the frame's registers with its locals, so an async or generator
         // body's locals promote as any other body's do.
         // A body that makes functions keeps its locals for the capture layout to split
@@ -4286,15 +4311,7 @@ impl<'a> Compiler<'a> {
             promoted_local_slots.clear();
         }
         promoted_local_slots.sort_unstable();
-        let clobbered_local_slots = promoted_local_slots
-            .iter()
-            .copied()
-            .filter(|&slot| {
-                register_local_facts
-                    .nested_written_names
-                    .contains(&self.atoms[locals[usize::from(slot)] as usize])
-            })
-            .collect::<Vec<_>>();
+        let clobbered_local_slots = self.clobbered_local_slots(&promoted_local_slots, locals, &register_local_facts);
         PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, unaliased_arguments }
     }
 
