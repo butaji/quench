@@ -167,3 +167,17 @@ pub(super) fn write_catalog(
     }
     writeln!(catalog, "}} }}").map_err(|error| error.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_readline_demo_is_eligible_for_the_mini_host() {
+        let mut manifest = SourceManifest::default();
+        let graph = manifest.add_module_graph(Path::new("../../quench-bench/primitives/p7_readline.js")).unwrap();
+        assert!(eligible(&graph), "the readline demo names only the mini host's surface");
+        let entry = graph.files.keys().next().unwrap();
+        assert!(module_entry(&graph, entry), "the readline demo is an ES module");
+    }
+}
