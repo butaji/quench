@@ -91,7 +91,7 @@ fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> R
 
 fn illegal_invocation(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
     let error = context.type_error_rooted("Illegal invocation")?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_THIS")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_THIS)?;
     Ok(context.throw(error))
 }
 
@@ -169,7 +169,7 @@ pub(crate) fn decoder_decode(context: &mut NativeContext<'_>, this: RootId, args
         let error = context.type_error_rooted(
             "The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.",
         )?;
-        super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(context.throw(error));
     };
     let options = argument(context, args, 1);
@@ -216,7 +216,7 @@ fn invalid_encoded_data(context: &mut NativeContext<'_>, encoding: &str) -> Resu
     // including that decoder's canonical name in fatal diagnostics.
     let failure_encoding = if encoding == "iso-8859-8-i" { "iso-8859-8" } else { encoding };
     let error = context.type_error_rooted(&format!("The encoded data was not valid for encoding {failure_encoding}"))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_ENCODING_INVALID_ENCODED_DATA")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::ENCODING_INVALID_ENCODED_DATA)?;
     Ok(context.throw(error))
 }
 
@@ -249,7 +249,7 @@ pub(crate) fn canonical_encoding(
             super::node_errors_shared_vm::decorate_range_error(
                 context,
                 error,
-                "ERR_ENCODING_NOT_SUPPORTED",
+                crate::modules::codes::ENCODING_NOT_SUPPORTED,
             )?;
             Err(context.throw(error))
         }

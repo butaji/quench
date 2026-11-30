@@ -1014,7 +1014,7 @@ fn require_for_module_inner(
     if specifier.starts_with("node:") && requested_builtin(context, &specifier).is_none() {
         let message = format!("No such built-in module: {specifier}");
         let error = context.error_rooted(&message)?;
-        let code = context.string_rooted("ERR_UNKNOWN_BUILTIN_MODULE");
+        let code = context.string_rooted(crate::modules::codes::UNKNOWN_BUILTIN_MODULE);
         set(context, error, "code", code)?;
         return Err(context.throw(error));
     }
@@ -1837,7 +1837,7 @@ pub(crate) fn builtin_require(context: &mut Context<'_>, id: &str) -> Result<Roo
         return cached_builtin(context, builtin);
     }
     let error = context.error_rooted(&format!("No such built-in module: {id}"))?;
-    crate::modules::node_errors_shared_vm::decorate_error(context, error, "ERR_UNKNOWN_BUILTIN_MODULE")?;
+    crate::modules::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::UNKNOWN_BUILTIN_MODULE)?;
     Err(context.throw(error))
 }
 
@@ -2598,7 +2598,7 @@ fn specifier(
         Some(_) => {
             let error = context
                 .type_error_rooted("The argument 'id' must be a non-empty string. Received ''")?;
-            let code = context.string_rooted("ERR_INVALID_ARG_VALUE");
+            let code = context.string_rooted(crate::modules::codes::INVALID_ARG_VALUE);
             set(context, error, "code", code)?;
             Err(context.throw(error))
         }
@@ -2622,7 +2622,7 @@ fn specifier(
             let error = context.type_error_rooted(&format!(
                 "The \"{name}\" argument must be of type string. Received {received}"
             ))?;
-            let code = context.string_rooted("ERR_INVALID_ARG_TYPE");
+            let code = context.string_rooted(crate::modules::codes::INVALID_ARG_TYPE);
             set(context, error, "code", code)?;
             Err(context.throw(error))
         }
@@ -3090,7 +3090,7 @@ fn require_es_module(context: &mut Context<'_>, filename: &Path, parent: Option<
             crate::modules::node_errors_shared_vm::decorate_error(
                 context,
                 error,
-                "ERR_REQUIRE_ASYNC_MODULE",
+                crate::modules::codes::REQUIRE_ASYNC_MODULE,
             )?;
             if let Some(stack) = stack {
                 let key = context.string_rooted("requireStack");
@@ -3110,7 +3110,7 @@ fn require_es_module(context: &mut Context<'_>, filename: &Path, parent: Option<
             message.push_str(" A cycle involving require(esm) is not allowed to maintain invariants mandated by the ECMAScript specification. Try making at least part of the dependency in the graph lazily loaded.");
             return Err(require_module_error(
                 context,
-                "ERR_REQUIRE_CYCLE_MODULE",
+                crate::modules::codes::REQUIRE_CYCLE_MODULE,
                 &message,
             )?);
         }
@@ -3170,7 +3170,7 @@ fn load_with_resolution(
         }
         return Err(require_module_error(
             context,
-            "ERR_REQUIRE_CYCLE_MODULE",
+            crate::modules::codes::REQUIRE_CYCLE_MODULE,
             &message,
         )?);
     }

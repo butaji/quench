@@ -81,7 +81,7 @@ fn finish(
                 "Cannot create a string longer than 0x{:x} characters",
                 super::string_decoder_codec::MAX_STRING_BYTES
             );
-            Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &message))
+            Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &message))
         }
     }
 }
@@ -193,7 +193,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     let Some(name) = name else {
         let text = c.to_string(encoding)?;
         let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_UNKNOWN_ENCODING")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::UNKNOWN_ENCODING)?;
         return Err(c.throw(error));
     };
     let name_root = c.string_rooted(name);
@@ -211,7 +211,7 @@ fn native_state(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError
     let state = if c.is_object_rooted(this)? { c.get_property_rooted(this, key)? } else { c.undefined() };
     if !c.truthy_rooted(state)? {
         let error = c.type_error_rooted("Value of \"this\" must be of type StringDecoder")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
         return Err(c.throw(error));
     }
     Ok(state)

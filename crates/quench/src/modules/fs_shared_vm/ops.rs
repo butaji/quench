@@ -122,7 +122,7 @@ impl Op {
             Self::Access => access(c, args),
             Self::Exists => super::stats::exists(c, args, flavor),
             Self::Chmod => chmod(c, args),
-            Self::Lchmod => Err(failure::plain(c, "ERR_METHOD_NOT_IMPLEMENTED", "The lchmod() method is not implemented", false)),
+            Self::Lchmod => Err(failure::plain(c, crate::modules::codes::METHOD_NOT_IMPLEMENTED, "The lchmod() method is not implemented", false)),
             Self::Fchmod => fchmod(c, args),
             Self::Chown => chown(c, args, Some(Follow::Yes)),
             Self::Lchown => chown(c, args, Some(Follow::No)),
@@ -214,12 +214,12 @@ pub(crate) fn valid_mode(c: &mut Context<'_>, mode: RootId, maximum: i32, defaul
     }
     let Some(number) = c.rooted_value(mode).and_then(|value| value.as_number()) else {
         let error = c.type_error_rooted("mode must be int32 or null/undefined")?;
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(c.throw(error));
     };
     let mode = number.trunc();
     if !(0.0..=f64::from(maximum)).contains(&mode) {
-        return Err(failure::plain(c, "ERR_OUT_OF_RANGE", &format!("mode is out of range: >= 0 && <= {maximum}"), true));
+        return Err(failure::plain(c, crate::modules::codes::OUT_OF_RANGE, &format!("mode is out of range: >= 0 && <= {maximum}"), true));
     }
     Ok(mode as i32)
 }
@@ -675,7 +675,7 @@ fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
     if !is_nullish(c, link_type) && !matches!(c.string_text(link_type)?.as_deref(), Some("dir" | "file" | "junction")) {
         let received = c.to_string(link_type)?;
         let message = format!("Symlink type must be one of \"dir\", \"file\", or \"junction\". Received \"{received}\"");
-        return Err(failure::plain(c, "ERR_FS_INVALID_SYMLINK_TYPE", &message, false));
+        return Err(failure::plain(c, crate::modules::codes::FS_INVALID_SYMLINK_TYPE, &message, false));
     }
     let result = std::os::unix::fs::symlink(&target.io, &path.io);
     Ok(completed(c, result, Syscall::between("symlink", &target.shown, &path.shown)))
@@ -1091,7 +1091,7 @@ fn read_to_end(c: &mut Context<'_>, fd: i32) -> Result<Vec<u8>, RootedError> {
 }
 
 fn too_large(c: &mut Context<'_>, size: u64) -> RootedError {
-    failure::plain(c, "ERR_FS_FILE_TOO_LARGE", &format!("File size ({size}) is greater than 2 GiB"), true)
+    failure::plain(c, crate::modules::codes::FS_FILE_TOO_LARGE, &format!("File size ({size}) is greater than 2 GiB"), true)
 }
 
 pub(crate) fn read_whole(c: &mut Context<'_>, file: &FileArgument, flags: i32) -> Result<Vec<u8>, RootedError> {

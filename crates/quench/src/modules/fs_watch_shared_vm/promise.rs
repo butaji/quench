@@ -57,7 +57,7 @@ fn option_boolean(
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
     Ok(())
@@ -76,7 +76,7 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     let rule = if !number.is_finite() || number.fract() != 0.0 {
@@ -92,12 +92,12 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
         crate::modules::node_errors_shared_vm::decorate_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
         crate::modules::node_errors_shared_vm::hide_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
         return Err(context.throw(error));
     }
@@ -154,12 +154,12 @@ pub(super) fn create(
         crate::modules::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         crate::modules::node_errors_shared_vm::hide_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         return Err(context.throw(error));
     }
@@ -369,7 +369,7 @@ pub(crate) fn event(
         let overflow = get(context, options, "overflow")?;
         if context.string_text(overflow)?.as_deref() == Some("error") {
             clear_queue(context, queue)?;
-            let error = plain_coded(context, Plain::Error, "ERR_FS_WATCH_QUEUE_OVERFLOW", &format!("fs.watch() queued more than {capacity} events"))?;
+            let error = plain_coded(context, Plain::Error, crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW, &format!("fs.watch() queued more than {capacity} events"))?;
             define(context,record, "error", error)?;
             call(context, "push", queue, &[record])?;
             settle(context, data)?;

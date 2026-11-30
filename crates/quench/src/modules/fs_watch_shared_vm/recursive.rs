@@ -109,7 +109,7 @@ fn boolean_option(
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
     Ok(())
@@ -156,7 +156,7 @@ pub(crate) fn initialize(
         crate::modules::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         return Err(context.throw(error));
     }
@@ -222,7 +222,7 @@ pub(crate) fn promise_watch(
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
     let recursive = get(context, options, "recursive")?;

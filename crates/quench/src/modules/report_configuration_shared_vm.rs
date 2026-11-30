@@ -254,7 +254,7 @@ fn validate_signal(context: &mut Context<'_>, name: &str) -> Result<(), RootedEr
         ""
     };
     let error = context.type_error_rooted(&format!("Unknown signal: {name}{hint}"))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_UNKNOWN_SIGNAL")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::UNKNOWN_SIGNAL)?;
     Err(context.throw(error))
 }
 
@@ -339,7 +339,7 @@ const API_EVENT: &str = "JavaScript API";
 /// `ERR_SYNTHETIC`, the error a report without one describes the stack of.
 fn synthetic_error(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error = context.error_rooted("JavaScript Callstack")?;
-    super::node_errors_shared_vm::decorate_error(context, error, "ERR_SYNTHETIC")?;
+    super::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::SYNTHETIC)?;
     Ok(error)
 }
 

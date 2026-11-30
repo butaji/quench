@@ -36,7 +36,7 @@ pub(crate) fn set_uncaught_exception_capture_callback(
             super::super::node_errors_shared_vm::decorate_error(
                 context,
                 error,
-                "ERR_UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET",
+                crate::modules::codes::UNCAUGHT_EXCEPTION_CAPTURE_ALREADY_SET,
             )?;
             return Err(context.throw(error));
         }

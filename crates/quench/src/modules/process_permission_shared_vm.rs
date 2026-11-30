@@ -139,7 +139,7 @@ fn reference_path(c: &mut Context<'_>, scope: &str, reference: RootId) -> Result
         let protocol = get(c, reference, "protocol")?;
         if c.string_text(protocol)?.as_deref() != Some(FILE_SCHEME) {
             let error = c.type_error_rooted("The URL must use the file: scheme")?;
-            super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_URL_SCHEME")?;
+            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_URL_SCHEME)?;
             return Err(c.throw(error));
         }
         let undefined = c.undefined();
@@ -271,7 +271,7 @@ pub(crate) fn drop_permission(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
     let target = reference_path(c, &name, reference)?;
     if !MODEL.with_borrow(|model| model.enabled || model.audit) {
         let error = c.error_rooted("Cannot drop permissions when permission is not enabled")?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_ACCESS_DENIED")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::ACCESS_DENIED)?;
         return Err(c.throw(error));
     }
     let scopes: Vec<&'static Scope> = if name == FILESYSTEM {

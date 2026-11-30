@@ -157,7 +157,7 @@ pub(crate) fn kill(
                 context.to_string(signal)?
             };
             let error = context.type_error_rooted(&format!("Unknown signal: {message}"))?;
-            return Err(throw_with_code(context, error, "ERR_UNKNOWN_SIGNAL"));
+            return Err(throw_with_code(context, error, crate::modules::codes::UNKNOWN_SIGNAL));
         }
         KillSignal::Name(signal)
     };

@@ -26,11 +26,11 @@ pub(crate) fn error(context: &mut NativeContext<'_>, failure: Failure) -> Rooted
         Failure::Search(stack, _) => super::crypto_error_shared_vm::list(context, stack),
         Failure::Operation(stack) => super::crypto_error_shared_vm::decorated(context, stack),
         Failure::Initialize => {
-            throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Failure to initialize engine")
+            throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Failure to initialize engine")
         }
         #[cfg(not(quench_openssl_engine))]
         Failure::Unsupported => {
-            throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_CUSTOM_ENGINE_NOT_SUPPORTED", "Custom engines not supported by this OpenSSL")
+            throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_CUSTOM_ENGINE_NOT_SUPPORTED, "Custom engines not supported by this OpenSSL")
         }
     }
 }

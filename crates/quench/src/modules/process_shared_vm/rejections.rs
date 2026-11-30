@@ -206,7 +206,7 @@ fn unhandled_rejection_exception(
             program,
             exception,
             "code",
-            "ERR_UNHANDLED_REJECTION",
+            crate::modules::codes::UNHANDLED_REJECTION,
         )?;
         set_rooted_text_property(
             runtime,

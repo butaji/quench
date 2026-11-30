@@ -3,7 +3,7 @@
 use crate::modules::js::{arg, Context};
 use quench_runtime::{RootId, RootedError};
 
-const NOT_IN_SEA: &str = "ERR_NOT_IN_SINGLE_EXECUTABLE_APPLICATION";
+const NOT_IN_SEA: &str = crate::modules::codes::NOT_IN_SINGLE_EXECUTABLE_APPLICATION;
 const NOT_IN_SEA_MESSAGE: &str = "Operation cannot be invoked when not in a single-executable application";
 
 /// lib/sea.js's exports in its order.

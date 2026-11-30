@@ -109,7 +109,7 @@ pub(crate) fn decode(
     let handle = args[0];
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[1])? else {
         let e = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, e, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(c, e, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(c.throw(e));
     };
     let flags = c.to_number(args[2])? as u32;
@@ -144,7 +144,7 @@ pub(crate) fn decode(
             super::node_errors_shared_vm::decorate_type_error(
                 c,
                 e,
-                "ERR_ENCODING_INVALID_ENCODED_DATA",
+                crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
             )?;
             Err(c.throw(e))
         }

@@ -1303,7 +1303,7 @@ fn reject_cwd_null(
     let undefined = context.undefined();
     let detail = context.call_rooted(inspect, undefined, &[value])?;
     let detail = context.to_string(detail)?;
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!("The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}")))
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!("The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}")))
 }
 
 fn property_string(
@@ -1553,7 +1553,7 @@ pub(crate) fn sync_kill_signal(
             return Ok(signal);
         }
         let value = context.to_string(value)?;
-        Err(throw_plain_coded(context, Plain::TypeError, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {value}")))
+        Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {value}")))
     }
     #[cfg(not(target_os = "linux"))]
     Ok(libc::SIGTERM)

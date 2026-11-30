@@ -105,7 +105,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// `THROW_AND_RETURN_UNLESS_BUFFER`: the byte length of an ArrayBufferView.
 fn view_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     if !c.has_builtin_brand_rooted(value, BuiltinBrand::ArrayBufferView)? {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "argument must be a buffer"));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "argument must be a buffer"));
     }
     Ok(byte_length(c, value))
 }
@@ -125,7 +125,7 @@ fn string_units(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedEr
 
 /// The TypeError a binding that takes a string throws for any other argument.
 fn not_a_string(c: &mut Context<'_>) -> RootedError {
-    throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "argument must be a string")
+    throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "argument must be a string")
 }
 
 /// `ParseArrayIndex`: `default` for undefined, `None` for a negative integer.
@@ -138,7 +138,7 @@ fn parse_array_index(c: &mut Context<'_>, value: RootId, default: usize) -> Resu
 }
 
 fn index(c: &mut Context<'_>, value: RootId, default: usize) -> Result<usize, RootedError> {
-    parse_array_index(c, value, default)?.ok_or_else(|| throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "Index out of range"))
+    parse_array_index(c, value, default)?.ok_or_else(|| throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "Index out of range"))
 }
 
 /// `Value::IntegerValue`: ToNumber truncated toward zero, NaN as zero.
@@ -170,7 +170,7 @@ fn encoding_id(c: &mut Context<'_>, args: &[RootId], position: usize) -> Result<
 
 /// `StringBytes::Encode`: decoded bytes as a string, within the engine's length limit.
 pub(crate) fn decode_bytes(c: &mut Context<'_>, bytes: &[u8], encoding: &str) -> Result<RootId, RootedError> {
-    decoded_string(c, bytes, encoding).ok_or_else(|| throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS)))
+    decoded_string(c, bytes, encoding).ok_or_else(|| throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS)))
 }
 
 /// `bytes` decoded under `encoding` as a string, or `None` past the longest string.
@@ -221,7 +221,7 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
         return Ok(c.string_rooted(""));
     }
     if end > length {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "Index out of range"));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "Index out of range"));
     }
     // The text leaves the buffer's borrow as an owned copy before the string is made.
     let decoded = c.with_buffer_bytes_rooted(view, |bytes| {
@@ -233,7 +233,7 @@ fn slice(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     match decoded.flatten() {
         Some(Ok(text)) => Ok(c.decoded_string_rooted(&text)),
         Some(Err(units)) => Ok(c.string_units_rooted(&units)),
-        None => Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS))),
+        None => Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &format!("Cannot create a string longer than 0x{:x} characters", Context::MAX_STRING_CODE_UNITS))),
     }
 }
 
@@ -273,7 +273,7 @@ fn write(c: &mut Context<'_>, args: &[RootId], encoding: &str) -> Result<RootId,
     let offset = arg(c, args, 2);
     let offset = index(c, offset, 0)?;
     if offset > length {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_BUFFER_OUT_OF_BOUNDS", "\"offset\" is outside of buffer bounds"));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::BUFFER_OUT_OF_BOUNDS, "\"offset\" is outside of buffer bounds"));
     }
     let remaining = length - offset;
     let capacity = arg(c, args, 3);
@@ -382,10 +382,10 @@ pub(crate) fn compare_offset(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     }
     let [target_start, source_start, target_end, source_end] = bounds;
     if source_start > source_length {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "The value of \"sourceStart\" is out of range."));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "The value of \"sourceStart\" is out of range."));
     }
     if target_start > target_length {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "The value of \"targetStart\" is out of range."));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "The value of \"targetStart\" is out of range."));
     }
     let source_span = source_end.saturating_sub(source_start);
     let target_span = target_end.saturating_sub(target_start);

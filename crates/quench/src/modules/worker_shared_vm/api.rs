@@ -296,7 +296,7 @@ fn emit_init(c: &mut Context<'_>, resource: RootId, kind: &str) -> Result<(), Ro
 
 /// `new MessagePort()`: ports are made only by channels and transfers.
 pub(crate) fn port_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    Err(coded(c, true, "ERR_CONSTRUCT_CALL_INVALID", "Constructor cannot be called"))
+    Err(coded(c, true, crate::modules::codes::CONSTRUCT_CALL_INVALID, "Constructor cannot be called"))
 }
 
 /// The transfer list of `postMessage(value, transferList)` or of a Worker's options: an
@@ -313,7 +313,7 @@ fn transfer_list(c: &mut Context<'_>, list: RootId, unwrap_options: bool) -> Res
         }
     }
     if !is_iterable(c, list)? {
-        return Err(coded(c, true, "ERR_INVALID_ARG_TYPE", "Optional transferList argument must be an iterable"));
+        return Err(coded(c, true, crate::modules::codes::INVALID_ARG_TYPE, "Optional transferList argument must be an iterable"));
     }
     let iterator = c.iterator_rooted(list)?;
     let mut items = Vec::new();
@@ -540,7 +540,7 @@ pub(super) fn dispatch_close(c: &mut Context<'_>, port: RootId) -> Result<(), Ro
 pub(crate) fn receive_message_on_port(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let port = arg(c, args, 0);
     let Some(id) = port_id(c, port)? else {
-        return Err(coded(c, true, "ERR_INVALID_ARG_TYPE", "The \"port\" argument must be a MessagePort instance"));
+        return Err(coded(c, true, crate::modules::codes::INVALID_ARG_TYPE, "The \"port\" argument must be a MessagePort instance"));
     };
     super::receive(c, id)
 }
@@ -572,7 +572,7 @@ fn broadcast_record(c: &mut Context<'_>, receiver: RootId) -> Result<RootId, Roo
     let channel = member(c, member::BROADCAST_CHANNEL)?;
     match record {
         Some(record) if c.instance_of_rooted(receiver, channel)? => Ok(record),
-        _ => Err(coded(c, true, "ERR_INVALID_THIS", "Value of \"this\" must be of type BroadcastChannel")),
+        _ => Err(coded(c, true, crate::modules::codes::INVALID_THIS, "Value of \"this\" must be of type BroadcastChannel")),
     }
 }
 
@@ -678,7 +678,7 @@ pub(crate) fn worker_getter(c: &mut Context<'_>, receiver: RootId, _: &[RootId])
 
 /// A Worker method Quench answers as Node does for a worker no longer running.
 pub(crate) fn worker_not_running(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let error = coded(c, false, "ERR_WORKER_NOT_RUNNING", "Worker instance not running");
+    let error = coded(c, false, crate::modules::codes::WORKER_NOT_RUNNING, "Worker instance not running");
     let promise = c.pending_promise_rooted()?;
     if let Some(reason) = error.exception {
         c.reject_promise_rooted(promise, reason)?;
@@ -694,7 +694,7 @@ fn worker_entry(c: &mut Context<'_>, filename: RootId, is_eval: bool) -> Result<
     if c.is_object_rooted(filename)? && c.instance_of_rooted(filename, url_class)? {
         let protocol = get(c, filename, "protocol")?;
         if c.string_text(protocol)?.as_deref() != Some("file:") {
-            return Err(coded(c, true, "ERR_WORKER_UNSUPPORTED_OPERATION", "Unsupported Worker URL protocol"));
+            return Err(coded(c, true, crate::modules::codes::WORKER_UNSUPPORTED_OPERATION, "Unsupported Worker URL protocol"));
         }
         let to_path = get(c, url, "fileURLToPath")?;
         let path = c.call_rooted(to_path, url, &[filename])?;
@@ -712,7 +712,7 @@ fn worker_entry(c: &mut Context<'_>, filename: RootId, is_eval: bool) -> Result<
         let message = format!(
             "The worker script or module filename must be an absolute path or a relative path starting with './' or '../'. Received \"{text}\""
         );
-        return Err(coded(c, true, "ERR_WORKER_PATH", &message));
+        return Err(coded(c, true, crate::modules::codes::WORKER_PATH, &message));
     }
     let text_root = c.string_rooted(&text);
     let resolved = call_method(c, path, "resolve", &[text_root])?;
@@ -755,7 +755,7 @@ fn worker_env(c: &mut Context<'_>, options: RootId) -> Result<Vec<(String, Strin
         let message = format!(
             "The \"options.env\" property must be of type object or one of undefined, null, or worker_threads.SHARE_ENV. Received {received}"
         );
-        return Err(coded(c, true, "ERR_INVALID_ARG_TYPE", &message));
+        return Err(coded(c, true, crate::modules::codes::INVALID_ARG_TYPE, &message));
     };
     let mut pairs = Vec::new();
     for key in c.enumerable_own_keys_rooted(source, false, true)? {
@@ -977,12 +977,12 @@ pub(super) fn adopt_environment(c: &mut Context<'_>, inherited: RootId) -> Resul
 }
 
 pub(crate) fn move_message_port_to_context(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    Err(coded(c, false, "ERR_METHOD_NOT_IMPLEMENTED", "The moveMessagePortToContext() method is not implemented"))
+    Err(coded(c, false, crate::modules::codes::METHOD_NOT_IMPLEMENTED, "The moveMessagePortToContext() method is not implemented"))
 }
 
 /// `postMessageToThread`: Quench delivers no cross-thread messages outside ports.
 pub(crate) fn post_message_to_thread(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let error = coded(c, false, "ERR_WORKER_MESSAGING_FAILED", "Cannot find the destination thread or listener");
+    let error = coded(c, false, crate::modules::codes::WORKER_MESSAGING_FAILED, "Cannot find the destination thread or listener");
     let promise = c.pending_promise_rooted()?;
     if let Some(reason) = error.exception {
         c.reject_promise_rooted(promise, reason)?;

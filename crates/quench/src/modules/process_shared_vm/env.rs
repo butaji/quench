@@ -60,7 +60,7 @@ pub(crate) fn load_env_file(
                 return Err(throw_process_error(
                     context,
                     "The \"path\" argument must be of type string",
-                    "ERR_INVALID_ARG_TYPE",
+                    crate::modules::codes::INVALID_ARG_TYPE,
                     true,
                 )?);
             }
@@ -126,7 +126,7 @@ fn dotenv_permission_error(
     path: &str,
 ) -> RootedError {
     let message = "Access to this API has been restricted. Use --allow-fs-read to manage permissions.";
-    let error = match plain_coded(context, Plain::Error, "ERR_ACCESS_DENIED", message) {
+    let error = match plain_coded(context, Plain::Error, crate::modules::codes::ACCESS_DENIED, message) {
         Ok(error) => error,
         Err(error) => return error,
     };
@@ -150,7 +150,7 @@ fn dotenv_permission_error(
             context,
             error,
             "stack",
-            &format!("{stack}\n    code: 'ERR_ACCESS_DENIED',\n    permission: 'FileSystemRead',\n    resource: '{escaped}'"),
+            &format!("{stack}\n    code: '{code}',\n    permission: 'FileSystemRead',\n    resource: '{escaped}'", code = crate::modules::codes::ACCESS_DENIED),
         ) {
             return error;
         }
@@ -321,7 +321,7 @@ pub(crate) fn env_set(context: &mut NativeContext<'_>, _: RootId, args: &[RootId
 
 fn invalid_env_descriptor(context: &mut NativeContext<'_>, message: &str) -> Result<RootedError, RootedError> {
     let error = context.type_error_rooted(message)?;
-    Ok(throw_with_code(context, error, "ERR_INVALID_OBJECT_DEFINE_PROPERTY"))
+    Ok(throw_with_code(context, error, crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY))
 }
 
 /// `process.env`'s `defineProperty` trap: only configurable, writable, enumerable data

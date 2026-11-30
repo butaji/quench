@@ -119,7 +119,7 @@ fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let class = c.get_named_property_rooted(global, "URIError")?;
     let message = c.string_rooted("URI malformed");
     let error = c.construct_rooted(class, class, &[message])?;
-    let code = c.string_rooted("ERR_INVALID_URI");
+    let code = c.string_rooted(crate::modules::codes::INVALID_URI);
     c.assign_named_property_rooted(error, "code", code)?;
     Ok(c.throw(error))
 }

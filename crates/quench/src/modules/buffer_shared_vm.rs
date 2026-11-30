@@ -267,17 +267,17 @@ pub(crate) fn from_vec(c: &mut Context<'_>, bytes: Vec<u8>) -> Result<RootId, Ro
 /// undefined means UTF-8, and only Node's encoding names are accepted.
 pub(crate) fn encode_bytes(c: &mut Context<'_>, input: RootId, encoding: Option<RootId>) -> Result<Vec<u8>, RootedError> {
     let Some(units) = c.string_code_units(input)? else {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"string\" argument must be of type string"));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"string\" argument must be of type string"));
     };
     let name = match encoding.filter(|encoding| !c.rooted_value(*encoding).is_some_and(|value| value.is_undefined())) {
         None => "utf8".to_owned(),
         Some(encoding) => match c.string_text(encoding)? {
             Some(name) => name,
-            None => return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"encoding\" argument must be of type string")),
+            None => return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"encoding\" argument must be of type string")),
         },
     };
     let Some(canonical) = super::buffer_codec::canonical_encoding(&name) else {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_UNKNOWN_ENCODING", &format!("Unknown encoding: {name}")));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::UNKNOWN_ENCODING, &format!("Unknown encoding: {name}")));
     };
     Ok(super::buffer_codec::encode_units(&units, canonical))
 }

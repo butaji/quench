@@ -111,7 +111,7 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     if number.fract() != 0.0 || !number.is_finite() || number < 0.0 || number > f64::from(u32::MAX)
@@ -125,8 +125,8 @@ fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, Roote
         let error = context.range_error_rooted(&format!(
             "The value of \"interval\" is out of range. It must be {requirement}. Received {detail}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, "ERR_OUT_OF_RANGE")?;
-        super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::hide_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(context.throw(error));
     }
     Ok((number as u32).max(MIN_POLL_INTERVAL_MS))
@@ -160,7 +160,7 @@ pub(crate) fn watch(
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
     let shared = node_state(context);

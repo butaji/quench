@@ -153,7 +153,7 @@ pub(crate) fn initialize_hook(
             .is_some_and(|v| v.is_undefined())
             && !context.is_callable_rooted(value)?
         {
-            return Err(throw_plain_coded(context, Plain::TypeError, "ERR_ASYNC_CALLBACK", &format!("hook.{} must be a function", kind.name())));
+            return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ASYNC_CALLBACK, &format!("hook.{} must be a function", kind.name())));
         }
     }
     let track = args
@@ -181,7 +181,7 @@ pub(crate) fn initialize_hook(
         context.assign_property_rooted(hook, key, value)?;
     }
     if no_promise && context.is_callable_rooted(promise)? {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false"));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, "The argument 'trackPromises' must not be false when promiseResolve is enabled. Received false"));
     }
     let key = get(context, api, "noPromiseKey")?;
     let value = context.boolean(no_promise);

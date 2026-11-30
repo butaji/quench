@@ -884,7 +884,7 @@ pub(crate) fn initialize_resource(
             && (-1.0..=super::util_shared_vm::MAX_SAFE_INTEGER).contains(&n)
     }) {
         let received = super::util_shared_vm::range_error_received(context, trigger)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_INVALID_ASYNC_ID", &format!("Invalid triggerAsyncId value: {received}")));
+        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::INVALID_ASYNC_ID, &format!("Invalid triggerAsyncId value: {received}")));
     }
     let trigger = number.unwrap() as i64;
     let id = identity.allocate_async_id();
@@ -905,7 +905,7 @@ pub(crate) fn initialize_resource(
             super::async_hook_registry_shared_vm::HookKind::Init,
         )
     {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_ASYNC_TYPE", "Invalid name for async \"type\": "));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ASYNC_TYPE, "Invalid name for async \"type\": "));
     }
     emit_init(context, receiver, &kind_text, id)?;
     Ok(receiver)
@@ -1127,5 +1127,5 @@ pub(super) fn invalid_function(
     context: &mut NativeContext<'_>,
     name: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!("The \"{name}\" argument must be a function")))
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!("The \"{name}\" argument must be a function")))
 }

@@ -12,7 +12,7 @@ use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
-const ERROR_CODE: &str = "ERR_ASSERTION";
+const ERROR_CODE: &str = crate::modules::codes::ASSERTION;
 const ERROR_NAME: &str = "AssertionError";
 /// `getSimpleDiff`'s bound on the inspected values' combined length.
 const MAX_SHORT_LENGTH: usize = 12;
@@ -285,7 +285,7 @@ fn options_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 pub(crate) fn assert_constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let Some(target) = c.new_target_rooted() else {
         let error = c.type_error_rooted("Class constructor Assert cannot be invoked without `new`")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_CONSTRUCT_CALL_REQUIRED")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::CONSTRUCT_CALL_REQUIRED)?;
         return Err(c.throw(error));
     };
     let options = c.null_object_rooted()?;
@@ -896,7 +896,7 @@ fn error_and_message(c: &mut Context<'_>, call: Invocation, thrown: Option<RootI
             };
             if let Some(detail) = ambiguous {
                 let failure = c.type_error_rooted(&format!("The \"error/message\" argument is ambiguous. {detail}"))?;
-                super::node_errors_shared_vm::decorate_type_error(c, failure, "ERR_AMBIGUOUS_ARGUMENT")?;
+                super::node_errors_shared_vm::decorate_type_error(c, failure, crate::modules::codes::AMBIGUOUS_ARGUMENT)?;
                 return Err(c.throw(failure));
             }
         }
@@ -1212,7 +1212,7 @@ fn awaiting(c: &mut Context<'_>, call: Invocation, args: &[RootId]) -> Result<Ro
             Ok(result) => {
                 let received = super::util_shared_vm::argument_type_description(c, result)?;
                 let error = c.type_error_rooted(&format!("Expected instance of Promise to be returned from the \"promiseFn\" function but got {received}."))?;
-                super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_RETURN_VALUE")?;
+                super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_RETURN_VALUE)?;
                 Err(c.throw(error))
             }
             Err(error) => Err(error),

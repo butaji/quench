@@ -209,7 +209,7 @@ fn encode_alpn_protocols(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
             )?;
             return Err(context.throw(error));
         }
@@ -231,7 +231,7 @@ fn validate_alpn_wire(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
             )?;
             return Err(context.throw(error));
         }
@@ -832,7 +832,7 @@ pub(crate) fn connect(
     // it rejects values below one and NaN, but applies no upper bound.
     if number < 1.0 || number.is_nan() {
         let received = super::super::util_shared_vm::range_error_received(context, min_dh_size)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
             "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"
         )));
     }

@@ -168,7 +168,7 @@ fn invalid_ip(
         detail(context, ip)?
     };
     let error = context.type_error_rooted(&format!("Invalid IP address: {ip}"))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_IP_ADDRESS")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_IP_ADDRESS)?;
     Ok(error)
 }
 fn invalid_family(
@@ -194,7 +194,7 @@ fn invalid_family(
     super::node_errors_shared_vm::decorate_range_error(
         context,
         error,
-        "ERR_INVALID_ADDRESS_FAMILY",
+        crate::modules::codes::INVALID_ADDRESS_FAMILY,
     )?;
     define(context, error, "host", host)?;
     define(context, error, "port", port)?;
@@ -383,7 +383,7 @@ pub(crate) fn set_default(
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     node_state(context)

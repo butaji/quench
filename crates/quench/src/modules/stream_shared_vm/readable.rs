@@ -378,7 +378,7 @@ fn new_high_water_mark(c: &mut Context<'_>, n: f64) -> Result<f64, RootedError> 
         let value = c.number(n);
         let received = super::super::util_shared_vm::range_error_received(c, value)?;
         let error = c.range_error_rooted(&format!("The value of \"size\" is out of range. It must be <= 1GiB. Received {received}"))?;
-        super::super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+        super::super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(c.throw(error));
     }
     Ok(f64::from((n as u32).next_power_of_two()))

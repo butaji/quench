@@ -1,9 +1,11 @@
 //! Node's coded error prototypes and shared private brand.
 
+pub(crate) mod codes;
+
 use crate::modules::js::{get, node_state};
 use quench_runtime::{DescriptorFields, NativeContext, RootId, RootedError};
 
-const INVALID_ARGUMENT_TYPE: &str = "ERR_INVALID_ARG_TYPE";
+const INVALID_ARGUMENT_TYPE: &str = crate::modules::codes::INVALID_ARG_TYPE;
 pub(crate) struct NodeErrorApi {
     brand: RootId,
     prototypes: std::collections::HashMap<(&'static str, ErrorClass, ErrorPresentation), RootId>,

@@ -542,7 +542,7 @@ fn path_type_error(
     name: &str,
     received: &str,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
         "The \"{name}\" argument must be of type string. Received {received}"
     )))
 }
@@ -568,7 +568,7 @@ fn format_operation_result(
         } else {
             "an instance of Object".to_owned()
         };
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
             "The \"pathObject\" argument must be of type object. Received {received}"
         )));
     }

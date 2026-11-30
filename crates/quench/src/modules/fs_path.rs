@@ -37,7 +37,7 @@ pub(super) fn validate(
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     if has_null {
@@ -50,7 +50,7 @@ pub(super) fn validate(
         return Err(super::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?);
     }
     Ok(value)

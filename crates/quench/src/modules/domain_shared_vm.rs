@@ -167,7 +167,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let error = c.error_rooted(
             "A callback was registered through process.setUncaughtExceptionCaptureCallback(), which is mutually exclusive with using the `domain` module",
         )?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_DOMAIN_CALLBACK_NOT_AVAILABLE")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CALLBACK_NOT_AVAILABLE)?;
         return Err(c.throw(error));
     }
     let state = c.null_object_rooted()?;
@@ -501,7 +501,7 @@ pub(crate) fn emitter_emit(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             provided
         } else {
             let error = c.error_rooted("Unhandled error.")?;
-            super::node_errors_shared_vm::decorate_error(c, error, "ERR_UNHANDLED_ERROR")?;
+            super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::UNHANDLED_ERROR)?;
             error
         };
         if c.is_object_rooted(error)? {
@@ -593,7 +593,7 @@ pub(crate) fn refuse_capture(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Re
     let error = c.error_rooted(
         "The `domain` module is in use, which is mutually exclusive with calling process.setUncaughtExceptionCaptureCallback()",
     )?;
-    super::node_errors_shared_vm::decorate_error(c, error, "ERR_DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE")?;
+    super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DOMAIN_CANNOT_SET_UNCAUGHT_EXCEPTION_CAPTURE)?;
     let stack = get(c, error, "stack")?;
     let stack = c.to_string(stack)?;
     let require_stack = get(c, state, STATE_REQUIRE_STACK)?;

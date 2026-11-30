@@ -74,7 +74,7 @@ pub(crate) fn hrtime(
             let error = context.range_error_rooted(&format!(
                 "The value of \"time\" is out of range. It must be 2. Received {length}"
             ))?;
-            return Err(throw_with_code(context, error, "ERR_OUT_OF_RANGE"));
+            return Err(throw_with_code(context, error, crate::modules::codes::OUT_OF_RANGE));
         }
         let mut part = |index: &str| -> Result<f64, RootedError> {
             let key = context.string_rooted(index);
@@ -134,7 +134,7 @@ pub(crate) fn chdir(
 }
 
 fn chdir_type_error(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"directory\" argument must be of type string"))
+    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"directory\" argument must be of type string"))
 }
 
 /// The process binding's raw `umask(mask)`: an explicit undefined mask reads it, as none does.
@@ -171,7 +171,7 @@ pub(crate) fn umask(
                 let error = context.type_error_rooted(&format!(
                     "The \"mask\" argument is invalid. Received {text}"
                 ))?;
-                return Err(throw_with_code(context, error, "ERR_INVALID_ARG_VALUE"));
+                return Err(throw_with_code(context, error, crate::modules::codes::INVALID_ARG_VALUE));
             }
         }
     } else {
@@ -181,7 +181,7 @@ pub(crate) fn umask(
         return Err(throw_plain_coded(
             context,
             Plain::TypeError,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
             "The \"mask\" argument must be of type number or string",
         ));
     };

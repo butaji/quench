@@ -107,7 +107,7 @@ pub(crate) fn invoke(
         let error = if context.truthy_rooted(value)? {
             value
         } else {
-            let error = plain_coded(context, Plain::Error, "ERR_FALSY_VALUE_REJECTION", "Promise was rejected with falsy value")?;
+            let error = plain_coded(context, Plain::Error, crate::modules::codes::FALSY_VALUE_REJECTION, "Promise was rejected with falsy value")?;
             set(context, error, "reason", value)?;
             error
         };

@@ -156,7 +156,7 @@ pub(super) fn coded_error(c: &mut Context<'_>, range: bool, code: &'static str, 
 }
 
 pub(super) fn illegal_constructor(c: &mut Context<'_>) -> RootedError {
-    coded_error(c, false, "ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor")
+    coded_error(c, false, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor")
 }
 
 /// `ERR_OUT_OF_RANGE`: `The value of "<name>" is out of range. It must be <requirement>.`
@@ -166,7 +166,7 @@ pub(super) fn out_of_range(c: &mut Context<'_>, name: &str, requirement: &str, v
         Err(error) => return error,
     };
     let message = format!("The value of \"{name}\" is out of range. It must be {requirement}. Received {received}");
-    coded_error(c, true, "ERR_OUT_OF_RANGE", &message)
+    coded_error(c, true, crate::modules::codes::OUT_OF_RANGE, &message)
 }
 
 pub(super) fn type_error_arg(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> RootedError {

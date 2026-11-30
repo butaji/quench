@@ -664,7 +664,7 @@ fn system_error_number(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, Root
         let error = c.range_error_rooted(&format!(
             "The value of \"err\" is out of range. It must be a negative integer. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(c.throw(error));
     }
     Ok(number)

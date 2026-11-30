@@ -124,7 +124,7 @@ pub(crate) fn timed_out(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<
     define(c, state, "done", yes)?;
     clear(c, state)?;
     let error = c.error_rooted(TIMED_OUT)?;
-    crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_TEST_FAILURE")?;
+    crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TEST_FAILURE)?;
     let failure = c.string_rooted(TIMEOUT_FAILURE);
     define(c, error, "failureType", failure)?;
     let key = c.string_rooted("cause");

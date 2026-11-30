@@ -192,7 +192,7 @@ pub(crate) fn initialize(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
             )?;
             return Err(context.throw(error));
         };
@@ -219,7 +219,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
                 )?;
                 return Err(context.throw(error));
             }
@@ -228,7 +228,7 @@ pub(crate) fn initialize(
                 super::super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_TLS_INVALID_PROTOCOL_METHOD",
+                    crate::modules::codes::TLS_INVALID_PROTOCOL_METHOD,
                 )?;
                 return Err(context.throw(error));
             }

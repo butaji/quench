@@ -455,7 +455,7 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
         let error = c.range_error_rooted(&format!(
             "The value of \"msecs\" is out of range. It must be a non-negative finite number. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(c.throw(error));
     }
     if !is_undefined(c, callback) {
@@ -712,7 +712,7 @@ pub(crate) fn socket_get_type_of_service(c: &mut Context<'_>, this: RootId, _: &
 pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let handle = get(c, this, "_handle")?;
     if !c.truthy_rooted(handle)? {
-        let error = coded(c, "ERR_SOCKET_CLOSED", "Socket is closed")?;
+        let error = coded(c, crate::modules::codes::SOCKET_CLOSED, "Socket is closed")?;
         call_method(c, this, "destroy", &[error])?;
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;

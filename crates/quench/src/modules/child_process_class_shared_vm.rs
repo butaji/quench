@@ -158,7 +158,7 @@ fn signal_number(c: &mut Context<'_>, signal: RootId) -> Result<RootId, RootedEr
         }
     }
     let shown = c.to_string(signal)?;
-    Err(super::node_errors_shared_vm::throw_coded_type_error(c, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {shown}")))
+    Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {shown}")))
 }
 
 pub(crate) fn kill(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -629,7 +629,7 @@ pub(crate) fn spawn_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         if c.string_text(word)?.is_some_and(|text| text.contains('\0')) {
             return Err(super::node_errors_shared_vm::throw_coded_type_error(
                 c,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
                 &format!("The argument 'args[{index}]' must be a string without null bytes."),
             ));
         }

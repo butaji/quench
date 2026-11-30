@@ -32,7 +32,7 @@ pub(crate) fn sqlite_error(c: &mut Context<'_>, message: &str, code: i32) -> Roo
 
 fn decorate_sqlite_error(c: &mut Context<'_>, message: &str, code: i32) -> Result<RootId, RootedError> {
     let error = c.error_rooted(message)?;
-    decorate_error(c, error, "ERR_SQLITE_ERROR")?;
+    decorate_error(c, error, crate::modules::codes::SQLITE_ERROR)?;
     let errcode = c.number(f64::from(code));
     put(c, error, "errcode", errcode)?;
     let errstr = c.string_rooted(errstr(code));
@@ -86,7 +86,7 @@ fn to_sql(c: &mut Context<'_>, value: RootId, label: &str) -> Result<Value, Root
             Some(bytes) => Ok(Value::Blob(bytes)),
             None => {
                 let message = format!("Provided value cannot be bound to SQLite parameter {label}.");
-                Err(throw(c, Failure::Type("ERR_INVALID_ARG_TYPE", message)))
+                Err(throw(c, Failure::Type(crate::modules::codes::INVALID_ARG_TYPE, message)))
             }
         },
     }
@@ -105,7 +105,7 @@ fn bigint_value(c: &mut Context<'_>, value: RootId) -> Result<Value, RootedError
     let text = c.to_string(value)?;
     match text.parse::<i64>() {
         Ok(integer) => Ok(Value::from_i64(integer)),
-        Err(_) => Err(throw(c, Failure::Type("ERR_INVALID_ARG_VALUE", "BigInt value is too large to bind.".to_owned()))),
+        Err(_) => Err(throw(c, Failure::Type(crate::modules::codes::INVALID_ARG_VALUE, "BigInt value is too large to bind.".to_owned()))),
     }
 }
 
@@ -139,7 +139,7 @@ fn named(c: &mut Context<'_>, object: RootId, index: usize) -> Result<Vec<(usize
         let name = c.string_text(key)?.unwrap_or_default();
         let Some(position) = with_state(c, |state| resolve(&state.statements[index], &name)) else {
             let message = format!("Unknown named parameter '{name}'");
-            return Err(throw(c, Failure::Coded("ERR_INVALID_STATE", message)));
+            return Err(throw(c, Failure::Coded(crate::modules::codes::INVALID_STATE, message)));
         };
         let value = c.get_property_rooted(object, key)?;
         let converted = to_sql(c, value, &position.to_string())?;
@@ -196,7 +196,7 @@ fn integer_value(c: &mut Context<'_>, integer: i64, big: bool) -> Outcome {
     }
     if integer.unsigned_abs() > MAX_SAFE_INTEGER {
         let message = format!("Value is too large to be represented as a JavaScript number: {integer}");
-        return Err(throw(c, Failure::Range("ERR_OUT_OF_RANGE", message)));
+        return Err(throw(c, Failure::Range(crate::modules::codes::OUT_OF_RANGE, message)));
     }
     Ok(c.number(integer as f64))
 }

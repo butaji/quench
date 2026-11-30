@@ -130,7 +130,7 @@ fn property(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) 
         Member::ReadBigInts => set_flag(c, this, args, "readBigInts", |entry, on| entry.read_big_ints = on),
         Member::AllowBareNamed => set_flag(c, this, args, "allowBareNamedParameters", |entry, on| entry.allow_bare = on),
         Member::ReturnArrays => set_flag(c, this, args, "returnArrays", |entry, on| entry.return_arrays = on),
-        _ => Err(throw_coded_error(c, "ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor")),
+        _ => Err(throw_coded_error(c, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor")),
     }
 }
 

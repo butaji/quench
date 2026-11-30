@@ -103,7 +103,7 @@ pub(crate) fn coded_type_error(c: &mut Context<'_>, message: &str, code: &'stati
 /// `ERR_INVALID_URL` with the input and, when given, the base.
 pub(crate) fn invalid_url(c: &mut Context<'_>, input: &str, base: Option<&str>) -> Result<RootedError, RootedError> {
     let error = c.type_error_rooted("Invalid URL")?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_URL")?;
+    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_URL)?;
     let input = c.string_rooted(input);
     c.assign_named_property_rooted(error, "input", input)?;
     if let Some(base) = base {
@@ -120,7 +120,7 @@ fn missing_args(c: &mut Context<'_>, names: &[&str]) -> Result<RootedError, Root
         [first, second] => (format!("{first} and {second}"), "arguments"),
         _ => (quoted.join(", "), "arguments"),
     };
-    coded_type_error(c, &format!("The {list} {verb} must be specified"), "ERR_MISSING_ARGS")
+    coded_type_error(c, &format!("The {list} {verb} must be specified"), crate::modules::codes::MISSING_ARGS)
 }
 
 /// The URL `input` names against `base`; `None` when either does not parse.
@@ -499,7 +499,7 @@ fn load_pairs(c: &mut Context<'_>, list: RootId) -> Result<Pairs, RootedError> {
 fn this_pairs(c: &mut Context<'_>, this: RootId) -> Result<Pairs, RootedError> {
     match slots::read(c, this, LIST_SLOT)? {
         Some(list) => load_pairs(c, list),
-        None => Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParams", "ERR_INVALID_THIS")?),
+        None => Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParams", crate::modules::codes::INVALID_THIS)?),
     }
 }
 
@@ -517,7 +517,7 @@ fn commit(c: &mut Context<'_>, this: RootId, pairs: &Pairs) -> Result<(), Rooted
 }
 
 fn invalid_tuple(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
-    coded_type_error(c, "Each query pair must be an iterable [name, value] tuple", "ERR_INVALID_TUPLE")
+    coded_type_error(c, "Each query pair must be an iterable [name, value] tuple", crate::modules::codes::INVALID_TUPLE)
 }
 
 /// Whether `value` is a URLSearchParams.
@@ -555,7 +555,7 @@ fn pairs_from_object(c: &mut Context<'_>, init: RootId) -> Result<Pairs, RootedE
     let mut pairs = Pairs::new();
     if !type_of(c, method).is_nullish() {
         if !c.is_callable_rooted(method)? {
-            return Err(coded_type_error(c, "Query pairs must be iterable", "ERR_ARG_NOT_ITERABLE")?);
+            return Err(coded_type_error(c, "Query pairs must be iterable", crate::modules::codes::ARG_NOT_ITERABLE)?);
         }
         let iterator = c.iterator_rooted(init)?;
         while let Some(pair) = c.iterator_step_rooted(&iterator)? {
@@ -765,7 +765,7 @@ pub(crate) fn values(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<
 /// An iterator's (params, kind, position), the receiver check of its `next`.
 fn iterator_state(c: &mut Context<'_>, this: RootId) -> Result<(RootId, Kind, usize, RootId), RootedError> {
     let Some(state) = slots::read(c, this, ITERATOR_SLOT)? else {
-        return Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParamsIterator", "ERR_INVALID_THIS")?);
+        return Err(coded_type_error(c, "Value of \"this\" must be of type URLSearchParamsIterator", crate::modules::codes::INVALID_THIS)?);
     };
     let params = get(c, state, "0")?;
     let kind = get(c, state, "1")?;

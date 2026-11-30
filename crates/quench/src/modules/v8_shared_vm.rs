@@ -335,7 +335,7 @@ pub(crate) fn write_heap_snapshot(c: &mut Context<'_>, _: RootId, args: &[RootId
     };
     if let Err(error) = std::fs::write(&filename, EMPTY_HEAP_SNAPSHOT) {
         let message = format!("{error}, open '{filename}'");
-        return Err(coded_error(c, &message, "ERR_HEAP_SNAPSHOT_FAILED"));
+        return Err(coded_error(c, &message, crate::modules::codes::HEAP_SNAPSHOT_FAILED));
     }
     Ok(c.string_rooted(&filename))
 }
@@ -382,7 +382,7 @@ pub(crate) fn is_building_snapshot(c: &mut Context<'_>, _: RootId, _: &[RootId])
 
 /// The other `startupSnapshot` methods, which only a snapshot build may call.
 pub(crate) fn not_building_snapshot(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    Err(coded_error(c, NOT_BUILDING_SNAPSHOT, "ERR_NOT_BUILDING_SNAPSHOT"))
+    Err(coded_error(c, NOT_BUILDING_SNAPSHOT, crate::modules::codes::NOT_BUILDING_SNAPSHOT))
 }
 
 fn object_with_methods(c: &mut Context<'_>, methods: &[(&str, crate::host::shared_vm::MarkedOperation)]) -> Result<RootId, RootedError> {

@@ -411,7 +411,7 @@ pub(crate) fn operation(
             } else {
                 let kind = if op == "keySlots" { "KeyObject" } else { "CryptoKey" };
                 let message = format!("Value of \"this\" must be of type {kind}");
-                Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", &message))
+                Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_THIS, &message))
             }
         }
         #[cfg(quench_openssl_provider)]

@@ -724,7 +724,7 @@ fn unhandled_or_dispatch(
         return Err(context.throw(error));
     }
     let detail = super::console_format_shared_vm::inspect(context, error, Default::default())?;
-    let unhandled = plain_coded(context, Plain::Error, "ERR_UNHANDLED_ERROR", &format!("Unhandled error. ({detail})"))?;
+    let unhandled = plain_coded(context, Plain::Error, crate::modules::codes::UNHANDLED_ERROR, &format!("Unhandled error. ({detail})"))?;
     context.assign_named_property_rooted(unhandled, "context", error)?;
     Err(context.throw(unhandled))
 }

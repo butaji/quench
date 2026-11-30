@@ -105,7 +105,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     // provider is owned by the process main thread. Keep the module unavailable
     // in the same way instead of exposing an isolated per-worker trace facade.
     if node_state(context).borrow().messaging.is_worker() {
-        return Err(throw_plain_coded(context, Plain::Error, "ERR_TRACE_EVENTS_UNAVAILABLE", "Trace events are unavailable"));
+        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::TRACE_EVENTS_UNAVAILABLE, "Trace events are unavailable"));
     }
     let api = context.null_object_rooted()?;
     let slot = context.private_symbol_rooted(Some("Tracing"));
@@ -172,7 +172,7 @@ pub(crate) fn create(
     let length = get(context, categories, "length")?;
     let zero = context.number(0.0);
     if !context.greater_than_rooted(length, zero)? {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_TRACE_EVENTS_CATEGORY_REQUIRED", "At least one category is required"));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED, "At least one category is required"));
     }
     let original = get(context, options, "categories")?;
     let api = context.host_function_data()?;
@@ -367,7 +367,7 @@ fn build_internal_binding(
     match built {
         Some(binding) => Ok(binding),
         None => {
-            Err(throw_plain_coded(context, Plain::Error, "ERR_INVALID_MODULE", &format!("No such binding: {name}")))
+            Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::INVALID_MODULE, &format!("No such binding: {name}")))
         }
     }
 }

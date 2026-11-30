@@ -330,7 +330,7 @@ fn construct_response(c: &mut Context<'_>, this: RootId, request: RootId, option
 fn assign_socket(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<(), RootedError> {
     let owner = get(c, socket, "_httpMessage")?;
     if c.truthy_rooted(owner)? {
-        return Err(throw_coded(c, ErrorClass::Error, "ERR_HTTP_SOCKET_ASSIGNED", "Socket already assigned"));
+        return Err(throw_coded(c, ErrorClass::Error, crate::modules::codes::HTTP_SOCKET_ASSIGNED, "Socket already assigned"));
     }
     put(c, socket, "_httpMessage", this)?;
     let listener = function(c, Member::OnResponseClose, "onServerResponseClose", &[])?;
@@ -409,7 +409,7 @@ fn write_head(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
         return Err(throw_coded(
             c,
             ErrorClass::Error,
-            "ERR_HTTP_HEADERS_SENT",
+            crate::modules::codes::HTTP_HEADERS_SENT,
             "Cannot write headers after they are sent to the client",
         ));
     }
@@ -418,7 +418,7 @@ fn write_head(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let status = c.to_number(status)?;
     if !STATUS_RANGE.contains(&status) {
         let message = super::format(c, "Invalid status code: %s", &[original])?;
-        return Err(throw_coded(c, ErrorClass::RangeError, "ERR_HTTP_INVALID_STATUS_CODE", &message));
+        return Err(throw_coded(c, ErrorClass::RangeError, crate::modules::codes::HTTP_INVALID_STATUS_CODE, &message));
     }
     if is_string(c, reason_or_headers) {
         put(c, this, "statusMessage", reason_or_headers)?;
@@ -467,7 +467,7 @@ fn write_head(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     };
     let message = get(c, this, "statusMessage")?;
     if outgoing::has_invalid_header_char(c, message)? {
-        return Err(throw_coded(c, ErrorClass::TypeError, "ERR_INVALID_CHAR", "Invalid character in statusMessage"));
+        return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_CHAR, "Invalid character in statusMessage"));
     }
     let message = c.to_string(message)?;
     let status_line = format!("HTTP/1.1 {status} {message}\r\n");
@@ -533,7 +533,7 @@ pub(crate) fn store_options(c: &mut Context<'_>, server: RootId, options: RootId
         return Err(throw_coded(
             c,
             ErrorClass::RangeError,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
             &format!("The value of \"headersTimeout\" is out of range. It must be <= requestTimeout. Received {received}"),
         ));
     }
@@ -704,7 +704,7 @@ fn check_connections(c: &mut Context<'_>, server: RootId) -> Result<(), RootedEr
     for socket in connections(c, server)? {
         let parser = get(c, socket, "parser")?;
         if parsing::expired(c, parser, headers_timeout, request_timeout)? {
-            let error = super::coded(c, ErrorClass::Error, "ERR_HTTP_REQUEST_TIMEOUT", "Request timeout")?;
+            let error = super::coded(c, ErrorClass::Error, crate::modules::codes::HTTP_REQUEST_TIMEOUT, "Request timeout")?;
             let state = get_slot(c, socket, Slot::ConnectionState)?;
             socket_error(c, server, socket, state, error)?;
         }
@@ -866,7 +866,7 @@ fn socket_error(c: &mut Context<'_>, server: RootId, socket: RootId, state: Root
         let status = match c.string_text(code)?.as_deref() {
             Some("HPE_HEADER_OVERFLOW") => STATUS_HEADER_FIELDS_TOO_LARGE,
             Some("HPE_CHUNK_EXTENSIONS_OVERFLOW") => STATUS_PAYLOAD_TOO_LARGE,
-            Some("ERR_HTTP_REQUEST_TIMEOUT") => STATUS_REQUEST_TIMEOUT,
+            Some(crate::modules::codes::HTTP_REQUEST_TIMEOUT) => STATUS_REQUEST_TIMEOUT,
             _ => STATUS_BAD_REQUEST,
         };
         let text = c.string_rooted(&closing_response(status));

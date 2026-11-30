@@ -510,7 +510,7 @@ pub(crate) fn read_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
             let message =
                 format!("The value of \"start\" is out of range. It must be <= \"end\" (here: {end_text}). Received {received}");
             let built = c.range_error_rooted(&message).and_then(|error| {
-                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
                 Ok(error)
             });
             return Err(thrown(c, built));
@@ -754,7 +754,7 @@ pub(crate) fn written(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
     let remaining = number(c, data, "length")? - written;
     if retries > MAX_WRITE_RETRIES {
         let error = c.error_rooted("A system error occurred: write failed")?;
-        crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_SYSTEM_ERROR")?;
+        crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::SYSTEM_ERROR)?;
         c.call_rooted(callback, undefined, &[error])?;
     } else if remaining > 0.0 {
         let offset = c.number(written);

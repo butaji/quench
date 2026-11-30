@@ -92,7 +92,7 @@ pub(crate) fn ca_certificates(
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?;
         return Err(context.throw(error));
     };
@@ -103,7 +103,7 @@ pub(crate) fn ca_certificates(
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         return Err(context.throw(error));
     }
@@ -185,7 +185,7 @@ fn set_default_ca_certificates(
         super::super::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?;
         return Err(context.throw(error));
     }
@@ -211,14 +211,14 @@ fn set_default_ca_certificates(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_TYPE",
+                crate::modules::codes::INVALID_ARG_TYPE,
             )?;
             return Err(context.throw(error));
         };
         let parsed = match openssl::x509::X509::stack_from_pem(&bytes) {
             Ok(parsed) if !parsed.is_empty() => parsed,
             Ok(_) | Err(_) if certificates.is_empty() => {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "No valid certificates found in the provided array",
+                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "No valid certificates found in the provided array",
                 ));
             }
             Err(error) => {

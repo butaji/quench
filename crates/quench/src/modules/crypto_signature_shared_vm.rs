@@ -22,17 +22,17 @@ struct Handle {
 
 fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
-        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Invalid digest"),
-        Error::NotInitialized => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_INVALID_STATE", "Not initialised"),
-        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNSUPPORTED_OPERATION", "Unsupported crypto operation"),
+        Error::UnknownDigest => throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Invalid digest"),
+        Error::NotInitialized => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_INVALID_STATE, "Not initialised"),
+        Error::UnsupportedOneShot => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_UNSUPPORTED_OPERATION, "Unsupported crypto operation"),
         Error::Digest(super::crypto_digest::DigestError::OpenSsl(stack))
         | Error::Key(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
         Error::Key(super::crypto_asymmetric::KeyError::Unsupported("Malformed signature")) => {
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Malformed signature")
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Malformed signature")
         }
-        _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Signature operation failed"),
+        _ => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Signature operation failed"),
     }
 }
 fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
@@ -51,7 +51,7 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
             }
         }
     }
-    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_THIS", "Invalid native signature receiver"))
+    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_THIS, "Invalid native signature receiver"))
 }
 pub(crate) fn new(
     c: &mut Context<'_>,

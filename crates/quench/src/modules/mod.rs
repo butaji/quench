@@ -105,6 +105,7 @@ pub(crate) mod net_socket_address;
 pub(crate) mod net_socket_options;
 pub(crate) mod net_socket_read;
 pub(crate) mod node_errors_shared_vm;
+pub(crate) use node_errors_shared_vm::codes;
 pub(crate) mod node_protocol_constants;
 pub(crate) mod os_facts;
 pub(crate) mod os_shared_vm;

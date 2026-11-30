@@ -660,28 +660,28 @@ pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome 
         }
     };
     match error {
-        WebError::InvalidState(message) => coded(c, &format!("Invalid state: {message}"), "ERR_INVALID_STATE", false),
-        WebError::InvalidStateRange(message) => coded(c, &format!("Invalid state: {message}"), "ERR_INVALID_STATE", true),
-        WebError::InvalidThis(name) => coded(c, &format!("Value of \"this\" must be of type {name}"), "ERR_INVALID_THIS", false),
-        WebError::IllegalConstructor => coded(c, "Illegal constructor", "ERR_ILLEGAL_CONSTRUCTOR", false),
-        WebError::MissingOption(name) => coded(c, &format!("{name} is required"), "ERR_MISSING_OPTION", false),
+        WebError::InvalidState(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, false),
+        WebError::InvalidStateRange(message) => coded(c, &format!("Invalid state: {message}"), crate::modules::codes::INVALID_STATE, true),
+        WebError::InvalidThis(name) => coded(c, &format!("Value of \"this\" must be of type {name}"), crate::modules::codes::INVALID_THIS, false),
+        WebError::IllegalConstructor => coded(c, "Illegal constructor", crate::modules::codes::ILLEGAL_CONSTRUCTOR, false),
+        WebError::MissingOption(name) => coded(c, &format!("{name} is required"), crate::modules::codes::MISSING_OPTION, false),
         WebError::ArgValue(name, value) => caught(argument_value_error(c, value, name, "is invalid")?),
         WebError::ArgValueBecause(name, value, reason) => caught(argument_value_error(c, value, name, reason)?),
         WebError::ArgValueRange(name, value) => {
             let thrown = caught(argument_value_error(c, value, name, "is invalid")?)?;
             let message = get(c, thrown, "message")?;
             let message = c.to_string(message)?;
-            coded(c, &message, "ERR_INVALID_ARG_VALUE", true)
+            coded(c, &message, crate::modules::codes::INVALID_ARG_VALUE, true)
         }
         WebError::ArgType(name, expected, value) => caught(argument_type_error(c, value, name, expected)?),
         WebError::OutOfRange(name, range, value) => {
             let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
             let message = format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-            coded(c, &message, "ERR_OUT_OF_RANGE", true)
+            coded(c, &message, crate::modules::codes::OUT_OF_RANGE, true)
         }
         WebError::NotIterable(value) => {
             let text = crate::modules::console_format_shared_vm::inspect(c, value, Default::default())?;
-            coded(c, &format!("{text} must be iterable"), "ERR_ARG_NOT_ITERABLE", false)
+            coded(c, &format!("{text} must be iterable"), crate::modules::codes::ARG_NOT_ITERABLE, false)
         }
     }
 }

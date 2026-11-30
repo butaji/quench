@@ -549,7 +549,7 @@ fn writable(c: &mut Context<'_>, stream: RootId) -> Result<bool, RootedError> {
 
 fn writable_stream_error(c: &mut Context<'_>, name: &str) -> RootedError {
     match c.type_error_rooted(&format!("Console expects a writable stream instance for {name}")) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_CONSOLE_WRITABLE_STREAM") {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::CONSOLE_WRITABLE_STREAM) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },

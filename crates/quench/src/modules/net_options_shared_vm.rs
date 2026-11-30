@@ -53,7 +53,7 @@ pub(crate) fn socket_options(
                 super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_INVALID_IP_ADDRESS",
+                    crate::modules::codes::INVALID_IP_ADDRESS,
                 )?;
                 return Err(context.throw(error));
             }
@@ -73,7 +73,7 @@ pub(crate) fn socket_options(
                     "options.localPort",
                     "number",
                 )?;
-                return Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?);
+                return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?);
             };
             if !number.is_finite() || number.fract() != 0.0 || !(0.0..=65535.0).contains(&number)
             {
@@ -84,7 +84,7 @@ pub(crate) fn socket_options(
                 super::node_errors_shared_vm::decorate_range_error(
                     context,
                     error,
-                    "ERR_OUT_OF_RANGE",
+                    crate::modules::codes::OUT_OF_RANGE,
                 )?;
                 return Err(context.throw(error));
             }
@@ -110,7 +110,7 @@ pub(crate) fn socket_options(
                     "options.fd",
                     "number",
                 )?;
-                return Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?);
+                return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?);
             };
             if !number.is_finite()
                 || number.fract() != 0.0
@@ -125,9 +125,9 @@ pub(crate) fn socket_options(
                 super::node_errors_shared_vm::decorate_range_error(
                     context,
                     error,
-                    "ERR_OUT_OF_RANGE",
+                    crate::modules::codes::OUT_OF_RANGE,
                 )?;
-                super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+                super::node_errors_shared_vm::hide_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
                 return Err(context.throw(error));
             }
         }
@@ -204,7 +204,7 @@ pub(crate) fn missing_endpoint(
 ) -> Result<RootedError, RootedError> {
     let error = context
         .type_error_rooted("The \"options\" or \"port\" or \"path\" argument must be specified")?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_MISSING_ARGS")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::MISSING_ARGS)?;
     Ok(context.throw(error))
 }
 
@@ -218,7 +218,7 @@ pub(crate) fn validate_host(
     let Some(text) = context.string_text(host)? else {
         let error =
             super::util_shared_vm::argument_type_error(context, host, "options.host", "string")?;
-        return Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?);
+        return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?);
     };
     if text.contains('\0') {
         let error = invalid_property_value(
@@ -227,7 +227,7 @@ pub(crate) fn validate_host(
             host,
             "must be a string without null bytes",
         )?;
-        return Err(validator_error(context, error, "ERR_INVALID_ARG_VALUE")?);
+        return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_VALUE)?);
     }
     Ok(host)
 }
@@ -261,7 +261,7 @@ pub(crate) fn validate_lookup(
     }
     let error =
         super::util_shared_vm::argument_type_error(context, lookup, "options.lookup", "function")?;
-    Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?)
+    Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?)
 }
 
 pub(super) fn validator_error(
@@ -288,7 +288,7 @@ pub(super) fn attempt_timeout(
         .and_then(|value| value.as_number())
     else {
         let error = super::util_shared_vm::argument_type_error(context, value, name, "number")?;
-        return Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?);
+        return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?);
     };
     let range = if !number.is_finite() || number.fract() != 0.0 {
         Some("an integer".to_owned())
@@ -302,8 +302,8 @@ pub(super) fn attempt_timeout(
         let error = context.range_error_rooted(&format!(
             "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, "ERR_OUT_OF_RANGE")?;
-        super::node_errors_shared_vm::hide_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
+        super::node_errors_shared_vm::hide_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(context.throw(error));
     }
     Ok(super::net_config::normalize_auto_select_family_attempt_timeout(number as u64))
@@ -341,7 +341,7 @@ pub(super) fn connect_family_options(
             "options.autoSelectFamily",
             "boolean",
         )?;
-        return Err(validator_error(context, error, "ERR_INVALID_ARG_TYPE")?);
+        return Err(validator_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)?);
     };
     if !context
         .rooted_value(timeout)
@@ -365,6 +365,6 @@ fn invalid_property_value(
     let error = context.type_error_rooted(&format!(
         "The property '{name}' {reason}. Received {detail}"
     ))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_ARG_VALUE")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_VALUE)?;
     Ok(context.throw(error))
 }

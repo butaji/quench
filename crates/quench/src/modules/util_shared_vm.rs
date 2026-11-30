@@ -303,7 +303,7 @@ pub(crate) fn argument_value_error_inspected_units(
     let error = context.type_error_rooted("")?;
     let key = context.string_rooted("message");
     context.set_property_rooted(error, key, message, error)?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_ARG_VALUE")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_VALUE)?;
     Ok(context.throw(error))
 }
 
@@ -373,7 +373,7 @@ pub(crate) fn out_of_range_error(
     let error = context.range_error_rooted(&format!(
         "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
     ))?;
-    super::node_errors_shared_vm::decorate_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+    super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
     Ok(context.throw(error))
 }
 
@@ -451,7 +451,7 @@ pub(crate) fn validate_integer(
         let error = context.range_error_rooted(&format!(
             "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
         ))?;
-        super::node_errors_shared_vm::decorate_range_error(context, error, "ERR_OUT_OF_RANGE")?;
+        super::node_errors_shared_vm::decorate_range_error(context, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(context.throw(error));
     }
     Ok(number)

@@ -76,7 +76,7 @@ pub(crate) fn type_error(c: &mut Context<'_>, message: &str) -> RootedError {
 /// `TypeError [ERR_INVALID_THIS]: Illegal invocation`, undici's brand check failure.
 pub(crate) fn illegal_invocation(c: &mut Context<'_>) -> RootedError {
     let built = c.type_error_rooted("Illegal invocation").and_then(|error| {
-        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+        crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
         Ok(error)
     });
     match built {

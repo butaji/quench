@@ -319,7 +319,7 @@ fn construct_call_required(c: &mut Context<'_>, name: &str) -> Result<(), Rooted
         return Ok(());
     }
     let error = c.type_error_rooted(&format!("Class constructor {name} cannot be invoked without 'new'"))?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_CONSTRUCT_CALL_REQUIRED")?;
+    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::CONSTRUCT_CALL_REQUIRED)?;
     Err(c.throw(error))
 }
 
@@ -365,7 +365,7 @@ pub(crate) fn view_bytes(c: &mut Context<'_>, value: RootId) -> Result<Option<Ve
 
 fn invalid_argument(c: &mut Context<'_>, message: &str) -> RootedError {
     let error = c.type_error_rooted(message).and_then(|error| {
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         Ok(error)
     });
     match error {

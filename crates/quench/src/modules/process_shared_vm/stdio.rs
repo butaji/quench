@@ -218,7 +218,7 @@ fn invalid_stream_chunk(context: &mut NativeContext<'_>) -> Result<RootId, Roote
     let error = context.type_error_rooted(
         "The \"chunk\" argument must be of type string or an instance of Buffer",
     )?;
-    Err(throw_with_code(context, error, "ERR_INVALID_ARG_TYPE"))
+    Err(throw_with_code(context, error, crate::modules::codes::INVALID_ARG_TYPE))
 }
 
 pub(crate) fn raw_debug(

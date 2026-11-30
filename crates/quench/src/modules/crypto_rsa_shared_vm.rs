@@ -11,7 +11,7 @@ fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedErro
     let name = c.string_text(arg)?;
     name.map(|name| {
         Digest::from_sdk_name(&name)
-            .map_err(|_| throw_plain_coded(c, Plain::Error, "ERR_OSSL_EVP_INVALID_DIGEST", "Invalid digest used"))
+            .map_err(|_| throw_plain_coded(c, Plain::Error, crate::modules::codes::OSSL_EVP_INVALID_DIGEST, "Invalid digest used"))
     })
     .transpose()
 }
@@ -58,7 +58,7 @@ pub(crate) fn operation(
             super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
                 super::crypto_error_shared_vm::decorated(c, stack)
             }
-            _ => throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "RSA operation failed"),
+            _ => throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "RSA operation failed"),
         })?;
     super::buffer_shared_vm::from_bytes(c, &bytes)
 }

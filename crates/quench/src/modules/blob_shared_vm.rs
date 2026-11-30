@@ -570,7 +570,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
             web::require_new(c, FILE)?;
             if args.len() < 2 {
                 let error = c.type_error_rooted("The \"fileBits\" and \"fileName\" arguments must be specified")?;
-                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
                 return Err(c.throw(error));
             }
             let (bits, name, options) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
@@ -693,7 +693,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::RevokeObjectUrl => {
             if args.is_empty() {
                 let error = c.type_error_rooted("The \"url\" argument must be specified")?;
-                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS")?;
+                crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS)?;
                 return Err(c.throw(error));
             }
             let url = arg(c, args, 0);

@@ -191,7 +191,7 @@ pub(crate) fn throw(c: &mut Context<'_>, failure: Failure) -> RootedError {
 /// `ERR_INVALID_THIS` for a method called on something that is not a `class` instance.
 pub(crate) fn invalid_this(c: &mut Context<'_>, class: &'static str) -> RootedError {
     let message = format!("Value of \"this\" must be of type {class}");
-    throw(c, Failure::Type("ERR_INVALID_THIS", message))
+    throw(c, Failure::Type(crate::modules::codes::INVALID_THIS, message))
 }
 
 /// The string `value` holds, or `ERR_INVALID_ARG_TYPE` naming `name`.
@@ -216,7 +216,7 @@ pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<RootId, Roo
         Some(target) => Ok(target),
         None => {
             let message = format!("Class constructor {name} cannot be invoked without 'new'");
-            Err(throw(c, Failure::Type("ERR_CONSTRUCT_CALL_REQUIRED", message)))
+            Err(throw(c, Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message)))
         }
     }
 }

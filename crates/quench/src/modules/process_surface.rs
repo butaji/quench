@@ -318,7 +318,7 @@ fn nullish(c: &mut Context<'_>, value: RootId) -> bool {
 
 /// The message and code of `--disable-proto=throw`'s accessor.
 const PROTO_ACCESS_MESSAGE: &str = "Accessing Object.prototype.__proto__ is disabled";
-const PROTO_ACCESS_CODE: &str = "ERR_PROTO_ACCESS";
+const PROTO_ACCESS_CODE: &str = crate::modules::codes::PROTO_ACCESS;
 
 /// What `--disable-proto[=]mode` asks of `Object.prototype.__proto__`.
 fn disable_proto_mode(exec_argv: &[String]) -> Option<&str> {
@@ -461,7 +461,7 @@ pub(crate) fn kill_portable(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
             match PORTABLE_SIGNALS.iter().find(|(signal, _)| *signal == name) {
                 Some((_, number)) => *number,
                 None => {
-                    return Err(throw_plain_coded(c, Plain::TypeError, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {name}")));
+                    return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {name}")));
                 }
             }
         }

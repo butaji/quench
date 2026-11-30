@@ -62,104 +62,104 @@ impl Fault {
         use ErrorClass::{Error, RangeError, TypeError};
         match self {
             Self::AltsvcInvalidOrigin => {
-                ("ERR_HTTP2_ALTSVC_INVALID_ORIGIN", TypeError, "HTTP/2 ALTSVC frames require a valid origin")
+                (crate::modules::codes::HTTP2_ALTSVC_INVALID_ORIGIN, TypeError, "HTTP/2 ALTSVC frames require a valid origin")
             }
-            Self::AltsvcLength => ("ERR_HTTP2_ALTSVC_LENGTH", TypeError, "HTTP/2 ALTSVC frames are limited to 16382 bytes"),
+            Self::AltsvcLength => (crate::modules::codes::HTTP2_ALTSVC_LENGTH, TypeError, "HTTP/2 ALTSVC frames are limited to 16382 bytes"),
             Self::ConnectAuthority => {
-                ("ERR_HTTP2_CONNECT_AUTHORITY", Error, ":authority header is required for CONNECT requests")
+                (crate::modules::codes::HTTP2_CONNECT_AUTHORITY, Error, ":authority header is required for CONNECT requests")
             }
-            Self::ConnectPath => ("ERR_HTTP2_CONNECT_PATH", Error, "The :path header is forbidden for CONNECT requests"),
+            Self::ConnectPath => (crate::modules::codes::HTTP2_CONNECT_PATH, Error, "The :path header is forbidden for CONNECT requests"),
             Self::ConnectScheme => {
-                ("ERR_HTTP2_CONNECT_SCHEME", Error, "The :scheme header is forbidden for CONNECT requests")
+                (crate::modules::codes::HTTP2_CONNECT_SCHEME, Error, "The :scheme header is forbidden for CONNECT requests")
             }
             Self::GoawaySession => {
-                ("ERR_HTTP2_GOAWAY_SESSION", Error, "New streams cannot be created after receiving a GOAWAY")
+                (crate::modules::codes::HTTP2_GOAWAY_SESSION, Error, "New streams cannot be created after receiving a GOAWAY")
             }
             Self::HeadersAfterRespond => {
-                ("ERR_HTTP2_HEADERS_AFTER_RESPOND", Error, "Cannot specify additional headers after response initiated")
+                (crate::modules::codes::HTTP2_HEADERS_AFTER_RESPOND, Error, "Cannot specify additional headers after response initiated")
             }
-            Self::HeadersSent => ("ERR_HTTP2_HEADERS_SENT", Error, "Response has already been initiated."),
+            Self::HeadersSent => (crate::modules::codes::HTTP2_HEADERS_SENT, Error, "Response has already been initiated."),
             Self::HeaderSingleValue => {
-                ("ERR_HTTP2_HEADER_SINGLE_VALUE", TypeError, "Header field \"%s\" must only have a single value")
+                (crate::modules::codes::HTTP2_HEADER_SINGLE_VALUE, TypeError, "Header field \"%s\" must only have a single value")
             }
             Self::InfoStatusNotAllowed => {
-                ("ERR_HTTP2_INFO_STATUS_NOT_ALLOWED", RangeError, "Informational status codes cannot be used")
+                (crate::modules::codes::HTTP2_INFO_STATUS_NOT_ALLOWED, RangeError, "Informational status codes cannot be used")
             }
             Self::InvalidConnectionHeaders => (
-                "ERR_HTTP2_INVALID_CONNECTION_HEADERS",
+                crate::modules::codes::HTTP2_INVALID_CONNECTION_HEADERS,
                 TypeError,
                 "HTTP/1 Connection specific headers are forbidden: \"%s\"",
             ),
-            Self::InvalidHeaderValue => ("ERR_HTTP2_INVALID_HEADER_VALUE", TypeError, "Invalid value \"%s\" for header \"%s\""),
-            Self::InvalidInfoStatus => ("ERR_HTTP2_INVALID_INFO_STATUS", RangeError, "Invalid informational status code: %s"),
-            Self::InvalidOrigin => ("ERR_HTTP2_INVALID_ORIGIN", TypeError, "HTTP/2 ORIGIN frames require a valid origin"),
+            Self::InvalidHeaderValue => (crate::modules::codes::HTTP2_INVALID_HEADER_VALUE, TypeError, "Invalid value \"%s\" for header \"%s\""),
+            Self::InvalidInfoStatus => (crate::modules::codes::HTTP2_INVALID_INFO_STATUS, RangeError, "Invalid informational status code: %s"),
+            Self::InvalidOrigin => (crate::modules::codes::HTTP2_INVALID_ORIGIN, TypeError, "HTTP/2 ORIGIN frames require a valid origin"),
             Self::InvalidPackedSettingsLength => (
-                "ERR_HTTP2_INVALID_PACKED_SETTINGS_LENGTH",
+                crate::modules::codes::HTTP2_INVALID_PACKED_SETTINGS_LENGTH,
                 RangeError,
                 "Packed settings length must be a multiple of six",
             ),
             Self::InvalidPseudoheader => {
-                ("ERR_HTTP2_INVALID_PSEUDOHEADER", TypeError, "\"%s\" is an invalid pseudoheader or is used incorrectly")
+                (crate::modules::codes::HTTP2_INVALID_PSEUDOHEADER, TypeError, "\"%s\" is an invalid pseudoheader or is used incorrectly")
             }
-            Self::InvalidSession => ("ERR_HTTP2_INVALID_SESSION", Error, "The session has been destroyed"),
+            Self::InvalidSession => (crate::modules::codes::HTTP2_INVALID_SESSION, Error, "The session has been destroyed"),
             Self::InvalidSettingValue => {
-                ("ERR_HTTP2_INVALID_SETTING_VALUE", TypeError, "Invalid value for setting \"%s\": %s")
+                (crate::modules::codes::HTTP2_INVALID_SETTING_VALUE, TypeError, "Invalid value for setting \"%s\": %s")
             }
             Self::InvalidSettingRange => {
-                ("ERR_HTTP2_INVALID_SETTING_VALUE", RangeError, "Invalid value for setting \"%s\": %s")
+                (crate::modules::codes::HTTP2_INVALID_SETTING_VALUE, RangeError, "Invalid value for setting \"%s\": %s")
             }
-            Self::InvalidStream => ("ERR_HTTP2_INVALID_STREAM", Error, "The stream has been destroyed"),
+            Self::InvalidStream => (crate::modules::codes::HTTP2_INVALID_STREAM, Error, "The stream has been destroyed"),
             Self::MaxPendingSettingsAck => {
-                ("ERR_HTTP2_MAX_PENDING_SETTINGS_ACK", Error, "Maximum number of pending settings acknowledgements")
+                (crate::modules::codes::HTTP2_MAX_PENDING_SETTINGS_ACK, Error, "Maximum number of pending settings acknowledgements")
             }
-            Self::NestedPush => ("ERR_HTTP2_NESTED_PUSH", Error, "A push stream cannot initiate another push stream."),
+            Self::NestedPush => (crate::modules::codes::HTTP2_NESTED_PUSH, Error, "A push stream cannot initiate another push stream."),
             Self::NoSocketManipulation => (
-                "ERR_HTTP2_NO_SOCKET_MANIPULATION",
+                crate::modules::codes::HTTP2_NO_SOCKET_MANIPULATION,
                 Error,
                 "HTTP/2 sockets should not be directly manipulated (e.g. read and written)",
             ),
-            Self::OriginLength => ("ERR_HTTP2_ORIGIN_LENGTH", TypeError, "HTTP/2 ORIGIN frames are limited to 16382 bytes"),
+            Self::OriginLength => (crate::modules::codes::HTTP2_ORIGIN_LENGTH, TypeError, "HTTP/2 ORIGIN frames are limited to 16382 bytes"),
             Self::OutOfStreams => (
-                "ERR_HTTP2_OUT_OF_STREAMS",
+                crate::modules::codes::HTTP2_OUT_OF_STREAMS,
                 Error,
                 "No stream ID is available because maximum stream ID has been reached",
             ),
-            Self::PayloadForbidden => ("ERR_HTTP2_PAYLOAD_FORBIDDEN", Error, "Responses with %s status must not have a payload"),
-            Self::PingCancel => ("ERR_HTTP2_PING_CANCEL", Error, "HTTP2 ping cancelled"),
-            Self::PingLength => ("ERR_HTTP2_PING_LENGTH", RangeError, "HTTP2 ping payload must be 8 bytes"),
-            Self::PseudoheaderNotAllowed => ("ERR_HTTP2_PSEUDOHEADER_NOT_ALLOWED", TypeError, "Cannot set HTTP/2 pseudo-headers"),
-            Self::PushDisabled => ("ERR_HTTP2_PUSH_DISABLED", Error, "HTTP/2 client has disabled push streams"),
-            Self::SendFile => ("ERR_HTTP2_SEND_FILE", Error, "Directories cannot be sent"),
+            Self::PayloadForbidden => (crate::modules::codes::HTTP2_PAYLOAD_FORBIDDEN, Error, "Responses with %s status must not have a payload"),
+            Self::PingCancel => (crate::modules::codes::HTTP2_PING_CANCEL, Error, "HTTP2 ping cancelled"),
+            Self::PingLength => (crate::modules::codes::HTTP2_PING_LENGTH, RangeError, "HTTP2 ping payload must be 8 bytes"),
+            Self::PseudoheaderNotAllowed => (crate::modules::codes::HTTP2_PSEUDOHEADER_NOT_ALLOWED, TypeError, "Cannot set HTTP/2 pseudo-headers"),
+            Self::PushDisabled => (crate::modules::codes::HTTP2_PUSH_DISABLED, Error, "HTTP/2 client has disabled push streams"),
+            Self::SendFile => (crate::modules::codes::HTTP2_SEND_FILE, Error, "Directories cannot be sent"),
             Self::SendFileNoSeek => {
-                ("ERR_HTTP2_SEND_FILE_NOSEEK", Error, "Offset or length can only be specified for regular files")
+                (crate::modules::codes::HTTP2_SEND_FILE_NOSEEK, Error, "Offset or length can only be specified for regular files")
             }
-            Self::SessionError => ("ERR_HTTP2_SESSION_ERROR", Error, "Session closed with error code %s"),
-            Self::SettingsCancel => ("ERR_HTTP2_SETTINGS_CANCEL", Error, "HTTP2 session settings canceled"),
-            Self::SocketBound => ("ERR_HTTP2_SOCKET_BOUND", Error, "The socket is already bound to an Http2Session"),
+            Self::SessionError => (crate::modules::codes::HTTP2_SESSION_ERROR, Error, "Session closed with error code %s"),
+            Self::SettingsCancel => (crate::modules::codes::HTTP2_SETTINGS_CANCEL, Error, "HTTP2 session settings canceled"),
+            Self::SocketBound => (crate::modules::codes::HTTP2_SOCKET_BOUND, Error, "The socket is already bound to an Http2Session"),
             Self::SocketUnbound => {
-                ("ERR_HTTP2_SOCKET_UNBOUND", Error, "The socket has been disconnected from the Http2Session")
+                (crate::modules::codes::HTTP2_SOCKET_UNBOUND, Error, "The socket has been disconnected from the Http2Session")
             }
             Self::Status101 => {
-                ("ERR_HTTP2_STATUS_101", Error, "HTTP status code 101 (Switching Protocols) is forbidden in HTTP/2")
+                (crate::modules::codes::HTTP2_STATUS_101, Error, "HTTP status code 101 (Switching Protocols) is forbidden in HTTP/2")
             }
-            Self::StatusInvalid => ("ERR_HTTP2_STATUS_INVALID", RangeError, "Invalid status code: %s"),
-            Self::StreamCancel => ("ERR_HTTP2_STREAM_CANCEL", Error, "The pending stream has been canceled%s"),
-            Self::StreamError => ("ERR_HTTP2_STREAM_ERROR", Error, "Stream closed with error code %s"),
+            Self::StatusInvalid => (crate::modules::codes::HTTP2_STATUS_INVALID, RangeError, "Invalid status code: %s"),
+            Self::StreamCancel => (crate::modules::codes::HTTP2_STREAM_CANCEL, Error, "The pending stream has been canceled%s"),
+            Self::StreamError => (crate::modules::codes::HTTP2_STREAM_ERROR, Error, "Stream closed with error code %s"),
             Self::TooManyCustomSettings => (
-                "ERR_HTTP2_TOO_MANY_CUSTOM_SETTINGS",
+                crate::modules::codes::HTTP2_TOO_MANY_CUSTOM_SETTINGS,
                 Error,
                 "Number of custom settings exceeds MAX_ADDITIONAL_SETTINGS",
             ),
-            Self::TrailersAlreadySent => ("ERR_HTTP2_TRAILERS_ALREADY_SENT", Error, "Trailing headers have already been sent"),
+            Self::TrailersAlreadySent => (crate::modules::codes::HTTP2_TRAILERS_ALREADY_SENT, Error, "Trailing headers have already been sent"),
             Self::TrailersNotReady => (
-                "ERR_HTTP2_TRAILERS_NOT_READY",
+                crate::modules::codes::HTTP2_TRAILERS_NOT_READY,
                 Error,
                 "Trailing headers cannot be sent until after the wantTrailers event is emitted",
             ),
-            Self::UnsupportedProtocol => ("ERR_HTTP2_UNSUPPORTED_PROTOCOL", Error, "protocol \"%s\" is unsupported."),
-            Self::StreamWriteAfterEnd => ("ERR_STREAM_WRITE_AFTER_END", Error, "write after end"),
-            Self::SocketClosed => ("ERR_SOCKET_CLOSED", Error, "Socket is closed"),
-            Self::Nghttp => ("ERR_HTTP2_ERROR", Error, "%s"),
+            Self::UnsupportedProtocol => (crate::modules::codes::HTTP2_UNSUPPORTED_PROTOCOL, Error, "protocol \"%s\" is unsupported."),
+            Self::StreamWriteAfterEnd => (crate::modules::codes::STREAM_WRITE_AFTER_END, Error, "write after end"),
+            Self::SocketClosed => (crate::modules::codes::SOCKET_CLOSED, Error, "Socket is closed"),
+            Self::Nghttp => (crate::modules::codes::HTTP2_ERROR, Error, "%s"),
         }
     }
 

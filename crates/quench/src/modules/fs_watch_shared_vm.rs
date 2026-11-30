@@ -220,7 +220,7 @@ fn validate_encoding(
     let error = context.type_error_rooted(&format!(
         "The argument 'encoding' is invalid encoding. Received {detail}"
     ))?;
-    super::node_errors_shared_vm::decorate_type_error(context, error, "ERR_INVALID_ARG_VALUE")?;
+    super::node_errors_shared_vm::decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_VALUE)?;
     Err(context.throw(error))
 }
 fn ignore_matcher(
@@ -261,12 +261,12 @@ fn ignore_matcher(
                 super::node_errors_shared_vm::decorate_type_error(
                     context,
                     error,
-                    "ERR_INVALID_ARG_VALUE",
+                    crate::modules::codes::INVALID_ARG_VALUE,
                 )?;
                 super::node_errors_shared_vm::hide_type_error(
                     context,
                     error,
-                    "ERR_INVALID_ARG_VALUE",
+                    crate::modules::codes::INVALID_ARG_VALUE,
                 )?;
                 return Err(context.throw(error));
             }
@@ -310,7 +310,7 @@ fn ignore_matcher(
             return Err(super::net_options_shared_vm::validator_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_TYPE",
+                crate::modules::codes::INVALID_ARG_TYPE,
             )?);
         }
     }

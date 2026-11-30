@@ -94,7 +94,7 @@ pub(super) fn attach_slot(c: &mut Context<'_>, object: RootId, slot: &str, value
 /// `ERR_INVALID_THIS`: `Value of "this" must be of type <name>`.
 pub(super) fn invalid_this(c: &mut Context<'_>, message: &str) -> RootedError {
     match c.type_error_rooted(message) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS") {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },
@@ -122,7 +122,7 @@ pub(super) fn missing_args(c: &mut Context<'_>, names: &[&str]) -> RootedError {
     };
     let message = format!("The {list} must be specified");
     match c.type_error_rooted(&message) {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_MISSING_ARGS") {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::MISSING_ARGS) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },
@@ -891,7 +891,7 @@ pub(crate) fn dispatch_event(c: &mut Context<'_>, receiver: RootId, args: &[Root
         let kind = get(c, state, field::TYPE)?;
         let kind = c.to_string(kind)?;
         let error = c.error_rooted(&format!("The event \"{kind}\" is already being dispatched"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_EVENT_RECURSION")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::EVENT_RECURSION)?;
         return Err(c.throw(error));
     }
     dispatch(c, receiver, event, state)?;

@@ -710,7 +710,7 @@ pub(crate) fn create_rsa_cipher(
         .ok_or_else(|| fail(c, "RSA digest must be a string"))?;
     let digest = std::sync::Arc::new(
         super::crypto_digest::Digest::from_sdk_name(&name)
-            .map_err(|_| throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}")))?,
+            .map_err(|_| throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!("Invalid digest: {name}")))?,
     );
     let label = c
         .bytes_prefix_rooted(arg(6), usize::MAX)
@@ -833,7 +833,7 @@ pub(crate) fn create_hash(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
+            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -852,7 +852,7 @@ pub(crate) fn create_hash(
         .filter(|n| *n >= 0.0 && *n <= u32::MAX as f64 && n.fract() == 0.0)
         .map(|n| (n as u32 / u8::BITS) as usize);
     if length.is_some_and(|length| length != digest.size() && !digest.is_xof()) {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Digest method not supported"));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Digest method not supported"));
     }
     if args.get(4..).is_some_and(|options| {
         options.iter().any(|value| {
@@ -860,7 +860,7 @@ pub(crate) fn create_hash(
                 .is_some_and(|value| value.is_undefined())
         })
     }) {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", "Customized cSHAKE digest parameters are not supported by this native job",
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, "Customized cSHAKE digest parameters are not supported by this native job",
         ));
     }
     // Async/WebCrypto native jobs own the constructor-time snapshot. Sync jobs
@@ -1082,7 +1082,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "Signature job failed",
             };
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
         }
         #[cfg(quench_openssl_provider)]
         Failure::RsaCipher(super::crypto_asymmetric::KeyError::OpenSsl(stack)) => {
@@ -1094,7 +1094,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
                 super::crypto_asymmetric::KeyError::Unsupported(message) => message,
                 _ => "RSA cipher job failed",
             };
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
         }
         #[cfg(quench_openssl_provider)]
         Failure::DhBits(stack) => super::crypto_error_shared_vm::job_failure(
@@ -1142,7 +1142,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(super::crypto_asymmetric::KeyError::Unsupported("unknown cipher")) => {
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_UNKNOWN_CIPHER", "Unknown cipher")
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_UNKNOWN_CIPHER, "Unknown cipher")
         }
         #[cfg(quench_openssl_provider)]
         Failure::KeyPair(_) => match c.error_rooted("Key generation job failed") {
@@ -1156,7 +1156,7 @@ fn native_error(c: &mut Context<'_>, failure: Failure) -> RootedError {
             } else {
                 "Encapsulation failed"
             };
-            throw_plain_coded(c, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", message)
+            throw_plain_coded(c, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, message)
         }
         Failure::WorkerDisconnected => match c.error_rooted("Secret key worker disconnected") {
             Ok(error) => c.throw(error),
@@ -1746,7 +1746,7 @@ pub(crate) fn create_hkdf(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
+            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -1768,12 +1768,12 @@ pub(crate) fn create_hkdf(
         ("info", info.len()),
     ] {
         if length > i32::MAX as usize {
-            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} is too big")));
+            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} is too big")));
         }
     }
     let length = uint(c, arg(5))? as usize;
     if length > super::crypto_hkdf::maximum(&digest) {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_CRYPTO_INVALID_KEYLEN", "Invalid key length"));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::CRYPTO_INVALID_KEYLEN, "Invalid key length"));
     }
     let request = HkdfRequest {
         digest,
@@ -1965,7 +1965,7 @@ pub(crate) fn create_sign(
     let digest = if let Some(name) = c.string_text(arg(8))? {
         Some(std::sync::Arc::new(
             super::crypto_digest::Digest::from_sdk_name(&name).map_err(|_| {
-                throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!("Invalid digest: {name}"))
+                throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!("Invalid digest: {name}"))
             })?,
         ))
     } else {
@@ -1988,7 +1988,7 @@ pub(crate) fn create_sign(
     if context.as_ref().is_some_and(|bytes| {
         bytes.len() > super::crypto_signature_request::MAX_CONTEXT_STRING_BYTES
     }) {
-        return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", "context string must be at most 255 bytes"));
+        return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, "context string must be at most 255 bytes"));
     }
     let mut signature = if verify {
         Some(
@@ -2071,7 +2071,7 @@ pub(crate) fn create_hmac(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
+            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),
@@ -2252,14 +2252,14 @@ pub(crate) fn create_pbkdf2(
         .ok_or_else(|| fail(c, "PBKDF2 salt must be a BufferSource"))?;
     for (name, length) in [("pass", password.len()), ("salt", salt.len())] {
         if length > i32::MAX as usize {
-            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} is too large")));
+            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} is too large")));
         }
     }
     let iterations = uint(c, arg(3))?;
     let length = uint(c, arg(4))?;
     for (name, value) in [("iterations", iterations), ("length", length)] {
         if value > i32::MAX as u32 {
-            return Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!("{name} must be <= {}", i32::MAX)));
+            return Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!("{name} must be <= {}", i32::MAX)));
         }
     }
     let name = c
@@ -2268,7 +2268,7 @@ pub(crate) fn create_pbkdf2(
     let digest = super::crypto_digest::Digest::from_sdk_name(&name)
         .map(std::sync::Arc::new)
         .map_err(|_| {
-            throw_plain_coded(c, Plain::TypeError, "ERR_CRYPTO_INVALID_DIGEST", &format!(
+            throw_plain_coded(c, Plain::TypeError, crate::modules::codes::CRYPTO_INVALID_DIGEST, &format!(
                     "Invalid digest: {}",
                     super::crypto_strings::null_terminated_prefix(&name)
                 ),

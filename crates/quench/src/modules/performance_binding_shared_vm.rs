@@ -16,7 +16,7 @@ pub(crate) struct State {
 }
 fn unsupported<T>(c: &mut Context<'_>, message: &str) -> Result<T, RootedError> {
     let error = c.error_rooted(message)?;
-    super::node_errors_shared_vm::decorate_error(c, error, "ERR_NOT_IMPLEMENTED")?;
+    super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::NOT_IMPLEMENTED)?;
     Err(c.throw(error))
 }
 fn milestone(label: &str) -> usize {

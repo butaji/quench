@@ -34,7 +34,7 @@ fn slot(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, Roote
         Some(value) => Ok(value),
         None => {
             let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
             Err(c.throw(error))
         }
     }

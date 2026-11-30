@@ -118,7 +118,7 @@ pub(crate) fn validate_function(c: &mut Context<'_>, value: RootId, name: &str) 
     }
     let error = super::util_shared_vm::argument_type_error(c, value, name, "function")?;
     if let Some(exception) = error.exception {
-        super::node_errors_shared_vm::hide_type_error(c, exception, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
     }
     Err(error)
 }

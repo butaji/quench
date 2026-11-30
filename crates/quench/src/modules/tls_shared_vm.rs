@@ -118,7 +118,7 @@ fn parsed_pfx(
         } else if let Some(bytes) = context.view_bytes_rooted(pass) {
             bytes
         } else {
-            return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "Pass phrase must be a buffer"));
+            return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "Pass phrase must be a buffer"));
         };
         let end = bytes
             .iter()
@@ -131,11 +131,11 @@ fn parsed_pfx(
     let archive = archive_from_bio(&bytes).map_err(|error| parser_error(context, error))?;
     let parsed = parse_archive(&archive, &pass).map_err(|error| parser_error(context, error))?;
     if parsed.pkey.is_none() {
-        return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load private key from PFX data",
+        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load private key from PFX data",
         ));
     }
     if parsed.cert.is_none() {
-        return Err(throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load certificate from PFX data",
+        return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load certificate from PFX data",
         ));
     }
     Ok(parsed)
@@ -169,7 +169,7 @@ fn pfx_bytes(
     }
     context
         .view_bytes_rooted(value)
-        .ok_or_else(|| throw_plain_coded(context, Plain::Error, "ERR_CRYPTO_OPERATION_FAILED", "Unable to load PFX certificate"))
+        .ok_or_else(|| throw_plain_coded(context, Plain::Error, crate::modules::codes::CRYPTO_OPERATION_FAILED, "Unable to load PFX certificate"))
 }
 
 fn parser_error(

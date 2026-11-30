@@ -104,7 +104,7 @@ pub(crate) fn decode(
 ) -> Result<RootId, RootedError> {
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[0])? else {
         let error = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(c.throw(error));
     };
     let is_true = |c: &Context<'_>, index| {
@@ -128,7 +128,7 @@ pub(crate) fn decode(
                 super::node_errors_shared_vm::decorate_type_error(
                     c,
                     error,
-                    "ERR_ENCODING_INVALID_ENCODED_DATA",
+                    crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
                 )?;
                 return Err(c.throw(error));
             }

@@ -50,7 +50,7 @@ pub(crate) fn binding(
         state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
     };
     if permission_enabled {
-        let error = plain_coded(context, Plain::Error, "ERR_ACCESS_DENIED", "process.binding")?;
+        let error = plain_coded(context, Plain::Error, crate::modules::codes::ACCESS_DENIED, "process.binding")?;
         for (name, value) in [
             ("permission", ""),
             ("resource", ""),

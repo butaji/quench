@@ -180,7 +180,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SocketDestroyed => {
             let [request, error] = captured(c)?;
             let mut failure = at(0);
-            if crate::modules::stream_shared_vm::errors::has_code(c, failure, "ERR_STREAM_PREMATURE_CLOSE")? {
+            if crate::modules::stream_shared_vm::errors::has_code(c, failure, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
                 failure = c.null();
             }
             let error = if c.truthy_rooted(failure)? { failure } else { error };
@@ -321,7 +321,7 @@ fn timer_duration(c: &mut Context<'_>, msecs: RootId, name: &str) -> Result<f64,
         return Err(throw_coded(
             c,
             ErrorClass::RangeError,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
             &format!("The value of \"{name}\" is out of range. It must be a non-negative finite number. Received {received}"),
         ));
     }
@@ -404,12 +404,12 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     if c.truthy_rooted(path)? {
         let units = c.to_string_code_units(path)?;
         if units.iter().any(|unit| !PATH_BYTES.contains(unit)) {
-            return Err(throw_coded(c, ErrorClass::TypeError, "ERR_UNESCAPED_CHARACTERS", "Request path contains unescaped characters"));
+            return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::UNESCAPED_CHARACTERS, "Request path contains unescaped characters"));
         }
     }
     if !c.strict_equal_rooted(protocol, expected)? {
         let message = super::format(c, "Protocol \"%s\" not supported. Expected \"%s\"", &[protocol, expected])?;
-        return Err(throw_coded(c, ErrorClass::TypeError, "ERR_INVALID_PROTOCOL", &message));
+        return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_PROTOCOL, &message));
     }
     let default_port = get(c, options, "defaultPort")?;
     let default_port = if c.truthy_rooted(default_port)? {
@@ -475,7 +475,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
             if !text.chars().all(crate::modules::http_protocol::is_http_token_char) {
                 let label = c.string_rooted("Method");
                 let message = super::format(c, "%s must be a valid HTTP token [\"%s\"]", &[label, method])?;
-                return Err(throw_coded(c, ErrorClass::TypeError, "ERR_INVALID_HTTP_TOKEN", &message));
+                return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_HTTP_TOKEN, &message));
             }
             text.to_uppercase()
         }
@@ -577,7 +577,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
                 return Err(throw_coded(
                     c,
                     ErrorClass::Error,
-                    "ERR_HTTP_HEADERS_SENT",
+                    crate::modules::codes::HTTP_HEADERS_SENT,
                     "Cannot render headers after they are sent to the client",
                 ));
             }
@@ -632,7 +632,7 @@ pub(crate) fn implicit_header(c: &mut Context<'_>, this: RootId) -> Result<(), R
         return Err(throw_coded(
             c,
             ErrorClass::Error,
-            "ERR_HTTP_HEADERS_SENT",
+            crate::modules::codes::HTTP_HEADERS_SENT,
             "Cannot render headers after they are sent to the client",
         ));
     }

@@ -100,7 +100,7 @@ impl Codec {
         .ok_or_else(|| {
             initialization(
                 "Could not initialize zstd instance",
-                "ERR_ZLIB_INITIALIZATION_FAILED",
+                crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
             )
         })?;
         let codec = Self {
@@ -132,7 +132,7 @@ impl Codec {
             if error(result).is_some() {
                 return Err(initialization(
                     "Failed to load zstd dictionary",
-                    "ERR_ZLIB_DICTIONARY_LOAD_FAILED",
+                    crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
                 ));
             }
         }
@@ -144,7 +144,7 @@ impl Codec {
             {
                 return Err(initialization(
                     "Could not set pledged src size",
-                    "ERR_ZLIB_INITIALIZATION_FAILED",
+                    crate::modules::codes::ZLIB_INITIALIZATION_FAILED,
                 ));
             }
         }
@@ -167,7 +167,7 @@ impl Codec {
             if error(result).is_some() {
                 return Err(initialization(
                     "Setting parameter failed",
-                    "ERR_ZSTD_PARAM_SET_FAILED",
+                    crate::modules::codes::ZSTD_PARAM_SET_FAILED,
                 ));
             }
         }
@@ -233,7 +233,7 @@ impl Codec {
                         if self.reject_trailing {
                             return Err(Failure {
                                 errno: sys::ZSTD_ErrorCode::ZSTD_error_GENERIC as i32,
-                                code: "ERR_TRAILING_JUNK_AFTER_STREAM_END".into(),
+                                code: crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END.into(),
                                 message:
                                     "Trailing junk found after the end of the compressed stream"
                                         .into(),
@@ -292,7 +292,7 @@ impl Codec {
                 if self.reject_trailing {
                     return Err(initialization(
                         "Trailing junk found after the end of the compressed stream",
-                        "ERR_TRAILING_JUNK_AFTER_STREAM_END",
+                        crate::modules::codes::TRAILING_JUNK_AFTER_STREAM_END,
                     ));
                 }
             } else {
@@ -317,7 +317,7 @@ impl Codec {
                     if !self.frame_complete && self.frame_output_emitted {
                         return Err(Failure {
                             errno: sys::ZSTD_ErrorCode::ZSTD_error_stage_wrong as i32,
-                            code: "ERR_ZLIB_INCOMPLETE_FRAME".into(),
+                            code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
                             message: "Cannot reset a zstd stream with an incomplete frame; end the frame or discard the output produced so far".into(),
                         });
                     }

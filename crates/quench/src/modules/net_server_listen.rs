@@ -192,7 +192,7 @@ fn check_net_permission(
     let error = context.error_rooted(
         "Access to this API has been restricted. Use --allow-net to manage permissions.",
     )?;
-    crate::modules::node_errors_shared_vm::decorate_error(context, error, "ERR_ACCESS_DENIED")?;
+    crate::modules::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::ACCESS_DENIED)?;
     let key = context.string_rooted("permission");
     let value = context.string_rooted("Net");
     context.define_data_property_rooted(error, key, value, true, true, true)?;
@@ -228,7 +228,7 @@ pub(crate) fn listen(
     if context.truthy_rooted(handle)? {
         let error = context
             .error_rooted("Listen method has been called more than once without closing.")?;
-        super::node_errors_shared_vm::decorate_error(context, error, "ERR_SERVER_ALREADY_LISTEN")?;
+        super::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::SERVER_ALREADY_LISTEN)?;
         return Err(context.throw(error));
     }
     let resource = listen_resource(context, args)?;
@@ -596,7 +596,7 @@ pub(crate) fn close_callback(
 ) -> Result<RootId, RootedError> {
     let callback = context.host_function_data()?;
     let error = context.error_rooted("Server is not running.")?;
-    super::node_errors_shared_vm::decorate_error(context, error, "ERR_SERVER_NOT_RUNNING")?;
+    super::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::SERVER_NOT_RUNNING)?;
     let undefined = context.undefined();
     context.call_rooted(callback, undefined, &[error])?;
     Ok(context.undefined())

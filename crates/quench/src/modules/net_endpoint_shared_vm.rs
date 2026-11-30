@@ -184,7 +184,7 @@ fn port_error(
     let detail = super::util_shared_vm::argument_type_description(context, value)?;
     let name = if connecting { "Port" } else { "options.port" };
     let limit = u32::from(u16::MAX) + 1;
-    Ok(throw_plain_coded(context, Plain::RangeError, "ERR_SOCKET_BAD_PORT", &format!(
+    Ok(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::SOCKET_BAD_PORT, &format!(
         "{name} should be >= 0 and < {limit}. Received {detail}."
     )))
 }
@@ -219,7 +219,7 @@ fn invalid_options(
     } else {
         "is invalid"
     };
-    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
+    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
         "The argument 'options' {condition}. Received {detail}"
     )))
 }

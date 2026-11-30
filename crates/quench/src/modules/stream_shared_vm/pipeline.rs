@@ -326,7 +326,7 @@ pub(crate) fn on_error(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outco
     if c.truthy_rooted(error)? {
         let name = get(c, error, "name")?;
         let aborted = c.string_text(name)?.is_some_and(|name| name == "AbortError");
-        if !aborted && !errors::has_code(c, error, "ERR_STREAM_PREMATURE_CLOSE")? {
+        if !aborted && !errors::has_code(c, error, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
             finish_impl(c, record, error, false)?;
         }
     }
@@ -368,7 +368,7 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
 /// one), destroy every stage on failure, and call back once the last stage finished.
 fn finish_impl(c: &mut Context<'_>, record: RootId, error: RootId, last: bool) -> Result<(), RootedError> {
     let held = get(c, record, "error")?;
-    if c.truthy_rooted(error)? && (!c.truthy_rooted(held)? || errors::has_code(c, held, "ERR_STREAM_PREMATURE_CLOSE")?) {
+    if c.truthy_rooted(error)? && (!c.truthy_rooted(held)? || errors::has_code(c, held, crate::modules::codes::STREAM_PREMATURE_CLOSE)?) {
         put(c, record, "error", error)?;
     }
     let held = get(c, record, "error")?;
@@ -494,7 +494,7 @@ pub(crate) fn source_done(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
     let finish = get(c, record, "finish")?;
     let state = get(c, source, "_readableState")?;
     let wait_for_end = c.truthy_rooted(error)?
-        && errors::has_code(c, error, "ERR_STREAM_PREMATURE_CLOSE")?
+        && errors::has_code(c, error, crate::modules::codes::STREAM_PREMATURE_CLOSE)?
         && c.truthy_rooted(state)?
         && {
             let ended = get(c, state, "ended")?;

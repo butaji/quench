@@ -639,7 +639,7 @@ pub(crate) fn send(
     let callback = callback.filter(|value| context.is_callable_rooted(*value).unwrap_or(false));
     let state = node_state(context);
     if !channel(&mut state.borrow_mut(), owner).is_some_and(|channel| channel.connected()) {
-        let error = coded_error(context, "ERR_IPC_CHANNEL_CLOSED", "Channel closed")?;
+        let error = coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?;
         if let Some(callback) = callback {
             let undefined = context.undefined();
             super::shared_event_loop::queue_next_tick(context, callback, undefined, &[error])?;
@@ -661,7 +661,7 @@ pub(crate) fn send(
         .rooted_value(message)
         .ok_or_else(|| RootedError::host("IPC message is missing"))?;
     if value.is_undefined() {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_MISSING_ARGS", "The \"message\" argument must be specified"));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::MISSING_ARGS, "The \"message\" argument must be specified"));
     }
     if !(value.as_number().is_some()
         || value.as_bool().is_some()
@@ -688,7 +688,7 @@ pub(crate) fn send(
         if descriptor.is_none() {
             let error = coded_error(
                 context,
-                "ERR_INVALID_HANDLE_TYPE",
+                crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;
             return Err(context.throw(error));
@@ -702,7 +702,7 @@ pub(crate) fn send(
         if context.truthy_rooted(handle)? && !context.is_callable_rooted(handle)? {
             let error = coded_error(
                 context,
-                "ERR_INVALID_HANDLE_TYPE",
+                crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;
             return Err(context.throw(error));
@@ -834,7 +834,7 @@ pub(crate) fn disconnect(
     if !connected {
         let error = coded_error(
             context,
-            "ERR_IPC_DISCONNECTED",
+            crate::modules::codes::IPC_DISCONNECTED,
             "IPC channel is already disconnected",
         )?;
         let key = context.string_rooted("emit");
@@ -1071,7 +1071,7 @@ pub(crate) fn complete(
         .copied()
         .is_some_and(|value| context.truthy_rooted(value).unwrap_or(false));
     let error = if failed {
-        coded_error(context, "ERR_IPC_CHANNEL_CLOSED", "Channel closed")?
+        coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?
     } else {
         context.null()
     };

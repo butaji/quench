@@ -53,7 +53,7 @@ fn trim_end(text: &str) -> &str {
 fn syntax_error(c: &mut Context<'_>, production: &str, text: &str, index: Option<usize>) -> Result<RootedError, RootedError> {
     let at = index.map(|index| format!(" at {index}")).unwrap_or_default();
     let message = format!("The MIME syntax for a {production} in \"{text}\" is invalid{at}");
-    super::url_whatwg_shared_vm::coded_type_error(c, &message, "ERR_INVALID_MIME_SYNTAX")
+    super::url_whatwg_shared_vm::coded_type_error(c, &message, crate::modules::codes::INVALID_MIME_SYNTAX)
 }
 
 /// `parseTypeAndSubtype`: the lowercase type and subtype and where the parameters start.

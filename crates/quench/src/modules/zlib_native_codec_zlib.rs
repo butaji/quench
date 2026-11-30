@@ -164,7 +164,7 @@ impl Codec {
         if matches!(self.mode, Mode::Gzip) && !self.stream_complete && self.output_emitted {
             return Err(Failure {
                 errno: Z_STREAM_ERROR,
-                code: "ERR_ZLIB_INCOMPLETE_FRAME".into(),
+                code: crate::modules::codes::ZLIB_INCOMPLETE_FRAME.into(),
                 message: "Cannot reset a gzip stream with an incomplete member; end the stream or start a new gzip compressor".into(),
             });
         }

@@ -136,10 +136,10 @@ fn normalize_for(
         };
         if matches!(*specification, Specification::Ipc) {
             if synchronous {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_SYNC_FORK", "IPC cannot be used with synchronous forks"));
+                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_SYNC_FORK, "IPC cannot be used with synchronous forks"));
             }
             if ipc {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_ONE_PIPE", "Child process can have only one IPC pipe"));
+                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_ONE_PIPE, "Child process can have only one IPC pipe"));
             }
             ipc = true;
         }
@@ -318,14 +318,14 @@ fn invalid(
     let text = context.to_string(text)?;
     let (code, message) = if input {
         (
-            "ERR_INVALID_SYNC_FORK_INPUT",
+            crate::modules::codes::INVALID_SYNC_FORK_INPUT,
             format!(
                 "Asynchronous forks do not support Buffer, TypedArray, DataView or string input: {text}"
             ),
         )
     } else {
         (
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
             format!("The argument 'stdio' is invalid. Received {text}"),
         )
     };

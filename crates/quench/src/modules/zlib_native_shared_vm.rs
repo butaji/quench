@@ -227,7 +227,7 @@ pub(crate) fn initialize(
             } else {
                 "Initialization failed"
             };
-            return Err(throw_plain_coded(c, Plain::Error, "ERR_ZLIB_INITIALIZATION_FAILED", init_message));
+            return Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::ZLIB_INITIALIZATION_FAILED, init_message));
         }
     };
     let data = payload(c, api, handle)?;
@@ -249,7 +249,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         return Ok(None);
     };
     let Some(number) = c.rooted_value(value).and_then(|v| v.as_number()) else {
-        return Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "pledgedSrcSize must be a number"));
+        return Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "pledgedSrcSize must be a number"));
     };
     let message =
         if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_JS_INTEGER {
@@ -259,7 +259,7 @@ fn pledged_size(c: &mut Context<'_>, value: Option<RootId>) -> Result<Option<u64
         } else {
             return Ok(Some(number as u64));
         };
-    Err(throw_plain_coded(c, Plain::RangeError, "ERR_OUT_OF_RANGE", message))
+    Err(throw_plain_coded(c, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, message))
 }
 fn dictionary_bytes(
     c: &mut Context<'_>,
@@ -272,7 +272,7 @@ fn dictionary_bytes(
     if let Some(bytes) = c.view_bytes_rooted(value) {
         return Ok(Some(bytes));
     }
-    Err(throw_plain_coded(c, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "dictionary must be an ArrayBufferView if provided"))
+    Err(throw_plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "dictionary must be an ArrayBufferView if provided"))
 }
 fn parameter_values(c: &mut Context<'_>, args: &[RootId]) -> Result<Vec<u32>, RootedError> {
     let params = args

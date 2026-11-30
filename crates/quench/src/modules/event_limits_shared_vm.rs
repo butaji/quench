@@ -38,7 +38,7 @@ fn validate(
     };
     if number.is_nan() || number < 0.0 {
         let received = super::util_shared_vm::range_error_received(context, value)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
             "The value of \"{name}\" is out of range. It must be >= 0. Received {received}"
         )));
     }

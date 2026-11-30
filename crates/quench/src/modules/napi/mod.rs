@@ -363,7 +363,7 @@ pub(crate) fn dlopen(
             "{filename}: native addons need a dynamically linked quench; this build links \
              the C runtime statically, and the addon's libc would run beside it"
         );
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     }
     REGISTERED.with(|registered| registered.set(None));
     // SAFETY: loading a native library runs its constructors, which is the purpose of dlopen.
@@ -378,7 +378,7 @@ pub(crate) fn dlopen(
                 .to_string_lossy()
                 .into_owned()
         };
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     }
     let register = REGISTERED.with(Cell::take).or_else(|| {
         // SAFETY: dlsym on the live handle; the symbol is the documented registration entry.
@@ -388,7 +388,7 @@ pub(crate) fn dlopen(
     });
     let Some(register) = register else {
         let message = format!("Module did not self-register: '{filename}'.");
-        return Err(errors::coded_error(c, "ERR_DLOPEN_FAILED", &message));
+        return Err(errors::coded_error(c, crate::modules::codes::DLOPEN_FAILED, &message));
     };
     let env = Env::new(c, &filename, declared_api_version(library))?;
     let returned = enter(c, env, |env| {

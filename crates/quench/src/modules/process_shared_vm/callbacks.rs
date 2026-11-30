@@ -302,7 +302,7 @@ pub(super) fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
         "The \"callback\" argument must be of type function. Received {received}"
     )))
 }

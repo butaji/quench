@@ -232,7 +232,7 @@ pub(crate) fn scheduler_constructor(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor"))
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::ILLEGAL_CONSTRUCTOR, "Illegal constructor"))
 }
 
 enum PromiseTimerSpec {
@@ -382,7 +382,7 @@ pub(crate) fn schedule_promise_timeout(
         let error = type_error(
             context,
             "The signal option must be an AbortSignal",
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?;
         return reject_operation(context, operation, error);
     }
@@ -549,7 +549,7 @@ fn invalid_scheduler_receiver(
     let error = type_error(
         context,
         "Cannot read properties of an invalid Scheduler",
-        "ERR_INVALID_THIS",
+        crate::modules::codes::INVALID_THIS,
     )?;
     Err(context.throw(error))
 }
@@ -1184,7 +1184,7 @@ fn invalid_callback(
     context: &mut NativeContext<'_>,
     received: &str,
 ) -> Result<RootId, RootedError> {
-    Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+    Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
         "The \"callback\" argument must be of type function. Received {received}"
     )))
 }

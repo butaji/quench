@@ -139,7 +139,7 @@ const SYSTEM_ERROR_CLASS: &str = "\0node/errors/SystemError";
 /// syscall, code and message, `info` holding `ctx`, and `errno`, `syscall`, `path` and
 /// `dest` reading and writing it.
 pub(crate) fn system_error(c: &mut Context<'_>, ctx: RootId) -> Result<RootedError, RootedError> {
-    coded_system_error(c, ctx, "ERR_SYSTEM_ERROR", "A system error occurred")
+    coded_system_error(c, ctx, crate::modules::codes::SYSTEM_ERROR, "A system error occurred")
 }
 
 /// A `SystemError` of Node's coded subclass `code`, its message led by `prefix`.
@@ -214,7 +214,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error_prototype = c.get_named_property_rooted(error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
     c.set_prototype_rooted(class, error)?;
-    let code = c.string_rooted("ERR_SYSTEM_ERROR");
+    let code = c.string_rooted(crate::modules::codes::SYSTEM_ERROR);
     let to_string = c.host_function_named_with_data(crate::host::shared_vm::operation!("nodeErrorToString"), "toString", code)?;
     let key = c.string_rooted("toString");
     c.define_data_property_rooted(prototype, key, to_string, true, false, true)?;
