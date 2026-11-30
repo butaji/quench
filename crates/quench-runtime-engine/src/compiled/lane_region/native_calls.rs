@@ -212,26 +212,16 @@ impl Lowering<'_, '_> {
         }
         // An element search scans for an int32 word (`element_search`): a search value not proved
         // int32 takes the call's generic path, which compares it by the array's own steps.
-        if let Inline::Builtin(Builtin::Includes | Builtin::IndexOf) = inline
-            && !state.values[usize::from(quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm()))].value.ty.is_subtype(Type::INT32) { return false; }
+        if !Self::search_value_is_int32(state, instruction, inline) { return false; }
         // The callee's identity is held by its holder, a dependency that retires this code
         // before the function can die and its id be reused.
         if !self.holds_holders() { return false; }
         // An in-place native reads its receiver: a register's value, or none for a plain call.
-        let receiver = match quench_runtime::staged::Invocation::of(instruction, quench_runtime::staged::DecodeContext::EMPTY).map(|call| call.receiver) {
-            _ if !matches!(inline, Inline::InPlace | Inline::Lookup) => None,
-            Some(quench_runtime::staged::Receiver::Register(register)) => Some(register),
-            Some(quench_runtime::staged::Receiver::Undefined) => None,
-            _ => return false,
-        };
+        let Some(receiver) = inline_receiver(inline, instruction) else { return false };
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Callee);
         let held = self.tagged(state, instruction.register_b());
         // An in-place native's or lookup's helper checks its callee itself, so a name several prototypes hold (`has`) takes each.
-        if !matches!(inline, Inline::InPlace | Inline::Lookup) {
-            self.hold_holder_any(state, exit, holder);
-            let same = self.is_identity(held, callee);
-            emit_js_guard(&mut self.builder, same, exit);
-        }
+        self.guard_intrinsic_callee(state, exit, (inline, held, callee, holder));
         match inline {
             Inline::Builtin(builtin) => self.builtin_call(state, pc, instruction, builtin, exit),
             Inline::Scalar => self.scalar_native_call(state, pc, instruction, held, None, exit),
@@ -239,6 +229,26 @@ impl Lowering<'_, '_> {
             Inline::Lookup => self.collection_lookup(state, instruction, held, receiver, exit),
             Inline::Math(call) => self.math_call(state, instruction, call, exit),
             Inline::DataView(call) => self.data_view_call(state, instruction, call, exit),
+        }
+        true
+    }
+
+    /// Guards the callee identity `callee` of an intrinsic call the word `held` names, held by `holder` (`hold_holder_any`),
+    /// where the call's helper does not check it itself: an in-place native's or lookup's helper does, so a name several
+    /// prototypes hold (`has`) takes each.
+    fn guard_intrinsic_callee(&mut self, state: &mut State, exit: ir::Block, (inline, held, callee, holder): (Inline, ir::Value, Value, u32)) {
+        if !matches!(inline, Inline::InPlace | Inline::Lookup) {
+            self.hold_holder_any(state, exit, holder);
+            let same = self.is_identity(held, callee);
+            emit_js_guard(&mut self.builder, same, exit);
+        }
+    }
+
+    /// Whether an element search's value is proved int32 (`element_search` scans for an int32 word): a search of any other
+    /// value takes the call's generic path, which compares it by the array's own steps. Any other call passes.
+    fn search_value_is_int32(state: &State, instruction: WideInstruction, inline: Inline) -> bool {
+        if let Inline::Builtin(Builtin::Includes | Builtin::IndexOf) = inline {
+            return state.values[usize::from(quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm()))].value.ty.is_subtype(Type::INT32);
         }
         true
     }
@@ -367,13 +377,7 @@ impl Lowering<'_, '_> {
         let entry = if fixed { self.tagged(state, callee) } else { self.hoist_native_read(state, header, defined)? };
         let same = self.is_identity(entry, identity);
         emit_js_guard(&mut self.builder, same, exit);
-        let mut values = Vec::with_capacity(usize::from(argc));
-        for argument in arguments {
-            values.push(match argument {
-                ScalarArgument::Register(register) => self.tagged(state, register),
-                ScalarArgument::Constant(value) => self.raw_const(Lane::I64, value.to_bits() as i64),
-            });
-        }
+        let values = self.scalar_argument_words(state, arguments, argc);
         let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
         let count = self.raw_const(Lane::I64, i64::from(argc));
         let second = if argc == BINARY_ARGUMENTS { values[1] } else { undefined };
@@ -388,6 +392,18 @@ impl Lowering<'_, '_> {
         Some(())
     }
 
+    /// The words of the hoisted scalar call's `arguments`, in order: a register's tagged word, or a constant's word.
+    fn scalar_argument_words(&mut self, state: &mut State, arguments: Vec<ScalarArgument>, argc: u16) -> Vec<ir::Value> {
+        let mut values = Vec::with_capacity(usize::from(argc));
+        for argument in arguments {
+            values.push(match argument {
+                ScalarArgument::Register(register) => self.tagged(state, register),
+                ScalarArgument::Constant(value) => self.raw_const(Lane::I64, value.to_bits() as i64),
+            });
+        }
+        values
+    }
+
     /// The argument the window register `register` holds at the call at `pc` in the loop `header..=end`: the source of the
     /// one copy or constant load that writes it, in the call's own block, where the loop writes that source nowhere.
     fn scalar_argument(&self, header: usize, end: usize, pc: usize, register: Register) -> Option<ScalarArgument> {
@@ -400,5 +416,16 @@ impl Lowering<'_, '_> {
         }
         let Some(quench_runtime::staged::Operation::<(), ()>::Move { source, .. }) = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) else { return None };
         (header..=end).all(|at| !self.unit.instructions[at].written_registers().any(|written| written == source)).then_some(ScalarArgument::Register(source))
+    }
+}
+
+/// The receiver an intrinsic call reads (`intrinsic_call`): an in-place native's or lookup's receiver register, or none for a
+/// plain call. `None` where the call names a receiver it cannot read.
+fn inline_receiver(inline: Inline, instruction: WideInstruction) -> Option<Option<Register>> {
+    match quench_runtime::staged::Invocation::of(instruction, quench_runtime::staged::DecodeContext::EMPTY).map(|call| call.receiver) {
+        _ if !matches!(inline, Inline::InPlace | Inline::Lookup) => Some(None),
+        Some(quench_runtime::staged::Receiver::Register(register)) => Some(Some(register)),
+        Some(quench_runtime::staged::Receiver::Undefined) => Some(None),
+        _ => None,
     }
 }
