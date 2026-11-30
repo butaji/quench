@@ -2865,6 +2865,18 @@ fn lane_liveness<'a>(program: &'a ResidualProgram, unit: &'a super::lane_unit::U
 }
 
 
+/// The callees the call at `pc` binds directly (`Vm::compile_lane_method`).
+fn direct_callees<'c>(direct: &DirectSites, pc: usize) -> Vec<&'c DirectCallee> {
+    // SAFETY: the body owns its callees for as long as its code runs.
+    direct.get(&pc).map(|sites| sites.iter().map(|callee| unsafe { &**callee }).collect()).unwrap_or_default()
+}
+
+/// The calls the closed world proves for the call at `pc`, which an image's call reads its callee's words from
+/// (`ProvenCall`): a construction takes the VM's call, as the proven callee is not a construction's.
+fn proven_arms<'p>(vm: VmFacts<'p>, pc: usize, site: quench_runtime::staged::Invocation) -> &'p [ProvenCall] {
+    vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice)
+}
+
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
 /// static a staged op reads (`Stage::constant` of `NarrowLayout::upper_words`, the narrow decode's table): an image runs
 /// where this process's addresses mean nothing, so its loader fills the symbol (`aot_image::Symbol::NarrowUpperWords`,
@@ -4374,6 +4386,26 @@ impl Lowering<'_, '_> {
     /// at `pc`. The callee may allocate, which may move the property arena, whose base and
     /// length the body reloads.
     fn call(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
+        let Some((record, site)) = self.call_site(state, pc, instruction) else { return false };
+        let blocks = self.open_call(state, pc, record);
+        let callees = direct_callees(self.inputs.direct, pc);
+        let arms = proven_arms(self.inputs.vm, pc, site);
+        let returns = self.declared_call_result(&callees, site);
+        let typed = self.emit_call(state, pc, (site, record), (&callees, arms), blocks);
+        self.effects.reentries.push(blocks.0);
+        // A returning call's completion is its activation's: the lane completes it with the
+        // result, which the call left in its register (`LaneExit::Returned`).
+        if site.returns {
+            self.reload_result(state, site.result);
+            return self.return_register(state, record, site.result);
+        }
+        self.complete_call(state, pc, site, returns, typed);
+        true
+    }
+
+    /// The call site of the instruction at `pc` and the caller record it runs at, where native code can take its
+    /// callee's exception (`Lowering::raises_from`): a call it cannot unwind from is made by the lane, and leaves here.
+    fn call_site(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<(u32, quench_runtime::staged::Invocation)> {
         use quench_runtime::staged::{CallOperation, Operation};
         let decoded = Operation::<ir::Value, EmitProof>::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program));
         // A callee's exception must go where native code takes it (`Lowering::raises_from`): a call
@@ -4385,8 +4417,14 @@ impl Lowering<'_, '_> {
                     self.inputs.unit.origins.get(pc), self.raises_from(pc), matches!(decoded, Some(Operation::Call(CallOperation::Site(_)))));
             }
             self.exit(state, pc as u32);
-            return false;
+            return None;
         };
+        Some((record, site))
+    }
+
+    /// The blocks of the call at `pc`: its completion, its miss and its exception, the last filled from the state the call is made in.
+    /// Returns them as (completed, missed, raised).
+    fn open_call(&mut self, state: &mut State, pc: usize, record: u32) -> (ir::Block, ir::Block, ir::Block) {
         let missed = self.guard_exit(state, pc as u32);
         self.home_written(state, pc);
         let completed = self.builder.create_block();
@@ -4396,55 +4434,67 @@ impl Lowering<'_, '_> {
         self.goto(entered, &[]);
         self.raised_call(state, pc, record, raised);
         self.builder.switch_to_block(entered);
-        // SAFETY: the body owns its callees for as long as its code runs.
-        let callees: Vec<&DirectCallee> = self.inputs.direct.get(&pc).map(|sites| sites.iter().map(|callee| unsafe { &**callee }).collect()).unwrap_or_default();
-        // An image's call the closed world proves reads its callee's words from the site's record (`ProvenCall`): a
-        // construction takes the VM's call, as the proven callee is not a construction's.
-        let arms: &[ProvenCall] = self.inputs.vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice);
-        let proven = arms.first().copied().filter(|_| arms.len() == 1);
-        // The declared result the call's completion conforms to: the callee's, where every candidate declares the same one.
-        let returns = callees.iter().filter(|_| !site.constructs())
+        (completed, missed, raised)
+    }
+
+    /// The declared result the call's completion conforms to: the callee's, where every candidate declares the same one.
+    fn declared_call_result(&self, callees: &[&DirectCallee], site: quench_runtime::staged::Invocation) -> Option<Type> {
+        callees.iter().filter(|_| !site.constructs())
             .map(|callee| declared::declared_return(self.inputs.program, callee.target.function))
-            .reduce(|first, next| if first == next { first } else { None }).flatten();
-        // The result a bound callee's summary types (`call_results`): its native return continues at `returned` with
-        // the word, and the helper's completion tests it (`typed_completion`).
-        let mut typed = None;
+            .reduce(|first, next| if first == next { first } else { None }).flatten()
+    }
+
+    /// The call's native part: a polymorphic or closed-set switch, or the staged call of its one callee. The result a
+    /// bound callee's summary types (`call_results`), with the block its native return continues at, where the call has one.
+    fn emit_call(&mut self, state: &mut State, pc: usize, (site, record): (quench_runtime::staged::Invocation, u32),
+        (callees, arms): (&[&DirectCallee], &[ProvenCall]), blocks: (ir::Block, ir::Block, ir::Block)) -> Option<(Type, ir::Block)> {
         match site.callee {
             quench_runtime::staged::forms::Callee::Register(register) if callees.len() >= MIN_POLYMORPHIC_CALLEES && !site.constructs() =>
-                self.polymorphic_call(state, site, record, register, &callees, (completed, missed, raised)),
+                self.polymorphic_call(state, site, record, register, callees, blocks),
             quench_runtime::staged::forms::Callee::Register(register) if callees.is_empty() && arms.len() >= MIN_CLOSED_SET_ARMS =>
-                self.closed_set_call(state, site, record, register, arms, (completed, missed, raised)),
-            _ => {
-                let owned = callees.first().copied();
-                let callee = owned.map(DirectSite::Owned).or(proven.map(DirectSite::Proven));
-                if callee.is_some() && !site.returns && !site.constructs() && let Some(ty) = self.inputs.observed.at(pc).filter(|ty| self.typed_native_result(pc, *ty)) {
-                    let returned = self.builder.create_block();
-                    self.builder.append_block_param(returned, types::I64);
-                    typed = Some((ty, returned));
-                }
-                let generic = self.builder.create_block();
-                // A construction of a stores-only constructor, whose arguments are a window of the caller's
-                // registers (`CallSite::initializing`): its receiver is allocated finished and its body not entered.
-                let initializing = match (site.arguments, owned) {
-                    // A forwarding site's target is the forwarded initializer, whose receiver its forwarder's plan
-                    // allocates (`DirectCallee::forwarder`): that path keeps its body.
-                    (quench_runtime::staged::Arguments::Window { first, count }, Some(callee))
-                        if site.constructs() && callee.forwarder.is_none() && self.initializes_on_construction(callee.target.function) => Some((first, count)),
-                    _ => None,
-                };
-                let returned = typed.map(|(_, returned)| returned);
-                let call = CallSite { callee, record, context: self.values.context, registers: self.values.registers_base, completed, returned, missed, raised,
-                    stop: self.call_out_stop(), leave: self.leave_site(), initializing };
-                self.step_with(state, frame::Edges::ValueGuarded { miss: generic }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
-            }
+                self.closed_set_call(state, site, record, register, arms, blocks),
+            _ => return self.direct_call(state, pc, (site, record), (callees.first().copied(), arms), blocks),
         }
-        self.effects.reentries.push(completed);
-        // A returning call's completion is its activation's: the lane completes it with the
-        // result, which the call left in its register (`LaneExit::Returned`).
-        if site.returns {
-            self.reload_result(state, site.result);
-            return self.return_register(state, record, site.result);
+        None
+    }
+
+    /// The staged call of the body's one callee, which the call owns or the closed world proves, or the VM's call where it
+    /// has none. Its typed result and the block its native return continues at (`emit_call`).
+    fn direct_call(&mut self, state: &mut State, pc: usize, (site, record): (quench_runtime::staged::Invocation, u32),
+        (owned, arms): (Option<&DirectCallee>, &[ProvenCall]), (completed, missed, raised): (ir::Block, ir::Block, ir::Block)) -> Option<(Type, ir::Block)> {
+        use quench_runtime::staged::{CallOperation, Operation};
+        let proven = arms.first().copied().filter(|_| arms.len() == 1);
+        let callee = owned.map(DirectSite::Owned).or(proven.map(DirectSite::Proven));
+        let mut typed = None;
+        if callee.is_some() && !site.returns && !site.constructs() && let Some(ty) = self.inputs.observed.at(pc).filter(|ty| self.typed_native_result(pc, *ty)) {
+            let returned = self.builder.create_block();
+            self.builder.append_block_param(returned, types::I64);
+            typed = Some((ty, returned));
         }
+        let generic = self.builder.create_block();
+        let initializing = self.initializing_window(site, owned);
+        let returned = typed.map(|(_, returned)| returned);
+        let call = CallSite { callee, record, context: self.values.context, registers: self.values.registers_base, completed, returned, missed, raised,
+            stop: self.call_out_stop(), leave: self.leave_site(), initializing };
+        self.step_with(state, frame::Edges::ValueGuarded { miss: generic }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
+        typed
+    }
+
+    /// The register window of a construction of a stores-only constructor (`CallSite::initializing`), whose arguments are a
+    /// window of the caller's registers: its receiver is allocated finished and its body not entered.
+    fn initializing_window(&self, site: quench_runtime::staged::Invocation, owned: Option<&DirectCallee>) -> Option<(Register, u16)> {
+        match (site.arguments, owned) {
+            // A forwarding site's target is the forwarded initializer, whose receiver its forwarder's plan
+            // allocates (`DirectCallee::forwarder`): that path keeps its body.
+            (quench_runtime::staged::Arguments::Window { first, count }, Some(callee))
+                if site.constructs() && callee.forwarder.is_none() && self.initializes_on_construction(callee.target.function) => Some((first, count)),
+            _ => None,
+        }
+    }
+
+    /// The completion of a call that continues: the effects the callee may have, the result its summary types or its
+    /// register holds, and the declared and observed types the result conforms to.
+    fn complete_call(&mut self, state: &mut State, pc: usize, site: quench_runtime::staged::Invocation, returns: Option<Type>, typed: Option<(Type, ir::Block)>) {
         state.call_effect();
         // A direct call whose callee's summary types its result (`call_results`): the facts assume that type after
         // the call. The helper's completion checks it on its own path; the native return already holds it.
@@ -4457,7 +4507,6 @@ impl Lowering<'_, '_> {
         if let Some(ty) = returns { self.conform_declared_result(state, pc, site.result, ty); }
         // Any other call's result is checked once where the call completes, whichever path completed it.
         if typed.is_none() && let Some(ty) = self.inputs.observed.at(pc) { self.conform_declared_result(state, pc, site.result, ty); }
-        true
     }
 
     /// Whether a direct call's completion takes the result `ty` its callee's summary types without a test on the native
