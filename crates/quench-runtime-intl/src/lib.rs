@@ -118,6 +118,12 @@ pub(crate) mod intl_prelude {
     pub use crate::intl_segmenter::IntlSegmenterVm;
     pub use crate::temporal::TemporalVm;
     pub use crate::temporal_date::TemporalDateVm;
+    pub use crate::temporal_date::fields::TemporalDateFieldsVm;
+    pub use crate::temporal_date::from::TemporalDateFromVm;
+    pub use crate::temporal_date::getters::TemporalDateGettersVm;
+    pub use crate::temporal_date::install::TemporalDateInstallVm;
+    pub use crate::temporal_date::native::TemporalDateNativeVm;
+    pub use crate::temporal_date::with::TemporalDateWithVm;
     pub use crate::temporal_date_arithmetic::TemporalDateArithmeticVm;
     pub use crate::temporal_date_difference::TemporalDateDifferenceVm;
     pub use crate::temporal_date_projection::TemporalDateProjectionVm;
