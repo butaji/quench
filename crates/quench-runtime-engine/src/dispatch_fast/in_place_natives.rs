@@ -134,8 +134,12 @@ const fn in_place_families(native: Native) -> u16 {
     if super::native_calls::in_place_row(native).is_some() {
         return ROW;
     }
+    value_families(native) | element_families(native)
+}
+
+/// The families of `native` that read values, objects, math or pure strings (`Vm::steady_native_value`).
+const fn value_families(native: Native) -> u16 {
     let mut families = 0;
-    // `Vm::steady_native_value`.
     if matches!(native, Native::ArrayPush | Native::ArrayPop | Native::StringCharCodeAt | Native::StringCharAt
         | Native::MapGet | Native::MapHas | Native::SetHas | Native::WeakMapGet | Native::WeakMapHas | Native::WeakSetHas
         | Native::MapSet | Native::ArrayIsArray | Native::JsonStringify | Native::DateNow
@@ -157,6 +161,13 @@ const fn in_place_families(native: Native) -> u16 {
     {
         families |= OBJECT;
     }
+    families
+}
+
+/// The families of `native` that work on collections, arrays, internal slots, primitives and
+/// leaves of primitives.
+const fn element_families(native: Native) -> u16 {
+    let mut families = 0;
     if matches!(native, Native::MapSet | Native::MapDelete | Native::MapClear | Native::SetAdd | Native::SetDelete
         | Native::SetClear | Native::ArrayBufferIsView | Native::TypedArrayAt | Native::Uint8ArrayIndexOf
         | Native::Uint8ArrayIncludes | Native::Uint8ArrayFill)
