@@ -18,6 +18,9 @@ pub const NATIVE_FUNCTION_NAMESPACE: u32 = 0;
 /// Cranelift Module's data namespace; indices refer to data declaration order.
 pub const NATIVE_DATA_NAMESPACE: u32 = 1;
 
+/// Adjacent addresses are compared in pairs.
+const NATIVE_ADDRESS_PAIR: usize = 2;
+
 /// A pointer-sized function address, resolved by the system linker.
 pub struct NativeFunctionAddress {
     pub offset: u32,
@@ -95,8 +98,36 @@ pub fn emit_native_module_for(
     )
     .map_err(|error| error.to_string())?;
     let mut module = ObjectModule::new(builder);
+    let symbols = declare_native_functions(&mut module, &functions)?;
+    let data_symbols = declare_native_data(&mut module, &data)?;
+    for (index, definition) in functions.into_iter().enumerate() {
+        let definition = match definition {
+            NativeFunction::Code(code) => {
+                define_code(&mut module, symbols[index], code)?;
+                continue;
+            }
+            other => other,
+        };
+        let NativeFunction::Definition { name, function } = definition else {
+            continue;
+        };
+        check_native_references(&name, &function, symbols.len(), data_symbols.len())?;
+        define_native_function(&mut module, &*isa, symbols[index], &name, function)?;
+    }
+    let data_ids = data_symbols.clone();
+    for (id, item) in data_symbols.into_iter().zip(data) {
+        define_native_data(&mut module, &*isa, &symbols, &data_ids, id, item)?;
+    }
+    module.finish().emit().map_err(|error| error.to_string())
+}
+
+/// Declares every function (defined, coded or imported) in order, so that its index names its symbol.
+fn declare_native_functions(
+    module: &mut ObjectModule,
+    functions: &[NativeFunction],
+) -> Result<Vec<cranelift_module::FuncId>, String> {
     let mut symbols = Vec::with_capacity(functions.len());
-    for function in &functions {
+    for function in functions {
         let (name, signature, linkage) = match function {
             NativeFunction::Definition { name, function } => {
                 (name, &function.signature, Linkage::Export)
@@ -115,8 +146,16 @@ pub fn emit_native_module_for(
                 .map_err(|error| error.to_string())?,
         );
     }
+    Ok(symbols)
+}
+
+/// Declares every data record in order, after checking its alignment and name.
+fn declare_native_data(
+    module: &mut ObjectModule,
+    data: &[NativeData],
+) -> Result<Vec<cranelift_module::DataId>, String> {
     let mut data_symbols = Vec::with_capacity(data.len());
-    for item in &data {
+    for item in data {
         if !item.alignment.is_power_of_two() {
             return Err(format!(
                 "{}: native data alignment must be a nonzero power of two",
@@ -132,140 +171,199 @@ pub fn emit_native_module_for(
                 .map_err(|error| error.to_string())?,
         );
     }
-    for (index, definition) in functions.into_iter().enumerate() {
-        let definition = match definition {
-            NativeFunction::Code(code) => {
-                define_code(&mut module, symbols[index], code)?;
-                continue;
-            }
-            other => other,
-        };
-        let NativeFunction::Definition { name, function } = definition else {
-            continue;
-        };
-        if function
-            .dfg
-            .ext_funcs
-            .values()
-            .any(|external| matches!(external.name, ir::ExternalName::TestCase(_)))
-        {
-            return Err(format!("{name}: test-only external names cannot be linked"));
-        }
-        // Inlining leaves unused FuncRef/name declarations behind. Validate
-        // actual instructions, not those non-emitted compilation records.
-        for instruction in function.layout.blocks().flat_map(|block| function.layout.block_insts(block)) {
-            match function.dfg.insts[instruction] {
-                ir::InstructionData::UnaryGlobalValue { opcode: ir::Opcode::SymbolValue, global_value } => {
-                    let ir::GlobalValueData::Symbol { name: target, tls, .. } = &function.global_values[global_value] else { continue };
-                    if matches!(target, ir::ExternalName::TestCase(_)) {
-                        return Err(format!("{name}: test-only external names cannot be linked"));
-                    }
-                    if let ir::ExternalName::User(reference) = target {
-                        let target = &function.params.user_named_funcs()[*reference];
-                        let declared = match target.namespace {
-                            NATIVE_FUNCTION_NAMESPACE => (target.index as usize) < symbols.len(),
-                            NATIVE_DATA_NAMESPACE => (target.index as usize) < data_symbols.len(),
-                            _ => false,
-                        };
-                        if !declared {
-                            return Err(format!("{name}: undeclared native function or data {target}"));
-                        }
-                    }
-                    if *tls {
-                        return Err(format!(
-                            "{name}: thread-local native symbols are not declared"
-                        ));
-                    }
-                }
-                ir::InstructionData::Call { func_ref, .. }
-                | ir::InstructionData::TryCall { func_ref, .. }
-                | ir::InstructionData::FuncAddr { func_ref, .. } => {
-                    if let ir::ExternalName::User(reference) = function.dfg.ext_funcs[func_ref].name {
-                        let target = &function.params.user_named_funcs()[reference];
-                        if target.namespace != NATIVE_FUNCTION_NAMESPACE {
-                            return Err(format!("{name}: data or private symbol {target} cannot be called as a function"));
-                        }
-                        if target.index as usize >= symbols.len() {
-                            return Err(format!("{name}: undeclared native function {target}"));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        let id = symbols[index];
-        quench_runtime::vm::jit_backend::compile_function(function, &*isa, None, |code, function| {
-            let relocations = code
-                .buffer
-                .relocs()
-                .iter()
-                .map(|relocation| ModuleReloc::from_mach_reloc(relocation, function, id))
-                .collect::<Vec<_>>();
-            Ok(module.define_function_bytes(
-                id,
-                u64::from(code.buffer.min_alignment),
-                code.code_buffer(),
-                &relocations,
-            ))
-        })
-        .map_err(|error| format!("{name}: {}", error.reason()))?
-        .map_err(|error| format!("{name}: {error}"))?;
+    Ok(data_symbols)
+}
+
+/// Rejects a defined function's test-only names and any reference to an undeclared native function
+/// or data record, or to a thread-local symbol.
+fn check_native_references(
+    name: &str,
+    function: &ir::Function,
+    function_count: usize,
+    data_count: usize,
+) -> Result<(), String> {
+    if function
+        .dfg
+        .ext_funcs
+        .values()
+        .any(|external| matches!(external.name, ir::ExternalName::TestCase(_)))
+    {
+        return Err(format!("{name}: test-only external names cannot be linked"));
     }
-    let data_ids = data_symbols.clone();
-    for (id, item) in data_symbols.into_iter().zip(data) {
-        let pointer_bytes = usize::from(isa.pointer_bytes());
-        let mut offsets: Vec<_> = item
-            .function_addresses
+    // Inlining leaves unused FuncRef/name declarations behind. Validate
+    // actual instructions, not those non-emitted compilation records.
+    for instruction in function.layout.blocks().flat_map(|block| function.layout.block_insts(block)) {
+        match function.dfg.insts[instruction] {
+            ir::InstructionData::UnaryGlobalValue { opcode: ir::Opcode::SymbolValue, global_value } => {
+                check_symbol_value(name, function, global_value, function_count, data_count)?;
+            }
+            ir::InstructionData::Call { func_ref, .. }
+            | ir::InstructionData::TryCall { func_ref, .. }
+            | ir::InstructionData::FuncAddr { func_ref, .. } => {
+                check_call_target(name, function, func_ref, function_count)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Checks a symbol's global value: its target is linkable and declared, and not thread-local.
+fn check_symbol_value(
+    name: &str,
+    function: &ir::Function,
+    global_value: ir::GlobalValue,
+    function_count: usize,
+    data_count: usize,
+) -> Result<(), String> {
+    let ir::GlobalValueData::Symbol { name: target, tls, .. } = &function.global_values[global_value] else { return Ok(()) };
+    if matches!(target, ir::ExternalName::TestCase(_)) {
+        return Err(format!("{name}: test-only external names cannot be linked"));
+    }
+    if let ir::ExternalName::User(reference) = target {
+        let target = &function.params.user_named_funcs()[*reference];
+        let declared = match target.namespace {
+            NATIVE_FUNCTION_NAMESPACE => (target.index as usize) < function_count,
+            NATIVE_DATA_NAMESPACE => (target.index as usize) < data_count,
+            _ => false,
+        };
+        if !declared {
+            return Err(format!("{name}: undeclared native function or data {target}"));
+        }
+    }
+    if *tls {
+        return Err(format!(
+            "{name}: thread-local native symbols are not declared"
+        ));
+    }
+    Ok(())
+}
+
+/// Checks a call's target: a declared native function, and not a data or private symbol.
+fn check_call_target(
+    name: &str,
+    function: &ir::Function,
+    func_ref: ir::FuncRef,
+    function_count: usize,
+) -> Result<(), String> {
+    if let ir::ExternalName::User(reference) = function.dfg.ext_funcs[func_ref].name {
+        let target = &function.params.user_named_funcs()[reference];
+        if target.namespace != NATIVE_FUNCTION_NAMESPACE {
+            return Err(format!("{name}: data or private symbol {target} cannot be called as a function"));
+        }
+        if target.index as usize >= function_count {
+            return Err(format!("{name}: undeclared native function {target}"));
+        }
+    }
+    Ok(())
+}
+
+/// Compiles and defines one function's body under its declared symbol.
+fn define_native_function(
+    module: &mut ObjectModule,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    id: cranelift_module::FuncId,
+    name: &str,
+    function: ir::Function,
+) -> Result<(), String> {
+    quench_runtime::vm::jit_backend::compile_function(function, isa, None, |code, function| {
+        let relocations = code
+            .buffer
+            .relocs()
             .iter()
-            .map(|address| address.offset)
-            .chain(item.data_addresses.iter().map(|address| address.offset))
-            .collect();
-        offsets.sort_unstable();
-        if offsets
-            .windows(2)
-            .any(|pair| u64::from(pair[0]) + pointer_bytes as u64 > u64::from(pair[1]))
-        {
-            return Err(format!("{}: native function addresses overlap", item.name));
-        }
-        for address in &item.data_addresses {
-            if address.data as usize >= data_ids.len() {
-                return Err(format!("{}: undeclared native data address", item.name));
-            }
-            if (address.offset as usize).checked_add(pointer_bytes).is_none_or(|end| end > item.bytes.len()) {
-                return Err(format!("{}: native data address exceeds data", item.name));
-            }
-        }
-        for address in &item.function_addresses {
-            if address.function as usize >= symbols.len() {
-                return Err(format!("{}: undeclared native function address", item.name));
-            }
-            if (address.offset as usize)
-                .checked_add(pointer_bytes)
-                .is_none_or(|end| end > item.bytes.len())
-            {
-                return Err(format!(
-                    "{}: native function address exceeds data",
-                    item.name
-                ));
-            }
-        }
-        let mut description = DataDescription::new();
-        description.define(item.bytes.into_boxed_slice());
-        description.set_align(item.alignment);
-        for address in item.function_addresses {
-            let function =
-                module.declare_func_in_data(symbols[address.function as usize], &mut description);
-            description.write_function_addr(address.offset, function);
-        }
-        for address in item.data_addresses {
-            let data = module.declare_data_in_data(data_ids[address.data as usize], &mut description);
-            description.write_data_addr(address.offset, data, address.addend);
-        }
-        module
-            .define_data(id, &description)
-            .map_err(|error| error.to_string())?;
+            .map(|relocation| ModuleReloc::from_mach_reloc(relocation, function, id))
+            .collect::<Vec<_>>();
+        Ok(module.define_function_bytes(
+            id,
+            u64::from(code.buffer.min_alignment),
+            code.code_buffer(),
+            &relocations,
+        ))
+    })
+    .map_err(|error| format!("{name}: {}", error.reason()))?
+    .map_err(|error| format!("{name}: {error}"))?;
+    Ok(())
+}
+
+/// Defines one data record: its bytes, its alignment and its function and data addresses, which
+/// must lie within the record and name declared symbols.
+fn define_native_data(
+    module: &mut ObjectModule,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    symbols: &[cranelift_module::FuncId],
+    data_ids: &[cranelift_module::DataId],
+    id: cranelift_module::DataId,
+    item: NativeData,
+) -> Result<(), String> {
+    let pointer_bytes = usize::from(isa.pointer_bytes());
+    check_native_data(&item, symbols.len(), data_ids.len(), pointer_bytes)?;
+    let mut description = DataDescription::new();
+    description.define(item.bytes.into_boxed_slice());
+    description.set_align(item.alignment);
+    for address in item.function_addresses {
+        let function =
+            module.declare_func_in_data(symbols[address.function as usize], &mut description);
+        description.write_function_addr(address.offset, function);
     }
-    module.finish().emit().map_err(|error| error.to_string())
+    for address in item.data_addresses {
+        let data = module.declare_data_in_data(data_ids[address.data as usize], &mut description);
+        description.write_data_addr(address.offset, data, address.addend);
+    }
+    module
+        .define_data(id, &description)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Checks a data record's addresses: no two overlap, and each one lies within the record and names
+/// a declared symbol.
+fn check_native_data(
+    item: &NativeData,
+    symbol_count: usize,
+    data_count: usize,
+    pointer_bytes: usize,
+) -> Result<(), String> {
+    let mut offsets: Vec<_> = item
+        .function_addresses
+        .iter()
+        .map(|address| address.offset)
+        .chain(item.data_addresses.iter().map(|address| address.offset))
+        .collect();
+    offsets.sort_unstable();
+    if offsets
+        .windows(NATIVE_ADDRESS_PAIR)
+        .any(|pair| u64::from(pair[0]) + pointer_bytes as u64 > u64::from(pair[1]))
+    {
+        return Err(format!("{}: native function addresses overlap", item.name));
+    }
+    for address in &item.data_addresses {
+        if address.data as usize >= data_count {
+            return Err(format!("{}: undeclared native data address", item.name));
+        }
+        if (address.offset as usize).checked_add(pointer_bytes).is_none_or(|end| end > item.bytes.len()) {
+            return Err(format!("{}: native data address exceeds data", item.name));
+        }
+    }
+    check_function_addresses(item, symbol_count, pointer_bytes)
+}
+
+/// Checks each function address of a data record: it names a declared symbol and lies within the record.
+fn check_function_addresses(item: &NativeData, symbol_count: usize, pointer_bytes: usize) -> Result<(), String> {
+    for address in &item.function_addresses {
+        if address.function as usize >= symbol_count {
+            return Err(format!("{}: undeclared native function address", item.name));
+        }
+        if (address.offset as usize)
+            .checked_add(pointer_bytes)
+            .is_none_or(|end| end > item.bytes.len())
+        {
+            return Err(format!(
+                "{}: native function address exceeds data",
+                item.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
