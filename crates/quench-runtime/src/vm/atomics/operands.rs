@@ -4,12 +4,12 @@ use super::*;
 
 /// The argument of `Atomics` that holds an operation's value (the expected value of a
 /// compare-exchange), and the one that holds its replacement.
-const ATOMIC_VALUE_ARGUMENT: usize = 2;
-const ATOMIC_REPLACEMENT_ARGUMENT: usize = 3;
+pub(super) const ATOMIC_VALUE_ARGUMENT: usize = 2;
+pub(super) const ATOMIC_REPLACEMENT_ARGUMENT: usize = 3;
 /// The argument of `Atomics.notify` that holds its waiter count.
-const ATOMIC_NOTIFY_COUNT_ARGUMENT: usize = 2;
+pub(super) const ATOMIC_NOTIFY_COUNT_ARGUMENT: usize = 2;
 /// The argument of `Atomics.wait` and `Atomics.waitAsync` that holds the timeout.
-const ATOMIC_TIMEOUT_ARGUMENT: usize = 3;
+pub(super) const ATOMIC_TIMEOUT_ARGUMENT: usize = 3;
 /// The seconds of a wait timeout are capped at half of `u64::MAX`, so that the duration they
 /// make cannot overflow.
 const WAIT_TIMEOUT_CAP_DIVISOR: f64 = 2.0;
