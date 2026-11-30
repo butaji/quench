@@ -85,10 +85,7 @@ pub(crate) fn insert_markers(instructions: &mut Vec<WideInstruction>, origins: &
     inserted.dedup_by_key(|(at, _)| *at);
     let mut markers: Vec<usize> = inserted.iter().map(|(at, _)| *at).collect();
     // The frame each instruction runs in, before the markers move them.
-    let running: Vec<Option<usize>> = origins.iter().map(|origin| match origin {
-        lane_unit::Origin::Inlined { frame, .. } => Some(*frame),
-        _ => None,
-    }).collect();
+    let running = running_frames(origins);
     for &(at, call) in inserted.iter().rev() {
         instructions.insert(at, quench_runtime::staged::Operation::<u64, ()>::encode_nop());
         origins.insert(at, lane_unit::Origin::Caller(call));
@@ -97,12 +94,8 @@ pub(crate) fn insert_markers(instructions: &mut Vec<WideInstruction>, origins: &
     // insertion at the target itself is that marker, so only earlier ones move it. A callee's
     // own jump to its first instruction (a loop at its entry) is no call: it lands past its
     // frame's marker, which would bind the call's arguments to the parameters again.
-    let within = |frame: usize, mut inner: usize| loop {
-        if inner == frame { return true; }
-        match frames.get(inner).and_then(|candidate| candidate.parent) { Some(parent) => inner = parent, None => return false }
-    };
     let shift = |target: usize, from: Option<usize>| target + inserted.iter().filter(|(at, _)| *at < target
-        || (*at == target && from.is_some_and(|inner| running.get(target).copied().flatten().is_some_and(|frame| within(frame, inner))))).count();
+        || (*at == target && from.is_some_and(|inner| running.get(target).copied().flatten().is_some_and(|frame| within_frame(frames, frame, inner))))).count();
     let mut original = 0;
     for (unit_pc, instruction) in instructions.iter_mut().enumerate() {
         if inserted.iter().any(|(at, _)| *at + inserted.iter().filter(|(before, _)| before < at).count() == unit_pc) { continue; }
@@ -114,6 +107,22 @@ pub(crate) fn insert_markers(instructions: &mut Vec<WideInstruction>, origins: &
     }
     for marker in &mut markers { *marker = shift(*marker, None); }
     (inserted, markers)
+}
+
+/// The inlined frame each instruction of `origins` runs in, where it runs in one.
+fn running_frames(origins: &[lane_unit::Origin]) -> Vec<Option<usize>> {
+    origins.iter().map(|origin| match origin {
+        lane_unit::Origin::Inlined { frame, .. } => Some(*frame),
+        _ => None,
+    }).collect()
+}
+
+/// Whether frame `inner` is `frame` or one of its callers' frames within `frames`.
+fn within_frame(frames: &[lane_unit::InlinedCall], frame: usize, mut inner: usize) -> bool {
+    loop {
+        if inner == frame { return true; }
+        match frames.get(inner).and_then(|candidate| candidate.parent) { Some(parent) => inner = parent, None => return false }
+    }
 }
 
 /// Map an inlining loop region onto the lane unit: its instructions' jump targets become
