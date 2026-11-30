@@ -102,13 +102,7 @@ fn write_field(
         FieldLayout::BinaryOperator => {
             write!(output, " operator={}", instruction.binary_operator_field())
         }
-        FieldLayout::NumericLocalTarget => {
-            write!(
-                output,
-                " local-update={:?}",
-                instruction.numeric_local_store_target()
-            )
-        }
+        FieldLayout::NumericLocalTarget => write!(output, " local-update={:?}", instruction.numeric_local_store_target()),
         FieldLayout::Unused
         | FieldLayout::NumericLocalStoreMarker
         | FieldLayout::ConstructArguments
@@ -134,12 +128,7 @@ fn write_scalar_field(
     layout: FieldLayout,
 ) -> fmt::Result {
     if layout.is_register_field() {
-        return write!(
-            output,
-            " {}={}",
-            field_name(field),
-            instruction.field_value(field)
-        );
+        return write!(output, " {}={}", field_name(field), instruction.field_value(field));
     }
     match (field, layout) {
         (InstructionField::B, FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister) => {
@@ -224,60 +213,32 @@ fn write_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Re
     }
 }
 
+/// Whether `role` is an immediate that names an index into a table of the program.
+fn is_index_immediate(role: ImmediateRole) -> bool {
+    matches!(
+        role,
+        ImmediateRole::ConstantIndex
+            | ImmediateRole::ClosureFunctionIndex
+            | ImmediateRole::EnvironmentCloneIndex
+            | ImmediateRole::AtomIndex
+            | ImmediateRole::LocalSlot
+            | ImmediateRole::GlobalLexicalIndex
+            | ImmediateRole::TemplateSiteIndex
+            | ImmediateRole::RegExpLiteralSiteIndex
+            | ImmediateRole::LiteralTemplateIndex
+            | ImmediateRole::MethodSiteIndex
+            | ImmediateRole::ObjectSiteIndex
+            | ImmediateRole::SuperinstructionIndex
+    )
+}
+
 fn write_scalar_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Result {
     match instruction.op().immediate_role() {
         ImmediateRole::Unused => Ok(()),
         ImmediateRole::LayoutEncoded => write!(output, " imm={}", instruction.imm()),
         ImmediateRole::FieldLookup => write!(output, " lookup={:?}", instruction.field_lookup()),
-        ImmediateRole::ConstantIndex
-        | ImmediateRole::ClosureFunctionIndex
-        | ImmediateRole::EnvironmentCloneIndex
-        | ImmediateRole::AtomIndex
-        | ImmediateRole::LocalSlot
-        | ImmediateRole::GlobalLexicalIndex
-        | ImmediateRole::TemplateSiteIndex
-        | ImmediateRole::RegExpLiteralSiteIndex
-        | ImmediateRole::LiteralTemplateIndex
-        | ImmediateRole::MethodSiteIndex
-        | ImmediateRole::ObjectSiteIndex
-        | ImmediateRole::SuperinstructionIndex => write_index_immediate(output, instruction),
-        ImmediateRole::ArrayLength
-        | ImmediateRole::IntCaseMinimum
-        | ImmediateRole::FunctionNamePrefix
-        | ImmediateRole::PropertyDefinitionMode
-        | ImmediateRole::BooleanFlag
-        | ImmediateRole::WideInstructionIndex
-        | ImmediateRole::ArrayIndex
-        | ImmediateRole::BinaryOperator
-        | ImmediateRole::AdditionOperator
-        | ImmediateRole::MultiplicationOperator
-        | ImmediateRole::UnaryOperator
-        | ImmediateRole::WasmSignatureIndex
-        | ImmediateRole::WasmFunctionIndex
-        | ImmediateRole::WasmSimdOperator
-        | ImmediateRole::WasmMemoryLoadOperator
-        | ImmediateRole::WasmMemoryStoreOperator
-        | ImmediateRole::WasmMemoryOffset
-        | ImmediateRole::WasmInstanceSlot
-        | ImmediateRole::WasmI32Immediate
-        | ImmediateRole::WasmAtomicOperator
-        | ImmediateRole::WasmGcField
-        | ImmediateRole::WasmExceptionFieldIndex
-        | ImmediateRole::WasmGcTypeIndex
-        | ImmediateRole::WasmNonNullCheck
-        | ImmediateRole::WasmReferenceTarget
-        | ImmediateRole::WasmExternalConversion
-        | ImmediateRole::WasmI31Operator
-        | ImmediateRole::WasmI32UnaryOperator
-        | ImmediateRole::WasmI64BinaryOperator
-        | ImmediateRole::WasmI64UnaryOperator
-        | ImmediateRole::WasmScalarConversionOperator
-        | ImmediateRole::WasmF32BinaryOperator
-        | ImmediateRole::WasmF32UnaryOperator
-        | ImmediateRole::WasmF64BinaryOperator
-        | ImmediateRole::WasmF64UnaryOperator
-        | ImmediateRole::JumpTarget
-        | ImmediateRole::BranchTableCases => write_scalar_value(output, instruction),
+        role if is_index_immediate(role) => write_index_immediate(output, instruction),
+        _ => write_scalar_value(output, instruction),
     }
 }
 
@@ -296,6 +257,13 @@ fn write_index_immediate(output: &mut String, instruction: WideInstruction) -> f
         }
         ImmediateRole::AtomIndex => write!(output, " atom={}", instruction.atom_index()),
         ImmediateRole::LocalSlot => write!(output, " local={}", instruction.local_slot()),
+        _ => write_site_index_immediate(output, instruction),
+    }
+}
+
+/// Writes the immediate of an instruction that names a site, a template or a global slot.
+fn write_site_index_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::TemplateSiteIndex => {
             write!(
                 output,
@@ -354,6 +322,18 @@ fn write_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt:
         | ImmediateRole::MultiplicationOperator => {
             write!(output, " operator={}", instruction.binary_operator())
         }
+        ImmediateRole::UnaryOperator => {
+            write!(output, " operator={}", instruction.unary_operator())
+        }
+        ImmediateRole::JumpTarget => write!(output, " target={}", instruction.jump_target()),
+        ImmediateRole::BranchTableCases => write!(output, " cases={}", instruction.imm()),
+        _ => write_wasm_scalar_value(output, instruction),
+    }
+}
+
+/// The operator, tag or field a Wasm immediate names, for `write_scalar_value`.
+fn write_wasm_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::WasmSimdOperator => write!(
             output,
             " operator={:?}",
@@ -441,11 +421,6 @@ fn write_scalar_value(output: &mut String, instruction: WideInstruction) -> fmt:
             " operator={:?}",
             crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm())
         ),
-        ImmediateRole::UnaryOperator => {
-            write!(output, " operator={}", instruction.unary_operator())
-        }
-        ImmediateRole::JumpTarget => write!(output, " target={}", instruction.jump_target()),
-        ImmediateRole::BranchTableCases => write!(output, " cases={}", instruction.imm()),
         _ => Ok(()),
     }
 }

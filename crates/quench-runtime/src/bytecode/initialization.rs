@@ -187,31 +187,36 @@ fn accesses(instruction: WideInstruction, uninitialized_at_entry: &BitSet, mut a
         access(usize::from(local), Access::Read);
     }
     if instruction.op().immediate_role() == ImmediateRole::LocalSlot {
-        let slot = instruction.local_slot();
-        let op = instruction.op();
-        if op.traits().has(Traits::TDZ_INITIALIZE) {
-            access(slot, Access::Uninitialize);
-        } else if op.traits().has(Traits::FRAME_LOCAL_LOAD) {
-            access(slot, Access::Read);
-        // For a slot uninitialized at entry the question is only whether a value was
-        // written: a plain slot's assigning store never meets a dead zone
-        // (`plain_local_slots`).
-        } else if op.traits().has(Traits::PLAIN_LOCAL_STORE) && uninitialized_at_entry.contains(slot) {
-            access(slot, Access::Initialize);
-        } else if op.traits().has(Traits::FRAME_LOCAL_STORE) {
-            access(
-                slot,
-                if instruction.boolean_field(InstructionField::C) == Some(true) {
-                    Access::Initialize
-                } else {
-                    Access::Read
-                },
-            );
-        } else {
-            access(slot, Access::Opaque);
-        }
+        local_slot_access(instruction, uninitialized_at_entry, &mut access);
     }
     if let Some(target) = instruction.numeric_local_target() {
         access(usize::from(target), Access::Initialize);
+    }
+}
+
+/// The access an instruction makes to the local slot in its immediate.
+fn local_slot_access(instruction: WideInstruction, uninitialized_at_entry: &BitSet, access: &mut impl FnMut(usize, Access)) {
+    let slot = instruction.local_slot();
+    let op = instruction.op();
+    if op.traits().has(Traits::TDZ_INITIALIZE) {
+        access(slot, Access::Uninitialize);
+    } else if op.traits().has(Traits::FRAME_LOCAL_LOAD) {
+        access(slot, Access::Read);
+    // For a slot uninitialized at entry the question is only whether a value was
+    // written: a plain slot's assigning store never meets a dead zone
+    // (`plain_local_slots`).
+    } else if op.traits().has(Traits::PLAIN_LOCAL_STORE) && uninitialized_at_entry.contains(slot) {
+        access(slot, Access::Initialize);
+    } else if op.traits().has(Traits::FRAME_LOCAL_STORE) {
+        access(
+            slot,
+            if instruction.boolean_field(InstructionField::C) == Some(true) {
+                Access::Initialize
+            } else {
+                Access::Read
+            },
+        );
+    } else {
+        access(slot, Access::Opaque);
     }
 }

@@ -358,6 +358,13 @@ pub(crate) struct EvalRegExpLiteral {
 /// still begin: the literal's own `/`, and the starts of the comments this scan leaves to
 /// the parser (Annex B's `<!--` and `-->`, and a hashbang `#!`).
 const SINGLE_REGEXP_LITERAL_STARTS: [u8; 4] = *b"/<-#";
+/// Arena bytes reserved per byte of module source: a parse of a module text allocates this many
+/// times the text's length.
+const MODULE_ARENA_BYTES_PER_SOURCE_BYTE: usize = 6;
+/// Arena bytes reserved per byte of TypeScript source, for a parse that only reads its structure.
+const TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE: usize = 4;
+/// Source bytes per atom slot reserved up front in a compiler's atom table.
+const SOURCE_BYTES_PER_ATOM_HINT: usize = 32;
 
 /// Whether `source` may be a Script of one (possibly parenthesized) regular expression
 /// literal, which `Engine::eval_single_regexp_literal` then parses to decide: false only when
@@ -559,7 +566,7 @@ impl Engine {
         // otherwise execution must use linked code or fail its admission guard.
         if !crate::DYNAMIC_EXECUTION_ENABLED { return unbounded; }
         let normalized = early::normalize_hashbang(source);
-        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(6));
+        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE));
         let mut parsed = Parser::new(&allocator, &normalized, SourceType::mjs().with_typescript(typescript)).parse();
         if stack::validate_parsed(&parsed).is_err() {
             return unbounded;
@@ -607,7 +614,7 @@ impl Engine {
 
     pub(crate) fn typescript_has_module_syntax_source(source: &str) -> Option<bool> {
         if !crate::DYNAMIC_EXECUTION_ENABLED { return None; }
-        let allocator = Allocator::with_capacity(source.len().saturating_mul(4));
+        let allocator = Allocator::with_capacity(source.len().saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE));
         let mut parsed = Parser::new(&allocator, source, SourceType::unambiguous().with_typescript(true))
             .with_options(oxc_parser::ParseOptions { allow_return_outside_function: true, ..Default::default() }).parse();
         if !parsed.diagnostics.is_empty() || stack::validate_parsed(&parsed).is_err() { return None; }
@@ -626,7 +633,7 @@ impl Engine {
         if !cfg!(feature = "source") {
             return None;
         }
-        let allocator = Allocator::with_capacity(source.len().saturating_mul(4));
+        let allocator = Allocator::with_capacity(source.len().saturating_mul(TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE));
         let parsed = Parser::new(&allocator, source, SourceType::unambiguous().with_typescript(true))
             .with_options(oxc_parser::ParseOptions { allow_return_outside_function: true, ..Default::default() }).parse();
         parsed.diagnostics.is_empty().then(|| typescript::parameter_sites(&parsed.program))
@@ -694,7 +701,7 @@ impl Engine {
     fn with_static_module<R>(source: &str, read: impl FnOnce(&Program<'_>) -> Option<R>) -> Option<R> {
         if !crate::DYNAMIC_EXECUTION_ENABLED { return None; }
         let normalized = early::normalize_hashbang(source);
-        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(6));
+        let allocator = Allocator::with_capacity(normalized.len().saturating_mul(MODULE_ARENA_BYTES_PER_SOURCE_BYTE));
         let parsed = Parser::new(&allocator, &normalized, SourceType::mjs()).parse();
         if stack::validate_parsed(&parsed).is_err() {
             return None;
@@ -2588,7 +2595,7 @@ impl<'a> Compiler<'a> {
         atom_prefix: &'a dyn AtomPrefix,
         private_name_ids: FxHashMap<(u32, u32), u32>,
     ) -> Self {
-        let atoms = CompilerAtoms::new(atom_prefix, source.len() / 32);
+        let atoms = CompilerAtoms::new(atom_prefix, source.len() / SOURCE_BYTES_PER_ATOM_HINT);
         Self {
             source,
             text,

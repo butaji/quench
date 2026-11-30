@@ -251,19 +251,7 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
             FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
                 register_in_bounds(value, bounds.registers, 0)
             }
-            FieldLayout::RegisterWindowBase => {
-                let window = instruction.register_window();
-                (!instruction.op().traits().has(Traits::WASM_ATOMIC_WINDOW)
-                    || crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm())
-                        .is_some_and(|operator| window.count == operator.input_count()))
-                    && (!instruction.op().traits().has(Traits::WASM_EXCEPTION_WINDOW)
-                        || window.count >= crate::wasm::tag::ExceptionInput::MIN_COUNT)
-                    && crate::staged::wasm_gc::GcStep::of(instruction.op()).is_none_or(|step| match step {
-                        crate::staged::wasm_gc::GcStep::StructNew { descriptor, .. } => window.count >= u16::from(descriptor),
-                        _ => true,
-                    })
-                    && register_window_in_bounds(value, u32::from(window.count), bounds.registers)
-            }
+            FieldLayout::RegisterWindowBase => register_window_base_in_bounds(instruction, value, bounds),
             FieldLayout::RegisterCount => true, // The associated window base owns the bounds check.
             FieldLayout::SignedConstant | FieldLayout::StaticOffset => true,
             FieldLayout::WasmPayloadType => crate::staged::wasm_exception::PayloadType::of_code(value).is_some(),
@@ -295,19 +283,7 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
             FieldLayout::BinaryOperator => {
                 u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
             }
-            FieldLayout::FieldBase => match instruction.field_lookup() {
-                Some(super::FieldLookup::Site(site)) => site < bounds.field_sites,
-                Some(super::FieldLookup::Atom {
-                    atom,
-                    base,
-                    cache_site,
-                }) => {
-                    field_base_in_bounds(base.0, bounds.registers, bounds.locals)
-                        && atom_in_bounds(atom, bounds.atoms)
-                        && cache_in_bounds(cache_site, bounds.cache_sites)
-                }
-                None => false,
-            },
+            FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
             FieldLayout::NumericLocalTarget => {
                 instruction.numeric_local_store_fields_valid()
                     && instruction
@@ -322,6 +298,179 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
             | FieldLayout::WideIndexChunk => true,
         }
     })
+}
+
+/// Whether a WebAssembly immediate names a valid operator, index or field: the roles
+/// `immediate_domains_in_bounds` leaves to the WebAssembly front end.
+#[cfg(feature = "wasm")]
+fn wasm_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
+    match instruction.op().immediate_role() {
+        super::ImmediateRole::WasmSimdOperator => {
+            crate::wasm::simd::SimdOperator::from_selector(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmAtomicOperator => {
+            crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmMemoryLoadOperator => {
+            crate::wasm::memory::MemoryLoad::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmMemoryOffset => true,
+        super::ImmediateRole::WasmInstanceSlot => true,
+        super::ImmediateRole::WasmI32Immediate => true,
+        super::ImmediateRole::WasmMemoryStoreOperator => {
+            crate::wasm::memory::MemoryStore::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmI64BinaryOperator => {
+            crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmScalarConversionOperator => {
+            crate::wasm::conversion::ScalarConversionOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmF32BinaryOperator => {
+            crate::wasm::float::F32BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmF32UnaryOperator => {
+            crate::wasm::float::F32UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmF64BinaryOperator => {
+            crate::wasm::float::F64BinaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmF64UnaryOperator => {
+            crate::wasm::float::F64UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmI64UnaryOperator => {
+            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmGcField => crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some(),
+        super::ImmediateRole::WasmGcTypeIndex | super::ImmediateRole::WasmExceptionFieldIndex => {
+            true
+        } // The attached graph owns this index domain.
+        super::ImmediateRole::WasmNonNullCheck => {
+            crate::wasm::reference::NonNullCheck::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmReferenceTarget => {
+            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmExternalConversion => {
+            crate::wasm::reference::ExternalConversion::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmI31Operator => {
+            crate::wasm::i31::I31Operator::from_tag(instruction.imm()).is_some()
+        }
+        super::ImmediateRole::WasmI32UnaryOperator => {
+            crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        _ => true,
+    }
+}
+
+/// Whether a unary operator code names a unary operator, or a test or pattern operation the
+/// residual compiler emits in its place.
+fn unary_operator_in_bounds(operator: u32) -> bool {
+operator <= oxc_ast::ast::UnaryOperator::Void as u32
+    || matches!(operator, super::UNARY_TO_STRING_PRIMITIVE | super::UNARY_ADD_OPERAND_STRING)
+    || super::typeof_test(operator).is_some()
+    || operator == super::UNARY_TYPEOF_INDEX
+    || super::array_pattern_test(operator).is_some()
+    || operator == super::UNARY_FRESH_ARRAY_PATTERN
+}
+
+    fn reads_environment_slot_on_numeric_path(function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16], slot_is_captured: bool) -> bool {
+        let op = instruction.op();
+        instruction
+            .numeric_local_target()
+            .is_some_and(|target| captured.binary_search(&target).is_ok())
+            || function.dispatch == super::DispatchClass::Numeric
+                && ((op.is_relocatable_local_access() && op.traits().has(Traits::LOCAL_SLOT_STORE) && slot_is_captured)
+                    || op.is_relocatable_local_access() && !op.traits().has(Traits::LOCAL_SLOT_STORE)
+                        && instruction.numeric_local_store_target().is_some()
+                        && slot_is_captured)
+            || function.dispatch == super::DispatchClass::Numeric
+                && op.traits().has(Traits::ELEMENT_ACCESS) && !op.traits().has(Traits::ELEMENT_STORE)
+                && [instruction.operand_b(), instruction.operand_c()]
+                    .into_iter()
+                    .any(|operand| {
+                        operand.kind() == Some(OperandKind::Local)
+                            && captured.binary_search(&operand.payload()).is_ok()
+                    })
+    }
+
+    fn validate_capture_instruction(index: usize, function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16]) -> Result<(), String> {
+        let op = instruction.op();
+        let local_slot = (op.traits().has(Traits::FRAME_LOCAL_LOAD)
+            || op.traits().has(Traits::FRAME_LOCAL_STORE)
+            || op.addresses_env_local())
+        .then(|| instruction.local_slot());
+        let slot_is_captured = local_slot.is_some_and(|slot| {
+            u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
+        });
+        let environment_op = op.addresses_env_local();
+        if environment_op && !slot_is_captured {
+            return Err(format!(
+                "function {index} has an environment-local operation for an uncaptured slot"
+            ));
+        }
+        if reads_environment_slot_on_numeric_path(function, instruction, captured, slot_is_captured) {
+            return Err(format!(
+                "function {index} has a numeric local fast path for an environment-owned slot"
+            ));
+        }
+        Ok(())
+    }
+
+fn validate_source_positions(index: usize, function: &super::FunctionSlot, code_len: u32, source_end: Option<usize>) -> Result<(), String> {
+        // One decoding pass: entries strictly increase in pc, lie within the code and
+        // within the compiled source, and the last decoded entry is the table's last.
+        let mut previous_pc = None;
+        let mut decoded_last = None;
+        for entry in function.source_positions.iter() {
+            if previous_pc.is_some_and(|pc| pc >= entry.pc)
+                || entry.pc >= code_len
+                || source_end.is_some_and(|end| entry.offset as usize > end)
+            {
+                return Err(format!("function {index} has invalid source positions"));
+            }
+            previous_pc = Some(entry.pc);
+            decoded_last = Some(entry);
+        }
+        if decoded_last != function.source_positions.last() {
+            return Err(format!("function {index} has invalid source positions"));
+        }
+    Ok(())
+}
+
+/// Whether the window of a `RegisterWindowBase` field, with its base `value`, lies in the frame and
+/// matches the count its instruction's operation takes.
+fn register_window_base_in_bounds(instruction: super::WideInstruction, value: u16, bounds: ValidationBounds) -> bool {
+    let window = instruction.register_window();
+    (!instruction.op().traits().has(Traits::WASM_ATOMIC_WINDOW)
+        || crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm())
+            .is_some_and(|operator| window.count == operator.input_count()))
+        && (!instruction.op().traits().has(Traits::WASM_EXCEPTION_WINDOW)
+            || window.count >= crate::wasm::tag::ExceptionInput::MIN_COUNT)
+        && crate::staged::wasm_gc::GcStep::of(instruction.op()).is_none_or(|step| match step {
+            crate::staged::wasm_gc::GcStep::StructNew { descriptor, .. } => window.count >= u16::from(descriptor),
+            _ => true,
+        })
+        && register_window_in_bounds(value, u32::from(window.count), bounds.registers)
+}
+
+/// Whether the field lookup of a `FieldBase` field names a field site, or a base and an atom with
+/// a cache site, in bounds.
+fn field_base_domain_in_bounds(instruction: super::WideInstruction, bounds: ValidationBounds) -> bool {
+    match instruction.field_lookup() {
+        Some(super::FieldLookup::Site(site)) => site < bounds.field_sites,
+        Some(super::FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        }) => {
+            field_base_in_bounds(base.0, bounds.registers, bounds.locals)
+                && atom_in_bounds(atom, bounds.atoms)
+                && cache_in_bounds(cache_site, bounds.cache_sites)
+        }
+        None => false,
+    }
 }
 
 fn immediate_domains_in_bounds(
@@ -340,9 +489,7 @@ fn immediate_domains_in_bounds(
         super::ImmediateRole::GlobalLexicalIndex => (instruction.imm() as usize) < bounds.global_lexical,
         super::ImmediateRole::AtomIndex => atom_in_bounds(instruction.atom_index(), bounds.atoms),
         super::ImmediateRole::BooleanFlag => instruction.boolean_flag().is_some(),
-        super::ImmediateRole::ArrayIndex => {
-            instruction.array_index() != super::ARRAY_INDEX_SENTINEL
-        }
+        super::ImmediateRole::ArrayIndex => instruction.array_index() != super::ARRAY_INDEX_SENTINEL,
         super::ImmediateRole::BinaryOperator => {
             instruction.binary_operator() <= oxc_ast::ast::BinaryOperator::Instanceof as u32
         }
@@ -352,113 +499,20 @@ fn immediate_domains_in_bounds(
         super::ImmediateRole::MultiplicationOperator => {
             instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
         }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmSimdOperator => {
-            crate::wasm::simd::SimdOperator::from_selector(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmAtomicOperator => {
-            crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmMemoryLoadOperator => {
-            crate::wasm::memory::MemoryLoad::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmMemoryOffset => true,
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmInstanceSlot => true,
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmI32Immediate => true,
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmMemoryStoreOperator => {
-            crate::wasm::memory::MemoryStore::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmI64BinaryOperator => {
-            crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmScalarConversionOperator => {
-            crate::wasm::conversion::ScalarConversionOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmF32BinaryOperator => {
-            crate::wasm::float::F32BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmF32UnaryOperator => {
-            crate::wasm::float::F32UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmF64BinaryOperator => {
-            crate::wasm::float::F64BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmF64UnaryOperator => {
-            crate::wasm::float::F64UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmI64UnaryOperator => {
-            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmGcField => crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some(),
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmGcTypeIndex | super::ImmediateRole::WasmExceptionFieldIndex => {
-            true
-        } // The attached graph owns this index domain.
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmNonNullCheck => {
-            crate::wasm::reference::NonNullCheck::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmReferenceTarget => {
-            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmExternalConversion => {
-            crate::wasm::reference::ExternalConversion::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmI31Operator => {
-            crate::wasm::i31::I31Operator::from_tag(instruction.imm()).is_some()
-        }
-        #[cfg(feature = "wasm")]
-        super::ImmediateRole::WasmI32UnaryOperator => {
-            crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::UnaryOperator => {
-            instruction.unary_operator() <= oxc_ast::ast::UnaryOperator::Void as u32
-                || matches!(instruction.unary_operator(), super::UNARY_TO_STRING_PRIMITIVE | super::UNARY_ADD_OPERAND_STRING)
-                || super::typeof_test(instruction.unary_operator()).is_some()
-                || instruction.unary_operator() == super::UNARY_TYPEOF_INDEX
-                || super::array_pattern_test(instruction.unary_operator()).is_some()
-                || instruction.unary_operator() == super::UNARY_FRESH_ARRAY_PATTERN
-        }
+        super::ImmediateRole::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
         super::ImmediateRole::FunctionNamePrefix => {
             instruction.function_name_prefix() <= super::FUNCTION_NAME_PREFIX_SETTER
         }
-        super::ImmediateRole::PropertyDefinitionMode => {
-            instruction.property_definition_mode().is_some()
-        }
+        super::ImmediateRole::PropertyDefinitionMode => instruction.property_definition_mode().is_some(),
         super::ImmediateRole::ArrayLength => instruction.array_length() <= super::MAX_ARRAY_LENGTH,
         super::ImmediateRole::IntCaseMinimum => true,
-        super::ImmediateRole::MethodSiteIndex => {
-            instruction.method_site_index() < bounds.method_sites
-        }
-        super::ImmediateRole::ObjectSiteIndex => {
-            instruction.object_site_index() < bounds.object_sites
-        }
+        super::ImmediateRole::MethodSiteIndex => instruction.method_site_index() < bounds.method_sites,
+        super::ImmediateRole::ObjectSiteIndex => instruction.object_site_index() < bounds.object_sites,
         super::ImmediateRole::RegExpLiteralSiteIndex => {
             instruction.regexp_literal_site_index() < bounds.regexp_literal_sites
         }
-        super::ImmediateRole::LiteralTemplateIndex => {
-            instruction.literal_template_index() < bounds.literal_templates
-        }
-        super::ImmediateRole::SuperinstructionIndex => {
-            instruction.superinstruction_index() < bounds.superinstructions
-        }
+        super::ImmediateRole::LiteralTemplateIndex => instruction.literal_template_index() < bounds.literal_templates,
+        super::ImmediateRole::SuperinstructionIndex => instruction.superinstruction_index() < bounds.superinstructions,
         super::ImmediateRole::JumpTarget => instruction.jump_target() < bounds.code_len,
         // Control-flow validation bounds the entries and checks that each is a jump.
         super::ImmediateRole::BranchTableCases => true,
@@ -471,10 +525,13 @@ fn immediate_domains_in_bounds(
         | super::ImmediateRole::WideInstructionIndex => true,
         // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
         // validated them, and this build runs the image's code, not its module bytes.
+        #[cfg(feature = "wasm")]
+        _ => wasm_immediate_in_bounds(instruction),
         #[cfg(not(feature = "wasm"))]
         _ => true,
     }
 }
+
 
 fn packed_layout_domains_in_bounds(
     instruction: super::WideInstruction,
@@ -578,349 +635,363 @@ impl ResidualProgram {
             if lazy_wasm && function.record().is_none() {
                 continue;
             }
-            if function.code.is_empty() || !super::control_flow::is_bounded(function) {
-                return Err(format!("function {index} can fall off its code"));
-            }
-            if function.registers > REGISTER_MASK {
-                return Err(format!("function {index} has too many registers"));
-            }
-            // A call plan decides how an activation is laid out, so a seeded one is the
-            // function's own derivation, as is every other fact an encoding keeps.
-            if !function.derived_facts_hold(self) {
-                return Err(format!("function {index} carries facts its code does not derive"));
-            }
-            if function
-                .self_binding_slot
-                .is_some_and(|slot| slot >= function.locals)
-            {
-                return Err(format!("function {index} has an invalid self-binding slot"));
-            }
-            if let Some(slot) = function.self_binding_slot
-                && !function.name_bindings.direct().iter().any(|binding| {
-                    binding.kind == super::LexicalBindingKind::FunctionName
-                        && matches!(
-                            binding.location,
-                            super::EvalBindingLocation::Local(binding_slot)
-                                if binding_slot == slot
-                        )
-                })
-            {
-                return Err(format!("function {index} has an unbound self-binding slot"));
-            }
-            if function.is_arrow && (function.constructible || function.is_class_constructor) {
-                return Err(format!("function {index} has invalid arrow-function facts"));
-            }
-            if function
-                .global_var_atoms()
-                .iter()
-                .any(|atom| !atom_in_bounds(*atom, self.atoms.len()))
-            {
-                return Err(format!("function {index} has an invalid global var atom"));
-            }
-            if function
-                .environment_atoms
-                .iter()
-                .any(|atom| !atom_in_bounds(*atom, self.atoms.len()))
-            {
-                return Err(format!("function {index} has an invalid environment atom"));
-            }
-            if function
-                .parent
-                .is_some_and(|p| p as usize >= self.functions.len())
-            {
-                return Err(format!("function {index} has an invalid parent"));
-            }
-            let module_body = (self.kind == super::ProgramKind::Module && index == 0 && function.parent.is_none())
-                .then_some(self.module_link_plan.as_ref())
-                .flatten()
-                .map(|plan| (plan, &self.module_imports[..]));
-            let script_root = matches!(self.kind, super::ProgramKind::Script | super::ProgramKind::Eval)
-                && index == 0
-                && function.parent.is_none();
-            let script_root = script_root.then_some(self.kind == super::ProgramKind::Eval);
-            if let Some(captured) = &function.selective_capture_slots
-                && ((module_body.is_none() && script_root.is_none() && (index == 0 || function.parent.is_none()))
-                    || captured.iter().any(|slot| *slot >= function.locals)
-                    || captured.windows(2).any(|pair| pair[0] >= pair[1]))
-            {
-                return Err(format!(
-                    "function {index} has an invalid selective capture layout"
-                ));
-            }
-            if function.selective_capture_slots.is_some()
-                && (selective_capture_scope_unsafe[index]
-                    || !selective_capture_layout_is_eligible(function, index, module_body, script_root, &self.atoms))
-            {
-                return Err(format!(
-                    "function {index} has an ineligible selective capture layout"
-                ));
-            }
-            if !promoted_local_layout_is_valid(function, &self.atoms) {
-                return Err(format!(
-                    "function {index} has an invalid promoted-local layout"
-                ));
-            }
-            // Wasm locals are frame slots by construction: no environment
-            // capture, TDZ, or name binding can observe them.
-            let plain_local_slots = if self.kind == super::ProgramKind::Wasm {
-                crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true)
-            } else {
-function.plain_local_slots(&self.superinstructions)
-            };
-            // The compiler records its plain-local proof (`lower_settled`); it must be the final code's.
-            if let Some(recorded) = function.plain_locals.get()
-                && recorded[..] != *plain_local_slots.words()
-            {
-                return Err(format!("function {index} records a plain-local set its code does not prove"));
-            }
-            if let Some(initializer) = function.instance_initializer() {
-                let valid = self
-                    .functions
-                    .get(initializer as usize)
-                    .is_some_and(|plan| {
-                        function.derived_constructor
-                            && initializer as usize != index
-                            && plan.parent == function.parent
-                            && plan.class_initializer
-                            && !plan.constructible
-                            && plan.instance_initializer().is_none()
-                    });
-                if !valid {
-                    return Err(format!(
-                        "function {index} has an invalid instance initializer"
-                    ));
-                }
-            }
-            if !name_bindings_are_valid(
-                function,
-                &self.functions,
-                self.atoms.len(),
-                &mut checked_captured_names,
-            ) {
-                return Err(format!("function {index} has invalid name bindings"));
-            }
-            let code_len = function.code.len() as u32;
-            // One decoding pass: entries strictly increase in pc, lie within the code and
-            // within the compiled source, and the last decoded entry is the table's last.
-            let mut previous_pc = None;
-            let mut decoded_last = None;
-            for entry in function.source_positions.iter() {
-                if previous_pc.is_some_and(|pc| pc >= entry.pc)
-                    || entry.pc >= code_len
-                    || source_end.is_some_and(|end| entry.offset as usize > end)
-                {
-                    return Err(format!("function {index} has invalid source positions"));
-                }
-                previous_pc = Some(entry.pc);
-                decoded_last = Some(entry);
-            }
-            if decoded_last != function.source_positions.last() {
-                return Err(format!("function {index} has invalid source positions"));
-            }
-            if function
-                .binding_sites
-                .windows(2)
-                .any(|pair| pair[0].resume_pc >= pair[1].resume_pc)
-                || function.binding_sites.iter().any(|site| {
-                    site.resume_pc == 0
-                        || site.resume_pc > code_len
-                        || site
-                            .bindings
-                            .windows(2)
-                            .any(|pair| pair[0].atom >= pair[1].atom)
-                        || site.bindings.iter().any(|binding| {
-                            !eval_binding_is_valid(
-                                binding,
-                                function,
-                                &self.functions,
-                                self.atoms.len(),
-                            )
-                        })
-                })
-            {
-                return Err(format!(
-                    "function {index} has invalid binding-site metadata"
-                ));
-            }
-
-            if !function.environment_clones.valid(function.locals) {
-                return Err(format!(
-                    "function {index} has invalid environment clone slots"
-                ));
-            }
-            let bounds = ValidationBounds {
-                registers: function.registers,
-                locals: function.locals,
-                functions: self.functions.len(),
-                constants: self.constants.len(),
-                environment_clones: function.environment_clones.len(),
-                atoms: self.atoms.len(),
-                field_sites: self.field_sites.len(),
-                cache_sites: self.cache_sites.get(),
-                method_sites: self.method_sites.len(),
-                object_sites: self.object_sites.len(),
-                regexp_literal_sites: self.regexp_literal_sites.len(),
-                literal_templates: self.literal_templates.len(),
-                superinstructions: self.superinstructions.len(),
-                global_lexical: self.function_get(0).map_or(0, |root| root.global_lexical_atoms().len()),
-                code_len,
-            };
-            if function
-                .arguments_slot
-                .is_some_and(|slot| slot >= function.locals)
-                || !function.parameter_flags_agree()
-            {
-                return Err(format!("function {index} has invalid argument metadata"));
-            }
-            if function.parameter_end_pc > code_len
-                || function.parameter_end_pc != 0 && !function.is_generator
-            {
-                return Err(format!(
-                    "function {index} has an invalid parameter boundary"
-                ));
-            }
-            if function
-                .undefined_register
-                .is_some_and(|register| register >= function.registers)
-            {
-                return Err(format!(
-                    "function {index} undefined register is out of bounds"
-                ));
-            }
-            for packed in &function.code {
-                let Some(instruction) = instruction_at(function, *packed) else {
-                    return Err(format!("function {index} wide instruction is invalid"));
-                };
-                if instruction.op().is_wide_marker() {
-                    return Err(format!("function {index} contains nested wide instruction"));
-                }
-                if instruction_uses_promoted_local(instruction, function) {
-                    return Err(format!(
-                        "function {index} accesses a promoted binding through its local slot"
-                    ));
-                }
-                if (instruction.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
-                    || instruction.op().traits().has(Traits::PLAIN_LOCAL_STORE))
-                    && !plain_local_slots.contains(instruction.local_slot())
-                {
-                    return Err(format!(
-                        "function {index} has an unproven plain-local operation"
-                    ));
-                }
-                if let Some(captured) = &function.selective_capture_slots {
-                    let op = instruction.op();
-                    let local_slot = (op.traits().has(Traits::FRAME_LOCAL_LOAD)
-                        || op.traits().has(Traits::FRAME_LOCAL_STORE)
-                        || op.addresses_env_local())
-                    .then(|| instruction.local_slot());
-                    let slot_is_captured = local_slot.is_some_and(|slot| {
-                        u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
-                    });
-                    let environment_op = op.addresses_env_local();
-                    if environment_op && !slot_is_captured {
-                        return Err(format!(
-                            "function {index} has an environment-local operation for an uncaptured slot"
-                        ));
-                    }
-                    if instruction
-                        .numeric_local_target()
-                        .is_some_and(|target| captured.binary_search(&target).is_ok())
-                        || function.dispatch == super::DispatchClass::Numeric
-                            && ((op.is_relocatable_local_access() && op.traits().has(Traits::LOCAL_SLOT_STORE) && slot_is_captured)
-                                || op.is_relocatable_local_access() && !op.traits().has(Traits::LOCAL_SLOT_STORE)
-                                    && instruction.numeric_local_store_target().is_some()
-                                    && slot_is_captured)
-                        || function.dispatch == super::DispatchClass::Numeric
-                            && op.traits().has(Traits::ELEMENT_ACCESS) && !op.traits().has(Traits::ELEMENT_STORE)
-                            && [instruction.operand_b(), instruction.operand_c()]
-                                .into_iter()
-                                .any(|operand| {
-                                    operand.kind() == Some(OperandKind::Local)
-                                        && captured.binary_search(&operand.payload()).is_ok()
-                                })
-                    {
-                        return Err(format!(
-                            "function {index} has a numeric local fast path for an environment-owned slot"
-                        ));
-                    }
-                }
-                if instruction.op().traits().has(Traits::BINARY_RESULT)
-                    && instruction.numeric_local_target().is_some_and(|slot| {
-                        function.dispatch != super::DispatchClass::Numeric
-                            && !plain_local_slots.contains(usize::from(slot))
-                    })
-                {
-                    return Err(format!(
-                        "function {index} has an unproven plain-local binary target"
-                    ));
-                }
-                if !instruction.result_flags_valid() {
-                    return Err(format!("function {index} result flags are invalid"));
-                }
-                if !instruction.unused_operands_are_zero() {
-                    return Err(format!(
-                        "function {index} {:?} has nonzero unused operands",
-                        instruction.op()
-                    ));
-                }
-                if !field_domains_in_bounds(instruction, bounds)
-                    || !immediate_domains_in_bounds(instruction, bounds)
-                    || !packed_layout_domains_in_bounds(instruction, bounds)
-                    || !object_site_instruction_valid(
-                        instruction,
-                        &self.object_sites,
-                        function.registers,
-                    )
-                {
-                    return Err(format!(
-                        "function {index} {:?} has an out-of-domain operand",
-                        instruction.op()
-                    ));
-                }
-                if instruction.op().traits().has(Traits::WASM_MEMORY_OFFSET_CONSTANT)
-                    && !matches!(
-                        self.constants.get(instruction.constant_index()),
-                        Some(super::Constant::WasmBits64(_))
-                    )
-                {
-                    return Err(format!(
-                        "function {index} has an invalid Wasm memory offset constant"
-                    ));
-                }
-                if instruction.op().traits().has(Traits::WASM_SHUFFLE_CONSTANT)
-                    && !matches!(self.constants.get(instruction.constant_index()), Some(super::Constant::WasmV128(indices)) if crate::wasm::simd::shuffle_indices_valid(indices))
-                {
-                    return Err(format!("function {index} has invalid SIMD shuffle indices"));
-                }
-            }
-            for handler in &function.handlers {
-                if handler.start > handler.end
-                    || handler.end > code_len
-                    || handler.target >= code_len
-                    || handler
-                        .return_target
-                        .is_some_and(|target| target >= code_len)
-                    || handler.return_target.is_some() != handler.return_slot.is_some()
-                {
-                    return Err(format!("function {index} has an invalid handler"));
-                }
-                if handler.slot.is_some_and(|slot| match slot {
-                    super::ThrownValueSlot::Local(slot) => slot >= function.locals,
-                    super::ThrownValueSlot::Register(register) => register >= function.registers,
-                }) {
-                    return Err(format!("function {index} handler slot is out of bounds"));
-                }
-                if handler
-                    .return_slot
-                    .is_some_and(|slot| slot >= function.locals)
-                {
-                    return Err(format!(
-                        "function {index} handler return slot is out of bounds"
-                    ));
-                }
-            }
+            self.validate_function(index, function, source_end, &selective_capture_scope_unsafe, &mut checked_captured_names)?;
         }
         self.validate_selective_capture_owners()?;
+        self.validate_sites(source_end)
+    }
+
+
+    fn validate_function(&self, index: usize, function: &super::FunctionSlot, source_end: Option<usize>, selective_capture_scope_unsafe: &[bool], checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>) -> Result<(), String> {
+        let module_body = (self.kind == super::ProgramKind::Module && index == 0 && function.parent.is_none())
+            .then_some(self.module_link_plan.as_ref())
+            .flatten()
+            .map(|plan| (plan, &self.module_imports[..]));
+        let script_root = matches!(self.kind, super::ProgramKind::Script | super::ProgramKind::Eval)
+            && index == 0
+            && function.parent.is_none();
+        let script_root = script_root.then_some(self.kind == super::ProgramKind::Eval);
+        self.validate_function_shape(index, function)?;
+        self.validate_function_links(index, function)?;
+        self.validate_selective_capture(index, function, module_body, script_root, selective_capture_scope_unsafe)?;
+        if !promoted_local_layout_is_valid(function, &self.atoms) {
+            return Err(format!(
+                "function {index} has an invalid promoted-local layout"
+            ));
+        }
+        let plain_local_slots = self.checked_plain_local_slots(index, function)?;
+        self.validate_instance_initializer(index, function)?;
+        if !name_bindings_are_valid(
+            function,
+            &self.functions,
+            self.atoms.len(),
+            checked_captured_names,
+        ) {
+            return Err(format!("function {index} has invalid name bindings"));
+        }
+        let code_len = function.code.len() as u32;
+        validate_source_positions(index, function, code_len, source_end)?;
+        self.validate_binding_sites(index, function, code_len)?;
+        if !function.environment_clones.valid(function.locals) {
+            return Err(format!(
+                "function {index} has invalid environment clone slots"
+            ));
+        }
+        let bounds = self.validation_bounds(function, code_len);
+        self.validate_argument_metadata(index, function, code_len)?;
+        for packed in &function.code {
+            let Some(instruction) = instruction_at(function, *packed) else {
+                return Err(format!("function {index} wide instruction is invalid"));
+            };
+            self.validate_instruction(index, function, instruction, &plain_local_slots, bounds)?;
+        }
+        self.validate_handlers(index, function, code_len)?;
+        Ok(())
+    }
+
+    fn validate_instruction(&self, index: usize, function: &super::FunctionSlot, instruction: super::WideInstruction, plain_local_slots: &crate::bitset::BitSet, bounds: ValidationBounds) -> Result<(), String> {
+        if instruction.op().is_wide_marker() {
+            return Err(format!("function {index} contains nested wide instruction"));
+        }
+        if instruction_uses_promoted_local(instruction, function) {
+            return Err(format!(
+                "function {index} accesses a promoted binding through its local slot"
+            ));
+        }
+        if (instruction.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
+            || instruction.op().traits().has(Traits::PLAIN_LOCAL_STORE))
+            && !plain_local_slots.contains(instruction.local_slot())
+        {
+            return Err(format!(
+                "function {index} has an unproven plain-local operation"
+            ));
+        }
+        if let Some(captured) = &function.selective_capture_slots {
+            validate_capture_instruction(index, function, instruction, captured)?;
+        }
+        if instruction.op().traits().has(Traits::BINARY_RESULT)
+            && instruction.numeric_local_target().is_some_and(|slot| {
+                function.dispatch != super::DispatchClass::Numeric
+                    && !plain_local_slots.contains(usize::from(slot))
+            })
+        {
+            return Err(format!(
+                "function {index} has an unproven plain-local binary target"
+            ));
+        }
+        self.validate_instruction_operands(index, function, instruction, bounds)?;
+        Ok(())
+    }
+
+    fn validate_instruction_operands(&self, index: usize, function: &super::FunctionSlot, instruction: super::WideInstruction, bounds: ValidationBounds) -> Result<(), String> {
+        if !instruction.result_flags_valid() {
+            return Err(format!("function {index} result flags are invalid"));
+        }
+        if !instruction.unused_operands_are_zero() {
+            return Err(format!(
+                "function {index} {:?} has nonzero unused operands",
+                instruction.op()
+            ));
+        }
+        if !field_domains_in_bounds(instruction, bounds)
+            || !immediate_domains_in_bounds(instruction, bounds)
+            || !packed_layout_domains_in_bounds(instruction, bounds)
+            || !object_site_instruction_valid(
+                instruction,
+                &self.object_sites,
+                function.registers,
+            )
+        {
+            return Err(format!(
+                "function {index} {:?} has an out-of-domain operand",
+                instruction.op()
+            ));
+        }
+        if instruction.op().traits().has(Traits::WASM_MEMORY_OFFSET_CONSTANT)
+            && !matches!(
+                self.constants.get(instruction.constant_index()),
+                Some(super::Constant::WasmBits64(_))
+            )
+        {
+            return Err(format!(
+                "function {index} has an invalid Wasm memory offset constant"
+            ));
+        }
+        if instruction.op().traits().has(Traits::WASM_SHUFFLE_CONSTANT)
+            && !matches!(self.constants.get(instruction.constant_index()), Some(super::Constant::WasmV128(indices)) if crate::wasm::simd::shuffle_indices_valid(indices))
+        {
+            return Err(format!("function {index} has invalid SIMD shuffle indices"));
+        }
+        Ok(())
+    }
+
+    fn validate_function_shape(&self, index: usize, function: &super::FunctionSlot) -> Result<(), String> {
+        if function.code.is_empty() || !super::control_flow::is_bounded(function) {
+            return Err(format!("function {index} can fall off its code"));
+        }
+        if function.registers > REGISTER_MASK {
+            return Err(format!("function {index} has too many registers"));
+        }
+        // A call plan decides how an activation is laid out, so a seeded one is the
+        // function's own derivation, as is every other fact an encoding keeps.
+        if !function.derived_facts_hold(self) {
+            return Err(format!("function {index} carries facts its code does not derive"));
+        }
+        if function
+            .self_binding_slot
+            .is_some_and(|slot| slot >= function.locals)
+        {
+            return Err(format!("function {index} has an invalid self-binding slot"));
+        }
+        if let Some(slot) = function.self_binding_slot
+            && !function.name_bindings.direct().iter().any(|binding| {
+                binding.kind == super::LexicalBindingKind::FunctionName
+                    && matches!(
+                        binding.location,
+                        super::EvalBindingLocation::Local(binding_slot)
+                            if binding_slot == slot
+                    )
+            })
+        {
+            return Err(format!("function {index} has an unbound self-binding slot"));
+        }
+        if function.is_arrow && (function.constructible || function.is_class_constructor) {
+            return Err(format!("function {index} has invalid arrow-function facts"));
+        }
+        Ok(())
+    }
+
+    fn validate_function_links(&self, index: usize, function: &super::FunctionSlot) -> Result<(), String> {
+        if function
+            .global_var_atoms()
+            .iter()
+            .any(|atom| !atom_in_bounds(*atom, self.atoms.len()))
+        {
+            return Err(format!("function {index} has an invalid global var atom"));
+        }
+        if function
+            .environment_atoms
+            .iter()
+            .any(|atom| !atom_in_bounds(*atom, self.atoms.len()))
+        {
+            return Err(format!("function {index} has an invalid environment atom"));
+        }
+        if function
+            .parent
+            .is_some_and(|p| p as usize >= self.functions.len())
+        {
+            return Err(format!("function {index} has an invalid parent"));
+        }
+        Ok(())
+    }
+
+    fn validate_selective_capture(&self, index: usize, function: &super::FunctionSlot, module_body: Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>, script_root: Option<bool>, selective_capture_scope_unsafe: &[bool]) -> Result<(), String> {
+        if let Some(captured) = &function.selective_capture_slots
+            && ((module_body.is_none() && script_root.is_none() && (index == 0 || function.parent.is_none()))
+                || captured.iter().any(|slot| *slot >= function.locals)
+                || captured.windows(2).any(|pair| pair[0] >= pair[1]))
+        {
+            return Err(format!(
+                "function {index} has an invalid selective capture layout"
+            ));
+        }
+        if function.selective_capture_slots.is_some()
+            && (selective_capture_scope_unsafe[index]
+                || !selective_capture_layout_is_eligible(function, index, module_body, script_root, &self.atoms))
+        {
+            return Err(format!(
+                "function {index} has an ineligible selective capture layout"
+            ));
+        }
+        Ok(())
+    }
+
+    fn checked_plain_local_slots(&self, index: usize, function: &super::FunctionSlot) -> Result<crate::bitset::BitSet, String> {
+        // Wasm locals are frame slots by construction: no environment
+        // capture, TDZ, or name binding can observe them.
+        let plain_local_slots = if self.kind == super::ProgramKind::Wasm {
+            crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true)
+        } else {
+function.plain_local_slots(&self.superinstructions)
+        };
+        // The compiler records its plain-local proof (`lower_settled`); it must be the final code's.
+        if let Some(recorded) = function.plain_locals.get()
+            && recorded[..] != *plain_local_slots.words()
+        {
+            return Err(format!("function {index} records a plain-local set its code does not prove"));
+        }
+        Ok(plain_local_slots)
+    }
+
+    fn validate_instance_initializer(&self, index: usize, function: &super::FunctionSlot) -> Result<(), String> {
+        if let Some(initializer) = function.instance_initializer() {
+            let valid = self
+                .functions
+                .get(initializer as usize)
+                .is_some_and(|plan| {
+                    function.derived_constructor
+                        && initializer as usize != index
+                        && plan.parent == function.parent
+                        && plan.class_initializer
+                        && !plan.constructible
+                        && plan.instance_initializer().is_none()
+                });
+            if !valid {
+                return Err(format!(
+                    "function {index} has an invalid instance initializer"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_binding_sites(&self, index: usize, function: &super::FunctionSlot, code_len: u32) -> Result<(), String> {
+        if function
+            .binding_sites
+            .windows(2)
+            .any(|pair| pair[0].resume_pc >= pair[1].resume_pc)
+            || function.binding_sites.iter().any(|site| {
+                site.resume_pc == 0
+                    || site.resume_pc > code_len
+                    || site
+                        .bindings
+                        .windows(2)
+                        .any(|pair| pair[0].atom >= pair[1].atom)
+                    || site.bindings.iter().any(|binding| {
+                        !eval_binding_is_valid(
+                            binding,
+                            function,
+                            &self.functions,
+                            self.atoms.len(),
+                        )
+                    })
+            })
+        {
+            return Err(format!(
+                "function {index} has invalid binding-site metadata"
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn validation_bounds(&self, function: &super::FunctionSlot, code_len: u32) -> ValidationBounds {
+        ValidationBounds {
+            registers: function.registers,
+            locals: function.locals,
+            functions: self.functions.len(),
+            constants: self.constants.len(),
+            environment_clones: function.environment_clones.len(),
+            atoms: self.atoms.len(),
+            field_sites: self.field_sites.len(),
+            cache_sites: self.cache_sites.get(),
+            method_sites: self.method_sites.len(),
+            object_sites: self.object_sites.len(),
+            regexp_literal_sites: self.regexp_literal_sites.len(),
+            literal_templates: self.literal_templates.len(),
+            superinstructions: self.superinstructions.len(),
+            global_lexical: self.function_get(0).map_or(0, |root| root.global_lexical_atoms().len()),
+            code_len,
+        }
+    }
+
+    fn validate_argument_metadata(&self, index: usize, function: &super::FunctionSlot, code_len: u32) -> Result<(), String> {
+        if function
+            .arguments_slot
+            .is_some_and(|slot| slot >= function.locals)
+            || !function.parameter_flags_agree()
+        {
+            return Err(format!("function {index} has invalid argument metadata"));
+        }
+        if function.parameter_end_pc > code_len
+            || function.parameter_end_pc != 0 && !function.is_generator
+        {
+            return Err(format!(
+                "function {index} has an invalid parameter boundary"
+            ));
+        }
+        if function
+            .undefined_register
+            .is_some_and(|register| register >= function.registers)
+        {
+            return Err(format!(
+                "function {index} undefined register is out of bounds"
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_handlers(&self, index: usize, function: &super::FunctionSlot, code_len: u32) -> Result<(), String> {
+        for handler in &function.handlers {
+            if handler.start > handler.end
+                || handler.end > code_len
+                || handler.target >= code_len
+                || handler
+                    .return_target
+                    .is_some_and(|target| target >= code_len)
+                || handler.return_target.is_some() != handler.return_slot.is_some()
+            {
+                return Err(format!("function {index} has an invalid handler"));
+            }
+            if handler.slot.is_some_and(|slot| match slot {
+                super::ThrownValueSlot::Local(slot) => slot >= function.locals,
+                super::ThrownValueSlot::Register(register) => register >= function.registers,
+            }) {
+                return Err(format!("function {index} handler slot is out of bounds"));
+            }
+            if handler
+                .return_slot
+                .is_some_and(|slot| slot >= function.locals)
+            {
+                return Err(format!(
+                    "function {index} handler return slot is out of bounds"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_sites(&self, source_end: Option<usize>) -> Result<(), String> {
         for site in &self.method_sites {
             if !atom_in_bounds(site.atom, self.atoms.len())
                 || !cache_in_bounds(site.cache, self.cache_sites.get())
@@ -966,6 +1037,11 @@ function.plain_local_slots(&self.superinstructions)
                 return Err("invalid literal template".into());
             }
         }
+        self.validate_regexp_sites_and_arguments()
+    }
+
+    /// The RegExp literal sites and the method argument registers, the last checks of a program.
+    fn validate_regexp_sites_and_arguments(&self) -> Result<(), String> {
         for site in &self.regexp_literal_sites {
             if !matches!(
                 self.constants.get(site.pattern_constant as usize),
@@ -1097,6 +1173,48 @@ fn selective_capture_scope_unsafe(
     unsafe_layout
 }
 
+/// Whether every local the runtime resolves by name lives in the environment: each local atom is a
+/// static name, and the locals that need the environment are captured.
+fn local_atoms_are_static(function: &super::Function, atoms: &super::AtomTable, captured: &[u16]) -> bool {
+    function.local_atoms.len() == usize::from(function.locals)
+        && function.local_atoms.iter().enumerate().all(|(slot, atom)| {
+            usize::try_from(*atom).is_ok_and(|atom| {
+                atom < atoms.len()
+                    && (!super::local_name_requires_environment(&atoms[atom])
+                        || u16::try_from(slot)
+                            .is_ok_and(|slot| captured.binary_search(&slot).is_ok()))
+            })
+        })
+}
+
+/// Whether the activation of a function splits: a module body (`module_body` given: its link plan
+/// and imports) splits whether or not it makes closures, keeping its module-scope bindings in the
+/// module environment; a Script's or eval's root without dynamic name resolution splits keeping its
+/// global declarations in its environment; a nested function splits only around closures.
+fn activation_splits(
+    function: &super::Function,
+    index: usize,
+    module_body: Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>,
+    script_root: Option<bool>,
+    atoms: &super::AtomTable,
+    has_closure: bool,
+    captured: &[u16],
+) -> bool {
+    if let Some(eval) = script_root {
+        !function.has_dynamic_scope_access()
+            && function.binding_sites.is_empty()
+            && function.global_declaration_slots(eval).all(|slot| captured.binary_search(&slot).is_ok())
+    } else if let Some((plan, imports)) = module_body {
+        function
+            .module_environment_slots(plan, imports, |atom| {
+                usize::try_from(atom).ok().filter(|atom| *atom < atoms.len()).map(|atom| &atoms[atom])
+            })
+            .all(|slot| captured.binary_search(&slot).is_ok())
+    } else {
+        index != 0 && function.parent.is_some() && has_closure
+    }
+}
+
 fn selective_capture_layout_is_eligible(
     function: &super::Function,
     index: usize,
@@ -1114,16 +1232,7 @@ fn selective_capture_layout_is_eligible(
         .selective_capture_slots
         .as_deref()
         .unwrap_or_default();
-    // Locals the runtime resolves by name must live in the environment.
-    let local_atoms_are_static = function.local_atoms.len() == usize::from(function.locals)
-        && function.local_atoms.iter().enumerate().all(|(slot, atom)| {
-            usize::try_from(*atom).is_ok_and(|atom| {
-                atom < atoms.len()
-                    && (!super::local_name_requires_environment(&atoms[atom])
-                        || u16::try_from(slot)
-                            .is_ok_and(|slot| captured.binary_search(&slot).is_ok()))
-            })
-        });
+    let local_atoms_are_static = local_atoms_are_static(function, atoms, captured);
     let mapped_parameter_is_captured =
         function.arguments_alias_parameters() && captured.iter().any(|slot| *slot < function.params);
     // A mapped `arguments` object shares the captured parameters, so it lives in the
@@ -1133,23 +1242,7 @@ fn selective_capture_layout_is_eligible(
             .arguments_slot
             .is_none_or(|slot| captured.binary_search(&slot).is_ok());
 
-    // A module body (`module_body` given: its link plan and imports) splits whether or not it makes closures, keeping
-    // its module-scope bindings in the module environment; a Script's or eval's root
-    // without dynamic name resolution splits keeping its global declarations in its
-    // environment; a nested function splits only around closures.
-    let activation_splits = if let Some(eval) = script_root {
-        !function.has_dynamic_scope_access()
-            && function.binding_sites.is_empty()
-            && function.global_declaration_slots(eval).all(|slot| captured.binary_search(&slot).is_ok())
-    } else if let Some((plan, imports)) = module_body {
-        function
-            .module_environment_slots(plan, imports, |atom| {
-                usize::try_from(atom).ok().filter(|atom| *atom < atoms.len()).map(|atom| &atoms[atom])
-            })
-            .all(|slot| captured.binary_search(&slot).is_ok())
-    } else {
-        index != 0 && function.parent.is_some() && has_closure
-    };
+    let activation_splits = activation_splits(function, index, module_body, script_root, atoms, has_closure, captured);
     activation_splits
         && !function.is_async
         && !function.is_generator

@@ -318,9 +318,19 @@ impl DeclaredTypes {
 
     /// Whether any declaration is recorded (the saved names aside).
     pub(crate) fn has_declarations(&self) -> bool {
+        self.has_type_declarations() || self.has_scope_declarations()
+    }
+
+    /// Whether any named type, signature, field, local or member is declared.
+    fn has_type_declarations(&self) -> bool {
         !self.declared.is_empty() || !self.enum_constants.is_empty() || !self.fields.is_empty()
-            || !self.signatures.is_empty() || !self.locals.is_empty() || !self.members.is_empty() || !self.local_members.is_empty()
-            || !self.parameter_classes.is_empty() || !self.parameters.is_empty() || !self.layouts.is_empty() || !self.docs.is_empty()
+            || !self.signatures.is_empty() || !self.locals.is_empty() || !self.members.is_empty()
+    }
+
+    /// Whether any function-scoped parameter, class layout or doc is declared.
+    fn has_scope_declarations(&self) -> bool {
+        !self.local_members.is_empty() || !self.parameter_classes.is_empty() || !self.parameters.is_empty()
+            || !self.layouts.is_empty() || !self.docs.is_empty()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -330,8 +340,13 @@ impl DeclaredTypes {
     /// Moves every position of these declarations by `delta`: a body parsed alone, whose positions
     /// are its text's, takes the program's (`ShiftSpans`). The saved names have none.
     pub(crate) fn shift(&mut self, delta: u32) {
+        self.shift_declarations(delta);
+        self.shift_members(delta);
+    }
+
+    /// Shifts the positions of the declared types, signatures, fields and layouts.
+    fn shift_declarations(&mut self, delta: u32) {
         let at = |position: &mut u32| *position = position.wrapping_add(delta);
-        let at_function = |function: &mut u32| if *function != TOP_LEVEL { *function = function.wrapping_add(delta) };
         for entry in &mut self.declared {
             at(&mut entry.start);
             at(&mut entry.end);
@@ -345,6 +360,12 @@ impl DeclaredTypes {
         for layout in &mut self.layouts {
             at(&mut layout.class_start);
         }
+    }
+
+    /// Shifts the function ids and positions of the locals, members, parameters and docs.
+    fn shift_members(&mut self, delta: u32) {
+        let at = |position: &mut u32| *position = position.wrapping_add(delta);
+        let at_function = |function: &mut u32| if *function != TOP_LEVEL { *function = function.wrapping_add(delta) };
         for local in &mut self.locals {
             at_function(&mut local.function);
         }
