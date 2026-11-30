@@ -47,7 +47,7 @@ impl Facts {
     }
 
     /// Joins `value` into field `atom` of `class`, which gains the field at its end.
-    fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
+    pub(super) fn store_field(&mut self, class: u32, atom: u32, value: &Val) {
         let Some(fields) = self.classes.get_mut(class as usize) else { return };
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
@@ -126,7 +126,9 @@ fn store_target(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -
 pub(super) fn store_field(cx: &Context<'_>, state: &[Val], instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
     match store_target(cx, state, instruction)? {
+        _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),
+        Val::Union(classes) => super::union::store_field(facts, &classes, instruction.atom_index(), &value),
         Val::Prototype(class) if matches!(value, Val::Closure(_) | Val::Unset) => facts.store_method(class, instruction.atom_index(), &value),
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
@@ -148,6 +150,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
         // hardware checks it at the edge, so the read emits no test.
         Val::Object(class) | Val::Ref(class) if cx.facts.size(*class) <= NULL_FAULT_BYTES =>
             Ok(cx.facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone())),
+        Val::Union(classes) => super::union::load_field(cx.facts, classes, atom),
         Val::Null | Val::Unset => Ok(Val::Unset),
         other => Err(format!("a field of {other:?}, which may be null")),
     }
@@ -156,6 +159,7 @@ pub(super) fn load_field(cx: &Context<'_>, base: &Val, atom: u32) -> Result<Val,
 /// Joins a `DefineArrayElement`'s value into its array literal's element.
 pub(super) fn define_element(state: &[Val], instruction: WideInstruction, facts: &mut Facts) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
+    if matches!(value, Val::Method(_)) { return Err("an element of a union's method".into()); }
     let Val::Array(function, pc) = register(state, instruction.register_b())? else { return Err("an element of no array literal".into()) };
     let index = instruction.imm() as usize;
     let elements = match facts.arrays.iter_mut().find(|(site, _)| *site == (function, pc)) {

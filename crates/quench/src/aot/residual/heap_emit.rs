@@ -3,7 +3,6 @@
 //! arena and calls the constructor with the object as its first parameter; a field is one load
 //! or store; parameters and calls pass numbers in their kind's register and objects as addresses.
 use super::emit::{Emitter, Held};
-use super::heap::FIELD_BYTES;
 use super::kinds::{self, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
@@ -37,11 +36,15 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// The address of a field `atom` of an object of `class`, and its kind.
-    fn field_at(&mut self, base: ir::Value, class: u32, atom: u32) -> Result<(ir::Value, Val), String> {
-        let (index, kind) = self.module.analysis.facts.field(class, atom).ok_or("a field no store wrote")?;
-        let kind = kind.clone();
-        Ok((self.b.ins().iadd_imm_s(base, (index * FIELD_BYTES) as i64), kind))
+    /// The address of field `atom` of the object `base` of kind `object` (one class, or a union whose
+    /// classes keep it at one place), and the field's kind.
+    fn field_at(&mut self, base: ir::Value, object: &Val, atom: u32) -> Result<(ir::Value, Val), String> {
+        let classes: Vec<u32> = match object {
+            Val::Union(classes) => classes.to_vec(),
+            object => vec![object.class().ok_or("a field of no object")?],
+        };
+        let (offset, kind) = self.module.analysis.field_place(&classes, atom)?;
+        Ok((self.b.ins().iadd_imm_s(base, offset as i64), kind))
     }
 
     /// A field store: `held`, of kind `value`, at its field of the object `this` or a register holds.
@@ -59,8 +62,7 @@ impl Emitter<'_, '_> {
             }
         };
         // A store to a prototype writes a method, a Static fact the build folded (`heap::Facts::methods`).
-        let class = target.class().ok_or("a field store to no object")?;
-        let (address, field) = self.field_at(base, class, instruction.atom_index())?;
+        let (address, field) = self.field_at(base, &target, instruction.atom_index())?;
         let kind = kinds::register(state, instruction.register_a())?;
         let value = match (self.read(usize::from(instruction.register_a()), &kind), field.rank()) {
             (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
@@ -75,19 +77,19 @@ impl Emitter<'_, '_> {
     pub(super) fn get_field(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Some(FieldLookup::Atom { atom, base, .. }) = instruction.field_lookup() else { return Err("a field read by site".into()) };
         // A method or a prototype the build knows whole: no code.
-        if matches!(self.after(pc)?[usize::from(instruction.result_register())], Val::Closure(_) | Val::Prototype(_)) { return Ok(Held::Known); }
+        if matches!(self.after(pc)?[usize::from(instruction.result_register())], Val::Closure(_) | Val::Prototype(_) | Val::Method(_)) { return Ok(Held::Known); }
         let (kind, held) = match base.register_index() {
             Some(register) => { let kind = kinds::register(state, register)?; let held = self.read(usize::from(register), &kind); (kind, held) }
             None => (self.kinds.this.clone(), self.this()),
         };
-        let Some(class) = kind.class() else {
+        if kind.class().is_none() && !matches!(kind, Val::Union(_)) {
             return Ok(match self.after(pc)?[usize::from(instruction.result_register())] {
                 Val::Int32 => Held::Number(self.edge_call(Edge::ArgumentCount, &[])[0], kinds::RANK_INT32),
                 _ => Held::Known,
             });
-        };
+        }
         let Held::Pointer(base) = held else { return Err("a field of no object".into()) };
-        let (address, field) = self.field_at(base, class, atom)?;
+        let (address, field) = self.field_at(base, &kind, atom)?;
         self.load_word(address, &field)
     }
 
@@ -96,7 +98,8 @@ impl Emitter<'_, '_> {
     pub(super) fn construct(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let Val::Closure(class) = kinds::register(state, instruction.register_b())? else { return Err("a construction of no known function".into()) };
         let ConstructArguments::Registers(window) = instruction.construct_arguments() else { return Err("a construction with spread arguments".into()) };
-        let object = self.allocate(pc, self.module.analysis.facts.size(class));
+        let object = self.allocate(pc, self.module.analysis.object_bytes(class));
+        self.tag(object, class);
         self.call_function(state, class, Some(object), window)?;
         Ok(Held::Pointer(object))
     }

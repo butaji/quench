@@ -128,7 +128,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.store_field(&state, instruction)?;
                 return self.jump(pc, pc + 1);
             }
-            Op::Call => self.call(&state, instruction)?,
+            Op::Call => self.call(pc, &state, instruction)?,
             Op::Construct => self.construct(pc, &state, instruction)?,
             _ => self.value(pc, &state, instruction)?,
         };
@@ -420,7 +420,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return Ok(Held::Known);
         };
         let cx = self.context();
-        let arith = ops::arith(instruction.binary_operator(), ra, rc, ops::constant_number(&cx, instruction.operand_c())).ok_or("a binary operator")?;
+        let constants = [ops::constant_number(&cx, instruction.operand_b()), ops::constant_number(&cx, instruction.operand_c())];
+        let arith = ops::arith(instruction.binary_operator(), &left_kind, &right_kind, constants).ok_or("a binary operator")?;
         Ok(self.arith(arith, (a, ra), (c, rc)))
     }
 
@@ -439,7 +440,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         }
     }
 
-    fn call(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+    fn call(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let window = instruction.call_window();
         match kinds::register(state, instruction.register_b())? {
             Val::Log => {
@@ -455,6 +456,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 Ok(Held::Known)
             }
             Val::Closure(function) => self.call_method(state, function, instruction.register_c(), window),
+            Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             callee => Err(format!("a call of {callee:?}")),
         }
     }

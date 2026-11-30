@@ -44,6 +44,18 @@ pub(super) enum Val {
     /// An array literal built at (function, pc): a pointer to its fixed count of words
     /// (`heap::Facts::arrays`).
     Array(u32, u32),
+    /// An integer of at most this many magnitude bits (|x| <= 2^bits, under `ops::EXACT_BITS`), held
+    /// as an int64: a sum, difference or product by a constant of narrower integers (`ops::arith`).
+    Exact(u8),
+    /// An int32 a mask by a constant proves in `0..=k` (`x & k`): an index that reads an array
+    /// literal of more than `k` elements needs no bounds test.
+    Masked(u32),
+    /// A non-null object of one of two or more classes (sorted): a pointer whose object's first
+    /// word is its class (`union::tagged`).
+    Union(Rc<[u32]>),
+    /// Method `atom` read from a `Union`: the closure is the receiver's class's, which the call
+    /// picks by the class word (`union::targets`).
+    Method(u32),
     /// Paths disagree on what it is: reading it ends the residual program.
     Top,
 }
@@ -57,6 +69,8 @@ pub(super) enum Piece {
 
 /// The rank of an int32 kind: the narrowest numeric kind.
 pub(super) const RANK_INT32: u8 = 0;
+/// The magnitude bits of an int32: |x| <= 2^31.
+const INT32_BITS: u8 = 31;
 /// The rank of an int53 kind, between an int32 and a Number.
 pub(super) const RANK_INT53: u8 = 1;
 /// The rank of a Number kind: the widest numeric kind, a binary64.
@@ -68,8 +82,8 @@ impl Val {
     /// The numeric kinds, in widening order.
     pub(super) fn rank(&self) -> Option<u8> {
         match self {
-            Self::Int32 | Self::Bounded => Some(RANK_INT32),
-            Self::Int53 => Some(RANK_INT53),
+            Self::Int32 | Self::Bounded | Self::Masked(_) => Some(RANK_INT32),
+            Self::Int53 | Self::Exact(_) => Some(RANK_INT53),
             Self::Number => Some(RANK_NUMBER),
             _ => None,
         }
@@ -81,7 +95,7 @@ impl Val {
 
     /// Whether the code holds it as a pointer: an object, or `null`.
     pub(super) fn is_pointer(&self) -> bool {
-        matches!(self, Self::Null | Self::Object(_) | Self::Ref(_) | Self::Array(..))
+        matches!(self, Self::Null | Self::Object(_) | Self::Ref(_) | Self::Array(..) | Self::Union(_))
     }
 
     /// The class of an object kind.
@@ -92,14 +106,43 @@ impl Val {
         }
     }
 
+    /// The magnitude bits of an integer kind: |x| <= 2^bits.
+    pub(super) fn magnitude(&self) -> Option<u8> {
+        match self {
+            Self::Int32 | Self::Bounded => Some(INT32_BITS),
+            Self::Masked(mask) => Some((u32::BITS - mask.leading_zeros()) as u8),
+            Self::Exact(bits) => Some(*bits),
+            Self::Int53 => Some(super::ops::EXACT_BITS),
+            _ => None,
+        }
+    }
+
+    /// The integer kind of at most `bits` magnitude bits.
+    pub(super) fn exact(bits: u8) -> Self {
+        if bits >= super::ops::EXACT_BITS { Self::Int53 } else { Self::Exact(bits) }
+    }
+
+    /// The classes a non-null object kind may be of.
+    pub(super) fn objects(&self) -> Option<&[u32]> {
+        match self {
+            Self::Object(class) => Some(std::slice::from_ref(class)),
+            Self::Union(classes) => Some(classes),
+            _ => None,
+        }
+    }
+
     pub(super) fn join(&self, other: &Self) -> Self {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
             (Self::Null, object) | (object, Self::Null) if object.class().is_some() => Self::Ref(object.class().unwrap_or_default()),
             (left, right) if left.class().is_some() && left.class() == right.class() => Self::Ref(left.class().unwrap_or_default()),
-            (left, right) => match (left.rank(), right.rank()) {
-                (Some(a), Some(b)) => Self::of_rank(a.max(b)),
+            (Self::Masked(a), Self::Masked(b)) => Self::Masked(*a.max(b)),
+            (left, right) if left.rank().max(right.rank()) == Some(RANK_INT53) && left.magnitude().is_some() && right.magnitude().is_some() =>
+                Self::exact(left.magnitude().max(right.magnitude()).unwrap_or(super::ops::EXACT_BITS)),
+            (left, right) => match (left.objects(), right.objects(), left.rank(), right.rank()) {
+                (Some(a), Some(b), ..) => super::union::union(a, b),
+                (_, _, Some(a), Some(b)) => Self::of_rank(a.max(b)),
                 _ => Self::Top,
             },
         }
@@ -143,6 +186,8 @@ pub(super) struct Analysis {
     pub(super) bodies: super::bodies::Bodies,
     pub(super) functions: Vec<Option<FunctionKinds>>,
     pub(super) facts: super::heap::Facts,
+    /// The classes whose objects carry their class word (`union::tagged`).
+    pub(super) tagged: Vec<u32>,
 }
 
 /// The most passes over the program's functions before the analysis gives up.
@@ -182,7 +227,8 @@ fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies) -> R
         facts = out.facts;
         if !changed {
             super::heap::mark_regions(&bodies, &mut functions);
-            return Ok(Analysis { entry, bodies, functions, facts });
+            let tagged = super::union::tagged(&functions, &facts);
+            return Ok(Analysis { entry, bodies, functions, facts, tagged });
         }
     }
     Err("the kinds did not settle".into())
@@ -378,7 +424,7 @@ pub(super) fn transfer(cx: &Context<'_>, pc: usize, instruction: WideInstruction
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
-        Op::Call => super::ops::call(cx, state, instruction, &mut out.calls)?,
+        Op::Call => super::ops::call(cx, state, pc, instruction, &mut out.calls)?,
         Op::Construct => super::heap::construct(cx, state, instruction, &mut out.calls)?,
         Op::MakeClosure => {
             out.facts.parents[instruction.imm() as usize] = Some(cx.function);

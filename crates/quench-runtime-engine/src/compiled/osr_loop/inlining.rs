@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::{
-    admitted_store, CalleeSource, field_base, inlined_returning, inlined_set_this, intern_field, is_move_row, object_reads, renamed,
+    admitted_store, CalleeSource, field_base, inlined_returning, inlined_set_this, intern_field, is_move_row, object_reads,
     FieldBase, FieldLookup, FieldPath, FieldReceiver, FieldSite, FieldUse, ImmediateLayout, ImmediateRole, InlineCallee,
     InlineFrame, InlineGuard, LoopRegion, Origin, Register, RegisterSet, WideInstruction, CALLEE_CAPTURE,
     MAX_INLINE_PARAMS, MAX_REGION_FIELDS,
@@ -14,6 +14,7 @@ use super::super::lane_unit::{inlinable, InlineScope};
 pub(crate) mod pc_map;
 pub(crate) use pc_map::PcMap;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::unfold;
 use quench_runtime::compile::liveness::{register_in, RegisterMasks};
 
 /// One inlined call: its frame, its callee and where leaving in its setup resumes.
@@ -130,16 +131,10 @@ fn set_this_length(instruction: WideInstruction, sites: &[FieldSite]) -> u32 {
     inlined_set_this(instruction, sites).map_or(1, |parts| parts.len() as u32)
 }
 
-/// The region instructions that complete a call (`Emission::complete`): the move of the result and the jump past the call.
-const COMPLETION_LENGTH: u32 = 2;
-
-/// How many region instructions a reached callee instruction becomes.
+/// How many region instructions a reached callee instruction becomes (`unfold::into`, each completion its move and jump).
 fn callee_length(instruction: WideInstruction, sites: &[FieldSite]) -> u32 {
-    if quench_runtime::staged::returns(instruction.op()) {
-        COMPLETION_LENGTH
-    } else if inlined_returning(instruction) {
-        // The computation, then the completion of the call.
-        1 + COMPLETION_LENGTH
+    if quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction) {
+        unfold::length(instruction, unfold::Completion::Always, false)
     } else {
         set_this_length(instruction, sites)
     }
@@ -363,46 +358,24 @@ impl<'c, 'a> Emission<'c, 'a> {
         Some(())
     }
 
-    /// Completes the call as the callee's `Return` does: the result's move, then the jump
-    /// past the call.
-    fn complete(&mut self, view: &CallView<'_, '_>, returned: Register, origin: Origin, set: RegisterSet) {
-        self.push(crate::compiled::meaning_compiled::move_record(view.site.result, returned), origin, set);
-        self.push(crate::compiled::meaning_compiled::jump_record(view.continuation), origin, set);
-    }
-
+    /// A callee instruction as the region runs it (`unfold::into`): a fused read stored into a `this` field as its
+    /// parts, a capture read as the entry's snapshot of it.
     fn callee_instruction(&mut self, view: &CallView<'_, 'a>, callee_pc: usize, instruction: WideInstruction) -> Option<()> {
         let origin = Origin::Inlined { frame: view.index, pc: callee_pc as u32 };
         let set = view.frame_mask(callee_pc)?;
-        if quench_runtime::staged::returns(instruction.op()) {
-            self.complete(view, view.register(instruction.register_a()), origin, set);
-            return Some(());
-        }
-        // A returning instruction (`result = op; return result`) computes into its own
-        // register, then completes the call as the callee's `Return` does.
-        if inlined_returning(instruction) {
-            let plain = WideInstruction::new(instruction.op(), instruction.result_register(), instruction.b(), instruction.c(), instruction.imm());
-            self.push(view.rename(plain)?, origin, set);
-            self.complete(view, view.register(instruction.result_register()), origin, set);
-            return Some(());
-        }
-        // A fused read stored into a `this` field runs as its read, then the store.
-        let parts = inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction]);
+        let completes = quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
+        let parts = if completes { vec![instruction] } else { inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction]) };
+        let register = |register: Register| view.register(register);
+        let target = |target: u32| view.target(target);
+        let frame = unfold::Frame { register: &register, this: view.frame.receiver, result: view.site.result, continuation: view.continuation,
+            target: &target, completion: unfold::Completion::Always };
         for part in parts {
-            let part = self.callee_part(view, part)?;
-            self.push(part, origin, set);
+            let part = if quench_runtime::staged::reads_capture(part.op()) { self.callee_capture(view.index, part)? } else { part };
+            for out in unfold::into(part, &frame)? {
+                self.push(out, origin, set);
+            }
         }
         Some(())
-    }
-
-    fn callee_part(&mut self, view: &CallView<'_, 'a>, instruction: WideInstruction) -> Option<WideInstruction> {
-        let instruction = if quench_runtime::staged::reads_capture(instruction.op()) { self.callee_capture(view.index, instruction)? } else { instruction };
-        // The callee's `this` is the call's receiver, a caller register: its store of a
-        // `this` field is a store to that register's object.
-        if !quench_runtime::staged::writes_this_field(instruction.op()) {
-            return view.rename(instruction);
-        }
-        let store = view.rename(crate::compiled::meaning_compiled::field_store_record(instruction.a(), 0, instruction.c(), instruction.imm()))?;
-        Some(crate::compiled::meaning_compiled::field_store_record(store.a(), view.frame.receiver, store.c(), store.imm()))
     }
 
     /// A callee's own capture reads its environment, which its identity guard fixes
@@ -419,12 +392,6 @@ impl<'c, 'a> Emission<'c, 'a> {
     }
 }
 
-impl CallView<'_, '_> {
-    /// `instruction` with the callee's registers, `this` and jump targets in the region.
-    fn rename(&self, instruction: WideInstruction) -> Option<WideInstruction> {
-        renamed(instruction, &|register| self.register(register), self.frame.receiver, &|target| self.target(target))
-    }
-}
 
 /// The guard of a callee read through `path`: its field, interned in `fields`, read through
 /// the region's held registers.

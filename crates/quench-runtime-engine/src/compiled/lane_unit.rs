@@ -216,13 +216,7 @@ fn site_field_read(instruction: WideInstruction) -> bool {
 /// The unit PCs an inlined callee instruction takes: a completion of the call (a `Return`, or
 /// an instruction that computes and returns) adds the result's move and the jump past the call.
 fn completion_length(instruction: WideInstruction) -> u32 {
-    if matches!(Operation::<u64, ()>::of(instruction), Some(Operation::Return { .. })) {
-        2
-    } else if super::osr_loop::inlined_returning(instruction) {
-        3
-    } else {
-        1
-    }
+    quench_runtime::bytecode::unfold::length(instruction, quench_runtime::bytecode::unfold::Completion::Always, false)
 }
 
 fn decoded(function: &Function) -> Vec<WideInstruction> {
@@ -529,58 +523,55 @@ impl Emitter {
         Some(())
     }
 
-    /// An inlined callee's instruction as its caller's unit holds it: registers renamed to the
-    /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result`
-    /// and jumped to `continuation`.
+    /// An inlined callee's instruction as its caller's unit holds it (`unfold::into`): registers renamed to the
+    /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result` and jumped to
+    /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place
+    /// (`lane_kept`).
     #[allow(clippy::too_many_arguments)]
     fn emit_inlined(&mut self, instruction: WideInstruction, origin: Origin, register: &dyn Fn(Register) -> Register,
         receiver: Register, result: Register, continuation: u32, target_of: &dyn Fn(u32) -> Option<u32>) -> Option<()> {
-        if super::osr_loop::inlined_returning(instruction) {
-            return self.emit_returning(instruction, origin, register, receiver, result, continuation, target_of);
+        use quench_runtime::bytecode::unfold;
+        let frame = unfold::Frame { register, this: receiver, result, continuation, target: target_of, completion: unfold::Completion::Always };
+        let parts = match lane_kept(instruction, register) {
+            // A returning nested lookup computes into its own register, then completes as its `Return` would.
+            Some(kept) if super::osr_loop::inlined_returning(instruction) => {
+                let mut parts = smallvec::smallvec![kept];
+                parts.extend(unfold::into(WideInstruction::new(quench_runtime::bytecode::Op::Return, instruction.result_register(), 0, 0, 0), &frame)?);
+                parts
+            }
+            Some(kept) => smallvec::smallvec![kept],
+            None => unfold::into(instruction, &frame)?,
+        };
+        for part in parts {
+            self.unit.instructions.push(part);
+            self.unit.origins.push(origin);
         }
-        let rewritten = match () {
-            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Return { .. })) => {
-                self.unit.instructions.push(super::meaning_compiled::move_record(result, register(instruction.register_a())));
-                self.unit.origins.push(origin);
-                super::meaning_compiled::jump_record(continuation)
-            }
-            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::LoadThis { .. })) => super::meaning_compiled::move_record(register(instruction.result_register()), receiver),
-            // Exit-only operations (`inlinable`): their registers, renamed for the analyses;
-            // the lowering leaves at each, and recovery runs the callee's own instruction.
-            _ if Operation::<u64, ()>::is_throw(instruction)
-                || matches!(Operation::<u64, ()>::decode_load_name(instruction, ()), Some(Operation::LoadName { receiver: None, .. })) =>
-                WideInstruction::new(instruction.op(), register(instruction.a()), instruction.b(), instruction.c(), instruction.imm()),
-            _ if super::meaning_compiled::is_construct(instruction) => super::meaning_compiled::construct_record(register(instruction.a()), register(instruction.b()),
-                register(instruction.c()), instruction.imm()),
-            _ if site_field_read(instruction) => {
-                let flags = instruction.result_flags();
-                super::meaning_compiled::get_field_record(flags | register(instruction.result_register()), instruction.b(), instruction.c(), instruction.imm())
-            }
-            _ => super::osr_loop::renamed(instruction, &register, receiver, &target_of)?,
-        };
-        self.unit.instructions.push(rewritten);
-        self.unit.origins.push(origin);
         Some(())
     }
+}
 
-    /// A callee's instruction that computes the returned value, then moves it to `result` and
-    /// jumps to `continuation` (`osr_loop::inlined_returning`).
-    #[allow(clippy::too_many_arguments)]
-    fn emit_returning(&mut self, instruction: WideInstruction, origin: Origin, register: &dyn Fn(Register) -> Register,
-        receiver: Register, result: Register, continuation: u32, target_of: &dyn Fn(u32) -> Option<u32>) -> Option<()> {
-        let computed = if site_field_read(instruction) {
-            // A nested lookup keeps its site, whose base the lowering renames (`site_field_read`).
-            WideInstruction::new(instruction.op(), register(instruction.result_register()), instruction.b(), instruction.c(), instruction.imm())
-        } else {
-            let plain = WideInstruction::new(instruction.op(), instruction.result_register(), instruction.b(), instruction.c(), instruction.imm());
-            super::osr_loop::renamed(plain, &register, receiver, &target_of)?
-        };
-        self.unit.instructions.push(computed);
-        self.unit.instructions.push(super::meaning_compiled::move_record(result, register(instruction.result_register())));
-        self.unit.instructions.push(super::meaning_compiled::jump_record(continuation));
-        self.unit.origins.extend([origin; 3]);
-        Some(())
-    }
+/// An inlined callee's instruction the lowering runs with its own operands where the general rename does not take them:
+/// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
+/// recovery runs the callee's own instruction, a construction, and a nested field lookup, whose site keeps its base
+/// (`site_field_read`) so only its result renames; none for an instruction that returns its result but such a lookup.
+fn lane_kept(instruction: WideInstruction, register: &dyn Fn(Register) -> Register) -> Option<WideInstruction> {
+    // Any other instruction that returns its result splits as `unfold::into` splits it.
+    let returning = super::osr_loop::inlined_returning(instruction);
+    Some(match () {
+        _ if returning && !site_field_read(instruction) => return None,
+        _ if Operation::<u64, ()>::is_throw(instruction)
+            || matches!(Operation::<u64, ()>::decode_load_name(instruction, ()), Some(Operation::LoadName { receiver: None, .. })) =>
+            WideInstruction::new(instruction.op(), register(instruction.a()), instruction.b(), instruction.c(), instruction.imm()),
+        _ if super::meaning_compiled::is_construct(instruction) => super::meaning_compiled::construct_record(register(instruction.a()), register(instruction.b()),
+            register(instruction.c()), instruction.imm()),
+        _ if site_field_read(instruction) && returning =>
+            WideInstruction::new(instruction.op(), register(instruction.result_register()), instruction.b(), instruction.c(), instruction.imm()),
+        _ if site_field_read(instruction) => {
+            let flags = instruction.result_flags();
+            super::meaning_compiled::get_field_record(flags | register(instruction.result_register()), instruction.b(), instruction.c(), instruction.imm())
+        }
+        _ => return None,
+    })
 }
 
 /// `function` (`function_id`) with each call `targets` names (by function and PC), whose

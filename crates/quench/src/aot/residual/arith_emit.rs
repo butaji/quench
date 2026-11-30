@@ -12,7 +12,7 @@ impl Emitter<'_, '_> {
         match arith {
             Arith::Bitwise(operator) => self.bitwise(operator, left, right),
             Arith::UnsignedShiftNarrow | Arith::UnsignedShift => self.unsigned_shift(arith, left, right),
-            Arith::Integer(operator) => self.integer(operator, left, right),
+            Arith::Integer(operator, _) => self.integer(operator, left, right),
             Arith::Float(operator) => self.float(operator, left, right),
         }
     }
@@ -41,10 +41,15 @@ impl Emitter<'_, '_> {
         Held::Number(self.b.ins().fcvt_from_sint(types::F64, wide), RANK_NUMBER)
     }
 
-    /// A sum or difference of int32s, as an int53.
+    /// An integer sum, difference or product on int64s (`ops::integer_bits` keeps it exact).
     fn integer(&mut self, operator: u32, (a, ra): (ir::Value, u8), (c, rc): (ir::Value, u8)) -> Held {
         let (a, c) = (self.widen(a, ra, RANK_INT53), self.widen(c, rc, RANK_INT53));
-        let sum = if is_op(operator, B::Addition) { self.b.ins().iadd(a, c) } else { self.b.ins().isub(a, c) };
+        let ins = self.b.ins();
+        let sum = match () {
+            _ if is_op(operator, B::Addition) => ins.iadd(a, c),
+            _ if is_op(operator, B::Subtraction) => ins.isub(a, c),
+            _ => ins.imul(a, c),
+        };
         Held::Number(sum, RANK_INT53)
     }
 
