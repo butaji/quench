@@ -40,9 +40,10 @@ const BARE: bool = cfg!(all(target_os = "linux", any(target_arch = "x86_64", tar
 /// residual image at `output`: whether it did; `report` names why not.
 pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Value) -> Result<bool, String> {
     match program_object(entry) {
-        Ok(object) => {
+        Ok((object, provenance)) => {
             super::strict::link_object(&object, output, work)?;
-            report["residual"] = json!({"status": "image"});
+            report["residual"] = json!({"status": "image",
+                "instructions": {"row": provenance.row, "folded": provenance.folded, "hand": provenance.hand}});
             report["engine_linked"] = json!(false);
             Ok(true)
         }
@@ -54,7 +55,7 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
     }
 }
 
-fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
+fn program_object(entry: &Path) -> Result<(Vec<u8>, emit::Provenance), String> {
     if !BARE {
         return Err("no bare support object on this target".into());
     }

@@ -38,6 +38,21 @@ pub(super) struct Emitter<'a, 'f> {
     edges: Vec<Option<ir::FuncRef>>,
     /// What `after` hands `kinds::transfer` to gather, which the lowering drops.
     scratch: std::cell::RefCell<kinds::Out>,
+    provenance: Provenance,
+}
+
+/// Where a residual's instructions came from (the pure-win certificate, measured on the output): lowered by
+/// their staged row (`closed::step`), folded away by a Static fact (`decided`), or by a hand-written arm.
+/// The hand-written lowerings are counted by opcode name, so the report names what is left to derive.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Provenance { pub(crate) row: usize, pub(crate) folded: usize, pub(crate) hand: std::collections::BTreeMap<&'static str, usize> }
+
+impl std::ops::AddAssign for Provenance {
+    fn add_assign(&mut self, other: Self) {
+        self.row += other.row;
+        self.folded += other.folded;
+        for (op, count) in other.hand { *self.hand.entry(op).or_default() += count; }
+    }
 }
 
 impl<'a, 'f> Emitter<'a, 'f> {
@@ -51,11 +66,12 @@ impl<'a, 'f> Emitter<'a, 'f> {
             module, data, b, index, kinds, code, registers: bodies.registers(index), blocks,
             vars: Variables::new(module.pointer), edges: vec![None; EDGES.len()],
             scratch: std::cell::RefCell::new(kinds::Out { calls: Vec::new(), facts: module.analysis.facts.clone() }),
+            provenance: Provenance::default(),
         })
     }
 
-    /// Emits the function and finishes its builder.
-    pub(super) fn run(mut self) -> Result<(), String> {
+    /// Emits the function and finishes its builder: where its instructions came from.
+    pub(super) fn run(mut self) -> Result<Provenance, String> {
         let entry = self.b.create_block();
         self.b.append_block_params_for_function_params(entry);
         self.b.switch_to_block(entry);
@@ -80,7 +96,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             self.instruction(pc)?;
         }
         self.b.seal_all_blocks();
-        Ok(())
+        Ok(self.provenance)
     }
 
     fn state(&self, pc: usize) -> Result<Vec<Val>, String> {
@@ -103,22 +119,32 @@ impl<'a, 'f> Emitter<'a, 'f> {
         Ok(state)
     }
 
+    /// Counts `instruction` as lowered by a hand-written arm (`Provenance`).
+    fn hand(&mut self, instruction: WideInstruction) {
+        *self.provenance.hand.entry(Op::NAMES[instruction.op() as usize]).or_default() += 1;
+    }
+
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
         if let Some(only) = self.decided(pc, instruction) {
+            self.provenance.folded += 1;
             return self.jump(pc, only);
         }
         if self.step(pc, &state, instruction, returning)? {
+            self.provenance.row += 1;
             return Ok(());
         }
+        let emitted = self.b.func.dfg.num_insts();
         let value = match instruction.op() {
             Op::DefineArrayElement => {
+                self.hand(instruction);
                 self.define_element(&state, instruction)?;
                 return self.jump(pc, pc + 1);
             }
             Op::JumpBinaryFalse => return Err("a comparison its row leaves".into()),
             Op::StoreEnvLocal => {
+                self.hand(instruction);
                 let kind = kinds::register(&state, instruction.register_a())?;
                 let held = self.read(usize::from(instruction.register_a()), &kind);
                 self.write(self.registers + instruction.local_slot(), &kind, held);
@@ -126,6 +152,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             _ => self.value(pc, &state, instruction)?,
         };
+        // A value the build knows whole (a closure, a host name, a string) emits nothing: a Static fold.
+        match (value, self.b.func.dfg.num_insts() == emitted) {
+            (Held::Known, true) => self.provenance.folded += 1,
+            _ => self.hand(instruction),
+        }
         if returning {
             return self.ret(value);
         }

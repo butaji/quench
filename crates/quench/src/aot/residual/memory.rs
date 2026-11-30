@@ -62,7 +62,7 @@ fn build(source: &str, path: &str) -> Result<Mapping, String> {
     let program = super::specialized_source(source, path)?;
     let analysis = super::kinds::analyze(&program)?;
     let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
-    let (functions, records) = lower::functions(&program, &analysis, path, &*isa)?;
+    let (functions, records, _) = lower::functions(&program, &analysis, path, &*isa)?;
     link(functions, &records, &*isa)
 }
 

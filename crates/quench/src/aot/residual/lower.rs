@@ -2,6 +2,7 @@
 //! from its bytecode over the kinds the analysis solved (`kinds`), as one Cranelift function
 //! whose registers are variables of their kind, and calls of the support object's edge rows
 //! (`replay_support/edges.rs`) where a value crosses the edge. Function 0 is the image's `main`.
+use super::emit::Provenance;
 use super::kinds::{Analysis, FunctionKinds, Val};
 use quench_layers::engine::{emit_native_module_for, NativeData, NativeFunction, NATIVE_FUNCTION_NAMESPACE};
 use quench_runtime::cranelift_codegen::ir::{self, types, AbiParam};
@@ -116,15 +117,17 @@ impl Module<'_> {
 }
 
 /// The object of `program`, whose kinds are `analysis`; `entry_path` is `process.argv[1]`.
-pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, target: &NativeTarget) -> Result<Vec<u8>, String> {
+pub(super) fn object(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, target: &NativeTarget) -> Result<(Vec<u8>, Provenance), String> {
     let isa = quench_runtime::vm::jit_backend::relocatable_isa(target)?;
-    let (functions, records) = functions(program, analysis, entry_path, &*isa)?;
-    emit_native_module_for("quench_residual_image", functions, records, target)
+    let (functions, records, provenance) = functions(program, analysis, entry_path, &*isa)?;
+    Ok((emit_native_module_for("quench_residual_image", functions, records, target)?, provenance))
 }
 
 /// The functions of `program` for `isa`, the support object's edge rows first as imports
-/// (`EDGES`), then each reached function, the entry as `main`; and the data they address.
-pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, isa: &dyn TargetIsa) -> Result<(Vec<NativeFunction>, Vec<NativeData>), String> {
+/// (`EDGES`), then each reached function, the entry as `main`; the data they address; and where their
+/// instructions came from.
+pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_path: &str, isa: &dyn TargetIsa)
+    -> Result<(Vec<NativeFunction>, Vec<NativeData>, Provenance), String> {
     let mut module = Module {
         program, analysis, declared: vec![None; analysis.functions.len()], call_conv: isa.default_call_conv(),
         pointer: isa.pointer_type(), entry_path: entry_path.as_bytes().to_vec(), frontend: isa.frontend_config(),
@@ -140,17 +143,18 @@ pub(super) fn functions(program: &ResidualProgram, analysis: &Analysis, entry_pa
         .collect();
     let mut data = crate::aot::replay::Data::default();
     let mut context = FunctionBuilderContext::new();
+    let mut provenance = Provenance::default();
     for (index, kinds) in &reached {
         let (declared, signature) = module.declaration(*index)?.clone();
         let name = ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, declared);
         let mut function = ir::Function::with_name_signature(name, signature);
         let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
+        provenance += super::emit::Emitter::new(&module, &mut data, &mut builder, *index, kinds)?.run()?;
         builder.finalize(module.frontend);
         let symbol = if *index == analysis.entry { "main".to_owned() } else { format!("quench_residual_function_{index}") };
         functions.push(NativeFunction::Definition { name: symbol, function });
     }
-    Ok((functions, data.records))
+    Ok((functions, data.records, provenance))
 }
 
 /// A variable's key: a frame slot (a register, then an environment local) and the numeric
