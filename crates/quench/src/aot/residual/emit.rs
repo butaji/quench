@@ -458,6 +458,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             }
             Val::Closure(function) => self.call_method(state, function, instruction.register_c(), window),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
+            Val::HostFunction(function) => self.host_call(state, instruction, function),
             callee => Err(format!("a call of {callee:?}")),
         }
     }

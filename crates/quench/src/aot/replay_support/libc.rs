@@ -4,6 +4,8 @@
 unsafe extern "C" {
     #[link_name = "write"]
     fn c_write(fd: i32, buf: *const u8, n: usize) -> isize;
+    #[link_name = "read"]
+    fn c_read(fd: i32, buf: *mut u8, n: usize) -> isize;
     fn isatty(fd: i32) -> i32;
     fn getenv(name: *const u8) -> *const u8;
     fn signal(signal: i32, handler: usize) -> usize;
@@ -61,6 +63,13 @@ pub(super) fn on_fault(handler: usize) {
 pub(super) fn ignore_sigpipe() {
     // SAFETY: installs the ignoring disposition, which runs no code.
     unsafe { signal(SIGPIPE, SIG_IGN) };
+}
+
+/// # Safety
+/// `bytes` must address `length` writable bytes.
+pub(super) unsafe fn read(fd: i32, bytes: *mut u8, length: usize) -> isize {
+    // SAFETY: the caller's contract.
+    unsafe { c_read(fd, bytes, length) }
 }
 
 /// # Safety

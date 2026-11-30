@@ -25,6 +25,8 @@ mod system;
 mod edges;
 #[path = "replay_support/arena.rs"]
 mod arena;
+#[path = "replay_support/readline.rs"]
+mod readline;
 
 #[path = "replay_support/number_text.rs"]
 mod number_text;

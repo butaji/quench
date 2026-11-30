@@ -33,6 +33,8 @@ mod memory;
 mod ops;
 #[path = "residual/print.rs"]
 mod print;
+#[path = "residual/readline_emit.rs"]
+mod readline_emit;
 mod union;
 mod union_emit;
 

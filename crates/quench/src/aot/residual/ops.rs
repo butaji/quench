@@ -137,7 +137,7 @@ pub(super) fn value(cx: &Context<'_>, pc: usize, instruction: WideInstruction, s
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
         Op::MakeArray => Val::Array(cx.function, pc as u32),
-        Op::MakeObjectLiteral => Val::Literal(instruction.object_site_index() as u32),
+        Op::MakeObjectLiteral | Op::MakeObject2 => Val::Literal(instruction.object_site_index() as u32),
         Op::StringConcat => string_concat(pc, instruction, state)?,
         _ => host_value(cx, state, instruction)?,
     })
