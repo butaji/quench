@@ -1360,28 +1360,20 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// The one-word tests of the language set `bits`' members other than String, any of which proves the value.
     fn language_member_tests(&mut self, value: ir::Value, bits: u16) -> Option<ir::Value> {
-        use quench_runtime::ValueType::{Boolean, Function, Null, Object, String as Text, Undefined};
+        use quench_runtime::ValueType::String as Text;
         use quench_runtime::staged::Stage;
         use quench_runtime::typed_ir::Languages;
-        use quench_runtime::staged::value::{is_boolean, is_direct_array, is_direct_function, is_direct_object, is_null, is_undefined};
-        use super::declared_checks::ARRAY;
+        use quench_runtime::staged::value::{is_direct_array, is_direct_object};
         let stage = &mut super::object_slots::emit(&mut self.builder);
         let mut member: Option<ir::Value> = None;
         for kind in CHECKED_KINDS.iter().copied().filter(|kind| *kind != Text && Languages::from_bits(bits).contains(*kind)) {
-            let test = match kind {
-                Boolean => is_boolean(stage, value),
-                Undefined => is_undefined(stage, value),
-                Null => is_null(stage, value),
-                Object => is_direct_object(stage, value),
-                Function => is_direct_function(stage, value),
-                // Not in `kinds`: no exact one-word test.
-                _ => continue,
-            };
+            // Not in `kinds`: no exact one-word test.
+            let Some(test) = language_kind_test(stage, kind, value) else { continue };
             member = Some(match member { Some(any) => stage.any(any, test), None => test });
         }
         // A plain object is the plain family's tag, as `Object` is above; an array is the array tag.
         for family in CHECKED_FAMILIES.iter().copied().filter(|family| bits & *family != 0) {
-            let test = if family == ARRAY { is_direct_array(stage, value) } else { is_direct_object(stage, value) };
+            let test = if family == super::declared_checks::ARRAY { is_direct_array(stage, value) } else { is_direct_object(stage, value) };
             member = Some(match member { Some(any) => stage.any(any, test), None => test });
         }
         member
@@ -1734,8 +1726,8 @@ impl<'a> LoopScan<'a> {
     /// The scan of the loop at `header` over `body`: `quiet_store` proves a store through a typed view changes no length.
     fn of((program, unit, global_reads): (&'a ResidualProgram, &'a super::lane_unit::Unit, &'a quench_runtime::vm::global_facts::GlobalReads),
         header: usize, body: &[WideInstruction], (intrinsics, quiet_store): (&native_calls::Intrinsics, &dyn Fn(usize) -> bool), boundaries: &'a BitSet) -> Self {
-        let written: BTreeSet<Register> = body.iter().flat_map(|candidate| writes(*candidate)).collect();
-        let stored: BTreeSet<Atom> = body.iter().filter(|candidate| stores_own(**candidate))
+        let written = body.iter().flat_map(|candidate| writes(*candidate)).collect();
+        let stored = body.iter().filter(|candidate| stores_own(**candidate))
             .map(|candidate| candidate.atom_index()).collect();
         // An element store, an append or a pop may change its array's `length`; a store
         // `quiet_store` proves through a typed view changes none.
@@ -3087,6 +3079,20 @@ fn latch_chain(instructions: &[WideInstruction], leaders: &BitSet, (header, back
         if leaders.contains(pc) { inputs.push((pc, required)); }
     }
     (required, inputs, predicate)
+}
+
+/// The one-word test that `value` is a `kind`, where it has one: the immediates and the object and function tags.
+fn language_kind_test(stage: &mut super::object_slots::Emit<'_, '_>, kind: quench_runtime::ValueType, value: ir::Value) -> Option<ir::Value> {
+    use quench_runtime::ValueType::{Boolean, Function, Null, Object, Undefined};
+    use quench_runtime::staged::value::{is_boolean, is_direct_function, is_direct_object, is_null, is_undefined};
+    Some(match kind {
+        Boolean => is_boolean(stage, value),
+        Undefined => is_undefined(stage, value),
+        Null => is_null(stage, value),
+        Object => is_direct_object(stage, value),
+        Function => is_direct_function(stage, value),
+        _ => return None,
+    })
 }
 
 /// Names by symbol every constant of a linking lowering's `function` that is this process's address of a process
