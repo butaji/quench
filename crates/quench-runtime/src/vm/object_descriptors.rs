@@ -80,35 +80,45 @@ impl Vm {
         let result = self.object();
         let result = self.heap.root(result);
         let mut keys = Vec::new();
-        let outcome = (|| {
-            keys = self
-                .object_own_key_values(p, self.heap.root_value(source).unwrap())?
-                .into_iter()
-                .map(|key| self.heap.root(key))
-                .collect();
-            for key in &keys {
-                let descriptor = self.object_get_own_property_descriptor(
-                    p,
-                    &[
-                        self.heap.root_value(source).unwrap(),
-                        self.heap.root_value(*key).unwrap(),
-                    ],
-                )?;
-                if descriptor.is_undefined() {
-                    continue;
-                }
-                self.define_property_or_throw(
-                    p,
-                    self.heap.root_value(result).unwrap(),
-                    self.heap.root_value(*key).unwrap(),
-                    PropertyDescriptorRecord::data(descriptor),
-                )?;
-            }
-            Ok(self.heap.root_value(result).unwrap())
-        })();
+        let outcome = self.copy_own_descriptors(p, source, result, &mut keys);
         for root in keys.into_iter().chain([source, result]) {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// Defines on the object rooted `result` the own descriptor of each own key of the object rooted
+    /// `source` that has one, in key order. The keys' roots are left in `keys` for the caller.
+    fn copy_own_descriptors(
+        &mut self,
+        p: &ResidualProgram,
+        source: crate::heap::RootId,
+        result: crate::heap::RootId,
+        keys: &mut Vec<crate::heap::RootId>,
+    ) -> Result<Value, JsError> {
+        *keys = self
+            .object_own_key_values(p, self.heap.root_value(source).unwrap())?
+            .into_iter()
+            .map(|key| self.heap.root(key))
+            .collect();
+        for key in keys.iter() {
+            let descriptor = self.object_get_own_property_descriptor(
+                p,
+                &[
+                    self.heap.root_value(source).unwrap(),
+                    self.heap.root_value(*key).unwrap(),
+                ],
+            )?;
+            if descriptor.is_undefined() {
+                continue;
+            }
+            self.define_property_or_throw(
+                p,
+                self.heap.root_value(result).unwrap(),
+                self.heap.root_value(*key).unwrap(),
+                PropertyDescriptorRecord::data(descriptor),
+            )?;
+        }
+        Ok(self.heap.root_value(result).unwrap())
     }
 }
