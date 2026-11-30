@@ -147,101 +147,24 @@ impl Vm {
                 let site = super::super::call_out::CallSite { owner: VarOwner::Frame(f), function: self.frames[f].function, resume: *pc };
                 self.staged_suspend(p, site, i, pc)
             }
-            // A row that decides its opcode alone runs as its staged row on the frame, which never declines.
-            // Decoded over the program's tables: a row-only record that names a site or constant (a template, a method
-            // site) decodes only with them.
-            Runner::RowOnly => match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::of(p)) {
-                RowRun::Done(_) => Ok(StepResult::Continue),
-                RowRun::Stop(stop) => stop,
-                // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
-                // names, a Number row's miss); the VM's general unary (`Vm::unary`) answers every operand.
-                RowRun::Declined if crate::staged::computes_unary(i.op()) => {
-                    let value = self.unary(p, i.unary_operator(), self.read(f, i.register_b()))?;
-                    self.write(f, i.result_register(), value);
-                    if i.result_flags() & crate::bytecode::RETURN_REGISTER != 0 {
-                        return Ok(StepResult::Return(value));
-                    }
-                    Ok(StepResult::Continue)
-                }
-                // A named read whose row leaves (a form its decode or plan does not take) is the VM's named read
-                // (`load_field_step`), completed as the record asks: a `this` write, a return.
-                RowRun::Declined if crate::staged::reads_named_field(i.op()) => {
-                    let lookup = i.field_lookup().expect("a named read names its lookup");
-                    let value = match self.load_field_step(p, f, *pc, lookup, Some(i.result_register()), allow_inline_calls && !i.writes_current_this())? {
-                        super::super::call_out::Loaded::Value(value) => value,
-                        super::super::call_out::Loaded::Pushed(step) => return Ok(step),
-                    };
-                    self.write(f, i.result_register(), value);
-                    if i.writes_current_this() {
-                        self.store_field_sink(p, f, i)?;
-                    }
-                    if i.result_flags() & crate::bytecode::RETURN_REGISTER != 0 {
-                        return Ok(StepResult::Return(value));
-                    }
-                    Ok(StepResult::Continue)
-                }
-                RowRun::Declined => unreachable!("a row-only opcode's staged row decides it: {:?} flags {:#x} register a {:?} at pc {}",
-                    i.op(), i.result_flags(), self.frames[f].registers.get(usize::from(i.a())).copied(), *pc),
-            },
-            // An arithmetic binary: its staged row first, then the record's general `Binary` on a miss. The Number
-            // relation of `==` or `===` leaves a pair that is no Number, and that relation names both operators, so
-            // the general `Binary` of the record (`CallOut::Binary`) answers it.
-            Runner::RowThenGeneralBinary => match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
-                RowRun::Done(_) => Ok(StepResult::Continue),
-                RowRun::Stop(stop) => stop,
-                RowRun::Declined => {
-                    let operation = crate::staged::Operation::<u64, ()>::Binary {
-                        destination: i.result_register(), left: i.operand_b(), right: i.operand_c(), operator: i.binary_operator(),
-                    };
-                    let completes = i.result_flags() & crate::bytecode::RETURN_REGISTER;
-                    match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
-                        RowRun::Done(_) => Ok(StepResult::Continue),
-                        RowRun::Stop(stop) => stop,
-                        RowRun::Declined => unreachable!("the interpreter frame answers the general binary row"),
-                    }
-                }
-            },
-            // A call-family record: its staged row first, then the call's general form on the running frame (`call_forms`).
-            Runner::Call => {
-                let form = crate::staged::invoke::general_call_form(i.op()).expect("a call runner names its form");
-                match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
-                    RowRun::Done(_) => Ok(StepResult::Continue),
-                    RowRun::Stop(stop) => stop,
-                    RowRun::Declined => match InterpreterFrame::call_row(self as *mut Self, p, f, *pc, allow_inline_calls, i, form) {
-                        RowRun::Done(_) => Ok(StepResult::Continue),
-                        RowRun::Stop(stop) => stop,
-                        RowRun::Declined => unreachable!("the interpreter frame answers every call form"),
-                    },
-                }
-            }
+            Runner::RowOnly => self.run_row_only(p, f, i, pc, allow_inline_calls),
+            Runner::RowThenGeneralBinary => self.run_row_then_general_binary(p, f, i, pc, allow_inline_calls),
+            Runner::Call => self.run_call_record(p, f, i, pc, allow_inline_calls),
+            runner => self.step_unlisted_rest(p, f, i, pc, allow_inline_calls, runner),
+        }
+    }
+
+    /// The runners `step_unlisted` leaves to this helper: the owner, literal, value and flow records, and the Wasm step.
+    fn step_unlisted_rest(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize, allow_inline_calls: bool,
+        runner: Runner) -> Result<StepResult, JsError> {
+        match runner {
             // An environment local's or a by-name store's owner step, with no row first.
             Runner::Owner => {
                 self.owner_step(p, VarOwner::Frame(f), i, *pc)?;
                 Ok(StepResult::Continue)
             }
-            // An owner's step: its staged row first, then the owner's own step on a miss.
-            Runner::OwnedRow => {
-                match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
-                    RowRun::Done(_) => return Ok(StepResult::Continue),
-                    RowRun::Declined => {}
-                    RowRun::Stop(stop) => return stop,
-                }
-                self.owner_step(p, VarOwner::Frame(f), i, *pc)?;
-                Ok(StepResult::Continue)
-            }
-            // A literal's allocation or element definition: its staged row (`decode_literal`), run completed. Its
-            // return flags complete the frame as the record asks. A superinstruction's pair reads its four parts
-            // from the program's table.
-            Runner::Literal => {
-                let parts = crate::staged::super_const_array_family(i.op()).then(|| p.superinstructions[i.superinstruction_index()].wide);
-                let (operation, completes) = crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, ())
-                    .expect("a literal row decodes");
-                match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
-                    RowRun::Done(_) => Ok(StepResult::Continue),
-                    RowRun::Stop(stop) => stop,
-                    RowRun::Declined => unreachable!("the interpreter frame answers every literal row: {:?}", i.op()),
-                }
-            }
+            Runner::OwnedRow => self.run_owned_row(p, f, i, pc, allow_inline_calls),
+            Runner::Literal => self.run_literal_record(p, f, i, pc, allow_inline_calls),
             // A call-out row the interpreter's stage answers in place (`staged_value_step`). A record
             // that returns its result (`CallRest` ending an arrow's expression body) completes the
             // frame with it: the compiler emits no `Return` after it.
@@ -254,30 +177,148 @@ impl Vm {
                 }
                 Ok(StepResult::Continue)
             }
-            // A flow row that reads the program's constants (`LoadConst`) decodes over the active program's constants
-            // (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
-            Runner::Flow => {
-                let constant_at = |index: usize| self.active_constant(index).map(crate::staged::Constant::untyped);
-                let context = crate::staged::DecodeContext { constant_at: Some(&constant_at), ..crate::staged::DecodeContext::EMPTY };
-                match crate::staged::Operation::<u64, ()>::decode(i, context) {
-                    Some(operation @ crate::staged::Operation::LoadConst { .. }) => {
-                        match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
-                            RowRun::Done(_) => Ok(StepResult::Continue),
-                            RowRun::Stop(stop) => stop,
-                            RowRun::Declined => unreachable!("the interpreter frame answers every constant load"),
-                        }
-                    }
-                    #[cfg(feature = "wasm")]
-                    Some(_) => self.step_wasm(p, f, i, pc),
-                    #[cfg(not(feature = "wasm"))]
-                    Some(_) => Err(JsError::validation("WebAssembly is unavailable in this build".into())),
-                    None => Err(JsError::validation("constant index is outside program".into())),
-                }
-            }
+            Runner::Flow => self.run_flow_record(p, f, i, pc, allow_inline_calls),
             #[cfg(feature = "wasm")]
             Runner::Wasm => self.step_wasm(p, f, i, pc),
             #[cfg(not(feature = "wasm"))]
             Runner::Wasm => Err(JsError::validation("WebAssembly is unavailable in this build".into())),
+            _ => unreachable!("step_unlisted answers the runners it matches before this helper: {:?}", runner),
+        }
+    }
+
+    /// `Runner::RowOnly`: a record that decides its opcode alone, run as its staged row on the running frame.
+    fn run_row_only(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize, allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        // A row that decides its opcode alone runs as its staged row on the frame, which never declines.
+        // Decoded over the program's tables: a row-only record that names a site or constant (a template, a method
+        // site) decodes only with them.
+        match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::of(p)) {
+            RowRun::Done(_) => Ok(StepResult::Continue),
+            RowRun::Stop(stop) => stop,
+            // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
+            // names, a Number row's miss); the VM's general unary (`Vm::unary`) answers every operand.
+            RowRun::Declined if crate::staged::computes_unary(i.op()) => self.run_declined_unary(p, f, i),
+            // A named read whose row leaves (a form its decode or plan does not take) is the VM's named read
+            // (`load_field_step`), completed as the record asks: a `this` write, a return.
+            RowRun::Declined if crate::staged::reads_named_field(i.op()) => {
+                self.run_declined_named_read(p, f, i, *pc, allow_inline_calls)
+            }
+            RowRun::Declined => unreachable!("a row-only opcode's staged row decides it: {:?} flags {:#x} register a {:?} at pc {}",
+                i.op(), i.result_flags(), self.frames[f].registers.get(usize::from(i.a())).copied(), *pc),
+        }
+    }
+
+    /// A unary the staged row declined, run by the VM's general unary (`Vm::unary`).
+    fn run_declined_unary(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction) -> Result<StepResult, JsError> {
+        let value = self.unary(p, i.unary_operator(), self.read(f, i.register_b()))?;
+        self.write(f, i.result_register(), value);
+        if i.result_flags() & crate::bytecode::RETURN_REGISTER != 0 {
+            return Ok(StepResult::Return(value));
+        }
+        Ok(StepResult::Continue)
+    }
+
+    /// A named read the staged row declined, run by the VM's named read (`load_field_step`) at resume PC `pc`.
+    fn run_declined_named_read(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        let lookup = i.field_lookup().expect("a named read names its lookup");
+        let value = match self.load_field_step(p, f, pc, lookup, Some(i.result_register()), allow_inline_calls && !i.writes_current_this())? {
+            super::super::call_out::Loaded::Value(value) => value,
+            super::super::call_out::Loaded::Pushed(step) => return Ok(step),
+        };
+        self.write(f, i.result_register(), value);
+        if i.writes_current_this() {
+            self.store_field_sink(p, f, i)?;
+        }
+        if i.result_flags() & crate::bytecode::RETURN_REGISTER != 0 {
+            return Ok(StepResult::Return(value));
+        }
+        Ok(StepResult::Continue)
+    }
+
+    /// `Runner::RowThenGeneralBinary`: an arithmetic binary, its staged row first, then the record's general `Binary`
+    /// on a miss. The Number relation of `==` or `===` leaves a pair that is no Number, and that relation names both
+    /// operators, so the general `Binary` of the record (`CallOut::Binary`) answers it.
+    fn run_row_then_general_binary(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
+            RowRun::Done(_) => Ok(StepResult::Continue),
+            RowRun::Stop(stop) => stop,
+            RowRun::Declined => {
+                let operation = crate::staged::Operation::<u64, ()>::Binary {
+                    destination: i.result_register(), left: i.operand_b(), right: i.operand_c(), operator: i.binary_operator(),
+                };
+                let completes = i.result_flags() & crate::bytecode::RETURN_REGISTER;
+                match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
+                    RowRun::Done(_) => Ok(StepResult::Continue),
+                    RowRun::Stop(stop) => stop,
+                    RowRun::Declined => unreachable!("the interpreter frame answers the general binary row"),
+                }
+            }
+        }
+    }
+
+    /// `Runner::Call`: a call-family record, its staged row first, then the call's general form on the running frame
+    /// (`call_forms`).
+    fn run_call_record(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        let form = crate::staged::invoke::general_call_form(i.op()).expect("a call runner names its form");
+        match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
+            RowRun::Done(_) => Ok(StepResult::Continue),
+            RowRun::Stop(stop) => stop,
+            RowRun::Declined => match InterpreterFrame::call_row(self as *mut Self, p, f, *pc, allow_inline_calls, i, form) {
+                RowRun::Done(_) => Ok(StepResult::Continue),
+                RowRun::Stop(stop) => stop,
+                RowRun::Declined => unreachable!("the interpreter frame answers every call form"),
+            },
+        }
+    }
+
+    /// `Runner::OwnedRow`: an owner's step, its staged row first, then the owner's own step on a miss.
+    fn run_owned_row(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        match self.step_row_of(p, f, i, pc, allow_inline_calls, crate::staged::DecodeContext::EMPTY) {
+            RowRun::Done(_) => return Ok(StepResult::Continue),
+            RowRun::Declined => {}
+            RowRun::Stop(stop) => return stop,
+        }
+        self.owner_step(p, VarOwner::Frame(f), i, *pc)?;
+        Ok(StepResult::Continue)
+    }
+
+    /// `Runner::Literal`: a literal's allocation or element definition, its staged row (`decode_literal`), run
+    /// completed. Its return flags complete the frame as the record asks. A superinstruction's pair reads its four
+    /// parts from the program's table.
+    fn run_literal_record(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        let parts = crate::staged::super_const_array_family(i.op()).then(|| p.superinstructions[i.superinstruction_index()].wide);
+        let (operation, completes) = crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, ())
+            .expect("a literal row decodes");
+        match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
+            RowRun::Done(_) => Ok(StepResult::Continue),
+            RowRun::Stop(stop) => stop,
+            RowRun::Declined => unreachable!("the interpreter frame answers every literal row: {:?}", i.op()),
+        }
+    }
+
+    /// `Runner::Flow`: a flow row that reads the program's constants (`LoadConst`) decodes over the active program's
+    /// constants (`DecodeContext::constant_at`), then runs as its row on the frame, which answers every constant load.
+    fn run_flow_record(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: &mut usize,
+        allow_inline_calls: bool) -> Result<StepResult, JsError> {
+        let constant_at = |index: usize| self.active_constant(index).map(crate::staged::Constant::untyped);
+        let context = crate::staged::DecodeContext { constant_at: Some(&constant_at), ..crate::staged::DecodeContext::EMPTY };
+        match crate::staged::Operation::<u64, ()>::decode(i, context) {
+            Some(operation @ crate::staged::Operation::LoadConst { .. }) => {
+                match self.run_row(p, f, i, pc, allow_inline_calls, operation) {
+                    RowRun::Done(_) => Ok(StepResult::Continue),
+                    RowRun::Stop(stop) => stop,
+                    RowRun::Declined => unreachable!("the interpreter frame answers every constant load"),
+                }
+            }
+            #[cfg(feature = "wasm")]
+            Some(_) => self.step_wasm(p, f, i, pc),
+            #[cfg(not(feature = "wasm"))]
+            Some(_) => Err(JsError::validation("WebAssembly is unavailable in this build".into())),
+            None => Err(JsError::validation("constant index is outside program".into())),
         }
     }
 

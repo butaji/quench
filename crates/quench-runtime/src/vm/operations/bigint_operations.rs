@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// The shift and bitwise BigInt operations of `bigint_operation`; `None` for any other operator.
+fn bigint_shift_or_bitwise(
+    left: &crate::bigint::JsBigInt,
+    right: &crate::bigint::JsBigInt,
+    op: u32,
+) -> Option<Result<crate::bigint::JsBigInt, crate::bigint::Error>> {
+    use crate::bigint::Bitwise;
+    Some(match op {
+        SHIFT_LEFT => left.shift(right, true),
+        SHIFT_RIGHT => left.shift(right, false),
+        BITWISE_OR => Ok(left.bitwise(right, Bitwise::Or)),
+        BITWISE_XOR => Ok(left.bitwise(right, Bitwise::Xor)),
+        BITWISE_AND => Ok(left.bitwise(right, Bitwise::And)),
+        _ => return None,
+    })
+}
+
 impl Vm {
     pub(super) fn binary_bigint(
         &mut self,
@@ -51,7 +68,6 @@ impl Vm {
         right: Value,
     ) -> Option<Result<crate::bigint::JsBigInt, crate::bigint::Error>> {
         const EXPONENTIAL: u32 = BinaryOperator::Exponential as u32;
-        use crate::bigint::Bitwise;
         let (Some(Cell::BigInt(left)), Some(Cell::BigInt(right))) =
             (self.heap.get(left), self.heap.get(right))
         else {
@@ -69,12 +85,7 @@ impl Vm {
             DIVISION => left.div_rem(right, true),
             REMAINDER => left.div_rem(right, false),
             EXPONENTIAL => left.pow(right),
-            SHIFT_LEFT => left.shift(right, true),
-            SHIFT_RIGHT => left.shift(right, false),
-            BITWISE_OR => Ok(left.bitwise(right, Bitwise::Or)),
-            BITWISE_XOR => Ok(left.bitwise(right, Bitwise::Xor)),
-            BITWISE_AND => Ok(left.bitwise(right, Bitwise::And)),
-            _ => return None,
+            _ => return bigint_shift_or_bitwise(left, right, op),
         })
     }
 

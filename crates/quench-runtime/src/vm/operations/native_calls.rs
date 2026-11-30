@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// The receiver's slots a call roots beyond its arguments: the receiver and a boxed receiver's copy.
+const CALL_ROOT_RECEIVER_SLOTS: usize = 2;
+
+/// The name of the weak collection a `WeakCalled` native constructs (`WeakRef` for any other).
+fn weak_constructor_name(native: Native) -> &'static str {
+    match native {
+        Native::WeakMap => "WeakMap",
+        Native::WeakSet => "WeakSet",
+        _ => "WeakRef",
+    }
+}
+
 impl Vm {
     #[inline(always)]
     pub(in crate::vm) fn record_binary_value_path(
@@ -70,33 +82,45 @@ impl Vm {
         {
             Ok(value)
         } else {
-            // The receiver, and the arguments unless the caller holds them
-            // (`call_native_arguments_held`), are rooted for the native's run: the values may
-            // be a copy only this call holds. Pushed as a slice: the chained iterator's extend
-            // cost each call a callback per value (`call_value_with_target`).
-            let start = self.active_call_roots.len();
-            if ROOT_ARGUMENTS {
-                self.active_call_roots.reserve(args.len() + 2);
-                self.active_call_roots.push(this);
-                self.active_call_roots.extend_from_slice(args);
-            } else {
-                self.active_call_roots.push(this);
-            }
-            let result = self.string_method_receiver(p, native, this).and_then(|receiver| {
-                if receiver != this {
-                    // A boxed receiver only this call holds.
-                    self.active_call_roots.push(receiver);
-                }
-                self.call_native_dispatch(p, native, receiver, args)
-            });
-            self.active_call_roots.truncate(start);
-            result
+            self.call_native_rooted::<ROOT_ARGUMENTS>(p, native, this, args)
         };
         // String natives make text on demand; charge it before the caller's next safepoint.
         self.heap.charge_materialized_text();
         if native.searches_regexps() {
             return self.regexp_search_outcome(result);
         }
+        result
+    }
+
+    /// Runs `native` with its receiver, and its arguments unless the caller holds them, rooted for
+    /// the run: the values may be a copy only this call holds.
+    fn call_native_rooted<const ROOT_ARGUMENTS: bool>(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        // The receiver, and the arguments unless the caller holds them
+        // (`call_native_arguments_held`), are rooted for the native's run: the values may
+        // be a copy only this call holds. Pushed as a slice: the chained iterator's extend
+        // cost each call a callback per value (`call_value_with_target`).
+        let start = self.active_call_roots.len();
+        if ROOT_ARGUMENTS {
+            self.active_call_roots.reserve(args.len() + CALL_ROOT_RECEIVER_SLOTS);
+            self.active_call_roots.push(this);
+            self.active_call_roots.extend_from_slice(args);
+        } else {
+            self.active_call_roots.push(this);
+        }
+        let result = self.string_method_receiver(p, native, this).and_then(|receiver| {
+            if receiver != this {
+                // A boxed receiver only this call holds.
+                self.active_call_roots.push(receiver);
+            }
+            self.call_native_dispatch(p, native, receiver, args)
+        });
+        self.active_call_roots.truncate(start);
         result
     }
 
@@ -133,7 +157,8 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match self.native_family_of(native) {
+        let family = self.native_family_of(native);
+        match family {
             NativeFamily::WasmExport => self.call_wasm_exported_function(p, args),
             NativeFamily::Generator => self.generator_prototype_method(p, native, this, args),
             NativeFamily::ArrayCallback => self.array_callback_native(p, native, this, args),
@@ -147,16 +172,27 @@ impl Vm {
             NativeFamily::WasmJs => self.call_wasm_js_routed(p, native, this, args),
             #[cfg(not(feature = "wasm"))]
             NativeFamily::WasmJs => Err(self.type_error(p, "WebAssembly is unavailable in this build".into())),
+            _ => self.call_native_dispatch_constructors(p, native, family, this, args),
+        }
+    }
+
+    /// The families `call_native_dispatch` routes after its first group: the constructors that
+    /// reject a call without `new`, and the typed, atomic and promise families.
+    fn call_native_dispatch_constructors(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        family: NativeFamily,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match family {
             NativeFamily::ShadowRealm => self.shadow_realm_native(p, native, this, args),
             NativeFamily::ShadowRealmCalled => {
                 Err(self.type_error(p, "ShadowRealm constructor requires 'new'".into()))
             }
             NativeFamily::WeakCalled => {
-                let constructor = match native {
-                    Native::WeakMap => "WeakMap",
-                    Native::WeakSet => "WeakSet",
-                    _ => "WeakRef",
-                };
+                let constructor = weak_constructor_name(native);
                 Err(self.type_error(p, format!("Constructor {constructor} requires 'new'")))
             }
             NativeFamily::TypedArray => self
@@ -169,6 +205,21 @@ impl Vm {
             NativeFamily::Test262Agent => self.call_test262_agent(p, args),
             NativeFamily::BigInt => self.bigint_native(p, native, this, args),
             NativeFamily::Promise => self.call_promise_native(p, native, this, args),
+            _ => self.call_native_dispatch_tail(p, native, family, this, args),
+        }
+    }
+
+    /// The families `call_native_dispatch_constructors` leaves: async reactions, object statics,
+    /// lazy data properties, proxy revocation, data views, and the table natives no family claims.
+    fn call_native_dispatch_tail(
+        &mut self,
+        p: &ResidualProgram,
+        native: Native,
+        family: NativeFamily,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        match family {
             NativeFamily::AsyncReaction => self.call_async_reaction_native(p, native, args),
             NativeFamily::ObjectStatic => self.call_object_native(p, native, args),
             NativeFamily::LazyDataProperty => self.lazy_data_property_access(p, this, args),
@@ -179,7 +230,7 @@ impl Vm {
                 self.proxy_revoke(callee)
             }
             NativeFamily::DataView => self.data_view_native(p, native, this, args),
-            NativeFamily::Table | NativeFamily::Unresolved => self.call_native_table(p, native, this, args),
+            _ => self.call_native_table(p, native, this, args),
         }
     }
 

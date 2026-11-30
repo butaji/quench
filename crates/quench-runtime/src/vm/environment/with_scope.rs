@@ -35,24 +35,15 @@ impl Vm {
             .own_dynamic_bindings(caller)
             .is_some_and(|bindings| bindings.iter().any(|(candidate, _)| *candidate == atom));
         let named = self.name_binding(caller, atom);
-        let own_static = self.activation_has_static_binding(caller, atom)
-            && self
-                .activation_binding_slot(caller, atom)
-                .is_some_and(|slot| self.global_object_var_atom(caller, slot).is_none());
         let local = own_dynamic
-            || own_static
+            || self.own_static_binding(caller, atom)
             || named.is_some_and(|binding| {
                 matches!(
                     binding.location,
                     crate::bytecode::EvalBindingLocation::Local(_)
                 )
             });
-        let named_owner = named.and_then(|binding| match binding.location {
-            crate::bytecode::EvalBindingLocation::Capture { depth, .. } => {
-                self.caller_capture_env(caller, depth)
-            }
-            crate::bytecode::EvalBindingLocation::Local(_) => None,
-        });
+        let named_owner = self.named_capture_owner(caller, named);
         let boundary = self
             .outer_dynamic_binding(caller, atom)
             .map(|(env, _)| env)
@@ -61,6 +52,31 @@ impl Vm {
                 self.outer_environment_binding(parent, atom)
                     .map(|(env, _)| env)
             });
+        let (mut objects, inherited_count) = self.with_objects_before_boundary(parent, boundary, local);
+        let chain = caller.scope_chain(&self.with_stack);
+        objects.extend_from_slice(&chain[inherited_count.min(chain.len())..]);
+        // A lexical declaration inside an active with scope precedes that
+        // object environment. Later entered with scopes still precede it.
+        let declaration_depth = match named.filter(|_| local || boundary == named_owner) {
+            Some(binding) => self.declaration_with_depth(binding, named_owner),
+            None => 0,
+        };
+        objects.drain(..declaration_depth.min(objects.len()));
+        objects
+    }
+
+    /// Whether the running activation declares `atom` as a static binding that is not a global var.
+    fn own_static_binding(&self, caller: &dyn CallerView, atom: Atom) -> bool {
+        self.activation_has_static_binding(caller, atom)
+            && self
+                .activation_binding_slot(caller, atom)
+                .is_some_and(|slot| self.global_object_var_atom(caller, slot).is_none())
+    }
+
+    /// The with objects of the environments from `parent` outward, innermost first, that come before
+    /// `boundary` (a local binding's walk stops there, a non-local one's runs to the end), and the
+    /// count of every with object the walk passed.
+    fn with_objects_before_boundary(&self, parent: Value, boundary: Option<Value>, local: bool) -> (Vec<Value>, usize) {
         let mut layers = Vec::new();
         let mut inherited_count = 0;
         let mut before_binding = !local;
@@ -74,33 +90,30 @@ impl Vm {
             }
             environment = *parent;
         }
-        let chain = caller.scope_chain(&self.with_stack);
-        let mut objects = layers
+        let objects = layers
             .into_iter()
             .rev()
             .flatten()
             .copied()
             .collect::<Vec<_>>();
-        objects.extend_from_slice(&chain[inherited_count.min(chain.len())..]);
-        // A lexical declaration inside an active with scope precedes that
-        // object environment. Later entered with scopes still precede it.
-        let declaration_depth = named.filter(|_| local || boundary == named_owner)
-            .map_or(0, |binding| {
-                let owner_depth = named_owner.and_then(|owner| {
-                    let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(owner)?;
-                    let pc = &scope.binding_site_pc()?;
-                    let program = self.programs.get(super::super::ProgramId::from_raw(scope.program()?))?;
-                    let metadata = program.function_get(*function as usize)?;
-                    let site = &metadata.binding_sites[metadata.binding_sites.binary_search_by_key(pc, |site| site.resume_pc).ok()?];
-                    let crate::bytecode::EvalBindingLocation::Capture { slot, .. } = binding.location else { return None; };
-                    site.bindings.iter().find(|candidate| {
-                        matches!(candidate.location, crate::bytecode::EvalBindingLocation::Local(candidate_slot) if candidate_slot == slot)
-                    }).map(|candidate| candidate.with_depth)
-                });
-                usize::from(owner_depth.unwrap_or(binding.with_depth))
-            });
-        objects.drain(..declaration_depth.min(objects.len()));
-        objects
+        (objects, inherited_count)
+    }
+
+    /// The `with` depth a lexical declaration of `binding` takes: the depth its binding site in
+    /// `named_owner` records for the local slot the binding captures, else the binding's own.
+    fn declaration_with_depth(&self, binding: crate::bytecode::EvalBinding, named_owner: Option<Value>) -> usize {
+        let owner_depth = named_owner.and_then(|owner| {
+            let crate::heap::EnvironmentRecord { function, scope, .. } = self.heap.environment(owner)?;
+            let pc = &scope.binding_site_pc()?;
+            let program = self.programs.get(super::super::ProgramId::from_raw(scope.program()?))?;
+            let metadata = program.function_get(*function as usize)?;
+            let site = &metadata.binding_sites[metadata.binding_sites.binary_search_by_key(pc, |site| site.resume_pc).ok()?];
+            let crate::bytecode::EvalBindingLocation::Capture { slot, .. } = binding.location else { return None; };
+            site.bindings.iter().find(|candidate| {
+                matches!(candidate.location, crate::bytecode::EvalBindingLocation::Local(candidate_slot) if candidate_slot == slot)
+            }).map(|candidate| candidate.with_depth)
+        });
+        usize::from(owner_depth.unwrap_or(binding.with_depth))
     }
 
     pub(super) fn find_with_binding(

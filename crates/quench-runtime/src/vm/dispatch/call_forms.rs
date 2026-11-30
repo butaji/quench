@@ -7,6 +7,29 @@
 use super::*;
 use crate::staged::invoke::CallForm;
 
+mod wasm_known;
+
+/// A window call prepared on frame `f` at resume PC `pc` (`prepare_window_call`): its callee and receiver, its
+/// arguments, and the interpreter state `end_window_call` puts back.
+struct WindowCall {
+    f: usize,
+    i: WideInstruction,
+    pc: usize,
+    callee: Value,
+    this: Value,
+    direct_eval: bool,
+    arguments: CallArguments,
+    previous_binding_site_pc: Option<Option<u32>>,
+    previous_this: Option<Value>,
+    previous_eval: (bool, bool),
+}
+
+impl WindowCall {
+    fn args(&self) -> &[Value] {
+        self.arguments.as_slice()
+    }
+}
+
 impl Vm {
     /// The general form `form` of the call-family record `i`, run by frame `f` at resume PC `pc`. The form's
     /// completion is `Continue` once its result is written, `Return` where the call returns from the frame, or
@@ -35,7 +58,67 @@ impl Vm {
             return result;
         }
         self.profile.call_source(CallSource::Dynamic);
+        let call = self.prepare_window_call(p, f, form, i, pc)?;
+        if let Some(step) = self.tail_window_call(p, &call)? {
+            return Ok(step);
+        }
+        let discarded_wasm_frame = self.discard_returned_wasm_frame(p, f, i);
+        if allow_inline_calls
+            && !call.direct_eval
+            && let Some(result) = self.try_inline_call_apply(p, f, i, pc)
+        {
+            self.restore_eval_flags(call.previous_eval);
+            return result;
+        }
+        let called = if discarded_wasm_frame {
+            self.call_value(p, call.callee, call.this, call.args())
+        } else {
+            self.call_value_from_frame(p, call.callee, call.this, call.args())
+        };
+        let value = self.end_window_call(&call, called)?;
+        if i.returns_from_frame() {
+            self.profile.terminal_call(TerminalCall::Function);
+            return Ok(StepResult::Return(value));
+        }
+        self.write(f, i.result_register(), value);
+        Ok(StepResult::Continue)
+    }
+
+    /// The window call's state before its callee runs: a spread's argument list, the callee and receiver, the
+    /// caller's resume PC, the direct-eval flags (one of which may raise) and the arguments.
+    fn prepare_window_call(&mut self, p: &ResidualProgram, f: usize, form: CallForm, i: WideInstruction, pc: usize)
+        -> Result<WindowCall, JsError> {
         let window = i.call_window();
+        let spread_arguments = self.spread_window_arguments(p, f, form, window)?;
+        let this = self.read(f, i.register_c());
+        let callee = self.read(f, i.register_b());
+        let caller = &mut *self.frames[f];
+        caller.pc = pc;
+        caller.pc_is_resume = true;
+        debug_assert_eq!(caller.program, self.active_program);
+        let direct_eval = i.direct_eval() && self.calls_direct_eval(callee);
+        self.check_parameter_eval_arguments(p, f, i, direct_eval)?;
+        let (previous_binding_site_pc, previous_this, previous_eval) =
+            self.begin_window_call(f, i, pc, direct_eval, this);
+        let arguments = spread_arguments.unwrap_or_else(|| CallArguments::from_slice(self.register_window(f, window)));
+        Ok(WindowCall {
+            f,
+            i,
+            pc,
+            callee,
+            this,
+            direct_eval,
+            arguments,
+            previous_binding_site_pc,
+            previous_this,
+            previous_eval,
+        })
+    }
+
+    /// The argument list a spread form's window names: a spread argument array's values, read before any call
+    /// state changes, since reading it can fail. `None` for the forms whose arguments are the window's registers.
+    fn spread_window_arguments(&mut self, p: &ResidualProgram, f: usize, form: CallForm, window: crate::bytecode::RegisterWindow)
+        -> Result<Option<CallArguments>, JsError> {
         // A spread argument array is read before any call state changes, since
         // reading it can fail; register windows are copied only on the paths that
         // need an owned argument list.
@@ -47,19 +130,16 @@ impl Vm {
             self.write(f, window.base, array);
             self.spread_into_array(p, array, iterable)?;
         }
-        let spread_arguments = if matches!(form, CallForm::Array | CallForm::Spread) {
-            let array = self.read(f, window.base);
-            Some(CallArguments::from_values(self.array_value_list(array)?))
-        } else {
-            None
-        };
-        let this = self.read(f, i.register_c());
-        let callee = self.read(f, i.register_b());
-        let caller = &mut *self.frames[f];
-        caller.pc = pc;
-        caller.pc_is_resume = true;
-        debug_assert_eq!(caller.program, self.active_program);
-        let direct_eval = i.direct_eval() && self.calls_direct_eval(callee);
+        if !matches!(form, CallForm::Array | CallForm::Spread) {
+            return Ok(None);
+        }
+        let array = self.read(f, window.base);
+        Ok(Some(CallArguments::from_values(self.array_value_list(array)?)))
+    }
+
+    /// Raises the one syntax error of a direct eval in a function whose parameters' `eval` declares `arguments`.
+    fn check_parameter_eval_arguments(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, direct_eval: bool)
+        -> Result<(), JsError> {
         // The one raise of a function whose parameters' `eval` declares `arguments`
         // (`Function::parameter_eval_arguments_error`): its activations run as any
         // other's until that call, which the lane leaves to this step.
@@ -71,88 +151,128 @@ impl Vm {
                 .syntax_error_result(p, "arguments binding is not allowed in function parameters")
                 .expect_err("syntax_error_result must throw"));
         }
+        Ok(())
+    }
+
+    /// Sets the eval flags, and the `this` of a direct eval, that the callee runs with, returning what they were.
+    fn begin_window_call(&mut self, f: usize, i: WideInstruction, pc: usize, direct_eval: bool, this: Value)
+        -> (Option<Option<u32>>, Option<Value>, (bool, bool)) {
         let previous_binding_site_pc = if direct_eval {
             Some(self.frames[f].binding_site_pc.replace(pc as u32))
         } else {
             None
         };
         let parameter_eval = direct_eval && i.parameter_eval();
-        let previous_direct_eval = self.direct_eval;
-        let previous_parameter_eval = self.parameter_eval;
+        let previous_eval = (self.direct_eval, self.parameter_eval);
         let previous_this = (direct_eval && !this.is_undefined())
             .then(|| std::mem::replace(&mut self.frames[f].this, this));
         // The dispatch loop offers every plain call to `try_inline_user_call` first.
         // Compilation flags every call that falls into a return of its result.
         self.direct_eval = direct_eval;
         self.parameter_eval = parameter_eval;
-        let arguments = spread_arguments
-            .unwrap_or_else(|| CallArguments::from_slice(self.register_window(f, window)));
-        let args = arguments.as_slice();
-        if p.kind == crate::bytecode::ProgramKind::Wasm
-            && i.returns_from_frame()
-            && let Some(CallTarget::User(program_id, id, env)) =
-                self.call_target(callee).ok()
-        {
-            let program = self.programs.get(program_id).ok_or_else(|| {
-                JsError::validation("missing Wasm tail-call program".into())
-            })?;
-            let realm = self
-                .heap
-                .function(callee)
-                .map_or(self.realm.globals, |function| self.record_realm(function));
-            let result = self.with_call_roots(
-                [callee, this].into_iter().chain(args.iter().copied()),
-                |vm| {
-                    vm.set_active_program(program_id);
-                    vm.switch_realm_global(realm);
-                    vm.prepare_user_tail(
-                        &program,
-                        f,
-                        id,
-                        env,
-                        this,
-                        args,
-                        CallContext::Function(callee),
-                    )
-                },
-            );
-            self.direct_eval = previous_direct_eval;
-            self.parameter_eval = previous_parameter_eval;
-            result?;
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::TailCall);
+        (previous_binding_site_pc, previous_this, previous_eval)
+    }
+
+    /// Puts back the state `begin_window_call` set, then yields the callee's result.
+    fn end_window_call(&mut self, call: &WindowCall, called: Result<Value, JsError>) -> Result<Value, JsError> {
+        if let Some(binding_site_pc) = call.previous_binding_site_pc {
+            self.frames[call.f].binding_site_pc = binding_site_pc;
         }
-        if p.kind != crate::bytecode::ProgramKind::Wasm
-            && self.js_tail_call_allowed(p, f, i, pc)
-            && !matches!(self.heap.get(callee), Some(Cell::Proxy { .. }))
-            && let Some(CallTarget::User(program_id, id, env)) =
-                self.call_target(callee).ok()
-            && program_id == self.frames[f].program
-            && !p.function(id as usize).is_async
-            && !p.function(id as usize).is_generator
-        {
-            self.with_call_roots(
-                [callee, this].into_iter().chain(args.iter().copied()),
-                |vm| {
-                    vm.prepare_user_tail(
-                        p,
-                        f,
-                        id,
-                        env,
-                        this,
-                        args,
-                        CallContext::Function(callee),
-                    )
-                },
-            )?;
-            self.direct_eval = previous_direct_eval;
-            self.parameter_eval = previous_parameter_eval;
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::TailCall);
+        if let Some(previous_this) = call.previous_this {
+            self.frames[call.f].this = previous_this;
         }
-        let discarded_wasm_frame =
-            p.kind == crate::bytecode::ProgramKind::Wasm && i.returns_from_frame();
-        if discarded_wasm_frame {
+        self.restore_eval_flags(call.previous_eval);
+        called
+    }
+
+    fn restore_eval_flags(&mut self, previous: (bool, bool)) {
+        (self.direct_eval, self.parameter_eval) = previous;
+    }
+
+    /// The tail forms of a window call: a Wasm call that returns from its frame, or a JavaScript proper tail call.
+    fn tail_window_call(&mut self, p: &ResidualProgram, call: &WindowCall) -> Result<Option<StepResult>, JsError> {
+        if p.kind == crate::bytecode::ProgramKind::Wasm {
+            return self.wasm_tail_window_call(call);
+        }
+        self.js_tail_window_call(p, call)
+    }
+
+    fn wasm_tail_window_call(&mut self, call: &WindowCall) -> Result<Option<StepResult>, JsError> {
+        let (f, callee, this) = (call.f, call.callee, call.this);
+        if !call.i.returns_from_frame() {
+            return Ok(None);
+        }
+        let Some(CallTarget::User(program_id, id, env)) = self.call_target(callee).ok() else {
+            return Ok(None);
+        };
+        let program = self.programs.get(program_id).ok_or_else(|| {
+            JsError::validation("missing Wasm tail-call program".into())
+        })?;
+        let realm = self
+            .heap
+            .function(callee)
+            .map_or(self.realm.globals, |function| self.record_realm(function));
+        let result = self.with_call_roots(
+            [callee, this].into_iter().chain(call.args().iter().copied()),
+            |vm| {
+                vm.set_active_program(program_id);
+                vm.switch_realm_global(realm);
+                vm.prepare_user_tail(
+                    &program,
+                    f,
+                    id,
+                    env,
+                    this,
+                    call.args(),
+                    CallContext::Function(callee),
+                )
+            },
+        );
+        self.restore_eval_flags(call.previous_eval);
+        result?;
+        self.profile.terminal_call(TerminalCall::Function);
+        Ok(Some(StepResult::TailCall))
+    }
+
+    fn js_tail_window_call(&mut self, p: &ResidualProgram, call: &WindowCall) -> Result<Option<StepResult>, JsError> {
+        let (f, callee, this) = (call.f, call.callee, call.this);
+        if !self.js_tail_call_allowed(p, f, call.i, call.pc)
+            || matches!(self.heap.get(callee), Some(Cell::Proxy { .. }))
+        {
+            return Ok(None);
+        }
+        let Some(CallTarget::User(program_id, id, env)) = self.call_target(callee).ok() else {
+            return Ok(None);
+        };
+        if program_id != self.frames[f].program
+            || p.function(id as usize).is_async
+            || p.function(id as usize).is_generator
+        {
+            return Ok(None);
+        }
+        self.with_call_roots(
+            [callee, this].into_iter().chain(call.args().iter().copied()),
+            |vm| {
+                vm.prepare_user_tail(
+                    p,
+                    f,
+                    id,
+                    env,
+                    this,
+                    call.args(),
+                    CallContext::Function(callee),
+                )
+            },
+        )?;
+        self.restore_eval_flags(call.previous_eval);
+        self.profile.terminal_call(TerminalCall::Function);
+        Ok(Some(StepResult::TailCall))
+    }
+
+    /// Clears a Wasm frame's activation state for a call that returns from it, reporting whether it did.
+    fn discard_returned_wasm_frame(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction) -> bool {
+        let discarded = p.kind == crate::bytecode::ProgramKind::Wasm && i.returns_from_frame();
+        if discarded {
             // Native/host calls need argument roots, not the discarded guest activation.
             self.with_stack.truncate(self.frames[f].with_base);
             let frame = &mut self.frames[f];
@@ -168,44 +288,7 @@ impl Vm {
             frame.fixed_this = false;
             frame.captured = false;
         }
-        if allow_inline_calls
-            && !direct_eval
-            && let Some(result) = self.try_inline_call_apply(p, f, i, pc)
-        {
-            self.direct_eval = previous_direct_eval;
-            self.parameter_eval = previous_parameter_eval;
-            return result;
-        }
-        let called = if discarded_wasm_frame {
-            self.call_value(p, callee, this, args)
-        } else {
-            self.call_value_from_frame(p, callee, this, args)
-        };
-        if let Some(binding_site_pc) = previous_binding_site_pc {
-            self.frames[f].binding_site_pc = binding_site_pc;
-        }
-        let value = match called {
-            Ok(value) => value,
-            Err(error) => {
-                if let Some(previous_this) = previous_this {
-                    self.frames[f].this = previous_this;
-                }
-                self.direct_eval = previous_direct_eval;
-                self.parameter_eval = previous_parameter_eval;
-                return Err(error);
-            }
-        };
-        if let Some(previous_this) = previous_this {
-            self.frames[f].this = previous_this;
-        }
-        self.direct_eval = previous_direct_eval;
-        self.parameter_eval = previous_parameter_eval;
-        if i.returns_from_frame() {
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::Return(value));
-        }
-        self.write(f, i.result_register(), value);
-        Ok(StepResult::Continue)
+        discarded
     }
 
     /// A call of the function the record names (`Callee::Known`), with no receiver: a wasm program's call
@@ -216,58 +299,28 @@ impl Vm {
             && p.kind == crate::bytecode::ProgramKind::Wasm
             && !i.returns_from_frame()
         {
-            self.profile.call_source(CallSource::Known);
-            // The native entry the lane makes first, by the same rule (`wasm_activation::enter_native`).
-            let mut call = GeneralWasmCall { vm: self, f, i, offered: None, raised: None };
-            if let crate::staged::wasm_activation::NativeEntry::Ran(resumed) = crate::staged::wasm_activation::enter_native(&mut call, u32::from(i.known_function_index())) {
-                return resumed;
-            }
-            self.frames[f].pc = pc;
-            self.frames[f].pc_is_resume = true;
-            let call_guard = self.push_wasm_frame(
-                p,
-                f,
-                u32::from(i.known_function_index()),
-                i.call_window(),
-            )?;
-            return Ok(StepResult::PushFrame {
-                destination: i.result_register(),
-                call_guard,
-                completion: CallCompletion::Value,
-            });
+            return self.call_known_wasm_frame(p, f, i, pc);
         }
         self.profile.call_source(CallSource::Known);
-        let window = i.call_window();
-        let function_index = i.known_function_index();
-        let argument_start = usize::from(window.base);
-        let argument_end = argument_start + usize::from(window.count);
-        let call_arguments: *const [Value] =
-            &self.frames[f].registers[argument_start..argument_end];
-        // SAFETY: the window lies in the caller frame, which the tier's direct call
-        // only reads.
-        if let Some(value) = self.js_jit_compiled_call(
-            p,
-            (self.active_program, u32::from(function_index)),
-            i.returns_from_frame(),
-            unsafe { &*call_arguments },
-        ) {
-            self.profile.call_target(1, usize::from(window.count));
+        if let Some(value) = self.known_jit_call(p, f, i) {
             self.write(f, i.result_register(), value);
             return Ok(StepResult::Continue);
         }
+        self.known_user_call(p, f, i, pc)
+    }
+
+    /// The user call of a known function over the caller's window: a proper tail call, else the call whose
+    /// result is written to the record's register or returned from the frame.
+    fn known_user_call(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize)
+        -> Result<StepResult, JsError> {
+        let window = i.call_window();
+        let function_index = i.known_function_index();
         let register_arguments: *const [Value] = self.register_window(f, window);
         let parent = self.owner_capture_env(VarOwner::Frame(f), 0).unwrap_or(self.frames[f].env);
         self.profile.call_target(1, usize::from(window.count));
         self.frames[f].pc = pc;
         self.frames[f].pc_is_resume = true;
-        let tail_call = if p.kind == crate::bytecode::ProgramKind::Wasm {
-            i.returns_from_frame()
-        } else {
-            self.js_tail_call_allowed(p, f, i, pc)
-        };
-        let proper_tail = tail_call
-            && !p.function(function_index as usize).is_async
-            && !p.function(function_index as usize).is_generator;
+        let proper_tail = self.known_call_is_proper_tail(p, f, i, pc);
         // A proper tail call recycles the caller's register buffer before it binds the
         // arguments, so only that path copies the window. Every other call borrows it, as the
         // tier's direct call does: the caller's registers are not written during the call.
@@ -279,17 +332,7 @@ impl Vm {
             None => unsafe { &*register_arguments },
         };
         if proper_tail {
-            self.prepare_user_tail(
-                p,
-                f,
-                u32::from(function_index),
-                parent,
-                Value::UNDEFINED,
-                args,
-                CallContext::Internal,
-            )?;
-            self.profile.terminal_call(TerminalCall::Function);
-            return Ok(StepResult::TailCall);
+            return self.known_proper_tail(p, f, i, parent, args);
         }
         let value = self.call_user_maybe_async(
             p,
@@ -305,6 +348,54 @@ impl Vm {
         }
         self.write(f, i.result_register(), value);
         Ok(StepResult::Continue)
+    }
+
+    /// The proper tail call of a known function: the callee's frame replaces the caller's (`prepare_user_tail`).
+    fn known_proper_tail(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction, parent: Value, args: &[Value])
+        -> Result<StepResult, JsError> {
+        self.prepare_user_tail(
+            p,
+            f,
+            u32::from(i.known_function_index()),
+            parent,
+            Value::UNDEFINED,
+            args,
+            CallContext::Internal,
+        )?;
+        self.profile.terminal_call(TerminalCall::Function);
+        Ok(StepResult::TailCall)
+    }
+
+    /// The value of a known call the function's JIT entry runs over the caller's window, or `None` when the
+    /// interpreter makes the call.
+    fn known_jit_call(&mut self, p: &ResidualProgram, f: usize, i: WideInstruction) -> Option<Value> {
+        let window = i.call_window();
+        let argument_start = usize::from(window.base);
+        let argument_end = argument_start + usize::from(window.count);
+        let call_arguments: *const [Value] =
+            &self.frames[f].registers[argument_start..argument_end];
+        // SAFETY: the window lies in the caller frame, which the tier's direct call
+        // only reads.
+        let value = self.js_jit_compiled_call(
+            p,
+            (self.active_program, u32::from(i.known_function_index())),
+            i.returns_from_frame(),
+            unsafe { &*call_arguments },
+        )?;
+        self.profile.call_target(1, usize::from(window.count));
+        Some(value)
+    }
+
+    /// Whether the known call at `pc` made by frame `f` is a proper tail call: its program permits the tail,
+    /// and the callee is neither async nor a generator.
+    fn known_call_is_proper_tail(&self, p: &ResidualProgram, f: usize, i: WideInstruction, pc: usize) -> bool {
+        let function_index = i.known_function_index() as usize;
+        let tail_call = if p.kind == crate::bytecode::ProgramKind::Wasm {
+            i.returns_from_frame()
+        } else {
+            self.js_tail_call_allowed(p, f, i, pc)
+        };
+        tail_call && !p.function(function_index).is_async && !p.function(function_index).is_generator
     }
 
     /// A method call through its receiver register (`CallMethod`): the method site loads the method.
@@ -380,60 +471,6 @@ impl Vm {
             return Ok(StepResult::Return(v));
         }
         self.write(f, i.result_register(), v);
-        Ok(StepResult::Continue)
-    }
-}
-
-/// A Wasm known call of the general loop, as the native entry rule (`wasm_activation::enter_native`) sees
-/// it: frame `f`'s record `i`, the code the tiers offered for its callee, and what a native run raised,
-/// which `left` raises.
-struct GeneralWasmCall<'a> {
-    vm: &'a mut Vm,
-    f: usize,
-    i: WideInstruction,
-    offered: Option<std::rc::Rc<crate::vm::engine_types::CompiledProgram>>,
-    raised: Option<JsError>,
-}
-
-impl crate::staged::wasm_activation::WasmNativeEntry for GeneralWasmCall<'_> {
-    type Resume = Result<StepResult, JsError>;
-
-    #[inline(always)]
-    fn native_mode(&mut self) -> bool {
-        self.vm.execution_mode == crate::ExecutionMode::Compiled
-    }
-
-    /// The tiers' answer to this entry (`Vm::offer_compiled`, which runs `offer_entry` over the
-    /// general loop's tiers and makes the compiles the entry makes due in place, a compile the
-    /// lane left for included); never `Leave`.
-    #[inline(always)]
-    fn offer(&mut self, function: u32) -> crate::staged::wasm_activation::EntryOffer<()> {
-        use crate::staged::wasm_activation::EntryOffer;
-        self.vm.offer_compiled(self.f, function).map_or(EntryOffer::Interpret, EntryOffer::Held).keep(&mut self.offered)
-    }
-
-    #[inline(always)]
-    fn enter_compiled(&mut self, function: u32) -> crate::staged::wasm_activation::NativeCall {
-        use crate::staged::wasm_activation::NativeCall;
-        let offered = self.offered.take().expect("a native entry runs the code its tiers offered");
-        match self.vm.run_offered(offered, self.f, function, self.i.call_window()) {
-            None => NativeCall::Declined,
-            Some(Ok(value)) => NativeCall::Ran(value.to_bits()),
-            Some(Err(error)) => {
-                self.raised = Some(error);
-                NativeCall::Left
-            }
-        }
-    }
-
-    #[inline(always)]
-    fn left(&mut self) -> Self::Resume {
-        Err(self.raised.take().expect("a native run that left raised"))
-    }
-
-    #[inline(always)]
-    fn complete_call(&mut self, word: u64) -> Self::Resume {
-        self.vm.write(self.f, self.i.result_register(), Value::from_bits(word));
         Ok(StepResult::Continue)
     }
 }
