@@ -88,24 +88,15 @@ fn a_construction_that_ends_a_branch_builds_the_receiver_its_join_reads() {
     assert_eq!(output.borrow().as_slice(), ["84000"]);
 }
 
-#[test]
-fn learned_receivers_keep_construction_semantics() {
-    // Constructors whose receivers are learned to reach more values than the inline slots hold
-    // (`preshaped_receiver`'s slack tracking) take a reserved run, and every add still runs the
-    // full assignment or define: setters, read-only and frozen names, a non-extensible
-    // prototype, a Proxy in the chain, `super()`, a returned object, a throw midway, deletes and
-    // redefinitions, `preventExtensions`, class fields, another `new.target` and a replaced
-    // `prototype` each keep their semantics. Each body has a store no construct plan models
-    // (`typeof`, a sum of two parameters), so its receiver is allocated empty.
-    let source = r#"
+const LEARNED_RECEIVERS_SOURCE: &str = r#"
         const out = [];
         globalThis.keep = [];
         function Plain(a, b) { this.a = a; this.b = b; this.c = a + b; this.d = 0.5; this.e = "e"; this.f = null; }
         let p; for (let i = 0; i < 3000; i++) { p = new Plain(i, 1.5); if (i % 100 === 0) keep.push(p); }
         out.push(Object.keys(p).join(""), p.a + p.b + p.c + p.d);
     "#;
-    // The other constructors run after the first's count is read: one could take its entry.
-    let others = r#"
+
+const LEARNED_RECEIVERS_OTHERS: &str = r#"
         const seen = [];
         Object.defineProperty(Plain.prototype, "e", { set(v) { seen.push(v); }, get() { return "proto"; }, configurable: true });
         const q = new Plain(1, 2);
@@ -175,20 +166,37 @@ fn learned_receivers_keep_construction_semantics() {
         out.push(Object.keys(w).length, w.f11 + w.f6);
         print(out.join(" "));
     "#;
-    // After collections, which evacuate the reserved runs of the survivors and restart the
-    // sampling, the survivors keep their values and take more adds.
-    let after = r#"
+
+const LEARNED_RECEIVERS_AFTER: &str = r#"
         const ok = keep.length === 30 && keep.every((o, k) => o.a === k * 100 && o.c === k * 100 + 1.5 && Object.keys(o).join("") === "abcdef")
             && wides.length === 300 && wides.every((o, k) => o.f11 === k * 10 + 0.25 && o.f6 === k * 20 && o.f4 === "number" && Object.keys(o).length === 12);
         for (const o of keep) o.g = 1;
         let more; for (let i = 0; i < 3000; i++) more = new Plain(i, 2);
         print([ok, keep.every(o => o.g === 1 && Object.keys(o).join("") === "abcdefg"), Object.keys(more).join(""), more.c].join(" "));
     "#;
-    let expected = concat!(
+
+const LEARNED_RECEIVERS_EXPECTED: &str = concat!(
         "abcdef 6001.5 abcdf proto e false abd ro true abc 0 abc abcd abcd abcde true 2999 ",
         "{\"other\":1} {\"a\":\"number\",\"b\":2,\"c\":3,\"d\":4} abz 28 acgef 18 false abc ",
         "abcdef 5998 true a abcd o abc false new abc 12 8997.25",
-    );
+);
+
+#[test]
+fn learned_receivers_keep_construction_semantics() {
+    // Constructors whose receivers are learned to reach more values than the inline slots hold
+    // (`preshaped_receiver`'s slack tracking) take a reserved run, and every add still runs the
+    // full assignment or define: setters, read-only and frozen names, a non-extensible
+    // prototype, a Proxy in the chain, `super()`, a returned object, a throw midway, deletes and
+    // redefinitions, `preventExtensions`, class fields, another `new.target` and a replaced
+    // `prototype` each keep their semantics. Each body has a store no construct plan models
+    // (`typeof`, a sum of two parameters), so its receiver is allocated empty.
+    let source = LEARNED_RECEIVERS_SOURCE;
+    // The other constructors run after the first's count is read: one could take its entry.
+    let others = LEARNED_RECEIVERS_OTHERS;
+    // After collections, which evacuate the reserved runs of the survivors and restart the
+    // sampling, the survivors keep their values and take more adds.
+    let after = LEARNED_RECEIVERS_AFTER;
+    let expected = LEARNED_RECEIVERS_EXPECTED;
     let program = Engine::specialize(source, "learned-receivers.js").unwrap();
     let others = Engine::specialize(others, "learned-receivers-others.js").unwrap();
     let rest = Engine::specialize(after, "learned-receivers-after.js").unwrap();
