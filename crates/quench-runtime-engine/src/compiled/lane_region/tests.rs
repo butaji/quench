@@ -256,8 +256,8 @@ fn capture_entry_does_not_follow_a_copy_across_a_diamond() {
     }
 }
 
-#[test]
-fn capture_entry_preserves_distinct_environments_and_mutations() {
+/// The capture-entry program of `capture_entry_preserves_distinct_environments_and_mutations`, as CommonJS admits it.
+fn capture_entry_source() -> String {
     let source = r#"
         function make(held,suspended){
             class State {constructor(state){this.state=state;}
@@ -283,6 +283,12 @@ fn capture_entry_preserves_distinct_environments_and_mutations() {
     // CommonJS admits this source inside a function environment. Keep that
     // capture ownership/layout rather than testing only global bindings.
     let source = format!("(function(exports,require,module,__filename,__dirname){{{source}}})(undefined,undefined,undefined,undefined,undefined);");
+    source
+}
+
+#[test]
+fn capture_entry_preserves_distinct_environments_and_mutations() {
+    let source = capture_entry_source();
     for typescript in [false, true] {
         let program = if typescript { quench_runtime::Engine::specialize_typescript(&source, "capture-entry.cts") }
             else { quench_runtime::Engine::specialize(&source, "capture-entry.cjs") }.unwrap();
