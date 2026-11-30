@@ -4,21 +4,19 @@
 //! exact set of classes, so the last needs no test); an element at a masked index is one load
 //! at the literal's address plus the index's words.
 use super::emit::{Emitter, Held};
-use super::heap::FIELD_BYTES;
 use super::kinds::{self, Val};
 use super::lower::rank_type;
 use quench_runtime::bytecode::{RegisterWindow, WideInstruction};
-use quench_runtime::cranelift_codegen::ir::{self, condcodes::IntCC, types, InstBuilder, MemFlagsData};
-
-/// The shift from an element index to its byte offset: elements are words.
-const WORD_SHIFT: i64 = FIELD_BYTES.trailing_zeros() as i64;
+use quench_layers::engine::closed;
+use quench_runtime::cranelift_codegen::ir::{self, condcodes::IntCC, types, InstBuilder};
+use quench_runtime::staged::sealed;
 
 impl Emitter<'_, '_> {
     /// Stores `class` in the class word of `object` where the class is tagged.
     pub(super) fn tag(&mut self, object: ir::Value, class: u32) {
         if self.module.analysis.is_tagged(class) {
             let word = self.b.ins().iconst(self.module.pointer, i64::from(class));
-            self.b.ins().store(MemFlagsData::trusted(), word, object, 0);
+            closed::field_write(self.b, object, sealed::Place::word(0, sealed::Held::Word), word);
         }
     }
 
@@ -27,10 +25,8 @@ impl Emitter<'_, '_> {
     pub(super) fn masked_element(&mut self, array: ir::Value, index: u16, element: &Val, state: &[Val]) -> Result<Held, String> {
         let kind = kinds::register(state, index)?;
         let Held::Number(index, _) = self.read(usize::from(index), &kind) else { return Err("a masked index that is no number".into()) };
-        let wide = self.b.ins().uextend(self.module.pointer, index);
-        let offset = self.b.ins().ishl_imm_s(wide, WORD_SHIFT);
-        let address = self.b.ins().iadd(array, offset);
-        self.load_word(address, element)
+        let address = closed::element(self.b, array, index);
+        self.load_word(address, 0, element)
     }
 
     /// A call of method `atom` of the union the receiver register holds: one direct call per class,
@@ -51,7 +47,7 @@ impl Emitter<'_, '_> {
         };
         let merge = self.b.create_block();
         if let Some(ty) = param { self.b.append_block_param(merge, ty); }
-        let word = self.b.ins().load(self.module.pointer, MemFlagsData::trusted(), object, 0);
+        let word = closed::field_read(self.b, object, sealed::Place::word(0, sealed::Held::Word));
         let window = instruction.call_window();
         let (last, tested) = targets.split_last().ok_or("a union's method with no class")?;
         for (class, function) in tested {
