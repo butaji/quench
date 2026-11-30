@@ -5905,16 +5905,7 @@ impl Lowering<'_, '_> {
 
     fn binary(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let returns = instruction.returns_from_frame();
-        if instruction.writes_current_this() || (instruction.result_flags() != 0 && !returns) {
-            return None;
-        }
-        // A returning result completes the activation from its own register, at its caller
-        // record (`Lowering::complete`); an inlined callee's is the unit's binary, move and
-        // jump (`lane_unit`). A jump to the function's dead terminal `Return` instead would
-        // leave there: no block starts at it.
-        if returns && !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
-            return None;
-        }
+        if !self.binary_lowers_here(pc, instruction, returns) { return None; }
         let destination = instruction.result_register();
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
         if !self.operand_supported(left) || !self.operand_supported(right) {
@@ -5928,56 +5919,14 @@ impl Lowering<'_, '_> {
         let remainder = quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary)
             && operator == super::operations::REMAINDER;
         // Arithmetic takes Number constants; a relation decides its own (`relation`).
-        if (arithmetic.is_some() || bitwise.is_some() || remainder) && [left, right].iter().any(|operand| operand.kind() == Some(OperandKind::Constant)
-            && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).and_then(Value::as_number).is_none()) {
+        if (arithmetic.is_some() || bitwise.is_some() || remainder) && self.has_non_number_constant((left, right)) {
             return None;
         }
         let exit = self.guard_exit(state, pc as u32);
-        if let Some(arithmetic) = arithmetic
-            && arithmetic.int32_projection_is_wrapping() && !self.flow.left_here
-            && instruction.result_flags() == 0
-            && let Some(next) = self.inputs.unit.instructions.get(pc + 1).copied()
-            && next.result_flags() == 0
-            && quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary)
-            && crate::compiled::number_bitwise(next, next.binary_operator())
-                == Some(super::operations::NumberBitwise::Or)
-            && next.operand_b().register_index() == Some(destination)
-            && super::facts::constant_number(&self.inputs.program.constants, next.operand_c()) == Some(0.0)
-            && self.analysis.blocks[pc + 1].is_none()
-            && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))
-        {
-            // No source edge or observer can see the intermediate Number.
-            // A failed input proof resumes before the arithmetic, and the
-            // consumer cannot fail once these signed-int32 inputs are proved.
-            let left = self.operand_int(state, left, exit)?;
-            let right = self.operand_int(state, right, exit)?;
-            let bits = quench_runtime::staged::number_machine::wrapping_int32_arithmetic(&mut super::object_slots::emit(&mut self.builder), arithmetic, left, right);
-            self.set_int(state, next.result_register(), bits);
-            self.flow.consumed.insert(pc + 1);
-            return Some(true);
+        if let Some(arithmetic) = arithmetic && let Some(next) = self.wrapping_or_zero_next(pc, instruction, arithmetic, destination) {
+            return self.wrapping_arithmetic_or_zero(state, pc, next, arithmetic, (left, right), exit);
         }
-        match (arithmetic, bitwise) {
-            _ if remainder => { if !self.remainder(state, pc, destination, [left, right], exit) { return Some(false); } }
-            (Some(arithmetic), _) => { self.arithmetic(state, pc, instruction, arithmetic, exit)?; }
-            (_, Some(bitwise)) => {
-                let left_int = self.operand_to_int32(state, left, exit)?;
-                let right_int = self.operand_to_int32(state, right, exit)?;
-                let right_constant = super::facts::constant_number(&self.inputs.program.constants, right);
-                if !bitwise.result_is_int32(right_constant) {
-                    let number = quench_runtime::staged::number_machine::number_bitwise(&mut super::object_slots::emit(&mut self.builder), bitwise, left_int, right_int);
-                    self.set_number(state, destination, number);
-                } else {
-                    let result = quench_runtime::staged::number_machine::int32_bitwise(&mut super::object_slots::emit(&mut self.builder), bitwise, left_int, right_int);
-                    self.set_int(state, destination, result);
-                }
-            }
-            // A relation's Boolean, from the predicate a branch on it would test.
-            _ => {
-                let holds = self.relation(state, pc as u32, operator, left, right)?;
-                let boolean = self.boolean(holds);
-                self.set_boolean(state, destination, boolean);
-            }
-        }
+        if !self.binary_operation(state, pc, instruction, (arithmetic, bitwise, remainder), exit)? { return Some(false); }
         if returns && self.analysis.completion.numeric() {
             self.return_number(state, destination, pc as u32);
             return Some(false);
@@ -5988,6 +5937,89 @@ impl Lowering<'_, '_> {
             return Some(false);
         }
         Some(true)
+    }
+
+    /// Whether a binary at `pc` lowers where it is: it does not write `this`, and a returning result completes the
+    /// activation from its own register, at its caller record (`Lowering::complete`); an inlined callee's is the
+    /// unit's binary, move and jump (`lane_unit`). A jump to the function's dead terminal `Return` instead would
+    /// leave there: no block starts at it.
+    fn binary_lowers_here(&self, pc: usize, instruction: WideInstruction, returns: bool) -> bool {
+        if instruction.writes_current_this() || (instruction.result_flags() != 0 && !returns) {
+            return false;
+        }
+        !returns || matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_)))
+    }
+
+    /// Whether either of `operands` is a constant that is no Number.
+    fn has_non_number_constant(&self, (left, right): (Operand, Operand)) -> bool {
+        [left, right].iter().any(|operand| operand.kind() == Some(OperandKind::Constant)
+            && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).and_then(Value::as_number).is_none())
+    }
+
+    /// The `| 0` that follows the wrapping arithmetic of `instruction` at `pc` and consumes its result alone, where it does.
+    fn wrapping_or_zero_next(&self, pc: usize, instruction: WideInstruction, arithmetic: super::operations::NumberArithmetic,
+        destination: Register) -> Option<WideInstruction> {
+        if !(arithmetic.int32_projection_is_wrapping() && !self.flow.left_here && instruction.result_flags() == 0) { return None; }
+        let next = self.inputs.unit.instructions.get(pc + 1).copied()?;
+        (next.result_flags() == 0
+            && quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary)
+            && crate::compiled::number_bitwise(next, next.binary_operator())
+                == Some(super::operations::NumberBitwise::Or)
+            && next.operand_b().register_index() == Some(destination)
+            && super::facts::constant_number(&self.inputs.program.constants, next.operand_c()) == Some(0.0)
+            && self.analysis.blocks[pc + 1].is_none()
+            && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))).then_some(next)
+    }
+
+    /// The wrapping arithmetic of `left` and `right` fused with the `| 0` that `next` is.
+    fn wrapping_arithmetic_or_zero(&mut self, state: &mut State, pc: usize, next: WideInstruction, arithmetic: super::operations::NumberArithmetic,
+        (left, right): (Operand, Operand), exit: ir::Block) -> Option<bool> {
+        // No source edge or observer can see the intermediate Number.
+        // A failed input proof resumes before the arithmetic, and the
+        // consumer cannot fail once these signed-int32 inputs are proved.
+        let left = self.operand_int(state, left, exit)?;
+        let right = self.operand_int(state, right, exit)?;
+        let bits = quench_runtime::staged::number_machine::wrapping_int32_arithmetic(&mut super::object_slots::emit(&mut self.builder), arithmetic, left, right);
+        self.set_int(state, next.result_register(), bits);
+        self.flow.consumed.insert(pc + 1);
+        Some(true)
+    }
+
+    /// The operation of a binary: the remainder, arithmetic, bitwise operation or relation it is, defining its destination.
+    /// Whether the instruction goes on to its completion (`false` where the remainder left).
+    fn binary_operation(&mut self, state: &mut State, pc: usize, instruction: WideInstruction,
+        (arithmetic, bitwise, remainder): (Option<super::operations::NumberArithmetic>, Option<super::operations::NumberBitwise>, bool),
+        exit: ir::Block) -> Option<bool> {
+        let destination = instruction.result_register();
+        let (left, right) = (instruction.operand_b(), instruction.operand_c());
+        match (arithmetic, bitwise) {
+            _ if remainder => { if !self.remainder(state, pc, destination, [left, right], exit) { return Some(false); } }
+            (Some(arithmetic), _) => { self.arithmetic(state, pc, instruction, arithmetic, exit)?; }
+            (_, Some(bitwise)) => { self.bitwise_operation(state, destination, bitwise, (left, right), exit)?; }
+            // A relation's Boolean, from the predicate a branch on it would test.
+            _ => {
+                let holds = self.relation(state, pc as u32, instruction.binary_operator(), left, right)?;
+                let boolean = self.boolean(holds);
+                self.set_boolean(state, destination, boolean);
+            }
+        }
+        Some(true)
+    }
+
+    /// A bitwise operation of `left` and `right`, whose int32 operands are proved or leave through `exit`.
+    fn bitwise_operation(&mut self, state: &mut State, destination: Register, bitwise: super::operations::NumberBitwise,
+        (left, right): (Operand, Operand), exit: ir::Block) -> Option<()> {
+        let left_int = self.operand_to_int32(state, left, exit)?;
+        let right_int = self.operand_to_int32(state, right, exit)?;
+        let right_constant = super::facts::constant_number(&self.inputs.program.constants, right);
+        if !bitwise.result_is_int32(right_constant) {
+            let number = quench_runtime::staged::number_machine::number_bitwise(&mut super::object_slots::emit(&mut self.builder), bitwise, left_int, right_int);
+            self.set_number(state, destination, number);
+        } else {
+            let result = quench_runtime::staged::number_machine::int32_bitwise(&mut super::object_slots::emit(&mut self.builder), bitwise, left_int, right_int);
+            self.set_int(state, destination, result);
+        }
+        Some(())
     }
 
     /// Completes the activation with `destination`, the result of the returning operator at the
