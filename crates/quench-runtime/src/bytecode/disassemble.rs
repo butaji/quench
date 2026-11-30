@@ -359,6 +359,13 @@ fn write_wasm_scalar_value(output: &mut String, instruction: WideInstruction) ->
             " operator={:?}",
             crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm())
         ),
+        _ => write_wasm_operator_tail(output, instruction),
+    }
+}
+
+/// The second half of the operator names of a Wasm immediate, for `write_wasm_scalar_value`.
+fn write_wasm_operator_tail(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::WasmScalarConversionOperator => write!(
             output,
             " operator={:?}",
@@ -389,6 +396,14 @@ fn write_wasm_scalar_value(output: &mut String, instruction: WideInstruction) ->
             " operator={:?}",
             crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm())
         ),
+
+        _ => write_wasm_tag_value(output, instruction),
+    }
+}
+
+/// The tag, index or field a Wasm immediate of a reference, exception or GC instruction names.
+fn write_wasm_tag_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::WasmGcField => write!(output, " field={:?}", crate::wasm::gc::GcField::from_tag(instruction.imm())),
         ImmediateRole::WasmExceptionFieldIndex => write!(output, " payload={}", instruction.imm()),
         ImmediateRole::WasmGcTypeIndex => write!(output, " type={}", instruction.imm()),

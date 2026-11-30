@@ -6,6 +6,9 @@ use super::{
 };
 use rustc_hash::FxHashSet;
 
+/// The length of the adjacent pairs a sortedness check compares.
+const ADJACENT_PAIR: usize = 2;
+
 fn register_in_bounds(register: u16, limit: u16, flags: u16) -> bool {
     register & !(REGISTER_MASK | flags) == 0 && register & REGISTER_MASK < limit
 }
@@ -300,7 +303,7 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
     })
 }
 
-/// Whether a WebAssembly immediate names a valid operator, index or field: the roles
+/// The integer and memory operators of a WebAssembly immediate, else the float ones, which
 /// `immediate_domains_in_bounds` leaves to the WebAssembly front end.
 #[cfg(feature = "wasm")]
 fn wasm_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
@@ -314,15 +317,23 @@ fn wasm_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
         super::ImmediateRole::WasmMemoryLoadOperator => {
             crate::wasm::memory::MemoryLoad::from_tag(instruction.imm()).is_some()
         }
-        super::ImmediateRole::WasmMemoryOffset => true,
-        super::ImmediateRole::WasmInstanceSlot => true,
-        super::ImmediateRole::WasmI32Immediate => true,
         super::ImmediateRole::WasmMemoryStoreOperator => {
             crate::wasm::memory::MemoryStore::from_tag(instruction.imm()).is_some()
         }
         super::ImmediateRole::WasmI64BinaryOperator => {
             crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm()).is_some()
         }
+        super::ImmediateRole::WasmI64UnaryOperator => {
+            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
+        }
+        _ => wasm_float_immediate_in_bounds(instruction),
+    }
+}
+
+/// The float and conversion operators of a WebAssembly immediate, else the reference ones.
+#[cfg(feature = "wasm")]
+fn wasm_float_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
+    match instruction.op().immediate_role() {
         super::ImmediateRole::WasmScalarConversionOperator => {
             crate::wasm::conversion::ScalarConversionOperator::from_tag(instruction.imm()).is_some()
         }
@@ -338,9 +349,16 @@ fn wasm_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
         super::ImmediateRole::WasmF64UnaryOperator => {
             crate::wasm::float::F64UnaryOperator::from_tag(instruction.imm()).is_some()
         }
-        super::ImmediateRole::WasmI64UnaryOperator => {
-            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
+        _ => wasm_reference_immediate_in_bounds(instruction),
+    }
+}
+
+
+/// Whether a WebAssembly reference, field or exception immediate names a valid index or tag.
+#[cfg(feature = "wasm")]
+fn wasm_reference_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
+    match instruction.op().immediate_role() {
+
         super::ImmediateRole::WasmGcField => crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some(),
         super::ImmediateRole::WasmGcTypeIndex | super::ImmediateRole::WasmExceptionFieldIndex => {
             true
@@ -375,48 +393,66 @@ operator <= oxc_ast::ast::UnaryOperator::Void as u32
     || operator == super::UNARY_FRESH_ARRAY_PATTERN
 }
 
-    fn reads_environment_slot_on_numeric_path(function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16], slot_is_captured: bool) -> bool {
-        let op = instruction.op();
-        instruction
-            .numeric_local_target()
-            .is_some_and(|target| captured.binary_search(&target).is_ok())
-            || function.dispatch == super::DispatchClass::Numeric
-                && ((op.is_relocatable_local_access() && op.traits().has(Traits::LOCAL_SLOT_STORE) && slot_is_captured)
-                    || op.is_relocatable_local_access() && !op.traits().has(Traits::LOCAL_SLOT_STORE)
-                        && instruction.numeric_local_store_target().is_some()
-                        && slot_is_captured)
-            || function.dispatch == super::DispatchClass::Numeric
-                && op.traits().has(Traits::ELEMENT_ACCESS) && !op.traits().has(Traits::ELEMENT_STORE)
-                && [instruction.operand_b(), instruction.operand_c()]
-                    .into_iter()
-                    .any(|operand| {
-                        operand.kind() == Some(OperandKind::Local)
-                            && captured.binary_search(&operand.payload()).is_ok()
-                    })
-    }
+/// Whether a numeric fast path of `instruction` reads or writes an environment-owned slot of its
+/// function: a local target, a local store, or an element load from a captured local operand.
+fn reads_environment_slot_on_numeric_path(
+    function: &super::FunctionSlot,
+    instruction: super::WideInstruction,
+    captured: &[u16],
+    slot_is_captured: bool,
+) -> bool {
+    instruction
+        .numeric_local_target()
+        .is_some_and(|target| captured.binary_search(&target).is_ok())
+        || numeric_store_on_environment_slot(function, instruction, slot_is_captured)
+        || numeric_element_load_on_environment_slot(function, instruction, captured)
+}
 
-    fn validate_capture_instruction(index: usize, function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16]) -> Result<(), String> {
-        let op = instruction.op();
-        let local_slot = (op.traits().has(Traits::FRAME_LOCAL_LOAD)
-            || op.traits().has(Traits::FRAME_LOCAL_STORE)
-            || op.addresses_env_local())
-        .then(|| instruction.local_slot());
-        let slot_is_captured = local_slot.is_some_and(|slot| {
-            u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
-        });
-        let environment_op = op.addresses_env_local();
-        if environment_op && !slot_is_captured {
-            return Err(format!(
-                "function {index} has an environment-local operation for an uncaptured slot"
-            ));
-        }
-        if reads_environment_slot_on_numeric_path(function, instruction, captured, slot_is_captured) {
-            return Err(format!(
-                "function {index} has a numeric local fast path for an environment-owned slot"
-            ));
-        }
-        Ok(())
+/// Whether a numeric function stores to a captured local slot of `instruction` through its numeric path.
+fn numeric_store_on_environment_slot(function: &super::FunctionSlot, instruction: super::WideInstruction, slot_is_captured: bool) -> bool {
+    let op = instruction.op();
+    function.dispatch == super::DispatchClass::Numeric
+        && ((op.is_relocatable_local_access() && op.traits().has(Traits::LOCAL_SLOT_STORE) && slot_is_captured)
+            || op.is_relocatable_local_access() && !op.traits().has(Traits::LOCAL_SLOT_STORE)
+                && instruction.numeric_local_store_target().is_some()
+                && slot_is_captured)
+}
+
+/// Whether a numeric function loads an element through a captured local operand of `instruction`.
+fn numeric_element_load_on_environment_slot(function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16]) -> bool {
+    let op = instruction.op();
+    function.dispatch == super::DispatchClass::Numeric
+        && op.traits().has(Traits::ELEMENT_ACCESS) && !op.traits().has(Traits::ELEMENT_STORE)
+        && [instruction.operand_b(), instruction.operand_c()]
+            .into_iter()
+            .any(|operand| {
+                operand.kind() == Some(OperandKind::Local)
+                    && captured.binary_search(&operand.payload()).is_ok()
+            })
+}
+
+fn validate_capture_instruction(index: usize, function: &super::FunctionSlot, instruction: super::WideInstruction, captured: &[u16]) -> Result<(), String> {
+    let op = instruction.op();
+    let local_slot = (op.traits().has(Traits::FRAME_LOCAL_LOAD)
+        || op.traits().has(Traits::FRAME_LOCAL_STORE)
+        || op.addresses_env_local())
+    .then(|| instruction.local_slot());
+    let slot_is_captured = local_slot.is_some_and(|slot| {
+        u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
+    });
+    let environment_op = op.addresses_env_local();
+    if environment_op && !slot_is_captured {
+        return Err(format!(
+            "function {index} has an environment-local operation for an uncaptured slot"
+        ));
     }
+    if reads_environment_slot_on_numeric_path(function, instruction, captured, slot_is_captured) {
+        return Err(format!(
+            "function {index} has a numeric local fast path for an environment-owned slot"
+        ));
+    }
+    Ok(())
+}
 
 fn validate_source_positions(index: usize, function: &super::FunctionSlot, code_len: u32, source_end: Option<usize>) -> Result<(), String> {
         // One decoding pass: entries strictly increase in pc, lie within the code and
@@ -661,22 +697,10 @@ impl ResidualProgram {
         }
         let plain_local_slots = self.checked_plain_local_slots(index, function)?;
         self.validate_instance_initializer(index, function)?;
-        if !name_bindings_are_valid(
-            function,
-            &self.functions,
-            self.atoms.len(),
-            checked_captured_names,
-        ) {
-            return Err(format!("function {index} has invalid name bindings"));
-        }
+        self.validate_name_bindings(index, function, checked_captured_names)?;
         let code_len = function.code.len() as u32;
         validate_source_positions(index, function, code_len, source_end)?;
         self.validate_binding_sites(index, function, code_len)?;
-        if !function.environment_clones.valid(function.locals) {
-            return Err(format!(
-                "function {index} has invalid environment clone slots"
-            ));
-        }
         let bounds = self.validation_bounds(function, code_len);
         self.validate_argument_metadata(index, function, code_len)?;
         for packed in &function.code {
@@ -747,21 +771,7 @@ impl ResidualProgram {
                 instruction.op()
             ));
         }
-        if instruction.op().traits().has(Traits::WASM_MEMORY_OFFSET_CONSTANT)
-            && !matches!(
-                self.constants.get(instruction.constant_index()),
-                Some(super::Constant::WasmBits64(_))
-            )
-        {
-            return Err(format!(
-                "function {index} has an invalid Wasm memory offset constant"
-            ));
-        }
-        if instruction.op().traits().has(Traits::WASM_SHUFFLE_CONSTANT)
-            && !matches!(self.constants.get(instruction.constant_index()), Some(super::Constant::WasmV128(indices)) if crate::wasm::simd::shuffle_indices_valid(indices))
-        {
-            return Err(format!("function {index} has invalid SIMD shuffle indices"));
-        }
+        self.validate_wasm_constants(index, instruction)?;
         Ok(())
     }
 
@@ -777,24 +787,7 @@ impl ResidualProgram {
         if !function.derived_facts_hold(self) {
             return Err(format!("function {index} carries facts its code does not derive"));
         }
-        if function
-            .self_binding_slot
-            .is_some_and(|slot| slot >= function.locals)
-        {
-            return Err(format!("function {index} has an invalid self-binding slot"));
-        }
-        if let Some(slot) = function.self_binding_slot
-            && !function.name_bindings.direct().iter().any(|binding| {
-                binding.kind == super::LexicalBindingKind::FunctionName
-                    && matches!(
-                        binding.location,
-                        super::EvalBindingLocation::Local(binding_slot)
-                            if binding_slot == slot
-                    )
-            })
-        {
-            return Err(format!("function {index} has an unbound self-binding slot"));
-        }
+        self.validate_self_binding(index, function)?;
         if function.is_arrow && (function.constructible || function.is_class_constructor) {
             return Err(format!("function {index} has invalid arrow-function facts"));
         }
@@ -826,15 +819,7 @@ impl ResidualProgram {
     }
 
     fn validate_selective_capture(&self, index: usize, function: &super::FunctionSlot, module_body: Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>, script_root: Option<bool>, selective_capture_scope_unsafe: &[bool]) -> Result<(), String> {
-        if let Some(captured) = &function.selective_capture_slots
-            && ((module_body.is_none() && script_root.is_none() && (index == 0 || function.parent.is_none()))
-                || captured.iter().any(|slot| *slot >= function.locals)
-                || captured.windows(2).any(|pair| pair[0] >= pair[1]))
-        {
-            return Err(format!(
-                "function {index} has an invalid selective capture layout"
-            ));
-        }
+        self.validate_capture_bounds(index, function, module_body, script_root)?;
         if function.selective_capture_slots.is_some()
             && (selective_capture_scope_unsafe[index]
                 || !selective_capture_layout_is_eligible(function, index, module_body, script_root, &self.atoms))
@@ -888,14 +873,14 @@ function.plain_local_slots(&self.superinstructions)
     fn validate_binding_sites(&self, index: usize, function: &super::FunctionSlot, code_len: u32) -> Result<(), String> {
         if function
             .binding_sites
-            .windows(2)
+            .windows(ADJACENT_PAIR)
             .any(|pair| pair[0].resume_pc >= pair[1].resume_pc)
             || function.binding_sites.iter().any(|site| {
                 site.resume_pc == 0
                     || site.resume_pc > code_len
                     || site
                         .bindings
-                        .windows(2)
+                        .windows(ADJACENT_PAIR)
                         .any(|pair| pair[0].atom >= pair[1].atom)
                     || site.bindings.iter().any(|binding| {
                         !eval_binding_is_valid(
@@ -936,6 +921,11 @@ function.plain_local_slots(&self.superinstructions)
     }
 
     fn validate_argument_metadata(&self, index: usize, function: &super::FunctionSlot, code_len: u32) -> Result<(), String> {
+        if !function.environment_clones.valid(function.locals) {
+            return Err(format!(
+                "function {index} has invalid environment clone slots"
+            ));
+        }
         if function
             .arguments_slot
             .is_some_and(|slot| slot >= function.locals)
@@ -991,6 +981,72 @@ function.plain_local_slots(&self.superinstructions)
         Ok(())
     }
 
+    fn validate_self_binding(&self, index: usize, function: &super::FunctionSlot) -> Result<(), String> {
+        if function
+            .self_binding_slot
+            .is_some_and(|slot| slot >= function.locals)
+        {
+            return Err(format!("function {index} has an invalid self-binding slot"));
+        }
+        if let Some(slot) = function.self_binding_slot
+            && !function.name_bindings.direct().iter().any(|binding| {
+                binding.kind == super::LexicalBindingKind::FunctionName
+                    && matches!(
+                        binding.location,
+                        super::EvalBindingLocation::Local(binding_slot)
+                            if binding_slot == slot
+                    )
+            })
+        {
+            return Err(format!("function {index} has an unbound self-binding slot"));
+        }
+        Ok(())
+    }
+
+    fn validate_capture_bounds(&self, index: usize, function: &super::FunctionSlot, module_body: Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>, script_root: Option<bool>) -> Result<(), String> {
+        if let Some(captured) = &function.selective_capture_slots
+            && ((module_body.is_none() && script_root.is_none() && (index == 0 || function.parent.is_none()))
+                || captured.iter().any(|slot| *slot >= function.locals)
+                || captured.windows(ADJACENT_PAIR).any(|pair| pair[0] >= pair[1]))
+        {
+            return Err(format!(
+                "function {index} has an invalid selective capture layout"
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_wasm_constants(&self, index: usize, instruction: super::WideInstruction) -> Result<(), String> {
+        if instruction.op().traits().has(Traits::WASM_MEMORY_OFFSET_CONSTANT)
+            && !matches!(
+                self.constants.get(instruction.constant_index()),
+                Some(super::Constant::WasmBits64(_))
+            )
+        {
+            return Err(format!(
+                "function {index} has an invalid Wasm memory offset constant"
+            ));
+        }
+        if instruction.op().traits().has(Traits::WASM_SHUFFLE_CONSTANT)
+            && !matches!(self.constants.get(instruction.constant_index()), Some(super::Constant::WasmV128(indices)) if crate::wasm::simd::shuffle_indices_valid(indices))
+        {
+            return Err(format!("function {index} has invalid SIMD shuffle indices"));
+        }
+        Ok(())
+    }
+
+    fn validate_name_bindings(&self, index: usize, function: &super::FunctionSlot, checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>) -> Result<(), String> {
+        if !name_bindings_are_valid(
+            function,
+            &self.functions,
+            self.atoms.len(),
+            checked_captured_names,
+        ) {
+            return Err(format!("function {index} has invalid name bindings"));
+        }
+        Ok(())
+    }
+
     fn validate_sites(&self, source_end: Option<usize>) -> Result<(), String> {
         for site in &self.method_sites {
             if !atom_in_bounds(site.atom, self.atoms.len())
@@ -1023,6 +1079,11 @@ function.plain_local_slots(&self.superinstructions)
                 return Err("invalid field site".into());
             }
         }
+        self.validate_object_and_literal_sites()?;
+        self.validate_regexp_sites_and_arguments()
+    }
+
+    fn validate_object_and_literal_sites(&self) -> Result<(), String> {
         for site in &self.object_sites {
             if site
                 .atoms
@@ -1037,7 +1098,7 @@ function.plain_local_slots(&self.superinstructions)
                 return Err("invalid literal template".into());
             }
         }
-        self.validate_regexp_sites_and_arguments()
+        Ok(())
     }
 
     /// The RegExp literal sites and the method argument registers, the last checks of a program.
@@ -1255,420 +1316,4 @@ fn selective_capture_layout_is_eligible(
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::bytecode::{AtomTable, DispatchClass, Function, Instr, Op, ResidualProgram};
-
-    #[test]
-    fn for_of_pattern_marks_are_validated() {
-        // A value-only array pattern sets RequireIteratorResult's flag; the layout declares it.
-        let program = crate::Engine::specialize(
-            "let t = 0; for (const [k, v] of new Map([[1, 2]])) t += k + v; for (const x of [1]) t += x; for (const [a, ...r] of [[1, 2]]) t += a;",
-            "for-of-pattern.js",
-        )
-        .unwrap();
-        assert_eq!(program.validate(), Ok(()));
-    }
-
-    #[test]
-    fn rest_list_closure_layouts_are_validated() {
-        // The compiler splits a rest list that binds directly; the validator accepts what it emits.
-        let program = crate::Engine::specialize(
-            "function outer() { function log(first, ...rest) { let hidden = rest.length; return () => first + rest[0] + hidden; } return log(1, 2)(); } outer();",
-            "rest-layout.js",
-        )
-        .unwrap();
-        // Validation compiles every released function first.
-        assert_eq!(program.validate(), Ok(()));
-        assert!(program
-            .functions
-            .iter()
-            .any(|function| function.rest && function.selective_capture_slots.is_some()));
-    }
-
-    #[test]
-    fn async_promoted_locals_are_validated() {
-        // An async body promotes its locals as an ordinary one does, awaiting or not: a
-        // suspension saves the frame's registers. The validator accepts what the compiler emits, for
-        // default and trailing-comma parameter lists too (Test262 async dflt-params-*,
-        // params-trailing-comma-*).
-        let program = crate::Engine::specialize(
-            "async function trailing(a,) { return a; } async function defaults(a, b = a + 1) { let c = b; return c; } \
-             const arrow = async (x = 1, y,) => x + y; async function waits(a) { const b = await a; return b; } \
-             trailing(1); defaults(1); arrow(2, 3); waits(4);",
-            "async-promoted-locals.js",
-        )
-        .unwrap();
-        // Validation compiles every released function first.
-        assert_eq!(program.validate(), Ok(()));
-        let promoted = |name: &str| {
-            program.functions.iter().any(|function| {
-                function.is_async
-                    && !function.local_registers.is_empty()
-                    && function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-        };
-        assert!(promoted("trailing"));
-        assert!(
-            program.functions.iter().any(|function| function.is_async && function.is_arrow && !function.local_registers.is_empty()),
-            "a non-suspending async arrow with defaults and a trailing comma promotes its locals"
-        );
-        assert!(promoted("waits"), "an awaiting body promotes its locals too");
-    }
-
-    #[test]
-    fn binding_site_domains_are_validated() {
-        let program = crate::Engine::specialize(
-            "{let value = 1; with ({}) {value; value = 2; typeof value; delete value;}}",
-            "binding-sites.js",
-        )
-        .unwrap();
-        assert!(program.validate().is_ok());
-        assert!(program.functions[0].binding_sites.len() >= 2);
-        for pc in [0, u32::MAX] {
-            let mut invalid = program.clone();
-            invalid.functions[0].binding_sites[0].resume_pc = pc;
-            assert!(invalid.validate().is_err());
-        }
-        let mut invalid = program.clone();
-        invalid.functions[0].binding_sites.reverse();
-        assert!(invalid.validate().is_err());
-        let mut invalid = program.clone();
-        invalid.functions[0].binding_sites[0].bindings[0].atom = u32::MAX;
-        assert!(invalid.validate().is_err());
-        let mut invalid = program.clone();
-        invalid.functions[0].binding_sites[0].bindings[0].location =
-            super::super::EvalBindingLocation::Local(u16::MAX);
-        assert!(invalid.validate().is_err());
-        let mut invalid = program;
-        let binding = invalid.functions[0].binding_sites[0].bindings[0];
-        invalid.functions[0].binding_sites[0].bindings.push(binding);
-        assert!(invalid.validate().is_err());
-    }
-
-    #[test]
-    fn name_binding_domains_are_validated() {
-        use crate::bytecode::EvalBindingLocation;
-        let program = crate::Engine::specialize(
-            "function outer() { const captured = 1; return function inner() { eval('0'); return captured; }; }",
-            "name-bindings.js",
-        ).unwrap();
-        assert!(program.validate().is_ok());
-        let owner = program
-            .functions
-            .iter()
-            .position(|function| function.name_bindings.resolved().len() >= 2)
-            .unwrap();
-        let with_bindings = |edit: &dyn Fn(&mut Vec<crate::bytecode::EvalBinding>)| {
-            let mut invalid = program.clone();
-            let mut bindings = invalid.functions[owner].name_bindings.resolved();
-            edit(&mut bindings);
-            invalid.functions[owner].name_bindings = crate::bytecode::NameBindings::flat(bindings);
-            invalid
-        };
-        assert!(with_bindings(&|_| {}).validate().is_ok());
-        for location in [
-            EvalBindingLocation::Local(u16::MAX),
-            EvalBindingLocation::Capture {
-                depth: u16::MAX,
-                slot: 0,
-            },
-            EvalBindingLocation::Capture {
-                depth: 0,
-                slot: u16::MAX,
-            },
-        ] {
-            assert!(
-                with_bindings(&|bindings| bindings[0].location = location)
-                    .validate()
-                    .is_err()
-            );
-        }
-        assert!(
-            with_bindings(&|bindings| bindings.reverse())
-                .validate()
-                .is_err()
-        );
-        assert!(
-            with_bindings(&|bindings| bindings[1] = bindings[0])
-                .validate()
-                .is_err()
-        );
-        assert!(
-            with_bindings(&|bindings| bindings[0].atom = u32::MAX)
-                .validate()
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn environment_clone_domains_are_validated() {
-        let program = crate::Engine::specialize(
-            "var readers = []; for (let i = 0; i < 2; i++) readers.push(() => i);",
-            "clones.js",
-        )
-        .unwrap();
-        assert!(program.validate().is_ok());
-        for slots in [vec![u16::MAX], vec![0, 0], vec![1, 0]] {
-            let mut invalid = program.clone();
-            invalid.functions[0].environment_clones[0].fresh = slots;
-            assert!(invalid.validate().is_err());
-        }
-        let mut invalid = program;
-        invalid.functions[0].environment_clones = Default::default();
-        assert!(invalid.validate().is_err());
-    }
-
-    fn function(code: Vec<Instr>, registers: u16, root: u32) -> Function {
-        Function {
-            parent: None,
-            name: None,
-            inferred_name: None,
-            is_arrow: false,
-            self_binding_slot: None,
-            source_span: None,
-            params: 0,
-            length: 0,
-            parameter_end_pc: 0,
-            parameter_atoms: vec![].into(),
-            rare: None,
-            rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
-            constant_fields: Default::default(),
-            super_home_atom: None,
-            constructible: true,
-            class_initializer: false,
-            parameter_eval_arguments_error: false,
-            unaliased_arguments: false, rest_alias: false,
-            prototype_unobservable: false,
-            arguments_slot: None,
-            simple_parameters: true,
-            strict: false,
-            locals: 0,
-            local_atoms: vec![].into(),
-            environment_atoms: vec![].into(),
-            selective_capture_slots: None,
-            declared_functions: Default::default(),
-            declared_captures: Default::default(),
-            local_registers: vec![].into(),
-            inherited_with_scope: false,
-            lexical_atoms: vec![].into(),
-            name_bindings: Default::default(),
-            binding_sites: vec![].into(),
-            source_positions: Default::default(),
-            environment_clones: vec![].into(),
-            code,
-            wide: vec![],
-            registers,
-            dispatch: DispatchClass::General,
-            decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: vec![].into(),
-            register_roots: crate::bytecode::RegisterRoots::new(root != u32::MAX),
-            undefined_register: None,
-            parameter_registers: None,
-            initial_register: Default::default(),
-        }
-    }
-
-    fn program(function: Function) -> ResidualProgram {
-        ResidualProgram {
-            specialized: true,
-            kind: crate::bytecode::ProgramKind::Script,
-            module_requests: Vec::new(),
-            module_imports: Vec::new(),
-            module_link_plan: None,
-            declared_types: None,
-            source_name: String::new(),
-            source: None,
-            atoms: AtomTable::default(),
-            constants: vec![].into(),
-            functions: vec![function.into()].into(),
-            cache_sites: Default::default(),
-            method_sites: vec![].into(),
-            method_arguments: vec![].into(),
-            field_sites: vec![].into(),
-            object_sites: vec![].into(),
-            regexp_literal_sites: vec![].into(),
-            literal_templates: Vec::new().into(),
-            superinstructions: vec![].into(), rewrite_ranges: Default::default(),
-            replay: None, first_call_scopes: Default::default(),
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            load_encoding: Default::default(),
-            closure_reads: None,
-            wasm_lazy: None,
-        }
-    }
-
-    #[test]
-    fn table_and_operand_references_are_checked_before_execution() {
-        for (op, minimum) in [
-            (
-                Op::WasmExceptionNew,
-                crate::wasm::tag::ExceptionInput::MIN_COUNT,
-            ),
-            (
-                Op::WasmStructNewDesc,
-                u16::from(crate::wasm::gc::StructConstruction::Described.described()),
-            ),
-            (
-                Op::WasmStructNewDefaultDesc,
-                u16::from(crate::wasm::gc::StructConstruction::DefaultDescribed.described()),
-            ),
-        ] {
-            for count in [0, minimum] {
-                let constructor = program(
-                    function(
-                        vec![
-                            Instr::new(op, 0, 0, count, 0),
-                            Instr::new(Op::Return, 0, 0, 0, 0),
-                        ],
-                        1,
-                        u32::MAX,
-                    ));
-                assert_eq!(constructor.validate().is_ok(), count != 0);
-            }
-        }
-        for operator in [
-            crate::wasm::atomic::AtomicOperator::I32AtomicLoad,
-            crate::wasm::atomic::AtomicOperator::I64AtomicStore,
-            crate::wasm::atomic::AtomicOperator::I32AtomicRmwAdd,
-            crate::wasm::atomic::AtomicOperator::I64AtomicRmw32CmpxchgU,
-            crate::wasm::atomic::AtomicOperator::MemoryAtomicNotify,
-            crate::wasm::atomic::AtomicOperator::MemoryAtomicWait32,
-            crate::wasm::atomic::AtomicOperator::MemoryAtomicWait64,
-        ] {
-            let expected = operator.input_count();
-            for count in [0, expected - 1, expected, expected + 1] {
-                let access = program(
-                    function(
-                        vec![
-                            Instr::new(Op::WasmAtomicAccess, 0, 0, count, operator as u32),
-                            Instr::new(Op::Return, 0, 0, 0, 0),
-                        ],
-                        expected + 1,
-                        u32::MAX,
-                    ));
-                assert_eq!(access.validate().is_ok(), count == expected);
-            }
-        }
-        let invalid_atomic = program(
-            function(
-                vec![
-                    Instr::new(Op::WasmAtomicAccess, 0, 0, 2, u32::from(u8::MAX)),
-                    Instr::new(Op::Return, 0, 0, 0, 0),
-                ],
-                4,
-                u32::MAX,
-            ));
-        assert!(invalid_atomic.validate().is_err());
-        let invalid_constant = program(
-            function(vec![Instr::new(Op::LoadConst, 0, 0, 0, 0)], 1, u32::MAX));
-        assert!(invalid_constant.validate().is_err());
-
-        let mut invalid_shuffle = program(
-            function(
-                vec![
-                    Instr::new(Op::WasmSimdShuffle, 0, 0, 0, 0),
-                    Instr::new(Op::Return, 0, 0, 0, 0),
-                ],
-                1,
-                u32::MAX,
-            ));
-        invalid_shuffle
-            .constants
-            .push(super::super::Constant::WasmV128(
-                [u8::MAX; crate::wasm::V128_BYTES],
-            ));
-        assert!(invalid_shuffle.validate().is_err());
-        invalid_shuffle.constants[0] =
-            super::super::Constant::WasmV128([0; crate::wasm::V128_BYTES]);
-        assert!(invalid_shuffle.validate().is_ok());
-        let mut invalid_selector = program(
-            function(
-                vec![
-                    Instr::new(Op::WasmSimd, 0, 0, 0, u32::from(u8::MAX)),
-                    Instr::new(Op::Return, 0, 0, 0, 0),
-                ],
-                1,
-                u32::MAX,
-            ));
-        assert!(invalid_selector.validate().is_err());
-        invalid_selector.functions[0].code[0] =
-            Instr::new(Op::WasmI31, 0, 0, 0, u32::from(u8::MAX));
-        assert!(invalid_selector.validate().is_err());
-        invalid_selector.functions[0].code[0] = Instr::new(
-            Op::WasmI31,
-            0,
-            0,
-            0,
-            crate::wasm::i31::I31Operator::New as u32,
-        );
-        assert!(invalid_selector.validate().is_ok());
-        invalid_selector.functions[0].code[0] =
-            Instr::new(Op::WasmRefAsNonNull, 0, 0, 0, u32::from(u8::MAX));
-        assert!(invalid_selector.validate().is_err());
-        for check in [
-            crate::wasm::reference::NonNullCheck::Reference,
-            crate::wasm::reference::NonNullCheck::Function,
-        ] {
-            invalid_selector.functions[0].code[0] =
-                Instr::new(Op::WasmRefAsNonNull, 0, 0, 0, check as u32);
-            assert!(invalid_selector.validate().is_ok());
-        }
-        invalid_selector.functions[0].code[0] =
-            Instr::new(Op::WasmRefCast, 0, 0, 0, crate::wasm::reference::EXACT);
-        assert!(invalid_selector.validate().is_err());
-        invalid_selector.functions[0].code[0] = Instr::new(
-            Op::WasmRefCast,
-            0,
-            0,
-            0,
-            crate::wasm::reference::ReferenceTarget::from_type(wasmparser::RefType::I31REF)
-                .unwrap()
-                .tag(),
-        );
-        assert!(invalid_selector.validate().is_ok());
-        invalid_selector.functions[0].code[0] = Instr::new(Op::WasmSimd, 0, 0, 0, 0);
-        assert!(invalid_selector.validate().is_ok());
-
-        let invalid_field = program(
-            function(vec![Instr::new(Op::GetField, 0, 0, 0, 0)], 1, u32::MAX));
-        assert!(invalid_field.validate().is_err());
-
-        let invalid_call = program(
-            function(
-                vec![Instr::new(
-                    Op::Call,
-                    0,
-                    0,
-                    0,
-                    super::super::ImmediateLayout::call_immediate(1, 1, false, false),
-                )],
-                1,
-                u32::MAX,
-            ));
-        assert!(invalid_call.validate().is_err());
-    }
-
-    #[test]
-    fn reachable_control_flow_cannot_fall_off_code() {
-        let fallthrough = program(
-            function(vec![Instr::new(Op::Nop, 0, 0, 0, 0)], 1, u32::MAX));
-        assert!(fallthrough.validate().is_err());
-
-        let branch_fallthrough = program(
-            function(vec![Instr::new(Op::JumpFalse, 0, 0, 0, 0)], 1, u32::MAX));
-        assert!(branch_fallthrough.validate().is_err());
-
-        let loop_forever = program(
-            function(vec![Instr::new(Op::Jump, 0, 0, 0, 0)], 1, u32::MAX));
-        assert!(loop_forever.validate().is_ok());
-    }
-}
+mod tests;
