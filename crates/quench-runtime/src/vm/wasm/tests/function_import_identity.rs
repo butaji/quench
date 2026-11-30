@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// The reference type of the importer's own module-zero function type, as a value type.
+fn module_zero_reference() -> wasmparser::ValType {
+    wasmparser::ValType::Ref(
+        wasmparser::RefType::new(
+            false,
+            wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(0)),
+        )
+        .unwrap(),
+    )
+}
+
 #[test]
 fn serialized_function_imports_preserve_identity_capture_and_index_domains_through_gc() {
     use crate::{
@@ -69,13 +80,7 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
         [
             WasmFunctionBody {
                 ty: crate::WasmCallableType::Embedded(signature),
-                locals: vec![wasmparser::ValType::Ref(
-                    wasmparser::RefType::new(
-                        false,
-                        wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(0)),
-                    )
-                    .unwrap(),
-                )],
+                locals: vec![module_zero_reference()],
                 operators: vec![
                     Operator::Block {
                         blockty: wasmparser::BlockType::Type(wasmparser::ValType::Ref(
@@ -120,22 +125,10 @@ fn serialized_function_imports_preserve_identity_capture_and_index_domains_throu
             wasmparser::FuncType::new([], [wasmparser::ValType::I64]),
             wasmparser::FuncType::new(
                 [],
-                [wasmparser::ValType::Ref(
-                    wasmparser::RefType::new(
-                        false,
-                        wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(0)),
-                    )
-                    .unwrap(),
-                )],
+                [module_zero_reference()],
             ),
             wasmparser::FuncType::new(
-                [wasmparser::ValType::Ref(
-                    wasmparser::RefType::new(
-                        false,
-                        wasmparser::HeapType::Concrete(wasmparser::UnpackedIndex::Module(0)),
-                    )
-                    .unwrap(),
-                )],
+                [module_zero_reference()],
                 [wasmparser::ValType::I64],
             ),
         ]),
