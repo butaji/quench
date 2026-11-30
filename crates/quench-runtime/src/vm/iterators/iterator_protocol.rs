@@ -129,41 +129,57 @@ impl Vm {
         }
         self.with_call_roots([source], |vm| {
             if let Some(symbol) = vm.well_known_symbols.get(WellKnownSymbol::Iterator) {
-                let method = vm.get_index(p, source, symbol)?;
-                if method.is_undefined() || method.is_null() {
-                    return Err(vm.type_error(p, "value is not iterable".into()));
-                }
-                if !vm.is_function(method) {
-                    return Err(vm.type_error(p, "iterator method is not callable".into()));
-                }
-                let iterator = vm.call_value(p, method, source, &[])?;
-                if !vm.is_object_like(iterator) {
-                    return Err(vm.type_error(p, "iterator method did not return an object".into()));
-                }
-                return Ok(iterator);
+                return vm.iterator_from_symbol_method(p, source, symbol);
             }
-            let kind = if vm.heap.array(source).is_some()
-                || matches!(vm.heap.get(source), Some(Cell::TypedArray { .. }))
-            {
-                IteratorKind::Array
-            } else if vm.heap.is_string(source) {
-                IteratorKind::String
-            } else if vm.heap.is_map(source) {
-                IteratorKind::MapEntries
-            } else if vm.heap.is_set(source) {
-                IteratorKind::SetValues
-            } else {
-                return Err(vm.type_error(p, "value is not iterable".into()));
-            };
-            Ok(vm.heap.alloc_iterator(IteratorRecord {
-                object: Self::empty_object(vm.iterator_proto),
-                source,
-                kind,
-                index: 0,
-                done: false,
-                ext: crate::heap::IteratorExt::default(),
-            }))
+            vm.iterator_for_builtin(p, source)
         })
+    }
+
+    /// The iterator `source`'s `[Symbol.iterator]` method (`symbol`) returns.
+    fn iterator_from_symbol_method(
+        &mut self,
+        p: &ResidualProgram,
+        source: Value,
+        symbol: Value,
+    ) -> Result<Value, JsError> {
+        let method = self.get_index(p, source, symbol)?;
+        if method.is_undefined() || method.is_null() {
+            return Err(self.type_error(p, "value is not iterable".into()));
+        }
+        if !self.is_function(method) {
+            return Err(self.type_error(p, "iterator method is not callable".into()));
+        }
+        let iterator = self.call_value(p, method, source, &[])?;
+        if !self.is_object_like(iterator) {
+            return Err(self.type_error(p, "iterator method did not return an object".into()));
+        }
+        Ok(iterator)
+    }
+
+    /// The built-in iterator of a value without a `[Symbol.iterator]` method: an array, typed
+    /// array, string, Map or Set.
+    fn iterator_for_builtin(&mut self, p: &ResidualProgram, source: Value) -> Result<Value, JsError> {
+        let kind = if self.heap.array(source).is_some()
+            || matches!(self.heap.get(source), Some(Cell::TypedArray { .. }))
+        {
+            IteratorKind::Array
+        } else if self.heap.is_string(source) {
+            IteratorKind::String
+        } else if self.heap.is_map(source) {
+            IteratorKind::MapEntries
+        } else if self.heap.is_set(source) {
+            IteratorKind::SetValues
+        } else {
+            return Err(self.type_error(p, "value is not iterable".into()));
+        };
+        Ok(self.heap.alloc_iterator(IteratorRecord {
+            object: Self::empty_object(self.iterator_proto),
+            source,
+            kind,
+            index: 0,
+            done: false,
+            ext: crate::heap::IteratorExt::default(),
+        }))
     }
 
     pub(in crate::vm) fn iterator_from(

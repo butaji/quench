@@ -19,6 +19,30 @@ impl Vm {
             .well_known_symbols
             .get(WellKnownSymbol::Iterator)
             .ok_or_else(|| self.type_error(p, "Symbol.iterator is unavailable".into()))?;
+        let (items, methods) = self.concat_items(p, args, iterator_symbol)?;
+        let opened = vec![None; items.len()];
+        self.iterator_helper(
+            p,
+            Value::UNDEFINED,
+            IteratorKind::Concat,
+            IteratorHelper::Concat {
+                items,
+                methods,
+                opened,
+                next_item: 0,
+                active: None,
+            },
+        )
+    }
+
+    /// The items of `Iterator.concat(...args)`, each with the `[Symbol.iterator]` method it is
+    /// iterated by (`iterator_symbol`).
+    fn concat_items(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        iterator_symbol: Value,
+    ) -> Result<(Vec<Value>, Vec<Value>), JsError> {
         let mut items = Vec::with_capacity(args.len());
         let mut methods = Vec::with_capacity(args.len());
         for iterable in args {
@@ -34,19 +58,7 @@ impl Vm {
             items.push(*iterable);
             methods.push(method);
         }
-        let opened = vec![None; items.len()];
-        self.iterator_helper(
-            p,
-            Value::UNDEFINED,
-            IteratorKind::Concat,
-            IteratorHelper::Concat {
-                items,
-                methods,
-                opened,
-                next_item: 0,
-                active: None,
-            },
-        )
+        Ok((items, methods))
     }
 
     pub(super) fn iterator_terminal_method(
@@ -87,101 +99,172 @@ impl Vm {
         let iterator_root = self.heap.root(iterator);
         let callback_root = self.heap.root(callback);
         let value_root = self.heap.root(Value::UNDEFINED);
-        let mut accumulator = initial.map(|value| self.heap.root(value));
-        let mut values = Vec::new();
-        let result = (|| {
-            let mut index = 0usize;
-            loop {
-                let iterator = self.heap.root_value(iterator_root).unwrap();
-                let Some(value) = self.iterator_helper_step(p, iterator, &[])? else {
-                    break;
-                };
-                self.heap.update_root(value_root, value);
-                let callback = self.heap.root_value(callback_root).unwrap();
-                match consumer {
-                    IteratorConsumer::ToArray => values.push(self.heap.root(value)),
-                    IteratorConsumer::Reduce => {
-                        if let Some(root) = accumulator {
-                            let current = self.heap.root_value(root).unwrap();
-                            let next = self.call_iterator_callback(
-                                p,
-                                iterator,
-                                callback,
-                                &[current, value, Value::number(index as f64)],
-                            )?;
-                            self.heap.update_root(root, next);
-                        } else {
-                            accumulator = Some(self.heap.root(value));
-                        }
-                    }
-                    IteratorConsumer::ForEach => {
-                        self.call_iterator_callback(
-                            p,
-                            iterator,
-                            callback,
-                            &[value, Value::number(index as f64)],
-                        )?;
-                    }
-                    IteratorConsumer::Every | IteratorConsumer::Some | IteratorConsumer::Find => {
-                        let selected = self.call_iterator_callback(
-                            p,
-                            iterator,
-                            callback,
-                            &[value, Value::number(index as f64)],
-                        )?;
-                        let done = matches!(
-                            (consumer, self.truthy(selected)),
-                            (IteratorConsumer::Every, false)
-                                | (IteratorConsumer::Some, true)
-                                | (IteratorConsumer::Find, true)
-                        );
-                        if done {
-                            let iterator = self.heap.root_value(iterator_root).unwrap();
-                            self.iterator_close(p, iterator)?;
-                            return Ok(match consumer {
-                                IteratorConsumer::Every => Value::FALSE,
-                                IteratorConsumer::Some => Value::TRUE,
-                                IteratorConsumer::Find => self.heap.root_value(value_root).unwrap(),
-                                _ => unreachable!(),
-                            });
-                        }
-                    }
-                }
-                index += 1;
-            }
-            match consumer {
-                IteratorConsumer::Reduce => accumulator
-                    .and_then(|root| self.heap.root_value(root))
-                    .ok_or_else(|| {
-                        self.type_error(p, "reduce of empty iterator with no initial value".into())
-                    }),
-                IteratorConsumer::ToArray => {
-                    let array = self.array_create(p, values.len())?;
-                    let array_root = self.heap.root(array);
-                    let result = (|| {
-                        for (index, root) in values.iter().copied().enumerate() {
-                            let array = self.heap.root_value(array_root).unwrap();
-                            let value = self.heap.root_value(root).unwrap();
-                            self.create_data_property_or_throw(p, array, index, value)?;
-                        }
-                        Ok(self.heap.root_value(array_root).unwrap())
-                    })();
-                    self.heap.release_root(array_root);
-                    result
-                }
-                IteratorConsumer::ForEach => Ok(Value::UNDEFINED),
-                IteratorConsumer::Every => Ok(Value::TRUE),
-                IteratorConsumer::Some => Ok(Value::FALSE),
-                IteratorConsumer::Find => Ok(Value::UNDEFINED),
-            }
-        })();
-        for root in values.into_iter().chain(accumulator) {
+        let accumulator = initial.map(|value| self.heap.root(value));
+        let mut roots = ConsumeRoots {
+            iterator_root,
+            callback_root,
+            value_root,
+            accumulator,
+            values: Vec::new(),
+        };
+        let result = match self.consume_loop(p, consumer, &mut roots) {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => self.consume_finish(p, consumer, roots.accumulator, &roots.values),
+            Err(error) => Err(error),
+        };
+        for root in roots.values.into_iter().chain(roots.accumulator) {
             self.heap.release_root(root);
         }
         self.heap.release_root(value_root);
         self.heap.release_root(callback_root);
         self.heap.release_root(iterator_root);
         result
+    }
+
+    /// Steps the iterator to its end, handing each value to `consume_value`; `Some` is the
+    /// consumer's answer once it settles early.
+    fn consume_loop(
+        &mut self,
+        p: &ResidualProgram,
+        consumer: IteratorConsumer,
+        roots: &mut ConsumeRoots,
+    ) -> Result<Option<Value>, JsError> {
+        let mut index = 0usize;
+        loop {
+            let iterator = self.heap.root_value(roots.iterator_root).unwrap();
+            let Some(value) = self.iterator_helper_step(p, iterator, &[])? else {
+                return Ok(None);
+            };
+            self.heap.update_root(roots.value_root, value);
+            if let Some(answer) = self.consume_value(p, consumer, roots, value, index)? {
+                return Ok(Some(answer));
+            }
+            index += 1;
+        }
+    }
+
+    /// Hands one value of the iterator to the consumer.
+    fn consume_value(
+        &mut self,
+        p: &ResidualProgram,
+        consumer: IteratorConsumer,
+        roots: &mut ConsumeRoots,
+        value: Value,
+        index: usize,
+    ) -> Result<Option<Value>, JsError> {
+        let iterator = self.heap.root_value(roots.iterator_root).unwrap();
+        let callback = self.heap.root_value(roots.callback_root).unwrap();
+        match consumer {
+            IteratorConsumer::ToArray => roots.values.push(self.heap.root(value)),
+            IteratorConsumer::Reduce => self.consume_reduce(p, roots, value, index)?,
+            IteratorConsumer::ForEach => {
+                self.call_iterator_callback(
+                    p,
+                    iterator,
+                    callback,
+                    &[value, Value::number(index as f64)],
+                )?;
+            }
+            IteratorConsumer::Every | IteratorConsumer::Some | IteratorConsumer::Find => {
+                let selected = self.call_iterator_callback(
+                    p,
+                    iterator,
+                    callback,
+                    &[value, Value::number(index as f64)],
+                )?;
+                return self.consume_settled(p, consumer, roots, selected);
+            }
+        }
+        Ok(None)
+    }
+
+    /// One reduce step: the first value becomes the accumulator, and each later one is folded in
+    /// by the callback.
+    fn consume_reduce(
+        &mut self,
+        p: &ResidualProgram,
+        roots: &mut ConsumeRoots,
+        value: Value,
+        index: usize,
+    ) -> Result<(), JsError> {
+        if let Some(root) = roots.accumulator {
+            let iterator = self.heap.root_value(roots.iterator_root).unwrap();
+            let callback = self.heap.root_value(roots.callback_root).unwrap();
+            let current = self.heap.root_value(root).unwrap();
+            let next = self.call_iterator_callback(
+                p,
+                iterator,
+                callback,
+                &[current, value, Value::number(index as f64)],
+            )?;
+            self.heap.update_root(root, next);
+        } else {
+            roots.accumulator = Some(self.heap.root(value));
+        }
+        Ok(())
+    }
+
+    /// The answer of an every, some or find step whose callback gave `selected`, when that
+    /// settles the consumer: the iterator is closed and the answer returned.
+    fn consume_settled(
+        &mut self,
+        p: &ResidualProgram,
+        consumer: IteratorConsumer,
+        roots: &mut ConsumeRoots,
+        selected: Value,
+    ) -> Result<Option<Value>, JsError> {
+        let done = matches!(
+            (consumer, self.truthy(selected)),
+            (IteratorConsumer::Every, false)
+                | (IteratorConsumer::Some, true)
+                | (IteratorConsumer::Find, true)
+        );
+        if !done {
+            return Ok(None);
+        }
+        let iterator = self.heap.root_value(roots.iterator_root).unwrap();
+        self.iterator_close(p, iterator)?;
+        Ok(Some(match consumer {
+            IteratorConsumer::Every => Value::FALSE,
+            IteratorConsumer::Some => Value::TRUE,
+            IteratorConsumer::Find => self.heap.root_value(roots.value_root).unwrap(),
+            _ => unreachable!(),
+        }))
+    }
+
+    /// The consumer's answer once its iterator has ended without settling it.
+    fn consume_finish(
+        &mut self,
+        p: &ResidualProgram,
+        consumer: IteratorConsumer,
+        accumulator: Option<RootId>,
+        values: &[RootId],
+    ) -> Result<Value, JsError> {
+        match consumer {
+            IteratorConsumer::Reduce => accumulator
+                .and_then(|root| self.heap.root_value(root))
+                .ok_or_else(|| {
+                    self.type_error(p, "reduce of empty iterator with no initial value".into())
+                }),
+            IteratorConsumer::ToArray => {
+                let array = self.array_create(p, values.len())?;
+                let array_root = self.heap.root(array);
+                let result = (|| {
+                    for (index, root) in values.iter().copied().enumerate() {
+                        let array = self.heap.root_value(array_root).unwrap();
+                        let value = self.heap.root_value(root).unwrap();
+                        self.create_data_property_or_throw(p, array, index, value)?;
+                    }
+                    Ok(self.heap.root_value(array_root).unwrap())
+                })();
+                self.heap.release_root(array_root);
+                result
+            }
+            IteratorConsumer::ForEach => Ok(Value::UNDEFINED),
+            IteratorConsumer::Every => Ok(Value::TRUE),
+            IteratorConsumer::Some => Ok(Value::FALSE),
+            IteratorConsumer::Find => Ok(Value::UNDEFINED),
+        }
     }
 
     pub(super) fn call_iterator_callback(
@@ -219,4 +302,14 @@ impl Vm {
         self.call_value(p, method, receiver, &[])?;
         Ok(Value::UNDEFINED)
     }
+}
+
+/// The roots of one `consume_iterator` call: the iterator, its callback, the value in hand, the
+/// reduce accumulator and the collected values of a `toArray`.
+struct ConsumeRoots {
+    iterator_root: RootId,
+    callback_root: RootId,
+    value_root: RootId,
+    accumulator: Option<RootId>,
+    values: Vec<RootId>,
 }
