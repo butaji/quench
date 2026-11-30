@@ -2,11 +2,9 @@
 
 use super::*;
 
-#[test]
 #[cfg(not(quench_profiled))]
-fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
-    crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
+fn strict_inequality_program() -> crate::ResidualProgram {
+    Engine::compile(crate::ExecutionRequest::script(
         r#"
           function count(value) {
             let index = 0;
@@ -32,6 +30,14 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
         "osr-strict-inequality-nullish.js",
     ))
     .unwrap();
+}
+
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
+    crate::vm::tier_policy::force_admission();
+    let program = strict_inequality_program();
     let function_id = program
         .functions
         .iter()
