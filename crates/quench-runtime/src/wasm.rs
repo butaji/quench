@@ -651,89 +651,13 @@ impl Engine {
     where
         I: inline::Operators<'a>,
     {
-        if tables
-            .iter()
-            .any(|table| !table::supported_table(&table.ty, types))
-        {
-            return Err(Diagnostic::unsupported(
-                name,
-                "unsupported Wasm table declaration",
-            ));
-        }
-        if memories
-            .iter()
-            .any(|memory| !memory::supported_memory(&memory.ty))
-        {
-            return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
-        }
-        if globals
-            .len()
-            .checked_add(memories.len())
-            .and_then(|len| len.checked_add(data.len()))
-            .and_then(|len| len.checked_add(tables.len()))
-            .and_then(|len| len.checked_add(elements.len()))
-            .and_then(|len| len.checked_add(imports.len()))
-            .and_then(|len| len.checked_add(tags.len()))
-            .is_none_or(|len| len > usize::from(u16::MAX) + 1)
-        {
-            return Err(Diagnostic::unsupported(
-                name,
-                "too many Wasm instance bindings",
-            ));
-        }
-        let mut signature_pool =
-            WasmSignatures::with_imports(name, imports, function_types, types)?;
-        for element in elements {
-            if u32::try_from(element.items.len()).is_err() {
-                return Err(Diagnostic::unsupported(name, "too many Wasm element items"));
-            }
-            if types
-                .callable_value_type(wasmparser::ValType::Ref(element.element_type))
-                .is_none()
-            {
-                return Err(Diagnostic::unsupported(
-                    name,
-                    "unsupported Wasm element reference type",
-                ));
-            }
-            if let WasmElementMode::Active { table, .. } = &element.mode {
-                tables.get(*table as usize).ok_or_else(|| {
-                    Diagnostic::unsupported(name, "Wasm element table out of bounds")
-                })?;
-            }
-        }
-        for segment in data {
-            if u32::try_from(segment.bytes.len()).is_err() {
-                return Err(Diagnostic::unsupported(
-                    name,
-                    "Wasm data segment exceeds index domain",
-                ));
-            }
-            if let WasmDataMode::Active { memory, .. } = &segment.mode {
-                memories.get(*memory as usize).ok_or_else(|| {
-                    Diagnostic::unsupported(name, "Wasm data memory index out of bounds")
-                })?;
-            }
-        }
-        let mut import_indices: Vec<_> =
-            import_names(signature_pool.imports(), globals, memories, tables, tags)
-                .map(|(name, _)| name.index)
-                .collect();
-        import_indices.sort_unstable();
-        if import_indices
-            .iter()
-            .enumerate()
-            .any(|(index, stored)| index as u64 != u64::from(*stored))
-        {
-            return Err(Diagnostic::unsupported(
-                name,
-                "invalid Wasm import index domain",
-            ));
-        }
+        check_instance_declarations(name, types, globals, memories, data, tables, elements, imports, tags)?;
+        let mut signature_pool = WasmSignatures::with_imports(name, imports, function_types, types)?;
+        check_element_segments(name, types, tables, elements)?;
+        check_data_segments(name, memories, data)?;
+        check_import_indices(name, signature_pool.imports(), globals, memories, tables, tags)?;
         let mut constants = ConstantPool::with([Constant::Number(0.0), Constant::Undefined]);
         let lazy_lowering = lazy.is_some();
-        let mut functions = Vec::with_capacity(if lazy_lowering { 0 } else { sources.count() });
-        let mut slots = Vec::with_capacity(if lazy_lowering { sources.count() } else { 0 });
         let plan = inline::LeafPlan::new(
             name,
             sources,
@@ -749,103 +673,270 @@ impl Engine {
             }),
         )?;
         let bindings = ModuleBindings { name, globals, memories, data, tables, elements, tags };
-        for position in 0..sources.count() {
-            let function = bindings.lower_defined(
-                position,
-                &plan,
-                SignaturePool::Building(&mut signature_pool),
-                &mut constants,
-                &[],
-            )?;
-            if !lazy_lowering {
-                functions.push(function);
-            } else if position == 0 {
-                // A lazily lowered module keeps its first record: an environment's root
-                // function is read without a call.
-                slots.push(crate::bytecode::FunctionSlot::compiled(function));
-            } else {
-                // Kept by its first call; this lowering settled what it interns.
-                slots.push(crate::bytecode::FunctionSlot::released(
-                    crate::bytecode::FunctionHeader::of(&function),
-                ));
-            }
-        }
+        let slots = lower_module_slots(
+            &bindings,
+            sources.count(),
+            &plan,
+            &mut signature_pool,
+            &mut constants,
+            lazy_lowering,
+        )?;
         let facts = plan.facts();
-        let signatures = Rc::new(signature_pool);
-        let globals: Rc<[WasmGlobal]> = globals.into();
-        let memories: Rc<[WasmMemory]> = memories.into();
-        let data: Rc<[WasmData]> = data.into();
-        let tables: Rc<[WasmTable]> = tables.into();
-        let elements: Rc<[WasmElement]> = elements.into();
-        let tags: Rc<[WasmTag]> = tags.into();
-        let (program_constants, kept_constants) = if lazy_lowering {
-            let (settled, pool) = constants.settle();
-            (settled, Some(pool))
-        } else {
-            (constants.into_constants(), None)
-        };
-        if !lazy_lowering {
-            slots = functions.into_iter().map(crate::bytecode::FunctionSlot::compiled).collect();
-        }
-        let wasm_lazy = lazy.zip(kept_constants).map(|(code, constants)| {
-            Rc::new(WasmLazy {
-                name: name.into(),
-                code,
-                facts,
-                constants: std::cell::RefCell::new(constants),
-                signatures: signatures.clone(),
-                globals: globals.clone(),
-                memories: memories.clone(),
-                data: data.clone(),
-                tables: tables.clone(),
-                elements: elements.clone(),
-                tags: tags.clone(),
-            })
-        });
-        let program = ResidualProgram {
-            specialized: false,
-            kind: ProgramKind::Wasm,
-            module_requests: vec![],
-            module_imports: vec![],
-            module_link_plan: None,
-            declared_types: None,
-            source_name: name.into(),
-            source: None,
-            atoms: AtomTable::default(),
-            constants: program_constants.into(),
-            functions: slots.into(),
-            cache_sites: Default::default(),
-            method_sites: vec![].into(),
-            method_arguments: vec![].into(),
-            field_sites: vec![].into(),
-            object_sites: vec![].into(),
-            regexp_literal_sites: vec![].into(),
-            literal_templates: Vec::new().into(),
-            superinstructions: vec![].into(), rewrite_ranges: Default::default(),
-            replay: None, first_call_scopes: Default::default(),
-            encoded_records: None,
-            validated: Default::default(),
-            undefined_constant: Default::default(),
-            load_encoding: Default::default(),
-            closure_reads: None,
-            wasm_lazy,
-        };
-        program.validate().map_err(|e| Diagnostic::unsupported(name, e))?;
-        program.validated.establish();
-        Ok(WasmModule {
-            program: Rc::new(program),
-            signatures,
-            globals,
-            memories,
-            data,
-            tables,
-            elements,
-            tags,
-            start: None,
-            exports: Rc::default(),
-            custom_sections: Rc::default(),
-        })
+        finish_wasm_module(&bindings, lazy, constants, slots, facts, signature_pool)
     }
+}
+
+/// The table, memory and instance-binding limits, which are checked before any function
+/// lowers.
+fn check_instance_declarations(
+    name: &str,
+    types: &WasmTypes,
+    globals: &[WasmGlobal],
+    memories: &[WasmMemory],
+    data: &[WasmData],
+    tables: &[WasmTable],
+    elements: &[WasmElement],
+    imports: &[WasmFunctionImport],
+    tags: &[WasmTag],
+) -> Result<(), Diagnostic> {
+    if tables
+        .iter()
+        .any(|table| !table::supported_table(&table.ty, types))
+    {
+        return Err(Diagnostic::unsupported(
+            name,
+            "unsupported Wasm table declaration",
+        ));
+    }
+    if memories
+        .iter()
+        .any(|memory| !memory::supported_memory(&memory.ty))
+    {
+        return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
+    }
+    if globals
+        .len()
+        .checked_add(memories.len())
+        .and_then(|len| len.checked_add(data.len()))
+        .and_then(|len| len.checked_add(tables.len()))
+        .and_then(|len| len.checked_add(elements.len()))
+        .and_then(|len| len.checked_add(imports.len()))
+        .and_then(|len| len.checked_add(tags.len()))
+        .is_none_or(|len| len > usize::from(u16::MAX) + 1)
+    {
+        return Err(Diagnostic::unsupported(
+            name,
+            "too many Wasm instance bindings",
+        ));
+    }
+    Ok(())
+}
+
+/// The element segments: their sizes, reference types and table targets.
+fn check_element_segments(
+    name: &str,
+    types: &WasmTypes,
+    tables: &[WasmTable],
+    elements: &[WasmElement],
+) -> Result<(), Diagnostic> {
+    for element in elements {
+        if u32::try_from(element.items.len()).is_err() {
+            return Err(Diagnostic::unsupported(name, "too many Wasm element items"));
+        }
+        if types
+            .callable_value_type(wasmparser::ValType::Ref(element.element_type))
+            .is_none()
+        {
+            return Err(Diagnostic::unsupported(
+                name,
+                "unsupported Wasm element reference type",
+            ));
+        }
+        if let WasmElementMode::Active { table, .. } = &element.mode {
+            tables.get(*table as usize).ok_or_else(|| {
+                Diagnostic::unsupported(name, "Wasm element table out of bounds")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// The data segments: their sizes and memory targets.
+fn check_data_segments(
+    name: &str,
+    memories: &[WasmMemory],
+    data: &[WasmData],
+) -> Result<(), Diagnostic> {
+    for segment in data {
+        if u32::try_from(segment.bytes.len()).is_err() {
+            return Err(Diagnostic::unsupported(
+                name,
+                "Wasm data segment exceeds index domain",
+            ));
+        }
+        if let WasmDataMode::Active { memory, .. } = &segment.mode {
+            memories.get(*memory as usize).ok_or_else(|| {
+                Diagnostic::unsupported(name, "Wasm data memory index out of bounds")
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// The import indices must cover `0..n` in order.
+fn check_import_indices(
+    name: &str,
+    imports: &[scalar::CallableImport],
+    globals: &[WasmGlobal],
+    memories: &[WasmMemory],
+    tables: &[WasmTable],
+    tags: &[WasmTag],
+) -> Result<(), Diagnostic> {
+    let mut import_indices: Vec<_> =
+        import_names(imports, globals, memories, tables, tags)
+            .map(|(name, _)| name.index)
+            .collect();
+    import_indices.sort_unstable();
+    if import_indices
+        .iter()
+        .enumerate()
+        .any(|(index, stored)| index as u64 != u64::from(*stored))
+    {
+        return Err(Diagnostic::unsupported(
+            name,
+            "invalid Wasm import index domain",
+        ));
+    }
+    Ok(())
+}
+
+/// Lowers each defined function of a module. When the module is lowered lazily, only its
+/// first function keeps a record, and each other function keeps its header until its first
+/// call.
+fn lower_module_slots<'a, I: inline::Operators<'a>>(
+    bindings: &ModuleBindings<'_>,
+    count: usize,
+    plan: &inline::LeafPlan<'_, 'a, I>,
+    signature_pool: &mut WasmSignatures,
+    constants: &mut ConstantPool,
+    lazy_lowering: bool,
+) -> Result<Vec<crate::bytecode::FunctionSlot>, Diagnostic> {
+    let mut slots = Vec::with_capacity(count);
+    for position in 0..count {
+        let function = bindings.lower_defined(
+            position,
+            plan,
+            SignaturePool::Building(&mut *signature_pool),
+            constants,
+            &[],
+        )?;
+        if lazy_lowering && position > 0 {
+            // Kept by its first call; this lowering settled what it interns.
+            slots.push(crate::bytecode::FunctionSlot::released(
+                crate::bytecode::FunctionHeader::of(&function),
+            ));
+        } else {
+            // A lazily lowered module keeps its first record: an environment's root
+            // function is read without a call.
+            slots.push(crate::bytecode::FunctionSlot::compiled(function));
+        }
+    }
+    Ok(slots)
+}
+
+/// Packages the lowered functions, constants and signatures of a module as its program.
+fn finish_wasm_module(
+    bindings: &ModuleBindings<'_>,
+    lazy: Option<Rc<WasmLazyCode>>,
+    constants: ConstantPool,
+    slots: Vec<crate::bytecode::FunctionSlot>,
+    facts: inline::PlanFacts,
+    signatures: WasmSignatures,
+) -> Result<WasmModule, Diagnostic> {
+    let ModuleBindings { name, globals, memories, data, tables, elements, tags } = *bindings;
+    let signatures = Rc::new(signatures);
+    let globals: Rc<[WasmGlobal]> = globals.into();
+    let memories: Rc<[WasmMemory]> = memories.into();
+    let data: Rc<[WasmData]> = data.into();
+    let tables: Rc<[WasmTable]> = tables.into();
+    let elements: Rc<[WasmElement]> = elements.into();
+    let tags: Rc<[WasmTag]> = tags.into();
+    let lazy_lowering = lazy.is_some();
+    let (program_constants, kept_constants) = if lazy_lowering {
+        let (settled, pool) = constants.settle();
+        (settled, Some(pool))
+    } else {
+        (constants.into_constants(), None)
+    };
+    let wasm_lazy = lazy.zip(kept_constants).map(|(code, constants)| {
+        Rc::new(WasmLazy {
+            name: name.into(),
+            code,
+            facts,
+            constants: std::cell::RefCell::new(constants),
+            signatures: signatures.clone(),
+            globals: globals.clone(),
+            memories: memories.clone(),
+            data: data.clone(),
+            tables: tables.clone(),
+            elements: elements.clone(),
+            tags: tags.clone(),
+        })
+    });
+    let program = wasm_residual_program(name, program_constants, slots, wasm_lazy)?;
+    Ok(WasmModule {
+        program: Rc::new(program),
+        signatures,
+        globals,
+        memories,
+        data,
+        tables,
+        elements,
+        tags,
+        start: None,
+        exports: Rc::default(),
+        custom_sections: Rc::default(),
+    })
+}
+
+/// The residual program of a lowered module, validated and established.
+fn wasm_residual_program(
+    name: &str,
+    program_constants: Vec<Constant>,
+    slots: Vec<crate::bytecode::FunctionSlot>,
+    wasm_lazy: Option<Rc<WasmLazy>>,
+) -> Result<ResidualProgram, Diagnostic> {
+    let program = ResidualProgram {
+        specialized: false,
+        kind: ProgramKind::Wasm,
+        module_requests: vec![],
+        module_imports: vec![],
+        module_link_plan: None,
+        declared_types: None,
+        source_name: name.into(),
+        source: None,
+        atoms: AtomTable::default(),
+        constants: program_constants.into(),
+        functions: slots.into(),
+        cache_sites: Default::default(),
+        method_sites: vec![].into(),
+        method_arguments: vec![].into(),
+        field_sites: vec![].into(),
+        object_sites: vec![].into(),
+        regexp_literal_sites: vec![].into(),
+        literal_templates: Vec::new().into(),
+        superinstructions: vec![].into(), rewrite_ranges: Default::default(),
+        replay: None, first_call_scopes: Default::default(),
+        encoded_records: None,
+        validated: Default::default(),
+        undefined_constant: Default::default(),
+        load_encoding: Default::default(),
+        closure_reads: None,
+        wasm_lazy,
+    };
+    program.validate().map_err(|e| Diagnostic::unsupported(name, e))?;
+    program.validated.establish();
+    Ok(program)
 }
 
 #[cfg(test)]
@@ -1068,26 +1159,7 @@ impl ModuleBindings<'_> {
             controls: vec![Control::function(reserved, results)],
             path: Reachability::Live,
         };
-        // Defaultable locals get residual defaults; others remain uninitialized.
-        // The frontend proves assignment before non-defaultable local reads.
-        if let Some(base) = local_base {
-            lowering.fill_register_locals(base, params, &form.locals, &form.assigned_first)?;
-        } else {
-            for (index, ty) in form.locals.iter().copied().enumerate() {
-                if ty.is_defaultable() {
-                    let slot = usize::from(params) + index;
-                    lowering.load_default(0, ty)?;
-                    lowering.emit_emission(wasm_emit::store_local(0, slot as u16))?;
-                }
-            }
-        }
-        let global_slots = lowering.global_registers.iter().map(|&(global, register)| (global as usize, register));
-        let memory_slots = lowering.memory_registers.iter().enumerate()
-            .filter_map(|(memory, register)| Some((lowering.layout.slot(WasmBinding::Memory(memory)), (*register)?)));
-        let bindings: Vec<_> = global_slots.chain(memory_slots).collect();
-        for (slot, register) in bindings {
-            lowering.emit_emission(wasm_emit::instance_binding(register, slot as u32))?;
-        }
+        initialize_frame(&mut lowering, &form, local_base, params)?;
         plan.lower(position, &form, &mut |operator| {
             if lowering.controls.is_empty() {
                 return Err(error("operators after Wasm function end"));
@@ -1097,86 +1169,139 @@ impl ModuleBindings<'_> {
         if !lowering.controls.is_empty() {
             return Err(error("missing Wasm function end"));
         }
-        let lowering_constants = lowering.constants;
-        let function = Function {
-            parent: None,
-            name: None,
-            inferred_name: None,
-            is_arrow: false,
-            self_binding_slot: None,
-            source_span: None,
-            params,
-            length: params,
-            parameter_end_pc: 0,
-            parameter_atoms: vec![].into(),
-            rare: None,
-            rest: false,
-            is_async: false,
-            is_generator: false,
-            is_class_constructor: false,
-            derived_constructor: false,
-            constant_fields: Default::default(),
-            super_home_atom: None,
-            constructible: false,
-            class_initializer: false,
-            parameter_eval_arguments_error: false,
-            unaliased_arguments: false, rest_alias: false,
-        prototype_unobservable: false,
-            arguments_slot: None,
-            simple_parameters: true,
-            strict: true,
-            locals: lowering.temporary_base + lowering.temporary_locals,
-            local_atoms: vec![].into(),
-            environment_atoms: vec![].into(),
-            selective_capture_slots: None,
-            declared_functions: Default::default(),
-            declared_captures: Default::default(),
-            local_registers: Vec::new().into(),
-            inherited_with_scope: false,
-            lexical_atoms: vec![].into(),
-            name_bindings: Default::default(),
-            binding_sites: vec![].into(),
-            source_positions: Default::default(),
-            environment_clones: vec![].into(),
-            code: lowering.code,
-            wide: lowering.wide,
-            registers: lowering.registers,
-            dispatch: Default::default(),
-            decoded: Default::default(),
-            plain_locals: Default::default(), caches: Default::default(),
-            lazy_flags: Default::default(),
-            call_plan: Default::default(),
-            handlers: lowering.handlers.into(),
-            register_roots: Default::default(),
-            undefined_register: None,
-            parameter_registers: lowering.local_base,
-            initial_register: crate::bytecode::InitialRegister::I32Zero,
-        };
-        // The lowering grew the code by doubling; the module keeps it for its life.
-        let mut function = function;
-        function.shrink_to_fit();
-        // i64 values no boxed use reaches live in their registers as machine words: their ops
-        // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
-        let constant_neutral = |index: usize| {
-            matches!(lowering_constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some())
-        };
+        let (mut function, lowering_constants) = wasm_function(lowering, params);
         let returns_wide = matches!(signature.results.as_slice(), [WasmType::I64 | WasmType::F64]);
-        // The raw switch solved the function's live sets; its root masks are built from them,
-        // so the function is solved once.
-        let solved = crate::compile::liveness::raw_webs::use_raw_forms(&mut function, &constant_neutral, returns_wide);
-        let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
-        function.register_roots = crate::compile::liveness::register_roots_from(&function, no_method_sites, &[], &[], solved);
-        // Every Wasm local is a frame slot by construction: no environment, dead zone or name
-        // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
-        // as `compile::lower_settled` records a script function's proof, so the first query
-        // (`Function::plain_local`, the call plan's `reflects_live_parameters`) does not derive
-        // the script rule, which finds no binding atoms for these slots and proves none plain.
-        let plain = crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true);
-        let words: crate::heap::ThinBoxSlice<u64> = plain.words().to_vec().into();
-        function.plain_locals = std::cell::OnceCell::from(words);
+        solve_function(&mut function, &lowering_constants, settled, returns_wide);
         *constants = lowering_constants;
         Ok(function)
     }
+}
+
+/// Loads a lowered body's frame: its defaultable locals get residual defaults (the frontend
+/// proves assignment before non-defaultable local reads), and each instance binding it uses
+/// gets its register loaded once per call.
+fn initialize_frame(
+    lowering: &mut Lowering<'_>,
+    form: &inline::Form,
+    local_base: Option<Register>,
+    params: u16,
+) -> Result<(), Diagnostic> {
+    // Defaultable locals get residual defaults; others remain uninitialized.
+    // The frontend proves assignment before non-defaultable local reads.
+    if let Some(base) = local_base {
+        lowering.fill_register_locals(base, params, &form.locals, &form.assigned_first)?;
+    } else {
+        for (index, ty) in form.locals.iter().copied().enumerate() {
+            if ty.is_defaultable() {
+                let slot = usize::from(params) + index;
+                lowering.load_default(0, ty)?;
+                lowering.emit_emission(wasm_emit::store_local(0, slot as u16))?;
+            }
+        }
+    }
+    let global_slots = lowering.global_registers.iter().map(|&(global, register)| (global as usize, register));
+    let memory_slots = lowering.memory_registers.iter().enumerate()
+        .filter_map(|(memory, register)| Some((lowering.layout.slot(WasmBinding::Memory(memory)), (*register)?)));
+    let bindings: Vec<_> = global_slots.chain(memory_slots).collect();
+    for (slot, register) in bindings {
+        lowering.emit_emission(wasm_emit::instance_binding(register, slot as u32))?;
+    }
+    Ok(())
+}
+
+/// The function a lowering produced, with the constants it interned. Its code is shrunk to
+/// fit: the lowering grew it by doubling, and the module keeps it for its life.
+fn wasm_function(lowering: Lowering<'_>, params: u16) -> (Function, ConstantPool) {
+    let Lowering {
+        constants,
+        code,
+        wide,
+        registers,
+        handlers,
+        local_base,
+        temporary_base,
+        temporary_locals,
+        ..
+    } = lowering;
+    let mut function = Function {
+        parent: None,
+        name: None,
+        inferred_name: None,
+        is_arrow: false,
+        self_binding_slot: None,
+        source_span: None,
+        params,
+        length: params,
+        parameter_end_pc: 0,
+        parameter_atoms: vec![].into(),
+        rare: None,
+        rest: false,
+        is_async: false,
+        is_generator: false,
+        is_class_constructor: false,
+        derived_constructor: false,
+        constant_fields: Default::default(),
+        super_home_atom: None,
+        constructible: false,
+        class_initializer: false,
+        parameter_eval_arguments_error: false,
+        unaliased_arguments: false, rest_alias: false,
+        prototype_unobservable: false,
+        arguments_slot: None,
+        simple_parameters: true,
+        strict: true,
+        locals: temporary_base + temporary_locals,
+        local_atoms: vec![].into(),
+        environment_atoms: vec![].into(),
+        selective_capture_slots: None,
+        declared_functions: Default::default(),
+        declared_captures: Default::default(),
+        local_registers: Vec::new().into(),
+        inherited_with_scope: false,
+        lexical_atoms: vec![].into(),
+        name_bindings: Default::default(),
+        binding_sites: vec![].into(),
+        source_positions: Default::default(),
+        environment_clones: vec![].into(),
+        code,
+        wide,
+        registers,
+        dispatch: Default::default(),
+        decoded: Default::default(),
+        plain_locals: Default::default(), caches: Default::default(),
+        lazy_flags: Default::default(),
+        call_plan: Default::default(),
+        handlers: handlers.into(),
+        register_roots: Default::default(),
+        undefined_register: None,
+        parameter_registers: local_base,
+        initial_register: crate::bytecode::InitialRegister::I32Zero,
+    };
+    function.shrink_to_fit();
+    (function, constants)
+}
+
+/// Solves a lowered function's live sets, builds its root masks from them, and records that
+/// every Wasm local is a plain frame slot.
+fn solve_function(function: &mut Function, constants: &ConstantPool, settled: &[Constant], returns_wide: bool) {
+    // i64 values no boxed use reaches live in their registers as machine words: their ops
+    // then run as the C op plus dispatch and decode (`compile::liveness::raw_webs`).
+    let constant_neutral = |index: usize| {
+        matches!(constants.get(settled, index), Some(Constant::WasmBits64(bits)) if crate::Value::from_bits64(*bits).is_some())
+    };
+    // The raw switch solved the function's live sets; its root masks are built from them,
+    // so the function is solved once.
+    let solved = crate::compile::liveness::raw_webs::use_raw_forms(&mut *function, &constant_neutral, returns_wide);
+    let no_method_sites: &[crate::compile::liveness::MethodSite] = &[];
+    function.register_roots = crate::compile::liveness::register_roots_from(&*function, no_method_sites, &[], &[], solved);
+    // Every Wasm local is a frame slot by construction: no environment, dead zone or name
+    // binding can observe it (`ResidualProgram::validate`). The lowering records that set,
+    // as `compile::lower_settled` records a script function's proof, so the first query
+    // (`Function::plain_local`, the call plan's `reflects_live_parameters`) does not derive
+    // the script rule, which finds no binding atoms for these slots and proves none plain.
+    let plain = crate::bitset::BitSet::from_fn(usize::from(function.locals), |_| true);
+    let words: crate::heap::ThinBoxSlice<u64> = plain.words().to_vec().into();
+    function.plain_locals = std::cell::OnceCell::from(words);
 }
 
 /// The signature pool a lowering interns into: the module's while it is being lowered,
