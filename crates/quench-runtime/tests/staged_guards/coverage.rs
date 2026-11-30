@@ -55,7 +55,7 @@ fn staged_coverage_layout_decodes_outside_staged_only_shrink() {
 /// whole source, the engine crate that holds the lane and compiled tiers, and the b-jit crate. The
 /// scan covers each tree whole, so a tier in any file of them is debt; a directory list would miss
 /// a tier that a crate split moved out of it.
-const DEBT_ROOTS: &[&str] = &["", "../../quench-runtime-engine/src", "../../quench-bjit/src", "../../quench-bjit/stencils"];
+const DEBT_ROOTS: &[&str] = &["", "../../quench-runtime-engine/src", "../../quench-bjit/src", "../../quench-bjit/stencils", "../../quench/src/aot"];
 
 /// Directories of this crate's source the scan leaves out: `staged/` holds the rows, `bytecode/` is
 /// the catalog that defines the vocabulary, and `compile/` emits opcodes.
@@ -198,6 +198,10 @@ struct Vocabulary {
     predicates: std::collections::BTreeSet<String>,
     classes: std::collections::BTreeSet<String>,
     denotations: std::collections::BTreeSet<String>,
+    /// The staged rows' variants (`staged::Operation`) and meanings (`staged::meaning::Meaning`): a
+    /// tier that matches one and writes its own code for it is a hand-written arm of that row.
+    operations: std::collections::BTreeSet<String>,
+    meanings: std::collections::BTreeSet<String>,
 }
 
 fn vocabulary() -> Vocabulary {
@@ -212,6 +216,8 @@ fn vocabulary() -> Vocabulary {
         predicates,
         classes: enum_variants(&read("bytecode/op_catalog.rs"), "Class").into_iter().filter(|v| v != "Other").collect(),
         denotations: enum_variants(&read("bytecode/denotation.rs"), "JsDenotation").into_iter().collect(),
+        operations: enum_variants(&read("staged/operation.rs"), "Operation<W, P>").into_iter().collect(),
+        meanings: enum_variants(&read("staged/meaning.rs"), "Meaning").into_iter().collect(),
     }
 }
 
@@ -243,7 +249,7 @@ fn count_decisions(code: &str, file: &str, words: &Vocabulary, debt: &mut std::c
         let name = ident_at(code, at + 1);
         if words.predicates.contains(name) && code[at + 1 + name.len()..].starts_with('(') { add(format!("is:{name}")); }
     }
-    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations)] {
+    for (tag, variants) in [("Class::", &words.classes), ("JsDenotation::", &words.denotations), ("Operation::", &words.operations), ("Meaning::", &words.meanings)] {
         for (at, _) in code.match_indices(tag) {
             if code[..at].ends_with(ident_char) { continue; }
             let name = ident_at(code, at + tag.len());
