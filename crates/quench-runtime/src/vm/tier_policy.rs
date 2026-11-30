@@ -7,6 +7,11 @@
 
 use crate::jit_mode::Tier;
 
+mod limits;
+mod tables;
+pub use limits::*;
+use tables::*;
+
 /// The stitch threshold divides the native runs a regexp has run: a thirty-second.
 const REGEXP_STITCH_DIVISOR: u32 = 32;
 
@@ -29,11 +34,6 @@ pub struct Tiers {
 }
 
 /// The priors the model tests pin their arithmetic to.
-#[cfg(any(test, feature = "test-support"))]
-pub const TEST_PRIORS: Priors = Priors {
-    interpreter_ns: 10, body_share: 300, compile_ns_per_ir: 3000, compile_wall_permille: 1000,
-    region_entry_ns: 140, body_entry_ns: 330, base_body_share: 500, quick_body_share: 400, quick_compile_permille: 670, remaining_divisor: 4, plan_ns_per_ir: 1500,
-};
 
 /// The runs a loop-free function makes unlowered before a later call lowers it
 /// (`bytecode::tier0`): the runs a lane view waits for (`LANE_VIEW_DEFERRED_RUNS`), so the
@@ -255,13 +255,6 @@ pub const SPECULATION: Speculation =
 /// outweighs one outside it, and that nesting orders deeper sites first.
 pub const ASSUMED_LOOP_TRIP: u64 = 8;
 
-#[cfg(any(test, feature = "test-support"))]
-thread_local! { static FORCED_ADMISSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-
-/// Makes the VMs this thread makes next admit every eligible compile (`ADMITTING`), as the floor
-/// row does: for tests of what compiled code does, on fixtures too small to repay a compile.
-#[cfg(any(test, feature = "test-support"))]
-pub fn force_admission() { FORCED_ADMISSION.set(true); }
 
 /// The rows a VM's tier controllers read, held by the VM from its construction: the measured
 /// thresholds a process runs by, or the floor row, which makes every eligible site compile on
@@ -289,30 +282,7 @@ impl TierRows {
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-impl crate::vm::Vm {
-    #[quench_macros::test_visible]
-    /// A VM whose tier controllers read `rows`: a stress run needs no build of its own.
-    pub(crate) fn with_tier_rows<T: crate::Host>(host: T, rows: TierRows) -> Self {
-        let mut vm = Self::new(host);
-        vm.programs.hold_tiers(rows.table());
-        vm
-    }
-}
 
-/// Each threshold at the least value its controller accepts. Thresholds only price
-/// compilation, so this row must compute what `MEASURED` computes.
-const FLOOR: Tiers = Tiers {
-    loops: Loops { warmup_taken: 2, ..MEASURED.loops },
-    lane_body: LaneBody { warmup_entries: 2, reoptimize_exits: 2, compile_poll_interval: 0, ..MEASURED.lane_body },
-    js_function: JsFunction { promotion_looks: [(1, 1), (2, 2), (3, 3), (4, 4)] },
-    wasm: Wasm { promotion_entries: 1, backedges_per_entry: 2, eager_module_bytecodes: usize::MAX },
-    stitch: MEASURED.stitch,
-    priors: MEASURED.priors,
-    stress: true,
-    admits_all: true,
-    regexp_native_runs: 1,
-};
 
 impl LaneBody {
     /// The compiles allowed a function's whole body, or of one of its loop entries (OSR).
@@ -383,45 +353,10 @@ pub fn body_tier_in_lane() -> Tier {
 pub const PERCENT: u64 = 100;
 
 
-const MEASURED: Tiers = Tiers {
-    loops: Loops { warmup_taken: 64, ir_per_bytecode: 8, prior_runs: 128, widen_after_leaves: 4, max_compilations: 16 },
-    lane_body: LaneBody {
-        warmup_entries: 400,
-        base_entries: 8,
-        reoptimize_share: 1,
-        retire_after_runs: 1000,
-        retire_share: 10,
-        reoptimize_exits: 64,
-        max_recompiles: 1,
-        max_compiles: 3,
-        max_osr_compiles: 3,
-        max_lifetimes: 8,
-        max_callee_recompiles: 1,
-        late_call_calls: 4096,
-        max_inlined_instructions: 96,
-        compile_poll_interval: 64,
-    },
-    js_function: JsFunction { promotion_looks: [(32, 31), (64, 59), (128, 113), (255, 219)] },
-    wasm: Wasm { promotion_entries: 32, backedges_per_entry: 1024, eager_module_bytecodes: 4096 },
-    stitch: Stitch {
-        max_instructions: 24,
-        max_total_instructions: 96,
-        window_registers: 32,
-        max_depth: 3,
-    },
-    priors: Priors { interpreter_ns: 10, body_share: 300, compile_ns_per_ir: 2000, compile_wall_permille: 100, region_entry_ns: 140, body_entry_ns: 330, base_body_share: 500, quick_body_share: 400, quick_compile_permille: 670, remaining_divisor: 4, plan_ns_per_ir: 1500 },
-    stress: false,
-    admits_all: false,
-    regexp_native_runs: 2000,
-};
 
 /// The rows code compiled for no particular VM is compiled under (`VmFacts::STATIC`).
 pub const STATIC_ROWS: &Tiers = &MEASURED;
 
-/// The measured rows admitting every eligible compile: for tests of what compiled code does, on
-/// fixtures too small to repay one (`force_admission`).
-#[cfg(any(test, feature = "test-support"))]
-const ADMITTING: Tiers = Tiers { admits_all: true, ..MEASURED };
 
 /// Whether a general loop may enter a JS tier. A parameter-initialization run (`stops`)
 /// observes every PC up to its stop, and a tier would run past it.
@@ -541,214 +476,13 @@ pub const AHEAD_BODY_MAX_CODE_BYTES: usize = 4 * LANE_BODY_MAX_CODE_BYTES;
 pub const MAX_UNIT_INLINED_INSTRUCTIONS: usize =
     LANE_BODY_MAX_CODE_BYTES / LANE_BODY_CODE_BYTES_PER_INSTRUCTION;
 
-// Lane bodies: history, recurrence and loop views (body_tier_in_lane, dispatch_frame, program_store)
-/// The backward jumps a JavaScript activation takes in the general path before its function's
-/// lane view is derived and the lane runs its loop (`Vm::note_back_edge`). Deriving a view
-/// costs some hundreds of instructions per instruction of the function; a module body that
-/// loops a few times (over its exports, say) ran faster without one.
-pub(crate) const HOT_LOOP_BACK_EDGES: u16 = 16;
 
-/// The loop work, in instructions its back edges span per instruction of the function, after
-/// which a view-less activation derives its function's lane view (`HotLoop`). A view costs
-/// some hundreds of instructions per instruction of the whole function, so a short loop in a
-/// large body that runs once (a module body filling a table) ran
-/// faster without one. Measured in instructions, warm compile cache, against deriving at
-/// `HOT_LOOP_BACK_EDGES` alone (x86_64 VM, 2026-10-26): @babel/core -11.0% (one: +0.9%,
-/// four: -9.9%), and within 0.2% on schema-utils, axios, semver, ajv, eslint, jiti, undici
-/// and source-map.
-pub(crate) const LANE_VIEW_LOOP_PAYBACK: u32 = 8;
-
-/// The entries and the milliseconds of warming past which a function specializes by its
-/// recurrence alone (`LaneView::recurrent`).
-pub(crate) const RECURRENT_ENTRIES: u32 = 16;
-
-/// The completed handler runs of a body per credit to the callees it calls natively: a callee's
-/// completions inside those runs are bounded by the caller's, so the credit lags by fewer than this.
-pub(crate) const NATIVE_CREDIT_RUNS: u64 = 64;
-
-pub(crate) const RECURRENT_TICKS: u32 = 256;
-
-/// The most times a dropped body doubles the warm-up of the next.
-pub(crate) const MAX_DOUBLINGS: u8 = 7;
-
-/// The runs a function makes on the general path before it derives its lane view, which costs
-/// about a thousand instructions per bytecode instruction, so a function that runs fewer times
-/// costs no view. Measured in instructions against deriving at the second run: four takes 3.3%
-/// from the jiti npm scenario (Babel's many functions that run a few times) and 0.1-0.6% from
-/// semver, ajv, Babel, color-convert and typescript-eslint; eight adds at most 0.3%.
-pub(crate) const LANE_VIEW_DEFERRED_RUNS: u8 = 4;
-
-// OSR loop regions: compile admission (compiled/osr_loop, osr_compile)
-/// The most instructions a region spans. Native code polls termination only at backward
-/// jumps, so the bound keeps compile time and code size proportional to small loop bodies.
-pub const MAX_REGION_INSTRUCTIONS: usize = 512;
-
-/// The most registers, captures and arrays a region names, bounding entry guards and the
-/// entry record.
-pub const MAX_REGION_REGISTERS: usize = 128;
-
-pub const MAX_REGION_ARRAYS: usize = 8;
-
-pub const MAX_REGION_CAPTURES: usize = 16;
-
-pub const MAX_REGION_FIELDS: usize = 16;
-
-pub const MAX_REGION_FIELD_STORES: usize = 16;
-
-/// A lane region carries each inlined callee's full body and its guards, so a loop
-/// that inlines two calls may legitimately exceed one function's code budget. The code
-/// is published once per hot loop and retires with its site, so the larger per-site
-/// bound stays bounded by the lane plan's own admission.
-pub const REGION_CODE_BUDGET: usize = 2 * JS_COMPILED_MAX_CODE_BYTES;
-
-// Compiled code budgets (compiled.rs): roots, threaded copies, unrolling, Wasm in flight, lane entry
-pub const MAX_JIT_ROOT_FUNCTIONS: usize = 128;
-
-pub const MAX_JIT_ROOT_BYTECODES_PER_FUNCTION: usize = 80_000;
-
-pub const MAX_JIT_ROOT_CODE_BYTES: usize = 2 * 1024 * 1024;
-
-/// A selective root may include a few hot callees learned from earlier
-/// indirect-call executions. Keep the profile-guided closure bounded so one
-/// polymorphic module cannot turn a tier promotion into eager compilation.
-pub const MAX_JIT_PROFILED_INDIRECT_TARGETS: usize = 8;
-
-pub const MAX_JIT_TIER_BYTECODES_PER_FUNCTION: usize = 2_048;
-
-/// Instructions a threaded copy may repeat between a constant's jump and the
-/// branch table the constant decides; bounds the code each copy adds. A
-/// dispatch copy repeats its table too, which counts as its edges: TSF's
-/// 290-way state table, copied at each of its 503 jumps, compiled one
-/// function to 10.6 MB of edge moves (3.5 s, 220 MiB peak); charged by its
-/// edges it compiles in 0.1 s.
-pub const THREAD_BUDGET: usize = 16;
-
-/// Instructions all copies of an unrolled loop body may hold together, and the most copies.
-/// A body of up to a fourth of the budget runs as four copies: one interrupt check, one back
-/// edge and one set of loop-carried moves per four iterations (V8's optimizing tier unrolls
-/// small innermost Wasm loops for the same reasons); a body of more than half of it is not
-/// unrolled.
-pub const UNROLL_BUDGET: usize = 48;
-
-pub const MAX_UNROLL_FACTOR: usize = 4;
-
-/// The Cranelift IR instructions the compile workers may hold at once, queued and compiling,
-/// under each memory policy (`MemoryPolicy`). Every worker holds its function's whole IR and
-/// Cranelift's working set grows with it, so the parallel compile of a whole module peaks
-/// with the functions in flight; a function heavier than the bound compiles alone. A bound
-/// on the count of queued functions did not move the peak (one queued per worker instead
-/// of two, memory-first `--jit`, tsf-wasm 43.5-44.5 MB either way).
-/// Memory-first bounds them at 50,000, about a third of tsf-wasm's 157k (its largest function
-/// 53.6k). JetStream `--jit`, memory-first, unpinned x86_64, 4 cores, median of 6,
-/// 2026-10-27: tsf-wasm max RSS 46.6 -> 42.0 MB, Score 23.2 -> 22.1, First 11.2 -> 10.0;
-/// sqlite3-wasm 73.6 -> 58.4 MB, Score 16.7 -> 16.2, First 2.96 -> 2.80. Throughput keeps
-/// every worker fed (unbounded; the same rows, median of 8, were unchanged).
-pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPolicy::ALL.len()] =
-    [None, Some(50_000)];
-
-/// `compiled`'s body run directly on `arguments`, its parameters, when each is a Number
-/// its guards admit: the call a known callee makes without a frame (`js_jit_compiled_call`).
-/// The lane records a loop-free body runs below which a frameless activation is cheaper than
-/// the JavaScript tier's native entry of it. A direct native entry (`tier_prologue_in_lane`,
-/// `direct_call`, the shared entry) costs about 380 machine instructions past the
-/// activation, and a lane record about 20 (callgrind, typescript-lib under `--jit`,
-/// 2026-10-28: 9.7M native entries of 3- to 12-instruction predicates such as
-/// `isLineBreak`), so a body shorter than this cannot recoup its entries.
-pub const JS_TIER_LANE_ENTRY_RECORDS: usize = 20;
-
-// Program JIT admission and clocks (program_store): artifact and mapped-byte budgets, Wasm module compiles
-pub(crate) const JS_JIT_MAX_FUNCTIONS: usize = 64;
-
-// Executable mappings were once page-rounded. A 64 KiB cap then admitted only
-// sixteen tiny JS artifacts on 4 KiB systems, starving later high-frequency
-// helpers; the function-count cap still bounds artifact proliferation.
-pub(crate) const JS_JIT_MAX_MAPPED_BYTES: usize = 512 * 1024;
-
-pub(crate) const WASM_JIT_MAX_TIER_ROOTS: usize = 32;
-
-/// How often, in work, a selective module reads the clock for `WasmModuleCompile::after`:
-/// often enough that a 20 ms bound lands within a few interpreted calls, rarely enough that
-/// the clock stays off an interpreted call's path.
-pub(crate) const WASM_JIT_MODULE_CLOCK_INTERVAL: u32 = 16;
-
-pub(crate) const WASM_JIT_MAX_TIER_MAPPED_BYTES: usize = 4 * 1024 * 1024;
-
-/// The eager artifacts of Wasm modules together. A module's eager artifact is all of its code
-/// at once, compiled before its first call: held to the shared ceiling, a module larger than
-/// it compiled and was then discarded, leaving every function interpreted and promoting hot
-/// roots one by one into a tier budget that filled (sqlite3-wasm, a 5.2 MiB artifact: Score
-/// 0.61 against 12.29 kept, first iteration 17.3 s against 3.3 s; max RSS unchanged at 100
-/// MiB, JetStream 3 `--jit`, Linux x86_64, 2026-10-24). This bounds a VM's eager Wasm code
-/// to a few large modules.
-pub(crate) const WASM_JIT_MAX_BASELINE_MAPPED_BYTES: usize = 32 * 1024 * 1024;
-
-/// One VM-local admission ceiling shared by JS and Wasm artifacts.
-pub(crate) const JIT_MAX_ARTIFACTS: usize = JS_JIT_MAX_FUNCTIONS + WASM_JIT_MAX_TIER_ROOTS;
-
-pub(crate) const JIT_MAX_MAPPED_BYTES: usize = WASM_JIT_MAX_TIER_MAPPED_BYTES;
-
-/// The share of a module's bytecodes, in per mille, its whole compile must hold code for to be
-/// kept. Below it most calls cross between native code and the interpreter, and each crossing
-/// (a general-path activation, a callout) costs more than the native function saves: the Wasm
-/// GC modules of JetStream 3 (j2cl-box2d, Dart-flute) compile a few tiny leaves and run 10-40%
-/// slower than with no JIT.
-pub(crate) const WASM_MODULE_MIN_COVERAGE: usize = 500;
-
-/// The fewest functions a module has for its whole compile's coverage to be weighed: a smaller
-/// module compiles in microseconds and makes few crossings, whatever it holds.
-pub(crate) const WASM_MODULE_WEIGHED_FUNCTIONS: usize = 64;
-
-// Native graph, regexp and JS region compile budgets (native_graph, regexp_native, js_compiled)
-// Bounds the working CFG, not the source function. Large unpartitioned native
-// graphs exhausted 14 GiB on a 50 KiB input; callers may choose any nonzero budget.
-pub(crate) const DEFAULT_REGION_INSTRUCTION_BUDGET: std::num::NonZeroUsize = std::num::NonZeroUsize::new(1024).unwrap();
-
-/// The largest native search, in bytes of machine code.
-pub const REGEXP_NATIVE_MAX_CODE_BYTES: usize = 256 * 1024;
-
-// Keep native regions short so an interpreter interrupt cannot be delayed by a large body.
-pub const JS_COMPILED_MAX_INSTRUCTIONS: usize = 256;
-
-pub const JS_COMPILED_MAX_REGISTERS: usize = 256;
-
-pub const JS_COMPILED_MAX_CODE_BYTES: usize = 64 * 1024;
-
+#[cfg(any(test, feature = "test-support"))]
+mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::*;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A body pays for the one entry both tiers' bodies cross in the bytecodes whose saved
-    /// interpretation covers it: a stencil body needs more than a Cranelift body, which saves more
-    /// per bytecode behind the same entry.
-    #[test]
-    fn each_lane_body_tier_has_its_own_amortizing_length() {
-        let tiers = TierRows::PROCESS.table();
-        if tiers.admits_all { return; }
-        let (base, ultra) = (tiers.amortizing_instructions(Tier::Base), tiers.amortizing_instructions(Tier::Ultra));
-        let priors = &tiers.priors;
-        let saves = |share: u64, length: usize| length as u64 * priors.interpreter_ns * (PER_MILLE - share) / PER_MILLE;
-        assert!(saves(priors.base_body_share, base) >= priors.body_entry_ns && saves(priors.base_body_share, base - 1) < priors.body_entry_ns, "{base}");
-        assert!(saves(priors.body_share, ultra) >= priors.body_entry_ns && saves(priors.body_share, ultra - 1) < priors.body_entry_ns, "{ultra}");
-        assert!(ultra <= base, "{base} and {ultra}");
-        assert_eq!(ultra, tiers.amortizing_instructions(Tier::Quick));
-    }
-
-    #[test]
-    fn the_tier_table_is_consistent() {
-        let lane = &TierRows::PROCESS.table().lane_body;
-        assert!(lane.warmup_entries > 0 && lane.base_entries > 0 && lane.base_entries <= lane.warmup_entries);
-        // The reoptimization threshold doubles per recompile and must not overflow its counter.
-        assert!(u32::from(lane.reoptimize_exits) << lane.max_recompiles <= u32::from(u16::MAX));
-        let looks = TierRows::PROCESS.table().js_function.promotion_looks;
-        assert!(looks.windows(2).all(|pair| pair[0].0 < pair[1].0), "looks grow");
-        assert!(looks.iter().all(|(observations, minimum)| minimum <= observations));
-        for policy in crate::MemoryPolicy::ALL {
-            let row = by_policy(policy);
-            // The loop tier's site analysis belongs to the function tiers.
-            assert!(!row.loop_tier || row.js_function_tiers, "{policy:?}");
-        }
-    }
-}
+mod tests;
 
 /// The call depth a recursion is followed to: `lane_facts::recursion_cycle` weighs a cycle through
 /// more functions than this as straight-line code.
