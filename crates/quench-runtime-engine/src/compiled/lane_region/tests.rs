@@ -79,70 +79,74 @@ fn inlined_capture_reads_require_an_admitted_invariant_callee() {
                 && matches!(unit.origins[pc], super::super::lane_unit::Origin::Inlined { .. })).collect();
         assert_eq!(captures.len(), if polymorphic { 0 } else { 2 }, "{source}\n{}", program.disassemble());
         if polymorphic { continue; }
-        let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-        let addresses = LaneHelper::addresses();
-        let region = lower(&program, caller as u32, &unit, LaneHelpers::Process(addresses),
-            &[], &Default::default(), VmFacts::STATIC, &[], &BTreeMap::new(), &[], &*isa, &NO_ENTRY_FIELDS, &[], (&[], &[], &[]), &[], &[], Coverage::PrefixFrom(header), Completion::Body, ElementViews::Dense, true).expect("capture loop region");
-        let function = region.function;
-        let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
-        let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
-        let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
-        loops.compute(&function, &cfg, &dom);
-        let calls: Vec<_> = function.layout.blocks().flat_map(|block|
-            function.layout.block_insts(block).map(move |inst| (block, inst))).filter(|&(_, inst)| {
-                if function.dfg.insts[inst].opcode() != ir::Opcode::CallIndirect { return false; }
-                let target = function.dfg.resolve_aliases(function.dfg.inst_args(inst)[0]);
-                let ir::ValueDef::Result(target, _) = function.dfg.value_def(target) else { return false };
-                matches!(function.dfg.insts[target], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm }
-                    if imm.bits() as usize == addresses[LaneHelper::FunctionCapture as usize] as usize)
-            }).collect();
-        assert_eq!(calls.len(), captures.len(), "one shared capture projection per entry read");
-        for (block, _) in calls {
-            assert!(loops.innermost_loop(block).is_none(), "capture admission must precede the loop");
-        }
-        let body: Vec<_> = function.layout.blocks().filter(|&block| loops.innermost_loop(block).is_some())
-            .flat_map(|block| function.layout.block_insts(block)).collect();
-        assert!(!body.iter().any(|&inst| matches!(function.dfg.insts[inst],
-            ir::InstructionData::FloatCompare { cond: FloatCC::Equal, .. })),
-            "the admitted equality capture must not decode or compare f64 in the loop: {function}");
-        let entry_projection = |value| {
-            let mut pending = vec![value];
-            let mut seen = BTreeSet::new();
-            let mut origin = None;
-            while let Some(value) = pending.pop() {
-                let value = function.dfg.resolve_aliases(value);
-                if !seen.insert(value) { continue; }
-                match function.dfg.value_def(value) {
-                    ir::ValueDef::Param(block, index) => {
-                        let before = pending.len();
-                        for predecessor in cfg.pred_iter(block) {
-                            for branch in function.dfg.insts[predecessor.inst]
-                                .branch_destination(&function.dfg.jump_tables, &function.dfg.exception_tables) {
-                                if branch.block(&function.dfg.value_lists) == block {
-                                    let Some(value) = branch.args(&function.dfg.value_lists).nth(index)
-                                        .and_then(|arg| arg.as_value()) else { return false };
-                                    pending.push(value);
-                                }
+        assert_entry_projection_admitted(source, &program, caller, &unit, header, captures.len());
+    }
+}
+
+fn assert_entry_projection_admitted(source: &str, program: &ResidualProgram, caller: usize, unit: &super::super::lane_unit::Unit, header: usize, captures: usize) {
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let addresses = LaneHelper::addresses();
+    let region = lower(&program, caller as u32, &unit, LaneHelpers::Process(addresses),
+        &[], &Default::default(), VmFacts::STATIC, &[], &BTreeMap::new(), &[], &*isa, &NO_ENTRY_FIELDS, &[], (&[], &[], &[]), &[], &[], Coverage::PrefixFrom(header), Completion::Body, ElementViews::Dense, true).expect("capture loop region");
+    let function = region.function;
+    let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
+    let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
+    let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
+    loops.compute(&function, &cfg, &dom);
+    let calls: Vec<_> = function.layout.blocks().flat_map(|block|
+        function.layout.block_insts(block).map(move |inst| (block, inst))).filter(|&(_, inst)| {
+            if function.dfg.insts[inst].opcode() != ir::Opcode::CallIndirect { return false; }
+            let target = function.dfg.resolve_aliases(function.dfg.inst_args(inst)[0]);
+            let ir::ValueDef::Result(target, _) = function.dfg.value_def(target) else { return false };
+            matches!(function.dfg.insts[target], ir::InstructionData::UnaryImm { opcode: ir::Opcode::Iconst, imm }
+                if imm.bits() as usize == addresses[LaneHelper::FunctionCapture as usize] as usize)
+        }).collect();
+    assert_eq!(calls.len(), captures, "one shared capture projection per entry read");
+    for (block, _) in calls {
+        assert!(loops.innermost_loop(block).is_none(), "capture admission must precede the loop");
+    }
+    let body: Vec<_> = function.layout.blocks().filter(|&block| loops.innermost_loop(block).is_some())
+        .flat_map(|block| function.layout.block_insts(block)).collect();
+    assert!(!body.iter().any(|&inst| matches!(function.dfg.insts[inst],
+        ir::InstructionData::FloatCompare { cond: FloatCC::Equal, .. })),
+        "the admitted equality capture must not decode or compare f64 in the loop: {function}");
+    let entry_projection = |value| {
+        let mut pending = vec![value];
+        let mut seen = BTreeSet::new();
+        let mut origin = None;
+        while let Some(value) = pending.pop() {
+            let value = function.dfg.resolve_aliases(value);
+            if !seen.insert(value) { continue; }
+            match function.dfg.value_def(value) {
+                ir::ValueDef::Param(block, index) => {
+                    let before = pending.len();
+                    for predecessor in cfg.pred_iter(block) {
+                        for branch in function.dfg.insts[predecessor.inst]
+                            .branch_destination(&function.dfg.jump_tables, &function.dfg.exception_tables) {
+                            if branch.block(&function.dfg.value_lists) == block {
+                                let Some(value) = branch.args(&function.dfg.value_lists).nth(index)
+                                    .and_then(|arg| arg.as_value()) else { return false };
+                                pending.push(value);
                             }
                         }
-                        if pending.len() == before { return false; }
                     }
-                    ir::ValueDef::Result(inst, _) if function.dfg.insts[inst].opcode() == ir::Opcode::Ireduce
-                        && function.layout.inst_block(inst).is_some_and(|block| loops.innermost_loop(block).is_none()) => {
-                            if origin.is_some_and(|other| other != value) { return false; }
-                            origin = Some(value);
-                        }
-                    _ => return false,
+                    if pending.len() == before { return false; }
                 }
+                ir::ValueDef::Result(inst, _) if function.dfg.insts[inst].opcode() == ir::Opcode::Ireduce
+                    && function.layout.inst_block(inst).is_some_and(|block| loops.innermost_loop(block).is_none()) => {
+                        if origin.is_some_and(|other| other != value) { return false; }
+                        origin = Some(value);
+                    }
+                _ => return false,
             }
-            origin.is_some()
-        };
-        assert!(body.iter().any(|&inst| {
-            let ir::InstructionData::IntCompare { cond: IntCC::Equal, args, .. } = function.dfg.insts[inst]
-                else { return false };
-            args.into_iter().any(|value| function.dfg.value_type(value) == types::I32 && entry_projection(value))
-        }), "an entry-projected I32 capture must feed the native equality: {function}");
-    }
+        }
+        origin.is_some()
+    };
+    assert!(body.iter().any(|&inst| {
+        let ir::InstructionData::IntCompare { cond: IntCC::Equal, args, .. } = function.dfg.insts[inst]
+            else { return false };
+        args.into_iter().any(|value| function.dfg.value_type(value) == types::I32 && entry_projection(value))
+    }), "an entry-projected I32 capture must feed the native equality: {function}");
 }
 
 #[test]
