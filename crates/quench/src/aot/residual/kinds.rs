@@ -207,6 +207,22 @@ pub(super) fn analyze(program: &ResidualProgram, kind: quench_runtime::SourceKin
 /// The kinds of `program` with its functions' instructions `bodies`, whose entry is `kind`.
 fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies, kind: quench_runtime::SourceKind) -> Result<Analysis, String> {
     let entry = module_body(program, kind)?;
+    // One await of a non-thenable at the top level resumes before any other job can run, so it
+    // folds (ops::await_value). A second suspension, or one inside a called function, interleaves
+    // with the first's continuation and needs the resume frame this projection does not have.
+    let mut awaits = 0;
+    let mut awaited_in = None;
+    for index in 0..program.function_count() as u32 {
+        for instruction in program.function(index as usize).instructions() {
+            if instruction.op() == Op::Await {
+                awaits += 1;
+                awaited_in = Some(index);
+            }
+        }
+    }
+    if awaits > 1 || awaited_in.is_some_and(|function| function != entry) {
+        return Err("a suspension other than one top-level await".into());
+    }
     let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? = Some(FunctionKinds::called(params, Val::Undefined));
@@ -469,6 +485,13 @@ mod tests {
         let program = quench_runtime::Engine::specialize_module_unspecialized(
             "const x = await 1; console.log(x + process.argv.length);", "await.mjs").unwrap();
         analyze(&program, quench_runtime::SourceKind::Module).unwrap();
+    }
+
+    /// A second suspension interleaves with the first's continuation, so the fold is unsound.
+    #[test]
+    fn more_than_one_await_needs_the_suspension_frame() {
+        let program = quench_runtime::Engine::specialize_module_unspecialized("await 1; await 2;", "twice.mjs").unwrap();
+        assert!(analyze(&program, quench_runtime::SourceKind::Module).is_err());
     }
 
     #[test]
