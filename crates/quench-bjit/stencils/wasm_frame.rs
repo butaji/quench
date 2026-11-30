@@ -14,7 +14,7 @@ use crate::staged::wasm_instance::Storage;
 use crate::staged::wasm_memory::Access;
 use crate::wasm::WasmType;
 use crate::WasmTrap;
-use crate::words::{HOLE_B, HOLE_FOURTH, Out, S, hole64, slot};
+use crate::words::{FLOAT_REGISTERS, HIGH_SHIFT, HOLE_B, HOLE_FOURTH, MEMORY_LENGTH_SLOT, Out, S, SPARE_PIN_SLOT, hole64, slot};
 
 /// The low 32 bits of a packed hole: the first of two 32-bit values in one word.
 #[inline(always)]
@@ -25,7 +25,7 @@ pub(crate) const fn low(word: u64) -> u32 {
 /// The high 32 bits of a packed hole: the second of two 32-bit values in one word.
 #[inline(always)]
 pub(crate) const fn high(word: u64) -> u32 {
-    (word >> 32) as u32
+    (word >> HIGH_SHIFT) as u32
 }
 
 /// The integer width a `W` code names: `W32` is i32, any other i64.
@@ -90,7 +90,7 @@ pub(crate) fn trap(mut s: S, trap: WasmTrap) -> Out {
 /// load and store rows read them (`reload_memory` keeps them current after a call).
 #[inline(always)]
 pub(crate) fn memory_of(s: &S) -> StencilMemory {
-    StencilMemory { base: s.p[1] as *mut u8, length: s.p[2] as u64 }
+    StencilMemory { base: s.p[1] as *mut u8, length: s.p[MEMORY_LENGTH_SLOT] as u64 }
 }
 
 /// The context's global area: the context plus hole FOURTH's offset of `globals` (`wasm_rows_global.rs`).
@@ -121,13 +121,13 @@ pub(crate) unsafe fn restore_memory(s: &mut S) {
     unsafe {
         let header = s.frame as *const usize;
         s.p[1] = *header.add(super::FRAME_BASE_WORD);
-        s.p[2] = *header.add(super::FRAME_LENGTH_WORD);
+        s.p[MEMORY_LENGTH_SLOT] = *header.add(super::FRAME_LENGTH_WORD);
     }
     // Wasm rows keep nothing in the other pins (the status pin is written only on a leave), so
     // a call row hands them on as constants: the call need not save them around itself.
     s.p[0] = 0;
-    s.p[3] = 0;
-    s.f = [0.0; 8];
+    s.p[SPARE_PIN_SLOT] = 0;
+    s.f = [0.0; FLOAT_REGISTERS];
 }
 
 /// The vector in the two frame words at hole `H`'s offset, low word first (a v128 register's
