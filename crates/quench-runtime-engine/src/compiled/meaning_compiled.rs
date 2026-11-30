@@ -253,8 +253,12 @@ pub(crate) fn loads_frame_local(instruction: WideInstruction) -> bool {
 pub(crate) fn stitchable(instruction: WideInstruction) -> bool {
     is_move(instruction) || is_to_numeric(instruction) || is_binary_arithmetic(instruction)
         || is_inc_dec(instruction) || is_unary(instruction) || is_jump_binary_false(instruction)
-        || is_jump_true(instruction) || is_jump_false(instruction) || is_jump(instruction)
-        || is_return(instruction) || is_load_capture(instruction)
+        || is_jump_true(instruction) || is_jump_false(instruction) || stitchable_control(instruction)
+}
+
+/// The jumps, returns, capture reads and constant loads a stitched inline admits (`stitchable`).
+fn stitchable_control(instruction: WideInstruction) -> bool {
+    is_jump(instruction) || is_return(instruction) || is_load_capture(instruction)
         || quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction).is_some()
 }
 

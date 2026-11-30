@@ -51,12 +51,10 @@ pub(crate) fn view_in_lane<'a>(vm: &Vm, _function: u32, code: &Function, constan
 fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static quench_runtime::vm::tier_policy::Tiers) -> LaneView {
     let count = function.code.len();
     let records = Records::new(body_records(function, constants), false);
-    let mut entries = vec![0u64; count.div_ceil(u64::BITS as usize)];
-    if let Some(first) = entries.first_mut() { *first = 1; }
     let base = records.base();
     LaneView {
         records,
-        entries: entries.into_boxed_slice(),
+        entries: first_entry_bits(count),
         tiers,
         memory_register: None,
         activation: ActivationShape::of(function),
@@ -83,6 +81,14 @@ fn ahead_lane_view(function: &Function, constants: &[Value], tiers: &'static que
         proven_counters: Box::new([]),
         speculative_registers: Box::new([]),
     }
+}
+
+/// The entry bits of a body of `count` records: only its first record is an entry.
+#[cfg(not(feature = "jit"))]
+fn first_entry_bits(count: usize) -> Box<[u64]> {
+    let mut entries = vec![0u64; count.div_ceil(u64::BITS as usize)];
+    if let Some(first) = entries.first_mut() { *first = 1; }
+    entries.into_boxed_slice()
 }
 
 /// The body's records without handlers: the bytecode's result, operands and immediate metadata,

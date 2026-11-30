@@ -97,6 +97,16 @@ pub(crate) fn construction_plans(unit: &lane_unit::Unit, function: u32, plan: &d
     construction_sites(unit, function).filter_map(|site| Some((site, plan(site.0, site.1)?))).collect()
 }
 
+/// The names of the functions `unit` sets, as `vm` names them now (`FactTables::of`).
+fn name_facts(vm: &Vm, unit: &lane_unit::Unit, tables: &mut FactTables) {
+    for instruction in &unit.instructions {
+        if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::SetFunctionName) {
+            let key = (instruction.cache_site_index(), instruction.atom_index());
+            if let Some(name) = vm.native_function_name(key.0, key.1) { tables.names.insert(key, name); }
+        }
+    }
+}
+
 impl FactTables {
     /// What `vm` answers now to the questions `function`'s lowering of `unit` may ask;
     /// `construct` names a construction's scalar plan.
@@ -118,12 +128,7 @@ impl FactTables {
                 if vm.shape_is_stable(shape) { tables.stable_shapes.insert(shape); }
             }
         }
-        for instruction in &unit.instructions {
-            if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::SetFunctionName) {
-                let key = (instruction.cache_site_index(), instruction.atom_index());
-                if let Some(name) = vm.native_function_name(key.0, key.1) { tables.names.insert(key, name); }
-            }
-        }
+        name_facts(vm, unit, &mut tables);
         tables.own_constants = vm.own_constants();
         tables.construct_plans = construction_plans(unit, function, construct);
         tables.root_program = vm.active_program;

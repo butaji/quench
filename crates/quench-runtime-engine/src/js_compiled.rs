@@ -86,19 +86,29 @@ fn scanned_function_candidate(function: &Function, program: &ResidualProgram) ->
         && eligible(function, program)
 }
 
-pub(crate) fn eligible(function: &Function, program: &quench_runtime::bytecode::ResidualProgram) -> bool {
+/// Whether `function` is a kind of function this tier does not compile (`eligible`).
+fn unsupported_kind(function: &Function) -> bool {
     // An arrow's `this` is its environment's, which this tier does not bind.
-    if function.parent.is_none()
+    function.parent.is_none()
         || function.is_arrow
         || function.is_async
         || function.is_generator
         || function.is_class_constructor
         || function.derived_constructor
         || function.class_initializer
-        || function.instance_initializer().is_some()
+        || unsupported_members(function)
+}
+
+/// Whether `function`'s members or parameters are ones this tier does not compile (`unsupported_kind`).
+fn unsupported_members(function: &Function) -> bool {
+    function.instance_initializer().is_some()
         || function.rest
         || !function.simple_parameters
         || !function.handlers.is_empty()
+}
+
+pub(crate) fn eligible(function: &Function, program: &quench_runtime::bytecode::ResidualProgram) -> bool {
+    if unsupported_kind(function)
         || (!function.plain_activation(program)
             && !activation_is_irrelevant(function))
     {

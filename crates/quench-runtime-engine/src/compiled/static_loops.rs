@@ -139,8 +139,16 @@ fn scalar(program: &ResidualProgram, values: &mut [Option<Value>], instruction: 
         }
         return;
     }
+    let value = scalar_value(program, values, instruction);
+    for register in super::lane_region::writes(instruction) {
+        values[usize::from(register)] = if register == instruction.result_register() { value } else { None };
+    }
+}
+
+/// The value a numeric record of the static tier computes from `values`, or `None` where it stays dynamic.
+fn scalar_value(program: &ResidualProgram, values: &mut [Option<Value>], instruction: WideInstruction) -> Option<Value> {
     let decoded = super::decoded(instruction);
-    let value = match () {
+    match () {
         _ if quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction).is_some() =>
             program.constants.get(instruction.constant_index()).and_then(facts::immediate),
         _ if matches!(decoded, Some(quench_runtime::staged::Operation::Move { .. })) => values.get(usize::from(instruction.register_b())).copied().flatten(),
@@ -162,9 +170,6 @@ fn scalar(program: &ResidualProgram, values: &mut [Option<Value>], instruction: 
             })
         }
         _ => None,
-    };
-    for register in super::lane_region::writes(instruction) {
-        values[usize::from(register)] = if register == instruction.result_register() { value } else { None };
     }
 }
 

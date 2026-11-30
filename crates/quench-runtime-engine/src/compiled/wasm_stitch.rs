@@ -40,9 +40,9 @@ pub(crate) const EXTRA_HOLE: usize = 3;
 /// The holes a plain row zeroes.
 const ZEROED_ROW_HOLES: usize = 3;
 /// The alignment of a Wasm frame, in bytes.
-const FRAME_ALIGN: u64 = 16;
+pub(crate) const FRAME_ALIGN: u64 = 16;
 /// The bytes a pushed return address takes.
-const RETURN_ADDRESS_BYTES: u64 = 8;
+pub(crate) const RETURN_ADDRESS_BYTES: u64 = 8;
 /// The vector words each register's entry zeroing covers.
 const VECTOR_WORDS_PER_REGISTER: u64 = 2;
 
