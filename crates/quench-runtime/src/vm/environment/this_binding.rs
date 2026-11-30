@@ -50,13 +50,29 @@ impl Vm {
         // The owning constructor's callers resolve none of its bindings: only its own
         // activation and those above it (arrows and eval code it encloses) can inherit the
         // update. Without a running owner, every activation is considered.
-        let first = owner
-            .and_then(|(program, function, _)| {
+        let first = self.first_inheriting_activation(owner.map(|(program, function, _)| (program, function)), frame);
+        self.propagate_lexical_this(first, frame, atom);
+        if let Some((program_id, function, parent)) = owner {
+            self.run_instance_initializer(program_id, function, parent, value)?;
+        }
+        Ok(())
+    }
+
+    /// The first activation that can inherit a lexical `this` update: the innermost activation of the
+    /// owning constructor (`owner`'s program and function) at or below `frame`, else every activation.
+    fn first_inheriting_activation(&self, owner: Option<(super::super::ProgramId, u32)>, frame: usize) -> usize {
+        owner
+            .and_then(|(program, function)| {
                 (0..=frame).rev().find(|&index| {
                     self.frames[index].program == program && self.frames[index].function == function
                 })
             })
-            .unwrap_or(0);
+            .unwrap_or(0)
+    }
+
+    /// Hands the `this` that `atom` now holds to the activations from `first` to `frame` that resolve
+    /// this through an environment.
+    fn propagate_lexical_this(&mut self, first: usize, frame: usize, atom: Atom) {
         for index in first..=frame {
             // An ordinary activation's receiver is authoritative even when it
             // omits unobservable lexical-this bindings. Only activations that
@@ -68,24 +84,27 @@ impl Vm {
                 self.frames[index].this = value;
             }
         }
-        if let Some((program_id, function, parent)) = owner {
-            let program = self
-                .programs
-                .get(program_id)
-                .ok_or_else(|| JsError("constructor program is unavailable".into()))?;
-            if let Some(initializer) = program.function(function as usize).instance_initializer() {
-                let previous = self.replace_active_program(program_id);
-                let result = self.call_user(
-                    &program,
-                    initializer,
-                    parent,
-                    value,
-                    &[],
-                    CallContext::Internal,
-                );
-                self.set_active_program(previous);
-                result?;
-            }
+    }
+
+    /// Runs the instance initializer of the constructor `function` of `program_id`, if it has one, on
+    /// the receiver `value`.
+    fn run_instance_initializer(&mut self, program_id: super::super::ProgramId, function: u32, parent: Value, value: Value) -> Result<(), JsError> {
+        let program = self
+            .programs
+            .get(program_id)
+            .ok_or_else(|| JsError("constructor program is unavailable".into()))?;
+        if let Some(initializer) = program.function(function as usize).instance_initializer() {
+            let previous = self.replace_active_program(program_id);
+            let result = self.call_user(
+                &program,
+                initializer,
+                parent,
+                value,
+                &[],
+                CallContext::Internal,
+            );
+            self.set_active_program(previous);
+            result?;
         }
         Ok(())
     }
