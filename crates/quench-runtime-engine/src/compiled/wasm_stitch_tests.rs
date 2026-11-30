@@ -51,16 +51,27 @@ fn module() -> quench_runtime::WasmModule {
 
 type Entry = unsafe extern "C" fn(*mut CallContext, u64, u64, *const u64, *mut u64) -> u32;
 
+/// The constant at `at` in `program`, as the 64-bit bits the stitched rows read.
+fn stitched_constant(vm: &Vm, program: ProgramId, at: usize) -> Option<u64> {
+    let value = vm.programs.constant(program, at)?;
+    Some(vm.decode_bits64(value).unwrap_or(u64::from(value.wasm_bits32())))
+}
+
+/// Places stitched code bytes in executable memory, returning the memory and its entry routine.
+fn place_entry(bytes: &[u8]) -> (CodeMemory, Entry) {
+    let memory = CodeMemory::new(bytes).expect("code memory");
+    // SAFETY: the code begins with the entry routine, which takes the `WasmEntry` ABI.
+    let entry = unsafe { std::mem::transmute::<*const u8, Entry>(memory.pointer()) };
+    (memory, entry)
+}
+
 /// Function `index` of `module` stitched and placed, as its entry, with its code kept alive.
 fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (CodeMemory, Entry) {
     // A module without globals binds its memory at slot 0.
     let memory_slot = (!module.memories.is_empty()).then_some(module.globals.len() as u32);
     let program = vm.programs.find_shared(&module.program).expect("an instantiated module");
     let code = vm.programs.get(program).expect("its program");
-    let constant = |at: usize| {
-        let value = vm.programs.constant(program, at)?;
-        Some(vm.decode_bits64(value).unwrap_or(u64::from(value.wasm_bits32())))
-    };
+    let constant = |at: usize| stitched_constant(vm, program, at);
     let function = code.function(index);
     let params = function.params as usize;
     let no_callee = |_: usize| None;
@@ -92,11 +103,7 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
         vector_constant: &no_vector,
         vector_move: &no_move,
     };
-    let bytes = stitch(function, params, true, &world).expect("rows for every instruction");
-    let memory = CodeMemory::new(&bytes).expect("code memory");
-    // SAFETY: the code begins with the entry routine, which takes the `WasmEntry` ABI.
-    let entry = unsafe { std::mem::transmute::<*const u8, Entry>(memory.pointer()) };
-    (memory, entry)
+    place_entry(&stitch(function, params, true, &world).expect("rows for every instruction"))
 }
 
 fn run(entry: Entry, arguments: &[u64]) -> Result<u64, u32> {
