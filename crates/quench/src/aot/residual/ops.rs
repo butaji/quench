@@ -352,10 +352,23 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
         Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
         Val::HostFunction(super::kinds::HostFunction::ReadlineCreateInterface) => Ok(Val::Readline),
         Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion) => Ok(Val::Line),
+        Val::HostFunction(super::kinds::HostFunction::ReadlineOn) => {
+            let event = arguments.first().ok_or("a listener without an event")?;
+            let callback = arguments.get(1).ok_or("a listener without a callback")?;
+            let (Val::Text(event), Val::Closure(function)) = (event, callback) else {
+                return Err(format!("a listener of {event:?} and {callback:?}"));
+            };
+            let params = match event.as_ref() {
+                "line" => vec![Val::Line],
+                "close" => Vec::new(),
+                other => return Err(format!("a readline event {other:?}")),
+            };
+            calls.push((*function, params, Val::Undefined));
+            Ok(Val::Undefined)
+        }
         Val::HostFunction(
             super::kinds::HostFunction::ReadlineSetPrompt
             | super::kinds::HostFunction::ReadlinePrompt
-            | super::kinds::HostFunction::ReadlineOn
             | super::kinds::HostFunction::ReadlineClose,
         ) => Ok(Val::Undefined),
         Val::Unset => Ok(Val::Unset),

@@ -10,6 +10,11 @@ const STDOUT: i32 = 1;
 
 static mut LINE: [u8; LINE_BYTES] = [0; LINE_BYTES];
 
+/// The longest prompt the host keeps, and the prompt a `setPrompt`/`prompt` pair writes.
+const PROMPT_BYTES: usize = 4096;
+static mut PROMPT: [u8; PROMPT_BYTES] = [0; PROMPT_BYTES];
+static mut PROMPT_LENGTH: usize = 0;
+
 /// Writes `prompt`, reads one line from standard input without its newline, and returns its
 /// bytes with their length in `length`.
 ///
@@ -39,3 +44,35 @@ pub unsafe extern "C" fn quench_readline_question(prompt: *const u8, prompt_leng
 /// A `readline` interface's close: the host keeps no state across it.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_readline_close() {}
+
+/// The prompt a `setPrompt` starts from: empty.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_readline_prompt_clear() {
+    // SAFETY: the run's one thread owns the prompt.
+    unsafe { PROMPT_LENGTH = 0 };
+}
+
+/// Appends `length` bytes at `bytes` to the prompt.
+///
+/// # Safety
+/// `bytes` must address `length` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_readline_prompt_text(bytes: *const u8, length: usize) {
+    // SAFETY: the caller's contract.
+    let text = unsafe { core::slice::from_raw_parts(bytes, length) };
+    // SAFETY: the run's one thread owns the prompt.
+    unsafe {
+        for &byte in text {
+            if PROMPT_LENGTH == PROMPT_BYTES { break; }
+            PROMPT[PROMPT_LENGTH] = byte;
+            PROMPT_LENGTH += 1;
+        }
+    }
+}
+
+/// Writes the prompt to standard output, as `rl.prompt()` does.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_readline_prompt() {
+    // SAFETY: the prompt is written and read on the run's one thread.
+    unsafe { super::quench_put(STDOUT, (&raw const PROMPT).cast(), PROMPT_LENGTH) };
+}

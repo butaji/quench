@@ -23,7 +23,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 14] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 17] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -38,6 +38,9 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 14] = [
     ("quench_arena_release", &[T::P], &[]),
     ("quench_readline_question", &[T::P, T::I64, T::P], &[T::P]),
     ("quench_readline_close", &[], &[]),
+    ("quench_readline_prompt_clear", &[], &[]),
+    ("quench_readline_prompt_text", &[T::P, T::I64], &[]),
+    ("quench_readline_prompt", &[], &[]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -57,6 +60,9 @@ pub(super) enum Edge {
     ArenaRelease,
     ReadlineQuestion,
     ReadlineClose,
+    ReadlinePromptClear,
+    ReadlinePromptText,
+    ReadlinePrompt,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).

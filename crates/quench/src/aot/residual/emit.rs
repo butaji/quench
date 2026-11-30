@@ -345,6 +345,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
+            Op::StringConcat => { self.string_concat(pc, state, instruction)?; Held::Known }
             Op::Move | Op::Await => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,
@@ -424,6 +425,18 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let constants = [ops::constant_number(&cx, instruction.operand_b()), ops::constant_number(&cx, instruction.operand_c())];
         let arith = ops::arith(instruction.binary_operator(), &left_kind, &right_kind, constants).ok_or("a binary operator")?;
         Ok(self.arith(arith, (a, ra), (c, rc)))
+    }
+
+    /// A `StringConcat`: each register of the window in order, held where a `+`'s pieces are
+    /// held so a host call that takes the string can write them (`readline.prompt`).
+    fn string_concat(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
+        let window = instruction.register_window();
+        for at in 0..window.count {
+            let kind = kinds::register(state, window.base + at)?;
+            let held = self.read(usize::from(window.base + at), &kind);
+            self.capture(pc as u32, at as u8, held);
+        }
+        Ok(())
     }
 
     fn capture(&mut self, pc: u32, side: u8, held: Held) {

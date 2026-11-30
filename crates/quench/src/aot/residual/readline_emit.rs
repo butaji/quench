@@ -2,8 +2,8 @@
 //! interface is the process's own stdin/stdout), `question` writes its prompt and returns the
 //! line the host read, and `close` ends the interface.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, HostFunction, Val};
-use super::lower::Edge;
+use super::kinds::{self, HostFunction, Piece, Val};
+use super::lower::{Edge, Key};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData, types};
 
@@ -22,8 +22,53 @@ impl Emitter<'_, '_> {
                 self.edge_call(Edge::ReadlineClose, &[]);
                 Ok(Held::Known)
             }
+            HostFunction::ReadlineSetPrompt => self.set_prompt(state, instruction),
+            HostFunction::ReadlinePrompt => {
+                self.edge_call(Edge::ReadlinePrompt, &[]);
+                Ok(Held::Known)
+            }
             other => Err(format!("a host call of {other:?} this projection does not emit")),
         }
+    }
+
+    /// `setPrompt(prompt)`: the host's prompt buffer becomes the string's pieces.
+    fn set_prompt(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+        let window = instruction.call_window();
+        let prompt = if window.count > 0 { kinds::register(state, window.base)? } else { Val::Undefined };
+        self.edge_call(Edge::ReadlinePromptClear, &[]);
+        self.append_prompt(prompt)?;
+        Ok(Held::Known)
+    }
+
+    /// Appends `prompt`'s pieces to the host's prompt buffer: known text from the data section,
+    /// a line or argument's bytes from the variables a `+`/template captured.
+    fn append_prompt(&mut self, prompt: Val) -> Result<(), String> {
+        match prompt {
+            Val::Text(text) => self.append_prompt_text(&text),
+            Val::Concat(pieces) => {
+                for piece in pieces.iter() {
+                    match piece {
+                        Piece::Text(text) => self.append_prompt_text(text)?,
+                        Piece::Value { pc, side, kind: Val::Line | Val::Argument } => {
+                            let bytes = self.piece(Key::PieceBytes(*pc, *side));
+                            let length = self.piece(Key::PieceLength(*pc, *side));
+                            self.edge_call(Edge::ReadlinePromptText, &[bytes, length]);
+                        }
+                        Piece::Value { kind, .. } => return Err(format!("a prompt piece of {kind:?}")),
+                    }
+                }
+                Ok(())
+            }
+            other => Err(format!("a prompt of {other:?}")),
+        }
+    }
+
+    fn append_prompt_text(&mut self, text: &str) -> Result<(), String> {
+        let pointer = self.module.pointer;
+        let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
+        let length = self.b.ins().iconst(types::I64, text.len() as i64);
+        self.edge_call(Edge::ReadlinePromptText, &[bytes, length]);
+        Ok(())
     }
 
     /// `question(prompt)`: the host writes the prompt and answers with the line it read.
