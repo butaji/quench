@@ -99,16 +99,32 @@ impl Lowering<'_, '_> {
         // A store of a held global slot (`global_cell`) writes a `Mutable` cell that no code folds, of a global object
         // no object inherits from: it neither stores nor reads a fact a field store could retire.
         let slots = self.loop_global_slots(header, end);
-        let reads = matches!(global, Some((_, false))) || self.unit.instructions[header..=end].iter().any(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })));
+        let reads = self.loop_reads_stable(global, header, end);
         // A store may write a prototype's field that a read's folded holder value names, which the inline
         // store does not retire; a loop that both stores and reads a Stable fact holds none.
         let folds = reads || stores || slots;
-        let stable = folds && !(stores && reads) && (header..=end).all(|pc| self.keeps_stable_facts(pc, self.unit.instructions[pc]));
+        let stable = folds && !(stores && reads) && self.loop_keeps_stable_facts(header, end);
+        self.hold_stable_loop(state, (header, end), (stable, global), stores || slots);
+    }
+
+    /// Whether loop `header..=end` reads a Stable fact: a Stable global read of a realm the loop does not hold, or a field read.
+    fn loop_reads_stable(&self, global: Option<((Value, i32), bool)>, header: usize, end: usize) -> bool {
+        matches!(global, Some((_, false))) || self.unit.instructions[header..=end].iter().any(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })))
+    }
+
+    /// Whether every instruction of loop `header..=end` keeps the Stable facts (`keeps_stable_facts`).
+    fn loop_keeps_stable_facts(&self, header: usize, end: usize) -> bool {
+        (header..=end).all(|pc| self.keeps_stable_facts(pc, self.unit.instructions[pc]))
+    }
+
+    /// Holds the Stable facts `hoist_stable` found for loop `(header, end)`: the invalidation word where the loop is stable,
+    /// the specialized hold where it stores or writes a slot (`writes_slots`), and the realm's test where it reads one.
+    fn hold_stable_loop(&mut self, state: &mut State, (header, end): (usize, usize), (stable, global): (bool, Option<((Value, i32), bool)>), writes_slots: bool) {
         if !(stable || global.is_some()) || !self.enters_only_at_header(header, end) { return; }
         let exit = self.guard_exit_for(state, header as u32, ExitFact::Global);
         if stable && !state.proofs.stable { self.read_invalidation(state, exit); }
         // A loop whose stores all leave on a miss runs no store that could unset `stores_specialized`.
-        let specialized = stable && (stores || slots);
+        let specialized = stable && writes_slots;
         if specialized { self.hold_specialized(state, exit); }
         if let Some((realm, _)) = global.filter(|_| !state.proofs.realm) { self.test_realm(state, exit, realm); }
         self.hold_in_loop(header, end, stable, global.is_some(), specialized);
