@@ -359,6 +359,17 @@ impl Vm {
         {
             return None;
         }
+        let (slot, distance) = self.walk_shape_chain_for_key(shape, key);
+        if distance >= SHAPE_INDEX_WALK_DISTANCE {
+            self.note_long_shape_walk(shape);
+        }
+        slot
+    }
+
+    /// Walks the transitions from `shape` back to the one that added or deleted `key`: the slot it
+    /// added (`None` for a delete, or no transition for the key), and how many transitions the walk
+    /// passed.
+    fn walk_shape_chain_for_key(&self, shape: u32, key: PropertyKey) -> (Option<usize>, usize) {
         let mut current = Some(shape);
         let mut distance = 0;
         let slot = loop {
@@ -386,10 +397,7 @@ impl Vm {
             }
             distance += 1;
         };
-        if distance >= SHAPE_INDEX_WALK_DISTANCE {
-            self.note_long_shape_walk(shape);
-        }
-        slot
+        (slot, distance)
     }
     /// A shape whose lookups repeatedly walk long transition chains (such as
     /// the global object or a builtin prototype) gets its lookup index. The
@@ -1055,6 +1063,37 @@ impl Vm {
         self.invalidate_field_caches();
         self.invalidate_method_caches_for_key(key);
     }
+    /// The own attributes each key of `update_property_attributes` holds on `object` (of the shape
+    /// `original`), with the slot that holds it, if any.
+    fn current_key_attributes(&self, object: Value, original: u32, keys: &[PropertyKey]) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
+        keys.iter()
+            .map(|&key| {
+                let slot = self.property_shape_slot(original, key);
+                let current = slot
+                    .and_then(|slot| self.slot_attributes(self.object_data(object)?, slot))
+                    .or_else(|| self.property_attributes(object, key))
+                    .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
+                (key, slot, current)
+            })
+            .collect::<Vec<_>>()
+    }
+
+    /// The shape `update_property_attributes` moves `object` to, from `shape`, when the own slot
+    /// `slot` of `key` changes its attributes from `current` to `attributes`.
+    fn redescribe_slot(&mut self, object: Value, shape: u32, key: PropertyKey, slot: usize, current: PropertyAttributes, attributes: PropertyAttributes) -> u32 {
+        let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
+        let next = self.append_cached_shape_transition(
+            shape,
+            ShapeTransition::Descriptor {
+                slot: slot as u32,
+                attributes: recorded,
+            },
+        );
+        self.store_accessor_slot(object, slot, Some(current), attributes, recorded);
+        self.invalidate_method_caches_for_key(key);
+        next
+    }
+
     /// `set_property_attributes` of each of `keys` (distinct) to `update` of its current
     /// attributes. A descriptor transition moves no slot and changes no other key, so every
     /// slot and current attribute set is read from the shape the object starts with, and the
@@ -1068,17 +1107,7 @@ impl Vm {
         let Some(original) = self.object_data(object).map(Object::shape) else {
             return;
         };
-        let resolved = keys
-            .iter()
-            .map(|&key| {
-                let slot = self.property_shape_slot(original, key);
-                let current = slot
-                    .and_then(|slot| self.slot_attributes(self.object_data(object)?, slot))
-                    .or_else(|| self.property_attributes(object, key))
-                    .unwrap_or(DEFAULT_PROPERTY_ATTRIBUTES);
-                (key, slot, current)
-            })
-            .collect::<Vec<_>>();
+        let resolved = self.current_key_attributes(object, original, keys);
         let mut shape = original;
         // Field caches read descriptors held outside shapes; one invalidation after the
         // loop covers every key it records, since nothing reads the caches meanwhile.
@@ -1088,16 +1117,7 @@ impl Vm {
             match slot {
                 Some(_) if attributes == current => {}
                 Some(slot) => {
-                    let recorded = ShapeAttributes::record(attributes, &mut self.shape_accessors);
-                    shape = self.append_cached_shape_transition(
-                        shape,
-                        ShapeTransition::Descriptor {
-                            slot: slot as u32,
-                            attributes: recorded,
-                        },
-                    );
-                    self.store_accessor_slot(object, slot, Some(current), attributes, recorded);
-                    self.invalidate_method_caches_for_key(key);
+                    shape = self.redescribe_slot(object, shape, key, slot, current, attributes);
                 }
                 None => {
                     self.insert_descriptor(object, key, attributes);
@@ -1454,25 +1474,8 @@ impl Vm {
                     })?
                 }
                 crate::bytecode::LiteralStep::Int(value) => Value::integer(value),
-                crate::bytecode::LiteralStep::Array(count) => {
-                    let elements = values.split_off(values.len() - count as usize);
-                    self.heap.alloc_array(crate::heap::ArrayObject::new(
-                            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
-                            elements,
-                        ))
-                }
-                crate::bytecode::LiteralStep::Object(site) => {
-                    let shape = self.object_site_shape(program, site as usize);
-                    let count = program.object_sites[site as usize].atoms.len();
-                    let start = values.len() - count;
-                    let object = self.heap.alloc_object_with_properties(
-                        self.object_proto,
-                        shape,
-                        &values[start..],
-                    );
-                    values.truncate(start);
-                    object
-                }
+                crate::bytecode::LiteralStep::Array(count) => self.template_array_step(&mut values, count as usize),
+                crate::bytecode::LiteralStep::Object(site) => self.template_object_step(program, &mut values, site as usize),
                 crate::bytecode::LiteralStep::Json(start) => {
                     let text = program.data_literal_text(start).ok_or_else(|| {
                         JsError::validation("data literal is outside the program's source".into())
@@ -1483,6 +1486,27 @@ impl Vm {
             values.push(value);
         }
         Ok(values.pop().expect("a validated template leaves its literal"))
+    }
+
+    /// The array a `LiteralStep::Array` step makes of the last `count` values on the build stack,
+    /// which it takes off the stack.
+    fn template_array_step(&mut self, values: &mut Vec<Value>, count: usize) -> Value {
+        let elements = values.split_off(values.len() - count);
+        self.heap.alloc_array(crate::heap::ArrayObject::new(
+            Self::empty_object(self.array_prototype_for_realm(self.realm.globals)),
+            elements,
+        ))
+    }
+
+    /// The object a `LiteralStep::Object` step makes of the site's last values on the build stack,
+    /// which it takes off the stack.
+    fn template_object_step(&mut self, program: &ResidualProgram, values: &mut Vec<Value>, site: usize) -> Value {
+        let shape = self.object_site_shape(program, site);
+        let count = program.object_sites[site].atoms.len();
+        let start = values.len() - count;
+        let object = self.heap.alloc_object_with_properties(self.object_proto, shape, &values[start..]);
+        values.truncate(start);
+        object
     }
 
     /// Walks a literal site's transitions from the empty shape, recording the result when
@@ -4738,20 +4762,8 @@ impl Vm {
                     self.heap.root_value(key).unwrap(),
                 ],
             )?;
-            let descriptor = if current.is_undefined() {
-                super::object_descriptors::PropertyDescriptorRecord::data(
-                    self.heap.root_value(value).unwrap(),
-                )
-            } else {
-                if self.descriptor_field(p, current, self.runtime_atoms.get)?.is_some()
-                    || self.descriptor_field(p, current, self.runtime_atoms.set)?.is_some()
-                    || !self.descriptor_flag(current, self.runtime_atoms.writable)
-                {
-                    return Ok(false);
-                }
-                super::object_descriptors::PropertyDescriptorRecord::value(
-                    self.heap.root_value(value).unwrap(),
-                )
+            let Some(descriptor) = self.receiver_proxy_descriptor(p, current, value)? else {
+                return Ok(false);
             };
             self.define_own_property_record(
                 p,
@@ -4764,6 +4776,31 @@ impl Vm {
             self.heap.release_root(root);
         }
         outcome
+    }
+
+    /// The descriptor `set_receiver_proxy_data_property` defines with the rooted `value` over the
+    /// receiver's own descriptor `current`: the value alone for an absent property, or for an
+    /// existing writable data property. `None` where that existing property refuses the write.
+    fn receiver_proxy_descriptor(
+        &mut self,
+        p: &ResidualProgram,
+        current: Value,
+        value: crate::heap::RootId,
+    ) -> Result<Option<super::object_descriptors::PropertyDescriptorRecord>, JsError> {
+        if current.is_undefined() {
+            return Ok(Some(super::object_descriptors::PropertyDescriptorRecord::data(
+                self.heap.root_value(value).unwrap(),
+            )));
+        }
+        if self.descriptor_field(p, current, self.runtime_atoms.get)?.is_some()
+            || self.descriptor_field(p, current, self.runtime_atoms.set)?.is_some()
+            || !self.descriptor_flag(current, self.runtime_atoms.writable)
+        {
+            return Ok(None);
+        }
+        Ok(Some(super::object_descriptors::PropertyDescriptorRecord::value(
+            self.heap.root_value(value).unwrap(),
+        )))
     }
 
     pub(super) fn set_shape_property(
