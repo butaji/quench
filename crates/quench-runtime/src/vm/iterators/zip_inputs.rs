@@ -51,11 +51,11 @@ impl Vm {
     }
 
     /// The live values of `roots`, in order, that are still rooted.
-    fn zip_collect_roots(&self, roots: &[RootId]) -> Vec<Value> {
+    pub(super) fn zip_collect_roots(&self, roots: &[RootId]) -> Vec<Value> {
         roots.iter().filter_map(|root| self.heap.root_value(*root)).collect()
     }
 
-    fn zip_release_roots(&mut self, roots: Vec<RootId>) {
+    pub(super) fn zip_release_roots(&mut self, roots: Vec<RootId>) {
         roots.into_iter().for_each(|root| {
             self.heap.release_root(root);
         });
