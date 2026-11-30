@@ -50,8 +50,8 @@ const SUPPORT_READS_ARGUMENTS: bool = cfg!(any(
 
 /// Compiles the script `entry`, whose path the program sees as `process.argv[1]`, to a
 /// residual image at `output`: whether it did; `report` names why not.
-pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Value) -> Result<bool, String> {
-    match program_object(entry) {
+pub(super) fn compile(entry: &Path, kind: quench_runtime::SourceKind, output: &Path, work: &Path, report: &mut Value) -> Result<bool, String> {
+    match program_object(entry, kind) {
         Ok(object) => {
             super::strict::link_object(&object, output, work)?;
             report["residual"] = json!({"status": "image"});
@@ -66,26 +66,33 @@ pub(super) fn compile(entry: &Path, output: &Path, work: &Path, report: &mut Val
     }
 }
 
-fn program_object(entry: &Path) -> Result<Vec<u8>, String> {
+fn program_object(entry: &Path, kind: quench_runtime::SourceKind) -> Result<Vec<u8>, String> {
     if !SUPPORT_READS_ARGUMENTS {
         return Err("this target's support object reads no process arguments".into());
     }
-    let program = specialized(entry)?;
-    let analysis = kinds::analyze(&program)?;
+    let program = specialized(entry, kind)?;
+    let analysis = kinds::analyze(&program, kind)?;
     let path = std::fs::canonicalize(entry).map_err(|error| error.to_string())?;
     lower::object(&program, &analysis, &path.display().to_string(), &quench_runtime::vm::jit_backend::NativeTarget::default())
 }
 
-/// The program of the script `entry`, wrapped as a CommonJS module is (`kinds::module_body`).
-fn specialized(entry: &Path) -> Result<quench_runtime::ResidualProgram, String> {
+/// The program of `entry`: a module is specialized as the module it is, a script wrapped as a
+/// CommonJS module is (`kinds::module_body`).
+fn specialized(entry: &Path, kind: quench_runtime::SourceKind) -> Result<quench_runtime::ResidualProgram, String> {
     let source = std::fs::read_to_string(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
-    specialized_source(&source, &entry.display().to_string())
+    specialized_source(&source, &entry.display().to_string(), kind)
 }
 
-/// `source`, the text of the script `name`, specialized as a CommonJS module.
-fn specialized_source(source: &str, name: &str) -> Result<quench_runtime::ResidualProgram, String> {
-    let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, &source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
-    quench_runtime::Engine::specialize(&wrapped, name).map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
+/// `source`, the text of `name`, specialized in the form `kind` names.
+fn specialized_source(source: &str, name: &str, kind: quench_runtime::SourceKind) -> Result<quench_runtime::ResidualProgram, String> {
+    let program = match kind {
+        quench_runtime::SourceKind::Module => quench_runtime::Engine::specialize_module_unspecialized(source, name),
+        quench_runtime::SourceKind::Script | quench_runtime::SourceKind::Eval => {
+            let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, source, crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
+            quench_runtime::Engine::specialize(&wrapped, name)
+        }
+    };
+    program.map_err(|diagnostics| format!("{} diagnostics", diagnostics.len()))
 }
 
 /// Runs the script `entry` in this process as its residual program (`memory::run`, where this

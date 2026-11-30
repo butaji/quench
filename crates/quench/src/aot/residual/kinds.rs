@@ -196,17 +196,17 @@ const MOST_ROUNDS: usize = 64;
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
-pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
-    let first = analyze_bodies(program, super::bodies::Bodies::of(program))?;
+pub(super) fn analyze(program: &ResidualProgram, kind: quench_runtime::SourceKind) -> Result<Analysis, String> {
+    let first = analyze_bodies(program, super::bodies::Bodies::of(program), kind)?;
     match super::bodies::Bodies::unfolded(program, &first) {
-        Some(bodies) => Ok(analyze_bodies(program, bodies).unwrap_or(first)),
+        Some(bodies) => Ok(analyze_bodies(program, bodies, kind).unwrap_or(first)),
         None => Ok(first),
     }
 }
 
-/// The kinds of `program` with its functions' instructions `bodies`.
-fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies) -> Result<Analysis, String> {
-    let entry = module_body(program)?;
+/// The kinds of `program` with its functions' instructions `bodies`, whose entry is `kind`.
+fn analyze_bodies(program: &ResidualProgram, bodies: super::bodies::Bodies, kind: quench_runtime::SourceKind) -> Result<Analysis, String> {
+    let entry = module_body(program, kind)?;
     let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? = Some(FunctionKinds::called(params, Val::Undefined));
@@ -247,9 +247,13 @@ fn enter(functions: &mut [Option<FunctionKinds>], (callee, arguments, this): Cal
     Ok(changed)
 }
 
-/// The function a CommonJS wrapper's program makes and returns as its module body
+/// The function that holds the module body: a module's top level is function 0, and a script's
+/// program makes and returns it from the CommonJS wrapper
 /// (`host::shared_vm::commonjs::WRAPPER_PREFIX`).
-fn module_body(program: &ResidualProgram) -> Result<u32, String> {
+fn module_body(program: &ResidualProgram, kind: quench_runtime::SourceKind) -> Result<u32, String> {
+    if kind == quench_runtime::SourceKind::Module {
+        return Ok(0);
+    }
     let code: Vec<WideInstruction> = program.function(0).instructions().collect();
     match code.as_slice() {
         [make, rest @ ..] if make.op() == Op::MakeClosure && rest.iter().all(|i| matches!(i.op(), Op::LoadConst | Op::Return)) => Ok(make.imm()),
@@ -445,5 +449,21 @@ pub(super) fn register(state: &[Val], register: u16) -> Result<Val, String> {
         Some(Val::Top) => Err(format!("register {register} holds values of different kinds")),
         Some(value) => Ok(value.clone()),
         None => Err("a register past the frame".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A module's top level is its own entry function; a script's is what the CommonJS wrapper makes.
+    #[test]
+    fn a_module_entry_is_its_top_level_and_a_script_entry_is_the_wrapped_body() {
+        let module = quench_runtime::Engine::specialize_module_unspecialized("await 0;", "entry.mjs").unwrap();
+        assert_eq!(module_body(&module, quench_runtime::SourceKind::Module).unwrap(), 0);
+        let wrapped = [crate::host::shared_vm::commonjs::WRAPPER_PREFIX, "console.log(1);", crate::host::shared_vm::commonjs::WRAPPER_SUFFIX].concat();
+        let script = quench_runtime::Engine::specialize(&wrapped, "entry.js").unwrap();
+        let entry = module_body(&script, quench_runtime::SourceKind::Script).unwrap();
+        assert_ne!(entry, 0);
     }
 }

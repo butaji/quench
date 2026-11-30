@@ -286,7 +286,7 @@ fn compile(options: Options) -> Result<(), String> {
             return Ok(());
         }
         super::strict::Outcome::Waits(runs) if options.strict => waits = runs,
-        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, &output, &work.0, &mut report)? => {
+        super::strict::Outcome::Dynamic if graph.files.len() == 1 && super::residual::compile(&entry, graph.files.get(&entry).map_or(quench_runtime::SourceKind::Script, |file| file.kind), &output, &work.0, &mut report)? => {
             report["status"] = json!("compiled");
             report["support_variant"] = json!("residual");
             report["execution_mode"] = json!("residual");

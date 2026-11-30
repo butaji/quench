@@ -56,8 +56,9 @@ pub(crate) fn run(entry: &Path, arguments: &[String]) -> Option<i32> {
 
 /// The script `source` at `path` as its residual image, linked and sealed at `IMAGE_BASE`.
 fn build(source: &str, path: &str) -> Result<Mapping, String> {
-    let program = super::specialized_source(source, path)?;
-    let analysis = super::kinds::analyze(&program)?;
+    let kind = crate::host::shared_vm::commonjs::source_kind_of_real_bytes(Path::new(path), source.as_bytes())?;
+    let program = super::specialized_source(source, path, kind)?;
+    let analysis = super::kinds::analyze(&program, kind)?;
     let isa = quench_runtime::vm::jit_backend::target_isa().ok_or("no ISA for this processor")?;
     let (functions, records) = lower::functions(&program, &analysis, path, &*isa)?;
     link(functions, &records, &*isa)
