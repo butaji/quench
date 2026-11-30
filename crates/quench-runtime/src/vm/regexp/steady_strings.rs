@@ -4,6 +4,9 @@ use super::*;
 use super::replacement::{ReplaceResult, has_substitution};
 use super::ascii::AsciiReplace;
 
+/// The `(search, replacement)` arguments of `String.prototype.replace`.
+const REPLACE_ARGUMENTS: usize = 2;
+
 impl Vm {
     /// `String.prototype.match(regexp)` of a string under `steady_string_replace`'s proofs
     /// for `@@match`: a non-global match is the builtin exec of the string
@@ -157,7 +160,7 @@ impl Vm {
         this: Value,
         arguments: &[Value],
     ) -> Option<Result<Value, JsError>> {
-        let [_, replacement] = *arguments.get(..2)?.as_array::<2>()?;
+        let [_, replacement] = *arguments.get(..REPLACE_ARGUMENTS)?.as_array::<REPLACE_ARGUMENTS>()?;
         if has_substitution(self.heap.string(replacement)?) {
             return None;
         }
@@ -173,7 +176,7 @@ impl Vm {
         arguments: &[Value],
         build: ReplaceResult,
     ) -> Option<Result<Value, JsError>> {
-        let [search, replacement] = *arguments.get(..2)?.as_array::<2>()?;
+        let [search, replacement] = *arguments.get(..REPLACE_ARGUMENTS)?.as_array::<REPLACE_ARGUMENTS>()?;
         if native != Native::StringReplace || !self.is_string(replacement) {
             return None;
         }
@@ -197,6 +200,16 @@ impl Vm {
         }))
     }
 
+    /// The exec loop of a global replace starts from lastIndex 0 and leaves it 0: stores 0
+    /// unless it already holds it.
+    fn reset_replace_last_index(&mut self, p: &ResidualProgram, receiver: Value, global: bool) -> Result<(), JsError> {
+        let holds_zero = |vm: &mut Self| vm.regexp_last_index_value(receiver).is_some_and(|(_, held)| held.as_number() == Some(0.0));
+        if global && !holds_zero(self) {
+            self.store_regexp_last_index(p, receiver, Value::number(0.0))?;
+        }
+        Ok(())
+    }
+
     /// `steady_string_replace` of a flat ASCII subject by a flat ASCII template with no `$`:
     /// GetSubstitution returns the template, so the match ranges are all the replacement
     /// reads. The subject and template are borrowed from the heap while the ranges and the
@@ -217,9 +230,7 @@ impl Vm {
         let global = flags.contains(RegExpFlags::GLOBAL);
         let mut ranges = smallvec::SmallVec::new();
         let AsciiReplace { output, length } = AsciiReplace::plan(&self.heap, (this, replacement), matcher, flags, build, &mut ranges)?;
-        // The exec loop of a global replace starts from lastIndex 0 and leaves it 0.
-        let holds_zero = |vm: &mut Self| vm.regexp_last_index_value(receiver).is_some_and(|(_, held)| held.as_number() == Some(0.0));
-        if global && !holds_zero(self) && let Err(error) = self.store_regexp_last_index(p, receiver, Value::number(0.0)) {
+        if let Err(error) = self.reset_replace_last_index(p, receiver, global) {
             return Some(Err(error));
         }
         let Some(last) = ranges.last() else {

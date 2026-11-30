@@ -1,0 +1,118 @@
+//! RegExp builtins: the fast symbol replace, its matches and the text each match replaces.
+
+use super::*;
+
+impl Vm {
+    /// The matches a fast replace walks: every global match, or the first one.
+    pub(super) fn fast_replacement_matches(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        input: &JsString,
+        subject: &PreparedSubject,
+        matcher: &Rc<quench_regexp::Regex>,
+        flags: RegExpFlags,
+    ) -> Result<Vec<quench_regexp::Match>, JsError> {
+        if flags.contains(RegExpFlags::GLOBAL) {
+            self.regexp_global_matches(
+                p,
+                receiver,
+                input,
+                flags,
+                |start| matcher.find_in_subject(subject, start).next(),
+                |found| found.range.clone(),
+            )
+        } else {
+            Ok(matcher
+                .find_in_subject(subject, 0)
+                .next()
+                .into_iter()
+                .collect())
+        }
+    }
+
+    /// The string a fast replace builds from its matches: the gaps copied, each match
+    /// replaced by its template substitution or the replacer's result.
+    pub(super) fn fast_replacement_string(
+        &mut self,
+        p: &ResidualProgram,
+        input: &JsString,
+        input_value: Value,
+        replacement: FastReplacement<'_>,
+        matches: Vec<quench_regexp::Match>,
+    ) -> Result<Value, JsError> {
+        let mut output = super::super::wtf16::JsStringBuilder::default();
+        let callee = match replacement {
+            FastReplacement::Template(_) => Value::UNDEFINED,
+            FastReplacement::Function(function) => function,
+        };
+        self.with_prepared_callback(callee, Value::UNDEFINED, |vm, prepared| -> Result<(), JsError> {
+            string_replace::walk_matches(input.units().len(), matches, |found| found.range.clone(), |piece| -> Result<(), JsError> {
+                let found = match piece {
+                    Piece::Gap(gap) => {
+                        output.append_slice(input, gap);
+                        return Ok(());
+                    }
+                    Piece::Match(found) => found,
+                };
+                let text = vm.fast_match_text(p, prepared, input, input_value, replacement, &found)?;
+                output.append(&text);
+                Ok(())
+            })
+        })?;
+        let output = self.string_build_result(p, output.finish())?;
+        Ok(self.heap.alloc_string(output))
+    }
+
+    /// The captured texts of a fast-replace match, `undefined` for a capture that did not match.
+    pub(super) fn fast_captures(&mut self, input: &JsString, found: &quench_regexp::Match) -> Vec<Value> {
+        found
+            .captures
+            .iter()
+            .map(|range| {
+                range.clone().map_or(Value::UNDEFINED, |range| {
+                    self.heap.alloc_string(JsString::from_unit_run(
+                        input.units().slice(range),
+                    ))
+                })
+            })
+            .collect()
+    }
+
+    /// The replacement text of one fast-replace match.
+    pub(super) fn fast_match_text(
+        &mut self,
+        p: &ResidualProgram,
+        prepared: &mut PreparedCallback,
+        input: &JsString,
+        input_value: Value,
+        replacement: FastReplacement<'_>,
+        found: &quench_regexp::Match,
+    ) -> Result<JsString, JsError> {
+        let position = found.range.start;
+        let matched = JsString::from_unit_run(input.units().slice(found.range.clone()));
+        let captures = self.fast_captures(input, found);
+        let named = regexp_named_capture_ranges(found);
+        let groups = self.regexp_groups_object(&named, input.units())?;
+        self.with_call_roots(captures.iter().copied().chain([groups]), |vm| {
+            match replacement {
+                FastReplacement::Template(template) => vm.replacement_substitution(
+                    p, template, input, position, &matched, &captures, groups,
+                ),
+                FastReplacement::Function(_) => {
+                    let matched = vm.heap.alloc_string(matched.clone());
+                    let mut args = Vec::with_capacity(captures.len() + REPLACER_ARGUMENTS_BESIDE_CAPTURES);
+                    args.push(matched);
+                    args.extend(captures.iter().copied());
+                    args.push(Value::number(position as f64));
+                    args.push(input_value);
+                    if !groups.is_undefined() {
+                        args.push(groups);
+                    }
+                    let value = vm.call_prepared(p, prepared, &args)?;
+                    vm.coerce_js_string(p, value)
+                }
+            }
+        })
+    }
+}
