@@ -7,7 +7,7 @@
 //! (`SmallViews`), a string value held until the next collection, which no reference outlives.
 use super::*;
 use super::records::{ParallelRecordMarks, STRING_RECORD_CAPACITY, STRING_RECORD_HOLE};
-use crate::vm::wtf16::Part;
+use crate::vm::wtf16::{MAX_PARTS, Part};
 use crate::vm::wtf16::Units;
 use std::cell::UnsafeCell;
 use std::mem::ManuallyDrop;
@@ -58,8 +58,6 @@ const HALF_WORD_BITS: u32 = 32;
 /// The index of a string of three parts' last part, and the two-text count of a string of parts.
 const LAST_PART_INDEX: usize = 2;
 const TWO_TEXTS: usize = 2;
-/// The parts of a string of parts, at most.
-const MAX_PARTS: usize = 3;
 const _: () = assert!(STRING_RECORD_CAPACITY as u32 <= NO_TEXT && SHAPE_WIDE_MIDDLE << SHAPE_SHIFT < WRITTEN);
 const _: () = assert!(VIEW_COLLECTION_LIMIT < NO_VIEW && 48 - TEXT_ALIGN_BITS + VIEW_BITS <= 64);
 
