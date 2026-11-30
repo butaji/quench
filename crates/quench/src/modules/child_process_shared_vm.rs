@@ -1,7 +1,7 @@
 //! Child process execution backed by the host operating system.
 
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-use crate::host::{node_host::SharedChildProcess, NodeHost};
+use crate::host::NodeHost;
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[cfg(not(unix))]
 use std::io::Read;
@@ -9,305 +9,18 @@ use std::time::Duration;
 use std::{
     process::Command,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::AtomicU64,
         mpsc,
     },
 };
 
 static NEXT_CHILD_PROCESS_ID: AtomicU64 = AtomicU64::new(1);
 
+mod spawn;
+use spawn::spawn_child_with_stdio;
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     super::child_process_class_shared_vm::module(context)
-}
-
-fn spawn_child_with_stdio(
-    context: &mut NativeContext<'_>,
-    args: &[RootId],
-    stdio: Option<Vec<super::child_process_stdio_shared_vm::Specification>>,
-) -> Result<RootId, RootedError> {
-    let Some(command_arg) = args.first().copied() else {
-        let error = context.type_error_rooted("The \"file\" argument must be of type string")?;
-        return Err(context.throw(error));
-    };
-    let file = if stdio.is_some() {
-        context
-            .string_text(command_arg)?
-            .ok_or_else(|| RootedError::host("validated child file missing"))?
-    } else {
-        super::child_process_options_shared_vm::file_text(context, command_arg)?
-    };
-    let arguments = args
-        .get(1)
-        .copied()
-        .filter(|root| {
-            !context
-                .rooted_value(*root)
-                .is_some_and(|value| value.is_undefined() || value.is_null())
-        })
-        .map(|root| string_array(context, root))
-        .transpose()?
-        .unwrap_or_default();
-    let options = args.get(2).copied().filter(|root| {
-        !context
-            .rooted_value(*root)
-            .is_some_and(|value| value.is_undefined() || value.is_null())
-    });
-    let argv0 = options
-        .map(|root| property_string(context, root, "argv0"))
-        .transpose()?
-        .flatten();
-
-    let mut command = Command::new(&file);
-    set_command_arg0(&mut command, argv0.as_deref());
-    command.args(&arguments);
-    let stdio = match stdio {
-        Some(stdio) => stdio,
-        None => super::child_process_stdio_shared_vm::normalize(context, options)?,
-    };
-    let cwd = options
-        .map(|root| property_cwd(context, root))
-        .transpose()?
-        .flatten();
-    if let Some(env) = options
-        .map(|root| property(context, root, "env"))
-        .transpose()?
-        .filter(|root| context.is_object_rooted(*root).unwrap_or(false))
-    {
-        super::child_process_env_shared_vm::configure(context, &mut command, env)?;
-    }
-    let serialization = options
-        .map(|root| property_string(context, root, "serialization"))
-        .transpose()?
-        .flatten()
-        .and_then(|mode| super::child_process_ipc_shared_vm::Serialization::from_mode(&mode))
-        .unwrap_or_default();
-    let identity =
-        super::child_process_options_shared_vm::Identity::from_options(context, options)?;
-    let configured = child_cwd(context, &mut command, cwd.as_deref()).and_then(|_| {
-        super::child_process_stdio_shared_vm::configure(&mut command, &stdio, serialization)
-    });
-    identity.configure(&mut command);
-    let start = match configured
-        .and_then(|configured| command.spawn().map(|child| (child, configured)))
-    {
-        Ok((mut child, configured)) => {
-            if let Err(error) =
-                super::child_process_stdio_shared_vm::activate_inherited_streams(context, &stdio)
-            {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error);
-            }
-            let id = NEXT_CHILD_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
-            let pid = child.id();
-            let ipc = configured.ipc;
-            #[cfg(unix)]
-            let [stdin_pipe, stdout_pipe, stderr_pipe] = configured.pipes;
-            #[cfg(unix)]
-            let (extra_inputs, extra_outputs) = configured
-                .extra_pipes
-                .into_iter()
-                .map(|(index, input, output)| {
-                    (
-                        (
-                            index,
-                            super::child_process_input_shared_vm::Input::new(Some(
-                                std::fs::File::from(input),
-                            )),
-                        ),
-                        (
-                            index,
-                            super::child_process_output_shared_vm::Output::new(Some(output)),
-                        ),
-                    )
-                })
-                .unzip();
-            #[cfg(unix)]
-            let stdin = super::child_process_input_shared_vm::Input::new(
-                stdin_pipe.map(std::fs::File::from),
-            );
-            #[cfg(not(unix))]
-            let stdin = super::child_process_input_shared_vm::Input::new(child.stdin.take());
-            #[cfg(unix)]
-            let stdout_pipe = super::child_process_output_shared_vm::Output::new(stdout_pipe);
-            #[cfg(unix)]
-            let stderr_pipe = super::child_process_output_shared_vm::Output::new(stderr_pipe);
-            let (sender, receiver) = mpsc::channel();
-            #[cfg(not(unix))]
-            if let Some(stdout) = child.stdout.take() {
-                spawn_reader(stdout, sender.clone(), true);
-            }
-            #[cfg(not(unix))]
-            if let Some(stderr) = child.stderr.take() {
-                spawn_reader(stderr, sender.clone(), false);
-            }
-            // Keep cancellation ownership if OS wait-thread creation fails.
-            let wait_owner = std::sync::Arc::new(std::sync::Mutex::new(Some(child)));
-            let thread_owner = wait_owner.clone();
-            let (cancel, cancellation) = Cancellation::new(pid);
-            let (reap, reaping) = mpsc::channel::<()>();
-            let wake = crate::modules::napi::thread_wake().ok();
-            let wait_thread = std::thread::Builder::new()
-                .name("quench-child-wait".into())
-                .spawn(move || {
-                    let mut child = thread_owner
-                        .lock()
-                        .expect("child ownership poisoned")
-                        .take()
-                        .expect("child waiter owns process");
-                    // Linux pidfd cancellation preserves identity while wait blocks.
-                    // Fallback serializes cancellation with the sole Child owner.
-                    let status = if let Some(cancellation) = cancellation {
-                        loop {
-                            match child.try_wait() {
-                                Ok(Some(status)) => break Some(status),
-                                Err(_) => break None,
-                                Ok(None) => {}
-                            }
-                            match cancellation.recv_timeout(poll_interval()) {
-                                Ok(()) => {
-                                    let _ = child.kill();
-                                    break child.wait().ok();
-                                }
-                                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                                    // Normal removal follows observed exit. If initialization
-                                    // failed first, still stop/reap the actual process.
-                                    let _ = child.kill();
-                                    break child.wait().ok();
-                                }
-                                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                            }
-                        }
-                    } else {
-                        // Observe the exit leaving the child unreaped: as under Node, a
-                        // signal still reaches it until the loop delivers its exit, which
-                        // drops `reap` and lets this waiter reap it.
-                        match unreaped_exit_status(pid) {
-                            Some(status) => {
-                                send_exit(&sender, Some(status));
-                                if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
-                                let _ = reaping.recv();
-                                let _ = child.wait();
-                                return;
-                            }
-                            None => child.wait().ok(),
-                        }
-                    };
-                    send_exit(&sender, status);
-                    if let Some(wake) = &wake { crate::modules::napi::notify_wake(wake); }
-                })
-                ;
-            if let Err(error) = wait_thread {
-                if let Some(mut child) = wait_owner.lock().expect("child ownership poisoned").take()
-                {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
-                return Err(RootedError::host(error.to_string()));
-            }
-            {
-                let shared = context.host_as::<crate::host::NodeHost>().shared_state();
-                let mut shared = shared.borrow_mut();
-                shared.poll_on(crate::host::node_host::PollSlot::ChildIpc, |runtime, program, _| {
-                    crate::modules::child_process_ipc_shared_vm::poll(runtime, program)
-                });
-                shared.poll_on(crate::host::node_host::PollSlot::Child, poll);
-            }
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
-                .borrow_mut()
-                .child_processes
-                .insert(
-                    id,
-                    SharedChildProcess {
-                        cancel,
-                        referenced: true,
-                        close_dispatched: false,
-                        handle_phase: crate::host::node_host::ChildHandlePhase::Open,
-                        child: None,
-                        stdout: None,
-                        stderr: None,
-                        #[cfg(unix)]
-                        stdout_pipe,
-                        #[cfg(unix)]
-                        stderr_pipe,
-                        stdin_stream: None,
-                        stdin,
-                        #[cfg(unix)]
-                        extra_inputs,
-                        #[cfg(unix)]
-                        extra_outputs,
-                        ipc,
-                        ipc_pipe: None,
-                        events: receiver,
-                        reap: Some(reap),
-                        stdout_terminal: !stdio[1].piped(),
-                        stderr_terminal: !stdio[2].piped(),
-                        exit: None,
-                    },
-                );
-            (id, Some(pid), None, None, None)
-        }
-        Err(error) => {
-            let code = spawn_error_code(error.raw_os_error());
-            #[cfg(unix)]
-            if !error.raw_os_error().is_some_and(|number| {
-                matches!(
-                    number,
-                    libc::EACCES | libc::EAGAIN | libc::EMFILE | libc::ENFILE | libc::ENOENT
-                )
-            }) {
-                let exception = context.error_rooted(&format!("spawn {code}"))?;
-                if let Some(errno) = error.raw_os_error() {
-                    let errno = context.number(-f64::from(errno));
-                    set(context, exception, "errno", errno)?;
-                }
-                set_string(context, exception, "code", &code)?;
-                set_string(context, exception, "syscall", "spawn")?;
-                return Err(context.throw(exception));
-            }
-            (
-                0,
-                None,
-                Some(code.clone()),
-                Some(format!("spawn {file} {code}")),
-                error.raw_os_error().map(|number| -number),
-            )
-        }
-    };
-
-    let result = context.object_rooted()?;
-    let flags = stdio
-        .iter()
-        .map(|specification| context.boolean(specification.piped()))
-        .collect::<Vec<_>>();
-    let flags = context.array_rooted(&flags)?;
-    set(context, result, "piped", flags)?;
-    let id = context.number(start.0 as f64);
-    set(context, result, "id", id)?;
-    let pid = match start.1 {
-        Some(pid) => context.number(pid as f64),
-        None => context.null(),
-    };
-    set(context, result, "pid", pid)?;
-    let error_code = match start.2.as_deref() {
-        Some(code) => context.string_rooted(code),
-        None => context.null(),
-    };
-    set(context, result, "errorCode", error_code)?;
-    let error_message = match start.3.as_deref() {
-        Some(message) => context.string_rooted(message),
-        None => context.null(),
-    };
-    set(context, result, "errorMessage", error_message)?;
-    let error_number = match start.4 {
-        Some(number) => context.number(number as f64),
-        None => context.null(),
-    };
-    set(context, result, "errorNumber", error_number)?;
-    Ok(result)
 }
 
 #[cfg(not(unix))]
@@ -2102,7 +1815,7 @@ pub(crate) fn prototype_spawn(
         set(context, backend, "env", env)?;
     }
     publish_spawn_diagnostic(context, "start", receiver, options, None)?;
-    let started = spawn_child_with_stdio(context, &[file, tail, backend], Some(stdio))?;
+    let started = spawn_child_with_stdio(context, &[file, tail, backend], stdio)?;
     let errno = property(context, started, "errorNumber")?;
     let failed = context.rooted_value(errno).is_some_and(|v| !v.is_null());
     let lifecycle = context.host_function_data()?;

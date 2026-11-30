@@ -89,7 +89,6 @@ complexity crates/quench/src/modules/child_process_options_shared_vm.rs::prepare
 complexity crates/quench/src/modules/child_process_shared_vm.rs::has_pending 13
 complexity crates/quench/src/modules/child_process_shared_vm.rs::poll 44
 complexity crates/quench/src/modules/child_process_shared_vm.rs::prototype_spawn 18
-complexity crates/quench/src/modules/child_process_shared_vm.rs::spawn_child_with_stdio 27
 complexity crates/quench/src/modules/child_process_stdio_shared_vm.rs::channel 14
 complexity crates/quench/src/modules/child_process_stdio_shared_vm.rs::configure 17
 complexity crates/quench/src/modules/child_process_stdio_shared_vm.rs::normalize_for 15
@@ -809,7 +808,7 @@ file-lines crates/quench/src/modules/cares_channel.rs 873
 file-lines crates/quench/src/modules/child_process_class_shared_vm.rs 716
 file-lines crates/quench/src/modules/child_process_exec_shared_vm.rs 528
 file-lines crates/quench/src/modules/child_process_ipc_shared_vm.rs 1368
-file-lines crates/quench/src/modules/child_process_shared_vm.rs 2543
+file-lines crates/quench/src/modules/child_process_shared_vm.rs 2258
 file-lines crates/quench/src/modules/child_process_stdio_shared_vm.rs 553
 file-lines crates/quench/src/modules/cli_options.rs 565
 file-lines crates/quench/src/modules/cluster/primary.rs 605
@@ -1183,7 +1182,6 @@ function-lines crates/quench/src/modules/child_process_shared_vm.rs::make_result
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::poll 227
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::prototype_spawn 137
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::register_child 77
-function-lines crates/quench/src/modules/child_process_shared_vm.rs::spawn_child_with_stdio 280
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::spawn_failed 55
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::spawn_failed_run 82
 function-lines crates/quench/src/modules/child_process_shared_vm.rs::spawn_sync 178
@@ -1534,7 +1532,6 @@ function-lines crates/quench/src/modules/process_shared_vm/stdio.rs::format_raw_
 function-lines crates/quench/src/modules/process_shared_vm/uncaught.rs::format_uncaught_error 63
 function-lines crates/quench/src/modules/process_shared_vm/groups.rs::getgroups 49
 function-lines crates/quench/src/modules/process_shared_vm/working_state.rs::hrtime 46
-function-lines crates/quench/src/modules/process_shared_vm.rs::initialize 194
 function-lines crates/quench/src/modules/process_shared_vm/env.rs::initialize_env 54
 function-lines crates/quench/src/modules/process_shared_vm/warnings.rs::initialize_warning_policy 97
 function-lines crates/quench/src/modules/process_shared_vm/signals.rs::kill 76
@@ -2683,7 +2680,6 @@ magic crates/quench/src/modules/child_process_shared_vm.rs::prepare_exit 1
 magic crates/quench/src/modules/child_process_shared_vm.rs::project_sync_output 1
 magic crates/quench/src/modules/child_process_shared_vm.rs::register_child 3
 magic crates/quench/src/modules/child_process_shared_vm.rs::signal_name 3
-magic crates/quench/src/modules/child_process_shared_vm.rs::spawn_child_with_stdio 2
 magic crates/quench/src/modules/child_process_shared_vm.rs::spawn_failed 1
 magic crates/quench/src/modules/child_process_shared_vm.rs::spawn_reader 2
 magic crates/quench/src/modules/child_process_shared_vm.rs::spawn_sync 4
@@ -3010,7 +3006,6 @@ magic crates/quench/src/modules/process_metrics_shared_vm.rs::public_execve 1
 magic crates/quench/src/modules/process_shared_vm.rs::collect_garbage 1
 magic crates/quench/src/modules/process_shared_vm/env.rs::env_define_property 1
 magic crates/quench/src/modules/process_shared_vm/env.rs::env_set 1
-magic crates/quench/src/modules/process_shared_vm.rs::initialize 1
 magic crates/quench/src/modules/process_shared_vm/stdio.rs::stdio_end 1
 magic crates/quench/src/modules/process_shared_vm/stdio.rs::stream_write 1
 magic crates/quench/src/modules/process_shared_vm/working_state.rs::umask 1
