@@ -33,6 +33,23 @@ impl Vm {
         Some((Self::regexp_matcher(meta).ok()?, flags))
     }
 
+    /// The method a recorded proof of `symbol` reads from `proto`, the prototype of `realm`'s
+    /// RegExp, when the proof's shapes still hold: `Some` of that read, `None` when no recorded
+    /// proof applies.
+    fn recorded_symbol_method(&self, symbol: Value, realm: Value, proto: Value, receiver_shape: u32) -> Option<Option<Value>> {
+        let layout = self.regexp_symbol_layouts.iter().find(|layout| {
+            layout.symbol == symbol && layout.realm == realm && layout.prototype_object == proto
+                && layout.receiver == receiver_shape
+        })?;
+        let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto)) else {
+            return None;
+        };
+        if prototype_data.shape() != layout.prototype {
+            return None;
+        }
+        Some(self.heap.property_get(prototype_data, slot))
+    }
+
     /// `GetMethod(receiver, symbol)` for a RegExp `receiver` whose shape and prototype's
     /// shape prove the method an ordinary data property of `RegExp.prototype`
     /// (`RegExpSymbolLayout`); `None` leaves the lookup to the general path.
@@ -48,13 +65,8 @@ impl Vm {
         let (proto, receiver_shape) = (receiver_data.proto(), receiver_data.shape());
         let realm = self.realm.globals;
         // A recorded proof names its realm's prototype, so a match needs no intrinsics lookup.
-        if let Some(layout) = self.regexp_symbol_layouts.iter().find(|layout| {
-            layout.symbol == symbol && layout.realm == realm && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
-        }) && let (slot, Some(prototype_data)) = (layout.slot as usize, self.object_data(proto))
-            && prototype_data.shape() == layout.prototype
-        {
-            return self.heap.property_get(prototype_data, slot);
+        if let Some(method) = self.recorded_symbol_method(symbol, realm, proto, receiver_shape) {
+            return method;
         }
         let prototype = self.realm.intrinsics.regexp_intrinsics.get(&realm)?.prototype;
         if proto != prototype {
@@ -62,7 +74,15 @@ impl Vm {
         }
         let prototype_shape = self.object_data(prototype)?.shape();
         let slot = self.verify_regexp_symbol_layout(receiver, prototype, symbol)?;
-        // A changed prototype shape invalidates every proof this realm made against the old one.
+        self.remember_symbol_proof(realm, prototype, symbol, (receiver_shape, prototype_shape), slot);
+        self.heap.property_get(self.object_data(prototype)?, slot)
+    }
+
+    /// Records that `symbol` at `slot` of `prototype` is the method of `realm`'s receivers of
+    /// `shapes` (receiver, prototype). A changed prototype shape invalidates every proof this
+    /// realm made against the old one.
+    fn remember_symbol_proof(&mut self, realm: Value, prototype: Value, symbol: Value, shapes: (u32, u32), slot: usize) {
+        let (receiver_shape, prototype_shape) = shapes;
         self.regexp_symbol_layouts
             .retain(|layout| layout.realm != realm || layout.prototype == prototype_shape);
         remember_shape_proof(
@@ -77,7 +97,6 @@ impl Vm {
                 slot: slot as u32, steady: None,
             },
         );
-        self.heap.property_get(self.object_data(prototype)?, slot)
     }
 
     /// Checks `regexp_proven_symbol_method`'s proof for the current shapes and returns the
