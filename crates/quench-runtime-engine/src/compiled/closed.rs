@@ -54,8 +54,15 @@ pub enum StoreAt { Sealed(staged::sealed::Place), Folded }
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
 /// whether the operands' facts decide a generic step's domain (`generic`: a comparison of two numbers or two
 /// objects' addresses).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ClosedPlans { pub field: Option<FieldAt>, pub store: Option<StoreAt>, pub call: bool, pub generic: bool }
+#[derive(Clone, Copy, Default)]
+pub struct ClosedPlans {
+    pub field: Option<FieldAt>,
+    pub store: Option<StoreAt>,
+    pub call: bool,
+    pub generic: bool,
+    /// The Number operation a numeric operator is on its operands' facts (`NumericFrame::number_by_facts`).
+    pub number: Option<NumberOperation>,
+}
 
 impl staged::property::PlanSource for ClosedPlans {
     fn field_plan(&self, _lookup: quench_runtime::bytecode::FieldLookup) -> Option<staged::property::FieldPlan<'_>> {
@@ -73,8 +80,11 @@ impl staged::property::PlanSource for ClosedPlans {
 }
 
 impl ClosedPlans {
-    /// The value and representation a field read defines, where this plan reads one.
+    /// The value and representation a field read defines, where this plan reads one (a step's word
+    /// that the row did not define itself).
     fn defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
+        // A Number row defines its destination itself, in the representation of its domain.
+        if self.number.is_some() { return None }
         match self.field? {
             FieldAt::Sealed(place) => Some((word, match place.held {
                 staged::sealed::Held::Int32 => Rep::Int32,
@@ -248,6 +258,7 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
     }
     fn miss(&self) -> ir::Block { self.miss }
+    fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation { self.plans.number.unwrap_or(decoded) }
     /// An operand's word is the word its representation holds (a register's or a constant's).
     fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
         self.operand(stage, operand).map(|(word, _)| word)
@@ -289,7 +300,7 @@ pub fn step(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, plans: Cl
         Some(Decoder::Flow) => true,
         Some(Decoder::Property) => plans.field.is_some() || plans.store.is_some(),
         Some(Decoder::Call) => plans.call,
-        Some(Decoder::Generic) => plans.generic,
+        Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         _ => false,
     };
     let Some(operation) = admitted.then(|| staged::Operation::<ir::Value, EmitProof>::decode(instruction, context)).flatten() else { return Ok(None) };

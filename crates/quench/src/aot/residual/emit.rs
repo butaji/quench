@@ -6,7 +6,7 @@ use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops;
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, ImmediateRole, Op, Operand, OperandKind, RegisterWindow, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::{Arguments, Callee, Domain, Invocation, NumberOperation, Overflow, Receiver};
@@ -331,17 +331,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
             let condition = self.relation(instruction.binary_operator(), ((instruction.operand_b(), left), (instruction.operand_c(), right)))?;
             return Ok(Held::Boolean(condition));
         }
-        let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else {
-            for (side, held) in [(0u8, left), (1u8, right)] {
-                self.capture(pc as u32, side, held);
-            }
-            return Ok(Held::Known);
-        };
+        if let (Held::Number(..), Held::Number(..)) = (left, right) { return Err("a binary operator".into()) }
+        for (side, held) in [(0u8, left), (1u8, right)] {
+            self.capture(pc as u32, side, held);
+        }
+        Ok(Held::Known)
+    }
+
+    /// The Number operation a numeric `Binary` at `pc` is on its operands' kinds (`ops::number`, which the
+    /// analysis defines its kind by), for its staged row to run (`closed::ClosedPlans::number`).
+    pub(super) fn number_plan(&self, pc: usize, state: &[Val], instruction: WideInstruction) -> Option<NumberOperation> {
+        let op = instruction.op();
+        if op.immediate_role() != ImmediateRole::BinaryOperator || op.control_flow_layout() == ControlFlowLayout::ConditionalJump { return None }
         let cx = self.context();
+        let kinds = (kinds::operand(&cx, state, instruction.operand_b()).ok()?, kinds::operand(&cx, state, instruction.operand_c()).ok()?);
         let constants = [ops::constant_number(&cx, instruction.operand_b()), ops::constant_number(&cx, instruction.operand_c())];
-        let truncated = cx.bodies.truncated(cx.function, pc);
-        let (operation, _) = ops::number(instruction, (&left_kind, &right_kind), constants, truncated).ok_or("a binary operator")?;
-        self.number(operation, &[(instruction.operand_b(), Held::Number(a, ra)), (instruction.operand_c(), Held::Number(c, rc))])
+        ops::number(instruction, (&kinds.0, &kinds.1), constants, cx.bodies.truncated(cx.function, pc)).map(|(operation, _)| operation)
     }
 
     fn capture(&mut self, pc: u32, side: u8, held: Held) {
