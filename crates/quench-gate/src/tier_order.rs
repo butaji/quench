@@ -65,9 +65,8 @@ fn listed(text: &str) -> BTreeSet<String> {
     text.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_owned).collect()
 }
 
-pub fn run(config: &Config) -> Verdict {
-    let host = config.binary(NODE)?;
-    let programs = corpus(config)?;
+/// Every (program, mode) run's total, measured `config.jobs` at a time.
+fn measure_runs(config: &Config, host: &Path, programs: &[PathBuf]) -> BTreeMap<(usize, usize), Result<u64, String>> {
     // Each (program, mode) run is its own callgrind process: `config.jobs` of them at once.
     let runs: Vec<(usize, usize)> = (0..programs.len()).flat_map(|program| (0..MODES.len()).map(move |mode| (program, mode))).collect();
     let next = AtomicUsize::new(0);
@@ -75,12 +74,16 @@ pub fn run(config: &Config) -> Verdict {
     thread::scope(|scope| {
         for _ in 0..config.jobs.min(runs.len()) {
             scope.spawn(|| while let Some(&(program, mode)) = runs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let count = instructions(config, &host, MODES[mode].1, &programs[program]);
+                let count = instructions(config, host, MODES[mode].1, &programs[program]);
                 measured.lock().unwrap_or_else(PoisonError::into_inner).insert((program, mode), count);
             });
         }
     });
-    let mut measured = measured.into_inner().unwrap_or_else(PoisonError::into_inner);
+    measured.into_inner().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Each program's table line (its counts by mode), and the violations among them.
+fn tabulate(programs: &[PathBuf], measured: &mut BTreeMap<(usize, usize), Result<u64, String>>) -> Result<(Vec<String>, BTreeSet<String>), String> {
     let mut found = BTreeSet::new();
     let mut table = Vec::new();
     for (index, program) in programs.iter().enumerate() {
@@ -92,6 +95,14 @@ pub fn run(config: &Config) -> Verdict {
         table.push(format!("{name}: {}", MODES.iter().map(|(mode, _)| format!("{mode} {}", counts[mode])).collect::<Vec<_>>().join(", ")));
         found.extend(violations(&name, &counts));
     }
+    Ok((table, found))
+}
+
+pub fn run(config: &Config) -> Verdict {
+    let host = config.binary(NODE)?;
+    let programs = corpus(config)?;
+    let mut measured = measure_runs(config, &host, &programs);
+    let (table, found) = tabulate(&programs, &mut measured)?;
     let path = config.root.join(LIST);
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<&String> = found.difference(&recorded).collect();
