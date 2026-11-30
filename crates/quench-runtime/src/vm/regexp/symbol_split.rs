@@ -79,6 +79,14 @@ impl ExecSplit<'_> {
     }
 }
 
+/// The state of a builtin split's walk over its matches: the search's subject, the last
+/// match, and where the next piece starts.
+struct SplitWalk {
+    subject: Option<PreparedSubject>,
+    last_match: Option<quench_regexp::Match>,
+    p_index: usize,
+}
+
 impl Vm {
     pub(in crate::vm) fn regexp_symbol_split(
         &mut self,
@@ -128,25 +136,21 @@ impl Vm {
         args: &[Value],
         input: JsString,
     ) -> Result<Value, JsError> {
-        let vm = self;
-        let constructor = vm.regexp_species_constructor(p, receiver)?;
-        let (unicode, splitter) = vm.construct_regexp_splitter(p, receiver, constructor)?;
-        let array = vm.new_array(Vec::new());
+        let constructor = self.regexp_species_constructor(p, receiver)?;
+        let (unicode, splitter) = self.construct_regexp_splitter(p, receiver, constructor)?;
+        let array = self.new_array(Vec::new());
         let input_value =
-            vm.string_value_from(args.first().copied().unwrap_or(Value::UNDEFINED), &input);
-        vm.with_call_roots([splitter, array, input_value], |vm| {
+            self.string_value_from(args.first().copied().unwrap_or(Value::UNDEFINED), &input);
+        self.with_call_roots([splitter, array, input_value], |vm| {
             let limit = vm.regexp_split_limit(p, args.get(1).copied())?;
             if limit == 0 {
                 return Ok(array);
             }
-            let size = input.units().len();
-            if size == 0 {
+            if input.units().is_empty() {
                 return vm.regexp_split_empty_input(p, splitter, input_value, array);
             }
             if let Some(matcher) = vm.regexp_builtin_exec_matcher(splitter) {
-                return vm.regexp_split_builtin(
-                    splitter, &matcher, &input, array, limit, unicode,
-                );
+                return vm.regexp_split_builtin(splitter, &matcher, &input, array, limit, unicode);
             }
             let mut split = ExecSplit {
                 p,
@@ -214,13 +218,28 @@ impl Vm {
         limit: usize,
         unicode: bool,
     ) -> Result<Value, JsError> {
+        let mut walk = SplitWalk { subject: None, last_match: None, p_index: 0 };
+        if !self.walk_split_builtin(matcher, input, array, limit, unicode, &mut walk) {
+            self.append_split_tail(input, walk.p_index, array);
+        }
+        self.finish_regexp_split_builtin(splitter, input, walk.last_match, array)
+    }
+
+    /// The matches of a builtin split, each appended with the piece before it, until the
+    /// array holds `limit` elements (returns true) or the matches end (returns false).
+    fn walk_split_builtin(
+        &mut self,
+        matcher: &quench_regexp::Regex,
+        input: &JsString,
+        array: Value,
+        limit: usize,
+        unicode: bool,
+        walk: &mut SplitWalk,
+    ) -> bool {
         let size = input.units().len();
-        let mut subject = None;
-        let mut last_match = None;
-        let mut p_index = 0usize;
         let mut q = 0usize;
         while q < size {
-            let Some(matched) = self.regexp_split_find(matcher, input, &mut subject, q) else {
+            let Some(matched) = self.regexp_split_find(matcher, input, &mut walk.subject, q) else {
                 break;
             };
             // The spec's loop only tries sticky execs below `size`.
@@ -230,25 +249,28 @@ impl Vm {
             q = matched.range.start;
             let end = matched.range.end.min(size);
             let captures = matched.captures.clone();
-            last_match = Some(matched);
-            if end == p_index {
+            walk.last_match = Some(matched);
+            if end == walk.p_index {
                 q = advance_string_index_units(input.units(), q, unicode);
                 continue;
             }
-            let piece = self.heap.alloc_string(JsString::from_unit_run(
-                input.units().slice(p_index..q),
-            ));
-            if self.append_fresh_array_element(array, piece) >= limit {
-                return self.finish_regexp_split_builtin(splitter, input, last_match, array);
+            // At the limit the finish reads neither `p_index` nor `q` again.
+            let piece = std::mem::replace(&mut walk.p_index, end)..q;
+            if self.append_split_piece(input, array, limit, piece)
+                || self.append_split_captures(input, array, limit, captures)
+            {
+                return true;
             }
-            p_index = end;
-            if self.append_split_captures(input, array, limit, captures) {
-                return self.finish_regexp_split_builtin(splitter, input, last_match, array);
-            }
-            q = p_index;
+            q = walk.p_index;
         }
-        self.append_split_tail(input, p_index, array);
-        self.finish_regexp_split_builtin(splitter, input, last_match, array)
+        false
+    }
+
+    /// Appends the input's `range` to the array as a piece of a split, and whether the array
+    /// then holds `limit` elements.
+    fn append_split_piece(&mut self, input: &JsString, array: Value, limit: usize, range: Range<usize>) -> bool {
+        let piece = self.heap.alloc_string(JsString::from_unit_run(input.units().slice(range)));
+        self.append_fresh_array_element(array, piece) >= limit
     }
 
     /// Appends the rest of the input from `p_index`, the last piece of a split, to the array.
