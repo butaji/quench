@@ -148,10 +148,7 @@ pub(super) fn compile_built_functions(
             let (queue, done, failed) = (&queue, done.clone(), &failed);
             scope.spawn(move || compile_worker(isa, queue, done, failed));
         }
-        drop(done);
-        let built_all = feed_workers(build, bound, &work, &results, &failed, &mut place);
-        drop(work);
-        built_all
+        feed_workers(build, bound, work, done, &results, &failed, &mut place)
     });
     if !built_all || failed.into_inner() {
         return None;
@@ -202,11 +199,13 @@ fn compile_worker(
 fn feed_workers(
     build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
     bound: Option<usize>,
-    work: &std::sync::mpsc::SyncSender<(usize, ir::Function, ir::Function)>,
+    work: std::sync::mpsc::SyncSender<(usize, ir::Function, ir::Function)>,
+    done: std::sync::mpsc::Sender<CompiledBuilt>,
     results: &std::sync::mpsc::Receiver<CompiledBuilt>,
     failed: &std::sync::atomic::AtomicBool,
     place: &mut dyn FnMut(CompiledBuilt),
 ) -> bool {
+    drop(done);
     let mut built_all = true;
     // The instructions and the count of the functions sent and not yet compiled.
     let (mut in_flight, mut pending) = (0, 0);
@@ -228,6 +227,7 @@ fn feed_workers(
         in_flight += instructions;
         pending += 1;
     }
+    drop(work);
     built_all
 }
 

@@ -127,22 +127,33 @@ fn field_fits(instruction: WideInstruction, op: Op, field: InstructionField, val
         FieldLayout::ResultRegister if field == InstructionField::A && returns_into_frame(instruction, op) => {
             instruction.result_register() < registers
         }
-        FieldLayout::FieldBase => {
-            value == quench_runtime::bytecode::FieldBase::NESTED
-                || quench_runtime::bytecode::FieldBase(value)
-                    .register_index()
-                    .is_none_or(|register| register < registers)
-        }
+        layout => register_layout_fits(layout, value, registers),
+    }
+}
+
+/// Whether the operand `value` of a field laid out as `layout` names a register of a frame of `registers`.
+fn register_layout_fits(layout: FieldLayout, value: u16, registers: u16) -> bool {
+    match layout {
+        FieldLayout::FieldBase => field_base_fits(value, registers),
         FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => value
             .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS)
             .is_none_or(|register| register < registers),
-        FieldLayout::Operand => {
-            let operand = quench_runtime::bytecode::Operand(value);
-            operand.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
-                || operand.payload() < registers
-        }
+        FieldLayout::Operand => operand_fits(value, registers),
         layout => !layout.is_register_field() || value < registers,
     }
+}
+
+fn field_base_fits(value: u16, registers: u16) -> bool {
+    value == quench_runtime::bytecode::FieldBase::NESTED
+        || quench_runtime::bytecode::FieldBase(value)
+            .register_index()
+            .is_none_or(|register| register < registers)
+}
+
+fn operand_fits(value: u16, registers: u16) -> bool {
+    let operand = quench_runtime::bytecode::Operand(value);
+    operand.kind() != Some(quench_runtime::bytecode::OperandKind::Register)
+        || operand.payload() < registers
 }
 
 /// Whether the result register of `instruction` (`op`) is one the frame reads back: a lane call's

@@ -93,6 +93,12 @@ pub(super) fn activate_getter_in_lane(
     if let Some(entered) = environment_getter_in_lane(cx, r, ip, getter, base) {
         return entered;
     }
+    cross_getter_in_lane(cx, r, ip, getter, base)
+}
+
+/// The getter of a function of another program that activates, or is plain, runs as a kept
+/// activation (`activate_kept_in_lane`), its call the cross entry's.
+fn cross_getter_in_lane(cx: *mut LaneContext, r: Registers, ip: Ip, getter: Value, base: Value) -> Result<(Registers, Ip), Ip> {
     let vm = unsafe { vm(cx) };
     // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
     let Some(target) = vm

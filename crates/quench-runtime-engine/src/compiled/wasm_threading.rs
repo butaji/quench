@@ -227,14 +227,7 @@ fn thread_walk(
         ControlFlowLayout::Fallthrough => {
             thread_walk(instructions, plan, pc + 1, selector, value, path)
         }
-        ControlFlowLayout::Jump => thread_walk(
-            instructions,
-            plan,
-            instruction.jump_target() as usize,
-            selector,
-            value,
-            path,
-        ),
+        ControlFlowLayout::Jump => thread_walk(instructions, plan, instruction.jump_target() as usize, selector, value, path),
         ControlFlowLayout::ConditionalJump => {
             conditional_end(instructions, plan, pc, instruction, selector, value, path)
         }

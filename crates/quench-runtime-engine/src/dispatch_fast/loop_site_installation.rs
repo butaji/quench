@@ -87,12 +87,19 @@ pub(super) fn install_loop_sites<'live>(
     // The tiers run a loop the interpreter's kernel takes slower than the kernel does (`Recurrence::beats_rows`): in
     // every mode that loop keeps no site, so its kernel runs it (`install_loop_kernels`).
     sites.retain(|(pc, site)| !loop_kernel::LoopKernel::beats_rows(decoded, constants, function, (site.header as usize, *pc), live().map(|masks| &**masks)));
+    let sites = finish_sites(records, sites);
+    (sites, rejections)
+}
+
+/// Settles the sites' hookable flags, encloses each in the admitted loops around it and places
+/// them in `records` (`place_sites`).
+fn finish_sites(records: &mut [LaneInstruction], mut sites: Vec<(usize, LoopSite)>) -> Box<[LoopSite]> {
     settle_hookable(&mut sites);
     let pcs: Vec<usize> = sites.iter().map(|(pc, _)| *pc).collect();
     let sites: Box<[LoopSite]> = sites.into_iter().map(|(_, site)| site).collect();
     set_enclosing(&sites);
     place_sites(records, pcs, &sites);
-    (sites, rejections)
+    sites
 }
 
 /// The loop site of the backward jump at `pc` (`install_loop_sites`), counting its rejection in
@@ -142,18 +149,19 @@ fn analyze_site<'live>(
                 vec![failure.pc],
             )
         }
-        Err(failure) => {
-            let reason = failure.reason;
-            if ctx.diagnostics {
-                count_rejection(rejections, reason);
-            }
-            // A loop the region analysis rejects keeps its site, diagnostics or not: its
-            // function's lane body may run it (`loop_retire_in_lane`), and the
-            // site retires to the plain jump where none does. A diagnostics run tiers
-            // as any other.
-            (std::cell::OnceCell::new(), false, Some(failure), Vec::new())
-        }
+        Err(failure) => rejected_site(ctx, rejections, failure),
     }
+}
+
+/// The analysis of a loop the region analysis rejects: it keeps its site, diagnostics or not, as
+/// its function's lane body may run it (`loop_retire_in_lane`), and the site retires to the plain
+/// jump where none does. A diagnostics run counts the rejection and tiers as any other.
+fn rejected_site(ctx: &SiteContext<'_>, rejections: &mut Vec<(crate::compiled::RegionRejection, usize)>, failure: quench_runtime::vm::engine_types::RegionAnalysisFailure) -> SiteAnalysis {
+    let reason = failure.reason;
+    if ctx.diagnostics {
+        count_rejection(rejections, reason);
+    }
+    (std::cell::OnceCell::new(), false, Some(failure), Vec::new())
 }
 
 /// Counts one more rejection of `reason` among the diagnostics' rejections.
