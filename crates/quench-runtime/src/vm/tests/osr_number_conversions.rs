@@ -289,6 +289,16 @@ print(out.slice(45, 52).join(" "));
     }
 }
 
+/// Runs `program` in a compiled-mode VM with JS entry specializations disabled, capturing its output.
+fn execute_compiled_script(program: &crate::ResidualProgram) -> (Vm, Rc<RefCell<Vec<String>>>) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.programs.disable_js_entry_specializations();
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.execute(program).unwrap();
+    (vm, output)
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
@@ -311,11 +321,7 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
         "osr-signed-int32-relation.js",
     ))
     .unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.programs.disable_js_entry_specializations();
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
+    let (vm, output) = execute_compiled_script(&program);
 
     assert_eq!(output.borrow().as_slice(), ["4000"]);
     let function_id = program
