@@ -178,30 +178,9 @@ fn assert_logical_shift_results(entry: unsafe extern "C" fn(u64, u64) -> u64, ty
 #[test]
 fn private_store_commits_preserve_overlapping_bytes_and_zero_trips() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let mut signature = Signature::new(isa.default_call_conv());
-    signature.params.extend([AbiParam::new(types::I64); 2]);
-    let mut function = ir::Function::with_name_signature(UserFuncName::testcase("private_store_commit"), signature);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let entry = builder.create_block(); let body = builder.create_block(); let exit = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    let count = builder.append_block_param(body, types::I64);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    builder.ins().brif(args[1], body, &[args[1].into()], exit, &[]);
-    builder.switch_to_block(body);
-    let word = builder.ins().ireduce(types::I32, count);
-    let first = builder.ins().store(MemFlagsData::trusted(), word, args[0], 0);
     const BYTE_XOR: u8 = 7;
     const BYTE_OFFSET: usize = 1;
-    let byte = builder.ins().ireduce(types::I8, count);
-    let byte = builder.ins().bxor_imm_u(byte, i64::from(BYTE_XOR));
-    let second = builder.ins().store(MemFlagsData::trusted(), byte, args[0], BYTE_OFFSET as i32);
-    builder.func.private_stores.extend([first, second]);
-    let next = builder.ins().iadd_imm_s(count, -1);
-    builder.ins().brif(next, body, &[next.into()], exit, &[]);
-    builder.switch_to_block(exit); builder.ins().return_(&[]);
-    builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+    let function = private_store_function(&*isa, BYTE_XOR, BYTE_OFFSET);
     let mut compiler = cranelift_codegen::Context::for_function(function);
     let code = compiler.compile(&*isa, &mut Default::default()).unwrap();
     let memory = CodeMemory::new(code.buffer.data()).unwrap();
@@ -223,6 +202,34 @@ fn private_store_commits_preserve_overlapping_bytes_and_zero_trips() {
     }
 }
 
+/// A loop over a block parameter count: each trip stores a word and a byte into the first argument,
+/// both marked private, so the loop's stores must commit once each on exit.
+fn private_store_function(isa: &dyn cranelift_codegen::isa::TargetIsa, byte_xor: u8, byte_offset: usize) -> ir::Function {
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 2]);
+    let mut function = ir::Function::with_name_signature(UserFuncName::testcase("private_store_commit"), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let entry = builder.create_block(); let body = builder.create_block(); let exit = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    let count = builder.append_block_param(body, types::I64);
+    builder.switch_to_block(entry);
+    let args = builder.block_params(entry).to_vec();
+    builder.ins().brif(args[1], body, &[args[1].into()], exit, &[]);
+    builder.switch_to_block(body);
+    let word = builder.ins().ireduce(types::I32, count);
+    let first = builder.ins().store(MemFlagsData::trusted(), word, args[0], 0);
+    let byte = builder.ins().ireduce(types::I8, count);
+    let byte = builder.ins().bxor_imm_u(byte, i64::from(byte_xor));
+    let second = builder.ins().store(MemFlagsData::trusted(), byte, args[0], byte_offset as i32);
+    builder.func.private_stores.extend([first, second]);
+    let next = builder.ins().iadd_imm_s(count, -1);
+    builder.ins().brif(next, body, &[next.into()], exit, &[]);
+    builder.switch_to_block(exit); builder.ins().return_(&[]);
+    builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+    function
+}
+
 #[test]
 fn conditional_xor_masks_preserve_integer_words_and_bit_positions() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
@@ -231,33 +238,7 @@ fn conditional_xor_masks_preserve_integer_words_and_bit_positions() {
         let sign = 1_u64 << (ty.bits() - 1);
         for tested in (0..ty.bits()).map(|bit| 1_u64 << bit).chain([0, word]) { for invert in [false, true] {
           for comparison in [None, Some(IntCC::Equal), Some(IntCC::NotEqual)] { for factored in [false, true] {
-            let mut signature = Signature::new(isa.default_call_conv());
-            signature.params.extend([AbiParam::new(types::I64); 3]);
-            signature.returns.push(AbiParam::new(types::I64));
-            let mut function = ir::Function::with_name_signature(UserFuncName::testcase("conditional_xor"), signature);
-            let mut context = FunctionBuilderContext::new();
-            let mut builder = FunctionBuilder::new(&mut function, &mut context);
-            let entry = builder.create_block();
-            builder.append_block_params_for_function_params(entry);
-            builder.switch_to_block(entry);
-            let args = builder.block_params(entry).to_vec();
-            let values: Vec<_> = args.into_iter().map(|value| if ty == types::I64 { value }
-                else { builder.ins().ireduce(ty, value) }).collect();
-            let condition = builder.ins().band_imm_u(values[0], tested as i64);
-            let condition = comparison.map_or(condition, |cc| builder.ins().icmp_imm_u(cc, condition, 0));
-            let result = if factored {
-                let zero = builder.ins().iconst(ty, 0);
-                let selected = if invert { builder.ins().select(condition, zero, values[2]) }
-                    else { builder.ins().select(condition, values[2], zero) };
-                builder.ins().bxor(values[1], selected)
-            } else {
-                let changed = builder.ins().bxor(values[1], values[2]);
-                if invert { builder.ins().select(condition, values[1], changed) }
-                else { builder.ins().select(condition, changed, values[1]) }
-            };
-            let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
-            builder.ins().return_(&[result]);
-            builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+            let function = conditional_xor_function(&*isa, ty, tested, invert, comparison, factored);
             let mut compiler = cranelift_codegen::Context::for_function(function);
             compiler.compile(&*isa, &mut Default::default()).unwrap();
             if tested.is_power_of_two() {
@@ -267,16 +248,68 @@ fn conditional_xor_masks_preserve_integer_words_and_bit_positions() {
             let memory = CodeMemory::new(compiler.compiled_code().unwrap().buffer.data()).unwrap();
             // SAFETY: verified native ABI accepts and returns machine words; mapping stays live.
             let run: unsafe extern "C" fn(u64, u64, u64) -> u64 = unsafe { std::mem::transmute(memory.pointer()) };
-            let sources: Vec<_> = if ty == types::I8 { (0..=word).collect() }
-                else { vec![0, 1, sign, word, tested, word ^ tested] };
-            let deltas: Vec<_> = if ty == types::I8 { (0..=word).collect() }
-                else { vec![0, 1, sign, word, tested, word ^ tested] };
-            for source in sources { for base in [0, 1, sign, word] { for &delta in &deltas {
-                let expected = base ^ if (source & tested != 0) ^ invert ^ (comparison == Some(IntCC::Equal)) { delta } else { 0 };
-                assert_eq!(unsafe { run(source, base, delta) }, expected, "{ty} mask{tested} invert{invert} factored{factored} source{source} base{base} delta{delta}");
-            }}}
+            assert_conditional_xor_results(run, ConditionalXor { ty, tested, invert, comparison, factored, word, sign });
         }}}}
     }
+}
+
+/// The parameters of one conditional-xor function: its word type, the bits it tests, and its shape.
+#[derive(Clone, Copy)]
+struct ConditionalXor {
+    ty: ir::Type,
+    tested: u64,
+    invert: bool,
+    comparison: Option<IntCC>,
+    factored: bool,
+    word: u64,
+    sign: u64,
+}
+
+/// The function of one conditional xor over three words: the condition is the tested bits of its
+/// first argument, optionally compared with zero, and selects between the xor and the unchanged word.
+fn conditional_xor_function(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: ir::Type, tested: u64, invert: bool,
+    comparison: Option<IntCC>, factored: bool) -> ir::Function {
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 3]);
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut function = ir::Function::with_name_signature(UserFuncName::testcase("conditional_xor"), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let args = builder.block_params(entry).to_vec();
+    let values: Vec<_> = args.into_iter().map(|value| if ty == types::I64 { value }
+        else { builder.ins().ireduce(ty, value) }).collect();
+    let condition = builder.ins().band_imm_u(values[0], tested as i64);
+    let condition = comparison.map_or(condition, |cc| builder.ins().icmp_imm_u(cc, condition, 0));
+    let result = if factored {
+        let zero = builder.ins().iconst(ty, 0);
+        let selected = if invert { builder.ins().select(condition, zero, values[2]) }
+            else { builder.ins().select(condition, values[2], zero) };
+        builder.ins().bxor(values[1], selected)
+    } else {
+        let changed = builder.ins().bxor(values[1], values[2]);
+        if invert { builder.ins().select(condition, values[1], changed) }
+        else { builder.ins().select(condition, changed, values[1]) }
+    };
+    let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
+    builder.ins().return_(&[result]);
+    builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+    function
+}
+
+/// Runs the compiled conditional xor on each source and base word, and checks it against the reference.
+fn assert_conditional_xor_results(run: unsafe extern "C" fn(u64, u64, u64) -> u64, shape: ConditionalXor) {
+    let ConditionalXor { ty, tested, invert, comparison, factored, word, sign } = shape;
+    let sources: Vec<_> = if ty == types::I8 { (0..=word).collect() }
+        else { vec![0, 1, sign, word, tested, word ^ tested] };
+    let deltas: Vec<_> = if ty == types::I8 { (0..=word).collect() }
+        else { vec![0, 1, sign, word, tested, word ^ tested] };
+    for source in sources { for base in [0, 1, sign, word] { for &delta in &deltas {
+        let expected = base ^ if (source & tested != 0) ^ invert ^ (comparison == Some(IntCC::Equal)) { delta } else { 0 };
+        assert_eq!(unsafe { run(source, base, delta) }, expected, "{ty} mask{tested} invert{invert} factored{factored} source{source} base{base} delta{delta}");
+    }}}
 }
 
 #[test]
@@ -290,59 +323,81 @@ fn signed_shift_pairs_preserve_width_masking_and_shared_inputs() {
     let isa = cranelift_native::builder().unwrap().finish(cranelift_codegen::settings::Flags::new(flags)).unwrap();
     for ty in [types::I8, types::I16, types::I32, types::I64] {
         let width = ty.bits();
-        let mask = u64::MAX >> (u64::BITS - width);
         for amount in 0..width { for delta in [0, 1] { for shared in [false, true] { for masked in [false, true] {
-            let mut signature = Signature::new(isa.default_call_conv());
-            signature.params.push(AbiParam::new(types::I64));
-            signature.params.push(AbiParam::new(types::I64));
-            signature.returns.push(AbiParam::new(types::I64));
-            let mut function = ir::Function::with_name_signature(UserFuncName::testcase("signed_shift_pair"), signature);
-            let mut context = FunctionBuilderContext::new();
-            let mut builder = FunctionBuilder::new(&mut function, &mut context);
-            let entry = builder.create_block();
-            builder.append_block_params_for_function_params(entry);
-            builder.switch_to_block(entry);
-            let input = builder.block_params(entry)[0];
-            let filter = builder.block_params(entry)[1];
-            let filter = if ty == types::I64 { filter } else { builder.ins().ireduce(ty, filter) };
-            let input = if ty == types::I64 { input } else { builder.ins().ireduce(ty, input) };
-            let left = builder.ins().ishl_imm_u(input, i64::from(amount) - i64::from(width));
-            let right = builder.ins().sshr_imm_u(left, i64::from(amount + width + delta));
-            let result = if shared { builder.ins().bxor(left, right) } else { right };
-            let result = if masked { builder.ins().band(result, filter) } else { result };
-            let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
-            builder.ins().return_(&[result]);
-            builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+            let function = signed_shift_pair_function(&*isa, ty, amount, delta, shared, masked);
             let mut compiler = cranelift_codegen::Context::for_function(function);
             compiler.compile(&*isa, &mut Default::default()).unwrap();
             let code = compiler.compiled_code().unwrap().buffer.data();
             #[cfg(target_arch = "aarch64")]
             if ty == types::I64 && amount != 0 && delta == 0 && !shared {
-                // A64 Bitfield class, ignoring sf/opc and operand fields.
-                const BITFIELD_CLASS_MASK: u32 = 0x1f80_0000;
-                const BITFIELD_CLASS: u32 = 0x1300_0000;
-                const SIGNED_BITFIELD_MASK: u32 = 0x7f80_0000;
-                let bitfields = code.chunks_exact(std::mem::size_of::<u32>())
-                    .filter(|word| u32::from_le_bytes((*word).try_into().unwrap()) & BITFIELD_CLASS_MASK == BITFIELD_CLASS).count();
-                assert_eq!(bitfields, 1, "one signed extract replaces both shifts, amount={amount}");
-                assert!(code.chunks_exact(std::mem::size_of::<u32>()).any(|word|
-                    u32::from_le_bytes(word.try_into().unwrap()) & SIGNED_BITFIELD_MASK == BITFIELD_CLASS),
-                    "logical consumers must retain the signed extract, amount={amount} masked={masked}");
+                assert_one_signed_extract(code, amount, masked);
             }
             let memory = CodeMemory::new(code).unwrap();
             // SAFETY: verified two-word argument/one-word result ABI and live code.
             let run = unsafe { std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64) -> u64>(memory.pointer()) };
-            let retained_sign = 1_u64 << (width - amount - 1);
-            for value in (0_u64..=255).chain([retained_sign, retained_sign - 1, mask, mask >> 1, !mask, u64::MAX]) { for filter in [0, 1, mask, !mask] {
-                let left = value.wrapping_shl(amount) & mask;
-                let signed = (left << (u64::BITS - width)) as i64 >> (u64::BITS - width);
-                let right = (signed >> ((amount + delta) & (width - 1))) as u64 & mask;
-                let expected = if shared { left ^ right } else { right };
-                let expected = if masked { expected & filter } else { expected };
-                assert_eq!(unsafe { run(value, filter) }, expected, "{ty} shift={amount} delta={delta} shared={shared} masked={masked} value={value}");
-            }}
+            assert_signed_shift_pair_results(run, ty, amount, delta, shared, masked);
         }}}}
     }
+}
+
+/// The function of a shift pair: a left shift by `amount` less the width, then an arithmetic right
+/// shift by `amount + width + delta`, optionally xored with the left shift and masked by the filter.
+fn signed_shift_pair_function(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: ir::Type, amount: u32, delta: u32,
+    shared: bool, masked: bool) -> ir::Function {
+    let width = ty.bits();
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.push(AbiParam::new(types::I64));
+    signature.params.push(AbiParam::new(types::I64));
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut function = ir::Function::with_name_signature(UserFuncName::testcase("signed_shift_pair"), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut function, &mut context);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let input = builder.block_params(entry)[0];
+    let filter = builder.block_params(entry)[1];
+    let filter = if ty == types::I64 { filter } else { builder.ins().ireduce(ty, filter) };
+    let input = if ty == types::I64 { input } else { builder.ins().ireduce(ty, input) };
+    let left = builder.ins().ishl_imm_u(input, i64::from(amount) - i64::from(width));
+    let right = builder.ins().sshr_imm_u(left, i64::from(amount + width + delta));
+    let result = if shared { builder.ins().bxor(left, right) } else { right };
+    let result = if masked { builder.ins().band(result, filter) } else { result };
+    let result = if ty == types::I64 { result } else { builder.ins().uextend(types::I64, result) };
+    builder.ins().return_(&[result]);
+    builder.seal_all_blocks(); builder.finalize(isa.frontend_config());
+    function
+}
+
+/// The one signed bitfield extract a 64-bit shift pair selects for the logical consumers of `code`.
+#[cfg(target_arch = "aarch64")]
+fn assert_one_signed_extract(code: &[u8], amount: u32, masked: bool) {
+    // A64 Bitfield class, ignoring sf/opc and operand fields.
+    const BITFIELD_CLASS_MASK: u32 = 0x1f80_0000;
+    const BITFIELD_CLASS: u32 = 0x1300_0000;
+    const SIGNED_BITFIELD_MASK: u32 = 0x7f80_0000;
+    let bitfields = code.chunks_exact(std::mem::size_of::<u32>())
+        .filter(|word| u32::from_le_bytes((*word).try_into().unwrap()) & BITFIELD_CLASS_MASK == BITFIELD_CLASS).count();
+    assert_eq!(bitfields, 1, "one signed extract replaces both shifts, amount={amount}");
+    assert!(code.chunks_exact(std::mem::size_of::<u32>()).any(|word|
+        u32::from_le_bytes(word.try_into().unwrap()) & SIGNED_BITFIELD_MASK == BITFIELD_CLASS),
+        "logical consumers must retain the signed extract, amount={amount} masked={masked}");
+}
+
+/// Runs a shift pair on each input value and filter, and checks it against the reference shift.
+fn assert_signed_shift_pair_results(run: unsafe extern "C" fn(u64, u64) -> u64, ty: ir::Type, amount: u32, delta: u32,
+    shared: bool, masked: bool) {
+    let width = ty.bits();
+    let mask = u64::MAX >> (u64::BITS - width);
+    let retained_sign = 1_u64 << (width - amount - 1);
+    for value in (0_u64..=255).chain([retained_sign, retained_sign - 1, mask, mask >> 1, !mask, u64::MAX]) { for filter in [0, 1, mask, !mask] {
+        let left = value.wrapping_shl(amount) & mask;
+        let signed = (left << (u64::BITS - width)) as i64 >> (u64::BITS - width);
+        let right = (signed >> ((amount + delta) & (width - 1))) as u64 & mask;
+        let expected = if shared { left ^ right } else { right };
+        let expected = if masked { expected & filter } else { expected };
+        assert_eq!(unsafe { run(value, filter) }, expected, "{ty} shift={amount} delta={delta} shared={shared} masked={masked} value={value}");
+    }}
 }
 
 #[test]
