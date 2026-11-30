@@ -1,0 +1,145 @@
+//! Compiles the shards of one CPU: each shard's object from the store, the shared cache, or a fresh rustc run, and the
+//! merge of their rows into the library.
+
+use super::*;
+
+/// Compiles every shard of `jobs` for `cpu` whose object is not cached (at most `shards::workers` rustc processes at
+/// once), reads each object's rows, and merges them into the sorted library with its counts.
+pub(super) fn compile_shards(jobs: &[Shard], (arch, read): (Arch, fn(&[u8]) -> Vec<ObjectRow>), cpu: Option<&str>) -> (Rows, Counts) {
+    let jobs: Vec<&Shard> = jobs.iter().filter(|job| job.cpu == cpu).collect();
+    // `QUENCH_STENCIL_WORKERS` caps the rustc processes on a box whose memory, not its cores, bounds them.
+    // Unset, one worker per core that the box's available memory holds a shard's rustc for (`SHARD_MEMORY`).
+    let parallelism = env::var("QUENCH_STENCIL_WORKERS").ok().and_then(|jobs| jobs.parse().ok())
+        .unwrap_or_else(|| thread::available_parallelism().map_or(1, std::num::NonZero::get).min(memory_workers()));
+    // The shards likely to compile first (no object under the key of their last run), heaviest first so the longest
+    // compiles do not start last and run alone; then the likely cached ones, whose rows the workers then read and
+    // check beside the last compiles rather than ahead of them.
+    let mut order: Vec<usize> = (0..jobs.len()).collect();
+    order.sort_by_key(|&shard| (jobs[shard].was_built(), std::cmp::Reverse(jobs[shard].weight)));
+    let next = AtomicUsize::new(0);
+    let built: Vec<(Rows, Counts)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..shards::workers(jobs.len(), parallelism))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut done = Vec::new();
+                    loop {
+                        let Some(&shard) = order.get(next.fetch_add(1, Ordering::Relaxed)) else { return done };
+                        let object = fs::read(compile(jobs[shard], shard)).unwrap();
+                        done.push(stencil_rows(arch, shards::unpack(&object).into_iter().flat_map(read).collect()));
+                    }
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a shard worker")).collect()
+    });
+    // Every shard is checked before the build fails, so one run names every row that breaks a check.
+    let failed = FAILED_ROWS.lock().unwrap();
+    assert!(failed.is_empty(), "{} stencil rows fail their checks:\n{}", failed.len(), failed.join("\n"));
+    drop(failed);
+    let counts = built.iter().fold(Counts::default(), |sum, (_, c)| Counts { framed: sum.framed + c.framed, unchained: sum.unchained + c.unchained });
+    (shards::merge(built.into_iter().map(|(rows, _)| rows)), counts)
+}
+
+/// Returns the shard's object (`object`, under its key): the one in this build's store, else the shared cache's
+/// (`shared_cache`), else a fresh optimized compile, published to the shared cache. An object is moved under its key
+/// only once rustc succeeds; the rows' checks run on every read, cached or not.
+///
+/// Every compile holds `MEMORY` for reading. A rustc the kernel killed (out of memory beside the other shards) is
+/// run once more holding it for writing, alone, once the shards in flight are done.
+pub(super) fn compile(job: &Shard, shard: usize) -> PathBuf {
+    let key = job.key(shard);
+    let _ = fs::write(job.stem.with_extension("key"), &key);
+    let out = job.stem.parent().expect("OUT_DIR");
+    let object = object(out, &key);
+    if object.is_file() {
+        return object;
+    }
+    fs::create_dir_all(object.parent().unwrap()).unwrap();
+    let building = object.with_extension("part");
+    // rustc's output: one object per codegen unit (`stencil-rustc-flags.txt`), packed into the shard's object.
+    let units = object.with_extension("units");
+    let shared = shared_cache().map(|dir| dir.join(format!("{key}.o")));
+    if copy_from_cache(shared.as_ref(), &building, &object) {
+        return object;
+    }
+    // The shard's own peak from its last compile (`peak_file`), else `SHARD_MEMORY`: shard 0 peaks well past the
+    // estimate, and a compile started on the estimate beside the engine's rustc (~9 GB) was killed three times.
+    let peak_file = job.stem.with_extension("peak");
+    let need = fs::read_to_string(&peak_file).ok().and_then(|peak| peak.trim().parse::<u64>().ok()).map_or(SHARD_MEMORY, |peak| peak + peak / PEAK_SLACK_DIVISOR);
+    let peak = AtomicU64::new(0);
+    let run = || compile_once(job, &units, &peak);
+    let output = run_with_retries(shard, need, &run, &peak);
+    assert!(output.status.success(), "rustc failed on {SOURCE} (shard {shard}): {}", output.status);
+    let _ = fs::write(&peak_file, peak.load(Ordering::Relaxed).to_string());
+    pack_objects(&units, &building);
+    fs::rename(&building, &object).unwrap();
+    if let Some(shared) = &shared {
+        publish(&object, out, shared);
+    }
+    object
+}
+
+/// Moves the shared cache's object for `shared` to `object` through `building`, if the cache has it; false otherwise.
+pub(super) fn copy_from_cache(shared: Option<&PathBuf>, building: &Path, object: &Path) -> bool {
+    shared.filter(|path| path.is_file()).is_some_and(|shared| fs::copy(shared, building).is_ok() && fs::rename(building, object).is_ok())
+}
+
+/// One rustc run of a shard into `units` (its codegen units' objects), with its peak resident memory sampled into `peak`.
+pub(super) fn compile_once(job: &Shard, units: &Path, peak: &AtomicU64) -> std::process::Output {
+    let _ = fs::remove_dir_all(units);
+    fs::create_dir_all(units).unwrap();
+    let child = shard_command().args(&job.args).arg("--out-dir").arg(units).arg(SOURCE)
+        .envs(job.envs.iter().map(|(name, path)| (*name, path))).stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::inherit()).spawn().expect("run rustc");
+    let pid = child.id();
+    yield_to_oom_killer(pid);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let output = thread::scope(|scope| {
+        scope.spawn(|| while !done.load(Ordering::Relaxed) {
+            peak.fetch_max(high_water(pid), Ordering::Relaxed);
+            thread::sleep(std::time::Duration::from_millis(PEAK_SAMPLE_MS));
+        });
+        let output = child.wait_with_output().expect("run rustc");
+        done.store(true, Ordering::Relaxed);
+        output
+    });
+    OOM_ORDER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|running| *running != pid);
+    output
+}
+
+/// Runs a shard's compile `run`: beside the others once the box has `need`, and again if the kernel killed it, beside
+/// the others with `RETRY_MEMORY_FACTOR` times that, and alone if it is killed once more.
+pub(super) fn run_with_retries(shard: usize, need: u64, run: &impl Fn() -> std::process::Output, peak: &AtomicU64) -> std::process::Output {
+    let mut output = {
+        let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _flight = wait_for_memory(need);
+        run()
+    };
+    // A killed shard runs again beside the others once the box has room for it twice over, rather than after every
+    // other shard: alone, it was the build's tail. Killed once more, it runs alone, once the box has room for it
+    // beside whatever else is compiling (the runtime crates are not shards and do not wait).
+    if killed(&output.status) {
+        println!("cargo::warning=stencil shard {shard} was killed (likely out of memory); compiling it again");
+        output = {
+            let _shared = MEMORY.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _flight = wait_for_memory(RETRY_MEMORY_FACTOR * need);
+            run()
+        };
+    }
+    if killed(&output.status) {
+        println!("cargo::warning=stencil shard {shard} was killed again; compiling it again alone");
+        let _alone = MEMORY.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        wait_for_free_memory(need.max(peak.load(Ordering::Relaxed)));
+        output = run();
+    }
+    output
+}
+
+/// Packs the objects rustc left in `units` (sorted by name) into `building`, then removes `units`.
+pub(super) fn pack_objects(units: &Path, building: &Path) {
+    let mut objects: Vec<PathBuf> = fs::read_dir(units).unwrap().flatten().map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "o")).collect();
+    objects.sort();
+    fs::write(building, shards::pack(&objects.iter().map(|path| fs::read(path).unwrap()).collect::<Vec<_>>())).unwrap();
+    let _ = fs::remove_dir_all(units);
+}
