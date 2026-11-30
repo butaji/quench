@@ -100,7 +100,7 @@ fn german_compact_suffix(magnitude: i32, display: &str) -> &'static str {
     match (magnitude, display) {
         (MILLION_MAGNITUDE, "long") => " Millionen",
         (THOUSAND_MAGNITUDE, "long") => " Tausend",
-        (MILLION_MAGNITUDE, _) => " Mio.",
+        (MILLION_MAGNITUDE, _) => " Mio.",
         _ => "",
     }
 }

@@ -177,6 +177,11 @@ impl Vm {
         canonical_locale(tag).ok_or_else(|| self.range_error(p, "invalid locale identifier".into()))
     }
 
+    /// The canonical form of a tag the `Intl.Locale` constructor builds.
+    fn canonical_language_tag(&mut self, p: &ResidualProgram, tag: &str) -> Result<String, JsError> {
+        canonical_locale(tag).ok_or_else(|| self.range_error(p, "invalid language tag".into()))
+    }
+
     fn canonical_array_locales(
         &mut self,
         p: &ResidualProgram,
@@ -346,7 +351,7 @@ impl Vm {
                     None => None,
                 };
                 vm.with_call_roots(options, |vm| {
-                    let mut locale = vm.canonical_or_range_error(p, &tag)?;
+                    let mut locale = vm.canonical_language_tag(p, &tag)?;
                     if let Some(options) = options {
                         locale = vm.apply_constructor_options(p, options, locale)?;
                     }
@@ -370,7 +375,7 @@ impl Vm {
             }
             locale = self.apply_constructor_option(p, locale, option, value)?;
         }
-        self.canonical_or_range_error(p, &locale)
+        self.canonical_language_tag(p, &locale)
     }
 
     fn apply_constructor_option(
