@@ -60,8 +60,20 @@ const TEXT: &str = "text_kb";
 const FUNCTIONS: usize = 200;
 /// A measurement more than this many percent over its ceiling fails.
 const OVER_PERCENT: u64 = 2;
+/// The percent scale the bands are judged on.
+const PERCENT: u64 = 100;
 /// A measurement more than this many percent under its ceiling fails, so the ceiling is lowered.
 const UNDER_PERCENT: u64 = 10;
+/// Bytes in a kilobyte, the unit of touched text.
+const BYTES_PER_KB: u64 = 1024;
+/// The radix of the hexadecimal sizes `nm` prints.
+const HEX_RADIX: u32 = 16;
+/// The median of `V8_RUNS` peaks, by index in the sorted runs.
+const V8_MEDIAN_INDEX: usize = V8_RUNS / 2;
+/// Exit status of a `--measure-rss` child whose command cannot be run (the shell's 127).
+const NOT_FOUND_EXIT: u8 = 127;
+/// Exit status of a `--measure-rss` child that cannot be waited for or its peak written (the shell's 126).
+const WAIT_FAILED_EXIT: u8 = 126;
 /// `1` rewrites the budget file from the measurements instead of failing on them.
 const DEBT_WRITE: &str = "QUENCH_DEBT_WRITE";
 
@@ -89,9 +101,9 @@ enum Judgement {
 /// Judges `measured` against `ceiling` with integer arithmetic, so the limits are exact.
 fn judge(measured: u64, ceiling: Option<u64>) -> Judgement {
     let Some(ceiling) = ceiling else { return Judgement::Unrecorded };
-    if measured * 100 > ceiling * (100 + OVER_PERCENT) {
+    if measured * PERCENT > ceiling * (PERCENT + OVER_PERCENT) {
         Judgement::Over
-    } else if measured * 100 < ceiling * (100 - UNDER_PERCENT) {
+    } else if measured * PERCENT < ceiling * (PERCENT - UNDER_PERCENT) {
         Judgement::Under
     } else {
         Judgement::Within
@@ -119,7 +131,7 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
         let name = label(key);
         match (judge(value, ceiling), ceiling) {
             (Judgement::Over, Some(ceiling)) => {
-                let percent = (value as f64 - ceiling as f64) / ceiling as f64 * 100.0;
+                let percent = (value as f64 - ceiling as f64) / ceiling as f64 * PERCENT as f64;
                 failures.push(format!("{name}: {value} is {percent:.1}% over its ceiling {ceiling} (limit {OVER_PERCENT}%)"));
             }
             (Judgement::Under, Some(_)) if !write => failures.push(format!("{name}: {value} is more than {UNDER_PERCENT}% under its ceiling; lower the ceiling to {value}")),
@@ -267,7 +279,7 @@ fn function_sizes(config: &Config, host: &Path) -> Result<BTreeMap<String, u64>,
     for line in listing.stdout.lines() {
         if let [_, size, kind, name] = line.split_whitespace().collect::<Vec<_>>()[..]
             && matches!(kind, "t" | "T" | "w" | "W")
-            && let Ok(size) = u64::from_str_radix(size, 16)
+            && let Ok(size) = u64::from_str_radix(size, HEX_RADIX)
         {
             *sizes.entry(name.to_owned()).or_insert(0) += size;
         }
@@ -312,7 +324,7 @@ fn touched_text_kb(config: &Config, host: &Path, mode: &str, script: &Path, scra
     }
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let _ = fs::remove_file(&out);
-    Ok(executed_functions(&text).into_iter().filter_map(|name| sizes.get(name)).sum::<u64>() / 1024)
+    Ok(executed_functions(&text).into_iter().filter_map(|name| sizes.get(name)).sum::<u64>() / BYTES_PER_KB)
 }
 
 /// The `rusage` of a finished child, laid out as glibc's `struct rusage` on 64-bit Linux.
@@ -361,12 +373,12 @@ pub fn measure_child() -> Option<std::process::ExitCode> {
     }
     let (out, command) = (args.next()?, args.collect::<Vec<_>>());
     let child = Command::new(&command[0]).args(&command[1..]).spawn();
-    let Ok(child) = child else { return Some(std::process::ExitCode::from(127)) };
+    let Ok(child) = child else { return Some(std::process::ExitCode::from(NOT_FOUND_EXIT)) };
     let (mut status, mut usage): (c_int, Rusage) = (0, Rusage::default());
     // SAFETY: `child` is an unwaited child of this process, and `status` and `usage` are valid
     // for writes for the duration of the call.
     if unsafe { wait4(child.id() as c_int, &mut status, 0, &mut usage) } < 0 || fs::write(out, usage.maxrss.to_string()).is_err() {
-        return Some(std::process::ExitCode::from(126));
+        return Some(std::process::ExitCode::from(WAIT_FAILED_EXIT));
     }
     Some(std::process::ExitCode::from(if ExitStatus::from_raw(status).success() { 0 } else { 1 }))
 }
@@ -381,38 +393,56 @@ fn table(measured: &Ceilings, ceilings: &Ceilings) -> String {
     std::iter::once(head).chain(lines).collect::<Vec<_>>().join("\n")
 }
 
+/// Measures every case in every mode, and the V8-v7 fixtures, into the table of measurements.
+fn measure(config: &Config, host: &Path, scratch: &Path) -> Result<Ceilings, String> {
+    let scripts = write_scripts(scratch)?;
+    let mut measured = Ceilings::new();
+    measure_modes(config, host, &scripts, scratch, &mut measured)?;
+    let sizes = function_sizes(config, host)?;
+    measure_suite(config, host, &sizes, scratch, &mut measured)?;
+    Ok(measured)
+}
+
+/// The instructions and peak resident set of each case, in each mode of `MODES`.
+fn measure_modes(config: &Config, host: &Path, scripts: &BTreeMap<&'static str, PathBuf>, scratch: &Path, measured: &mut Ceilings) -> Result<(), String> {
+    for mode in MODES {
+        for case in CASES {
+            let instructions = instructions(config, host, mode, &scripts[case], scratch)?;
+            measured.insert(key(case, mode, IR), instructions);
+        }
+        for case in RSS_CASES {
+            let kilobytes = peak_rss_kb(config, host, mode, &scripts[case], scratch)?;
+            measured.insert(key(case, mode, RSS), kilobytes);
+        }
+    }
+    Ok(())
+}
+
+/// The touched text of the focus fixtures, and the median peak of each V8-v7 fixture in the interpreter.
+fn measure_suite(config: &Config, host: &Path, sizes: &BTreeMap<String, u64>, scratch: &Path, measured: &mut Ceilings) -> Result<(), String> {
+    for (case, script) in write_v8_scripts(&config.root, scratch)? {
+        for mode in V8_MODES {
+            if TEXT_FIXTURES.contains(&case.as_str()) {
+                measured.insert(key(&case, mode, TEXT), touched_text_kb(config, host, mode, &script, scratch, sizes)?);
+            }
+            // The default mode's peak moves 3-4% with its background compile's timing: no ceiling can hold it
+            // without a band, so its code creep is held by touched text and its peak by the scoreboard.
+            if mode == INTERPRETER {
+                let mut runs = (0..V8_RUNS).map(|_| peak_rss_kb(config, host, mode, &script, scratch)).collect::<Result<Vec<_>, _>>()?;
+                runs.sort_unstable();
+                measured.insert(key(&case, mode, RSS), runs[V8_MEDIAN_INDEX]);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let scratch = config.target.join(SCRATCH);
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
-    let scripts = write_scripts(&scratch)?;
-    let mut measured = Ceilings::new();
-    for mode in MODES {
-        for case in CASES {
-            let instructions = instructions(config, &host, mode, &scripts[case], &scratch)?;
-            measured.insert(key(case, mode, IR), instructions);
-        }
-        for case in RSS_CASES {
-            let kilobytes = peak_rss_kb(config, &host, mode, &scripts[case], &scratch)?;
-            measured.insert(key(case, mode, RSS), kilobytes);
-        }
-    }
-    let sizes = function_sizes(config, &host)?;
-    for (case, script) in write_v8_scripts(&config.root, &scratch)? {
-        for mode in V8_MODES {
-            if TEXT_FIXTURES.contains(&case.as_str()) {
-                measured.insert(key(&case, mode, TEXT), touched_text_kb(config, &host, mode, &script, &scratch, &sizes)?);
-            }
-            // The default mode's peak moves 3-4% with its background compile's timing: no ceiling can hold it
-            // without a band, so its code creep is held by touched text and its peak by the scoreboard.
-            if mode == INTERPRETER {
-                let mut runs = (0..V8_RUNS).map(|_| peak_rss_kb(config, &host, mode, &script, &scratch)).collect::<Result<Vec<_>, _>>()?;
-                runs.sort_unstable();
-                measured.insert(key(&case, mode, RSS), runs[V8_RUNS / 2]);
-            }
-        }
-    }
+    let measured = measure(config, &host, &scratch)?;
     let _ = fs::remove_dir_all(&scratch);
 
     let path = config.root.join(BUDGETS);
@@ -435,92 +465,4 @@ pub fn run(config: &Config) -> Verdict {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rows(entries: &[(&str, &str, &str, u64)]) -> Ceilings {
-        entries.iter().map(|&(case, mode, metric, value)| (key(case, mode, metric), value)).collect()
-    }
-
-    #[test]
-    fn v8_fixtures_are_what_run_js_loads_after_base() {
-        assert_eq!(v8_fixtures("// x\nload('base.js');\nload('richards.js');\nload('earley-boyer.js');\n"), ["richards", "earley-boyer"]);
-    }
-
-    #[test]
-    fn executed_functions_are_those_with_instructions() {
-        let text = "events: Ir\nfl=a.rs\nfn=_RNv1\n3 0\nfn=_RNv2\n4 0\n5 7\nfn=_RNv3\n1 0\n";
-        assert_eq!(executed_functions(text).into_iter().collect::<Vec<_>>(), ["_RNv2"]);
-    }
-
-    #[test]
-    fn totals_come_from_the_last_totals_line() {
-        let text = "summary: 5\nfn=(1) main\n1 3\ntotals: 42\n";
-        assert_eq!(parse_totals(text), Some(42));
-    }
-
-    #[test]
-    fn totals_fall_back_to_the_summary_line() {
-        assert_eq!(parse_totals("summary: 7\n"), Some(7));
-        assert_eq!(parse_totals("events: Ir\n"), None);
-        assert_eq!(parse_totals("totals: many\n"), None);
-    }
-
-    #[test]
-    fn budget_rows_parse_and_render_back() {
-        let text = "# header line\n\nempty --no-jit ir 1000\nhello --b-jit rss_kb 2048\n";
-        let parsed = parse_budgets(text).unwrap();
-        assert_eq!(parsed, rows(&[("empty", "--no-jit", "ir", 1000), ("hello", "--b-jit", "rss_kb", 2048)]));
-        assert_eq!(render(&header(text), &parsed), "# header line\nempty --no-jit ir 1000\nhello --b-jit rss_kb 2048\n");
-    }
-
-    #[test]
-    fn malformed_budget_rows_are_errors() {
-        assert!(parse_budgets("empty --no-jit ir\n").is_err());
-        assert!(parse_budgets("empty --no-jit ir many\n").is_err());
-        assert!(parse_budgets("empty --no-jit ir 1\nempty --no-jit ir 2\n").is_err());
-    }
-
-    #[test]
-    fn the_judge_draws_its_bands_exactly() {
-        assert_eq!(judge(1000, None), Judgement::Unrecorded);
-        assert_eq!(judge(1000, Some(1000)), Judgement::Within);
-        assert_eq!(judge(1020, Some(1000)), Judgement::Within);
-        assert_eq!(judge(1021, Some(1000)), Judgement::Over);
-        assert_eq!(judge(900, Some(1000)), Judgement::Within);
-        assert_eq!(judge(899, Some(1000)), Judgement::Under);
-    }
-
-    #[test]
-    fn a_run_without_debt_write_fails_on_slack_and_on_missing_rows() {
-        let measured = rows(&[("empty", "--no-jit", "ir", 850), ("hello", "--no-jit", "ir", 5)]);
-        let ceilings = rows(&[("empty", "--no-jit", "ir", 1000), ("gone", "--no-jit", "ir", 7)]);
-        let settled = settle(&measured, &ceilings, false);
-        assert_eq!(settled.failures.len(), 3);
-        assert!(settled.failures.iter().any(|line| line.contains("empty --no-jit ir") && line.contains("lower the ceiling to 850")));
-        assert!(settled.failures.iter().any(|line| line.contains("hello --no-jit ir") && line.contains("no ceiling")));
-        assert!(settled.failures.iter().any(|line| line.contains("gone --no-jit ir") && line.contains("remove it")));
-    }
-
-    #[test]
-    fn debt_write_only_lowers_ceilings_and_fails_only_when_over() {
-        let measured = rows(&[("empty", "--no-jit", "ir", 900), ("hello", "--no-jit", "ir", 1010), ("module", "--no-jit", "ir", 5)]);
-        let ceilings = rows(&[("empty", "--no-jit", "ir", 1000), ("hello", "--no-jit", "ir", 1000), ("gone", "--no-jit", "ir", 7)]);
-        let settled = settle(&measured, &ceilings, true);
-        assert!(settled.failures.is_empty());
-        assert_eq!(settled.next, rows(&[("empty", "--no-jit", "ir", 900), ("hello", "--no-jit", "ir", 1000), ("module", "--no-jit", "ir", 5)]));
-
-        let over = rows(&[("hello", "--no-jit", "ir", 1100)]);
-        let settled = settle(&over, &ceilings, true);
-        assert_eq!(settled.failures.len(), 1);
-        assert_eq!(settled.next[&key("hello", "--no-jit", "ir")], 1000);
-    }
-
-    #[test]
-    fn the_generated_module_is_deterministic_and_has_its_functions() {
-        let text = module_source();
-        assert_eq!(text, module_source());
-        assert_eq!(text.matches("function f").count(), FUNCTIONS);
-        assert!(text.contains(&format!("f{}", FUNCTIONS - 1)));
-    }
-}
+mod tests;
