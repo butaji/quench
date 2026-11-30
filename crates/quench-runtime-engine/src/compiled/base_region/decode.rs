@@ -13,21 +13,36 @@ pub(crate) use number_rows::{numeric_row, staged_binary, staged_unary};
 /// The row kind of a `Binary`'s operator class (`staged::BinaryClass`, the one classification of the operators):
 /// an arithmetic, bitwise or remainder operator's row. A relation as a value, or any other operator, has no Number row.
 pub(crate) fn kind_of(class: BinaryClass) -> Option<Kind> {
-    use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
-    Some(match class {
-        BinaryClass::Arithmetic(NumberArithmetic::Add) => Kind::Add,
-        BinaryClass::Arithmetic(NumberArithmetic::Subtract) => Kind::Sub,
-        BinaryClass::Arithmetic(NumberArithmetic::Multiply) => Kind::Mul,
-        BinaryClass::Arithmetic(NumberArithmetic::Divide) => Kind::Div,
-        BinaryClass::Remainder => Kind::Rem,
-        BinaryClass::Bitwise(NumberBitwise::And) => Kind::And,
-        BinaryClass::Bitwise(NumberBitwise::Or) => Kind::Or,
-        BinaryClass::Bitwise(NumberBitwise::Xor) => Kind::Xor,
-        BinaryClass::Bitwise(NumberBitwise::ShiftLeft) => Kind::Shl,
-        BinaryClass::Bitwise(NumberBitwise::ShiftRight) => Kind::Shr,
-        BinaryClass::Bitwise(NumberBitwise::ShiftRightUnsigned) => Kind::UShr,
-        BinaryClass::Relation(_) | BinaryClass::Other => return None,
-    })
+    match class {
+        BinaryClass::Arithmetic(op) => Some(arithmetic_kind(op)),
+        BinaryClass::Remainder => Some(Kind::Rem),
+        BinaryClass::Bitwise(op) => Some(bitwise_kind(op)),
+        BinaryClass::Relation(_) | BinaryClass::Other => None,
+    }
+}
+
+/// The row kind of a Number arithmetic operator.
+fn arithmetic_kind(op: quench_runtime::vm::operations::NumberArithmetic) -> Kind {
+    use quench_runtime::vm::operations::NumberArithmetic;
+    match op {
+        NumberArithmetic::Add => Kind::Add,
+        NumberArithmetic::Subtract => Kind::Sub,
+        NumberArithmetic::Multiply => Kind::Mul,
+        NumberArithmetic::Divide => Kind::Div,
+    }
+}
+
+/// The row kind of a Number bitwise operator.
+fn bitwise_kind(op: quench_runtime::vm::operations::NumberBitwise) -> Kind {
+    use quench_runtime::vm::operations::NumberBitwise;
+    match op {
+        NumberBitwise::And => Kind::And,
+        NumberBitwise::Or => Kind::Or,
+        NumberBitwise::Xor => Kind::Xor,
+        NumberBitwise::ShiftLeft => Kind::Shl,
+        NumberBitwise::ShiftRight => Kind::Shr,
+        NumberBitwise::ShiftRightUnsigned => Kind::UShr,
+    }
 }
 
 /// The row kind of a Number relation: the compare-and-jump rows and the relational `kind_of` both take it.
