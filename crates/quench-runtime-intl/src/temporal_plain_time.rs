@@ -8,6 +8,11 @@ mod install;
 mod string;
 mod with;
 
+use self::difference::TemporalPlainTimeDifferenceVm;
+use self::install::TemporalPlainTimeInstallVm;
+use self::string::TemporalPlainTimeStringVm;
+use self::with::TemporalPlainTimeWithVm;
+
 const PLAIN_TIME_FIELDS: [&str; 6] = [
     "hour",
     "minute",

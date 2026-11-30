@@ -8,6 +8,7 @@ struct ToStringOptions {
     rounding_mode: String,
 }
 
+#[quench_macros::ext(TemporalPlainTimeStringVm)]
 impl Vm {
     pub(super) fn temporal_plain_time_to_string(
         &mut self,

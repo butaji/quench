@@ -8,6 +8,7 @@ struct PlainTimeDifferenceOptions {
     rounding_mode: String,
 }
 
+#[quench_macros::ext(TemporalPlainTimeDifferenceVm)]
 impl Vm {
     pub(super) fn temporal_plain_time_difference(
         &mut self,

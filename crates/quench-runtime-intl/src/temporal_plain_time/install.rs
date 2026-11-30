@@ -1,5 +1,6 @@
 use super::*;
 
+#[quench_macros::ext(TemporalPlainTimeInstallVm)]
 impl Vm {
     pub(super) fn install_plain_time_methods(
         &mut self,

@@ -60,6 +60,7 @@ struct CalendarParts {
     time: i128,
 }
 
+#[quench_macros::ext(TemporalDateTimeCalendarVm)]
 impl Vm {
     pub(super) fn balance_calendar_difference(
         &mut self,

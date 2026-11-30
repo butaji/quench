@@ -17,6 +17,8 @@ use crate::temporal_date_arithmetic::{
 use crate::temporal_date_difference::MONTHS_PER_YEAR;
 
 mod calendar;
+
+use self::calendar::TemporalDateTimeCalendarVm;
 const UNITS: [&str; 10] = [
     "year",
     "month",

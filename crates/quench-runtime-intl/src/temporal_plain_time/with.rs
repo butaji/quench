@@ -1,5 +1,6 @@
 use super::*;
 
+#[quench_macros::ext(TemporalPlainTimeWithVm)]
 impl Vm {
     pub(super) fn temporal_plain_time_with(
         &mut self,

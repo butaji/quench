@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn validate_annotations(
+pub(crate) fn validate_annotations(
     vm: &mut Vm,
     p: &ResidualProgram,
     text: &str,
