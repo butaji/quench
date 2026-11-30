@@ -2,7 +2,7 @@
 //! prototype value folded under its guard, or the read value with the int32 view a slot
 //! that has only held int32 values proves: by the code's dependency on the slot's observation
 //! (an online body), else by a tag test.
-use quench_runtime::vm::global_facts::ReceiverLink;
+use quench_runtime::vm::global_facts::{ReceiverLink, StableCell};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
@@ -98,25 +98,26 @@ impl Lowering<'_, '_> {
             Some(FieldLookup::Atom { base, .. }) => base.register_index().filter(|register| usize::from(*register) < state.values.len()),
             _ => None,
         };
-        let string = Type::language(quench_runtime::ValueType::String);
-        let string_method = matches!(native, quench_runtime::tier_surface::Native::StringCharCodeAt | quench_runtime::tier_surface::Native::StringCharAt);
         // A member of a global read by name (`Math.imul`) stands for the object the global's cell held. Code that holds the
         // cell folds the read under it; code that holds none (an offline region) reads the global live, so the read's
         // receiver is compared with that object once: after `Math = other` it leaves.
         let held_cell = folds && self.division().folds(BindingTime::Stable);
-        let live_cell = match (folds, cell, receiver) {
-            (true, Some(cell), Some(register)) if !held_cell => Some((register, cell.value)),
-            (true, Some(_), None) if !held_cell => return None,
-            _ => None,
-        };
-        let receiver = match (folds, receiver) {
-            (true, _) => None,
-            (false, Some(register)) if string_method && (string.is_subtype(state.values[usize::from(register)].value.ty) || state.values[usize::from(register)].value.ty.is_subtype(string)) => Some(register),
-            (false, Some(register)) if link != ReceiverLink::None => Some(register),
-            _ => return None,
-        };
+        let (receiver, live_cell) = read_receivers(state, (folds, cell, receiver), (native, link, held_cell))?;
         if !self.holds_holders() || instruction.returns_from_frame() || instruction.writes_current_this() { return None; }
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Shape);
+        self.guard_method_receiver(state, receiver, link, exit);
+        self.guard_cell(state, (cell, live_cell, held_cell), exit);
+        self.hold_holder_any(state, exit, holder);
+        let constant = self.identity_constant(value);
+        self.define(state, instruction.result_register(), constant, RegisterFact::definition(Type::immediate(value), Representation::Tagged));
+        Some(true)
+    }
+
+    /// Guards the receiver of a folded method read by the link its receiver proves: an array's or a collection's record
+    /// as the link names it, else a string primitive (a direct string, by its tag) the read's receiver is, when the
+    /// facts do not prove it one already.
+    fn guard_method_receiver(&mut self, state: &mut State, receiver: Option<Register>, link: ReceiverLink, exit: ir::Block) {
+        let string = Type::language(quench_runtime::ValueType::String);
         if let (Some(register), ReceiverLink::Array(link)) = (receiver, link) {
             let bits = self.tagged(state, register);
             let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
@@ -136,6 +137,11 @@ impl Lowering<'_, '_> {
             state.values[usize::from(register)] = RegisterFact { tagged: state.values[usize::from(register)].tagged,
                 ..RegisterFact::definition(string, Representation::Tagged) };
         }
+    }
+
+    /// Guards the global cell a folded method read names: a cell the code holds folds under its hold (`hold_global`), and
+    /// a cell it does not hold is read live, so the receiver's identity is compared with the object the cell held once.
+    fn guard_cell(&mut self, state: &mut State, (cell, live_cell, held_cell): (Option<StableCell>, Option<(Register, Value)>, bool), exit: ir::Block) {
         match (cell, live_cell) {
             (_, Some((register, object))) => {
                 let bits = self.tagged(state, register);
@@ -145,10 +151,6 @@ impl Lowering<'_, '_> {
             (Some(cell), None) if held_cell => self.hold_global(state, exit, cell.fact, (cell.global, cell.realm_offset)),
             _ => {}
         }
-        self.hold_holder_any(state, exit, holder);
-        let constant = self.identity_constant(value);
-        self.define(state, instruction.result_register(), constant, RegisterFact::definition(Type::immediate(value), Representation::Tagged));
-        Some(true)
     }
 
     pub(crate) fn fold_frozen_field(&mut self, state: &mut State, read: (quench_runtime::bytecode::FieldBase, FieldLookup),
@@ -282,3 +284,23 @@ impl Lowering<'_, '_> {
     }
 }
 
+/// The receiver a folded method read guards (`guard_method_receiver`), and the live cell it compares (`guard_cell`): a
+/// read that folds guards no receiver but a string method's string receiver or a linked receiver, and a live cell's
+/// receiver is the register the read's base names. `None` where the read does not fold.
+fn read_receivers(state: &State, (folds, cell, receiver): (bool, Option<StableCell>, Option<Register>),
+    (native, link, held_cell): (quench_runtime::tier_surface::Native, ReceiverLink, bool)) -> Option<(Option<Register>, Option<(Register, Value)>)> {
+    let string = Type::language(quench_runtime::ValueType::String);
+    let string_method = matches!(native, quench_runtime::tier_surface::Native::StringCharCodeAt | quench_runtime::tier_surface::Native::StringCharAt);
+    let live_cell = match (folds, cell, receiver) {
+        (true, Some(cell), Some(register)) if !held_cell => Some((register, cell.value)),
+        (true, Some(_), None) if !held_cell => return None,
+        _ => None,
+    };
+    let receiver = match (folds, receiver) {
+        (true, _) => None,
+        (false, Some(register)) if string_method && (string.is_subtype(state.values[usize::from(register)].value.ty) || state.values[usize::from(register)].value.ty.is_subtype(string)) => Some(register),
+        (false, Some(register)) if link != ReceiverLink::None => Some(register),
+        _ => return None,
+    };
+    Some((receiver, live_cell))
+}
