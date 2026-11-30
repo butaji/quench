@@ -46,11 +46,7 @@ impl Vm {
     ) -> Option<bool> {
         let activation = self.frames.get(frame)?;
         let metadata = p.function_get(activation.function as usize)?;
-        if (metadata.declares_environment_atom(atom)
-            || metadata.declares_global_lexical(atom)
-            || self.root_local_var_binding(p, activation.function, atom))
-            && self.local_binding_slot(p, activation.function, atom).is_some()
-        {
+        if self.declares_local_binding(p, activation.function, metadata, atom) {
             return Some(false);
         }
         let caller = self.frame_caller(frame);
@@ -65,8 +61,23 @@ impl Vm {
         if self.name_binding(caller, atom).is_some() && self.dynamic_binding(caller, atom).is_none() {
             return Some(false);
         }
-        let mut env = self.frames[frame].env;
+        let env = self.frames[frame].env;
         let static_owner = self.outer_environment_binding(env, atom).map(|(env, _)| env);
+        self.delete_chain_dynamic_binding(env, atom, static_owner)
+    }
+
+    /// Whether frame function `function`'s metadata declares `atom` as a local slot, which a deletion
+    /// fails on.
+    fn declares_local_binding(&self, p: &ResidualProgram, function: u32, metadata: &crate::bytecode::Function, atom: Atom) -> bool {
+        (metadata.declares_environment_atom(atom)
+            || metadata.declares_global_lexical(atom)
+            || self.root_local_var_binding(p, function, atom))
+            && self.local_binding_slot(p, function, atom).is_some()
+    }
+
+    /// Deletes `atom` from the dynamic bindings of the environment chain from `env`, stopping at the
+    /// static owner (which a deletion fails on): `Some(true)` when deleted, `None` for an unknown record.
+    fn delete_chain_dynamic_binding(&mut self, mut env: Value, atom: Atom, static_owner: Option<Value>) -> Option<bool> {
         while let Some(crate::heap::EnvironmentRecord { parent, .. }) = self.heap.environment(env) {
             let dynamic_bindings = self.heap.environment_bindings(env)?;
             if static_owner == Some(env) {
