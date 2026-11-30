@@ -51,23 +51,38 @@ pub(super) fn fold(expression: &Expression<'_>, enum_name: &str, known: &FxHashM
         Expression::NumericLiteral(literal) => Some(Value::Number(literal.value)),
         Expression::StringLiteral(literal) => Some(Value::String(literal.value.to_string())),
         Expression::TemplateLiteral(template) => template.single_quasi().map(|quasi| Value::String(quasi.to_string())),
-        Expression::Identifier(identifier) => match identifier.name.as_str() {
-            "Infinity" => Some(Value::Number(f64::INFINITY)),
-            "NaN" => Some(Value::Number(f64::NAN)),
-            name => known.get(name).cloned(),
-        },
-        Expression::StaticMemberExpression(member) => match &member.object {
-            Expression::Identifier(object) if object.name == enum_name => known.get(member.property.name.as_str()).cloned(),
-            _ => None,
-        },
-        Expression::ComputedMemberExpression(member) => match (&member.object, &member.expression) {
-            (Expression::Identifier(object), Expression::StringLiteral(key)) if object.name == enum_name => {
-                known.get(key.value.as_str()).cloned()
-            }
-            _ => None,
-        },
+        Expression::Identifier(identifier) => identifier_fold(identifier.name.as_str(), known),
+        Expression::StaticMemberExpression(member) => static_member_fold(member, enum_name, known),
+        Expression::ComputedMemberExpression(member) => computed_member_fold(member, enum_name, known),
         Expression::UnaryExpression(unary) => unary_fold(unary, enum_name, known),
         Expression::BinaryExpression(binary) => binary_fold(binary, enum_name, known),
+        _ => None,
+    }
+}
+
+/// A name's value: `Infinity` and `NaN`, else a member of the enum's own known names.
+fn identifier_fold(name: &str, known: &FxHashMap<String, Value>) -> Option<Value> {
+    match name {
+        "Infinity" => Some(Value::Number(f64::INFINITY)),
+        "NaN" => Some(Value::Number(f64::NAN)),
+        name => known.get(name).cloned(),
+    }
+}
+
+/// A member of the enum read by name: `E.A`.
+fn static_member_fold(member: &StaticMemberExpression<'_>, enum_name: &str, known: &FxHashMap<String, Value>) -> Option<Value> {
+    match &member.object {
+        Expression::Identifier(object) if object.name == enum_name => known.get(member.property.name.as_str()).cloned(),
+        _ => None,
+    }
+}
+
+/// A member of the enum read by a string key: `E["A"]`.
+fn computed_member_fold(member: &ComputedMemberExpression<'_>, enum_name: &str, known: &FxHashMap<String, Value>) -> Option<Value> {
+    match (&member.object, &member.expression) {
+        (Expression::Identifier(object), Expression::StringLiteral(key)) if object.name == enum_name => {
+            known.get(key.value.as_str()).cloned()
+        }
         _ => None,
     }
 }
@@ -98,15 +113,34 @@ fn binary_fold(binary: &BinaryExpression<'_>, enum_name: &str, known: &FxHashMap
         return Some(Value::String(format!("{}{}", display(&left)?, display(&right)?)));
     }
     let (Value::Number(a), Value::Number(b)) = (left, right) else { return None };
-    let (ia, ib) = (crate::value::number_to_i32(a), crate::value::number_to_i32(b));
-    let shift = (b as i64 & SHIFT_COUNT_MASK) as u32;
-    Some(Value::Number(match binary.operator {
+    binary_number(binary.operator, a, b).map(Value::Number)
+}
+
+/// The number a binary operator computes from two numbers, None for an operator that is not
+/// folded.
+fn binary_number(operator: BinaryOperator, a: f64, b: f64) -> Option<f64> {
+    Some(match operator {
         BinaryOperator::Addition => a + b,
         BinaryOperator::Subtraction => a - b,
         BinaryOperator::Multiplication => a * b,
         BinaryOperator::Division => a / b,
         BinaryOperator::Remainder => crate::vm::operations::number_remainder(a, b),
         BinaryOperator::Exponential => a.powf(b),
+        BinaryOperator::BitwiseOR
+        | BinaryOperator::BitwiseAnd
+        | BinaryOperator::BitwiseXOR
+        | BinaryOperator::ShiftLeft
+        | BinaryOperator::ShiftRight
+        | BinaryOperator::ShiftRightZeroFill => bitwise_number(operator, a, b)?,
+        _ => return None,
+    })
+}
+
+/// The number a bitwise operator or shift computes from two numbers, as int32 operands.
+fn bitwise_number(operator: BinaryOperator, a: f64, b: f64) -> Option<f64> {
+    let (ia, ib) = (crate::value::number_to_i32(a), crate::value::number_to_i32(b));
+    let shift = (b as i64 & SHIFT_COUNT_MASK) as u32;
+    Some(match operator {
         BinaryOperator::BitwiseOR => f64::from(ia | ib),
         BinaryOperator::BitwiseAnd => f64::from(ia & ib),
         BinaryOperator::BitwiseXOR => f64::from(ia ^ ib),
@@ -114,7 +148,7 @@ fn binary_fold(binary: &BinaryExpression<'_>, enum_name: &str, known: &FxHashMap
         BinaryOperator::ShiftRight => f64::from(ia.wrapping_shr(shift)),
         BinaryOperator::ShiftRightZeroFill => f64::from((ia as u32).wrapping_shr(shift)),
         _ => return None,
-    }))
+    })
 }
 
 /// The JavaScript text of a folded value, when it is exact without runtime help
