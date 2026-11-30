@@ -135,30 +135,35 @@ fn jit_loop_slots_preserve_widening_and_reentry() {
     }
 }
 
+fn bound_field_function(isa: &dyn cranelift_codegen::isa::TargetIsa, bound: bool) -> ir::Function {
+    let mut signature = Signature::new(isa.default_call_conv());
+    signature.params.extend([AbiParam::new(types::I64); 4]);
+    signature.returns.push(AbiParam::new(types::I64));
+    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let p = builder.block_params(entry).to_vec();
+    let arena = FieldArena::Unbound { values: p[0], length: p[1] };
+    let arena = if bound { arena.bind(&mut builder, p[3]) } else { arena };
+    let miss = builder.create_block();
+    let address = arena.address(&mut builder, p[2], FieldSlot::Bound(p[3]), miss);
+    builder.ins().return_(&[address]);
+    builder.switch_to_block(miss);
+    let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
+    builder.ins().return_(&[deleted]);
+    builder.seal_all_blocks();
+    builder.finalize(isa.frontend_config());
+    native
+}
+
 #[test]
 fn bound_field_arena_preserves_slot_bounds() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     for bound in [false, true] {
-        let mut signature = Signature::new(isa.default_call_conv());
-        signature.params.extend([AbiParam::new(types::I64); 4]);
-        signature.returns.push(AbiParam::new(types::I64));
-        let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
-        let mut context = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut native, &mut context);
-        let entry = builder.create_block();
-        builder.append_block_params_for_function_params(entry);
-        builder.switch_to_block(entry);
-        let p = builder.block_params(entry).to_vec();
-        let arena = FieldArena::Unbound { values: p[0], length: p[1] };
-        let arena = if bound { arena.bind(&mut builder, p[3]) } else { arena };
-        let miss = builder.create_block();
-        let address = arena.address(&mut builder, p[2], FieldSlot::Bound(p[3]), miss);
-        builder.ins().return_(&[address]);
-        builder.switch_to_block(miss);
-        let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
-        builder.ins().return_(&[deleted]);
-        builder.seal_all_blocks();
-        builder.finalize(isa.frontend_config());
+        let native = bound_field_function(&*isa, bound);
         let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
         // SAFETY: this function performs integer address arithmetic only and
         // never dereferences the synthetic arena or returned address.
