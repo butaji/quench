@@ -48,6 +48,12 @@ const NO_LBR_HEADER: &str = "no_lbr";
 /// The count of an instruction only `--late` profiles execute: the least BOLT reads as executed.
 const LATE_SAMPLE_COUNT: u64 = 1;
 
+/// The radix of the hexadecimal addresses `nm` and `objdump` print.
+const HEX_RADIX: u32 = 16;
+
+/// The exit status of a usage error.
+const USAGE_ERROR_EXIT: u8 = 2;
+
 /// A code symbol of the binary.
 struct Symbol {
     address: u64,
@@ -84,8 +90,8 @@ fn code_symbols(binary: &str) -> Result<Vec<Symbol>, String> {
             name.to_owned()
         };
         let (Ok(address), Ok(size)) = (
-            u64::from_str_radix(address, 16),
-            u64::from_str_radix(size, 16),
+            u64::from_str_radix(address, HEX_RADIX),
+            u64::from_str_radix(size, HEX_RADIX),
         ) else {
             continue;
         };
@@ -117,7 +123,7 @@ fn add_counts(profile: &str, counts: &mut HashMap<u64, u64>) -> Result<(), Strin
             continue;
         };
         address = if let Some(hex) = position.strip_prefix("0x") {
-            u64::from_str_radix(hex, 16).map_err(|error| format!("{profile}: {error}"))?
+            u64::from_str_radix(hex, HEX_RADIX).map_err(|error| format!("{profile}: {error}"))?
         } else if let Some(delta) = position.strip_prefix('+') {
             address + delta.parse::<u64>().map_err(|error| error.to_string())?
         } else if let Some(delta) = position.strip_prefix('-') {
@@ -141,7 +147,7 @@ fn add_counts(profile: &str, counts: &mut HashMap<u64, u64>) -> Result<(), Strin
 /// (`*`); `None` for anything else.
 fn position(spec: &str, address: u64) -> Option<u64> {
     if let Some(hex) = spec.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16).ok()
+        u64::from_str_radix(hex, HEX_RADIX).ok()
     } else if let Some(delta) = spec.strip_prefix('+') {
         Some(address + delta.parse::<u64>().ok()?)
     } else if let Some(delta) = spec.strip_prefix('-') {
@@ -191,12 +197,145 @@ fn instructions(binary: &str, mut visit: impl FnMut(u64)) -> Result<(), String> 
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(|error| format!("objdump: {error}"))?;
         let address = line.trim_start().split_once(":\t");
-        if let Some(Ok(address)) = address.map(|(address, _)| u64::from_str_radix(address, 16)) {
+        if let Some(Ok(address)) = address.map(|(address, _)| u64::from_str_radix(address, HEX_RADIX)) {
             visit(address);
         }
     }
     child.wait().map_err(|error| format!("objdump: {error}"))?;
     Ok(())
+}
+
+/// Where each address lies: the symbol that contains it. Aliases share an address; BOLT knows
+/// the function by any of its names, so the first symbol of an address is the one located.
+struct Locator<'a> {
+    symbols: &'a [Symbol],
+    by_address: BTreeMap<u64, usize>,
+}
+
+impl<'a> Locator<'a> {
+    fn new(symbols: &'a [Symbol]) -> Self {
+        let mut by_address = BTreeMap::new();
+        for (index, symbol) in symbols.iter().enumerate() {
+            if symbol.size > 0 {
+                by_address.entry(symbol.address).or_insert(index);
+            }
+        }
+        Self { symbols, by_address }
+    }
+
+    /// The index of the symbol containing `address`, if one does.
+    fn containing(&self, address: u64) -> Option<usize> {
+        let (_, &index) = self.by_address.range(..=address).next_back()?;
+        let symbol = &self.symbols[index];
+        (address < symbol.address + symbol.size).then_some(index)
+    }
+}
+
+/// The executed counts of `profiles`, with the `late` profiles' instructions that no other
+/// profile executes counted once (`LATE_SAMPLE_COUNT`).
+fn counts_of(profiles: &[String], late: &[String]) -> Result<HashMap<u64, u64>, String> {
+    let mut counts = HashMap::new();
+    for profile in profiles {
+        add_counts(profile, &mut counts)?;
+    }
+    let mut late_counts = HashMap::new();
+    for profile in late {
+        add_counts(profile, &mut late_counts)?;
+    }
+    for address in late_counts.into_keys() {
+        counts.entry(address).or_insert(LATE_SAMPLE_COUNT);
+    }
+    Ok(counts)
+}
+
+/// The executed counts of the addresses inside a symbol, by (symbol, offset).
+fn samples_of(counts: &HashMap<u64, u64>, locator: &Locator) -> BTreeMap<(usize, u64), u64> {
+    let mut samples = BTreeMap::new();
+    for (&address, &count) in counts {
+        if let Some(index) = locator.containing(address) {
+            *samples.entry((index, address - locator.symbols[index].address)).or_default() += count;
+        }
+    }
+    samples
+}
+
+/// Counts every instruction of the `dense` functions as executed once, so they stay whole in hot
+/// text.
+fn add_dense(binary: &str, symbols: &[Symbol], dense: &[String], locator: &Locator, samples: &mut BTreeMap<(usize, u64), u64>) -> Result<(), String> {
+    let is_dense: Vec<bool> = symbols
+        .iter()
+        .map(|symbol| dense.iter().any(|pattern| symbol.name.contains(pattern.as_str())))
+        .collect();
+    instructions(binary, |address| {
+        if let Some(index) = locator.containing(address).filter(|&index| is_dense[index]) {
+            samples.entry((index, address - symbols[index].address)).or_insert(1);
+        }
+    })
+}
+
+/// The BOLT profile of the taken branches and calls (`--branches`): one line per located edge.
+fn branch_fdata(profiles: &[String], symbols: &[Symbol], locator: &Locator) -> Result<Vec<u8>, String> {
+    let mut edges = HashMap::new();
+    for profile in profiles {
+        add_branches(profile, &mut edges)?;
+    }
+    let mut located: BTreeMap<((usize, u64), (usize, u64)), u64> = BTreeMap::new();
+    for (&(source, target), &count) in &edges {
+        if let (Some(from), Some(to)) = (locator.containing(source), locator.containing(target)) {
+            *located
+                .entry(((from, source - symbols[from].address), (to, target - symbols[to].address)))
+                .or_default() += count;
+        }
+    }
+    let mut fdata = Vec::new();
+    for (((from, from_offset), (to, to_offset)), count) in &located {
+        writeln!(
+            fdata,
+            "1 {} {from_offset:x} 1 {} {to_offset:x} 0 {count}",
+            symbols[*from].bolt_name, symbols[*to].bolt_name
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    eprintln!("{} branches", located.len());
+    Ok(fdata)
+}
+
+/// The BOLT profile of the basic samples: a `no_lbr` header, then one line per executed offset.
+fn sample_fdata(samples: &BTreeMap<(usize, u64), u64>, symbols: &[Symbol]) -> Result<Vec<u8>, String> {
+    let mut fdata = Vec::new();
+    writeln!(fdata, "{NO_LBR_HEADER}").map_err(|error| error.to_string())?;
+    for (&(index, offset), count) in samples {
+        writeln!(fdata, "1 {} {offset:x} {count}", symbols[index].bolt_name)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(fdata)
+}
+
+/// `skip.funcs`: the functions BOLT leaves in place, every symbol not generated from Rust.
+fn write_skip(out: &str, symbols: &[Symbol]) -> Result<(), String> {
+    let skip: Vec<&str> = symbols
+        .iter()
+        .filter(|symbol| !symbol.name.starts_with(RUST_SYMBOL_PREFIX))
+        .map(|symbol| symbol.bolt_name.as_str())
+        .collect();
+    fs::write(format!("{out}/skip.funcs"), skip.join("\n") + "\n").map_err(|error| error.to_string())
+}
+
+/// `function.order`: the names in `order`, each as the BOLT names of its symbols.
+fn write_order(out: &str, order: &str, symbols: &[Symbol]) -> Result<(), String> {
+    let text = fs::read_to_string(order).map_err(|error| format!("{order}: {error}"))?;
+    let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
+    for symbol in symbols {
+        names
+            .entry(symbol.name.as_str())
+            .or_default()
+            .push(symbol.bolt_name.as_str());
+    }
+    let ordered: Vec<&str> = text
+        .lines()
+        .flat_map(|name| names.get(name.trim()).into_iter().flatten().copied())
+        .collect();
+    fs::write(format!("{out}/function.order"), ordered.join("\n") + "\n").map_err(|error| error.to_string())
 }
 
 fn run(
@@ -209,108 +348,22 @@ fn run(
     late: &[String],
 ) -> Result<(), String> {
     let symbols = code_symbols(binary)?;
-    let mut counts = HashMap::new();
-    for profile in profiles {
-        add_counts(profile, &mut counts)?;
-    }
-    let mut late_counts = HashMap::new();
-    for profile in late {
-        add_counts(profile, &mut late_counts)?;
-    }
-    for address in late_counts.into_keys() {
-        counts.entry(address).or_insert(LATE_SAMPLE_COUNT);
-    }
-    // Aliases share an address; BOLT knows the function by any of its names.
-    let mut by_address: BTreeMap<u64, usize> = BTreeMap::new();
-    for (index, symbol) in symbols.iter().enumerate() {
-        if symbol.size > 0 {
-            by_address.entry(symbol.address).or_insert(index);
-        }
-    }
-    let containing = |address: u64| {
-        let (_, &index) = by_address.range(..=address).next_back()?;
-        let symbol = &symbols[index];
-        (address < symbol.address + symbol.size).then_some(index)
-    };
-    let mut samples: BTreeMap<(usize, u64), u64> = BTreeMap::new();
-    for (&address, &count) in &counts {
-        if let Some(index) = containing(address) {
-            *samples
-                .entry((index, address - symbols[index].address))
-                .or_default() += count;
-        }
-    }
+    let counts = counts_of(profiles, late)?;
+    let locator = Locator::new(&symbols);
+    let mut samples = samples_of(&counts, &locator);
     if !dense.is_empty() {
-        let is_dense: Vec<bool> = symbols
-            .iter()
-            .map(|symbol| {
-                dense
-                    .iter()
-                    .any(|pattern| symbol.name.contains(pattern.as_str()))
-            })
-            .collect();
-        instructions(binary, |address| {
-            if let Some(index) = containing(address).filter(|&index| is_dense[index]) {
-                samples
-                    .entry((index, address - symbols[index].address))
-                    .or_insert(1);
-            }
-        })?;
+        add_dense(binary, &symbols, dense, &locator, &mut samples)?;
     }
     fs::create_dir_all(out).map_err(|error| format!("{out}: {error}"))?;
-    let mut fdata = Vec::new();
-    if branches {
-        let mut edges = HashMap::new();
-        for profile in profiles {
-            add_branches(profile, &mut edges)?;
-        }
-        let mut located: BTreeMap<((usize, u64), (usize, u64)), u64> = BTreeMap::new();
-        for (&(source, target), &count) in &edges {
-            if let (Some(from), Some(to)) = (containing(source), containing(target)) {
-                *located
-                    .entry(((from, source - symbols[from].address), (to, target - symbols[to].address)))
-                    .or_default() += count;
-            }
-        }
-        for (((from, from_offset), (to, to_offset)), count) in &located {
-            writeln!(
-                fdata,
-                "1 {} {from_offset:x} 1 {} {to_offset:x} 0 {count}",
-                symbols[*from].bolt_name, symbols[*to].bolt_name
-            )
-            .map_err(|error| error.to_string())?;
-        }
-        eprintln!("{} branches", located.len());
+    let fdata = if branches {
+        branch_fdata(profiles, &symbols, &locator)?
     } else {
-        writeln!(fdata, "{NO_LBR_HEADER}").map_err(|error| error.to_string())?;
-        for (&(index, offset), count) in &samples {
-            writeln!(fdata, "1 {} {offset:x} {count}", symbols[index].bolt_name)
-                .map_err(|error| error.to_string())?;
-        }
-    }
+        sample_fdata(&samples, &symbols)?
+    };
     fs::write(format!("{out}/profile.fdata"), fdata).map_err(|error| error.to_string())?;
-    let skip: Vec<&str> = symbols
-        .iter()
-        .filter(|symbol| !symbol.name.starts_with(RUST_SYMBOL_PREFIX))
-        .map(|symbol| symbol.bolt_name.as_str())
-        .collect();
-    fs::write(format!("{out}/skip.funcs"), skip.join("\n") + "\n")
-        .map_err(|error| error.to_string())?;
+    write_skip(out, &symbols)?;
     if let Some(order) = order {
-        let text = fs::read_to_string(order).map_err(|error| format!("{order}: {error}"))?;
-        let mut names: HashMap<&str, Vec<&str>> = HashMap::new();
-        for symbol in &symbols {
-            names
-                .entry(symbol.name.as_str())
-                .or_default()
-                .push(symbol.bolt_name.as_str());
-        }
-        let ordered: Vec<&str> = text
-            .lines()
-            .flat_map(|name| names.get(name.trim()).into_iter().flatten().copied())
-            .collect();
-        fs::write(format!("{out}/function.order"), ordered.join("\n") + "\n")
-            .map_err(|error| error.to_string())?;
+        write_order(out, order, &symbols)?;
     }
     eprintln!("{} samples", samples.len());
     Ok(())
@@ -320,7 +373,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let [binary, out, rest @ ..] = args.as_slice() else {
         eprintln!("usage: bolt-profile <binary> <out-dir> [--order FILE] [--dense PATTERN]... <callgrind.out>... [--late <callgrind.out>...]");
-        return ExitCode::from(2);
+        return ExitCode::from(USAGE_ERROR_EXIT);
     };
     let mut order = None;
     let mut branches = false;
@@ -341,7 +394,7 @@ fn main() -> ExitCode {
     }
     if branches && !late.is_empty() {
         eprintln!("--late takes basic samples; it does not combine with --branches");
-        return ExitCode::from(2);
+        return ExitCode::from(USAGE_ERROR_EXIT);
     }
     match run(binary, out, order.as_deref(), &dense, branches, &profiles, &late) {
         Ok(()) => ExitCode::SUCCESS,
