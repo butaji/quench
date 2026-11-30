@@ -343,6 +343,10 @@ pub(crate) use quench_runtime::staged::Domain as NumberRelationDomain;
 
 /// The most records a native function body covers.
 const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS as usize;
+/// One word of the frame context, in bytes.
+const FRAME_WORD_BYTES: usize = 8;
+/// Bytes in a kibibyte: Darwin reports the peak RSS in bytes, and it is converted to KiB.
+const BYTES_PER_KIB: i64 = 1024;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
 const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
@@ -865,7 +869,7 @@ fn emit_js_payload_target(builder: &mut FunctionBuilder<'_>, payload: ir::Value,
 /// A header word (`staged::frame`'s `CONTEXT_*`, counted down from register 0) of the window at `window`.
 fn emit_frame_word(builder: &mut FunctionBuilder<'_>, window: ir::Value, index: usize) -> ir::Value {
     use quench_runtime::staged::region::Region;
-    let offset = -i32::try_from(8 * index).expect("frame context offset fits i32");
+    let offset = -i32::try_from(FRAME_WORD_BYTES * index).expect("frame context offset fits i32");
     object_slots::emit(builder).load_u64(Region::Frame.mutable(), window, offset)
 }
 
@@ -2050,7 +2054,7 @@ fn process_peak_rss_kib() -> i64 {
     // Darwin counts bytes, Linux KiB.
     #[cfg(target_vendor = "apple")]
     {
-        usage.ru_maxrss / 1024
+        usage.ru_maxrss / BYTES_PER_KIB
     }
     #[cfg(not(target_vendor = "apple"))]
     {

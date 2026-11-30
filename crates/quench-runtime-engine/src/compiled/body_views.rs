@@ -1,6 +1,8 @@
 //! The element view a compiled body's loop arrays take (`lane_region::lower_body`'s `RegionPlan::views`), read from the
 //! interpreter's element records: a typed array read in a loop holds its view, not a dense proof that leaves at every entry.
 use quench_runtime::vm::Vm;
+/// How many copies a register's chain is followed through before the walk stops.
+const MAX_COPY_CHAIN: usize = 8;
 
 /// The view a body's loop arrays take: the typed kind the element records of `function`'s own code were switched to
 /// (`quickened_typed_kind`), else dense. A typed array read in a loop then holds its view, not a dense proof that leaves.
@@ -72,7 +74,7 @@ fn same_array_accesses(unit: &super::lane_unit::Unit, mut observed: Vec<super::f
             if writes.get(&destination) == Some(&1) { copied.insert(destination, source); }
         }
     }
-    let root = |mut register| { for _ in 0..8 { match copied.get(&register) { Some(&source) => register = source, None => break } } register };
+    let root = |mut register| { for _ in 0..MAX_COPY_CHAIN { match copied.get(&register) { Some(&source) => register = source, None => break } } register };
     let kinds: Vec<(quench_runtime::bytecode::Register, quench_runtime::tier_surface::TypedArrayKind)> = observed.iter()
         .filter_map(|read| Some((root(base_of(unit.instructions[read.pc])?.0), read.kind?))).collect();
     let mut added = Vec::new();

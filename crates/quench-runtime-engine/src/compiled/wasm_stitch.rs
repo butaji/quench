@@ -24,6 +24,27 @@ use super::stitcher::{self, Behind};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
 use super::CONTEXT_MEMORY_LENGTH;
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
+/// The high half of a 64-bit word, a 32-bit value packed above its low half.
+pub(crate) const HIGH_HALF_SHIFT: u32 = 32;
+/// The bit at which a request stores its immediate.
+pub(crate) const REQUEST_IMM_SHIFT: u32 = 8;
+/// The bit at which a table request stores its second immediate.
+pub(crate) const REQUEST_SECOND_SHIFT: u32 = 24;
+/// A branch-table run of at most this many cases is tested one case at a time.
+const LINEAR_SEARCH_CASES: usize = 4;
+/// The split of a case range at each binary-search step.
+const BINARY_SEARCH_SPLIT: usize = 2;
+/// The fourth hole of a row, past its three register holes: a call's length, a select's condition,
+/// a memory operation's length.
+pub(crate) const EXTRA_HOLE: usize = 3;
+/// The holes a plain row zeroes.
+const ZEROED_ROW_HOLES: usize = 3;
+/// The alignment of a Wasm frame, in bytes.
+const FRAME_ALIGN: u64 = 16;
+/// The bytes a pushed return address takes.
+const RETURN_ADDRESS_BYTES: u64 = 8;
+/// The vector words each register's entry zeroing covers.
+const VECTOR_WORDS_PER_REGISTER: u64 = 2;
 
 /// The frame word a register is, past the header words.
 const fn slot(register: u16) -> u64 {
@@ -85,14 +106,14 @@ fn compare(operator: Binary, selector: u16, value: u32, target: Target) -> Plann
 /// search down to runs of equality tests.
 fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
     fn search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
-        if high - low <= 4 {
+        if high - low <= LINEAR_SEARCH_CASES {
             for case in low..high - 1 {
                 rows.push(compare(Binary::Equal, selector, case as u32, Target::Pc(cases[case])));
             }
-            rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; 3], Some(cases[high - 1])));
+            rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], Some(cases[high - 1])));
             return;
         }
-        let middle = (low + high) / 2;
+        let middle = (low + high) / BINARY_SEARCH_SPLIT;
         let split = rows.len();
         rows.push(compare(Binary::GreaterEqualUnsigned, selector, middle as u32, Target::Row(0)));
         search(rows, selector, cases, low, middle);
@@ -101,7 +122,7 @@ fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
     }
     let mut rows = Vec::new();
     if cases.is_empty() {
-        rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; 3], Some(default)));
+        rows.push(row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], Some(default)));
         return rows;
     }
     rows.push(compare(Binary::GreaterEqualUnsigned, selector, cases.len() as u32, Target::Pc(default)));
@@ -218,13 +239,13 @@ fn known_call(destination: u16, window: u16, callee: usize, world: &World<'_>) -
             return Some(row((codes::CALL_KEEP, 0, codes::W64, codes::REGISTER), holes, None));
         }
         let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
-        call.holes[3] = length;
+        call.holes[EXTRA_HOLE] = length;
         return Some(call);
     }
     if !world.memory_stable {
         return None;
     }
-    let holes = [slot(destination), slot(window) | length << 32, world.vm_call, u64::try_from(callee).ok()?];
+    let holes = [slot(destination), slot(window) | length << HIGH_HALF_SHIFT, world.vm_call, u64::try_from(callee).ok()?];
     let name = leak(codes::wasm_name((codes::CALL_VM, 0, codes::W64, codes::REGISTER)));
     Some(Planned { stencil: name, holes: padded_holes(holes), taken: None })
 }
@@ -295,14 +316,14 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
     fn flow(&mut self, pc: usize, instruction: WideInstruction, flow: Flow) -> Self::Out {
         let (a, b) = (instruction.a(), instruction.b());
         match flow {
-            Flow::Jump => Some(vec![row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; 3], Some(instruction.jump_target() as usize))]),
+            Flow::Jump => Some(vec![row((codes::GOTO, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], Some(instruction.jump_target() as usize))]),
             Flow::Select => {
                 let (condition, _) = instruction.register_pair();
                 let mut select = row((codes::SELECT, 0, codes::W64, codes::REGISTER), [slot(a), slot(b), slot(instruction.c())], None);
-                select.holes[3] = slot(condition);
+                select.holes[EXTRA_HOLE] = slot(condition);
                 Some(vec![select])
             }
-            Flow::Unreachable => Some(vec![row((codes::TRAP, 0, codes::W64, codes::REGISTER), [0; 3], None)]),
+            Flow::Unreachable => Some(vec![row((codes::TRAP, 0, codes::W64, codes::REGISTER), [0; ZEROED_ROW_HOLES], None)]),
             Flow::Table => {
                 let entries = quench_runtime::bytecode::branch_table_entries(pc, instruction);
                 let targets: Vec<usize> = entries.map(|entry| self.instructions.get(entry).map(|jump| jump.jump_target() as usize)).collect::<Option<_>>()?;
@@ -380,14 +401,14 @@ const fn frame_bytes(registers: u16) -> u64 {
 /// shared with the vector area's frame (`wasm_stitch_simd::frame_bytes`).
 #[cfg(target_arch = "x86_64")]
 const fn padded_frame(bytes: u64) -> u64 {
-    if bytes % 16 == 8 { bytes } else { bytes + 8 }
+    if bytes % FRAME_ALIGN == RETURN_ADDRESS_BYTES { bytes } else { bytes + RETURN_ADDRESS_BYTES }
 }
 
 /// The frame's bytes on AArch64 (`wasm_entry_a64.rs`): `sp` must stay 16-byte aligned, and there is no
 /// pushed return address, so the frame is a multiple of 16.
 #[cfg(not(target_arch = "x86_64"))]
 const fn padded_frame(bytes: u64) -> u64 {
-    (bytes + 15) & !15
+    (bytes + FRAME_ALIGN - 1) & !(FRAME_ALIGN - 1)
 }
 
 
@@ -470,7 +491,7 @@ pub(crate) fn stitch_naming(function: &Function, params: usize, returns: bool, w
     let vectors = wasm_stitch_simd::uses_vectors(&instructions, world);
     // A v128 local starts as zero like any other: the vector area follows the registers, so the
     // entry's zeroing runs on through its two words per register.
-    let rest = if vectors { rest + 2 * u64::from(function.registers) } else { rest };
+    let rest = if vectors { rest + VECTOR_WORDS_PER_REGISTER * u64::from(function.registers) } else { rest };
     let entry = entry_stencil(params, rest)?;
     let entry_holes = padded_holes([wasm_stitch_simd::frame_bytes(function.registers, vectors), params as u64, rest, slot(first_parameter)]);
     // Every row's exit is the trap leave, the routine behind the entry.

@@ -1,6 +1,8 @@
 //! The Wasm emitter: reads and writes of the compiled frame, traps, globals and callouts.
 
 use super::*;
+/// The words a callout takes as its inputs.
+const CALLOUT_INPUT_WORDS: usize = 4;
 
 pub(crate) struct Emitter<'a, 'b> {
     pub(super) guarded: bool,
@@ -285,7 +287,7 @@ impl Emitter<'_, '_> {
         let callout_signature = match self.callout_signature {
             Some(signature) => signature,
             None => {
-                let callout = call_signature::word_signature(self.call_conv, 4, 1, types::I64);
+                let callout = call_signature::word_signature(self.call_conv, CALLOUT_INPUT_WORDS, 1, types::I64);
                 let callout = self.body.core.builder.import_signature(callout);
                 self.callout_signature = Some(callout);
                 callout

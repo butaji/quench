@@ -329,6 +329,8 @@ fn record_publication(pointer: *mut u8, length: usize, site: &std::panic::Locati
 }
 
 pub(crate) use quench_runtime::vm::engine_types::CodeMemory;
+/// The `int3` opcode: fills code that must trap if it is ever reached.
+const INT3_BYTE: u8 = 0xcc;
 
 #[quench_macros::ext(CodeMemoryOps1)]
 impl CodeMemory {
@@ -394,7 +396,7 @@ fn quench_engine_drop_code_memory(memory: &mut CodeMemory) {
             let offset = memory.block.offset as usize;
             // SAFETY: the block's `length` bytes of the writable view, still owned by this memory.
             let code = unsafe { std::slice::from_raw_parts_mut(views.writer(offset), memory.length) };
-            let _ = Views::writing(|| { code.fill(0xcc); Ok::<(), String>(()) });
+            let _ = Views::writing(|| { code.fill(INT3_BYTE); Ok::<(), String>(()) });
             retire::retire(views, offset, memory.length);
             views::flush_icache(memory.pointer, memory.length);
             eprintln!("QUENCH_CODE_POISONED address={:p} bytes={}", memory.pointer, memory.length);

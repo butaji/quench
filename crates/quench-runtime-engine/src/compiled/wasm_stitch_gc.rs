@@ -29,10 +29,17 @@ use quench_runtime::staged::wasm_gc::{GcOp, GcStep};
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
+use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
+/// The largest operand count a gc allocation's descriptor takes: its count is a byte.
+const MAX_GC_OPERANDS: u64 = 0xff;
+/// The bit at which a descriptor entry stores its kind.
+const DESCRIPTOR_KIND_SHIFT: u32 = 16;
+/// The bit at which an allocation's result is stored in its meta word.
+const RESULT_SHIFT: u32 = 40;
 
 /// Two 32-bit values in one hole: `low` in bits 0..32, `high` in 32..64.
 fn pair(low: u32, high: u32) -> u64 {
-    u64::from(low) | u64::from(high) << 32
+    u64::from(low) | u64::from(high) << HIGH_HALF_SHIFT
 }
 
 /// The frame offset of `register`, which a 32-bit hole holds.
@@ -58,7 +65,7 @@ fn callout(call: GcCall, flags: u32, destination: u16, operands: [Option<u16>; 3
     let length = u32::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
     // Holes: the callout; `HOLE_A` (destination, a); `HOLE_B` (b, c); `HOLE_FOURTH` (absent value,
     // memory length offset); the request (tag, immediate).
-    let request = call.tag() | u64::from(imm) << 8;
+    let request = call.tag() | u64::from(imm) << REQUEST_IMM_SHIFT;
     let holes = [world.gc_callout, pair(destination, first), pair(second, third), pair(codes::CALLOUT_ABSENT, length), request];
     let name = leak(codes::wasm_name((codes::CALLOUT, flags, codes::W64, codes::REGISTER)));
     Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])
@@ -109,13 +116,13 @@ fn allocating(pc: usize, instruction: WideInstruction, world: &World<'_>) -> Opt
     if kinds.len() != reads.len() || kinds.iter().zip(&reads).any(|((register, _), read)| register != read) {
         return None;
     }
-    let count = u64::try_from(reads.len()).ok().filter(|count| *count <= 0xff)?;
-    let descriptor: Vec<u64> = kinds.iter().map(|(register, kind)| u64::from(*register) | *kind << 16).collect();
+    let count = u64::try_from(reads.len()).ok().filter(|count| *count <= MAX_GC_OPERANDS)?;
+    let descriptor: Vec<u64> = kinds.iter().map(|(register, kind)| u64::from(*register) | *kind << DESCRIPTOR_KIND_SHIFT).collect();
     let descriptor: &'static [u64] = Box::leak(descriptor.into_boxed_slice());
     let result = u64::from(allocating_result(instruction).is_some());
     // Holes: the callout; the packed instruction; the immediate and count, the result flag at bit 40;
     // the descriptor's address; unused.
-    let meta = u64::from(instruction.imm()) | count << 32 | result << 40;
+    let meta = u64::from(instruction.imm()) | count << HIGH_HALF_SHIFT | result << RESULT_SHIFT;
     let holes = [world.allocate_callout, pack(instruction) as u64, meta, descriptor.as_ptr() as usize as u64, 0];
     let name = leak(codes::wasm_name((codes::GC_ALLOCATE, 0, codes::W64, codes::REGISTER)));
     Some(vec![Planned { stencil: name, holes: padded_holes(holes), taken: None }])

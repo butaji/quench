@@ -33,6 +33,10 @@ use quench_runtime::wasm::reference::{NonNullCheck, ReferenceTarget};
 use quench_runtime::WasmTypes;
 use cranelift_codegen::ir;
 use std::convert::Infallible;
+/// The bytes of a 16-bit field.
+const I16_SIZE: usize = 2;
+/// The bytes of a 32-bit field.
+const I32_SIZE: usize = 4;
 
 /// The context word that holds the Wasm GC record range's base (`CallContext::wasm_gc_records`).
 const CONTEXT_WASM_GC_RECORDS: i32 = std::mem::offset_of!(CallContext, wasm_gc_records) as i32;
@@ -73,8 +77,8 @@ pub(super) unsafe extern "C" fn gc_field_count(context: *mut CallContext, refere
 fn field_lane(field: GcField) -> Lane {
     match field.size() {
         1 => Lane::I8,
-        2 => Lane::I16,
-        4 => Lane::I32,
+        I16_SIZE => Lane::I16,
+        I32_SIZE => Lane::I32,
         _ => Lane::I64,
     }
 }

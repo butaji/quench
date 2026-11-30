@@ -10,6 +10,8 @@
 use crate::ext_traits::*;
 use super::*;
 use crate::aot_image::Symbol;
+/// The bytes an absolute relocation writes: one 64-bit word.
+const RELOC_WORD_BYTES: usize = 8;
 
 /// The base of the values an image's World gives for its symbols; symbol `n` is `SYMBOL_WORDS + n`.
 /// No hole of a planned row holds one otherwise: register slots, packed slot pairs and lengths stay
@@ -99,7 +101,7 @@ pub(crate) fn linked(analysis: &Analysis<'_>, index: usize, memory_slot: Option<
             return None;
         }
         let word = (cells.get(callee as usize)?.as_ptr() as i64).wrapping_add(relocation.addend) as u64;
-        code.get_mut(relocation.offset..relocation.offset + 8)?.copy_from_slice(&word.to_le_bytes());
+        code.get_mut(relocation.offset..relocation.offset + RELOC_WORD_BYTES)?.copy_from_slice(&word.to_le_bytes());
     }
     if quench_runtime::trace::Channel::AotLanes.on() {
         eprintln!("aot-lanes: wasm function {index}: image rows");

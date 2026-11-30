@@ -183,7 +183,7 @@ fn auxiliary_word(builder: &mut FunctionBuilder<'_>, flags: ir::MemFlagsData, ad
     // The id load is the one `staged::object::layout_entry` emits, so the two merge.
     let id = builder.ins().uload32(flags, address, layout.layout_offset as i32);
     let layout_id = builder.ins().ireduce(types::I32, id);
-    let offset = builder.ins().imul_imm_u(id, 8);
+    let offset = builder.ins().imul_imm_u(id, AUX_WORD_BYTES);
     let base = builder.ins().iconst(types::I64, quench_runtime::tier_surface::layouts::table_base() as i64);
     let entry = builder.ins().iadd(base, offset);
     // The table entry is read-only memory that hoists and merges like any immutable read.
@@ -474,6 +474,8 @@ mod tests {
 use quench_runtime::staged::{Layout, ShapeFact, Slots};
 pub(crate) mod emit;
 pub(crate) use emit::Emit;
+/// The bytes of one auxiliary word.
+const AUX_WORD_BYTES: i64 = 8;
 
 /// A projection for a guarded receiver and exact shape: `staged::own_layout`'s residual. It may
 /// only be reused while no admitted effect can change its layout, arena base or object lifetime.

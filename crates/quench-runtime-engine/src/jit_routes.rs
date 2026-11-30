@@ -70,6 +70,8 @@ fn quench_layer_enable_jit() {
 const _: quench_runtime::vm::layer_hooks::signatures::enable_jit = quench_layer_enable_jit;
 
 use crate::dispatch_fast::{LaneHandler, LaneTable, ACC_POSITIONS, TABLE_ROW, TABLE_ROWS};
+/// The jump directions a lane table is indexed by: forward, then backward (a safepoint).
+const JUMP_DIRECTIONS: usize = 2;
 
 /// One opcode's lane handlers, by jump direction and accumulator field, as a static of its own
 /// (`lane_rows`): a binary links an opcode's handlers exactly when it names the opcode's row,
@@ -79,9 +81,9 @@ pub struct LaneRow(u16, [[Option<LaneHandler>; ACC_POSITIONS]; 2]);
 impl LaneRow {
     const fn of(op: u16) -> Self {
         let tables = LaneTable::TABLES;
-        let mut row = [[None; ACC_POSITIONS]; 2];
+        let mut row = [[None; ACC_POSITIONS]; JUMP_DIRECTIONS];
         let mut entry = 0;
-        while entry < 2 * ACC_POSITIONS {
+        while entry < JUMP_DIRECTIONS * ACC_POSITIONS {
             row[entry / ACC_POSITIONS][entry % ACC_POSITIONS] = tables[entry / ACC_POSITIONS][entry % ACC_POSITIONS][op as usize];
             entry += 1;
         }

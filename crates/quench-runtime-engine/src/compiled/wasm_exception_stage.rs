@@ -29,6 +29,7 @@ use quench_runtime::staged::wasm_exception::{Exception, PayloadType};
 use quench_runtime::wasm::conversion::ScalarConversionOperator as Conversion;
 use quench_runtime::wasm::tag::ExceptionInput;
 use cranelift_codegen::ir::{self, MemFlagsData};
+use super::wasm_gc_allocate::{BITS_SECTION, OPERAND_SECTIONS};
 
 /// The bytes of one word of an operand block or a result.
 const WORD: usize = size_of::<u64>();
@@ -103,7 +104,7 @@ pub(super) unsafe extern "C" fn exception_new_callout(
     // SAFETY: the emitted code spilled `count` kinds and words after the `count` registers.
     let payload: Vec<Value> = (0..count)
         .map(|index| unsafe {
-            let (kind, bits) = (*operands.add(count + index), *operands.add(2 * count + index));
+            let (kind, bits) = (*operands.add(count + index), *operands.add(BITS_SECTION * count + index));
             operand_value(vm, kind, bits)
         })
         .collect();
@@ -229,7 +230,7 @@ impl Emitter<'_, '_> {
         let count = spilled.len();
         let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
             ir::StackSlotKind::ExplicitSlot,
-            ((3 * count + 1) * WORD) as u32,
+            ((OPERAND_SECTIONS * count + 1) * WORD) as u32,
             WORD.trailing_zeros() as u8,
         ));
         for (index, (register, kind)) in spilled.iter().enumerate() {
@@ -242,7 +243,7 @@ impl Emitter<'_, '_> {
             };
             let kind_word = self.constant(Width::I64, *kind as i64);
             let register_word = self.constant(Width::I64, i64::from(*register));
-            for (word, value) in [(index, register_word), (count + index, kind_word), (2 * count + index, bits)] {
+            for (word, value) in [(index, register_word), (count + index, kind_word), (BITS_SECTION * count + index, bits)] {
                 let address = self.slot_address(slot, (word * WORD) as i32);
                 self.store_word(MemFlagsData::trusted(), value, address, 0);
             }
@@ -254,7 +255,7 @@ impl Emitter<'_, '_> {
         let tag = self.constant(Width::I64, i64::from(tag_slot));
         let operands = self.slot_address(slot, 0);
         let count_word = self.constant(Width::I64, count as i64);
-        let out = self.slot_address(slot, (3 * count * WORD) as i32);
+        let out = self.slot_address(slot, (OPERAND_SECTIONS * count * WORD) as i32);
         let target = crate::compiled::slow_paths::EngineSlowPath::ExceptionNew;
         let status = self.call_leaf(target, &[context, tag, operands, count_word, out]);
         self.propagate(status);
