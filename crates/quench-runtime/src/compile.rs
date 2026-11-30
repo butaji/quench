@@ -472,21 +472,7 @@ impl Engine {
         let ordinary_private_context = context.home_atom.is_none()
             && context.in_function && !private_names.is_empty();
         let (source, source_type) = if context.home_atom.is_some() || ordinary_private_context {
-            method_source = if private_names.is_empty() && !context.super_calls {
-                let directive = if inherited_strict {
-                    "'use strict';\n"
-                } else {
-                    ""
-                };
-                format!("{directive}({{__eval() {{\n{source}\n}}}})")
-            } else {
-                let ordinary_source;
-                let source = if ordinary_private_context {
-                    ordinary_source = format!("(function() {{\n{source}\n}});");
-                    ordinary_source.as_str()
-                } else { source };
-                eval_context_source(source, private_names, context.super_calls)
-            };
+            method_source = eval_method_source(source, inherited_strict, private_names, context.super_calls, ordinary_private_context);
             (method_source.as_str(), SourceType::script())
         } else {
             (
@@ -2067,15 +2053,7 @@ impl<'a> Compiler<'a> {
                 location: capture(slot),
                 with_depth: 0,
                 kind,
-                declaration: if self
-                    .atoms
-                    .find(&catch_marker)
-                    .is_some_and(|marker| scope.contains_key(&marker))
-                {
-                    crate::bytecode::EvalBindingDeclaration::CatchParameter
-                } else {
-                    crate::bytecode::EvalBindingDeclaration::Lexical
-                },
+                declaration: self.lexical_declaration(scope, &catch_marker),
             });
         }
         for (atom, slot) in scope.iter() {
@@ -2092,6 +2070,19 @@ impl<'a> Compiler<'a> {
         }
         crate::bytecode::EvalBinding::sort_by_atom(&mut bindings);
         bindings
+    }
+
+    /// A captured lexical binding declared by a catch parameter when its catch marker is in scope.
+    fn lexical_declaration(&self, scope: &capture_scope::CaptureScope, catch_marker: &str) -> crate::bytecode::EvalBindingDeclaration {
+        if self
+            .atoms
+            .find(catch_marker)
+            .is_some_and(|marker| scope.contains_key(&marker))
+        {
+            crate::bytecode::EvalBindingDeclaration::CatchParameter
+        } else {
+            crate::bytecode::EvalBindingDeclaration::Lexical
+        }
     }
 
     fn annex_b_collisions(&self, body: &[Statement<'_>]) -> early::AnnexBCollisions {
@@ -2278,6 +2269,18 @@ impl<'a> Compiler<'a> {
     /// so a program's records never all exist beside its tree. Only a function that, with
     /// every function nested in it, resolves names statically, inside no function that may
     /// give it binding sites: its layout then depends on nothing compiled after it.
+    /// Adds a function that finished early to the load encoding, when one is kept.
+    fn add_load_encoding(&mut self, id: u32, function: &BcFunction) {
+        if let Some(encoding) = &mut self.load_encoding {
+            let tables = LoadTables {
+                atoms: &self.atoms,
+                functions: &self.functions,
+                superinstructions: self.superinstructions.as_slice(),
+            };
+            encoding.add(id, function, &tables);
+        }
+    }
+
     fn finish_early(&mut self, id: u32) {
         #[cfg(feature = "profile-aggregate")]
         if crate::vm::switches::profile_retain_bytecode() {
@@ -2319,14 +2322,7 @@ impl<'a> Compiler<'a> {
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
         let rewrite = self.start_rewrite(&mut function);
         self.settle_early(&rewrite, &mut function);
-        if let Some(encoding) = &mut self.load_encoding {
-            let tables = LoadTables {
-                atoms: &self.atoms,
-                functions: &self.functions,
-                superinstructions: self.superinstructions.as_slice(),
-            };
-            encoding.add(id, &function, &tables);
-        }
+        self.add_load_encoding(id, &function);
         self.early_replays.insert(
             id,
             replay::FunctionReplay {
@@ -3753,6 +3749,23 @@ impl<'a> Compiler<'a> {
         PromotedLocalPlan { promoted_local_slots, clobbered_local_slots, unaliased_arguments }
     }
 
+    /// The binding of a named expression's own name, unless a function-scope binding shadows it.
+    fn self_name_binding(&mut self, name_binding: Option<Atom>, function_scope: &FxHashSet<Atom>, locals: &mut Vec<Atom>, id: u32) -> Option<(Atom, Atom)> {
+        name_binding.and_then(|source_name| {
+            if function_scope.contains(&source_name) {
+                None
+            } else {
+                let name = self.atoms[source_name as usize].to_string();
+                let binding = self.atom(&format!(
+                    "{name}{}{id}",
+                    crate::bytecode::SELF_BINDING_MARKER
+                ));
+                locals.push(binding);
+                Some((source_name, binding))
+            }
+        })
+    }
+
     fn compile_function(
         &mut self,
         name: Option<&str>,
@@ -3799,19 +3812,7 @@ impl<'a> Compiler<'a> {
         }
         // Only a function-scope binding (a parameter, `var`, top-level declaration) shadows
         // the expression's own name; a block's or a catch clause's binding does not.
-        let name_binding = options.name_binding.and_then(|source_name| {
-            if function_scope.contains(&source_name) {
-                None
-            } else {
-                let name = self.atoms[source_name as usize].to_string();
-                let binding = self.atom(&format!(
-                    "{name}{}{id}",
-                    crate::bytecode::SELF_BINDING_MARKER
-                ));
-                locals.push(binding);
-                Some((source_name, binding))
-            }
-        });
+        let name_binding = self.self_name_binding(options.name_binding, &function_scope, &mut locals, id);
         let self_binding_slot = name_binding.as_ref().and_then(|(_, binding)| {
             locals
                 .iter()
@@ -4391,4 +4392,23 @@ fn eval_context_of<'a>(program: &mut Program<'a>, allocator: &'a Allocator, name
         None
     };
     Ok(eval_context)
+}
+
+/// The source of an eval whose body is wrapped in a method or function for its context.
+fn eval_method_source(source: &str, inherited_strict: bool, private_names: &[(String, String)], super_calls: bool, ordinary_private_context: bool) -> String {
+    if private_names.is_empty() && !super_calls {
+        let directive = if inherited_strict {
+            "'use strict';\n"
+        } else {
+            ""
+        };
+        format!("{directive}({{__eval() {{\n{source}\n}}}})")
+    } else {
+        let ordinary_source;
+        let source = if ordinary_private_context {
+            ordinary_source = format!("(function() {{\n{source}\n}});");
+            ordinary_source.as_str()
+        } else { source };
+        eval_context_source(source, private_names, super_calls)
+    }
 }
