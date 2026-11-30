@@ -47,6 +47,8 @@ pub struct NativeSupport {
     executable_link_args: &'static [&'static str],
 }
 
+/// Hex digits that follow the build-id prefix in an engine library.
+const BUILD_ID_HEX_DIGITS: usize = 16;
 const NATIVE_SDK_FEATURE: &str = "native-sdk";
 
 /// The linker script fragment that drops a self-contained image's unwind and landing-pad
@@ -181,8 +183,8 @@ impl NativeSupport {
         let library = self.engine.as_ref().ok_or("Cargo report has no engine support library")?;
         let bytes = std::fs::read(library).map_err(|error| format!("{}: {error}", library.display()))?;
         let prefix = crate::vm::AHEAD_BUILD_ID_PREFIX;
-        let id = bytes.windows(32).find(|window| window.starts_with(prefix) && window[16..].iter().all(u8::is_ascii_hexdigit))
-            .map(|window| String::from_utf8_lossy(&window[16..]).into_owned())
+        let id = bytes.windows(prefix.len() + BUILD_ID_HEX_DIGITS).find(|window| window.starts_with(prefix) && window[prefix.len()..].iter().all(u8::is_ascii_hexdigit))
+            .map(|window| String::from_utf8_lossy(&window[prefix.len()..]).into_owned())
             .ok_or_else(|| format!("{} names no quench build", library.display()))?;
         let own = format!("{:016x}", quench_engine_build_id());
         if id != own {
