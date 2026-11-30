@@ -33,7 +33,7 @@ impl FieldStub {
 
 /// The profile tier a polymorphic site's hit counts in (`Profile::field_cache_hit`), which a
 /// hit here, answering in its place, counts in too.
-const POLYMORPHIC_HIT_TIER: usize = 2;
+pub(super) const POLYMORPHIC_HIT_TIER: usize = 2;
 
 const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 

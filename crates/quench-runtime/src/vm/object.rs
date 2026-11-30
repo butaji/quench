@@ -4,6 +4,7 @@ use super::*;
 pub(super) use super::shape_lookup::derive_shape_lookup_index;
 pub use super::field_cache::FieldCacheProbe;
 use crate::value::HeapReference;
+use super::field_stubs::POLYMORPHIC_HIT_TIER;
 mod mru_chain;
 mod shape_edits;
 pub(super) use mru_chain::MRU_CHAIN_END;
@@ -125,6 +126,36 @@ pub(super) const SHAPE_INDEX_LONG_WALKS: u8 = 8;
 pub(super) const FIELD_CACHE_SLOT_CAPACITY: usize = u16::MAX as usize + 1;
 /// `AccessorFieldCache::holder` of an accessor the receiver holds itself.
 pub(super) const OWN_ACCESSOR: Value = Value::UNDEFINED;
+/// The field probe outcomes `lane_exits::field_probe` counts (0 to 7, as its docs list them).
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_HIT: u8 = 0;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_MISS: u8 = 1;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PRIMARY_INELIGIBLE: u8 = 2;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_INHERITED_HIT: u8 = 3;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_SHAPED_DATA: u8 = 4;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_INHERITED_LOOKUP: u8 = 5;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_GETTER_CALL: u8 = 6;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_GENERIC_LOOKUP: u8 = 7;
+/// The source-field part codes a field probe records: the sink part, and no source field.
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PART_SINK: u8 = 2;
+#[cfg(feature = "profile-lane-exits")]
+const PROBE_PART_NONE: u8 = 3;
+/// The size buckets of `field_site_report`: at most this many entries for the first, then the
+/// second and third, and the rest in the last.
+const FIELD_SITE_SMALL_MAX: usize = 2;
+const FIELD_SITE_MEDIUM_MAX: usize = 4;
+const FIELD_SITE_LARGE_MAX: usize = 16;
+const FIELD_SITE_SIZE_BUCKETS: usize = 4;
+/// The neighbouring entries `field_site_report` compares as one window.
+const FIELD_SITE_PAIR: usize = 2;
 
 struct FieldCacheHit {
     value: Value,
@@ -1493,9 +1524,9 @@ impl Vm {
             site as usize,
             atom,
             match probe {
-                FieldCacheProbe::Hit(_) => 0,
-                FieldCacheProbe::OrdinaryMiss => 1,
-                FieldCacheProbe::Ineligible => 2,
+                FieldCacheProbe::Hit(_) => PROBE_PRIMARY_HIT,
+                FieldCacheProbe::OrdinaryMiss => PROBE_PRIMARY_MISS,
+                FieldCacheProbe::Ineligible => PROBE_PRIMARY_INELIGIBLE,
             },
         );
         match probe {
@@ -1514,11 +1545,11 @@ impl Vm {
         let Some(frame) = self.frames.last() else {
             return;
         };
-        let (field_site, part) = frame.source_field.map_or((u32::MAX, 3), |(field_site, part)| {
+        let (field_site, part) = frame.source_field.map_or((u32::MAX, PROBE_PART_NONE), |(field_site, part)| {
             let part = match part {
                 crate::bytecode::FieldPart::First => 0,
                 crate::bytecode::FieldPart::Second => 1,
-                crate::bytecode::FieldPart::Sink => 2,
+                crate::bytecode::FieldPart::Sink => PROBE_PART_SINK,
             };
             (field_site as u32, part)
         });
@@ -2188,7 +2219,7 @@ impl Vm {
         if !unsafe { self.heap.record_property_set_flat::<true>(record_id, usize::from(slot), value, layout) } {
             return None;
         }
-        self.profile.field_cache_hit(2, 0);
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         #[cfg(feature = "profile-field-primitives")]
         self.profile.field_primitives.hit(crate::profile::field_primitives::Path::PolymorphicStore);
         Some(FieldCache::own(shape, slot))
@@ -2210,7 +2241,7 @@ impl Vm {
         }
         #[cfg(feature = "profile-field-primitives")]
         self.profile.field_primitives.hit(crate::profile::field_primitives::Path::HintedStore);
-        self.profile.field_cache_hit(2, 0);
+        self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
         true
     }
 
@@ -2887,7 +2918,7 @@ impl Vm {
         if hint.receiver == receiver.hint_shape() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe { self.heap.property_get_flat(receiver, usize::from(hint.slot)) };
-            self.profile.field_cache_hit(2, 0);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Hint));
         }
         let shape = receiver.exact_shape();
@@ -2911,7 +2942,7 @@ impl Vm {
             {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
+                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
                 return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
             }
             let holder = self.heap.record_prototype(receiver)?;
@@ -2919,7 +2950,7 @@ impl Vm {
             debug_assert!(cached_holder_matches(holder, entry.holder));
             // SAFETY: as for the inline holder entries below.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
             return Some((value, PolymorphicHit::Holder(entry)));
         }
         for entry in set.recorded() {
@@ -2929,7 +2960,7 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
+                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
                 return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
             }
             // A prototype outside the records takes the slow path.
@@ -2940,7 +2971,7 @@ impl Vm {
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
             return Some((value, PolymorphicHit::Holder(*entry)));
         }
         None
@@ -3325,7 +3356,7 @@ impl Vm {
             };
             return Some(FieldCacheHit {
                 value,
-                tier: 2,
+                tier: POLYMORPHIC_HIT_TIER as u8,
                 depth: 0,
             });
         }
@@ -3393,7 +3424,7 @@ impl Vm {
             (cache, 0)
         } else {
             let cache = self.megamorphic_field_cache(site, receiver.shape(), holder.shape())?;
-            (cache, 2)
+            (cache, POLYMORPHIC_HIT_TIER as u8)
         };
         let value = unsafe {
             // SAFETY: both immutable shapes and the property slot were recorded
@@ -3502,7 +3533,7 @@ impl Vm {
             ));
         }
         #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(site, atom, if getter.is_some() { 6 } else { 7 });
+        self.record_field_probe_path(site, atom, if getter.is_some() { PROBE_GETTER_CALL } else { PROBE_GENERIC_LOOKUP });
         match getter {
             Some(getter) => self.call_value(p, getter, object, &[]),
             None => self.get_property(p, object, atom),
@@ -3758,7 +3789,7 @@ impl Vm {
             self.profile
                 .field_cache_hit(usize::from(hit.tier), hit.depth);
             #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 3);
+            self.record_field_probe_path(site, atom, PROBE_INHERITED_HIT);
             return Some(hit.value);
         }
         let own = self.shape_slot(receiver.shape(), atom);
@@ -3769,7 +3800,7 @@ impl Vm {
             && let Some(value) = self.heap.property_get(receiver, slot)
         {
             #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 4);
+            self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
             if slot < FIELD_CACHE_SLOT_CAPACITY {
                 self.record_field_cache(
                     site,
@@ -3787,7 +3818,7 @@ impl Vm {
             && slot < FIELD_CACHE_SLOT_CAPACITY
         {
             #[cfg(feature = "profile-lane-exits")]
-            self.record_field_probe_path(site, atom, 4);
+            self.record_field_probe_path(site, atom, PROBE_SHAPED_DATA);
             self.record_field_cache(
                 site,
                 FieldCache {
@@ -3809,7 +3840,7 @@ impl Vm {
             || self.heap.ordinary_builtin_object(object).is_some();
         let (cache, shapes, value) = self.inherited_field(receiver, shape_holds_own, atom)?;
         #[cfg(feature = "profile-lane-exits")]
-        self.record_field_probe_path(site, atom, 5);
+        self.record_field_probe_path(site, atom, PROBE_INHERITED_LOOKUP);
         if self.field_cache_records(site) {
             self.note_field_cache_write(site);
             let depth = usize::from(cache.depth);
@@ -5320,7 +5351,7 @@ impl Vm {
         let (cache, kind) = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
             (cache, 0)
         } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
-            (cache, 2)
+            (cache, POLYMORPHIC_HIT_TIER)
         } else {
             return false;
         };
@@ -5571,17 +5602,22 @@ impl Vm {
     /// subclasses share their parent's prefix reads them at a fixed offset), and how many name
     /// prototype-held fields.
     pub(super) fn field_site_report(&self) -> String {
-        let (mut sizes, mut own, mut one_slot, mut holders, mut overflowed) = ([0_usize; 4], 0, 0, 0, 0);
+        let (mut sizes, mut own, mut one_slot, mut holders, mut overflowed) = ([0_usize; FIELD_SITE_SIZE_BUCKETS], 0, 0, 0, 0);
         for set in &self.megamorphic_fields {
             let entries: Vec<FieldCache> = match &set.overflow {
                 Some(overflow) => { overflowed += 1; overflow.values().copied().collect() }
                 None => set.recorded().copied().collect(),
             };
-            let bucket = match entries.len() { 0..=2 => 0, 3..=4 => 1, 5..=16 => 2, _ => 3 };
+            let bucket = match entries.len() {
+                0..=FIELD_SITE_SMALL_MAX => 0,
+                ..=FIELD_SITE_MEDIUM_MAX => 1,
+                ..=FIELD_SITE_LARGE_MAX => 2,
+                _ => FIELD_SITE_SIZE_BUCKETS - 1,
+            };
             sizes[bucket] += 1;
             if entries.iter().all(|entry| entry.holder == NO_FIELD_HOLDER) {
                 own += 1;
-                if entries.windows(2).all(|pair| pair[0].slot == pair[1].slot) { one_slot += 1; }
+                if entries.windows(FIELD_SITE_PAIR).all(|pair| pair[0].slot == pair[1].slot) { one_slot += 1; }
             } else {
                 holders += 1;
             }
@@ -5612,9 +5648,10 @@ impl Vm {
         let classes = SlotType::ALL.iter().map(|class|
             format!("\"{}\":{}", class.label(), reps[*class as usize])).collect::<Vec<_>>().join(",");
         let reps = format!("QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}", self.heap.unrepresented_slots());
+        let [shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus] = sizes;
         reps + "\n" + &format!(
             "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
-            self.megamorphic_fields.len(), sizes[0], sizes[1], sizes[2], sizes[3],
+            self.megamorphic_fields.len(), shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus,
         )
     }
 }
