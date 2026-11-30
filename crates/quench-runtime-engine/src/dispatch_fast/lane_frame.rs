@@ -3831,6 +3831,14 @@ pub(crate) const fn protocol_miss(miss: u16) -> Handler {
         F::LOOP => super::loop_miss_of(F::parameters(miss)),
         F::CONSTRUCT => super::construct_miss_of(F::parameters(miss)),
         F::ENTRY => super::entry_miss_of(F::parameters(miss)),
+        _ => later_protocol_miss(miss),
+    }
+}
+
+/// The families of `protocol_miss` past its first eight arms, which it hands on unchanged.
+const fn later_protocol_miss(miss: u16) -> Handler {
+    use protocol_family as F;
+    match F::of(miss) {
         F::RETURN => super::return_miss_of(F::parameters(miss)),
         F::FRAME_CALL => super::frame_call_miss_of(F::parameters(miss)),
         F::LEAF_CALL => super::leaf_call_miss_of(F::parameters(miss)),
