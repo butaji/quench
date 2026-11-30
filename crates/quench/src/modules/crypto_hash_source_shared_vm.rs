@@ -14,8 +14,8 @@ const NATIVE_HASH: &str = "nativeHash";
 const NATIVE_HMAC: &str = "nativeHmac";
 const ONE_SHOT_DIGEST: &str = "oneShotDigest";
 const LAZY_TRANSFORM: &str = "lazyTransform";
-const HASH_FINALIZED: &str = "ERR_CRYPTO_HASH_FINALIZED";
-const HASH_UPDATE_FAILED: &str = "ERR_CRYPTO_HASH_UPDATE_FAILED";
+const HASH_FINALIZED: &str = crate::modules::codes::CRYPTO_HASH_FINALIZED;
+const HASH_UPDATE_FAILED: &str = crate::modules::codes::CRYPTO_HASH_UPDATE_FAILED;
 const SHAKE_WARNED: &str = "shakeWarned";
 /// The policy data's private keys of an instance, with their symbols' descriptions.
 const INSTANCE_KEYS: [(&str, &str); 3] = [(HANDLE, "kHandle"), (STATE, "kState"), (FINALIZED, "kFinalized")];

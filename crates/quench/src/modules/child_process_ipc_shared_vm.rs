@@ -2,7 +2,7 @@
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use crate::host::shared_vm::marked_operation;
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{get, set};
+use crate::modules::js::{get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -417,7 +417,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
     let key = context.string_rooted("stringify");
     let stringify = context.get_property_rooted(json, key)?;
     let stringify = context.retain(stringify)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let previous = {
         let mut state = state.borrow_mut();
         [
@@ -472,7 +472,7 @@ fn open_process_channel(
         .map_err(|error| RootedError::host(error.to_string()))?;
     let mut channel = IpcChannel::new(socket, serialization);
     channel.counted_references = CountedReferences::Process { count: 0.0 };
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().process_ipc.channel = Some(channel);
+    node_state(context).borrow_mut().process_ipc.channel = Some(channel);
     Ok(())
 }
 
@@ -501,7 +501,7 @@ pub(crate) fn fork_child(
 /// `send`, `disconnect`, `connected`, and `channel`, an EventEmitter whose reference
 /// methods and `fd` project the host channel.
 pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootId) -> Result<(), RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if channel(&mut state.borrow_mut(), owner).is_none() {
         return Ok(());
     }
@@ -547,7 +547,7 @@ pub(crate) fn install(context: &mut NativeContext<'_>, owner: u64, target: RootI
 /// channel referenced while `message` or `disconnect` listeners exist.
 pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
     let (process, open) = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         (state.process_module, state.process_ipc.channel.as_ref().is_some_and(|channel| !channel.closed()))
     };
@@ -569,7 +569,7 @@ pub(crate) fn take_socket(
     context: &mut NativeContext<'_>,
     fd: i32,
 ) -> Option<std::os::unix::net::UnixStream> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut state = shared.borrow_mut();
     if let Some(channel) = state.process_ipc.channel.as_mut().filter(|c| c.fd() == fd) {
         return channel.take_socket();
@@ -588,7 +588,7 @@ pub(crate) fn descriptor(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (owner, _) = owner(context)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let fd = channel(&mut state.borrow_mut(), owner)
         .filter(|channel| !channel.closed())
         .map_or(-1, |channel| channel.fd());
@@ -637,9 +637,9 @@ pub(crate) fn send(
         callback = Some(value);
     }
     let callback = callback.filter(|value| context.is_callable_rooted(*value).unwrap_or(false));
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if !channel(&mut state.borrow_mut(), owner).is_some_and(|channel| channel.connected()) {
-        let error = coded_error(context, "ERR_IPC_CHANNEL_CLOSED", "Channel closed")?;
+        let error = coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?;
         if let Some(callback) = callback {
             let undefined = context.undefined();
             super::shared_event_loop::queue_next_tick(context, callback, undefined, &[error])?;
@@ -661,7 +661,7 @@ pub(crate) fn send(
         .rooted_value(message)
         .ok_or_else(|| RootedError::host("IPC message is missing"))?;
     if value.is_undefined() {
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_MISSING_ARGS", "The \"message\" argument must be specified"));
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::MISSING_ARGS, "The \"message\" argument must be specified"));
     }
     if !(value.as_number().is_some()
         || value.as_bool().is_some()
@@ -688,7 +688,7 @@ pub(crate) fn send(
         if descriptor.is_none() {
             let error = coded_error(
                 context,
-                "ERR_INVALID_HANDLE_TYPE",
+                crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;
             return Err(context.throw(error));
@@ -702,7 +702,7 @@ pub(crate) fn send(
         if context.truthy_rooted(handle)? && !context.is_callable_rooted(handle)? {
             let error = coded_error(
                 context,
-                "ERR_INVALID_HANDLE_TYPE",
+                crate::modules::codes::INVALID_HANDLE_TYPE,
                 "This handle type cannot be sent",
             )?;
             return Err(context.throw(error));
@@ -818,7 +818,7 @@ pub(crate) fn disconnect(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (owner, target) = owner(context)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let connected = channel(&mut state.borrow_mut(), owner).is_some_and(|channel| {
         match std::mem::replace(&mut channel.phase, Phase::Closed) {
             Phase::Open(transport) => {
@@ -834,7 +834,7 @@ pub(crate) fn disconnect(
     if !connected {
         let error = coded_error(
             context,
-            "ERR_IPC_DISCONNECTED",
+            crate::modules::codes::IPC_DISCONNECTED,
             "IPC channel is already disconnected",
         )?;
         let key = context.string_rooted("emit");
@@ -858,7 +858,7 @@ pub(crate) fn reference(
     let key = context.string_rooted("2");
     let refed = context.get_property_rooted(data, key)?;
     let refed = context.truthy_rooted(refed)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(channel) = channel(&mut state.borrow_mut(), owner) {
         channel.reference = Some(refed);
     }
@@ -892,7 +892,7 @@ pub(crate) fn reference_counted(
     let key = context.string_rooted("2");
     let add = context.get_property_rooted(data, key)?;
     let add = context.truthy_rooted(add)?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(channel) = channel(&mut state.borrow_mut(), owner) {
         channel.counted_references.change(add);
     }
@@ -1071,7 +1071,7 @@ pub(crate) fn complete(
         .copied()
         .is_some_and(|value| context.truthy_rooted(value).unwrap_or(false));
     let error = if failed {
-        coded_error(context, "ERR_IPC_CHANNEL_CLOSED", "Channel closed")?
+        coded_error(context, crate::modules::codes::IPC_CHANNEL_CLOSED, "Channel closed")?
     } else {
         context.null()
     };
@@ -1093,7 +1093,7 @@ fn duplicate_native_handle(
         return Ok(None);
     };
     let fd = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         super::net_shared_vm::native_tcp_fd(&state.tcp, id)
     };
@@ -1138,9 +1138,7 @@ fn close_transferred_socket_handle(
         if context.truthy_rooted(owner)? && context.is_object_rooted(owner)? {
             return destroy_transferred_public_socket(context, owner, id);
         }
-        let socket = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let socket = node_state(context)
             .borrow()
             .net_sockets
             .get(&id)
@@ -1194,16 +1192,14 @@ pub(crate) fn destroy_transferred_public_socket(
     // ownership explicit here; close_socket is idempotent if destroy already
     // queued the native close.
     {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         super::net_shared_vm::close_socket(&mut shared.borrow_mut().tcp, id);
     }
     // Give the public Socket destroy hook a chance to decrement
     // server._connections before removing the native listener identity. The
     // earlier order made the still-owned check below false unconditionally,
     // so detached sockets could leave server.close() waiting forever.
-    let still_owned = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let still_owned = node_state(context)
         .borrow()
         .net_servers
         .values()
@@ -1215,7 +1211,7 @@ pub(crate) fn destroy_transferred_public_socket(
     // transport's listener set is drained even if Socket._destroy had already
     // cleared its public _server link.
     {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         for server in shared.borrow_mut().net_servers.values_mut() {
             server.connections.remove(&id);
         }
@@ -1264,7 +1260,7 @@ pub(crate) fn decode(
         .first()
         .copied()
         .ok_or_else(|| RootedError::host("IPC decode target missing"))?;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let received = state
         .borrow_mut()
         .process_ipc

@@ -1,11 +1,11 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 use super::string_decoder_codec::{DecoderState, Layout, StringTooLong, ENCODINGS};
-use crate::modules::js::{define, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:string_decoder";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
@@ -81,7 +81,7 @@ fn finish(
                 "Cannot create a string longer than 0x{:x} characters",
                 super::string_decoder_codec::MAX_STRING_BYTES
             );
-            Err(throw_plain_coded(c, Plain::Error, "ERR_STRING_TOO_LONG", &message))
+            Err(throw_plain_coded(c, Plain::Error, crate::modules::codes::STRING_TOO_LONG, &message))
         }
     }
 }
@@ -121,7 +121,7 @@ const STATE_SYMBOL_KEY: &str = "\0node/string_decoder/kNativeDecoder";
 
 /// `kNativeDecoder`: the private-by-convention key of a decoder's native state buffer.
 fn state_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(symbol) = shared.borrow().builtin_cache.get(STATE_SYMBOL_KEY).copied() {
         return Ok(symbol);
     }
@@ -193,7 +193,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> R
     let Some(name) = name else {
         let text = c.to_string(encoding)?;
         let error = c.type_error_rooted(&format!("Unknown encoding: {text}"))?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_UNKNOWN_ENCODING")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::UNKNOWN_ENCODING)?;
         return Err(c.throw(error));
     };
     let name_root = c.string_rooted(name);
@@ -211,7 +211,7 @@ fn native_state(c: &mut Context<'_>, this: RootId) -> Result<RootId, RootedError
     let state = if c.is_object_rooted(this)? { c.get_property_rooted(this, key)? } else { c.undefined() };
     if !c.truthy_rooted(state)? {
         let error = c.type_error_rooted("Value of \"this\" must be of type StringDecoder")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
         return Err(c.throw(error));
     }
     Ok(state)

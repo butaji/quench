@@ -1,5 +1,5 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::host::NodeHost;
+use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
 
@@ -34,9 +34,7 @@ pub(crate) fn register(
     // Its first write starts its handshake (`net_shared_vm::write_operation`).
     let _ = crate::host::shared_vm::operation!("tlsStartForWrite");
     let identity = context.host_weak_root(socket)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .sessions
@@ -66,9 +64,7 @@ pub(crate) fn find_owner(
     context: &mut NativeContext<'_>,
     socket: RootId,
 ) -> Result<Option<usize>, RootedError> {
-    let identities = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let identities = node_state(context)
         .borrow()
         .tls_contexts
         .sessions
@@ -91,9 +87,7 @@ pub(crate) fn set_purpose(
     purpose: Purpose,
 ) -> Result<(), RootedError> {
     let index = owner(context, socket)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .tls_contexts
         .sessions

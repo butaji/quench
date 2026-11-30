@@ -5,7 +5,7 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_undefined, node_state, put};
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_getter, define_inspect, define_methods, illegal_constructor, inspect_as,
@@ -260,7 +260,7 @@ pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
     let value = if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         match bigint_i64(c, value)? {
             (value, true) if value >= 1 => value,
-            _ => return Err(super::perf_hooks::coded_error(c, true, "ERR_OUT_OF_RANGE", "value is out of range")),
+            _ => return Err(super::perf_hooks::coded_error(c, true, crate::modules::codes::OUT_OF_RANGE, "value is out of range")),
         }
     } else {
         let maximum = c.number(MAX_SAFE_INTEGER as f64);
@@ -271,7 +271,7 @@ pub(crate) fn record(c: &mut Context<'_>, receiver: RootId, args: &[RootId]) -> 
 }
 
 fn clock_ns(c: &mut Context<'_>) -> i64 {
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.clone();
+    let control = node_state(c).borrow().process_control.clone();
     control.monotonic_now_ns().unwrap_or_default() as i64
 }
 
@@ -358,7 +358,7 @@ fn as_range_error(c: &mut Context<'_>, error: RootedError) -> RootedError {
         let message = get(c, thrown, "message")?;
         let message = c.to_string(message)?;
         let range = c.range_error_rooted(&message)?;
-        super::node_errors_shared_vm::decorate_range_error(c, range, "ERR_INVALID_ARG_VALUE")?;
+        super::node_errors_shared_vm::decorate_range_error(c, range, crate::modules::codes::INVALID_ARG_VALUE)?;
         Ok(c.throw(range))
     })();
     rebuilt.unwrap_or_else(|error| error)

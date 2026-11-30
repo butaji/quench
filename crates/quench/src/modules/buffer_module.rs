@@ -6,7 +6,7 @@ use crate::modules::node_errors_shared_vm::throw_with_code;
 use crate::modules::buffer_binding_shared_vm as binding;
 use crate::modules::buffer_codec as codec;
 use crate::modules::util_shared_vm::validate_number;
-use crate::modules::js::{arg, get, is_undefined, Context};
+use crate::modules::js::{Context, arg, get, is_undefined, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `buffer.kMaxLength`: the largest typed array the engine makes.
@@ -48,7 +48,7 @@ fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> 
     let error = c.range_error_rooted(&format!(
         "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
     ))?;
-    Ok(throw_with_code(c, error, "ERR_OUT_OF_RANGE"))
+    Ok(throw_with_code(c, error, crate::modules::codes::OUT_OF_RANGE))
 }
 
 /// `ERR_BUFFER_OUT_OF_BOUNDS`.
@@ -58,13 +58,13 @@ fn out_of_bounds(c: &mut Context<'_>, name: Option<&str>) -> Result<RootedError,
         None => "Attempt to access memory outside buffer bounds".to_owned(),
     };
     let error = c.range_error_rooted(&message)?;
-    Ok(throw_with_code(c, error, "ERR_BUFFER_OUT_OF_BOUNDS"))
+    Ok(throw_with_code(c, error, crate::modules::codes::BUFFER_OUT_OF_BOUNDS))
 }
 
 fn unknown_encoding(c: &mut Context<'_>, encoding: RootId) -> Result<RootedError, RootedError> {
     let name = c.to_string(encoding)?;
     let error = c.type_error_rooted(&format!("Unknown encoding: {name}"))?;
-    Ok(throw_with_code(c, error, "ERR_UNKNOWN_ENCODING"))
+    Ok(throw_with_code(c, error, crate::modules::codes::UNKNOWN_ENCODING))
 }
 
 fn not_a_buffer(c: &mut Context<'_>, value: RootId, name: &str) -> Result<RootedError, RootedError> {
@@ -164,7 +164,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Re
 /// `showFlaggedDeprecation`: `Buffer()` warns once (DEP0005), unless its caller runs from
 /// node_modules without `--pending-deprecation`.
 fn show_flagged_deprecation(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let pending = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.enabled("--pending-deprecation");
+    let pending = node_state(c).borrow().cli_options.enabled("--pending-deprecation");
     if !pending {
         let frames = c.number(DEPRECATION_FRAMES);
         let undefined = c.undefined();
@@ -773,7 +773,7 @@ pub(crate) fn encoding_slice(c: &mut Context<'_>, this: RootId, args: &[RootId])
     let end = if is_undefined(c, end) { bytes.len() } else { to_integer(c, end, 0.0)?.max(0.0) as usize };
     if start > bytes.len() || end > bytes.len() {
         let error = c.range_error_rooted("Index out of range")?;
-        return Err(throw_with_code(c, error, "ERR_OUT_OF_RANGE"));
+        return Err(throw_with_code(c, error, crate::modules::codes::OUT_OF_RANGE));
     }
     binding::decode_bytes(c, &bytes[start..end.max(start)], encoding)
 }
@@ -878,7 +878,7 @@ pub(crate) fn swap(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Result<Ro
     let length = length_of(c, this);
     if !length.is_multiple_of(width) {
         let error = c.range_error_rooted(&format!("Buffer size must be a multiple of {}-bits", width * 8))?;
-        return Err(throw_with_code(c, error, "ERR_INVALID_BUFFER_SIZE"));
+        return Err(throw_with_code(c, error, crate::modules::codes::INVALID_BUFFER_SIZE));
     }
     c.with_buffer_bytes_mut_rooted(this, |bytes| bytes.chunks_exact_mut(width).for_each(<[u8]>::reverse));
     Ok(this)
@@ -1226,7 +1226,7 @@ pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     // `Buffer()`'s deprecation; the two share one prototype.
     let fast = c.host_constructor_named(crate::host::shared_vm::operation!("bufferFastConstructor"), "FastBuffer")?;
     let retained = c.retain(fast)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(super::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(super::buffer_shared_vm::FAST_BUFFER_CONSTRUCTOR.to_owned(), retained);
     c.set_prototype_rooted(fast, uint8)?;
     c.define_named_data_property_rooted(fast, "prototype", prototype, false, false, false)?;
     let species_getter = c.host_function_named_with_data(crate::host::shared_vm::operation!("streamConstant"), "get", fast)?;

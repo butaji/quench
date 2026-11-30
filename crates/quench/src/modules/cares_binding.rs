@@ -1,6 +1,6 @@
 //! Native getaddrinfo subset of cares_wrap. Deliberately no ChannelWrap facade.
 use crate::host::NodeHost;
-use crate::modules::js::{define, Context};
+use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 use std::sync::mpsc;
 #[path = "dns_backend.rs"]
@@ -28,7 +28,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().dns.array_factory = Some(factory);
+    node_state(c).borrow_mut().dns.array_factory = Some(factory);
     let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
     define(c, object, "GetAddrInfoReqWrap", request)?;
     let operation = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
@@ -145,7 +145,7 @@ fn submit(
     resource_type: &str,
     work: impl FnOnce() -> Completion + Send + 'static,
 ) -> Result<RootId, RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     let async_id = super::async_hooks_shared_vm::create_context(&state);
     if let Err(error) =
         super::async_hooks_shared_vm::emit_init(c, request_object, resource_type, async_id)

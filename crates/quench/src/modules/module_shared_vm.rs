@@ -206,12 +206,12 @@ const DEFAULT_EXTENSIONS: [&str; 3] = [".js", ".json", ".node"];
 const FALLBACK_EXTENSION: &str = ".js";
 
 fn cached(context: &mut NativeContext<'_>, key: &str) -> Option<RootId> {
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(key).copied()
+    node_state(context).borrow().builtin_cache.get(key).copied()
 }
 
 fn cache(context: &mut NativeContext<'_>, key: String, value: RootId) -> Result<(), RootedError> {
     let value = context.retain(value)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(key, value);
+    node_state(context).borrow_mut().builtin_cache.insert(key, value);
     Ok(())
 }
 
@@ -409,7 +409,7 @@ pub(crate) fn find_package_json(
         return Err(coded_module_error(
             context,
             true,
-            "ERR_MISSING_ARGS",
+            crate::modules::codes::MISSING_ARGS,
             "The \"specifier\" argument must be specified",
         )?);
     };
@@ -631,7 +631,7 @@ fn coded_module_error(
 }
 
 fn invalid_url(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    coded_module_error(context, true, "ERR_INVALID_URL", "Invalid URL")
+    coded_module_error(context, true, crate::modules::codes::INVALID_URL, "Invalid URL")
 }
 
 fn invalid_url_scheme(
@@ -640,7 +640,7 @@ fn invalid_url_scheme(
     coded_module_error(
         context,
         true,
-        "ERR_INVALID_URL_SCHEME",
+        crate::modules::codes::INVALID_URL_SCHEME,
         "The URL must be of scheme file",
     )
 }
@@ -652,7 +652,7 @@ fn unsupported_resolve_request(
     coded_module_error(
         context,
         true,
-        "ERR_UNSUPPORTED_RESOLVE_REQUEST",
+        crate::modules::codes::UNSUPPORTED_RESOLVE_REQUEST,
         &format!(
             "Failed to resolve module specifier \"{specifier}\" from \"data:\": Invalid relative URL or base scheme is not hierarchical."
         ),
@@ -670,7 +670,7 @@ fn module_not_found(
     coded_module_error(
         context,
         false,
-        "ERR_MODULE_NOT_FOUND",
+        crate::modules::codes::MODULE_NOT_FOUND,
         &format!(
             "Cannot find module '{}' imported from {from}",
             path.display()
@@ -686,7 +686,7 @@ fn package_not_found(
     coded_module_error(
         context,
         false,
-        "ERR_MODULE_NOT_FOUND",
+        crate::modules::codes::MODULE_NOT_FOUND,
         &format!(
             "Cannot find package '{specifier}' imported from {}",
             base.display()
@@ -833,7 +833,7 @@ fn set(
     }
 }
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 
 /// `module.constants.compileCacheStatus`.
 const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[("FAILED", 0.0), ("ENABLED", 1.0), ("ALREADY_ENABLED", 2.0), ("DISABLED", 3.0)];
@@ -856,7 +856,7 @@ fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<Str
 pub(crate) fn parent_deprecated(context: &mut NativeContext<'_>, this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let warned = get(context, data, "warned")?;
-    let pending = context.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation")
+    let pending = node_state(context).borrow().exec_argv.iter().any(|flag| flag == "--pending-deprecation")
         || process_env(context, "NODE_PENDING_DEPRECATION")?.as_deref() == Some("1");
     if pending && !context.has_own_property_rooted(warned, "done")? {
         let yes = context.boolean(true);
@@ -895,7 +895,7 @@ pub(crate) fn enable_compile_cache(context: &mut NativeContext<'_>, _: RootId, a
         None => context.undefined(),
     };
     let invalid = |context: &mut NativeContext<'_>| -> Result<RootedError, RootedError> {
-        Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", "The \"directory\" argument must be of type string."))
+        Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, "The \"directory\" argument must be of type string."))
     };
     let undefined = context.rooted_value(options).is_some_and(|value| value.is_undefined());
     let null = context.rooted_value(options).is_some_and(|value| value.is_null());

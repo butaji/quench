@@ -164,7 +164,7 @@ fn publish(c: &mut Context<'_>, url: &Url) -> Result<RootId, RootedError> {
 /// `ThrowInvalidURL`: `ERR_INVALID_URL` with the `input` and, when given, the `base`.
 fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> RootedError {
     let build = |c: &mut Context<'_>| -> Result<RootedError, RootedError> {
-        let error = plain_coded(c, Plain::TypeError, "ERR_INVALID_URL", "Invalid URL")?;
+        let error = plain_coded(c, Plain::TypeError, crate::modules::codes::INVALID_URL, "Invalid URL")?;
         for (name, value) in [("input", input), ("base", base)] {
             if let Some(value) = value {
                 let value = c.string_rooted(value);

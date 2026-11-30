@@ -182,7 +182,7 @@ pub(crate) fn abort_operation(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 pub(crate) fn signal_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     require_new(c, "AbortSignal")?;
     let error = c.type_error_rooted("Illegal constructor")?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_ILLEGAL_CONSTRUCTOR")?;
+    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::ILLEGAL_CONSTRUCTOR)?;
     Err(c.throw(error))
 }
 
@@ -246,7 +246,7 @@ pub(crate) fn timeout_fire(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Resu
 /// The `sequence<AbortSignal>` conversion's failure.
 fn not_a_sequence(c: &mut Context<'_>) -> RootedError {
     match c.type_error_rooted("Value can not be converted to sequence.") {
-        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE") {
+        Ok(error) => match super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE) {
             Ok(()) => c.throw(error),
             Err(error) => error,
         },

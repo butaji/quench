@@ -1,5 +1,5 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::modules::js::{define, get, is_nullish, Context};
+use crate::modules::js::{Context, define, get, is_nullish, node_host, node_state};
 use quench_runtime::{RootId, RootedError};
 fn undefined(c: &Context<'_>, value: RootId) -> bool {
     c.rooted_value(value).is_some_and(|v| v.is_undefined())
@@ -213,7 +213,7 @@ fn type_error(
     expected: &str,
 ) -> Result<RootedError, RootedError> {
     let error = super::util_shared_vm::argument_type_error_units(c, value, name, expected)?;
-    super::net_options_shared_vm::validator_error(c, error, "ERR_INVALID_ARG_TYPE")
+    super::net_options_shared_vm::validator_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)
 }
 fn validate_object(c: &mut Context<'_>, value: RootId, name: &[u16]) -> Result<(), RootedError> {
     if is_nullish(c, value) || !c.is_object_rooted(value)? || c.is_array_rooted(value)? {
@@ -522,7 +522,7 @@ fn validate_options(
             return Err(super::net_options_shared_vm::validator_error(
                 c,
                 error,
-                "ERR_INVALID_ARG_TYPE",
+                crate::modules::codes::INVALID_ARG_TYPE,
             )?);
         }
         let short_key = c.string_rooted("short");
@@ -635,7 +635,7 @@ fn unknown_option(
         message.value(c, json)?;
     }
     let message = message.finish(c);
-    parse_error(c, "ERR_PARSE_ARGS_UNKNOWN_OPTION", message)
+    parse_error(c, crate::modules::codes::PARSE_ARGS_UNKNOWN_OPTION, message)
 }
 fn check_usage(
     c: &mut Context<'_>,
@@ -680,7 +680,7 @@ fn check_usage(
             let message = affix(c, "Option '", label, " <value>' argument missing")?;
             return Err(parse_error(
                 c,
-                "ERR_PARSE_ARGS_INVALID_OPTION_VALUE",
+                crate::modules::codes::PARSE_ARGS_INVALID_OPTION_VALUE,
                 message,
             )?);
         }
@@ -691,7 +691,7 @@ fn check_usage(
             let message = affix(c, "Option '", label, "' does not take an argument")?;
             return Err(parse_error(
                 c,
-                "ERR_PARSE_ARGS_INVALID_OPTION_VALUE",
+                crate::modules::codes::PARSE_ARGS_INVALID_OPTION_VALUE,
                 message,
             )?);
         }
@@ -734,7 +734,7 @@ fn check_ambiguous(c: &mut Context<'_>, op: Operations, token: RootId) -> Result
     let message = message.finish(c);
     Err(parse_error(
         c,
-        "ERR_PARSE_ARGS_INVALID_OPTION_VALUE",
+        crate::modules::codes::PARSE_ARGS_INVALID_OPTION_VALUE,
         message,
     )?)
 }
@@ -788,15 +788,13 @@ fn config_value(
     Ok(if is_nullish(c, value) { fallback } else { value })
 }
 fn main_args(c: &mut Context<'_>, op: Operations) -> Result<RootId, RootedError> {
-    let process = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let argv = get(c, process, "argv")?;
     // Read the normalized startup fact, independent of public argv metadata.
-    let eval = c.host_as::<crate::host::NodeHost>().eval_source_nonempty;
+    let eval = node_host(c).eval_source_nonempty;
     let start = c.number(if eval { 1.0 } else { 2.0 });
     op.call(c, "arraySlice", argv, &[start])
 }
@@ -884,7 +882,7 @@ pub(crate) fn parse(
                     let message = message.finish(c);
                     return Err(parse_error(
                         c,
-                        "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL",
+                        crate::modules::codes::PARSE_ARGS_UNEXPECTED_POSITIONAL,
                         message,
                     )?);
                 }

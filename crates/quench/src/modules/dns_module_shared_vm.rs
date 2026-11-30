@@ -359,7 +359,7 @@ pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[Ro
     for (index, entry) in entries.into_iter().enumerate() {
         let text = super::util_shared_vm::validate_string(c, entry, &format!("servers[{index}]"))?;
         let Some((family, address, port)) = server_entry(&text) else {
-            return Err(super::node_errors_shared_vm::throw_coded_type_error(c, "ERR_INVALID_IP_ADDRESS", &format!("Invalid IP address: {text}")));
+            return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::INVALID_IP_ADDRESS, &format!("Invalid IP address: {text}")));
         };
         let family = c.number(family);
         let address = c.string_rooted(&address);
@@ -375,7 +375,7 @@ pub(crate) fn resolver_set_servers(c: &mut Context<'_>, this: RootId, args: &[Ro
         let reason = c.to_string(reason)?;
         let servers = c.to_string(servers)?;
         let error = c.error_rooted(&format!("c-ares failed to set servers: \"{reason}\" [{servers}]"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_DNS_SET_SERVERS_FAILED")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::DNS_SET_SERVERS_FAILED)?;
         return Err(c.throw(error));
     }
     Ok(c.undefined())
@@ -805,7 +805,7 @@ fn lookup_service(c: &mut Context<'_>, delivery: Delivery, args: &[RootId]) -> O
             Delivery::Callback => "The \"address\", \"port\", and \"callback\" arguments must be specified",
             Delivery::Promise => "The \"address\" and \"port\" arguments must be specified",
         };
-        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, "ERR_MISSING_ARGS", message));
+        return Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::MISSING_ARGS, message));
     }
     let (address, port, callback) = (arg(c, args, 0), arg(c, args, 1), arg(c, args, 2));
     let text = super::util_shared_vm::validate_string(c, address, "address")?;
@@ -846,7 +846,7 @@ fn valid_port(c: &mut Context<'_>, port: RootId) -> Result<f64, RootedError> {
             let received = super::util_shared_vm::argument_type_description(c, port)?;
             let limit = u32::from(u16::MAX) + 1;
             let error = c.range_error_rooted(&format!("Port should be >= 0 and < {limit}. Received {received}."))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_SOCKET_BAD_PORT")?;
+            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::SOCKET_BAD_PORT)?;
             Err(c.throw(error))
         }
     }

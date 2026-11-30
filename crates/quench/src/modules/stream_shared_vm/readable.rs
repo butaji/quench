@@ -10,7 +10,7 @@ use super::{
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put, Context, Outcome,
 };
-use crate::modules::buffer_shared_vm::view_bytes;
+use crate::{modules::buffer_shared_vm::view_bytes, modules::js::node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// The largest `read(n)` a stream raises its high water mark to (1 GiB).
@@ -378,7 +378,7 @@ fn new_high_water_mark(c: &mut Context<'_>, n: f64) -> Result<f64, RootedError> 
         let value = c.number(n);
         let received = super::super::util_shared_vm::range_error_received(c, value)?;
         let error = c.range_error_rooted(&format!("The value of \"size\" is out of range. It must be <= 1GiB. Received {received}"))?;
-        super::super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+        super::super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
         return Err(c.throw(error));
     }
     Ok(f64::from((n as u32).next_power_of_two()))
@@ -819,7 +819,7 @@ pub(crate) fn pipe(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
 
 /// `dest === process.stdout || dest === process.stderr`.
 fn is_standard_output(c: &mut Context<'_>, dest: RootId) -> Result<bool, RootedError> {
-    let process = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module;
+    let process = node_state(c).borrow().process_module;
     let Some(process) = process else { return Ok(false) };
     for name in ["stdout", "stderr"] {
         let output = get(c, process, name)?;

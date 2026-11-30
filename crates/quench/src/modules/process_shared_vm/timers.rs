@@ -1,5 +1,6 @@
 //! Timers, immediates and `process.nextTick`: the timer and check phases and their callbacks.
 
+use crate::modules::js::node_state;
 use super::*;
 
 /// The timers phase: every timer due when it begins, in due order; whether any ran.
@@ -248,7 +249,7 @@ pub(crate) fn next_tick(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let Some(callback) = args.first().copied() else {
         return invalid_callback(context, "undefined");
     };

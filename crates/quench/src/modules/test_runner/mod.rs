@@ -13,7 +13,7 @@ pub(crate) mod run;
 pub(crate) mod wait_for;
 
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 use std::time::Instant;
 
@@ -223,7 +223,7 @@ pub(crate) struct State {
 }
 
 fn with_state<T>(c: &mut Context<'_>, f: impl FnOnce(&mut State) -> T) -> T {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut shared = shared.borrow_mut();
     f(&mut shared.node_test)
 }
@@ -311,7 +311,7 @@ fn bootstrap(c: &mut Context<'_>) -> Result<(), RootedError> {
     }
     let child = std::env::var(cli::CHILD_CONTEXT_VARIABLE).is_ok_and(|value| value == cli::CHILD_CONTEXT);
     let (requested, only_filter) = {
-        let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(c);
         let shared = shared.borrow();
         let options = &shared.cli_options;
         (
@@ -358,8 +358,7 @@ fn current_directory() -> String {
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process module is not initialized"))
@@ -442,7 +441,7 @@ fn create(c: &mut Context<'_>, parent: NodeId, kind: Kind, forced: Override, arg
                 let received = super::util_shared_vm::range_error_received(c, timeout)?;
                 let message = format!("The value of \"options.timeout\" is out of range. It must be >= 0 && <= {TIMEOUT_MAX_MS}. Received {received}");
                 let error = c.range_error_rooted(&message)?;
-                super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+                super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
                 return Err(c.throw(error));
             }
             None => return Err(super::util_shared_vm::argument_type_error(c, timeout, "options.timeout", "number")?),
@@ -642,7 +641,7 @@ fn suite_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 pub(crate) fn illegal_constructor(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let error = c.type_error_rooted("Illegal constructor")?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_ILLEGAL_CONSTRUCTOR")?;
+    super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::ILLEGAL_CONSTRUCTOR)?;
     Err(c.throw(error))
 }
 
@@ -651,7 +650,7 @@ fn receiver(c: &mut Context<'_>, this: RootId) -> Result<NodeId, RootedError> {
         Some(id) => Ok(id),
         None => {
             let error = c.type_error_rooted("Illegal invocation")?;
-            super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+            super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
             Err(c.throw(error))
         }
     }
@@ -730,7 +729,7 @@ pub(crate) fn plan(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Result
     let count = super::util_shared_vm::validate_integer(c, count, "count", 0.0, maximum)?;
     if with_state(c, |state| state.tree[id].plan.is_some()) {
         let error = c.error_rooted("cannot set plan more than once")?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_TEST_FAILURE")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TEST_FAILURE)?;
         return Err(c.throw(error));
     }
     with_state(c, |state| state.tree[id].plan = Some(count as usize));

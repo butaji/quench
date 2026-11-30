@@ -1,12 +1,12 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::{define, get, is_nullish};
+use crate::modules::js::{define, get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let parent = shared
         .borrow()
         .fs_watch
@@ -57,7 +57,7 @@ fn option_boolean(
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     }
     Ok(())
@@ -76,7 +76,7 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
         return Err(crate::modules::net_options_shared_vm::validator_error(
             context,
             error,
-            "ERR_INVALID_ARG_TYPE",
+            crate::modules::codes::INVALID_ARG_TYPE,
         )?);
     };
     let rule = if !number.is_finite() || number.fract() != 0.0 {
@@ -92,12 +92,12 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
         crate::modules::node_errors_shared_vm::decorate_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
         crate::modules::node_errors_shared_vm::hide_range_error(
             context,
             error,
-            "ERR_OUT_OF_RANGE",
+            crate::modules::codes::OUT_OF_RANGE,
         )?;
         return Err(context.throw(error));
     }
@@ -154,12 +154,12 @@ pub(super) fn create(
         crate::modules::node_errors_shared_vm::decorate_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         crate::modules::node_errors_shared_vm::hide_type_error(
             context,
             error,
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
         )?;
         return Err(context.throw(error));
     }
@@ -199,7 +199,7 @@ pub(super) fn create(
         define(context,data, "cancel", cancel)?;
         let add = get(context, signal, "addEventListener")?;
         let event = context.string_rooted("abort");
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let events = shared
             .borrow()
             .event_targets_api
@@ -369,7 +369,7 @@ pub(crate) fn event(
         let overflow = get(context, options, "overflow")?;
         if context.string_text(overflow)?.as_deref() == Some("error") {
             clear_queue(context, queue)?;
-            let error = plain_coded(context, Plain::Error, "ERR_FS_WATCH_QUEUE_OVERFLOW", &format!("fs.watch() queued more than {capacity} events"))?;
+            let error = plain_coded(context, Plain::Error, crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW, &format!("fs.watch() queued more than {capacity} events"))?;
             define(context,record, "error", error)?;
             call(context, "push", queue, &[record])?;
             settle(context, data)?;

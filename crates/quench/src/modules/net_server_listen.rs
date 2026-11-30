@@ -1,6 +1,6 @@
 //! net.Server listen generations and DNS callbacks share the public Node lifecycle.
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 use super::net_shared_vm;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -161,7 +161,7 @@ fn check_net_permission(
     resource: Option<&str>,
 ) -> Result<(), RootedError> {
     let model = {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let state = shared.borrow();
         state.cli_options.enabled("--permission") || state.cli_options.enabled("--permission-audit")
     };
@@ -192,7 +192,7 @@ fn check_net_permission(
     let error = context.error_rooted(
         "Access to this API has been restricted. Use --allow-net to manage permissions.",
     )?;
-    crate::modules::node_errors_shared_vm::decorate_error(context, error, "ERR_ACCESS_DENIED")?;
+    crate::modules::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::ACCESS_DENIED)?;
     let key = context.string_rooted("permission");
     let value = context.string_rooted("Net");
     context.define_data_property_rooted(error, key, value, true, true, true)?;
@@ -228,7 +228,7 @@ pub(crate) fn listen(
     if context.truthy_rooted(handle)? {
         let error = context
             .error_rooted("Listen method has been called more than once without closing.")?;
-        super::node_errors_shared_vm::decorate_error(context, error, "ERR_SERVER_ALREADY_LISTEN")?;
+        super::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::SERVER_ALREADY_LISTEN)?;
         return Err(context.throw(error));
     }
     let resource = listen_resource(context, args)?;
@@ -257,12 +257,12 @@ pub(crate) fn listen(
     // address/options normalizer (which requires port or path).
     if let Some(listener) = super::net_reference_shared_vm::optional_handle_id(context, first)? {
         let is_tcp_listener = {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             let shared = shared.borrow();
             net_shared_vm::listener_is_tcp(&shared.tcp, listener)
         };
         let is_tcp_handle = {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             let shared = shared.borrow();
             net_shared_vm::native_tcp_is_open(&shared.tcp, listener)
         };
@@ -275,7 +275,7 @@ pub(crate) fn listen(
                     net_shared_vm::DEFAULT_TCP_LISTEN_BACKLOG
                 };
                 let result = {
-                    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+                    let shared = node_state(context);
                     let mut shared = shared.borrow_mut();
                     net_shared_vm::native_tcp_listen(&mut shared.tcp, listener, backlog)
                 };
@@ -383,7 +383,7 @@ pub(crate) fn listen(
     }
     let backlog = net_shared_vm::convert_listen_backlog(context, backlog)?;
     let address = SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), port);
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let listener = net_shared_vm::listen_with_reuse_port(
         &mut shared.borrow_mut().tcp,
         address,
@@ -417,7 +417,7 @@ pub(crate) fn listen(
     // Node records the normalized bind endpoint (and requested port, including
     // zero) after a successful listen. Cluster code and diagnostics inspect it.
     if let Some(bound) =
-        net_shared_vm::address(&context.host_as::<crate::host::NodeHost>().shared_state().borrow().tcp, listener)
+        net_shared_vm::address(&node_state(context).borrow().tcp, listener)
     {
         let family = if bound.ip().is_ipv6() { 6 } else { 4 };
         let key = context.string_rooted("_connectionKey");
@@ -494,7 +494,7 @@ pub(crate) fn lookup_completed(
     let reuse = context.truthy_rooted(reuse)?;
     let backlog = get(context, data, "backlog")?;
     let backlog = net_shared_vm::convert_listen_backlog(context, backlog)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let listener = net_shared_vm::listen_with_reuse_port(
         &mut shared.borrow_mut().tcp,
         address,
@@ -510,7 +510,7 @@ pub(crate) fn lookup_completed(
     };
     let result = net_shared_vm::register_server(context, server, listener)?;
     if let Some(bound) =
-        net_shared_vm::address(&context.host_as::<crate::host::NodeHost>().shared_state().borrow().tcp, listener)
+        net_shared_vm::address(&node_state(context).borrow().tcp, listener)
     {
         let family = if bound.ip().is_ipv6() { 6 } else { 4 };
         let key = context.string_rooted("_connectionKey");
@@ -549,7 +549,7 @@ pub(crate) fn close(
         once(context, server, "close", callback)?;
     }
     let registered = if let Some(id) = net_shared_vm::optional_server_id(context, server)? {
-        let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+        let shared = node_state(context);
         let mut state = shared.borrow_mut();
         if let Some(listener) = state.net_servers.get_mut(&id).map(|server| {
             server.closing = true;
@@ -596,7 +596,7 @@ pub(crate) fn close_callback(
 ) -> Result<RootId, RootedError> {
     let callback = context.host_function_data()?;
     let error = context.error_rooted("Server is not running.")?;
-    super::node_errors_shared_vm::decorate_error(context, error, "ERR_SERVER_NOT_RUNNING")?;
+    super::node_errors_shared_vm::decorate_error(context, error, crate::modules::codes::SERVER_NOT_RUNNING)?;
     let undefined = context.undefined();
     context.call_rooted(callback, undefined, &[error])?;
     Ok(context.undefined())

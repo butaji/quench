@@ -2,7 +2,7 @@
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, functions, get, Context};
+use crate::modules::js::{Context, arg, define, functions, get, node_state};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
 /// `process.debugPort` without an inspector: Node's default inspector port.
@@ -45,7 +45,7 @@ const FINALIZATION_FUNCTIONS: [(&str, MarkedOperation, &str); 3] = [
 const LISTENER_SUFFIX: &str = "Listener";
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 fn accessor(c: &mut Context<'_>, target: RootId, key: RootId, get: RootId, set: Option<RootId>, enumerable: bool) -> Result<(), RootedError> {

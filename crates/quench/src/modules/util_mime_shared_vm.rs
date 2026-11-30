@@ -2,7 +2,7 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
-use crate::modules::js::Context;
+use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
 const TYPE_SLOT: &str = "\0node/mime/type";
@@ -53,7 +53,7 @@ fn trim_end(text: &str) -> &str {
 fn syntax_error(c: &mut Context<'_>, production: &str, text: &str, index: Option<usize>) -> Result<RootedError, RootedError> {
     let at = index.map(|index| format!(" at {index}")).unwrap_or_default();
     let message = format!("The MIME syntax for a {production} in \"{text}\" is invalid{at}");
-    super::url_whatwg_shared_vm::coded_type_error(c, &message, "ERR_INVALID_MIME_SYNTAX")
+    super::url_whatwg_shared_vm::coded_type_error(c, &message, crate::modules::codes::INVALID_MIME_SYNTAX)
 }
 
 /// `parseTypeAndSubtype`: the lowercase type and subtype and where the parameters start.
@@ -261,7 +261,7 @@ pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedErr
         c.define_data_property_rooted(params_prototype, iterator, entries, true, false, true)?;
     }
     let cached = c.retain(params)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(PARAMS_CLASS.to_owned(), cached);
+    node_state(c).borrow_mut().builtin_cache.insert(PARAMS_CLASS.to_owned(), cached);
     Ok((mime, params))
 }
 
@@ -278,9 +278,7 @@ pub(crate) fn construct_type(c: &mut Context<'_>, this: RootId, args: &[RootId])
     slots::write(c, this, TYPE_SLOT, kind)?;
     let subtype = c.string_rooted(&subtype);
     slots::write(c, this, SUBTYPE_SLOT, subtype)?;
-    let class = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let class = node_state(c)
         .borrow()
         .builtin_cache
         .get(PARAMS_CLASS)

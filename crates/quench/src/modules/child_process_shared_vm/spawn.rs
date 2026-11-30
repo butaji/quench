@@ -7,7 +7,7 @@ use super::{
     set_string, spawn_error_code, string_array, unreaped_exit_status, Cancellation, NEXT_CHILD_PROCESS_ID,
 };
 use crate::host::node_host::{ChildHandlePhase, ChildProcessEvent, PollSlot, SharedChildProcess};
-use crate::modules::child_process_class_shared_vm::{STDERR, STDOUT};
+use crate::{modules::child_process_class_shared_vm::{STDERR, STDOUT}, modules::js::node_state};
 use crate::modules::child_process_input_shared_vm::Input;
 use crate::modules::child_process_ipc_shared_vm::Serialization;
 use crate::modules::child_process_options_shared_vm::Identity;
@@ -123,7 +123,7 @@ fn run(
         }
     }
     let (cancel, reap) = waiter(child, pid, sender)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let mut shared = shared.borrow_mut();
     shared.poll_on(PollSlot::ChildIpc, |runtime, program, _| {
         crate::modules::child_process_ipc_shared_vm::poll(runtime, program)

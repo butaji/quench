@@ -7,7 +7,7 @@ use super::contextify_shared_vm as contextify;
 use super::util_shared_vm::{
     argument_type_error, argument_type_error_with_expected, argument_value_error, validate_boolean, validate_string,
 };
-use crate::modules::js::{arg, get, methods, Context};
+use crate::modules::js::{Context, arg, get, methods, node_state};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
@@ -301,7 +301,7 @@ fn make_context(c: &mut Context<'_>, sandbox: RootId, options: ContextOptions) -
         Some(name) => name,
         None => {
             let index = {
-                let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+                let shared = node_state(c);
                 let mut shared = shared.borrow_mut();
                 let index = shared.vm_scripts.next_context_name;
                 shared.vm_scripts.next_context_name += 1;

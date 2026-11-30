@@ -129,7 +129,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::SocketFinished => {
             let [message, error, callback, cleanup] = captured(c)?;
             let mut failure = at(0);
-            if crate::modules::stream_shared_vm::errors::has_code(c, failure, "ERR_STREAM_PREMATURE_CLOSE")? {
+            if crate::modules::stream_shared_vm::errors::has_code(c, failure, crate::modules::codes::STREAM_PREMATURE_CLOSE)? {
                 failure = c.null();
             }
             let cleanup = get(c, cleanup, "0")?;

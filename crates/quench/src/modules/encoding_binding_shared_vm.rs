@@ -1,10 +1,10 @@
 //! Native UTF-8 operations used by Node's encoding algorithms.
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{BuiltinData, RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     const CACHE_KEY: &str = "\0binding:encoding";
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(value) = shared.borrow().builtin_cache.get(CACHE_KEY).copied() {
         return Ok(value);
     }
@@ -104,7 +104,7 @@ pub(crate) fn decode(
 ) -> Result<RootId, RootedError> {
     let Some(BuiltinData::Bytes { bytes, .. }) = c.builtin_data_rooted(args[0])? else {
         let error = c.type_error_rooted("The \"list\" argument must be an instance of SharedArrayBuffer, ArrayBuffer or ArrayBufferView.")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_TYPE)?;
         return Err(c.throw(error));
     };
     let is_true = |c: &Context<'_>, index| {
@@ -128,7 +128,7 @@ pub(crate) fn decode(
                 super::node_errors_shared_vm::decorate_type_error(
                     c,
                     error,
-                    "ERR_ENCODING_INVALID_ENCODED_DATA",
+                    crate::modules::codes::ENCODING_INVALID_ENCODED_DATA,
                 )?;
                 return Err(c.throw(error));
             }

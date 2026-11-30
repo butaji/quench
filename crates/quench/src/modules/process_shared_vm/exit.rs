@@ -1,5 +1,6 @@
 //! Exit: `process.exitCode`, `process.exit`, the `exit` event and the environment's cleanup after it.
 
+use crate::modules::js::node_state;
 use super::*;
 
 pub(super) fn install_exit_code(
@@ -31,9 +32,7 @@ pub(crate) fn exit_code_get(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let code = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let code = node_state(context)
         .borrow()
         .process_control
         .exit_code();
@@ -50,9 +49,7 @@ pub(crate) fn exit_code_set(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(value_root) = args.first().copied() else {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .process_control
             .set_exit_code(None);
@@ -62,9 +59,7 @@ pub(crate) fn exit_code_set(
         .rooted_value(value_root)
         .ok_or_else(|| RootedError::host("invalid process.exitCode value root"))?;
     if value.is_undefined() || value.is_null() {
-        context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        node_state(context)
             .borrow()
             .process_control
             .set_exit_code(None);
@@ -89,9 +84,7 @@ pub(crate) fn exit_code_set(
     if !number.is_finite() || number.fract() != 0.0 || number.abs() > MAX_SAFE_EXIT_CODE {
         return exit_code_range_error(context, number);
     }
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .process_control
         .set_exit_code(Some(number as i64 as i32));
@@ -105,9 +98,7 @@ pub(crate) fn exit(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -215,7 +206,7 @@ fn emit_exit_event_inner(
     code: RootId,
     origin: ExitEventOrigin,
 ) -> Result<RootId, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let _span = crate::modules::trace_state::EnvironmentSpan::enter(&state, "AtExit");
     if matches!(origin, ExitEventOrigin::Natural)
         && !state.borrow_mut().scheduler.begin_shared_exit()
@@ -260,15 +251,11 @@ pub(crate) fn really_exit(
             0
         }
     };
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow()
         .process_control
         .request_really_exit(code);
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .scheduler
         .begin_shared_exit();

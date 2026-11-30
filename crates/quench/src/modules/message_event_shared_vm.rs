@@ -3,7 +3,7 @@
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
 use crate::modules::host_members::{captured, current, function, members};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, arg, get, is_nullish, is_undefined, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
 
@@ -82,12 +82,12 @@ impl Event {
 
 /// The classes table by interface name, built once over `Event`.
 fn classes(c: &mut Context<'_>) -> Outcome {
-    if let Some(table) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(CLASSES).copied() {
+    if let Some(table) = node_state(c).borrow().builtin_cache.get(CLASSES).copied() {
         return Ok(table);
     }
     let table = c.with_startup_intrinsics(build)?;
     let retained = c.retain(table)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
+    node_state(c).borrow_mut().builtin_cache.insert(CLASSES.to_owned(), retained);
     Ok(table)
 }
 
@@ -234,7 +234,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
         }
     }
     let error = c.type_error_rooted("Illegal invocation")?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_THIS")?;
+    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_THIS)?;
     Err(c.throw(error))
 }
 

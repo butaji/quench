@@ -122,7 +122,7 @@ fn directory_import(directory: &Path, referrer: &str) -> ModuleLoadError {
     if let Some(suggestion) = directory_suggestion(directory) {
         message.push_str(&format!("\nDid you mean to import \"{suggestion}\"?"));
     }
-    ModuleLoadError::new(ModuleLoadErrorKind::Error, "ERR_UNSUPPORTED_DIR_IMPORT", message)
+    ModuleLoadError::new(ModuleLoadErrorKind::Error, crate::modules::codes::UNSUPPORTED_DIR_IMPORT, message)
 }
 
 /// The file URL of a directory's package `main`, with Node's extension probe.

@@ -1,6 +1,6 @@
 //! Native TCP binding over Transport's actual socket ownership.
 use super::net_shared_vm as net;
-use crate::modules::js::{define, get, Context};
+use crate::modules::js::{Context, define, get, node_state};
 use quench_runtime::{RootId, RootedError};
 const LIBUV_PROTOTYPE: &str = "\0native:LibuvStreamWrapPrototype";
 const TCP_PROTOTYPE: &str = "\0native:TCPPrototype";
@@ -139,7 +139,7 @@ pub(crate) fn construct(
         let e = c.type_error_rooted("Invalid TCP socket type")?;
         return Err(c.throw(e));
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let endpoint = net::native_tcp_create(&mut shared.borrow_mut().tcp)
         .map_err(|e| RootedError::host(e.to_string()))?;
     super::net_reference_shared_vm::register_identity(c, receiver, endpoint)?;
@@ -177,7 +177,7 @@ fn bind(
     } else {
         0
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_bind(
         &mut shared.borrow_mut().tcp,
         endpoint,
@@ -200,7 +200,7 @@ pub(crate) fn listen(
     let endpoint = id(c, receiver)?;
     let backlog = args.first().copied().unwrap_or_else(|| c.undefined());
     let backlog = net::convert_listen_backlog(c, backlog)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_listen(&mut shared.borrow_mut().tcp, endpoint, backlog);
     if result.is_ok() && !shared.borrow().native_tcp_listeners.contains_key(&endpoint) {
         let root = c.retain(receiver)?;
@@ -217,7 +217,7 @@ pub(crate) fn name(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_address(&shared.borrow().tcp, endpoint);
     match result {
         Ok(a) => {
@@ -239,7 +239,7 @@ pub(crate) fn queue(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let n = net::socket_write_queue_size(&shared.borrow().tcp, endpoint);
     Ok(c.number((n as u32) as f64))
 }
@@ -270,7 +270,7 @@ pub(crate) fn close(
             return Ok(c.undefined());
         }
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if !net::native_tcp_is_open(&shared.borrow().tcp, endpoint) {
         return Ok(c.undefined());
     }
@@ -298,7 +298,7 @@ fn reference(c: &mut Context<'_>, receiver: RootId, value: bool) -> Result<RootI
         return super::udp_binding::reference(c, receiver, value);
     }
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     net::native_tcp_reference(&mut shared.borrow_mut().tcp, endpoint, value);
     Ok(c.undefined())
 }
@@ -325,7 +325,7 @@ pub(crate) fn has_ref(
         return super::udp_binding::has_ref(c, receiver);
     }
     let endpoint = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let v = net::native_tcp_has_ref(&shared.borrow().tcp, endpoint);
     Ok(c.boolean(v))
 }
@@ -336,7 +336,7 @@ pub(crate) fn fd(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let fd = net::native_tcp_fd(&shared.borrow().tcp, id);
     Ok(c.number(fd as f64))
 }
@@ -348,7 +348,7 @@ pub(crate) fn duplicate_descriptor(
 ) -> Result<std::os::fd::OwnedFd, RootedError> {
     use std::os::fd::{AsRawFd, FromRawFd};
     let endpoint = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let fd = net::native_tcp_fd(&shared.borrow().tcp, endpoint);
     if fd < 0 {
         return Err(RootedError::host("TCP descriptor owner is closed"));
@@ -396,7 +396,7 @@ pub(crate) fn from_owned_descriptor(
     let kind = c.number(SOCKET as f64);
     let handle = c.construct_rooted(ctor, ctor, &[kind])?;
     let endpoint = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = net::native_tcp_receive(&mut shared.borrow_mut().tcp, endpoint, fd);
     if let Err(error) = result {
         let _ = close(c, handle, &[]);

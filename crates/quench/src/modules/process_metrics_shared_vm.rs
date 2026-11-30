@@ -1,6 +1,6 @@
 //! Genuine Unix process facts: the `process_methods` binding, and the public methods
 //! Node's `wrapProcessMethods` (lib/internal/process/per_thread.js) makes over it.
-use crate::modules::js::{define, functions, get, Context};
+use crate::modules::js::{Context, define, functions, get, node_state};
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -367,7 +367,7 @@ fn public_cpu(c: &mut Context<'_>, args: &[RootId], who: libc::c_int) -> Result<
 fn invalid_property_range(c: &mut Context<'_>, name: &str, value: RootId) -> Result<RootedError, RootedError> {
     let received = super::console_format_shared_vm::inspect(c, value, Default::default())?;
     let error = c.range_error_rooted(&format!("The property '{name}' is invalid. Received {received}"))?;
-    super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_INVALID_ARG_VALUE")?;
+    super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::INVALID_ARG_VALUE)?;
     Ok(c.throw(error))
 }
 
@@ -384,9 +384,9 @@ pub(crate) fn public_thread_cpu(c: &mut Context<'_>, _: RootId, args: &[RootId])
 /// `process.execve(execPath[, args[, env]])`: validates, then replaces the process image.
 pub(crate) fn public_execve(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     super::process_warning_shared_vm::emit_experimental(c, "process.execve")?;
-    if c.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.is_worker() {
+    if node_state(c).borrow().messaging.is_worker() {
         let error = c.type_error_rooted("Calling process.execve is not supported in a worker")?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_WORKER_UNSUPPORTED_OPERATION")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::WORKER_UNSUPPORTED_OPERATION)?;
         return Err(c.throw(error));
     }
     let undefined = c.undefined();

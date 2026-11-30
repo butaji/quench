@@ -12,7 +12,7 @@ const DEFAULT_OUTPUT_ENCODING: &str = "hex";
 fn invalid_type(c: &mut Context<'_>, value: RootId, name: &str, expected: &str) -> Result<RootedError, RootedError> {
     let error = super::util_shared_vm::argument_type_error(c, value, name, expected)?;
     if let Some(exception) = error.exception {
-        super::node_errors_shared_vm::hide_type_error(c, exception, "ERR_INVALID_ARG_TYPE")?;
+        super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
     }
     Ok(error)
 }
@@ -51,9 +51,9 @@ pub(super) fn checked_output_length(c: &mut Context<'_>, length: RootId, name: &
     };
     if let Some(exception) = error.exception {
         if c.rooted_value(length).is_some_and(|value| value.as_number().is_some()) {
-            super::node_errors_shared_vm::hide_range_error(c, exception, "ERR_OUT_OF_RANGE")?;
+            super::node_errors_shared_vm::hide_range_error(c, exception, crate::modules::codes::OUT_OF_RANGE)?;
         } else {
-            super::node_errors_shared_vm::hide_type_error(c, exception, "ERR_INVALID_ARG_TYPE")?;
+            super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_TYPE)?;
         }
     }
     Err(error)
@@ -100,7 +100,7 @@ fn encoded_string(c: &mut Context<'_>, value: RootId, encoding: Option<RootId>) 
     let normalized = if encoding == "buffer" || encoding.is_empty() { Some("utf8") } else { super::buffer_codec::canonical_encoding(&encoding) };
     let Some(normalized) = normalized else {
         let error = c.type_error_rooted(&format!("Unknown encoding: {encoding}"))?;
-        super::node_errors_shared_vm::decorate_type_error(c, error, "ERR_UNKNOWN_ENCODING")?;
+        super::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::UNKNOWN_ENCODING)?;
         return Err(c.throw(error));
     };
     c.uint8_array_from_rooted(super::buffer_codec::encode_units(&units, normalized))
@@ -124,7 +124,7 @@ pub(super) fn validate_hex_length(c: &mut Context<'_>, input: RootId, encoding: 
     let reason = format!("is invalid for data of length {length}");
     let error = super::util_shared_vm::argument_value_error_inspected_units(c, &name, &reason, inspected)?;
     if let Some(exception) = error.exception {
-        super::node_errors_shared_vm::hide_type_error(c, exception, "ERR_INVALID_ARG_VALUE")?;
+        super::node_errors_shared_vm::hide_type_error(c, exception, crate::modules::codes::INVALID_ARG_VALUE)?;
     }
     Err(error)
 }

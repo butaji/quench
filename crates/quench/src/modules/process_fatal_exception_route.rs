@@ -1,9 +1,8 @@
 //! Dynamic C++ fatal-exception boundary, separated from the replaceable default.
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{RootId, RootedError, Value};
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))
@@ -28,7 +27,7 @@ fn discard(c: &mut Context<'_>, error: RootedError) -> Result<(), RootedError> {
     Ok(())
 }
 pub(crate) fn install(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let name = if c.host_as::<crate::host::NodeHost>().shared_state().borrow().messaging.is_worker() {
+    let name = if node_state(c).borrow().messaging.is_worker() {
         "workerOnGlobalUncaughtException"
     } else {
         ""
@@ -58,7 +57,7 @@ pub(crate) fn dispatch(
             return Ok(c.boolean(true));
         }
     };
-    let control = c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_control.clone();
+    let control = node_state(c).borrow().process_control.clone();
     if !c.is_callable_rooted(hook)? {
         control.request_fatal_uncaught(
             super::node_protocol_constants::ExitCode::InvalidFatalExceptionMonkeyPatching as i32,

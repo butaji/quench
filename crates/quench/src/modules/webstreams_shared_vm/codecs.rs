@@ -168,7 +168,7 @@ fn format(c: &mut Context<'_>, value: RootId, name: &str) -> Result<usize, Roote
     }
     let message = format!("Failed to construct '{name}': 1st argument value '{text}' is not a valid enum value of type CompressionFormat.");
     let error = c.type_error_rooted(&message)?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, "ERR_INVALID_ARG_VALUE")?;
+    crate::modules::node_errors_shared_vm::decorate_type_error(c, error, crate::modules::codes::INVALID_ARG_VALUE)?;
     Err(c.throw(error))
 }
 

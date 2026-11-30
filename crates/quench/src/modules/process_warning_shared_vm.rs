@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::io::Write;
 
-use crate::modules::js::{get, is_undefined, Context};
+use crate::modules::js::{Context, get, is_undefined, node_state};
 use quench_runtime::{RootId, RootedError};
 
 /// The name a warning takes without a `type`.
@@ -40,7 +40,7 @@ pub(crate) fn emit_experimental(c: &mut Context<'_>, feature: &'static str) -> R
 }
 
 fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
+    node_state(c).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 /// Ahead of a warning that follows a release of the compiler's pages; nothing to build.
@@ -194,7 +194,7 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
         let argv0 = if c.truthy_rooted(argv0)? { c.to_string(argv0)? } else { "node".to_owned() };
         message.push_str(&format!("\n(Use `{} {flag} ...` to show where the warning was created)", basename(&argv0, ".exe")));
     }
-    let redirect = c.host_as::<crate::host::NodeHost>().shared_state().borrow().cli_options.string_value("--redirect-warnings").map(str::to_owned);
+    let redirect = node_state(c).borrow().cli_options.string_value("--redirect-warnings").map(str::to_owned);
     match redirect {
         Some(path) if !path.is_empty() => {
             let written = std::fs::OpenOptions::new().create(true).append(true).open(&path)

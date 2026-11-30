@@ -11,7 +11,7 @@ const FIELDS: [(&str, &str); 5] = [
     ("count", "kSetKeepAliveCount"),
 ];
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};
 fn field(
     context: &mut NativeContext<'_>,
     data: RootId,
@@ -58,9 +58,7 @@ pub(crate) fn install(
         context.define_data_property_rooted(data, key, symbol, false, false, false)?;
     }
     let retained = context.retain(data)?;
-    context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(context)
         .borrow_mut()
         .net_socket_option_keys = Some(retained);
     let initialize = context.host_function_with_data(
@@ -131,9 +129,7 @@ pub(crate) fn initialize(
     let socket = args[0];
     let handle = get(context, socket, "_handle")?;
     if let Some(id) = super::net_reference_shared_vm::optional_handle_id(context, handle)? {
-        let already_registered = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let already_registered = node_state(context)
             .borrow()
             .net_sockets
             .contains_key(&id);
@@ -398,9 +394,7 @@ pub(crate) fn apply_accepted(
     socket: RootId,
     handle: RootId,
 ) -> Result<(), RootedError> {
-    let data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let data = node_state(context)
         .borrow()
         .net_socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;
@@ -431,9 +425,7 @@ pub(crate) fn apply_connected(
     context: &mut NativeContext<'_>,
     socket: RootId,
 ) -> Result<(), RootedError> {
-    let data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let data = node_state(context)
         .borrow()
         .net_socket_option_keys
         .ok_or_else(|| RootedError::host("socket option keys missing"))?;

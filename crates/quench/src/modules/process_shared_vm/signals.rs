@@ -1,6 +1,6 @@
 //! Signals: `process.kill` and listening for process signals.
 
-use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::{modules::node_errors_shared_vm::throw_with_code, modules::js::node_state};
 use super::*;
 
 pub(crate) fn kill_native(
@@ -157,7 +157,7 @@ pub(crate) fn kill(
                 context.to_string(signal)?
             };
             let error = context.type_error_rooted(&format!("Unknown signal: {message}"))?;
-            return Err(throw_with_code(context, error, "ERR_UNKNOWN_SIGNAL"));
+            return Err(throw_with_code(context, error, crate::modules::codes::UNKNOWN_SIGNAL));
         }
         KillSignal::Name(signal)
     };
@@ -190,9 +190,7 @@ pub(crate) fn start_listening_signal(
 ) -> Result<RootId, RootedError> {
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(name) = context.string_text(value)? {
-        let result = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let result = node_state(context)
             .borrow_mut()
             .process_signals
             .watch(&name);
@@ -210,9 +208,7 @@ pub(crate) fn stop_listening_signal(
 ) -> Result<RootId, RootedError> {
     let event = args.first().copied().unwrap_or_else(|| context.undefined());
     if let Some(name) = context.string_text(event)? {
-        let process = context
-            .host_as::<crate::host::NodeHost>()
-            .shared_state()
+        let process = node_state(context)
             .borrow()
             .process_module
             .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -220,9 +216,7 @@ pub(crate) fn stop_listening_signal(
         let count = context.call_rooted(count, process, &[event])?;
         let zero = context.number(0.0);
         if context.strict_equal_rooted(count, zero)? {
-            context
-                .host_as::<crate::host::NodeHost>()
-                .shared_state()
+            node_state(context)
                 .borrow_mut()
                 .process_signals
                 .unwatch(Some(&name));

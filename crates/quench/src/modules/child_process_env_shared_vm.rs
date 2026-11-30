@@ -64,7 +64,7 @@ fn null_check(
         let undefined = context.undefined();
         let quoted = super::util_shared_vm::inspect_quote(context, undefined, &[value])?;
         let quoted = context.to_string(quoted)?;
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_VALUE", &format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_VALUE, &format!(
             "The property '{name}' must be a string without null bytes. Received {quoted}"
         )));
     }

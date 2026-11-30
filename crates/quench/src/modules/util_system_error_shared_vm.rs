@@ -1,5 +1,5 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
 
 include!("uv_errors.rs");
@@ -103,7 +103,7 @@ pub(crate) fn error_map(
 
 // The SDK uv.cc emits once per environment, before validating the error number.
 fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     if !state.borrow().cli_options.enabled("--pending-deprecation") {
         return Ok(());
     }
@@ -139,7 +139,7 @@ const SYSTEM_ERROR_CLASS: &str = "\0node/errors/SystemError";
 /// syscall, code and message, `info` holding `ctx`, and `errno`, `syscall`, `path` and
 /// `dest` reading and writing it.
 pub(crate) fn system_error(c: &mut Context<'_>, ctx: RootId) -> Result<RootedError, RootedError> {
-    coded_system_error(c, ctx, "ERR_SYSTEM_ERROR", "A system error occurred")
+    coded_system_error(c, ctx, crate::modules::codes::SYSTEM_ERROR, "A system error occurred")
 }
 
 /// A `SystemError` of Node's coded subclass `code`, its message led by `prefix`.
@@ -203,7 +203,7 @@ pub(crate) fn coded_system_error(
 
 /// `SystemError.prototype`: an `Error` whose `toString` names the code.
 fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let state = c.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(c);
     if let Some(prototype) = state.borrow().builtin_cache.get(SYSTEM_ERROR_CLASS).copied() {
         return Ok(prototype);
     }
@@ -214,7 +214,7 @@ fn system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error_prototype = c.get_named_property_rooted(error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
     c.set_prototype_rooted(class, error)?;
-    let code = c.string_rooted("ERR_SYSTEM_ERROR");
+    let code = c.string_rooted(crate::modules::codes::SYSTEM_ERROR);
     let to_string = c.host_function_named_with_data(crate::host::shared_vm::operation!("nodeErrorToString"), "toString", code)?;
     let key = c.string_rooted("toString");
     c.define_data_property_rooted(prototype, key, to_string, true, false, true)?;

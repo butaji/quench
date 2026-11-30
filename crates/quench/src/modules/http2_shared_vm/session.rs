@@ -519,7 +519,7 @@ fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> 
     Ok(crate::modules::http_shared_vm::throw_coded(
         c,
         crate::modules::http_shared_vm::ErrorClass::RangeError,
-        "ERR_OUT_OF_RANGE",
+        crate::modules::codes::OUT_OF_RANGE,
         &message,
     ))
 }
@@ -1514,7 +1514,7 @@ fn altsvc(c: &mut Context<'_>, session: RootId, alt: RootId, origin_or_stream: R
     let quoted = value.chars().all(|ch| matches!(ch, '\t' | ' '..='[' | ']'..='~' | '\u{80}'..='\u{ff}'));
     if !quoted {
         let message = "The argument 'alt' is invalid";
-        return Err(crate::modules::http_shared_vm::throw_coded(c, crate::modules::http_shared_vm::ErrorClass::TypeError, "ERR_INVALID_CHAR", message));
+        return Err(crate::modules::http_shared_vm::throw_coded(c, crate::modules::http_shared_vm::ErrorClass::TypeError, crate::modules::codes::INVALID_CHAR, message));
     }
     if value.len() + origin.len() > MAX_ALTSVC {
         return Err(super::throw(c, Fault::AltsvcLength, &[]));

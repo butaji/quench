@@ -44,7 +44,7 @@ impl Slot {
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
     let key = format!("\0fs:{}", which.description());
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     if let Some(symbol) = shared.borrow().builtin_cache.get(&key).copied() {
         return Ok(symbol);
     }
@@ -232,7 +232,7 @@ pub(crate) fn complete(c: &mut Context<'_>, callback: RootId, args: &[RootId]) -
     let mut values = vec![callback];
     values.extend_from_slice(args);
     let invoke = closure(c, crate::host::shared_vm::operation!("fsStreamComplete"), "", &values)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     let id = shared
         .borrow_mut()
         .scheduler
@@ -443,7 +443,7 @@ pub(crate) fn custom_failed(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
 /// The deprecated `open()` the prototype carries, which construction compares against.
 fn default_open(c: &mut Context<'_>, writing: bool) -> Outcome {
     let key = if writing { "\0fs:openWriteFs" } else { "\0fs:openReadFs" };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = crate::modules::js::node_state(c);
     let found = shared.borrow().builtin_cache.get(key).copied();
     found.ok_or_else(|| RootedError::host("fs stream classes are not initialized"))
 }
@@ -510,7 +510,7 @@ pub(crate) fn read_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
             let message =
                 format!("The value of \"start\" is out of range. It must be <= \"end\" (here: {end_text}). Received {received}");
             let built = c.range_error_rooted(&message).and_then(|error| {
-                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, "ERR_OUT_OF_RANGE")?;
+                crate::modules::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::OUT_OF_RANGE)?;
                 Ok(error)
             });
             return Err(thrown(c, built));
@@ -754,7 +754,7 @@ pub(crate) fn written(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcom
     let remaining = number(c, data, "length")? - written;
     if retries > MAX_WRITE_RETRIES {
         let error = c.error_rooted("A system error occurred: write failed")?;
-        crate::modules::node_errors_shared_vm::decorate_error(c, error, "ERR_SYSTEM_ERROR")?;
+        crate::modules::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::SYSTEM_ERROR)?;
         c.call_rooted(callback, undefined, &[error])?;
     } else if remaining > 0.0 {
         let offset = c.number(written);
@@ -886,7 +886,7 @@ fn class(c: &mut Context<'_>, name: &str, operation: HostFunctionId, parent: &st
 
 fn remember(c: &mut Context<'_>, key: &str, value: RootId) -> Result<(), RootedError> {
     let retained = c.retain(value)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(key.to_owned(), retained);
+    crate::modules::js::node_state(c).borrow_mut().builtin_cache.insert(key.to_owned(), retained);
     Ok(())
 }
 
@@ -938,7 +938,7 @@ fn host_read(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
         .and_then(|value| value.as_number())
         .filter(|position| *position >= 0.0)
         .map(|position| position as u64);
-    let chunk = c.host_as::<crate::host::NodeHost>().shared_state().borrow().fs.read_stream_chunk(fd, size.min(CHUNK_LIMIT) as usize, position);
+    let chunk = crate::modules::js::node_state(c).borrow().fs.read_stream_chunk(fd, size.min(CHUNK_LIMIT) as usize, position);
     match super::failure::check(c, chunk, super::failure::Syscall::bare("read"))? {
         Some(bytes) => crate::modules::buffer_shared_vm::from_vec(c, bytes),
         None => Ok(c.null()),

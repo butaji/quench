@@ -10,7 +10,7 @@ pub(crate) fn structured_clone(
         return Err(throw_plain_coded(
             context,
             Plain::TypeError,
-            "ERR_MISSING_ARGS",
+            crate::modules::codes::MISSING_ARGS,
             "The \"The value argument must be specified\" argument must be specified",
         ));
     };
@@ -25,7 +25,7 @@ pub(crate) fn structured_clone(
         return Err(throw_plain_coded(
             context,
             Plain::TypeError,
-            "ERR_INVALID_STATE",
+            crate::modules::codes::INVALID_STATE,
             "Invalid state: File-backed Blobs are not cloneable",
         ));
     }
@@ -91,7 +91,7 @@ const NOT_OBJECT: &str = "Value is not an object";
 fn serialize_options_transfer(context: &mut NativeContext<'_>, options: RootId) -> Result<Vec<RootId>, RootedError> {
     let conversion_error = |context: &mut NativeContext<'_>, message: &str| -> RootedError {
         let message = if message == NOT_OBJECT { message.to_owned() } else { format!("{OPTIONS_PREFIX}: {message}") };
-        throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &message)
+        throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &message)
     };
     if context.rooted_value(options).is_some_and(|value| value.is_null()) {
         return Ok(Vec::new());

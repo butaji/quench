@@ -112,7 +112,7 @@ pub(crate) fn poll(
                 net_socket_error_with_code(
                     runtime,
                     "Socket closed before the connection was established",
-                    "ERR_SOCKET_CLOSED_BEFORE_CONNECTION",
+                    crate::modules::codes::SOCKET_CLOSED_BEFORE_CONNECTION,
                 )?
             };
             for callback in callbacks {

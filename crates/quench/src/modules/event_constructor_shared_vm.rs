@@ -1,6 +1,6 @@
 //! Callable EventEmitter construction and the canonical capture policy.
 
-use crate::modules::js::{get, is_nullish};
+use crate::modules::js::{get, is_nullish, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
@@ -14,7 +14,7 @@ fn emitter_keys(
     context: &mut NativeContext<'_>,
     data: RootId,
 ) -> Result<EmitterKeys, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     if let Some(keys) = state.borrow().emitter_keys {
         return Ok(keys);
     }
@@ -53,9 +53,7 @@ fn validate_boolean(
 }
 
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let data = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let data = node_state(context)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;

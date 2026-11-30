@@ -2,7 +2,7 @@
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, plain_coded, Plain};
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{Ssl, SslContextRef, SslSession, SslVerifyMode};
-use crate::modules::js::{call_method, get, set};
+use crate::modules::js::{call_method, get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 unsafe extern "C" {
@@ -27,7 +27,7 @@ pub(crate) fn physical_owner(
     context: &mut NativeContext<'_>,
     socket: RootId,
 ) -> Result<Option<u64>, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let sockets = shared
         .borrow()
         .net_sockets
@@ -74,9 +74,7 @@ fn create_session(
                     };
                     let secure = get(context, secure, "context")?;
                     let context_index = super::contexts::owner(context, secure)?;
-                    let pointer = context
-                        .host_as::<crate::host::NodeHost>()
-                        .shared_state()
+                    let pointer = node_state(context)
                         .borrow_mut()
                         .tls_contexts
                         .configuration(context_index)?
@@ -86,7 +84,7 @@ fn create_session(
             }
         }
     }
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let ssl = {
         let mut state = shared.borrow_mut();
         let configuration = state.tls_contexts.configuration(index)?;
@@ -211,7 +209,7 @@ fn encode_alpn_protocols(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
             )?;
             return Err(context.throw(error));
         }
@@ -233,7 +231,7 @@ fn validate_alpn_wire(
             super::super::node_errors_shared_vm::decorate_type_error(
                 context,
                 error,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
             )?;
             return Err(context.throw(error));
         }
@@ -252,7 +250,7 @@ pub(crate) fn upgrade(
         return Ok(context.undefined());
     };
     let index = super::sessions::owner(context, root)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if !super::super::net_shared_vm::is_connected(&shared.borrow().tcp, socket) {
         return Ok(context.undefined());
     }
@@ -295,7 +293,7 @@ pub(crate) fn info(
     let socket = physical_owner(context, args[0])?;
     let session = super::sessions::owner(context, args[0])?;
     let name = context.to_string(args[1])?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     enum Info {
         Text(String),
         Bool(bool),
@@ -609,7 +607,7 @@ pub(crate) fn construct(
         // the parent relationship in that case; once a native socket exists,
         // transfer its identity and read handle to the TLS wrapper as usual.
         if let Some(id) = physical_owner(context, wrapped)? {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             let retained = context.retain(socket)?;
             let old = shared
                 .borrow_mut()
@@ -657,7 +655,7 @@ pub(crate) fn construct(
         // there is no native session to upgrade at construction time.
         if let Some(id) = physical_owner(context, socket)? {
             let connected = super::super::net_shared_vm::is_connected(
-                &context.host_as::<crate::host::NodeHost>().shared_state().borrow().tcp,
+                &node_state(context).borrow().tcp,
                 id,
             );
             if connected {
@@ -706,7 +704,7 @@ pub(crate) fn init_read(
                     .ok_or_else(|| RootedError::host("TLS buffered input is not a byte view"))?;
                 let id = owner(context, socket)?;
                 super::super::net_shared_vm::receive_tls(
-                    &mut context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().tcp,
+                    &mut node_state(context).borrow_mut().tcp,
                     id,
                     &bytes,
                 );
@@ -834,7 +832,7 @@ pub(crate) fn connect(
     // it rejects values below one and NaN, but applies no upper bound.
     if number < 1.0 || number.is_nan() {
         let received = super::super::util_shared_vm::range_error_received(context, min_dh_size)?;
-        return Err(throw_plain_coded(context, Plain::RangeError, "ERR_OUT_OF_RANGE", &format!(
+        return Err(throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, &format!(
             "The value of \"options.minDHSize\" is out of range. It must be >= 1. Received {received}"
         )));
     }
@@ -896,9 +894,7 @@ pub(crate) fn start(
 ) -> Result<RootId, RootedError> {
     let socket = args.first().copied().unwrap_or(receiver);
     let index = super::sessions::owner(context, socket)?;
-    if let Some(pending) = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(pending) = node_state(context)
         .borrow_mut()
         .tls_contexts
         .sessions
@@ -912,7 +908,7 @@ pub(crate) fn start(
     upgrade(context, undefined, &[socket])?;
     if let Some(id) = physical_owner(context, socket)? {
         super::super::net_shared_vm::start_tls(
-            &mut context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().tcp,
+            &mut node_state(context).borrow_mut().tcp,
             id,
         );
     }
@@ -938,7 +934,7 @@ fn start_for_write(
         return Ok(());
     };
     let id = physical_owner(context, socket)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let needed = {
         let state = shared.borrow();
         state.tls_contexts.sessions.entries[index]
@@ -1001,9 +997,7 @@ pub(super) fn verify_error(
     };
 
     // Node crypto_common.cc adds this advice for the native chain result.
-    let use_system_ca = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let use_system_ca = node_state(context)
         .borrow()
         .exec_argv
         .iter()
@@ -1033,7 +1027,7 @@ pub(crate) fn enable_keylog(context: &mut NativeContext<'_>, socket: RootId) -> 
         });
     };
     let session = super::sessions::owner(context, socket)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     if let Some(pending) = &shared.borrow().tls_contexts.sessions.entries[session].pending {
         enable(&pending.ssl);
         return Ok(());
@@ -1065,7 +1059,7 @@ pub(crate) fn secure(
     }
     let id = owner(context, socket)?;
     let session = super::sessions::owner(context, socket)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let purpose = shared.borrow().tls_contexts.sessions.entries[session].purpose;
     let (result, reason, peer, reused, servername, alpn) = {
         let state = shared.borrow();
@@ -1267,7 +1261,7 @@ pub(crate) fn transport_error(
         .rooted_value(args[0])
         .and_then(|value| value.as_number())
         .ok_or_else(|| RootedError::host("TLS error owner missing"))? as u64;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let stack = {
         let mut state = shared.borrow_mut();
         let index = state

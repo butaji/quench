@@ -1,6 +1,6 @@
 //! Admission and connection counts follow the original net.Server callback.
 use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
-use crate::modules::js::{get, set};
+use crate::modules::js::{get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn emit(
     context: &mut NativeContext<'_>,
@@ -124,9 +124,7 @@ pub(crate) fn on_connection(
     let yes = context.boolean(true);
     set(context, options, "readable", yes)?;
     set(context, options, "writable", yes)?;
-    let constructor = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let constructor = node_state(context)
         .borrow()
         .net_socket_constructor
         .ok_or_else(|| RootedError::host("net.Socket constructor missing"))?;
@@ -136,7 +134,7 @@ pub(crate) fn on_connection(
     set(context, socket, "__quenchNetSocketId", id_value)?;
     context.set_property_rooted(handle, owner_key, socket, handle)?;
     let retained = context.retain(socket)?;
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     shared.borrow_mut().net_sockets.insert(
         id,
         crate::host::node_host::NetSocket {
@@ -220,7 +218,7 @@ pub(crate) fn socket_destroyed(
         let count = context.numeric_update_rooted(count, true)?;
         set(context, server, "_connections", count)?;
         if let Some(id) = id {
-            let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+            let shared = node_state(context);
             for owner in shared.borrow_mut().net_servers.values_mut() {
                 owner.connections.remove(&id);
             }

@@ -1,7 +1,7 @@
 //! Node's deep equality (lib/internal/util/comparisons.js: `isDeepEqual`,
 //! `isDeepStrictEqual` and `isPartialStrictEqual`) and its line diff (`util.diff`,
 //! internal/assert/myers_diff.js).
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{BuiltinBrand, BuiltinData, RootId, RootedError, ValueType};
 
 /// `kLoose`, `kStrict` and `kPartial`: primitives by `==` without prototypes, by
@@ -187,7 +187,7 @@ fn equal_boxed(c: &mut Context<'_>, left: RootId, right: RootId) -> Result<bool,
 
 /// The well-known constructors, captured once from the startup realm.
 fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(list) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(WELL_KNOWN_KEY).copied() {
+    if let Some(list) = node_state(c).borrow().builtin_cache.get(WELL_KNOWN_KEY).copied() {
         return Ok(list);
     }
     let mut constructors = c.with_startup_intrinsics(|c| {
@@ -198,7 +198,7 @@ fn well_known_constructors(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     constructors.push(get(c, buffer, "Buffer")?);
     let list = c.array_rooted(&constructors)?;
     let list = c.retain(list)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(WELL_KNOWN_KEY.into(), list);
+    node_state(c).borrow_mut().builtin_cache.insert(WELL_KNOWN_KEY.into(), list);
     Ok(list)
 }
 

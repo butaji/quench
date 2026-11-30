@@ -252,7 +252,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::ImplicitHeader => Err(throw_coded(
             c,
             ErrorClass::Error,
-            "ERR_METHOD_NOT_IMPLEMENTED",
+            crate::modules::codes::METHOD_NOT_IMPLEMENTED,
             "The _implicitHeader() method is not implemented",
         )),
         Member::HeadersSent => {
@@ -476,21 +476,21 @@ pub(crate) fn validate_header_name(c: &mut Context<'_>, name: RootId, label: Roo
     }
     let label = if c.truthy_rooted(label)? { label } else { c.string_rooted("Header name") };
     let message = format(c, "%s must be a valid HTTP token [\"%s\"]", &[label, name])?;
-    Err(throw_coded(c, ErrorClass::TypeError, "ERR_INVALID_HTTP_TOKEN", &message))
+    Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::INVALID_HTTP_TOKEN, &message))
 }
 
 /// `validateHeaderValue(name, value)`.
 pub(crate) fn validate_header_value(c: &mut Context<'_>, name: RootId, value: RootId) -> Result<(), RootedError> {
     if is_undefined(c, value) {
         let message = format(c, "Invalid value \"%s\" for header \"%s\"", &[value, name])?;
-        return Err(throw_coded(c, ErrorClass::TypeError, "ERR_HTTP_INVALID_HEADER_VALUE", &message));
+        return Err(throw_coded(c, ErrorClass::TypeError, crate::modules::codes::HTTP_INVALID_HEADER_VALUE, &message));
     }
     if has_invalid_header_char(c, value)? {
         let name = c.to_string(name)?;
         return Err(throw_coded(
             c,
             ErrorClass::TypeError,
-            "ERR_INVALID_CHAR",
+            crate::modules::codes::INVALID_CHAR,
             &format!("Invalid character in header content [\"{name}\"]"),
         ));
     }
@@ -501,7 +501,7 @@ fn headers_sent_error(c: &mut Context<'_>, action: &str) -> RootedError {
     throw_coded(
         c,
         ErrorClass::Error,
-        "ERR_HTTP_HEADERS_SENT",
+        crate::modules::codes::HTTP_HEADERS_SENT,
         &format!("Cannot {action} headers after they are sent to the client"),
     )
 }
@@ -688,7 +688,7 @@ fn add_trailers(c: &mut Context<'_>, this: RootId, headers: RootId) -> Result<()
                 return Err(throw_coded(
                     c,
                     ErrorClass::TypeError,
-                    "ERR_INVALID_CHAR",
+                    crate::modules::codes::INVALID_CHAR,
                     &format!("Invalid character in trailer content [\"{field_text}\"]"),
                 ));
             }
@@ -885,7 +885,7 @@ pub(crate) fn store_header(c: &mut Context<'_>, this: RootId, first_line: String
         return Err(throw_coded(
             c,
             ErrorClass::Error,
-            "ERR_HTTP_TRAILER_INVALID",
+            crate::modules::codes::HTTP_TRAILER_INVALID,
             "Trailers are invalid with this transfer encoding",
         ));
     }
@@ -1069,7 +1069,7 @@ fn length_mismatch(c: &mut Context<'_>, written: f64, expected: f64) -> RootedEr
     throw_coded(
         c,
         ErrorClass::Error,
-        "ERR_HTTP_CONTENT_LENGTH_MISMATCH",
+        crate::modules::codes::HTTP_CONTENT_LENGTH_MISMATCH,
         &format!("Response body's content-length of {written} byte(s) does not match the content-length of {expected} byte(s) set in header"),
     )
 }
@@ -1133,7 +1133,7 @@ fn write_chunk(c: &mut Context<'_>, this: RootId, chunk: RootId, encoding: RootI
             return Err(throw_coded(
                 c,
                 ErrorClass::Error,
-                "ERR_HTTP_BODY_NOT_ALLOWED",
+                crate::modules::codes::HTTP_BODY_NOT_ALLOWED,
                 "Adding content for this request method or response status is not allowed.",
             ));
         }

@@ -3,6 +3,7 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
+use crate::modules::js::node_state;
 use crate::modules::js::{arg, call_method, define_method, get, is_nullish, is_undefined, methods, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 
@@ -56,9 +57,7 @@ fn process(c: &mut Context<'_>) -> Outcome {
 
 /// The public module object, built once with the classes it exports.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let emitter_api = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let emitter_api = node_state(c)
         .borrow()
         .event_targets_api
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
@@ -159,7 +158,7 @@ fn signal_number(c: &mut Context<'_>, signal: RootId) -> Result<RootId, RootedEr
         }
     }
     let shown = c.to_string(signal)?;
-    Err(super::node_errors_shared_vm::throw_coded_type_error(c, "ERR_UNKNOWN_SIGNAL", &format!("Unknown signal: {shown}")))
+    Err(super::node_errors_shared_vm::throw_coded_type_error(c, crate::modules::codes::UNKNOWN_SIGNAL, &format!("Unknown signal: {shown}")))
 }
 
 pub(crate) fn kill(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -630,7 +629,7 @@ pub(crate) fn spawn_sync(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
         if c.string_text(word)?.is_some_and(|text| text.contains('\0')) {
             return Err(super::node_errors_shared_vm::throw_coded_type_error(
                 c,
-                "ERR_INVALID_ARG_VALUE",
+                crate::modules::codes::INVALID_ARG_VALUE,
                 &format!("The argument 'args[{index}]' must be a string without null bytes."),
             ));
         }

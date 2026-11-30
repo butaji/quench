@@ -35,19 +35,19 @@ enum ErrorClass {
 impl StreamError<'_> {
     fn code(&self) -> &'static str {
         match self {
-            Self::MethodNotImplemented(_) => "ERR_METHOD_NOT_IMPLEMENTED",
-            Self::Destroyed(_) => "ERR_STREAM_DESTROYED",
-            Self::AlreadyFinished(_) => "ERR_STREAM_ALREADY_FINISHED",
-            Self::PushAfterEof => "ERR_STREAM_PUSH_AFTER_EOF",
-            Self::UnshiftAfterEndEvent => "ERR_STREAM_UNSHIFT_AFTER_END_EVENT",
-            Self::MultipleCallback => "ERR_MULTIPLE_CALLBACK",
-            Self::CannotPipe => "ERR_STREAM_CANNOT_PIPE",
-            Self::NullValues => "ERR_STREAM_NULL_VALUES",
-            Self::WriteAfterEnd => "ERR_STREAM_WRITE_AFTER_END",
-            Self::PrematureClose => "ERR_STREAM_PREMATURE_CLOSE",
-            Self::MissingArgs(_) => "ERR_MISSING_ARGS",
-            Self::UnknownEncoding(_) => "ERR_UNKNOWN_ENCODING",
-            Self::InvalidReturnValue(..) => "ERR_INVALID_RETURN_VALUE",
+            Self::MethodNotImplemented(_) => crate::modules::codes::METHOD_NOT_IMPLEMENTED,
+            Self::Destroyed(_) => crate::modules::codes::STREAM_DESTROYED,
+            Self::AlreadyFinished(_) => crate::modules::codes::STREAM_ALREADY_FINISHED,
+            Self::PushAfterEof => crate::modules::codes::STREAM_PUSH_AFTER_EOF,
+            Self::UnshiftAfterEndEvent => crate::modules::codes::STREAM_UNSHIFT_AFTER_END_EVENT,
+            Self::MultipleCallback => crate::modules::codes::MULTIPLE_CALLBACK,
+            Self::CannotPipe => crate::modules::codes::STREAM_CANNOT_PIPE,
+            Self::NullValues => crate::modules::codes::STREAM_NULL_VALUES,
+            Self::WriteAfterEnd => crate::modules::codes::STREAM_WRITE_AFTER_END,
+            Self::PrematureClose => crate::modules::codes::STREAM_PREMATURE_CLOSE,
+            Self::MissingArgs(_) => crate::modules::codes::MISSING_ARGS,
+            Self::UnknownEncoding(_) => crate::modules::codes::UNKNOWN_ENCODING,
+            Self::InvalidReturnValue(..) => crate::modules::codes::INVALID_RETURN_VALUE,
         }
     }
 

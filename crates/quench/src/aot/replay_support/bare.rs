@@ -214,13 +214,31 @@ pub(super) fn variable(name: &[u8]) -> Option<&'static [u8]> {
             return None;
         }
         // SAFETY: as above.
-        let bytes = unsafe { super::c_bytes(text) };
-        if let Some(value) = bytes.strip_prefix(name).and_then(|rest| rest.strip_prefix(b"=")) {
+        if let Some(value) = unsafe { value_of(text, name) } {
             return Some(value);
         }
         // SAFETY: the list ends with its null, which ends the loop first.
         entry = unsafe { entry.add(1) };
     }
+}
+
+/// The value of the environment entry `text` when it is `name=value`. An entry that names
+/// another variable is read only up to its first difference from `name`, so a lookup costs
+/// the entries it passes, not their bytes.
+///
+/// # Safety
+/// `text` must end with a NUL and outlive the image's run.
+unsafe fn value_of(text: *const u8, name: &[u8]) -> Option<&'static [u8]> {
+    for (at, &expected) in name.iter().enumerate() {
+        // SAFETY: a mismatch, the NUL included, returns before the read passes the NUL.
+        if unsafe { *text.add(at) } != expected {
+            return None;
+        }
+    }
+    // SAFETY: the bytes up to here matched `name`, none of them the NUL.
+    let rest = unsafe { text.add(name.len()) };
+    // SAFETY: as above; the value runs to the entry's NUL.
+    (unsafe { *rest } == b'=').then(|| unsafe { super::c_bytes(rest.add(1)) })
 }
 
 /// The memory routines the compiler may call, which the C library provides elsewhere; the

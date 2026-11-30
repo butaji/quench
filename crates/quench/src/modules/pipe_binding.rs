@@ -4,7 +4,7 @@ use super::{
     native_async_wrap::{Provider, Resource, View},
 };
 use crate::host::{NodeHost, SharedNodeState};
-use crate::modules::js::{define, functions, get, Context};
+use crate::modules::js::{Context, define, functions, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
 use std::{
     collections::HashMap,
@@ -37,9 +37,7 @@ fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
     Ok(c.throw(e))
 }
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
-    let ids = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let ids = node_state(c)
         .borrow()
         .native_pipe
         .identities
@@ -60,8 +58,7 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
     let Some(id) = identity(c, r)? else {
         return Ok(View::NotNative);
     };
-    Ok(c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    Ok(node_state(c)
         .borrow()
         .native_pipe
         .entries
@@ -132,7 +129,7 @@ pub(crate) fn construct(
     if !matches!(kind, Some(0.0 | 1.0 | 2.0)) {
         return Err(err(c, "Invalid pipe type")?);
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let owner = c.retain(receiver)?;
     let weak = c.host_weak_root(receiver)?;
@@ -169,7 +166,7 @@ pub(crate) fn adopt(
 ) -> Result<(), RootedError> {
     let id = id(c, receiver)?;
     let mut pipe = Pipe::new(socket).map_err(|e| RootedError::host(e.to_string()))?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut state = shared.borrow_mut();
     let entry = state
         .native_pipe
@@ -189,8 +186,7 @@ pub(crate) fn open(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let endpoint = id(c, receiver)?;
-    if c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if node_state(c)
         .borrow()
         .native_pipe
         .entries
@@ -231,7 +227,7 @@ pub(crate) fn bind(
         let _ = std::fs::remove_file(&path);
         return Ok(c.number(-error.raw_os_error().unwrap_or(libc::EIO) as f64));
     }
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let mut state = shared.borrow_mut();
     let Some(entry) = state.native_pipe.entries.get_mut(&endpoint) else {
         drop(listener);
@@ -249,7 +245,7 @@ pub(crate) fn bind(
 }
 fn change_read(c: &mut Context<'_>, receiver: RootId, start: bool) -> Result<RootId, RootedError> {
     let id = id(c, receiver)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let result = {
         let mut state = shared.borrow_mut();
         state
@@ -293,9 +289,7 @@ pub(crate) fn read_stop(
 }
 fn reference(c: &mut Context<'_>, r: RootId, value: bool) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    if let Some(e) = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    if let Some(e) = node_state(c)
         .borrow_mut()
         .native_pipe
         .entries
@@ -324,9 +318,7 @@ pub(crate) fn unref_handle(
 }
 pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let yes = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let yes = node_state(c)
         .borrow()
         .native_pipe
         .entries
@@ -336,9 +328,7 @@ pub(crate) fn has_ref(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<Ro
 }
 pub(crate) fn fd(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let fd = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let fd = node_state(c)
         .borrow()
         .native_pipe
         .entries
@@ -355,9 +345,7 @@ pub(crate) fn fd(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId,
 }
 pub(crate) fn queue(c: &mut Context<'_>, r: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let n = c
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let n = node_state(c)
         .borrow()
         .native_pipe
         .entries
@@ -401,7 +389,7 @@ fn write(
         }),
         None => None,
     };
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if descriptor.is_none() {
         let tried = {
             let state = shared.borrow();
@@ -491,7 +479,7 @@ pub(crate) fn close(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = id(c, r)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let entry = {
         let mut state = shared.borrow_mut();
         let Some(entry) = state.native_pipe.entries.get_mut(&id) else {
@@ -585,8 +573,7 @@ fn queue_write_context(
         receiver: c.retain(handle)?,
         args: vec![request.root, c.retain(status)?],
     };
-    c.host_as::<crate::host::NodeHost>()
-        .shared_state()
+    node_state(c)
         .borrow_mut()
         .scheduler
         .queue_shared_next_tick(callback);
@@ -825,7 +812,7 @@ pub(crate) fn prepare_read(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let id = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let token = args.first().copied().unwrap_or_else(|| c.undefined());
     let descriptor = if let Some(token) = c.rooted_value(token).and_then(Value::as_number) {
         shared
@@ -866,7 +853,7 @@ pub(crate) fn read_complete(
 ) -> Result<RootId, RootedError> {
     let token = args[0];
     let id = id(c, handle)?;
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     let read = if let Some(token) = c.rooted_value(token).and_then(Value::as_number) {
         shared
             .borrow_mut()

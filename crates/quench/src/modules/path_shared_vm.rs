@@ -119,7 +119,7 @@ impl Method {
 }
 
 pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = context.host_as::<crate::host::NodeHost>().shared_state().borrow().path_module {
+    if let Some(module) = node_state(context).borrow().path_module {
         return Ok(module);
     }
 
@@ -149,7 +149,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 
     let platform = if cfg!(windows) { *win32 } else { *posix };
     let retained = context.retain(platform)?;
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().path_module = Some(retained);
+    node_state(context).borrow_mut().path_module = Some(retained);
     Ok(platform)
 }
 
@@ -542,7 +542,7 @@ fn path_type_error(
     name: &str,
     received: &str,
 ) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+    Ok(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
         "The \"{name}\" argument must be of type string. Received {received}"
     )))
 }
@@ -568,7 +568,7 @@ fn format_operation_result(
         } else {
             "an instance of Object".to_owned()
         };
-        return Err(throw_plain_coded(context, Plain::TypeError, "ERR_INVALID_ARG_TYPE", &format!(
+        return Err(throw_plain_coded(context, Plain::TypeError, crate::modules::codes::INVALID_ARG_TYPE, &format!(
             "The \"pathObject\" argument must be of type object. Received {received}"
         )));
     }
@@ -633,9 +633,7 @@ fn process_cwd(context: &mut NativeContext<'_>) -> Result<String, RootedError> {
             .string_text(value)?
             .ok_or_else(|| RootedError::host("process.cwd() returned a non-string"));
     }
-    Ok(context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    Ok(node_state(context)
         .borrow()
         .cwd
         .path()
@@ -694,4 +692,4 @@ fn set(
     }
 }
 
-use crate::modules::js::get;
+use crate::modules::js::{get, node_state};

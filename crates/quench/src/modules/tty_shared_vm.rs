@@ -2,6 +2,7 @@
 //! duplex streams over a terminal descriptor, with their window size, color depth and
 //! cursor helpers.
 
+use crate::modules::js::node_state;
 use super::stream_shared_vm::{inherit, put_bool};
 use crate::modules::js::{arg, call_method, captures, get, is_undefined, put, Context, Outcome};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
@@ -96,7 +97,7 @@ fn terminal_descriptor(c: &mut Context<'_>, value: RootId) -> Result<i32, Rooted
     let Some(fd) = number.filter(|fd| fd.fract() == 0.0 && (0.0..=f64::from(i32::MAX)).contains(fd)) else {
         let shown = c.to_string(value)?;
         let built = c.range_error_rooted(&format!("\"fd\" must be a positive integer: {shown}")).and_then(|error| {
-            super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_INVALID_FD")?;
+            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::INVALID_FD)?;
             Ok(error)
         });
         return Err(thrown(c, built));
@@ -125,7 +126,7 @@ fn init_failed(c: &mut Context<'_>) -> RootedError {
             .ok_or_else(|| RootedError::host("EINVAL missing from the uv error table"))?;
         const SYSCALL: &str = "uv_tty_init";
         let error = c.error_rooted(&format!("TTY initialization failed: {SYSCALL} returned {code} ({description})"))?;
-        super::node_errors_shared_vm::decorate_error(c, error, "ERR_TTY_INIT_FAILED")?;
+        super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::TTY_INIT_FAILED)?;
         let name = c.string_rooted("SystemError");
         let key = c.string_rooted("name");
         c.define_data_property_rooted(error, key, name, true, false, true)?;
@@ -418,7 +419,7 @@ fn class(c: &mut Context<'_>, name: &str, operation: quench_runtime::HostFunctio
 }
 
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = c.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(c);
     if let Some(module) = shared.borrow().builtin_cache.get(MODULE_CACHE).copied() {
         return Ok(module);
     }

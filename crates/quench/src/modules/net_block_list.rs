@@ -303,7 +303,7 @@ fn validate_port(c: &mut Context<'_>, value: RootId, name: &str) -> Result<u16, 
             let received = super::util_shared_vm::argument_type_description(c, value)?;
             let limit = u32::from(u16::MAX) + 1;
             let error = c.range_error_rooted(&format!("{name} should be >= 0 and < {limit}. Received {received}."))?;
-            super::node_errors_shared_vm::decorate_range_error(c, error, "ERR_SOCKET_BAD_PORT")?;
+            super::node_errors_shared_vm::decorate_range_error(c, error, crate::modules::codes::SOCKET_BAD_PORT)?;
             Err(c.throw(error))
         }
     }
@@ -337,7 +337,7 @@ fn socket_address_from_options(c: &mut Context<'_>, options: RootId) -> Result<S
     };
     let port = validate_port(c, port, "options.port")?;
     let Some(address) = family.parse(&address) else {
-        return Err(super::node_errors_shared_vm::throw_coded_error(c, "ERR_INVALID_ADDRESS", "Invalid socket address"));
+        return Err(super::node_errors_shared_vm::throw_coded_error(c, crate::modules::codes::INVALID_ADDRESS, "Invalid socket address"));
     };
     Ok(SocketAddress { family, address, port, flowlabel })
 }
@@ -636,7 +636,7 @@ pub(crate) fn block_list_inspect(c: &mut Context<'_>, this: RootId, args: &[Root
 /// `new ERR_IP_BLOCKED(ip)`: a connection or datagram a block list refused.
 pub(crate) fn ip_blocked(c: &mut Context<'_>, ip: &str) -> Outcome {
     let error = c.error_rooted(&format!("IP({ip}) is blocked by net.BlockList"))?;
-    super::node_errors_shared_vm::decorate_error(c, error, "ERR_IP_BLOCKED")?;
+    super::node_errors_shared_vm::decorate_error(c, error, crate::modules::codes::IP_BLOCKED)?;
     Ok(error)
 }
 

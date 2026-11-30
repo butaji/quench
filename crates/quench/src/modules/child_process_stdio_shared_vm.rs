@@ -1,5 +1,5 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::{modules::node_errors_shared_vm::{throw_plain_coded, Plain}, modules::js::node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
 
@@ -136,10 +136,10 @@ fn normalize_for(
         };
         if matches!(*specification, Specification::Ipc) {
             if synchronous {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_SYNC_FORK", "IPC cannot be used with synchronous forks"));
+                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_SYNC_FORK, "IPC cannot be used with synchronous forks"));
             }
             if ipc {
-                return Err(throw_plain_coded(context, Plain::Error, "ERR_IPC_ONE_PIPE", "Child process can have only one IPC pipe"));
+                return Err(throw_plain_coded(context, Plain::Error, crate::modules::codes::IPC_ONE_PIPE, "Child process can have only one IPC pipe"));
             }
             ipc = true;
         }
@@ -208,7 +208,7 @@ fn inherited_stream_descriptor(
     context: &mut NativeContext<'_>,
     value: RootId,
 ) -> Result<Option<Specification>, RootedError> {
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let streams = state
         .borrow()
         .child_processes
@@ -256,7 +256,7 @@ pub(crate) fn activate_inherited_streams(
         let Specification::Stream { owner, channel, .. } = specification else {
             continue;
         };
-        let state = context.host_as::<crate::host::NodeHost>().shared_state();
+        let state = node_state(context);
         let stream = {
             let mut state = state.borrow_mut();
             state
@@ -318,14 +318,14 @@ fn invalid(
     let text = context.to_string(text)?;
     let (code, message) = if input {
         (
-            "ERR_INVALID_SYNC_FORK_INPUT",
+            crate::modules::codes::INVALID_SYNC_FORK_INPUT,
             format!(
                 "Asynchronous forks do not support Buffer, TypedArray, DataView or string input: {text}"
             ),
         )
     } else {
         (
-            "ERR_INVALID_ARG_VALUE",
+            crate::modules::codes::INVALID_ARG_VALUE,
             format!("The argument 'stdio' is invalid. Received {text}"),
         )
     };

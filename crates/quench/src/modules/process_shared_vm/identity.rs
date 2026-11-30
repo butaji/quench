@@ -1,5 +1,6 @@
 //! Process identity and configuration: `process` itself, its identity fields, clocks, config, facts and versions.
 
+use crate::modules::js::node_state;
 use super::*;
 
 /// The process's arguments, executable and ids on `process`. A restored startup snapshot
@@ -10,7 +11,7 @@ pub(super) fn install_identity(context: &mut NativeContext<'_>, process: RootId)
     if crate::aot::prefix::active() {
         set_text(context, process, "arch", process_state::architecture())?;
         set_text(context, process, "platform", &process_state::platform())?;
-        let exec_argv = context.host_as::<crate::host::NodeHost>().shared_state().borrow().exec_argv.clone();
+        let exec_argv = node_state(context).borrow().exec_argv.clone();
         let exec_argv = exec_argv.iter().map(|value| context.string_rooted(value)).collect::<Vec<_>>();
         let exec_argv = context.array_rooted(&exec_argv)?;
         install(context, process, "execArgv", exec_argv)?;
@@ -45,12 +46,12 @@ pub(crate) fn initialize_identity(context: &mut NativeContext<'_>, _: RootId, _:
 
 /// The installed `process`.
 pub(crate) fn process_root(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module
+    node_state(context).borrow().process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
 fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Result<(), RootedError> {
-    let shared_state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared_state = node_state(context);
     let argv = shared_state.borrow().process_argv.clone();
     let exec_argv = shared_state.borrow().exec_argv.clone();
     for (name, values) in [
@@ -116,9 +117,7 @@ fn install_identity_now(context: &mut NativeContext<'_>, process: RootId) -> Res
 
 /// `install_identity` on the installed `process` (`Host::resume`).
 pub(crate) fn refresh_identity(context: &mut NativeContext<'_>) -> Result<(), RootedError> {
-    let process = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let process = node_state(context)
         .borrow()
         .process_module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
@@ -356,9 +355,7 @@ pub(crate) fn uptime(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let seconds = context
-        .host_as::<crate::host::NodeHost>()
-        .shared_state()
+    let seconds = node_state(context)
         .borrow()
         .process_control
         .uptime();

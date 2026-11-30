@@ -1,5 +1,6 @@
 //! The Node event loop: finishing a run, polling I/O, waiting for work and the handles that keep the loop alive.
 
+use crate::modules::js::node_state;
 use super::*;
 
 pub(crate) fn get_active_handles(
@@ -7,7 +8,7 @@ pub(crate) fn get_active_handles(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     let handles = state
         .net_sockets
@@ -23,7 +24,7 @@ pub(crate) fn get_active_network_resources(
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let shared = context.host_as::<crate::host::NodeHost>().shared_state();
+    let shared = node_state(context);
     let state = shared.borrow();
     let tcp = &state.tcp;
     let active_sockets = state

@@ -1,5 +1,6 @@
 //! Process events and warnings: emitting process events, the warning policy and rejection warnings.
 
+use crate::modules::js::node_state;
 use super::*;
 
 fn call_process_event(
@@ -165,7 +166,7 @@ pub(crate) fn initialize_warning_policy(
     context: &mut NativeContext<'_>,
 ) -> Result<(), RootedError> {
     use crate::modules::js::get;
-    let state = context.host_as::<crate::host::NodeHost>().shared_state();
+    let state = node_state(context);
     let (process, options) = {
         let state = state.borrow();
         (
@@ -260,7 +261,7 @@ pub(crate) fn initialize_warning_policy(
 
 /// Defines `process.emitWarning` (`process_warning_shared_vm`).
 pub(crate) fn initialize_emit_warning(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
-    let process = context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit_warning = crate::modules::process_warning_shared_vm::emit_warning(context)?;
     let key = context.string_rooted("emitWarning");
     context.define_data_property_rooted(process, key, emit_warning, true, true, true)?;
@@ -274,7 +275,7 @@ const WARNING_EVENT: &str = "warning";
 /// as the `process._events` entry `initialize_warning_policy` deferred.
 pub(crate) fn initialize_warning_listener(context: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     use crate::modules::js::get;
-    let process = context.host_as::<crate::host::NodeHost>().shared_state().borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
+    let process = node_state(context).borrow().process_module.ok_or_else(|| RootedError::host("process is not initialized"))?;
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;
     let key = context.string_rooted(WARNING_EVENT);

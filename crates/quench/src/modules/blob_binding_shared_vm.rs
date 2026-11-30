@@ -5,7 +5,7 @@
 //! so slices share bytes and the collector owns their lifetime. Every part of a
 //! Quench Blob is memory-resident, so a reader answers each pull synchronously.
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::js::{arg, define, get, Context};
+use crate::modules::js::{Context, arg, define, get, node_state};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 /// `bob::Status` values a reader reports to its pull callback.
@@ -87,7 +87,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let bytes = c.private_symbol_rooted(Some("node:blob:bytes"));
             define(c, data, data::BYTES, bytes)?;
             let retained = c.retain(data)?;
-            c.host_as::<crate::host::NodeHost>().shared_state().borrow_mut().builtin_cache.insert(DATA.to_owned(), retained);
+            node_state(c).borrow_mut().builtin_cache.insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
             for &(name, operation) in NATIVES {
                 let function = c.host_function_named_with_data(operation.id(), name, data)?;
@@ -100,11 +100,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The binding's private data, building the binding on first use.
 fn data(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(data) = c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(DATA).copied() {
+    if let Some(data) = node_state(c).borrow().builtin_cache.get(DATA).copied() {
         return Ok(data);
     }
     binding(c)?;
-    c.host_as::<crate::host::NodeHost>().shared_state().borrow().builtin_cache.get(DATA).copied().ok_or_else(|| RootedError::host("blob binding data missing"))
+    node_state(c).borrow().builtin_cache.get(DATA).copied().ok_or_else(|| RootedError::host("blob binding data missing"))
 }
 
 fn number(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
