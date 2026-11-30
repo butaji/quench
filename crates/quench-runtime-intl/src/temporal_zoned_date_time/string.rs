@@ -8,18 +8,10 @@ impl Vm {
         this: Value,
         options: ZonedDateTimeStringOptions,
     ) -> Result<Value, JsError> {
-        let Some(Cell::TemporalZonedDateTime {
-            instant, calendar, ..
-        }) = self.heap_reads().get(this)
-        else {
-            return Err(self.type_error(
-                p,
-                "Temporal.ZonedDateTime method called on incompatible receiver".into(),
-            ));
-        };
-        let epoch = instant.epoch_nanoseconds;
-        let time_zone = instant.time_zone.clone();
-        let calendar = calendar.to_string();
+        let receiver = self.zoned_receiver(p, this)?;
+        let epoch = receiver.epoch_nanoseconds;
+        let time_zone = receiver.time_zone;
+        let calendar = receiver.calendar;
         let epoch = round_zoned_date_time_epoch(epoch, &time_zone, &options)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
         let fields = zoned_date_time_fields(epoch, &time_zone)
@@ -29,22 +21,7 @@ impl Vm {
         let fractional = fields[ZONED_FIELD_MILLISECOND] * NANOSECONDS_PER_MILLISECOND as i32
             + fields[ZONED_FIELD_MICROSECOND] * NANOSECONDS_PER_MICROSECOND as i32
             + fields[ZONED_FIELD_NANOSECOND];
-        let fraction = if let Some(unit) = options.smallest_unit.as_deref() {
-            match unit {
-                "hour" | "minute" | "second" => String::new(),
-                "millisecond" => format_fraction(fractional, FRACTIONAL_MILLISECOND_DIGITS),
-                "microsecond" => format_fraction(fractional, FRACTIONAL_MICROSECOND_DIGITS),
-                "nanosecond" => format_fraction(fractional, MAX_FRACTION_DIGITS),
-                _ => String::new(),
-            }
-        } else if let Some(digits) = options.fractional_second_digits {
-            format_fraction(fractional, digits)
-        } else if fractional == 0 {
-            String::new()
-        } else {
-            let digits = format!("{fractional:09}");
-            format!(".{}", digits.trim_end_matches('0'))
-        };
+        let fraction = zoned_fraction_text(fractional, &options);
         let calendar_annotation = format_calendar_annotation(&calendar, &options.calendar_name);
         let zone_annotation = format_time_zone_annotation(&time_zone, &options.time_zone_name);
         let time = format_zoned_time(&fields, &fraction, options.smallest_unit.as_deref());
@@ -76,11 +53,7 @@ impl Vm {
         let calendar_name = self.temporal_option_string(p, value, "calendarName")?;
         let fractional_value = self.get_option_property(p, value, "fractionalSecondDigits")?;
         let fractional_is_number = fractional_value.as_number().is_some();
-        let fractional_text = if fractional_value.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, fractional_value)?)
-        };
+        let fractional_text = self.option_text(p, fractional_value)?;
         let offset = self.temporal_option_string(p, value, "offset")?;
         let rounding_mode = self.temporal_option_string(p, value, "roundingMode")?;
         let smallest_unit = self
@@ -100,18 +73,19 @@ impl Vm {
             smallest_unit,
             time_zone_name: time_zone_name.unwrap_or_else(|| "auto".into()),
         };
-        if !CALENDAR_NAME_OPTIONS.contains(&options.calendar_name.as_str())
-            || !OFFSET_DISPLAY_OPTIONS.contains(&options.offset.as_str())
-            || !ROUNDING_MODES.contains(&options.rounding_mode.as_str())
-            || options
-                .smallest_unit
-                .as_deref()
-                .is_some_and(|unit| !SMALLEST_UNITS.contains(&unit))
-            || !TIME_ZONE_NAME_OPTIONS.contains(&options.time_zone_name.as_str())
-        {
+        if !zoned_string_options_are_valid(&options) {
             return Err(self.range_error(p, "Invalid ZonedDateTime string option".into()));
         }
         Ok(options)
+    }
+
+    /// The text of an option value, or `None` when the value is undefined.
+    fn option_text(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<String>, JsError> {
+        if value.is_undefined() {
+            Ok(None)
+        } else {
+            Ok(Some(self.to_string(p, value)?))
+        }
     }
 
     fn temporal_option_string(
@@ -156,3 +130,35 @@ impl Vm {
     }
 }
 
+/// The fractional-second text of a ZonedDateTime string: the smallest unit's digits when one is
+/// given, else the requested digit count, else the trimmed nanoseconds.
+fn zoned_fraction_text(fractional: i32, options: &ZonedDateTimeStringOptions) -> String {
+    if let Some(unit) = options.smallest_unit.as_deref() {
+        match unit {
+            "hour" | "minute" | "second" => String::new(),
+            "millisecond" => format_fraction(fractional, FRACTIONAL_MILLISECOND_DIGITS),
+            "microsecond" => format_fraction(fractional, FRACTIONAL_MICROSECOND_DIGITS),
+            "nanosecond" => format_fraction(fractional, MAX_FRACTION_DIGITS),
+            _ => String::new(),
+        }
+    } else if let Some(digits) = options.fractional_second_digits {
+        format_fraction(fractional, digits)
+    } else if fractional == 0 {
+        String::new()
+    } else {
+        let digits = format!("{fractional:09}");
+        format!(".{}", digits.trim_end_matches('0'))
+    }
+}
+
+/// Whether the string options of a ZonedDateTime name allowed values.
+fn zoned_string_options_are_valid(options: &ZonedDateTimeStringOptions) -> bool {
+    CALENDAR_NAME_OPTIONS.contains(&options.calendar_name.as_str())
+        && OFFSET_DISPLAY_OPTIONS.contains(&options.offset.as_str())
+        && ROUNDING_MODES.contains(&options.rounding_mode.as_str())
+        && options
+            .smallest_unit
+            .as_deref()
+            .is_none_or(|unit| SMALLEST_UNITS.contains(&unit))
+        && TIME_ZONE_NAME_OPTIONS.contains(&options.time_zone_name.as_str())
+}
