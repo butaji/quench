@@ -148,14 +148,26 @@ const PROBE_GENERIC_LOOKUP: u8 = 7;
 const PROBE_PART_SINK: u8 = 2;
 #[cfg(feature = "profile-lane-exits")]
 const PROBE_PART_NONE: u8 = 3;
-/// The size buckets of `field_site_report`: at most this many entries for the first, then the
-/// second and third, and the rest in the last.
-const FIELD_SITE_SMALL_MAX: usize = 2;
-const FIELD_SITE_MEDIUM_MAX: usize = 4;
-const FIELD_SITE_LARGE_MAX: usize = 16;
-const FIELD_SITE_SIZE_BUCKETS: usize = 4;
+/// The entry counts that bound `field_site_report`'s size buckets: a site of at most 2 entries,
+/// of at most 4, of at most 16, and of more is in the next bucket after each bound, the last
+/// bucket taking the rest.
+const FIELD_SITE_BUCKET_BOUNDS: [usize; 3] = [2, 4, 16];
 /// The neighbouring entries `field_site_report` compares as one window.
 const FIELD_SITE_PAIR: usize = 2;
+
+/// The polymorphic site counts `field_site_report` prints.
+struct FieldSiteCensus {
+    sizes: [usize; FIELD_SITE_BUCKET_BOUNDS.len() + 1],
+    own: usize,
+    one_slot: usize,
+    holders: usize,
+    overflowed: usize,
+}
+
+/// The `field_site_report` size bucket of a site with `len` recorded entries.
+fn field_site_bucket(len: usize) -> usize {
+    FIELD_SITE_BUCKET_BOUNDS.iter().position(|&bound| len <= bound).unwrap_or(FIELD_SITE_BUCKET_BOUNDS.len())
+}
 
 struct FieldCacheHit {
     value: Value,
@@ -486,6 +498,42 @@ impl Vm {
             self.shapes[child as usize].lookup_index = OnceCell::from(index);
         }
     }
+    /// The label `append_shape` traces for a transition, by its key.
+    #[cfg(feature = "profile-memory")]
+    fn shape_transition_label(&self, transition: &ShapeTransition) -> String {
+        match transition {
+            ShapeTransition::Add { key, .. } => self.add_key_label(key),
+            ShapeTransition::Delete { key, .. } => self.delete_key_label(key),
+            ShapeTransition::Descriptor { slot, .. } => format!("Descriptor:{slot}"),
+            ShapeTransition::Dictionary { .. } => "Dictionary".to_owned(),
+            ShapeTransition::Root => "Root".to_owned(),
+            ShapeTransition::Vacant => "Vacant".to_owned(),
+            ShapeTransition::FunctionName { .. } => "FunctionName".to_owned(),
+            ShapeTransition::FunctionNameReconfigured => "FunctionNameReconfigured".to_owned(),
+            ShapeTransition::FunctionLengthReconfigured => "FunctionLengthReconfigured".to_owned(),
+            ShapeTransition::Constructed { .. } => "Constructed".to_owned(),
+        }
+    }
+
+    /// The label of a deleted key in `shape_transition_label`.
+    #[cfg(feature = "profile-memory")]
+    fn delete_key_label(&self, key: &property_key::PropertyKey) -> String {
+        match key {
+            property_key::PropertyKey::String(atom) => format!("Delete:{}", self.atom_name(*atom)),
+            _ => "Delete:<nonstring>".to_owned(),
+        }
+    }
+
+    /// The label of an added key in `shape_transition_label`.
+    #[cfg(feature = "profile-memory")]
+    fn add_key_label(&self, key: &property_key::PropertyKey) -> String {
+        match key {
+            property_key::PropertyKey::String(atom) => format!("Add:{}", self.atom_name(*atom)),
+            property_key::PropertyKey::Symbol(_) => "Add:<symbol>".to_owned(),
+            property_key::PropertyKey::Private(..) => "Add:<private>".to_owned(),
+        }
+    }
+
     pub(super) fn append_shape(
         &mut self,
         parent: u32,
@@ -496,25 +544,7 @@ impl Vm {
         if crate::trace::Channel::Shapes.on() {
             // Which transitions keep missing the cached child index, by key: a shape a
             // repeated operation re-creates names the key that fails to dedupe.
-            let label = match &transition {
-                ShapeTransition::Add { key, .. } => match key {
-                    property_key::PropertyKey::String(atom) => format!("Add:{}", self.atom_name(*atom)),
-                    property_key::PropertyKey::Symbol(_) => "Add:<symbol>".to_owned(),
-                    property_key::PropertyKey::Private(..) => "Add:<private>".to_owned(),
-                },
-                ShapeTransition::Delete { key, .. } => match key {
-                    property_key::PropertyKey::String(atom) => format!("Delete:{}", self.atom_name(*atom)),
-                    _ => "Delete:<nonstring>".to_owned(),
-                },
-                ShapeTransition::Descriptor { slot, .. } => format!("Descriptor:{slot}"),
-                ShapeTransition::Dictionary { .. } => "Dictionary".to_owned(),
-                ShapeTransition::Root => "Root".to_owned(),
-                ShapeTransition::Vacant => "Vacant".to_owned(),
-                ShapeTransition::FunctionName { .. } => "FunctionName".to_owned(),
-                ShapeTransition::FunctionNameReconfigured => "FunctionNameReconfigured".to_owned(),
-                ShapeTransition::FunctionLengthReconfigured => "FunctionLengthReconfigured".to_owned(),
-                ShapeTransition::Constructed { .. } => "Constructed".to_owned(),
-            };
+            let label = self.shape_transition_label(&transition);
             shape_trace::record(label);
         }
         let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
@@ -3909,20 +3939,7 @@ impl Vm {
         receiver: &Object,
         function_receiver: bool,
     ) -> Option<(FieldCacheHit, u32, Option<InheritedChainProof>)> {
-        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
-        // index was installed together with its entry.
-        let mut index = unsafe { self.inherited_field_indices.get_unchecked(site) };
-        let cache = loop {
-            if index == NO_INHERITED_FIELD {
-                return None;
-            }
-            // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
-            let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-            if cache.receiver == receiver.shape() {
-                break cache;
-            }
-            index = cache.next;
-        };
+        let (index, cache) = self.inherited_entry_for(site, receiver.shape())?;
         if function_receiver && !cache.function_links {
             return None;
         }
@@ -3933,39 +3950,12 @@ impl Vm {
         };
         let first = receiver.proto();
         if cache.proved && cache.proved_prototype == receiver.proto_link() {
-            let value = match cache.answer {
-                InheritedFieldAnswer::Slot(slot) => {
-                    // A holder in the object records, as most prototypes are, without the
-                    // out-of-line lookup of one in a slot.
-                    let holder = self.heap.object(cache.proved_holder)?;
-                    // SAFETY: the proof keeps the holder and its recorded shape.
-                    unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }?
-                }
-                InheritedFieldAnswer::Absent => Value::UNDEFINED,
-            };
+            let value = self.proved_inherited_answer(cache)?;
             return Some((hit(value), index, None));
         }
-        let mut prototype = first;
-        let mut holder = None;
-        let mut holder_value = Value::UNDEFINED;
-        for &shape in self.heap.dependencies().inherited_chain(cache) {
-            let data = self.inherited_chain_link(prototype, cache.atom, cache.function_links)?;
-            if data.ordinary_shape() != shape {
-                return None;
-            }
-            holder_value = prototype;
-            prototype = data.proto();
-            holder = Some(data);
-        }
-        let value = match cache.answer {
-            // SAFETY: the holder's shape was recorded together with this data slot.
-            InheritedFieldAnswer::Slot(slot) => unsafe {
-                self.heap.property_get_shaped(holder?, usize::from(slot))
-            }?,
-            // Every recorded shape lacks the name, and the chain still ends here.
-            InheritedFieldAnswer::Absent if prototype.is_null() => Value::UNDEFINED,
-            InheritedFieldAnswer::Absent => return None,
-        };
+        let (prototype, holder_value, holder) =
+            self.walk_recorded_chain(first, cache.atom, cache.function_links, self.heap.dependencies().inherited_chain(cache))?;
+        let value = self.walked_inherited_answer(cache.answer, prototype, holder)?;
         let proof = InheritedChainProof {
             index,
             prototype: first,
@@ -3973,6 +3963,75 @@ impl Vm {
             depth: cache.depth,
         };
         Some((hit(value), index, Some(proof)))
+    }
+
+    /// The entry of the inherited field cache site `site` recorded for the receiver shape `shape`,
+    /// with its index, following the site's chain of entries.
+    fn inherited_entry_for(&self, site: usize, shape: u32) -> Option<(u32, &InheritedFieldCache)> {
+        // SAFETY: compiler-produced sites index exactly-sized cache vectors; every other
+        // index was installed together with its entry.
+        let mut index = unsafe { self.inherited_field_indices.get_unchecked(site) };
+        loop {
+            if index == NO_INHERITED_FIELD {
+                return None;
+            }
+            // SAFETY: a site's index names a recorded entry (`record_inherited_field`).
+            let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
+            if cache.receiver == shape {
+                return Some((index, cache));
+            }
+            index = cache.next;
+        }
+    }
+
+    /// The value of a proved inherited entry, which holds its answer in the recorded holder.
+    fn proved_inherited_answer(&self, cache: &InheritedFieldCache) -> Option<Value> {
+        match cache.answer {
+            InheritedFieldAnswer::Slot(slot) => {
+                // A holder in the object records, as most prototypes are, without the
+                // out-of-line lookup of one in a slot.
+                let holder = self.heap.object(cache.proved_holder)?;
+                // SAFETY: the proof keeps the holder and its recorded shape.
+                unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }
+            }
+            InheritedFieldAnswer::Absent => Some(Value::UNDEFINED),
+        }
+    }
+
+    /// The value a walked inherited entry answers with, from the holder the walk reached.
+    fn walked_inherited_answer(&self, answer: InheritedFieldAnswer, prototype: Value, holder: Option<&Object>) -> Option<Value> {
+        match answer {
+            // SAFETY: the holder's shape was recorded together with this data slot.
+            InheritedFieldAnswer::Slot(slot) => unsafe { self.heap.property_get_shaped(holder?, usize::from(slot)) },
+            // Every recorded shape lacks the name, and the chain still ends here.
+            InheritedFieldAnswer::Absent if prototype.is_null() => Some(Value::UNDEFINED),
+            InheritedFieldAnswer::Absent => None,
+        }
+    }
+
+    /// The walk of `cached_inherited_field_value` over the prototypes `chain` recorded from
+    /// `first`, each an ordinary object of its recorded shape: the prototype the walk ends at, the
+    /// last prototype it passed, and that prototype's data object.
+    fn walk_recorded_chain<'a>(
+        &'a self,
+        first: Value,
+        atom: Atom,
+        function_links: bool,
+        chain: &[u32],
+    ) -> Option<(Value, Value, Option<&'a Object>)> {
+        let mut prototype = first;
+        let mut holder = None;
+        let mut holder_value = Value::UNDEFINED;
+        for &shape in chain {
+            let data = self.inherited_chain_link(prototype, atom, function_links)?;
+            if data.ordinary_shape() != shape {
+                return None;
+            }
+            holder_value = prototype;
+            prototype = data.proto();
+            holder = Some(data);
+        }
+        Some((prototype, holder_value, holder))
     }
 
     /// Records that a walk proved inherited entry `proof.index`'s chain. Every link becomes
@@ -5602,28 +5661,64 @@ impl Vm {
     /// subclasses share their parent's prefix reads them at a fixed offset), and how many name
     /// prototype-held fields.
     pub(super) fn field_site_report(&self) -> String {
-        let (mut sizes, mut own, mut one_slot, mut holders, mut overflowed) = ([0_usize; FIELD_SITE_SIZE_BUCKETS], 0, 0, 0, 0);
+        let FieldSiteCensus { sizes, overflowed, own, one_slot, holders } = self.megamorphic_site_census();
+        let [shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus] = sizes;
+        let reps = self.field_representation_line();
+        reps + "\n" + &format!(
+            "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
+            self.megamorphic_fields.len(), shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus,
+        )
+    }
+
+    /// The polymorphic sites, bucketed by how many entries each recorded.
+    fn megamorphic_site_census(&self) -> FieldSiteCensus {
+        let mut census = FieldSiteCensus {
+            sizes: [0; FIELD_SITE_BUCKET_BOUNDS.len() + 1],
+            own: 0,
+            one_slot: 0,
+            holders: 0,
+            overflowed: 0,
+        };
         for set in &self.megamorphic_fields {
             let entries: Vec<FieldCache> = match &set.overflow {
-                Some(overflow) => { overflowed += 1; overflow.values().copied().collect() }
+                Some(overflow) => {
+                    census.overflowed += 1;
+                    overflow.values().copied().collect()
+                }
                 None => set.recorded().copied().collect(),
             };
-            let bucket = match entries.len() {
-                0..=FIELD_SITE_SMALL_MAX => 0,
-                ..=FIELD_SITE_MEDIUM_MAX => 1,
-                ..=FIELD_SITE_LARGE_MAX => 2,
-                _ => FIELD_SITE_SIZE_BUCKETS - 1,
-            };
-            sizes[bucket] += 1;
+            census.sizes[field_site_bucket(entries.len())] += 1;
             if entries.iter().all(|entry| entry.holder == NO_FIELD_HOLDER) {
-                own += 1;
-                if entries.windows(FIELD_SITE_PAIR).all(|pair| pair[0].slot == pair[1].slot) { one_slot += 1; }
+                census.own += 1;
+                if entries.windows(FIELD_SITE_PAIR).all(|pair| pair[0].slot == pair[1].slot) {
+                    census.one_slot += 1;
+                }
             } else {
-                holders += 1;
+                census.holders += 1;
             }
         }
-        // The representation each own field a cache entry names holds across the live objects
-        // of its shape, the join of their values' classes (`SlotType`).
+        census
+    }
+
+    /// The `QUENCH_FIELD_REPS` line: how many own field cache entries name a slot of each
+    /// representation class, and how many slots no representation holds.
+    fn field_representation_line(&self) -> String {
+        use crate::typed_ir::SlotType;
+        let classes = self.joined_slot_classes();
+        let mut reps = [0_usize; SlotType::ALL.len()];
+        let own_entries = (0..self.field_caches.len()).map(|index| self.field_caches.get(index)).chain(self.megamorphic_fields.iter().flat_map(|set| set.recorded().copied().collect::<Vec<_>>()))
+            .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
+        for cache in own_entries {
+            reps[classes.get(&(cache.receiver, cache.slot)).copied().unwrap_or(SlotType::None) as usize] += 1;
+        }
+        let classes = SlotType::ALL.iter().map(|class|
+            format!("\"{}\":{}", class.label(), reps[*class as usize])).collect::<Vec<_>>().join(",");
+        format!("QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}", self.heap.unrepresented_slots())
+    }
+
+    /// The representation each own field a cache entry names holds across the live objects
+    /// of its shape, the join of their values' classes (`SlotType`).
+    fn joined_slot_classes(&self) -> std::collections::HashMap<(u32, u16), crate::typed_ir::SlotType> {
         use crate::typed_ir::SlotType;
         let mut classes: std::collections::HashMap<(u32, u16), SlotType> = std::collections::HashMap::new();
         self.heap.for_each_live_object_record(|object| {
@@ -5639,20 +5734,7 @@ impl Vm {
                 *joined = joined.join(class);
             }
         });
-        let mut reps = [0_usize; SlotType::ALL.len()];
-        let own_entries = (0..self.field_caches.len()).map(|index| self.field_caches.get(index)).chain(self.megamorphic_fields.iter().flat_map(|set| set.recorded().copied().collect::<Vec<_>>()))
-            .filter(|cache| cache.receiver != NO_FIELD_RECEIVER && cache.holder == NO_FIELD_HOLDER);
-        for cache in own_entries {
-            reps[classes.get(&(cache.receiver, cache.slot)).copied().unwrap_or(SlotType::None) as usize] += 1;
-        }
-        let classes = SlotType::ALL.iter().map(|class|
-            format!("\"{}\":{}", class.label(), reps[*class as usize])).collect::<Vec<_>>().join(",");
-        let reps = format!("QUENCH_FIELD_REPS {{{classes},\"unrepresented_slots\":{}}}", self.heap.unrepresented_slots());
-        let [shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus] = sizes;
-        reps + "\n" + &format!(
-            "QUENCH_FIELD_SITES {{\"polymorphic\":{},\"shapes_2\":{},\"shapes_3_4\":{},\"shapes_5_16\":{},\"shapes_17_plus\":{},\"overflowed\":{overflowed},\"own_only\":{own},\"own_one_slot\":{one_slot},\"with_holders\":{holders}}}",
-            self.megamorphic_fields.len(), shapes_2, shapes_3_4, shapes_5_16, shapes_17_plus,
-        )
+        classes
     }
 }
 
