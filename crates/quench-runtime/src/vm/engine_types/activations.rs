@@ -128,45 +128,49 @@ pub unsafe fn fill_window(registers: *mut Value, count: usize, initial: Value) {
         }
         return;
     }
-    #[inline(always)]
-    unsafe fn pair(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides both uninitialized values. Individual stores
-        // avoid aggregate-array temporaries in the production call handlers.
-        unsafe {
-            destination.write_unaligned(initial);
-            destination.add(1).write_unaligned(initial);
-        }
-    }
-    #[inline(always)]
-    unsafe fn half(destination: *mut Value, initial: Value) {
-        // SAFETY: the caller provides a complete half block.
-        unsafe {
-            pair(destination, initial);
-            pair(destination.add(WINDOW_FILL_PAIR), initial);
-        }
-    }
     let mut tail = 0;
     if count >= WINDOW_FILL_BLOCK {
         // SAFETY: the logical range contains one complete block.
         unsafe {
-            half(registers, initial);
-            half(registers.add(WINDOW_FILL_HALF), initial);
+            fill_half(registers, initial);
+            fill_half(registers.add(WINDOW_FILL_HALF), initial);
         }
         tail = WINDOW_FILL_BLOCK;
     }
     if count & WINDOW_FILL_HALF != 0 {
         // SAFETY: this bit proves that a half block remains in the exact tail.
-        unsafe { half(registers.add(tail), initial) };
+        unsafe { fill_half(registers.add(tail), initial) };
         tail += WINDOW_FILL_HALF;
     }
     if count & WINDOW_FILL_PAIR != 0 {
         // SAFETY: this bit proves that a pair remains after the half block.
-        unsafe { pair(registers.add(tail), initial) };
+        unsafe { fill_pair(registers.add(tail), initial) };
         tail += WINDOW_FILL_PAIR;
     }
     if !count.is_multiple_of(WINDOW_FILL_PAIR) {
         // SAFETY: the odd final value is within the logical range.
         unsafe { registers.add(tail).write_unaligned(initial) };
+    }
+}
+
+/// Writes two values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_pair(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides both uninitialized values. Individual stores
+    // avoid aggregate-array temporaries in the production call handlers.
+    unsafe {
+        destination.write_unaligned(initial);
+        destination.add(1).write_unaligned(initial);
+    }
+}
+
+/// Writes a half block of values from `destination`, for `fill_window`.
+#[inline(always)]
+unsafe fn fill_half(destination: *mut Value, initial: Value) {
+    // SAFETY: the caller provides a complete half block.
+    unsafe {
+        fill_pair(destination, initial);
+        fill_pair(destination.add(WINDOW_FILL_PAIR), initial);
     }
 }
 
