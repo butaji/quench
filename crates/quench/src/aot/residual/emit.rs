@@ -6,7 +6,7 @@ use super::lower::{Edge, Key, Module, Variables, EDGES};
 use super::ops::{self, int_condition};
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
-use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
+use quench_runtime::bytecode::{ControlFlowLayout, Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, types, InstBuilder};
 use quench_runtime::cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::{Domain, NumberOperation, Overflow};
@@ -106,14 +106,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
     fn instruction(&mut self, pc: usize) -> Result<(), String> {
         let state = self.state(pc)?;
         let (instruction, returning) = self.code[pc].split_return();
+        if let Some(only) = self.decided(pc, instruction) {
+            return self.jump(pc, only);
+        }
+        if self.step(pc, &state, instruction, returning)? {
+            return Ok(());
+        }
         let value = match instruction.op() {
-            Op::Return => {
-                let kind = kinds::register(&state, instruction.register_a())?;
-                let held = self.read(usize::from(instruction.register_a()), &kind);
-                return self.ret(held);
-            }
-            Op::Jump => return self.jump(pc, instruction.jump_target() as usize),
-            Op::JumpFalse | Op::JumpTrue => return self.branch(pc, &state, instruction),
             Op::DefineArrayElement => {
                 self.define_element(&state, instruction)?;
                 return self.jump(pc, pc + 1);
@@ -143,7 +142,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     /// Returns `held` from the function: `main` returns the exit status 0.
-    fn ret(&mut self, held: Held) -> Result<(), String> {
+    pub(super) fn ret(&mut self, held: Held) -> Result<(), String> {
         if self.kinds.region {
             let var = self.vars.get(self.b, Key::Mark);
             let mark = self.b.use_var(var);
@@ -188,9 +187,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// A comparison jump: to its target where the comparison fails, else on.
     fn compare_jump(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<(), String> {
-        if let Some(only) = self.decided(pc, instruction) {
-            return self.jump(pc, only);
-        }
         let (left, left_kind) = self.operand(state, instruction.operand_b())?;
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
@@ -212,6 +208,9 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// what the build knows (a Static input), so it folds to a jump and its operands are not read (Jones: no
     /// residual row computes what the static input determines).
     pub(super) fn decided(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
+        if instruction.op().control_flow_layout() != ControlFlowLayout::ConditionalJump {
+            return None;
+        }
         let reached = |to: usize| self.kinds.states.get(to).is_some_and(Option::is_some);
         let (on, taken) = (pc + 1, instruction.jump_target() as usize);
         match (reached(on), reached(taken)) {
@@ -223,10 +222,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
 
     /// `value` of rank `from` as rank `to` (never narrower).
     pub(super) fn widen(&mut self, value: ir::Value, from: u8, to: u8) -> ir::Value {
-        match (from, to) {
-            (a, b) if a == b => value,
-            (_, _) => self.b.ins().fcvt_from_sint(types::F64, value),
-        }
+        super::register_emit::widen(self.b, value, from, to)
     }
 
     /// Calls the edge row `edge` with `arguments`: its results.
@@ -248,52 +244,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     }
 
     pub(super) fn read(&mut self, slot: usize, kind: &Val) -> Held {
-        match kind {
-            Val::Argument => {
-                let (bytes, length) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
-                Held::Bytes(self.b.use_var(bytes), self.b.use_var(length))
-            }
-            kind if kind.is_pointer() => {
-                let var = self.vars.get(self.b, Key::Pointer(slot));
-                Held::Pointer(self.b.use_var(var))
-            }
-            Val::Boolean => {
-                let var = self.vars.get(self.b, Key::Boolean(slot));
-                Held::Boolean(self.b.use_var(var))
-            }
-            kind => match kind.rank() {
-                Some(rank) => {
-                    let var = self.vars.get(self.b, Key::Numeric(slot, rank));
-                    Held::Number(self.b.use_var(var), rank)
-                }
-                None => Held::Known,
-            },
-        }
+        super::register_emit::read_slot(self.b, &mut self.vars, slot, kind)
     }
 
     pub(super) fn write(&mut self, slot: usize, kind: &Val, held: Held) {
-        match (kind, held) {
-            (Val::Argument, Held::Bytes(bytes, length)) => {
-                let (bytes_var, length_var) = (self.vars.get(self.b, Key::Bytes(slot)), self.vars.get(self.b, Key::Length(slot)));
-                self.b.def_var(bytes_var, bytes);
-                self.b.def_var(length_var, length);
-            }
-            (kind, Held::Number(value, from)) => {
-                let Some(rank) = kind.rank() else { return };
-                let value = self.widen(value, from, rank);
-                let var = self.vars.get(self.b, Key::Numeric(slot, rank));
-                self.b.def_var(var, value);
-            }
-            (kind, Held::Pointer(value)) if kind.is_pointer() => {
-                let var = self.vars.get(self.b, Key::Pointer(slot));
-                self.b.def_var(var, value);
-            }
-            (Val::Boolean, Held::Boolean(value)) => {
-                let var = self.vars.get(self.b, Key::Boolean(slot));
-                self.b.def_var(var, value);
-            }
-            _ => {}
-        }
+        super::register_emit::write_slot(self.b, &mut self.vars, slot, kind, held)
     }
 
     /// An operand's code and kind: a register's variable, or a constant.
@@ -316,13 +271,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
     /// The value a non-call instruction defines.
     fn value(&mut self, pc: usize, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         Ok(match instruction.op() {
-            Op::LoadConst => self.load_const(instruction),
             Op::LoadEnvLocal => self.load_env_local(state, instruction)?,
             Op::GetField => self.get_field(pc, state, instruction)?,
             Op::GetIndex => self.index(state, instruction)?,
             Op::LoadThis => self.this(),
             Op::MakeArray => self.make_array(pc, instruction),
-            Op::Move => self.copy(state, instruction)?,
             Op::Unary => self.unary(state, instruction)?,
             Op::IncDec => self.inc_dec(state, instruction)?,
             Op::Binary => self.binary(pc, state, instruction)?,
@@ -330,28 +283,11 @@ impl<'a, 'f> Emitter<'a, 'f> {
         })
     }
 
-    /// The value of a constant: a number of its kind, or nothing for a value the build knows.
-    fn load_const(&mut self, instruction: WideInstruction) -> Held {
-        let program = self.module.program;
-        match (kinds::constant(program, instruction.constant_index()), program.constants.get(instruction.constant_index())) {
-            (kind, Some(quench_runtime::bytecode::Constant::Number(n))) if kind.rank() == Some(RANK_INT32) => Held::Number(self.b.ins().iconst(types::I32, i64::from(*n as i32)), RANK_INT32),
-            (Val::Number, Some(quench_runtime::bytecode::Constant::Number(n))) => Held::Number(self.b.ins().f64const(*n), RANK_NUMBER),
-            (Val::Null, _) => self.null(),
-            _ => Held::Known,
-        }
-    }
-
     /// The value of an environment local, which the frame holds past its registers.
     fn load_env_local(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
         let slot = self.registers + instruction.local_slot();
         let kind = state.get(slot).cloned().ok_or("an environment local past the frame")?;
         Ok(self.read(slot, &kind))
-    }
-
-    /// The value of a register copy.
-    fn copy(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
-        let kind = kinds::register(state, instruction.register_b())?;
-        Ok(self.read(usize::from(instruction.register_b()), &kind))
     }
 
     /// The value of `++` or `--`: the staged step of one (`NumberOperation::IncDec`) in the rank of
