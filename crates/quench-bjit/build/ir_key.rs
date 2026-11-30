@@ -37,6 +37,24 @@ struct Module<'a> {
     metadata: HashMap<&'a str, &'a str>,
 }
 
+/// The end offset in `ll` of the `define` whose first line is `line`: through the line that closes it (`}`).
+fn define_end(lines: &mut std::str::Lines<'_>, line: &str, base: usize) -> usize {
+    let mut end = line.as_ptr() as usize - base + line.len();
+    for next in lines.by_ref() {
+        end = next.as_ptr() as usize - base + next.len();
+        if next == "}" {
+            break;
+        }
+    }
+    end
+}
+
+/// A metadata line's rest (`N = node`) as its number and node, if the number is all digits.
+fn metadata_node(rest: &str) -> Option<(&str, &str)> {
+    let (number, node) = rest.split_once(" = ")?;
+    number.bytes().all(|b| b.is_ascii_digit()).then_some((number, node))
+}
+
 impl<'a> Module<'a> {
     fn read(ll: &'a str) -> Self {
         let (mut items, mut attributes, mut metadata) = (HashMap::new(), HashMap::new(), HashMap::new());
@@ -45,13 +63,7 @@ impl<'a> Module<'a> {
         while let Some(line) = lines.next() {
             if line.starts_with("define ") {
                 let start = line.as_ptr() as usize - base;
-                let mut end = start + line.len();
-                for next in lines.by_ref() {
-                    end = next.as_ptr() as usize - base + next.len();
-                    if next == "}" {
-                        break;
-                    }
-                }
+                let end = define_end(&mut lines, line, base);
                 if let Some(at) = line.find('@') {
                     items.insert(read_name(&line[at + 1..]), &ll[start..end]);
                 }
@@ -61,10 +73,7 @@ impl<'a> Module<'a> {
                 if let Some((number, group)) = rest.split_once(" = ") {
                     attributes.insert(number, group);
                 }
-            } else if let Some(rest) = line.strip_prefix('!')
-                && let Some((number, node)) = rest.split_once(" = ")
-                && number.bytes().all(|b| b.is_ascii_digit())
-            {
+            } else if let Some((number, node)) = line.strip_prefix('!').and_then(metadata_node) {
                 metadata.insert(number, node);
             }
         }
@@ -77,36 +86,49 @@ impl<'a> Module<'a> {
         let b = text.as_bytes();
         let mut at = 0;
         while at < b.len() {
-            let c = b[at];
-            let digits = b[at + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
-            let follows_name = at > 0 && is_name_byte(b[at - 1]);
-            if (c == b'#' || c == b'!') && digits > 0 && !follows_name {
-                let number = &text[at + 1..at + 1 + digits];
-                let table = if c == b'#' { &self.attributes } else { &self.metadata };
-                if let Some((&key, &body)) = table.get_key_value(number) {
-                    if c == b'!' && open.contains(&key) {
-                        into.push_str("!^");
-                    } else {
-                        into.push(c as char);
-                        into.push('{');
-                        if c == b'!' {
-                            open.push(key);
-                        }
-                        self.expand(body, open, into);
-                        if c == b'!' {
-                            open.pop();
-                        }
-                        into.push('}');
-                    }
-                    at += 1 + digits;
-                    continue;
-                }
+            if let Some(width) = self.expand_reference(text, at, open, into) {
+                at += width;
+                continue;
             }
             // Up to the next `#` or `!` (both ASCII, so a char boundary).
             let next = b[at + 1..].iter().position(|&x| x == b'#' || x == b'!').map_or(b.len(), |p| at + 1 + p);
             into.push_str(&text[at..next]);
             at = next;
         }
+    }
+
+    /// The reference (`#N` or `!N`) at `at` of `text`, written out, and its width in bytes; `None` where none starts.
+    fn expand_reference(&self, text: &str, at: usize, open: &mut Vec<&'a str>, into: &mut String) -> Option<usize> {
+        let b = text.as_bytes();
+        let c = b[at];
+        let digits = b[at + 1..].iter().take_while(|x| x.is_ascii_digit()).count();
+        let follows_name = at > 0 && is_name_byte(b[at - 1]);
+        if !((c == b'#' || c == b'!') && digits > 0 && !follows_name) {
+            return None;
+        }
+        let number = &text[at + 1..at + 1 + digits];
+        let table = if c == b'#' { &self.attributes } else { &self.metadata };
+        let (&key, &body) = table.get_key_value(number)?;
+        self.write_body(c, key, body, open, into);
+        Some(1 + digits)
+    }
+
+    /// Writes a referenced group or node `body` (`key` in the table `c` names) in braces; a node already open is `!^`.
+    fn write_body(&self, c: u8, key: &'a str, body: &'a str, open: &mut Vec<&'a str>, into: &mut String) {
+        if c == b'!' && open.contains(&key) {
+            into.push_str("!^");
+            return;
+        }
+        into.push(c as char);
+        into.push('{');
+        if c == b'!' {
+            open.push(key);
+        }
+        self.expand(body, open, into);
+        if c == b'!' {
+            open.pop();
+        }
+        into.push('}');
     }
 }
 
