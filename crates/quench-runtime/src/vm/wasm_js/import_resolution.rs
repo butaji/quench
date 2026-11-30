@@ -1,10 +1,7 @@
 //! WebAssembly JS API: import resolution.
 
 use super::*;
-
-/// The position, among an Emscripten `memcpy`'s arguments (destination, source, count), of the
-/// byte count the copy moves.
-const EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT: usize = 2;
+use super::emscripten_memcpy::EMSCRIPTEN_MEMCPY_COUNT_ARGUMENT;
 
 /// What an Emscripten `memcpy` call's capture needs of the call it makes: the Wasm signature and
 /// arguments, the converted JavaScript arguments, the memory it copies within, and the counter
