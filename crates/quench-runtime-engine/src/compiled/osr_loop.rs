@@ -1505,170 +1505,227 @@ fn admit_register_roles(
     method_calls: MethodCalls,
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
     let backedge = header + instructions.len() as u32 - 1;
-    // A held register keeps the value its path read at entry, which a store to any name on
-    // the path could change: a path through a name the region stores is not held.
-    let stored_names: std::collections::BTreeSet<quench_runtime::bytecode::Atom> = instructions
-        .iter()
-        .filter(|instruction| admitted_store(**instruction))
-        .map(|instruction| instruction.atom_index())
-        .collect();
-    let rooted: std::collections::BTreeMap<Register, FieldPath> = held_registers(&instructions, sites, header_live, objects)
-        .into_iter()
-        .filter(|(_, path)| path.steps.iter().all(|(atom, _)| !stored_names.contains(atom)))
-        .collect();
-    let paths: std::collections::BTreeMap<Register, FieldPath> = rooted.iter().filter(|(_, path)| !path.steps.is_empty()).map(|(register, path)| (*register, path.clone())).collect();
+    let (rooted, paths) = held_paths(&instructions, sites, header_live, objects);
     let dynamic_arrays = dynamic_arrays(&instructions, &paths, header)?;
-    let mut tagged = match tagged_registers_with_failure(
-        &instructions,
-        constants,
-        &objects.iter().chain(paths.keys()).copied().collect(),
-        &dynamic_arrays,
-        header,
-    ) {
-        Ok(tagged) => tagged,
-        Err(failure_offset) => {
-            if quench_runtime::trace::Channel::OsrReject.on() {
-                for (offset, instruction) in instructions.iter().copied().enumerate().filter(|(_, instruction)| {
-                    quench_runtime::staged::compare_jump(instruction.op())
-                }) {
-                    let operand = |operand: Operand| {
-                        let constant = (operand.kind() == Some(OperandKind::Constant))
-                            .then(|| constants.get(usize::from(operand.payload())).copied());
-                        (operand.kind(), operand.payload(), constant.flatten())
-                    };
-                    eprintln!(
-                        "QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} binary_operator={} equality={:?} number_relation={:?} operand_b={:?} operand_c={:?}",
-                        instruction.binary_operator_field(),
-                        quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()),
-                        quench_runtime::vm::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
-                        operand(instruction.operand_b()),
-                        operand(instruction.operand_c()),
-                    );
-                }
-            }
-            return Err(RegionAnalysisFailure::at(
-                RegionRejection::UnsupportedInstruction(instructions[failure_offset].op() as u16),
-                header,
-                failure_offset,
-            ));
-        }
-    };
+    let mut tagged = tagged_or_reject(&instructions, constants, objects, &paths, &dynamic_arrays, header)?;
     tagged.extend(paths.keys().copied());
-    let mut admission = Admission {
-        constants,
-        boxed: boxed(&instructions),
-        roles: std::collections::BTreeMap::new(),
-        captures: Vec::new(),
-        fields: Vec::new(),
-        numbers: std::collections::BTreeMap::new(),
-        values: std::collections::BTreeMap::new(),
-        field_arrays: std::collections::BTreeMap::new(),
-    };
-    let mut field_reads = std::collections::BTreeMap::new();
-    let (mut dynamic_field_reads, mut field_stores) = (std::collections::BTreeMap::new(), std::collections::BTreeMap::new());
-    // The names the region stores on a receiver it never rewrites (`this`, or an unchanged
-    // register): a read of one through that receiver reads its current slot at the read.
-    let written: std::collections::BTreeSet<Register> =
-        instructions.iter().filter_map(|instruction| instruction.defined_register()).collect();
-    let stored_fixed: std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)> = instructions
-        .iter()
-        .filter(|instruction| admitted_store(**instruction))
-        .filter_map(|instruction| match instruction.field_store_register() {
-            None => Some((instruction.atom_index(), FieldReceiver::This)),
-            Some(receiver) if !written.contains(&receiver) => Some((instruction.atom_index(), FieldReceiver::Register(receiver))),
-            Some(_) => None,
-        })
-        .collect();
-    // A call the region continues past may write any field, so a read through a receiver the
-    // region never rewrites reads its current slot, as one of the region's own stored names does.
-    let calls = instructions.iter().any(|instruction| quench_runtime::staged::calls_ordinary(instruction.op()));
-    let mut dynamic_field_stores = std::collections::BTreeMap::new();
-    let mut field_store_sites = Vec::new();
-    let defined_registers: std::collections::BTreeSet<Register> = instructions
-        .iter()
-        .filter_map(|instruction| instruction.defined_register())
-        .collect();
+    // The names the region stores on a receiver it never rewrites (`this`, or an unchanged register): a read of one through
+    // that receiver reads its current slot at the read.
+    let written: std::collections::BTreeSet<Register> = instructions.iter().filter_map(|instruction| instruction.defined_register()).collect();
+    let mut pass = RolesPass::new(&instructions, header, constants, sites, objects, method_calls, &rooted, &paths, &dynamic_arrays, &tagged, &written);
     for (offset, instruction) in instructions.iter().copied().enumerate() {
+        pass.scan(offset, instruction)?;
+    }
+    let RolesPass { mut admission, field_reads, dynamic_field_reads, field_stores, field_store_sites, dynamic_field_stores, stored_fixed, .. } = pass;
+    let held = held_fields(&mut admission, paths);
+    check_field_stores(&admission, &instructions, &field_stores, &field_store_sites, &stored_fixed, header)?;
+    let identity_branches = identity_branch_map(&instructions, constants, header);
+    check_field_limits(&admission, &field_store_sites, backedge)?;
+    check_read_receivers(&admission, &instructions, &field_reads, &dynamic_field_reads, header)?;
+    check_role_limits(&admission, registers, backedge)?;
+    let (numbers, tagged_roles) = register_roles(&admission);
+    let arrays = array_uses(&admission, &instructions, &dynamic_arrays, &held, backedge)?;
+    let (stored_captures, captures) = split_stored_captures(admission.captures, &instructions);
+    Ok(LoopRegion {
+        stencil_only: false, header, backedge, numbers, tagged: tagged_roles, arrays, captures, stored_captures,
+        fields: admission.fields, field_reads, dynamic_field_reads, dynamic_arrays, field_stores, dynamic_field_stores,
+        field_store_sites, held, identity_branches, instructions, constants: admission.numbers, live, inlining: None,
+    })
+}
+
+/// The state of the roles pass over a region's instructions (`admit_register_roles`): the field reads and stores the region
+/// makes, and the roles its registers take.
+struct RolesPass<'a, 'c> {
+    instructions: &'a [WideInstruction],
+    header: u32,
+    constants: &'c [Value],
+    sites: &'a [FieldSite],
+    objects: &'a std::collections::BTreeSet<Register>,
+    method_calls: MethodCalls,
+    rooted: &'a std::collections::BTreeMap<Register, FieldPath>,
+    paths: &'a std::collections::BTreeMap<Register, FieldPath>,
+    dynamic_arrays: &'a std::collections::BTreeSet<Register>,
+    tagged: &'a std::collections::BTreeSet<Register>,
+    /// The names the region stores on a receiver it never rewrites (`stored_fixed_names`).
+    stored_fixed: std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)>,
+    /// The registers an instruction of the region defines.
+    defined_registers: std::collections::BTreeSet<Register>,
+    /// Whether the region makes a call the region continues past, which may write any field.
+    calls: bool,
+    admission: Admission<'c>,
+    field_reads: std::collections::BTreeMap<u32, usize>,
+    dynamic_field_reads: std::collections::BTreeMap<u32, usize>,
+    field_stores: std::collections::BTreeMap<u32, usize>,
+    field_store_sites: Vec<FieldStore>,
+    dynamic_field_stores: std::collections::BTreeMap<u32, (quench_runtime::bytecode::Atom, u16)>,
+}
+
+impl<'a, 'c> RolesPass<'a, 'c> {
+    /// The pass over `instructions`, before any of them is scanned.
+    fn new(
+        instructions: &'a [WideInstruction],
+        header: u32,
+        constants: &'c [Value],
+        sites: &'a [FieldSite],
+        objects: &'a std::collections::BTreeSet<Register>,
+        method_calls: MethodCalls,
+        rooted: &'a std::collections::BTreeMap<Register, FieldPath>,
+        paths: &'a std::collections::BTreeMap<Register, FieldPath>,
+        dynamic_arrays: &'a std::collections::BTreeSet<Register>,
+        tagged: &'a std::collections::BTreeSet<Register>,
+        written: &std::collections::BTreeSet<Register>,
+    ) -> Self {
+        Self {
+            instructions,
+            header,
+            constants,
+            sites,
+            objects,
+            method_calls,
+            rooted,
+            paths,
+            dynamic_arrays,
+            tagged,
+            stored_fixed: stored_fixed_names(instructions, written),
+            defined_registers: written.clone(),
+            calls: instructions.iter().any(|instruction| quench_runtime::staged::calls_ordinary(instruction.op())),
+            admission: Admission {
+                constants,
+                boxed: boxed(instructions),
+                roles: std::collections::BTreeMap::new(),
+                captures: Vec::new(),
+                fields: Vec::new(),
+                numbers: std::collections::BTreeMap::new(),
+                values: std::collections::BTreeMap::new(),
+                field_arrays: std::collections::BTreeMap::new(),
+            },
+            field_reads: std::collections::BTreeMap::new(),
+            dynamic_field_reads: std::collections::BTreeMap::new(),
+            field_stores: std::collections::BTreeMap::new(),
+            field_store_sites: Vec::new(),
+            dynamic_field_stores: std::collections::BTreeMap::new(),
+        }
+    }
+
+    /// Scans the instruction at `offset`: its field read or store, a method call the inliner does not take, and its role.
+    fn scan(&mut self, offset: usize, instruction: WideInstruction) -> Result<(), RegionAnalysisFailure> {
         if quench_runtime::staged::reads_named_field(instruction.op()) {
-            let path = field_path(instruction, sites, &rooted).ok_or_else(|| {
-                RegionAnalysisFailure::at(
-                    RegionRejection::UnsupportedInstruction(instruction.op() as u16),
-                    header,
-                    offset,
-                )
-            })?;
-            let index = intern_field(&mut admission.fields, &path, tagged.contains(&instruction.result_register()));
-            field_reads.insert(offset as u32, index);
-            if path.steps.len() == 1
-                && let FieldReceiver::Register(receiver) = path.root
-                && defined_registers.contains(&receiver)
-                // A field result used as an array base is entry-pinned separately by the
-                // array lowering, so leave that combination on the conservative path.
-                && !instructions.iter().any(|candidate| {
-                    quench_runtime::staged::indexes_receiver(candidate.op())
-                        && object_reads(*candidate) == Some(instruction.result_register())
-                })
-            {
-                dynamic_field_reads.insert(offset as u32, index);
-            } else if path.steps.len() == 1 && (calls || stored_fixed.contains(&(path.steps[0].0, path.root))) {
-                dynamic_field_reads.insert(offset as u32, index);
-                if path.root == FieldReceiver::This && !admission.captures.contains(&THIS_CAPTURE) {
-                    admission.captures.push(THIS_CAPTURE);
-                }
-            }
+            self.read_field(offset, instruction)?;
         }
         if admitted_store(instruction) {
-            if instruction.result_flags() != 0 || instruction.returns_from_frame() {
-                return Err(RegionAnalysisFailure::at(
-                    RegionRejection::UnsupportedInstruction(instruction.op() as u16),
-                    header,
-                    offset,
-                ));
-            }
-            let receiver = instruction.field_store_register().map_or(FieldReceiver::This, FieldReceiver::Register);
-            let atom = instruction.atom_index();
-            let cache_site = instruction.cache_site_index();
-            // A receiver the region redefines stores through the VM's cached store at the
-            // instruction; every read of its name must then read the current slot too.
-            if let FieldReceiver::Register(register) = receiver
-                && defined_registers.contains(&register)
-            {
-                let current = |candidate: &WideInstruction| {
-                    field_path(*candidate, sites, &rooted).is_some_and(|path| {
-                        path.steps.len() == 1
-                            && matches!(path.root, FieldReceiver::Register(register) if defined_registers.contains(&register))
-                    })
-                };
-                if instructions.iter().any(|candidate| reads_name(*candidate, sites, atom) && !current(candidate)) {
-                    return Err(RegionAnalysisFailure::at(RegionRejection::FieldMutation, header, offset));
-                }
-                dynamic_field_stores.insert(offset as u32, (atom, cache_site));
-            } else {
-                // The slot pointer is captured at entry, of a receiver the region never
-                // rewrites. A read of the name through that receiver reads the current slot
-                // (`stored_fixed`), as does one through another receiver the region stores the
-                // name on, which may be the same object; any other read of it could alias and
-                // keep a stale value.
-                if instructions.iter().any(|candidate| {
-                    reads_name(*candidate, sites, atom)
-                        && !field_path(*candidate, sites, &rooted).is_some_and(|path| path.steps.len() == 1
-                            && (path.root == receiver || stored_fixed.contains(&(atom, path.root))))
-                }) {
-                    return Err(RegionAnalysisFailure::at(RegionRejection::FieldMutation, header, offset));
-                }
-                let site = FieldStore { receiver, atom, cache_site };
-                let index = field_store_sites.iter().position(|existing| *existing == site).unwrap_or_else(|| {
-                    field_store_sites.push(site);
-                    field_store_sites.len() - 1
-                });
-                field_stores.insert(offset as u32, index);
+            self.store_field(offset, instruction)?;
+        }
+        self.check_method_call(offset, instruction)?;
+        if let Some(register) = object_reads(instruction).filter(|register| self.paths.contains_key(register)) {
+            self.admission.field_arrays.entry(register).or_insert(false);
+        }
+        if admit(&mut self.admission, instruction, self.constants, self.tagged, &self.defined_registers, self.dynamic_arrays).is_none() {
+            self.trace_reject(offset, instruction);
+            return Err(RegionAnalysisFailure::at(
+                RegionRejection::UnsupportedInstruction(instruction.op() as u16),
+                self.header,
+                offset,
+            ));
+        }
+        Ok(())
+    }
+
+    /// A named field read: its field use, and whether it reads the receiver's current slot (`dynamic_field_reads`).
+    fn read_field(&mut self, offset: usize, instruction: WideInstruction) -> Result<(), RegionAnalysisFailure> {
+        let path = field_path(instruction, self.sites, self.rooted).ok_or_else(|| {
+            RegionAnalysisFailure::at(
+                RegionRejection::UnsupportedInstruction(instruction.op() as u16),
+                self.header,
+                offset,
+            )
+        })?;
+        let index = intern_field(&mut self.admission.fields, &path, self.tagged.contains(&instruction.result_register()));
+        self.field_reads.insert(offset as u32, index);
+        if path.steps.len() == 1
+            && let FieldReceiver::Register(receiver) = path.root
+            && self.defined_registers.contains(&receiver)
+            // A field result used as an array base is entry-pinned separately by the
+            // array lowering, so leave that combination on the conservative path.
+            && !self.feeds_array_base(instruction.result_register())
+        {
+            self.dynamic_field_reads.insert(offset as u32, index);
+        } else if path.steps.len() == 1 && (self.calls || self.stored_fixed.contains(&(path.steps[0].0, path.root))) {
+            self.dynamic_field_reads.insert(offset as u32, index);
+            if path.root == FieldReceiver::This && !self.admission.captures.contains(&THIS_CAPTURE) {
+                self.admission.captures.push(THIS_CAPTURE);
             }
         }
-        // A field-resolved method call is the inliner's (`MethodCalls::inlined`), unless the
-        // inliner declined it. Dynamic/direct calls have no such owner.
-        if method_calls.inlined(objects) && quench_runtime::staged::calls_ordinary(instruction.op()) {
+        Ok(())
+    }
+
+    /// Whether a register is read as an array base by an instruction of the region.
+    fn feeds_array_base(&self, register: Register) -> bool {
+        self.instructions.iter().any(|candidate| quench_runtime::staged::indexes_receiver(candidate.op()) && object_reads(*candidate) == Some(register))
+    }
+
+    /// A named field store: a store on a receiver the region redefines (`redefined_store`), else on a fixed one (`fixed_store`).
+    fn store_field(&mut self, offset: usize, instruction: WideInstruction) -> Result<(), RegionAnalysisFailure> {
+        if instruction.result_flags() != 0 || instruction.returns_from_frame() {
+            return Err(RegionAnalysisFailure::at(
+                RegionRejection::UnsupportedInstruction(instruction.op() as u16),
+                self.header,
+                offset,
+            ));
+        }
+        let receiver = instruction.field_store_register().map_or(FieldReceiver::This, FieldReceiver::Register);
+        let atom = instruction.atom_index();
+        let cache_site = instruction.cache_site_index();
+        if let FieldReceiver::Register(register) = receiver
+            && self.defined_registers.contains(&register)
+        {
+            self.redefined_store(offset, atom, cache_site)
+        } else {
+            self.fixed_store(offset, receiver, atom, cache_site)
+        }
+    }
+
+    /// A store through a receiver the region redefines: it stores through the VM's cached store at the instruction, so every
+    /// read of its name must read the current slot too.
+    fn redefined_store(&mut self, offset: usize, atom: quench_runtime::bytecode::Atom, cache_site: u16) -> Result<(), RegionAnalysisFailure> {
+        let current = |candidate: &WideInstruction| {
+            field_path(*candidate, self.sites, self.rooted).is_some_and(|path| {
+                path.steps.len() == 1
+                    && matches!(path.root, FieldReceiver::Register(register) if self.defined_registers.contains(&register))
+            })
+        };
+        if self.instructions.iter().any(|candidate| reads_name(*candidate, self.sites, atom) && !current(candidate)) {
+            return Err(RegionAnalysisFailure::at(RegionRejection::FieldMutation, self.header, offset));
+        }
+        self.dynamic_field_stores.insert(offset as u32, (atom, cache_site));
+        Ok(())
+    }
+
+    /// A store through a receiver the region never rewrites: the slot pointer is captured at entry. A read of the name through
+    /// that receiver reads the current slot (`stored_fixed`), as does one through another receiver the region stores the name
+    /// on, which may be the same object; any other read of it could alias and keep a stale value.
+    fn fixed_store(&mut self, offset: usize, receiver: FieldReceiver, atom: quench_runtime::bytecode::Atom, cache_site: u16) -> Result<(), RegionAnalysisFailure> {
+        if self.instructions.iter().any(|candidate| {
+            reads_name(*candidate, self.sites, atom)
+                && !field_path(*candidate, self.sites, self.rooted).is_some_and(|path| path.steps.len() == 1
+                    && (path.root == receiver || self.stored_fixed.contains(&(atom, path.root))))
+        }) {
+            return Err(RegionAnalysisFailure::at(RegionRejection::FieldMutation, self.header, offset));
+        }
+        let site = FieldStore { receiver, atom, cache_site };
+        let index = self.field_store_sites.iter().position(|existing| *existing == site).unwrap_or_else(|| {
+            self.field_store_sites.push(site);
+            self.field_store_sites.len() - 1
+        });
+        self.field_stores.insert(offset as u32, index);
+        Ok(())
+    }
+
+    /// A field-resolved method call is the inliner's (`MethodCalls::inlined`), unless the inliner declined it: a call of a
+    /// register defined by a named field read is refused. Dynamic and direct calls have no such owner.
+    fn check_method_call(&self, offset: usize, instruction: WideInstruction) -> Result<(), RegionAnalysisFailure> {
+        if self.method_calls.inlined(self.objects) && quench_runtime::staged::calls_ordinary(instruction.op()) {
             let callee_register = instruction.register_b();
-            if instructions[..offset]
+            if self.instructions[..offset]
                 .iter()
                 .rev()
                 .find(|candidate| candidate.defined_register() == Some(callee_register))
@@ -1676,51 +1733,158 @@ fn admit_register_roles(
             {
                 return Err(RegionAnalysisFailure::at(
                     RegionRejection::UnsupportedInstruction(instruction.op() as u16),
-                    header,
+                    self.header,
                     offset,
                 ));
             }
         }
-        if let Some(register) = object_reads(instruction).filter(|register| paths.contains_key(register)) {
-            admission.field_arrays.entry(register).or_insert(false);
-        }
-        if admit(&mut admission, instruction, constants, &tagged, &defined_registers, &dynamic_arrays).is_none() {
-            if quench_runtime::trace::Channel::OsrReject.on() {
-                let constant = (quench_runtime::staged::loads_constant(instruction.op()))
-                    .then(|| constants.get(instruction.constant_index()).copied());
-                let result = instruction.defined_register();
-                eprintln!(
-                    "QUENCH_JS_JIT_OSR_REJECT header={header} offset={offset} op={:?} a={} b={} c={} imm={} constants_len={} result={result:?} tagged_result={} result_role={:?} constant={:?}",
-                    instruction.op(),
-                    instruction.a(),
-                    instruction.b(),
-                    instruction.c(),
-                    instruction.imm(),
-                    constants.len(),
-                    result.is_some_and(|register| tagged.contains(&register)),
-                    result.and_then(|register| admission.roles.get(&register)),
-                    constant.flatten(),
-                );
-            }
-            return Err(RegionAnalysisFailure::at(
-                RegionRejection::UnsupportedInstruction(instruction.op() as u16),
-                header,
-                offset,
-            ));
+        Ok(())
+    }
+
+    /// Traces the instruction the roles pass rejects (`QUENCH_JS_JIT_OSR_REJECT`).
+    fn trace_reject(&self, offset: usize, instruction: WideInstruction) {
+        if quench_runtime::trace::Channel::OsrReject.on() {
+            let constant = (quench_runtime::staged::loads_constant(instruction.op()))
+                .then(|| self.constants.get(instruction.constant_index()).copied());
+            let result = instruction.defined_register();
+            eprintln!(
+                "QUENCH_JS_JIT_OSR_REJECT header={header} offset={offset} op={:?} a={} b={} c={} imm={} constants_len={} result={result:?} tagged_result={} result_role={:?} constant={:?}",
+                instruction.op(),
+                instruction.a(),
+                instruction.b(),
+                instruction.c(),
+                instruction.imm(),
+                self.constants.len(),
+                result.is_some_and(|register| self.tagged.contains(&register)),
+                result.and_then(|register| self.admission.roles.get(&register)),
+                constant.flatten(),
+                header = self.header,
+            );
         }
     }
-    let held: std::collections::BTreeMap<Register, (FieldPath, usize)> = paths
+}
+
+/// The held paths of the region: the registers whose value a path of field reads holds at entry (`rooted`), and those with
+/// a path of steps (`paths`). A held register keeps the value its path read at entry, which a store to any name on the path
+/// could change: a path through a name the region stores is not held.
+fn held_paths(instructions: &[WideInstruction], sites: &[FieldSite], header_live: Option<RegisterSet>, objects: &std::collections::BTreeSet<Register>)
+    -> (std::collections::BTreeMap<Register, FieldPath>, std::collections::BTreeMap<Register, FieldPath>) {
+    let stored_names: std::collections::BTreeSet<quench_runtime::bytecode::Atom> = instructions
+        .iter()
+        .filter(|instruction| admitted_store(**instruction))
+        .map(|instruction| instruction.atom_index())
+        .collect();
+    let rooted: std::collections::BTreeMap<Register, FieldPath> = held_registers(instructions, sites, header_live, objects)
+        .into_iter()
+        .filter(|(_, path)| path.steps.iter().all(|(atom, _)| !stored_names.contains(atom)))
+        .collect();
+    let paths = rooted.iter().filter(|(_, path)| !path.steps.is_empty()).map(|(register, path)| (*register, path.clone())).collect();
+    (rooted, paths)
+}
+
+/// The Number registers of the region (`Role::Scalar` of Float64) and its tagged registers (a scalar or array element of
+/// the tagged representation).
+fn register_roles(admission: &Admission<'_>) -> (Vec<Register>, Vec<Register>) {
+    let numbers = admission.roles.iter().filter(|(_, role)| **role == Role::Scalar(Representation::Float64)).map(|(register, _)| *register).collect();
+    let tagged = admission
+        .roles
+        .iter()
+        .filter(|(_, role)| matches!(role, Role::Scalar(Representation::Tagged) | Role::Array { elements: Representation::Tagged, .. }))
+        .map(|(register, _)| *register)
+        .collect();
+    (numbers, tagged)
+}
+
+/// The captures the region stores to (`StoreCapture` at depth zero) and those it only reads.
+fn split_stored_captures(captures: Vec<u16>, instructions: &[WideInstruction]) -> (Vec<u16>, Vec<u16>) {
+    let stored: std::collections::BTreeSet<u16> = instructions.iter()
+        .filter(|instruction| matches!(Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY), Some(Operation::StoreCapture { .. })) && instruction.capture_depth() == 0)
+        .map(|instruction| instruction.capture_slot())
+        .collect();
+    captures.into_iter().partition(|slot| stored.contains(slot))
+}
+
+/// The names the region stores on a receiver it never rewrites: a store on `this`, or on a register no instruction defines.
+fn stored_fixed_names(instructions: &[WideInstruction], written: &std::collections::BTreeSet<Register>) -> std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)> {
+    instructions
+        .iter()
+        .filter(|instruction| admitted_store(**instruction))
+        .filter_map(|instruction| match instruction.field_store_register() {
+            None => Some((instruction.atom_index(), FieldReceiver::This)),
+            Some(receiver) if !written.contains(&receiver) => Some((instruction.atom_index(), FieldReceiver::Register(receiver))),
+            Some(_) => None,
+        })
+        .collect()
+}
+
+/// The tagged registers of the region (`tagged_registers_with_failure`), or the rejection at the instruction that failed.
+fn tagged_or_reject(
+    instructions: &[WideInstruction],
+    constants: &[Value],
+    objects: &std::collections::BTreeSet<Register>,
+    paths: &std::collections::BTreeMap<Register, FieldPath>,
+    dynamic_arrays: &std::collections::BTreeSet<Register>,
+    header: u32,
+) -> Result<std::collections::BTreeSet<Register>, RegionAnalysisFailure> {
+    match tagged_registers_with_failure(instructions, constants, &objects.iter().chain(paths.keys()).copied().collect(), dynamic_arrays, header) {
+        Ok(tagged) => Ok(tagged),
+        Err(failure_offset) => {
+            trace_tagged_compares(instructions, constants, header);
+            Err(RegionAnalysisFailure::at(
+                RegionRejection::UnsupportedInstruction(instructions[failure_offset].op() as u16),
+                header,
+                failure_offset,
+            ))
+        }
+    }
+}
+
+/// Traces the compare jumps of a region whose tagged registers fail (`QUENCH_JS_JIT_OSR_TAGGED_REJECT`).
+fn trace_tagged_compares(instructions: &[WideInstruction], constants: &[Value], header: u32) {
+    if quench_runtime::trace::Channel::OsrReject.on() {
+        for (offset, instruction) in instructions.iter().copied().enumerate().filter(|(_, instruction)| {
+            quench_runtime::staged::compare_jump(instruction.op())
+        }) {
+            let operand = |operand: Operand| {
+                let constant = (operand.kind() == Some(OperandKind::Constant))
+                    .then(|| constants.get(usize::from(operand.payload())).copied());
+                (operand.kind(), operand.payload(), constant.flatten())
+            };
+            eprintln!(
+                "QUENCH_JS_JIT_OSR_TAGGED_REJECT header={header} offset={offset} binary_operator={} equality={:?} number_relation={:?} operand_b={:?} operand_c={:?}",
+                instruction.binary_operator_field(),
+                quench_runtime::vm::operations::equality_operator(instruction.binary_operator_field()),
+                quench_runtime::vm::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
+                operand(instruction.operand_b()),
+                operand(instruction.operand_c()),
+            );
+        }
+    }
+}
+
+/// The held registers' paths, interned as fields the region reads as held (`held`), each with its field index.
+fn held_fields(admission: &mut Admission<'_>, paths: std::collections::BTreeMap<Register, FieldPath>) -> std::collections::BTreeMap<Register, (FieldPath, usize)> {
+    paths
         .into_iter()
         .map(|(register, path)| {
             let index = intern_field(&mut admission.fields, &path, true);
             (register, (path, index))
         })
-        .collect();
-    // A mutable field is one own-data Number cell. Every same-name read must
-    // name that exact unchanged receiver; a different receiver may alias it.
-    // Its stores must remain Numbers, so no write can invalidate its view or
-    // require a reference barrier. Nested/tagged paths retain snapshot semantics.
-    for (offset, index) in &field_stores {
+        .collect()
+}
+
+/// A mutable field is one own-data Number cell. Every same-name read must name that exact unchanged receiver; a different
+/// receiver may alias it. Its stores must remain Numbers, so no write can invalidate its view or require a reference barrier.
+/// Nested and tagged paths retain snapshot semantics.
+fn check_field_stores(
+    admission: &Admission<'_>,
+    instructions: &[WideInstruction],
+    field_stores: &std::collections::BTreeMap<u32, usize>,
+    field_store_sites: &[FieldStore],
+    stored_fixed: &std::collections::BTreeSet<(quench_runtime::bytecode::Atom, FieldReceiver)>,
+    header: u32,
+) -> Result<(), RegionAnalysisFailure> {
+    for (offset, index) in field_stores {
         let store = &field_store_sites[*index];
         // A read through another receiver the name is stored on is that store's to check.
         let reads = admission.fields.iter().filter(|field| field.atom == store.atom
@@ -1733,6 +1897,11 @@ fn admit_register_roles(
             }
         }
     }
+    Ok(())
+}
+
+/// The identity branches of the region's instructions, by their PC.
+fn identity_branch_map(instructions: &[WideInstruction], constants: &[Value], header: u32) -> std::collections::BTreeMap<u32, IdentityBranch> {
     let mut identity_branches = std::collections::BTreeMap::new();
     for (offset, instruction) in instructions.iter().copied().enumerate() {
         let Some(branch) = identity_branch(instruction, constants) else {
@@ -1740,15 +1909,29 @@ fn admit_register_roles(
         };
         identity_branches.insert(header + offset as u32, branch);
     }
+    identity_branches
+}
+
+/// The field limits of the region: its fields and its field stores.
+fn check_field_limits(admission: &Admission<'_>, field_store_sites: &[FieldStore], backedge: u32) -> Result<(), RegionAnalysisFailure> {
     if admission.fields.len() > MAX_REGION_FIELDS {
         return Err(RegionAnalysisFailure { reason: RegionRejection::FieldLimit, pc: backedge });
     }
     if field_store_sites.len() > MAX_REGION_FIELD_STORES {
         return Err(RegionAnalysisFailure { reason: RegionRejection::FieldStoreLimit, pc: backedge });
     }
-    // Entry-snapshot reads require a stable receiver. Direct one-step reads can instead
-    // probe the current receiver at each instruction; nested paths, held paths, and
-    // field-backed arrays retain the entry-snapshot contract.
+    Ok(())
+}
+
+/// Entry-snapshot reads require a stable receiver. Direct one-step reads can instead probe the current receiver at each
+/// instruction; nested paths, held paths, and field-backed arrays retain the entry-snapshot contract.
+fn check_read_receivers(
+    admission: &Admission<'_>,
+    instructions: &[WideInstruction],
+    field_reads: &std::collections::BTreeMap<u32, usize>,
+    dynamic_field_reads: &std::collections::BTreeMap<u32, usize>,
+    header: u32,
+) -> Result<(), RegionAnalysisFailure> {
     if let Some((field, write_offset)) = admission.fields.iter().enumerate().find_map(|(index, field)| {
         let FieldReceiver::Register(register) = field.receiver else { return None };
         let write_offset = instructions
@@ -1770,6 +1953,11 @@ fn admit_register_roles(
         }
         return Err(RegionAnalysisFailure::at(RegionRejection::FieldMutation, header, write_offset));
     }
+    Ok(())
+}
+
+/// The role limits of the region: its registers, which must lie below `registers`, and its captures.
+fn check_role_limits(admission: &Admission<'_>, registers: usize, backedge: u32) -> Result<(), RegionAnalysisFailure> {
     if admission.roles.keys().any(|register| usize::from(*register) >= registers)
         || admission.roles.len() > MAX_REGION_REGISTERS
     {
@@ -1778,18 +1966,18 @@ fn admit_register_roles(
     if admission.captures.len() > MAX_REGION_CAPTURES {
         return Err(RegionAnalysisFailure { reason: RegionRejection::CaptureLimit, pc: backedge });
     }
-    let numbers = admission
-        .roles
-        .iter()
-        .filter(|(_, role)| **role == Role::Scalar(Representation::Float64))
-        .map(|(register, _)| *register)
-        .collect();
-    let tagged: Vec<Register> = admission
-        .roles
-        .iter()
-        .filter(|(_, role)| matches!(role, Role::Scalar(Representation::Tagged) | Role::Array { elements: Representation::Tagged, .. }))
-        .map(|(register, _)| *register)
-        .collect();
+    Ok(())
+}
+
+/// The arrays the region indexes: the registers of array role that are no dynamic array and are indexed, then each held
+/// array register a field's value is read from (`field_arrays`).
+fn array_uses(
+    admission: &Admission<'_>,
+    instructions: &[WideInstruction],
+    dynamic_arrays: &std::collections::BTreeSet<Register>,
+    held: &std::collections::BTreeMap<Register, (FieldPath, usize)>,
+    backedge: u32,
+) -> Result<Vec<ArrayUse>, RegionAnalysisFailure> {
     let mut arrays: Vec<ArrayUse> = admission
         .roles
         .iter()
@@ -1816,35 +2004,7 @@ fn admit_register_roles(
     if arrays.len() > MAX_REGION_ARRAYS {
         return Err(RegionAnalysisFailure { reason: RegionRejection::ArrayLimit, pc: backedge });
     }
-    let stored: std::collections::BTreeSet<u16> = instructions.iter()
-        .filter(|instruction| matches!(Operation::<(), ()>::decode(**instruction, DecodeContext::EMPTY), Some(Operation::StoreCapture { .. })) && instruction.capture_depth() == 0)
-        .map(|instruction| instruction.capture_slot())
-        .collect();
-    let (stored_captures, captures) = admission.captures.into_iter().partition(|slot| stored.contains(slot));
-    Ok(LoopRegion {
-        stencil_only: false,
-        header,
-        backedge,
-        numbers,
-        tagged,
-        arrays,
-        captures,
-        stored_captures,
-        fields: admission.fields,
-        field_reads,
-        dynamic_field_reads,
-        dynamic_arrays,
-        field_stores,
-        dynamic_field_stores,
-        field_store_sites,
-        held,
-        identity_branches,
-        instructions,
-        constants: admission.numbers,
-
-        live,
-        inlining: None,
-    })
+    Ok(arrays)
 }
 
 /// A loaded value's role: boxed where its register is tagged, else the number it defines.
