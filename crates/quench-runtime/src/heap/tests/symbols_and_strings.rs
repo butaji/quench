@@ -1,6 +1,7 @@
 //! Heap and collector tests: symbols and strings.
 
 use super::*;
+use crate::vm::wtf16::JsString;
 
 #[test]
 fn symbol_records_live_while_named_and_free_their_descriptions() {

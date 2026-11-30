@@ -152,7 +152,7 @@ impl Native {
         self.is_reflect_operation() || Self::derive_runs_beside_activations_first(self) || Self::derive_runs_beside_activations_second(self)
     }
 
-    /// The natives of `derive_runs_beside_activations` in its first half, which the `||` of the rest completes.
+    /// The first half of the natives of `derive_runs_beside_activations`, ored with the other half.
     const fn derive_runs_beside_activations_first(self) -> bool {
         matches!(
             self,
@@ -171,7 +171,7 @@ impl Native {
         )
     }
 
-    /// The natives of `derive_runs_beside_activations` in its second half, which the `||` of the rest completes.
+    /// The second half of the natives of `derive_runs_beside_activations`, ored with the other half.
     const fn derive_runs_beside_activations_second(self) -> bool {
         matches!(
             self,
@@ -213,7 +213,7 @@ impl Native {
         self.is_reflect_operation() || Self::runs_beside_activations_first(self) || Self::runs_beside_activations_second(self)
     }
 
-    /// The natives of `runs_beside_activations` in its first half, which the `||` of the rest completes.
+    /// The first half of the natives of `runs_beside_activations`, ored with the other half.
     const fn runs_beside_activations_first(self) -> bool {
         matches!(
             self,
@@ -229,7 +229,7 @@ impl Native {
         )
     }
 
-    /// The natives of `runs_beside_activations` in its second half, which the `||` of the rest completes.
+    /// The second half of the natives of `runs_beside_activations`, ored with the other half.
     const fn runs_beside_activations_second(self) -> bool {
         matches!(
             self,
