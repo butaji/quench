@@ -2351,72 +2351,94 @@ impl Lowering<'_, '_> {
     fn enter_entry(&mut self, entry_pc: usize, count: usize, function: &quench_runtime::bytecode::Function, completion: Completion,
         coverage: Coverage, numeric: bool, fault_poll: bool, parameters: &[ir::Value], registers_base: ir::Value, interrupt: ir::Value)
         -> Option<Box<[Type]>> {
-        let mut proven_types: Box<[Type]> = Box::default();
-    let pc = entry_pc;
-    let block = self.builder.create_block();
-    self.goto(block, &[]);
-    self.builder.switch_to_block(block);
-    self.begin_trips();
-    if !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
-        return None;
+        let pc = entry_pc;
+        let block = self.builder.create_block();
+        self.goto(block, &[]);
+        self.builder.switch_to_block(block);
+        self.begin_trips();
+        if !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
+            return None;
+        }
+        self.load_entry_window(count, function, completion, pc, registers_base);
+        let target = self.blocks.get(pc).copied().flatten()?;
+        let mut state = State::canonical(count);
+        if let Some(budget) = self.call_budget {
+            self.admit_call_budget(&state, pc, budget);
+        }
+        if numeric { self.enter_numeric_parameters(&mut state, pc, &parameters); }
+        if fault_poll {
+            self.admit_fault_poll(&state, pc, interrupt);
+        }
+        let proven_types = self.seed_proven_entry(&mut state, pc, function);
+        self.entry_conform(&mut state, pc, coverage);
+        self.hoist_proven_entry(&mut state, pc);
+        self.goto(target, &[]);
+        Some(proven_types)
     }
-    let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
-    for register in 0..count {
-        // A numeric entry's window holds its parameters alone; a scalar entry has none.
-        let in_window = match completion {
-            Completion::Scalar(_) => false,
-            Completion::Number => register < usize::from(function.params),
-            Completion::Body => register < usize::from(self.unit.caller_registers) && self.is_live(pc, register as Register),
-        };
-        let bits = if in_window {
-            self.raw_load(Lane::I64, regions::frame(), registers_base, register_offset(register as Register))
-        } else {
-            undefined
-        };
-        self.builder.def_var(self.registers.tagged[register], bits);
-    }
-    let target = self.blocks.get(pc).copied().flatten()?;
-    let mut state = State::canonical(count);
-    if let Some(budget) = self.call_budget {
-        // Every body edge is dominated by this admission. The closed region
-        // cannot change thread call depth before leaving to materialize.
-        let depth = self.unit.recovery_depth().max(1) as i64;
-        let admitted = self.raw_compare_imm(Relation::UnsignedGreaterEqual, budget, depth);
-        let miss = self.guard_exit(&state, pc as u32);
-        emit_js_guard(&mut self.builder, admitted, miss);
-    }
-    if numeric { self.enter_numeric_parameters(&mut state, pc, &parameters); }
-    if fault_poll {
-        // Publication lends a resumable page for this entire no-GC entry.
-        // If unavailable, leave before any guest effect through ordinary recovery.
-        let miss = self.guard_exit(&state, pc as u32);
+
+    /// Admits the entry when the publication's interrupt page is available. Publication lends a resumable page for this
+    /// entire no-GC entry. If unavailable, leave before any guest effect through ordinary recovery.
+    fn admit_fault_poll(&mut self, state: &State, pc: usize, interrupt: ir::Value) {
+        let miss = self.guard_exit(state, pc as u32);
         let available = self.raw_compare_imm(Relation::NotEqual, interrupt, 0);
         emit_js_guard(&mut self.builder, available, miss);
     }
-    // A proven entry's caller proved each argument has its parameter's entry type (`call_frames::call_target`), so the
-    // guards those types make are not run: the state holds them, and the entry conform proves them with no test. A
-    // shape is not held this way: its guard runs in every entry.
-    if self.vm.proven_entry {
+
+    /// Hoists the invariant reads of a region whose sole entry is this loop header. Such a region has no earlier source
+    /// edge on which to hoist them, so they are admitted on the native entry edge, before the header and every possible
+    /// loop effect. A failed entry proof declines the region (the lane runs the header itself), not an exit: the old
+    /// lowering's entry admission declines the same arrays. A bounded range reads its fields at their sites; hoisting them
+    /// to a shared entry guard would make every call leave at the entry.
+    fn hoist_proven_entry(&mut self, state: &mut State, pc: usize) {
+        self.proving_entry = true;
+        self.hoist_entry(state, pc);
+        self.proving_entry = false;
+    }
+
+    /// Admits the entry when the call budget covers the region's recovery depth. Every body edge is dominated by this
+    /// admission. The closed region cannot change thread call depth before leaving to materialize.
+    fn admit_call_budget(&mut self, state: &State, pc: usize, budget: ir::Value) {
+        let depth = self.unit.recovery_depth().max(1) as i64;
+        let admitted = self.raw_compare_imm(Relation::UnsignedGreaterEqual, budget, depth);
+        let miss = self.guard_exit(state, pc as u32);
+        emit_js_guard(&mut self.builder, admitted, miss);
+    }
+
+    /// Loads the entry's register window: the parameters of a numeric entry, the live caller registers of a body entry,
+    /// and `undefined` for every other register, each defined as its tagged variable.
+    fn load_entry_window(&mut self, count: usize, function: &quench_runtime::bytecode::Function, completion: Completion,
+        pc: usize, registers_base: ir::Value) {
+        let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
+        for register in 0..count {
+            // A numeric entry's window holds its parameters alone; a scalar entry has none.
+            let in_window = match completion {
+                Completion::Scalar(_) => false,
+                Completion::Number => register < usize::from(function.params),
+                Completion::Body => register < usize::from(self.unit.caller_registers) && self.is_live(pc, register as Register),
+            };
+            let bits = if in_window {
+                self.raw_load(Lane::I64, regions::frame(), registers_base, register_offset(register as Register))
+            } else {
+                undefined
+            };
+            self.builder.def_var(self.registers.tagged[register], bits);
+        }
+    }
+
+    /// Seeds a proven entry's argument types into `state` and returns them as the entry's proven types. A proven entry's
+    /// caller proved each argument has its parameter's entry type (`call_frames::call_target`), so the guards those types
+    /// make are not run: the state holds them, and the entry conform proves them with no test. A shape is not held this
+    /// way: its guard runs in every entry.
+    fn seed_proven_entry(&mut self, state: &mut State, pc: usize, function: &quench_runtime::bytecode::Function) -> Box<[Type]> {
+        if !self.vm.proven_entry {
+            return Box::default();
+        }
         let entered: Vec<Type> = self.facts.at(pc).map(|types| types.iter().copied().take(usize::from(function.params)).collect()).unwrap_or_default();
         for (index, ty) in entered.iter().copied().enumerate() {
             if !self.is_live(pc, index as Register) || ty.object_shape().is_some() { continue; }
             state.values[index] = RegisterFact { tagged: state.values[index].tagged, ..RegisterFact::definition(ty, Representation::Tagged) };
         }
-        proven_types = entered.into_boxed_slice();
-    }
-    self.entry_conform(&mut state, pc, coverage);
-    // A region whose sole entry is this loop header has no earlier source
-    // edge on which to hoist its invariant reads. Admit them on the native
-    // entry edge, before the header and every possible loop effect. A failed
-    // entry proof declines the region (the lane runs the header itself), not
-    // an exit: the old lowering's entry admission declines the same arrays.
-    // A bounded range reads its fields at their sites; hoisting them to a shared entry
-    // guard would make every call leave at the entry.
-    self.proving_entry = true;
-    self.hoist_entry(&mut state, pc);
-    self.proving_entry = false;
-    self.goto(target, &[]);
-        Some(proven_types)
+        entered.into_boxed_slice()
     }
 
     /// Walks the instructions of the selected region from its entry: each reachable lowered PC is lowered in order, and the
