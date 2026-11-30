@@ -4392,204 +4392,51 @@ impl Vm {
                 .map(Activation::frame_storage_bytes)
                 .sum::<usize>()
         );
+        let (mut run, states) = self.take_materialization(cx, &activations);
+        for (depth, ((activation, payload), state)) in activations.into_iter().zip(payloads).zip(states).enumerate() {
+            self.materialize_activation(&mut run, depth, activation, payload, state);
+        }
+        self.finish_materialization(cx, &mut run);
+    }
+
+    /// Takes the lane's stacks that materialization rebuilds the frames from, with each activation's state
+    /// (`ActivationState::of`), and the frame count before any frame is made.
+    fn take_materialization(&mut self, cx: *mut LaneContext, activations: &[Activation]) -> (MaterializeRun, Vec<ActivationState>) {
         let root = unsafe { (*cx).root };
-        let mut caller = root.caller_of_first(self.frames.len());
-        let mut steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
+        let caller = root.caller_of_first(self.frames.len());
+        let steps = std::mem::take(&mut self.lane_stack.steps).into_iter();
         let iterators = std::mem::take(&mut self.lane_stack.iterators);
         let scopes = std::mem::take(&mut self.lane_stack.with_objects);
         // Each frame holds the environment its eval promoted; the records go with the activations.
-        let _records = std::mem::take(&mut self.lane_stack.records);
-        let states = ActivationState::of(&activations, cx);
+        let records = std::mem::take(&mut self.lane_stack.records);
+        let states = ActivationState::of(activations, cx);
         // A deferred native's caller activations below its callback take the lane's outer
         // pending calls and executing program (`NativeBoundary`).
         let boundary = self.lane_stack.native_boundary.take();
         let before = self.frames.len();
-        for (depth, ((activation, payload), state)) in activations.into_iter().zip(payloads).zip(states).enumerate() {
-            let below = boundary.filter(|boundary| depth < boundary.activation);
-            if let Some(boundary) = boundary
-                && depth == boundary.activation
-            {
-                self.lane_stack.boundary_frames = Some(self.frames.len() - before);
-            }
-            // SAFETY: the pending calls and executing program outlive the lane run.
-            let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
-            let executing_program = below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
-            let program = state.program;
-            // Its frame belongs to its own program, which its push makes active; a call
-            // into another program sets the caller's aside as the general loop's push does.
-            self.set_active_program(program);
-            // SAFETY: the program store keeps the residual for the lane run.
-            let Some(code) = self.programs.residual(program).map(std::ptr::from_ref) else {
-                unreachable!("an activation runs a function of a program the store holds");
-            };
-            let code = unsafe { &*code };
-            let caller_program = (program != activation.caller_program()).then(|| {
-                // SAFETY: the general loop's executing program outlives the lane run.
-                let executing = unsafe { &mut *executing_program };
-                debug_assert_eq!(executing.id, activation.caller_program());
-                let retained = self.programs.get(program);
-                let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
-                    id: executing.id,
-                    retained: std::mem::replace(&mut executing.retained, retained),
-                };
-                executing.id = program;
-                saved
-            });
-            // SAFETY: a call record lies in its caller's view.
-            let mut call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
-            let (mut result, resume_pc) = activation.caller_resume(call_pc);
-            self.resume_caller_frame(root, depth, caller, resume_pc);
-            let count = usize::from(code.function(activation.function() as usize).registers);
-            // SAFETY: the activation's window holds its registers, which nothing writes until
-            // its frame takes them.
-            let window = unsafe { activation.window(count) };
-            let completion = match activation.script().map(|script| script.completion) {
-                Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
-                Some(Completion::SettlesPromise) => CallCompletion::Promise(self.settling_root(payload.settles())),
-                Some(Completion::AsyncRequest) => CallCompletion::AsyncRequest(self.settling_root(payload.settles())),
-                Some(Completion::ArrayStep) => {
-                    let step = steps.next().expect("each array step activation has its entry");
-                    CallCompletion::ArrayStep(Box::new(self.array_step_call(step.iteration, step.element, step.index)))
-                }
-                Some(Completion::ToWasm) => CallCompletion::ToWasm(payload.to_wasm().result),
-                other => match *activation.kind() {
-                    ActivationKind::WasmEntry { result, .. } => CallCompletion::WasmExport(result),
-                    _ => setters::frame_completion(other, payload),
-                },
-            };
-            // A native's callback is the entry frame of the loop that finishes it.
-            let to_native = body_calls::enters_as_frame(&mut self.lane_stack, &activation, self.frames.len());
-            let call_guard = match *activation.kind() {
-                // A windowed activation's frame is its owner's, which takes the iterators its loops pushed.
-                ActivationKind::Script(script) if script.completion.is_windowed() => {
-                    let owned = iterators.iter().filter(|(owner, _)| *owner == depth).map(|(_, iterator)| *iterator);
-                    let entered = scopes.iter().filter(|(owner, _)| *owner == depth).map(|(_, object)| *object);
-                    self.push_window_frame(root, &script, owned, entered);
-                    quench_runtime::stack::GuestCallGuard::enter().ok()
-                }
-                ActivationKind::Script(script) => {
-                    let argc = usize::from(script.argc);
-                    // A forwarding activation kept the values after its registers; any other
-                    // passed them all to parameter registers.
-                    let passed = if script.forwards {
-                        // SAFETY: the window holds the registers, then the `argc` kept values.
-                        &(unsafe { activation.window(count + argc) })[count..]
-                    } else if script.environment {
-                        // After its environment and locals (`activate_environment_in_lane`).
-                        let kept = count
-                            + usize::from(WINDOW_LOCALS)
-                            + usize::from(code.function(activation.function() as usize).locals);
-                        // SAFETY: the window holds them, then the `argc` kept values.
-                        &(unsafe { activation.window(kept + argc) })[kept..]
-                    } else {
-                        &window[..argc]
-                    };
-                    if script.completion == Completion::Forwarder {
-                        // The construction's skipped forwarding constructor becomes the frame
-                        // it would have been, pending at its forwarding call, whose dead
-                        // registers hold `undefined`; the method's frame runs inside it.
-                        // A native frame's is its descriptor's (`NativeFrames`), which no entry holds.
-                        // SAFETY: a native frame's callee outlives the run.
-                        let forwarder = unsafe { activation.callee.as_ref() }
-                            .map_or_else(|| payload.forwarder(), |callee| callee.forwarder)
-                            .expect("each forwarder activation has its skipped constructor");
-                        let constructor_registers = vec![
-                            Value::UNDEFINED;
-                            usize::from(code.function(forwarder.function as usize).registers)
-                        ];
-                        self.push_script_frame_with_registers(
-                            code,
-                            forwarder.function,
-                            forwarder.env,
-                            state.this,
-                            CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
-                            passed,
-                            &constructor_registers,
-                        );
-                        pending.push(PendingGeneralCall {
-                            caller,
-                            caller_cursor: None,
-                            call_pc: call_pc as u32,
-                            destination: result & quench_runtime::bytecode::REGISTER_MASK,
-                            completion: CallCompletion::Constructor(state.this),
-                            returns: result & quench_runtime::bytecode::RETURN_REGISTER != 0,
-                            call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
-                            caller_program: None,
-                        });
-                        caller = caller.wrapping_add(1);
-                        call_pc = forwarder.method.call_pc as usize;
-                        result = forwarder.method.call_result;
-                        self.frames[caller].pc = call_pc + 1;
-                        self.frames[caller].pc_is_resume = true;
-                    }
-                    self.push_script_frame_with_registers(
-                        code,
-                        activation.function(),
-                        state.env,
-                        state.this,
-                        if script.completion.constructs() {
-                            CallContext::user_function(activation.function(), script.callee).constructed()
-                        } else {
-                            CallContext::user_function(activation.function(), script.callee)
-                        },
-                        passed,
-                        window,
-                    );
-                    if script.environment {
-                        self.materialize_environment_frame(code, &activation, (program, state.env, state.this), argc);
-                    }
-                    // Its frame closes the iterators its loops pushed (`LaneStack::iterators`).
-                    let frame = self.frames.last_mut().expect("the activation pushed a frame");
-                    frame.active_iterators.extend(
-                        iterators.iter().filter(|(owner, _)| *owner == depth).map(|(_, iterator)| *iterator),
-                    );
-                    // The scope chain it entered sits on the VM's scope stack above its base.
-                    self.with_stack.extend(scopes.iter().filter(|(owner, _)| *owner == depth).map(|(_, object)| *object));
-                    // The activation counted within `LaneStack::activation_limit`; its frame
-                    // takes the guest-call guard its push would have.
-                    quench_runtime::stack::GuestCallGuard::enter().ok()
-                }
-                ActivationKind::Native => unreachable!("native frames link before the activations become frames"),
-                ActivationKind::Wasm { .. } => {
-                    // The lane reserved this payload while it was frameless; its materialized
-                    // frame holds the same weighted guard until the call returns.
-                    let env = self.frames[caller].env;
-                    Some(self.push_wasm_frame_with_registers(code, env, activation.function(), window))
-                }
-                // The export's frame, as `lane_wasm_export_frame` pushes it when it cannot
-                // activate the callee: over the instance environment, with the pending call
-                // that converts its result.
-                ActivationKind::WasmEntry { instance, .. } => {
-                    Some(self.push_wasm_frame_with_registers(code, instance, activation.function(), window))
-                }
-            };
-            if !to_native {
-                pending.push(PendingGeneralCall {
-                    caller,
-                    caller_cursor: None,
-                    call_pc: call_pc as u32,
-                    destination: result & quench_runtime::bytecode::REGISTER_MASK,
-                    completion,
-                    returns: result & quench_runtime::bytecode::RETURN_REGISTER != 0,
-                    call_guard,
-                    caller_program,
-                });
-            }
-            caller = caller.wrapping_add(1);
-        }
-        debug_assert!(steps.next().is_none(), "every array step belongs to an activation");
-        if let Some(boundary) = boundary {
+        (MaterializeRun { cx, root, caller, steps, iterators, scopes, records, boundary, before }, states)
+    }
+
+    /// Ends a materialization: a deferred native's caller frames are its boundary's, the lane's values are
+    /// cleared, and the lane continues in the innermost frame.
+    fn finish_materialization(&mut self, cx: *mut LaneContext, run: &mut MaterializeRun) {
+        debug_assert!(run.steps.next().is_none(), "every array step belongs to an activation");
+        if let Some(boundary) = run.boundary {
             // The native's caller is now the innermost of its activations' frames, as when
             // its deferred call is observed (`materialize_deferred_lane_now`).
-            let added = *self.lane_stack.boundary_frames.get_or_insert(self.frames.len() - before);
+            let added = *self.lane_stack.boundary_frames.get_or_insert(self.frames.len() - run.before);
             let natives = boundary.natives.min(self.realm.promise.active_native.len());
             self.shift_beside_natives(natives, boundary.deferred.frames, added);
         }
         self.lane_stack.values.clear();
         // The frames now hold the guards the activations were counted against.
         self.lane_stack.refresh_activation_limit();
-        // The lane continues in the innermost frame, whose register file the general path's
-        // register access names from now on (`enter_frame_in_lane`).
+        self.enter_innermost_frame(cx, run.caller);
+    }
+
+    /// Makes the lane continue in frame `caller`, the innermost, whose register file the general path's
+    /// register access names from now on (`enter_frame_in_lane`).
+    fn enter_innermost_frame(&mut self, cx: *mut LaneContext, caller: usize) {
         let registers = Registers(self.frames[caller].registers.as_mut_ptr());
         self.active_registers = registers.0;
         unsafe {
@@ -4602,8 +4449,228 @@ impl Vm {
             (*cx).instance = Value::DELETED;
             (*cx).registers.set_capture(std::ptr::null());
             (*cx).outer = NO_OUTER_WALK;
-        (*cx).root_walk = NO_OUTER_WALK;
+            (*cx).root_walk = NO_OUTER_WALK;
         }
+    }
+
+    /// Makes the frame of `activation`, the `depth`th of the lane's activations from the bottom, and its
+    /// pending call from the record its caller frame holds (`run.caller`, then the frame after it).
+    fn materialize_activation(&mut self, run: &mut MaterializeRun, depth: usize, activation: Activation, payload: SidePayload, state: ActivationState) {
+        let cx = run.cx;
+        let below = run.boundary.filter(|boundary| depth < boundary.activation);
+        self.note_boundary_frame(run, depth);
+        // SAFETY: the pending calls and executing program outlive the lane run.
+        let pending = unsafe { &mut *below.map_or((*cx).pending, |boundary| boundary.pending) };
+        let executing_program = below.map_or(unsafe { (*cx).executing }, |boundary| boundary.executing);
+        let program = state.program;
+        let code = self.activation_code(program);
+        let caller_program = self.activation_caller_program(executing_program, &activation, program);
+        // SAFETY: a call record lies in its caller's view.
+        let call_pc = unsafe { pc_in_view(activation.caller_base(), activation.call()) };
+        let (result, resume_pc) = activation.caller_resume(call_pc);
+        self.resume_caller_frame(run.root, depth, run.caller, resume_pc);
+        let count = usize::from(code.function(activation.function() as usize).registers);
+        // SAFETY: the activation's window holds its registers, which nothing writes until
+        // its frame takes them.
+        let window = unsafe { activation.window(count) };
+        let completion = self.activation_completion(&mut run.steps, &activation, payload, state);
+        let to_native = body_calls::enters_as_frame(&mut self.lane_stack, &activation, self.frames.len());
+        let frame = ActivationFrame { depth, code, activation: &activation, payload, state, count, window };
+        let mut ret = ReturnRecord { caller: run.caller, call_pc, result };
+        let call_guard = self.push_activation_frame(run, &frame, pending, &mut ret);
+        if !to_native {
+            pending.push(PendingGeneralCall {
+                caller: ret.caller,
+                caller_cursor: None,
+                call_pc: ret.call_pc as u32,
+                destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+                completion,
+                returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
+                call_guard,
+                caller_program,
+            });
+        }
+        run.caller = ret.caller.wrapping_add(1);
+    }
+
+    /// Notes a boundary activation's frame: the frames materialized from the boundary's activation up are
+    /// the native's caller's, counted from the frames the materialization began with (`NativeBoundary`).
+    fn note_boundary_frame(&mut self, run: &MaterializeRun, depth: usize) {
+        if let Some(boundary) = run.boundary
+            && depth == boundary.activation
+        {
+            self.lane_stack.boundary_frames = Some(self.frames.len() - run.before);
+        }
+    }
+
+    /// Makes `program` the active program, which an activation's frame belongs to and its push makes active,
+    /// and gives its residual: a call into another program sets the caller's aside as the general loop's push does.
+    fn activation_code<'a>(&mut self, program: ProgramId) -> &'a ResidualProgram {
+        self.set_active_program(program);
+        // SAFETY: the program store keeps the residual for the lane run.
+        let Some(code) = self.programs.residual(program).map(std::ptr::from_ref) else {
+            unreachable!("an activation runs a function of a program the store holds");
+        };
+        unsafe { &*code }
+    }
+
+    /// The program a materialized activation's caller ran in, set aside when the activation runs another
+    /// program (`SavedProgram`), with the executing program taking the activation's.
+    fn activation_caller_program(&mut self, executing_program: *mut quench_runtime::vm::dispatch_frame::ExecutingProgram, activation: &Activation, program: ProgramId) -> Option<quench_runtime::vm::dispatch_frame::SavedProgram> {
+        (program != activation.caller_program()).then(|| {
+            // SAFETY: the general loop's executing program outlives the lane run.
+            let executing = unsafe { &mut *executing_program };
+            debug_assert_eq!(executing.id, activation.caller_program());
+            let retained = self.programs.get(program);
+            let saved = quench_runtime::vm::dispatch_frame::SavedProgram {
+                id: executing.id,
+                retained: std::mem::replace(&mut executing.retained, retained),
+            };
+            executing.id = program;
+            saved
+        })
+    }
+
+    /// The completion of a materialized activation's frame, which its kind and side payload name.
+    fn activation_completion(&mut self, steps: &mut std::vec::IntoIter<LaneArrayStep>, activation: &Activation, payload: SidePayload, state: ActivationState) -> CallCompletion {
+        match activation.script().map(|script| script.completion) {
+            Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
+            Some(Completion::SettlesPromise) => CallCompletion::Promise(self.settling_root(payload.settles())),
+            Some(Completion::AsyncRequest) => CallCompletion::AsyncRequest(self.settling_root(payload.settles())),
+            Some(Completion::ArrayStep) => {
+                let step = steps.next().expect("each array step activation has its entry");
+                CallCompletion::ArrayStep(Box::new(self.array_step_call(step.iteration, step.element, step.index)))
+            }
+            Some(Completion::ToWasm) => CallCompletion::ToWasm(payload.to_wasm().result),
+            other => match *activation.kind() {
+                ActivationKind::WasmEntry { result, .. } => CallCompletion::WasmExport(result),
+                _ => setters::frame_completion(other, payload),
+            },
+        }
+    }
+
+    /// The frame of a materialized activation, by its kind; its guest-call guard, which the pending call takes.
+    fn push_activation_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) -> Option<quench_runtime::stack::GuestCallGuard> {
+        match *frame.activation.kind() {
+            // A windowed activation's frame is its owner's, which takes the iterators its loops pushed.
+            ActivationKind::Script(script) if script.completion.is_windowed() => self.push_windowed_frame(run, frame, script),
+            ActivationKind::Script(script) => self.push_script_frame(run, frame, script, pending, ret),
+            ActivationKind::Native => unreachable!("native frames link before the activations become frames"),
+            ActivationKind::Wasm { .. } => {
+                // The lane reserved this payload while it was frameless; its materialized
+                // frame holds the same weighted guard until the call returns.
+                let env = self.frames[run.caller].env;
+                Some(self.push_wasm_frame_with_registers(frame.code, env, frame.activation.function(), frame.window))
+            }
+            // The export's frame, as `lane_wasm_export_frame` pushes it when it cannot
+            // activate the callee: over the instance environment, with the pending call
+            // that converts its result.
+            ActivationKind::WasmEntry { instance, .. } => {
+                Some(self.push_wasm_frame_with_registers(frame.code, instance, frame.activation.function(), frame.window))
+            }
+        }
+    }
+
+    /// The frame of a windowed script activation, which is its owner's: it takes the iterators and scope
+    /// objects its loops pushed, and its guest-call guard.
+    fn push_windowed_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, script: ScriptActivation) -> Option<quench_runtime::stack::GuestCallGuard> {
+        let owned = run.iterators.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, iterator)| *iterator);
+        let entered = run.scopes.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, object)| *object);
+        self.push_window_frame(run.root, &script, owned, entered);
+        quench_runtime::stack::GuestCallGuard::enter().ok()
+    }
+
+    /// The values a script activation passes its frame's parameters: a forwarding activation kept them after
+    /// its registers, one with an environment after its environment and locals, and any other passed them
+    /// from the front of its window.
+    fn passed_values<'a>(frame: &ActivationFrame<'a>, script: ScriptActivation) -> &'a [Value] {
+        let argc = usize::from(script.argc);
+        if script.forwards {
+            // SAFETY: the window holds the registers, then the `argc` kept values.
+            &(unsafe { frame.activation.window(frame.count + argc) })[frame.count..]
+        } else if script.environment {
+            // After its environment and locals (`activate_environment_in_lane`).
+            let kept = frame.count
+                + usize::from(WINDOW_LOCALS)
+                + usize::from(frame.code.function(frame.activation.function() as usize).locals);
+            // SAFETY: the window holds them, then the `argc` kept values.
+            &(unsafe { frame.activation.window(kept + argc) })[kept..]
+        } else {
+            &frame.window[..argc]
+        }
+    }
+
+    /// The frame of a script activation that is not windowed: a construction's forwarder first makes its
+    /// skipped constructor's frame, then the activation's own, with its environment, iterators and scope objects.
+    fn push_script_frame(&mut self, run: &MaterializeRun, frame: &ActivationFrame, script: ScriptActivation, pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) -> Option<quench_runtime::stack::GuestCallGuard> {
+        let argc = usize::from(script.argc);
+        let passed = Self::passed_values(frame, script);
+        if script.completion == Completion::Forwarder {
+            self.push_forwarder_frame(frame, passed, pending, ret);
+        }
+        self.push_script_frame_with_registers(
+            frame.code,
+            frame.activation.function(),
+            frame.state.env,
+            frame.state.this,
+            if script.completion.constructs() {
+                CallContext::user_function(frame.activation.function(), script.callee).constructed()
+            } else {
+                CallContext::user_function(frame.activation.function(), script.callee)
+            },
+            passed,
+            frame.window,
+        );
+        if script.environment {
+            self.materialize_environment_frame(frame.code, frame.activation, (frame.state.program, frame.state.env, frame.state.this), argc);
+        }
+        // Its frame closes the iterators its loops pushed (`LaneStack::iterators`).
+        let pushed = self.frames.last_mut().expect("the activation pushed a frame");
+        pushed.active_iterators.extend(run.iterators.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, iterator)| *iterator));
+        // The scope chain it entered sits on the VM's scope stack above its base.
+        self.with_stack.extend(run.scopes.iter().filter(|(owner, _)| *owner == frame.depth).map(|(_, object)| *object));
+        // The activation counted within `LaneStack::activation_limit`; its frame
+        // takes the guest-call guard its push would have.
+        quench_runtime::stack::GuestCallGuard::enter().ok()
+    }
+
+    /// A construction's forwarder activation becomes the frame its forwarding constructor would have been,
+    /// pending at its forwarding call, whose dead registers hold `undefined`; the method's frame then runs
+    /// inside it, so the return record moves to the method's call.
+    fn push_forwarder_frame(&mut self, frame: &ActivationFrame, passed: &[Value], pending: &mut Vec<PendingGeneralCall>, ret: &mut ReturnRecord) {
+        // A native frame's is its descriptor's (`NativeFrames`), which no entry holds.
+        // SAFETY: a native frame's callee outlives the run.
+        let forwarder = unsafe { frame.activation.callee.as_ref() }
+            .map_or_else(|| frame.payload.forwarder(), |callee| callee.forwarder)
+            .expect("each forwarder activation has its skipped constructor");
+        let constructor_registers = vec![
+            Value::UNDEFINED;
+            usize::from(frame.code.function(forwarder.function as usize).registers)
+        ];
+        self.push_script_frame_with_registers(
+            frame.code,
+            forwarder.function,
+            forwarder.env,
+            frame.state.this,
+            CallContext::user_function(forwarder.function, forwarder.callee).constructed(),
+            passed,
+            &constructor_registers,
+        );
+        pending.push(PendingGeneralCall {
+            caller: ret.caller,
+            caller_cursor: None,
+            call_pc: ret.call_pc as u32,
+            destination: ret.result & quench_runtime::bytecode::REGISTER_MASK,
+            completion: CallCompletion::Constructor(frame.state.this),
+            returns: ret.result & quench_runtime::bytecode::RETURN_REGISTER != 0,
+            call_guard: quench_runtime::stack::GuestCallGuard::enter().ok(),
+            caller_program: None,
+        });
+        ret.caller = ret.caller.wrapping_add(1);
+        ret.call_pc = forwarder.method.call_pc as usize;
+        ret.result = forwarder.method.call_result;
+        self.frames[ret.caller].pc = ret.call_pc + 1;
+        self.frames[ret.caller].pc_is_resume = true;
     }
 
     /// Gives the frame an environment activation became its environment and locals: the frame its
@@ -8245,19 +8312,7 @@ impl Vm {
         let cx: *mut LaneContext = site.cx.cast();
         // The native runs from the lane's frame, the innermost, with no activation above it:
         // `call_native_in_lane` made them frames, and only this run makes more.
-        if site.frames != self.frames.len()
-            || context_in_lane() != cx
-            || self.lane_stack.activation_count() != 0
-            || self.lane_deferred.is_some()
-            || self.with_scope_entered
-        {
-            return None;
-        }
-        // SAFETY: the lane's context lives while its native runs; nothing else accesses it.
-        // A due collection runs on the general path, whose safepoints take it; the lane's
-        // floor, set for the native's caller, bounds this run's stack as it bounds the lane's
-        // own calls (`LANE_STACK_SLACK`).
-        if !self.lane_stack.admits_program(unsafe { (*cx).program }) || self.collection_due() {
+        if self.native_callback_refused(site, cx) {
             return None;
         }
         // Each nested run takes native stack, as the general loop's would (`Vm::enter_stack`),
@@ -8265,78 +8320,117 @@ impl Vm {
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         // A collection since the lane entered retires the targets it resolved.
         self.lane_stack.enter_generation((self.cache_epochs.gc, self.realm.globals));
-        // Another program's callee (a library's function a benchmark's native call reaches)
-        // runs as that program's activation, whose completion leaves the program to re-enter.
-        let (target, crosses) = match script_target_in_lane(cx, callee) {
-            Some(target) => (target, false),
-            None => cross_callback_target_in_lane(cx, callee)?,
-        };
+        let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active_registers;
+        let (mut run, start) = self.start_native_callback(cx, site, &target, this, args, crosses)?;
+        let outcome = self.run_native_callback(cx, &mut run, site, &target, crosses, start);
+        self.end_callback_run(run, registers);
+        Some(outcome)
+    }
+
+    /// Makes a native callback's run over the lane's copy and pushes its activation at `start`; `None` when
+    /// the push found no room, after the callers are restored.
+    fn start_native_callback(&mut self, cx: *mut LaneContext, site: LaneNativeCall, target: &ScriptCallTarget, this: Value, args: &[Value], crosses: bool) -> Option<(CallbackRun, Ip)> {
         // SAFETY: as above; the context holds no drop glue. A completion to the native restores
         // the state of the native's caller (`restore_caller_in_lane`), so only an exit, which makes
         // frames, writes the copy back.
         let saved = unsafe { std::ptr::read(cx) };
-        let (code, program) = (saved.code, saved.program);
-        let mut pending = self.pending_call_stacks.pop().unwrap_or_default();
-        let mut executing = quench_runtime::vm::dispatch_frame::ExecutingProgram { id: program, retained: None };
-        unsafe {
-            (*cx).pending = &mut pending;
-            (*cx).executing = &mut executing;
-        }
-        let Some(start) = push_callback_in_lane(cx, site.call, &target, args, this, crosses) else {
-            unsafe {
-                (*cx).pending = saved.pending;
-                (*cx).executing = saved.executing;
-            }
-            self.pending_call_stacks.push(pending);
+        let mut run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
+        run.point_lane_at_run(cx);
+        let Some(start) = push_callback_in_lane(cx, site.call, target, args, this, crosses) else {
+            run.restore_callers(cx);
+            self.pending_call_stacks.push(run.pending);
             return None;
         };
+        Some((run, start))
+    }
+
+    /// The outcome of a native callback's activations, run from `start`: a return restores the native's caller,
+    /// and an exit finishes the callback's frames (`finish_native_callback`).
+    fn run_native_callback(&mut self, cx: *mut LaneContext, run: &mut CallbackRun, site: LaneNativeCall, target: &ScriptCallTarget, crosses: bool, start: Ip) -> Result<Value, JsError> {
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
-        let outcome = match self.lane_completion.take_native_returned() {
+        match self.lane_completion.take_native_returned() {
             Some(value) => {
-                unsafe {
-                    (*cx).pending = saved.pending;
-                    (*cx).executing = saved.executing;
-                }
+                run.restore_callers(cx);
                 if crosses {
-                    enter_program_in_lane(cx, program);
+                    enter_program_in_lane(cx, run.program);
                 }
                 Ok(value)
             }
-            None => {
-                // SAFETY: handlers only return records of the active view.
-                let pc = unsafe { record_pc(cx, exit) } as usize;
-                // The callback's frame runs in its own program, which the general loop
-                // finishes it in.
-                let code = if crosses {
-                    self.programs.residual(target.program()).map_or(code, std::ptr::from_ref)
-                } else {
-                    code
-                };
-                self.materialize_lane_exit(cx);
-                let frame = unsafe { (*cx).frame() };
-                debug_assert!(frame >= site.frames, "the callback's activation became a frame");
-                self.frames[frame].pc = pc;
-                let raised = self.lane_completion.take_raised();
-                // SAFETY: as above.
-                unsafe { restore_context_in_lane(cx, saved) };
-                // SAFETY: the lane's program outlives its run.
-                let code = unsafe { &*code };
-                let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
-                let result = self.run_frames_after_lane_exit(code, frame, &mut pending, exited);
-                debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
-                self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
-            }
-        };
-        pending.clear();
-        self.pending_call_stacks.push(pending);
-        self.active_registers = registers;
-        if self.active_program != program {
-            self.set_active_program(program);
+            None => self.finish_native_callback(cx, run, site, target, crosses, exit),
         }
-        Some(outcome)
+    }
+
+
+    /// Ends a callback's run in the lane: its pending calls return to the stack they came from, and the lane's
+    /// registers and program are its caller's again.
+    fn end_callback_run(&mut self, mut run: CallbackRun, registers: *mut Value) {
+        run.pending.clear();
+        self.pending_call_stacks.push(run.pending);
+        self.active_registers = registers;
+        if self.active_program != run.program {
+            self.set_active_program(run.program);
+        }
+    }
+
+    /// Whether a native's lane callback must not run from `site` in `cx`: the native's frame is not the innermost,
+    /// or an activation, deferred call or scope lies above it, the lane's program is not admitted, or a
+    /// collection is due (the general path takes its safepoints).
+    fn native_callback_refused(&self, site: LaneNativeCall, cx: *mut LaneContext) -> bool {
+        // SAFETY: the lane's context lives while its native runs; nothing else accesses it.
+        // A due collection runs on the general path, whose safepoints take it; the lane's
+        // floor, set for the native's caller, bounds this run's stack as it bounds the lane's
+        // own calls (`LANE_STACK_SLACK`).
+        site.frames != self.frames.len()
+            || context_in_lane() != cx
+            || self.lane_stack.activation_count() != 0
+            || self.lane_deferred.is_some()
+            || self.with_scope_entered
+            || !self.lane_stack.admits_program(unsafe { (*cx).program })
+            || self.collection_due()
+    }
+
+    /// The outcome of a native callback's run that exits without its return: its activations became
+    /// frames, and the callback's is the entry frame of the general loop that finishes the call
+    /// (`Vm::run_frames_after_lane_exit`), as a general call of it would have run it.
+    fn finish_native_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        run: &mut CallbackRun,
+        site: LaneNativeCall,
+        target: &ScriptCallTarget,
+        crosses: bool,
+        exit: Ip,
+    ) -> Result<Value, JsError> {
+        // SAFETY: handlers only return records of the active view.
+        let pc = unsafe { record_pc(cx, exit) } as usize;
+        // The callback's frame runs in its own program, which the general loop
+        // finishes it in.
+        let code = if crosses {
+            self.programs.residual(target.program()).map_or(run.saved.code, std::ptr::from_ref)
+        } else {
+            run.saved.code
+        };
+        self.materialize_lane_exit(cx);
+        let frame = unsafe { (*cx).frame() };
+        debug_assert!(frame >= site.frames, "the callback's activation became a frame");
+        self.frames[frame].pc = pc;
+        let raised = self.lane_completion.take_raised();
+        // SAFETY: as above; the copy holds no drop glue.
+        unsafe { restore_context_in_lane(cx, std::ptr::read(&run.saved)) };
+        // SAFETY: the lane's program outlives its run.
+        let code = unsafe { &*code };
+        // The run is over, so the executing program it left is the one the general loop resumes.
+        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
+            id: run.executing.id,
+            retained: run.executing.retained.take(),
+        };
+        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+        let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
+        debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
+        self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
     }
 
     /// `Vm::call_value` of `callee` from a native running beside the lane's activations
@@ -8357,18 +8451,7 @@ impl Vm {
         if !self.execution_mode.allows_dynamic_execution() { return None; }
         let deferred = self.lane_deferred?;
         let cx: *mut LaneContext = deferred.cx.cast();
-        if deferred.frames != self.frames.len()
-            || context_in_lane() != cx
-            // Spills on purpose: the callback's trampoline header must be the only one, so a
-            // header naming the trampoline already becomes a record (one-frame-one-call.md F2c).
-            || self.lane_stack.activations().is_empty()
-            || self.lane_stack.native_boundary.is_some()
-            || self.with_scope_entered
-        {
-            return None;
-        }
-        // SAFETY: as `lane_native_callback`'s.
-        if !self.lane_stack.admits_program(unsafe { (*cx).program }) || self.collection_due() {
+        if !self.deferred_callback_admitted(deferred, cx) {
             return None;
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
@@ -8380,121 +8463,177 @@ impl Vm {
         }
         let this = call_this_in_lane(self, &target, receiver)?;
         let registers = self.active_registers;
+        let (run, lower, start) = self.start_deferred_callback(cx, deferred, &target, this, args)?;
+        Some(self.run_deferred_callback(cx, deferred, run, lower, start, registers))
+    }
+
+    /// Makes a deferred callback's run over the lane's copy and pushes its activation at `start` above the
+    /// caller's `lower` activations; `None` when the push found no room, after the deferred call is abandoned.
+    fn start_deferred_callback(&mut self, cx: *mut LaneContext, deferred: DeferredLaneCall, target: &ScriptCallTarget, this: Value, args: &[Value]) -> Option<(CallbackRun, usize, Ip)> {
         // SAFETY: as `native_callback_in_lane`'s; the copy is the innermost caller activation's
         // state, which an in-lane completion restores and an exit rebuilds as a frame's.
         let saved = unsafe { std::ptr::read(cx) };
-        let (code, program) = (saved.code, saved.program);
         // SAFETY: the deferred call's record lies in the caller activation's view.
         let call = unsafe { saved.base.add(deferred.call_pc) };
         let lower = self.lane_stack.activation_count();
-        let Some(start) = push_callback_in_lane(cx, call, &target, args, this, false) else {
-            // A push that found no room made the activations frames, as the native's
-            // observation of the frame stack would have.
-            if self.frames.len() != deferred.frames {
-                self.lane_deferred = None;
-                self.resume_deferred_caller(deferred.call_pc, deferred.frames);
-            }
+        let Some(start) = push_callback_in_lane(cx, call, target, args, this, false) else {
+            self.abandon_deferred_callback(deferred);
             return None;
         };
         // The callback's activation is made: a materialization from now on gives the
         // caller's activations the outer pending calls and executing program.
-        let mut pending = self.pending_call_stacks.pop().unwrap_or_default();
-        let mut executing = quench_runtime::vm::dispatch_frame::ExecutingProgram { id: program, retained: None };
-        unsafe {
-            (*cx).pending = &mut pending;
-            (*cx).executing = &mut executing;
+        let run = CallbackRun::new(saved, self.pending_call_stacks.pop().unwrap_or_default());
+        Some((run, lower, start))
+    }
+
+    /// A deferred callback whose push found no room: the activations it would have made are frames, as the
+    /// native's observation of the frame stack would have them.
+    fn abandon_deferred_callback(&mut self, deferred: DeferredLaneCall) {
+        if self.frames.len() != deferred.frames {
+            self.lane_deferred = None;
+            self.resume_deferred_caller(deferred.call_pc, deferred.frames);
         }
-        self.lane_stack.native_boundary =
-            Some(NativeBoundary {
-                activation: lower,
-                pending: saved.pending,
-                executing: saved.executing,
-                deferred,
-                natives: self.realm.promise.active_native.len(),
-            });
+    }
+
+    /// Runs a deferred callback's activation, started at `start` above its caller's `lower` activations, with
+    /// the native's boundary open: it completes in the lane, or its exit finishes as frames.
+    fn run_deferred_callback(&mut self, cx: *mut LaneContext, deferred: DeferredLaneCall, mut run: CallbackRun, lower: usize, start: Ip, registers: *mut Value) -> Result<Value, JsError> {
+        run.point_lane_at_run(cx);
+        self.lane_stack.native_boundary = Some(NativeBoundary {
+            activation: lower,
+            pending: run.saved.pending,
+            executing: run.saved.executing,
+            deferred,
+            natives: self.realm.promise.active_native.len(),
+        });
         // A callback of a native an earlier callback's frames run nests its own boundary.
         let outer_boundary_frames = self.lane_stack.boundary_frames.take();
         // A native the callback calls defers in its own turn, with its own window.
-        self.lane_deferred = None; let window = self.running_window.take();
+        self.lane_deferred = None;
+        let window = self.running_window.take();
         unsafe { (*cx).memory = MemoryView::script(cx) };
         let exit = dispatch_in_lane(cx, start);
         let returned = self.lane_completion.take_native_returned();
-        let mut boundary_frames = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
-        let outcome = match (returned, boundary_frames) {
+        let boundary_frames = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames);
+        if let (Some(value), None) = (returned, boundary_frames) {
             // Completed in the lane above its caller's activations: the call stays deferred.
-            (Some(value), None) => {
-                self.lane_stack.native_boundary = None;
-                unsafe {
-                    (*cx).pending = saved.pending;
-                    (*cx).executing = saved.executing;
-                }
-                self.lane_deferred = Some(deferred); self.running_window = window;
-                Ok(value)
-            }
-            (returned, _) => {
-                let exit_pc = returned.is_none().then(|| {
-                    // SAFETY: handlers only return records of the active view.
-                    let pc = unsafe { record_pc(cx, exit) } as usize;
-                    self.lane_stack.boundary_frames = None;
-                    self.materialize_lane_exit(cx);
-                    if let Some(made) = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames) {
-                        boundary_frames = Some(made);
-                    }
-                    let frame = unsafe { (*cx).frame() };
-                    self.frames[frame].pc = pc;
-                    frame
-                });
-                // The caller's activations are frames: the lane continues in the innermost,
-                // the native's caller, once the callback's frames finish.
-                let caller = deferred.frames
-                    + boundary_frames.expect("the caller's activations became frames above the native's")
-                    - 1;
-                self.lane_stack.native_boundary = None;
-                // SAFETY: as above; the copy is restored before the general loop runs, as
-                // `native_callback_in_lane`'s is, then made the caller frame's.
-                unsafe {
-                    restore_context_in_lane(cx, saved);
-                    let frame_registers = Registers(self.frames[caller].registers.as_mut_ptr());
-                    (*cx).root = LaneRoot::Frame(caller);
-                    (*cx).registers = frame_registers;
-                    let this = self.frame_lane_this(caller);
-                    note_frame_this(cx, self, caller, this);
-                    frame_registers.set_this(this);
-                    frame_registers.set_env(Value::DELETED);
-                    (*cx).registers.set_capture(std::ptr::null());
-                    (*cx).outer = NO_OUTER_WALK;
-        (*cx).root_walk = NO_OUTER_WALK;
-                    (*cx).memory = MemoryView::script(cx);
-                }
-                let result = match (returned, exit_pc) {
-                    (Some(value), _) => Ok(value),
-                    (None, Some(frame)) => {
-                        let raised = self.lane_completion.take_raised();
-                        // SAFETY: the lane's program outlives its run.
-                        let code = unsafe { &*code };
-                        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
-                        let result = self.run_frames_after_lane_exit(code, frame, &mut pending, exited);
-                        self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
-                    }
-                    (None, None) => unreachable!("an exit records its frame"),
-                };
-                pending.clear();
-                self.pending_call_stacks.push(std::mem::take(&mut pending));
-                self.active_registers = self.frames[caller].registers.as_mut_ptr();
-                if self.active_program != program {
-                    self.set_active_program(program);
-                }
-                return Some(result);
-            }
-        };
-        pending.clear();
-        self.pending_call_stacks.push(pending);
-        self.active_registers = registers;
-        if self.active_program != program {
-            self.set_active_program(program);
+            self.lane_stack.native_boundary = None;
+            run.restore_callers(cx);
+            self.lane_deferred = Some(deferred);
+            self.running_window = window;
+            self.end_callback_run(run, registers);
+            return Ok(value);
         }
-        Some(outcome)
+        self.finish_deferred_callback(cx, &mut run, deferred, exit, returned, boundary_frames, outer_boundary_frames)
     }
+
+
+    /// The frame a deferred callback's exit records, and the boundary's frames it made (`boundary_frames`), which
+    /// its materialization counts from the frames it began with.
+    fn exit_deferred_callback(&mut self, cx: *mut LaneContext, exit: Ip, boundary_frames: &mut Option<usize>, outer_boundary_frames: Option<usize>) -> usize {
+        // SAFETY: handlers only return records of the active view.
+        let pc = unsafe { record_pc(cx, exit) } as usize;
+        self.lane_stack.boundary_frames = None;
+        self.materialize_lane_exit(cx);
+        if let Some(made) = std::mem::replace(&mut self.lane_stack.boundary_frames, outer_boundary_frames) {
+            *boundary_frames = Some(made);
+        }
+        let frame = unsafe { (*cx).frame() };
+        self.frames[frame].pc = pc;
+        frame
+    }
+
+    /// Makes the lane's context the caller frame's: the copy of the native's caller is restored before the general
+    /// loop runs, as `native_callback_in_lane`'s is, and the frame's registers, root and receiver are then set.
+    fn restore_deferred_caller(&mut self, cx: *mut LaneContext, run: &CallbackRun, caller: usize) {
+        // SAFETY: as above; the copy is restored before the general loop runs, as
+        // `native_callback_in_lane`'s is, then made the caller frame's.
+        unsafe {
+            restore_context_in_lane(cx, std::ptr::read(&run.saved));
+            let frame_registers = Registers(self.frames[caller].registers.as_mut_ptr());
+            (*cx).root = LaneRoot::Frame(caller);
+            (*cx).registers = frame_registers;
+            let this = self.frame_lane_this(caller);
+            note_frame_this(cx, self, caller, this);
+            frame_registers.set_this(this);
+            frame_registers.set_env(Value::DELETED);
+            (*cx).registers.set_capture(std::ptr::null());
+            (*cx).outer = NO_OUTER_WALK;
+            (*cx).root_walk = NO_OUTER_WALK;
+            (*cx).memory = MemoryView::script(cx);
+        }
+    }
+
+    /// The result of a deferred callback's run: its return, or, after an exit, the callback's frame completes in
+    /// the general loop from the exit (`run_frames_after_lane_exit`).
+    fn deferred_result(&mut self, run: &mut CallbackRun, returned: Option<Value>, exit_pc: Option<usize>) -> Result<Value, JsError> {
+        match (returned, exit_pc) {
+            (Some(value), _) => Ok(value),
+            (None, Some(frame)) => {
+                let raised = self.lane_completion.take_raised();
+                // SAFETY: the lane's program outlives its run.
+                let code = unsafe { &*run.saved.code };
+                let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
+                    id: run.executing.id,
+                    retained: run.executing.retained.take(),
+                };
+                let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+                let result = self.run_frames_after_lane_exit(code, frame, &mut run.pending, exited);
+                self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
+            }
+            (None, None) => unreachable!("an exit records its frame"),
+        }
+    }
+
+
+    /// Whether a deferred callback may run for `deferred` in `cx`: the native runs at its frame count
+    /// above the lane's activations, with no boundary or scope of its own above them, and the lane's
+    /// program is admitted with no collection due.
+    fn deferred_callback_admitted(&self, deferred: DeferredLaneCall, cx: *mut LaneContext) -> bool {
+        deferred.frames == self.frames.len()
+            && context_in_lane() == cx
+            // Spills on purpose: the callback's trampoline header must be the only one, so a
+            // header naming the trampoline already becomes a record (one-frame-one-call.md F2c).
+            && !self.lane_stack.activations().is_empty()
+            && self.lane_stack.native_boundary.is_none()
+            && !self.with_scope_entered
+            // SAFETY: as `lane_native_callback`'s.
+            && self.lane_stack.admits_program(unsafe { (*cx).program })
+            && !self.collection_due()
+    }
+
+    /// The outcome of a deferred callback that left the lane above its caller's activations, or completed
+    /// there with a materialization: the caller's activations are frames, and the lane continues in the
+    /// innermost of them, the native's caller, once the callback's frames finish.
+    fn finish_deferred_callback(
+        &mut self,
+        cx: *mut LaneContext,
+        run: &mut CallbackRun,
+        deferred: DeferredLaneCall,
+        exit: Ip,
+        returned: Option<Value>,
+        boundary_frames: Option<usize>,
+        outer_boundary_frames: Option<usize>,
+    ) -> Result<Value, JsError> {
+        let mut boundary_frames = boundary_frames;
+        let exit_pc = returned.is_none().then(|| self.exit_deferred_callback(cx, exit, &mut boundary_frames, outer_boundary_frames));
+        // The caller's activations are frames: the lane continues in the innermost,
+        // the native's caller, once the callback's frames finish.
+        let caller = deferred.frames
+            + boundary_frames.expect("the caller's activations became frames above the native's")
+            - 1;
+        self.lane_stack.native_boundary = None;
+        self.restore_deferred_caller(cx, run, caller);
+        let result = self.deferred_result(run, returned, exit_pc);
+        run.pending.clear();
+        self.pending_call_stacks.push(std::mem::take(&mut run.pending));
+        self.active_registers = self.frames[caller].registers.as_mut_ptr();
+        if self.active_program != run.program {
+            self.set_active_program(run.program);
+        }
+        result
+    }
+
 }
 
 
@@ -8720,15 +8859,64 @@ impl Vm {
         let site = prepared.site;
         // SAFETY: the lane's context lives while its native runs.
         let program = unsafe { (*cx).program };
-        if site.frames != self.frames.len()
+        if self.prepared_callback_refused(site, program) {
+            return None;
+        }
+        self.refresh_prepared_target(prepared)?;
+        Self::refresh_prepared_shape(prepared, args.len());
+        let registers = self.active_registers;
+        let start = Self::enter_prepared_callback(prepared, cx, args)?;
+        let exit = dispatch_in_lane(cx, start);
+        let outcome = match self.lane_completion.take_native_returned() {
+            Some(value) => {
+                debug_assert!(prepared.executing.retained.is_none(), "a completed callback's run retains no program");
+                Ok(value)
+            }
+            None => self.finish_prepared_callback(prepared, site, program, exit),
+        };
+        self.active_registers = registers;
+        if self.active_program != program {
+            self.set_active_program(program);
+        }
+        Some(outcome)
+    }
+
+    /// Points the lane's pending and executing state at a prepared callback's run and starts its activation.
+    /// Named past the call until the loop ends (`finish_lane_callback`) or an exit restores
+    /// the caller's: between calls no run of this lane reads them, and a nested one restores them.
+    fn enter_prepared_callback(prepared: &mut PreparedLaneCallback, cx: *mut LaneContext, args: &[Value]) -> Option<Ip> {
+        // SAFETY: as `lane_native_callback`'s.
+        unsafe {
+            (*cx).pending = &mut prepared.pending;
+            (*cx).executing = &mut prepared.executing;
+        }
+        let start = Self::start_prepared_callback(prepared, args)?;
+        unsafe { (*cx).memory = MemoryView::script(cx) };
+        Some(start)
+    }
+
+    /// The activation shape a prepared callback's calls push, made once for each argument count (`PreparedShape`).
+    fn refresh_prepared_shape(prepared: &mut PreparedLaneCallback, argc: usize) {
+        if prepared.shape.as_ref().is_none_or(|shape| shape.argc != argc) {
+            prepared.shape = PreparedShape::of(&prepared.caller, prepared.site.call, &prepared.target, argc);
+        }
+    }
+
+    /// Whether a prepared callback's call no longer holds what its loop proved: the frame depth, the lane's
+    /// activations, deferred work and scope, the active program, or a collection due.
+    fn prepared_callback_refused(&self, site: LaneNativeCall, program: ProgramId) -> bool {
+        site.frames != self.frames.len()
             || self.lane_stack.activation_count() != 0
             || self.lane_deferred.is_some()
             || self.with_scope_entered
             || self.active_program != program
             || self.collection_due()
-        {
-            return None;
-        }
+    }
+
+    /// Re-resolves a prepared callback's target and `this` once the collection epoch it was resolved
+    /// under has changed; `None` where its callee no longer resolves to a script target.
+    fn refresh_prepared_target(&mut self, prepared: &mut PreparedLaneCallback) -> Option<()> {
+        let cx = prepared.cx;
         if self.cache_epochs.gc != prepared.epoch {
             prepared.epoch = self.cache_epochs.gc;
             self.lane_stack.enter_generation((prepared.epoch, self.realm.globals));
@@ -8737,17 +8925,13 @@ impl Vm {
             prepared.this = call_this_in_lane(self, &prepared.target, prepared.receiver)?;
             prepared.shape = None;
         }
-        if prepared.shape.as_ref().is_none_or(|shape| shape.argc != args.len()) {
-            prepared.shape = PreparedShape::of(&prepared.caller, site.call, &prepared.target, args.len());
-        }
-        let registers = self.active_registers;
-        // Named past the call until the loop ends (`finish_lane_callback`) or an exit restores
-        // the caller's: between calls no run of this lane reads them, and a nested one restores them.
-        // SAFETY: as `lane_native_callback`'s.
-        unsafe {
-            (*cx).pending = &mut prepared.pending;
-            (*cx).executing = &mut prepared.executing;
-        }
+        Some(())
+    }
+
+    /// The start of a prepared callback's run: its frame pushed from the prepared shape, else the
+    /// general callback push (`push_callback_in_lane`), `None` where that declines.
+    fn start_prepared_callback(prepared: &PreparedLaneCallback, args: &[Value]) -> Option<Ip> {
+        let cx = prepared.cx;
         let pushed = match &prepared.shape {
             Some(shape) => push_prepared_in_lane(cx, shape, &shape.entry(&prepared.target, prepared.this), args),
             None => None,
@@ -8755,47 +8939,130 @@ impl Vm {
         // A match, not `Option::or_else`: the closure's captured words were spilled and its
         // out-of-line call made on every call of the loop, though the prepared push nearly
         // always succeeds.
-        let start = match pushed {
-            Some(start) => start,
-            None => push_callback_in_lane(cx, site.call, &prepared.target, args, prepared.this, false)?,
-        };
-        unsafe { (*cx).memory = MemoryView::script(cx) };
-        let exit = dispatch_in_lane(cx, start);
-        let outcome = match self.lane_completion.take_native_returned() {
-            Some(value) => {
-                debug_assert!(prepared.executing.retained.is_none(), "a completed callback's run retains no program");
-                Ok(value)
-            }
-            None => {
-                // SAFETY: handlers only return records of the active view.
-                let pc = unsafe { record_pc(cx, exit) } as usize;
-                self.materialize_lane_exit(cx);
-                let frame = unsafe { (*cx).frame() };
-                debug_assert!(frame >= site.frames, "the callback's activation became a frame");
-                self.frames[frame].pc = pc;
-                let raised = self.lane_completion.take_raised();
-                // SAFETY: as `native_callback_in_lane`'s; the copy holds no drop glue.
-                unsafe { restore_context_in_lane(cx, std::ptr::read(&prepared.caller)) };
-                // SAFETY: the lane's program outlives its run.
-                let code = unsafe { &*prepared.caller.code };
-                // The program the run left in: a frame call the lane made into another program
-                // switched it (`push_frame_call_in_lane`), and the general loop resumes there.
-                let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
-                    id: std::mem::replace(&mut prepared.executing.id, program),
-                    retained: prepared.executing.retained.take(),
-                };
-                let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
-                let result = self.run_frames_after_lane_exit(code, frame, &mut prepared.pending, exited);
-                debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
-                prepared.pending.clear();
-                self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
-            }
-        };
-        self.active_registers = registers;
-        if self.active_program != program {
-            self.set_active_program(program);
+        match pushed {
+            Some(start) => Some(start),
+            None => push_callback_in_lane(cx, prepared.site.call, &prepared.target, args, prepared.this, false),
         }
-        Some(outcome)
+    }
+
+    /// The outcome of a prepared callback's run that exits without its return: its activation became a
+    /// frame, which the loop runs on from the exit and completes.
+    fn finish_prepared_callback(
+        &mut self,
+        prepared: &mut PreparedLaneCallback,
+        site: LaneNativeCall,
+        program: ProgramId,
+        exit: Ip,
+    ) -> Result<Value, JsError> {
+        let cx = prepared.cx;
+        // SAFETY: handlers only return records of the active view.
+        let pc = unsafe { record_pc(cx, exit) } as usize;
+        self.materialize_lane_exit(cx);
+        let frame = unsafe { (*cx).frame() };
+        debug_assert!(frame >= site.frames, "the callback's activation became a frame");
+        self.frames[frame].pc = pc;
+        let raised = self.lane_completion.take_raised();
+        // SAFETY: as `native_callback_in_lane`'s; the copy holds no drop glue.
+        unsafe { restore_context_in_lane(cx, std::ptr::read(&prepared.caller)) };
+        // SAFETY: the lane's program outlives its run.
+        let code = unsafe { &*prepared.caller.code };
+        // The program the run left in: a frame call the lane made into another program
+        // switched it (`push_frame_call_in_lane`), and the general loop resumes there.
+        let executing = quench_runtime::vm::dispatch_frame::ExecutingProgram {
+            id: std::mem::replace(&mut prepared.executing.id, program),
+            retained: prepared.executing.retained.take(),
+        };
+        let exited = quench_runtime::vm::dispatch_frame::LaneExit { executing, raised };
+        let result = self.run_frames_after_lane_exit(code, frame, &mut prepared.pending, exited);
+        debug_assert_eq!(self.frames.len(), site.frames + 1, "the loop leaves the callback's frame");
+        prepared.pending.clear();
+        self.complete_user_frame(result, false).and_then(FrameOutcome::into_value)
+    }
+}
+
+/// The script target a native's callback calls, and whether it crosses into another program: a library's
+/// function a benchmark's native call reaches runs as that program's activation, whose completion leaves
+/// the program to re-enter (`cross_callback_target_in_lane`).
+fn native_callback_target_in_lane(cx: *mut LaneContext, callee: Value) -> Option<(ScriptCallTarget, bool)> {
+    match script_target_in_lane(cx, callee) {
+        Some(target) => Some((target, false)),
+        None => cross_callback_target_in_lane(cx, callee),
+    }
+}
+
+/// What materialization carries across the activations it makes frames of (`materialize_lane_activations`).
+struct MaterializeRun {
+    cx: *mut LaneContext,
+    root: LaneRoot,
+    /// The frame the next activation's pending call returns to.
+    caller: usize,
+    steps: std::vec::IntoIter<quench_runtime::vm::engine_types::LaneArrayStep>,
+    iterators: Vec<(usize, quench_runtime::vm::ActiveIterator)>,
+    scopes: Vec<(usize, Value)>,
+    /// The records the lane's frames were eval-promoted into, which go with the activations.
+    records: Vec<(usize, Box<quench_runtime::vm::activation::FrameRecord>)>,
+    boundary: Option<NativeBoundary>,
+    before: usize,
+}
+
+/// One of the lane's activations as materialization makes its frame.
+struct ActivationFrame<'a> {
+    depth: usize,
+    code: &'a ResidualProgram,
+    activation: &'a Activation,
+    payload: SidePayload,
+    state: ActivationState,
+    count: usize,
+    window: &'a [Value],
+}
+
+/// The call record a materialized frame returns to: its caller frame, the call's record, and the register
+/// its result takes.
+struct ReturnRecord {
+    caller: usize,
+    call_pc: usize,
+    result: quench_runtime::bytecode::Register,
+}
+
+/// The state a callback's run of a lane keeps while its activations run (`Vm::native_callback_in_lane`,
+/// `Vm::deferred_callback_in_lane`): the lane's context as its native's caller left it, the program the
+/// caller ran, and the pending calls and executing program the run's frames take. Those two are the
+/// lane's `pending` and `executing` while the run lasts, so the run stays where it is until it ends.
+struct CallbackRun {
+    saved: LaneContext,
+    program: ProgramId,
+    pending: Vec<PendingGeneralCall>,
+    executing: quench_runtime::vm::dispatch_frame::ExecutingProgram,
+}
+
+impl CallbackRun {
+    /// A run from the caller's context `saved`, with the pending calls `pending` it takes.
+    fn new(saved: LaneContext, pending: Vec<PendingGeneralCall>) -> Self {
+        let program = saved.program;
+        Self {
+            saved,
+            program,
+            pending,
+            executing: quench_runtime::vm::dispatch_frame::ExecutingProgram { id: program, retained: None },
+        }
+    }
+
+    /// Points the lane's pending calls and executing program at the run's own, which its frames take. The run
+    /// must stay where it is until `restore_callers` has given them back.
+    fn point_lane_at_run(&mut self, cx: *mut LaneContext) {
+        // SAFETY: the lane's context lives while its native runs.
+        unsafe {
+            (*cx).pending = &mut self.pending;
+            (*cx).executing = &mut self.executing;
+        }
+    }
+
+    /// Gives the lane back the pending calls and executing program of the native's caller.
+    fn restore_callers(&self, cx: *mut LaneContext) {
+        unsafe {
+            (*cx).pending = self.saved.pending;
+            (*cx).executing = self.saved.executing;
+        }
     }
 }
 
