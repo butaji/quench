@@ -23,6 +23,14 @@ const MAP_FIXED_NOREPLACE: libc::c_int = 0x100000;
 /// arena while dumping.
 const FREED_BASE: usize = DUMP_BASE + DUMP_BYTES;
 const GRANULE: usize = 16;
+/// Bits in a byte.
+const BITS_PER_BYTE: usize = 8;
+/// Bytes in the `u64` words `freed_granules` reads the bitmap in.
+const WORD_BYTES: usize = 8;
+/// The words of a page's bitmap: a page of `GRANULE` granules has 256 of them, one bit each.
+const PAGE_BITMAP_WORDS: usize = 4;
+/// The smallest alignment of an arena block.
+const MIN_BLOCK_ALIGN: usize = 16;
 
 /// The next free byte while dumping; `DUMP_BASE` before.
 static TOP: AtomicUsize = AtomicUsize::new(DUMP_BASE);
@@ -52,7 +60,7 @@ pub fn begin_dump() -> bool {
     }
     // SAFETY: as above, beside the arena.
     let freed = unsafe {
-        libc::mmap(FREED_BASE as *mut libc::c_void, DUMP_BYTES / GRANULE / 8, libc::PROT_READ | libc::PROT_WRITE,
+        libc::mmap(FREED_BASE as *mut libc::c_void, DUMP_BYTES / GRANULE / BITS_PER_BYTE, libc::PROT_READ | libc::PROT_WRITE,
             libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0)
     };
     if freed as usize != FREED_BASE {
@@ -83,21 +91,21 @@ pub(crate) fn note_free(block: *const u8, size: usize) {
     for granule in first..last {
         // SAFETY: the bitmap covers the whole arena and only this thread writes it while it
         // frees (the dumping process's allocations are serialized by its single worker).
-        unsafe { *bits.add(granule / 8) |= 1 << (granule % 8) };
+        unsafe { *bits.add(granule / BITS_PER_BYTE) |= 1 << (granule % BITS_PER_BYTE) };
     }
 }
 
 /// Which of the 256 granules of the arena page at `page` the run freed, one bit each; all
 /// clear once the dump has ended without a bitmap.
-pub fn freed_granules(page: usize) -> [u64; 4] {
-    let mut out = [0u64; 4];
+pub fn freed_granules(page: usize) -> [u64; PAGE_BITMAP_WORDS] {
+    let mut out = [0u64; PAGE_BITMAP_WORDS];
     if !owns_dump(page as *const u8) || TOP.load(Ordering::Relaxed) == DUMP_BASE {
         return out;
     }
-    let first = (page - DUMP_BASE) / GRANULE / 8;
+    let first = (page - DUMP_BASE) / GRANULE / BITS_PER_BYTE;
     for (index, word) in out.iter_mut().enumerate() {
         // SAFETY: inside the bitmap `begin_dump` mapped, which stays mapped for the process.
-        *word = unsafe { std::ptr::read_unaligned((FREED_BASE + first + index * 8) as *const u64) };
+        *word = unsafe { std::ptr::read_unaligned((FREED_BASE + first + index * WORD_BYTES) as *const u64) };
     }
     out
 }
@@ -118,7 +126,7 @@ const PHASE_ALIGN: usize = 4096;
 
 /// A block of the arena for `layout`, or null once it is spent.
 pub(crate) fn alloc(layout: Layout) -> *mut u8 {
-    let align = layout.align().max(16);
+    let align = layout.align().max(MIN_BLOCK_ALIGN);
     let mut top = TOP.load(Ordering::Relaxed);
     loop {
         let start = top.next_multiple_of(align);
