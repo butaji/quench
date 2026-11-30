@@ -120,7 +120,8 @@ fn intl_coerced_option_views_survive_fresh_conversion_callbacks() {
         ] {
             for phase in ["convert", "matcher", "selected"] {
                 for abrupt in [false, true] {
-                    let source = format!(r#"
+                    let source = format!(
+                        r#"
                     var trace=[];
                     function hit(name){{trace.push(name);if(name==='{phase}'){{$262.gc();if({abrupt})throw {{kind:name}};}}}}
                     function matcher(){{return {{toString(){{hit('convert');return 'lookup';}}}};}}

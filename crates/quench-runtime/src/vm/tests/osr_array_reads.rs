@@ -263,7 +263,8 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
 #[cfg(not(quench_profiled))]
 fn shared_osr_guards_replaced_nested_array_receivers() {
     crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(r#"
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
           function fill(rows, column) {
             for (let row = 0; row < 4; row++) rows[row][column] = column * 4 + row;
           }

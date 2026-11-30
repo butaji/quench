@@ -55,6 +55,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(&program).unwrap();
     assert_eq!(output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+
     let diagnostics = main_osr(&vm, function_id);
     assert!(diagnostics.compile_successes > 0, "strict inequality loop did not compile: {diagnostics:?}");
     assert!(diagnostics.native_region_runs > 0, "strict inequality loop did not run natively: {diagnostics:?}");

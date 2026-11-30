@@ -65,6 +65,7 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
+
     assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
     assert_eq!(compiled_output.borrow().as_slice(), ["162010 10 10 true 10 5 3"]);
     let osr = main_osr(&compiled, function_id);

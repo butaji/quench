@@ -343,6 +343,7 @@ fn shared_osr_exits_at_effectful_calls_with_live_state_written_back() {
     compiled.programs.enable_js_jit_diagnostics();
     compiled.execute(&program).unwrap();
     assert_eq!(compiled_output.borrow().as_slice(), interpreted_output.borrow().as_slice());
+
     let diagnostics = main_osr(&compiled, function_id);
     assert!(diagnostics.compile_successes > 0, "call boundary did not admit a native prefix: {diagnostics:?}");
     assert!(diagnostics.native_region_runs > 0, "native prefix never ran: {diagnostics:?}");

@@ -44,6 +44,7 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
     assert_eq!(expected.borrow().as_slice(), ["2080387084", "3850", "3", "1", "true", "16777231"]);
+
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.set_execution_mode(crate::ExecutionMode::Compiled);

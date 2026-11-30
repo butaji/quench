@@ -63,7 +63,8 @@ fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
     assert_eq!(*output.borrow(), *expected.borrow());
     for name in ["maskedScan", "nestedSelect"] {
         let function_id = program.functions.iter().position(|function| {
-            function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name) }).unwrap();
+            function.header().name.is_some_and(|atom| &program.atoms[atom as usize] == name)
+        }).unwrap();
         let diagnostics = vm.programs.views_in_lane(super::super::program_store::ProgramId::MAIN).unwrap()
             .get(function_id).and_then(super::super::program_store::derived_lane_view).unwrap().osr_diagnostics();
         assert!(diagnostics.native_region_runs > diagnostics.exits + 10, "{name}: {diagnostics:?}");

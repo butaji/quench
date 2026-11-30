@@ -316,6 +316,7 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
     vm.programs.disable_js_entry_specializations();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
     vm.execute(&program).unwrap();
+
     assert_eq!(output.borrow().as_slice(), ["4000"]);
     let function_id = program
         .functions

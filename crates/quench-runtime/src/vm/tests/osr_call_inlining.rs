@@ -9,7 +9,8 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
     for scoped in [false, true] {
         for captured in [false, true] {
             let call = if captured { "f()" } else { "g()" };
-            let source = format!(r#"
+            let source = format!(
+                r#"
             let calls = 0, coercions = 0, caught = 0, seconds = 0;
             const marker = {{ identity: 'original' }};
             const operand = {{ valueOf() {{ coercions++; return 7; }} }};
@@ -150,7 +151,8 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
             "const value = g();"
         };
         let rounds = if bypass { 400 } else { 200 };
-        let source = format!(r#"
+        let source = format!(
+            r#"
             let calls = 0, coercions = 0, caught = 0, checksum = 0;
             const marker = {{ identity: 'original' }};
             function make() {{
@@ -210,12 +212,14 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
             .osr_diagnostics();
         // The call is a step the region makes in place, so its result enters the region's
         // registers without a leave.
-        assert!(diagnostics.compile_successes > 0
+        assert!(
+            diagnostics.compile_successes > 0
                 && diagnostics.native_region_runs > 0
                 && diagnostics.exits == 0,
             "bypass={bypass}: {diagnostics:?}"
         );
-        assert_eq!(diagnostics.entry_guard_misses, 0,
+        assert_eq!(
+            diagnostics.entry_guard_misses, 0,
             "bypass={bypass}: {diagnostics:?}"
         );
     }

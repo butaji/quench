@@ -147,6 +147,7 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     assert_eq!(vm.call_value(&program, sum, Value::UNDEFINED, &[head]).unwrap(), Value::number(528.0));
     assert_eq!(state(&vm, sum_id).compile_successes, before.compile_successes,
         "an unrelated prototype change does not invalidate own-field shape/slot facts");
+
     let shapes = vm.shapes.len();
     for index in 0..shapes * 2 {
         let atom = vm.intern_atom(&format!("dead-reactive-shape-{index}"));
