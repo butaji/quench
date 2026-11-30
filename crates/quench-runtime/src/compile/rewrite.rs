@@ -817,27 +817,53 @@ pub(super) const NUMERIC_INDEX_CONSUMERS: OpSet = row_ops!(op =>
 /// The recipes a pair's rows imply, in recipe order. Each set above states one row property the
 /// recipe relies on, so the recipe holds for every op that has it.
 fn rules_for(first: Op, second: Op) -> &'static [Recipe] {
-    let (first_index, second_index) = (first as usize, second as usize);
     if second == RETURN {
-        // An op whose row declares a returnable result completes its function itself when a
-        // `Return` of that result follows it.
-        if first.result_layout().allows_return() { &[Recipe::ReturnResult] } else { &[] }
-    } else if second == MOVE {
-        if PLAIN_PRODUCERS[first_index] { &[Recipe::ProducerMove] } else { &[] }
-    } else if CONSTANT_PRODUCERS[first_index] && CONSTANT_LEFT_SITES[second_index] {
-        &[Recipe::ConstantLeft, Recipe::ConstantRight]
+        return return_rules(first);
+    }
+    if second == MOVE {
+        return move_rules(first);
+    }
+    let (first_index, second_index) = (first as usize, second as usize);
+    constant_rules(first_index, second_index)
+        .or_else(|| access_rules(first_index, second_index))
+        .unwrap_or(&[])
+}
+
+/// The recipes of `first` followed by a `Return`.
+fn return_rules(first: Op) -> &'static [Recipe] {
+    // An op whose row declares a returnable result completes its function itself when a
+    // `Return` of that result follows it.
+    if first.result_layout().allows_return() { &[Recipe::ReturnResult] } else { &[] }
+}
+
+/// The recipes of `first` followed by a `Move`.
+fn move_rules(first: Op) -> &'static [Recipe] {
+    if PLAIN_PRODUCERS[first as usize] { &[Recipe::ProducerMove] } else { &[] }
+}
+
+/// The recipes of a constant producer followed by a constant's operand site.
+fn constant_rules(first_index: usize, second_index: usize) -> Option<&'static [Recipe]> {
+    if CONSTANT_PRODUCERS[first_index] && CONSTANT_LEFT_SITES[second_index] {
+        Some(&[Recipe::ConstantLeft, Recipe::ConstantRight])
     } else if CONSTANT_PRODUCERS[first_index] && CONSTANT_RIGHT_SITES[second_index] {
-        &[Recipe::ConstantRight]
-    } else if LOCAL_READERS[first_index] && FIELD_LOOKUPS[second_index] {
-        &[Recipe::LocalField]
-    } else if FRAME_LOCAL_STORES[first_index] && FRAME_LOCAL_LOADS[second_index] {
-        &[Recipe::StoreLoadLocal]
-    } else if BINARY_RESULTS[first_index] && JUMPS_ON_FALSE[second_index] {
-        &[Recipe::BinaryJumpFalse]
-    } else if THIS_WRITE_SOURCES[first_index] && THIS_FIELD_SINKS[second_index] {
-        &[Recipe::GetSetThis]
+        Some(&[Recipe::ConstantRight])
     } else {
-        &[]
+        None
+    }
+}
+
+/// The recipes of a register or field access pair, with the stores and branches they fuse with.
+fn access_rules(first_index: usize, second_index: usize) -> Option<&'static [Recipe]> {
+    if LOCAL_READERS[first_index] && FIELD_LOOKUPS[second_index] {
+        Some(&[Recipe::LocalField])
+    } else if FRAME_LOCAL_STORES[first_index] && FRAME_LOCAL_LOADS[second_index] {
+        Some(&[Recipe::StoreLoadLocal])
+    } else if BINARY_RESULTS[first_index] && JUMPS_ON_FALSE[second_index] {
+        Some(&[Recipe::BinaryJumpFalse])
+    } else if THIS_WRITE_SOURCES[first_index] && THIS_FIELD_SINKS[second_index] {
+        Some(&[Recipe::GetSetThis])
+    } else {
+        None
     }
 }
 
@@ -1179,10 +1205,7 @@ fn relocated_source_positions(
     wide: &[WideInstruction],
     map: &[usize],
 ) -> crate::bytecode::SourcePositionsBuilder {
-    let mut survivors = source_positions
-        .iter()
-        .filter(|position| source_instruction_survives(position.pc as usize, old_code, map))
-        .peekable();
+    let mut survivors = surviving_positions(source_positions, old_code, map);
     // Relocation keeps or drops entries, so the old coding bounds the new one's.
     let mut relocated = crate::bytecode::SourcePositionsBuilder::with_capacity(source_positions.coded_len());
     let mut origin_pc = 0;
@@ -1190,35 +1213,19 @@ fn relocated_source_positions(
     let mut previous_location = None;
 
     for new_pc in 0..code_len {
-        while origin_pc < old_code.len()
-            && (!source_instruction_survives(origin_pc, old_code, map) || map[origin_pc] < new_pc)
-        {
-            origin_pc += 1;
-        }
+        origin_pc = first_origin_from(origin_pc, new_pc, old_code, map);
         // An instruction a rewrite inserted after its origin's first shares its position.
         if map.get(origin_pc) != Some(&new_pc) {
             continue;
         }
         let anchor = origin_pc;
         origin_pc += 1;
-        while survivors
-            .peek()
-            .is_some_and(|position| position.pc as usize <= anchor)
-        {
-            effective = survivors.next();
-        }
+        effective = effective_entry_at(&mut survivors, anchor, effective);
         let Some(entry) = effective else {
             continue;
         };
         let location = entry.offset;
-        // Call anchors are observable even when their location matches a
-        // preceding Move that a later pass may remove.
-        if previous_location == Some(location)
-            && widen(old_code[anchor], wide)
-                .op()
-                .control_flow_layout()
-                != ControlFlowLayout::Call
-        {
+        if repeats_unobservably(previous_location, location, old_code[anchor], wide) {
             continue;
         }
         relocated.push(crate::bytecode::SourceOffset {
@@ -1228,6 +1235,46 @@ fn relocated_source_positions(
         previous_location = Some(location);
     }
     relocated
+}
+
+/// The entries of `source_positions` whose old instruction survives the relocation.
+fn surviving_positions<'p>(
+    source_positions: &'p crate::bytecode::SourcePositions,
+    old_code: &'p [Instr],
+    map: &'p [usize],
+) -> std::iter::Peekable<impl Iterator<Item = crate::bytecode::SourceOffset> + 'p> {
+    source_positions
+        .iter()
+        .filter(move |position| source_instruction_survives(position.pc as usize, old_code, map))
+        .peekable()
+}
+
+/// The last entry at or before `anchor` among the survivors, or `effective` when none is.
+fn effective_entry_at(
+    survivors: &mut std::iter::Peekable<impl Iterator<Item = crate::bytecode::SourceOffset>>,
+    anchor: usize,
+    mut effective: Option<crate::bytecode::SourceOffset>,
+) -> Option<crate::bytecode::SourceOffset> {
+    while survivors.peek().is_some_and(|position| position.pc as usize <= anchor) {
+        effective = survivors.next();
+    }
+    effective
+}
+
+/// The first old instruction from `origin_pc` on that survives and does not map before `new_pc`.
+fn first_origin_from(mut origin_pc: usize, new_pc: usize, old_code: &[Instr], map: &[usize]) -> usize {
+    while origin_pc < old_code.len()
+        && (!source_instruction_survives(origin_pc, old_code, map) || map[origin_pc] < new_pc)
+    {
+        origin_pc += 1;
+    }
+    origin_pc
+}
+
+/// Whether an entry at `location` repeats the previous kept one, so it is dropped. Call anchors
+/// are observable even when their location matches a preceding Move that a later pass may remove.
+fn repeats_unobservably(previous_location: Option<u32>, location: u32, anchor: Instr, wide: &[WideInstruction]) -> bool {
+    previous_location == Some(location) && widen(anchor, wide).op().control_flow_layout() != ControlFlowLayout::Call
 }
 
 fn source_instruction_survives(old_pc: usize, old_code: &[Instr], map: &[usize]) -> bool {
