@@ -327,8 +327,21 @@ pub const MATH_INLINE_ARGUMENTS: usize = 4;
 /// its dispatch from `MathCall`, and each body is written once, in `staged::math` or in the libm it
 /// names. `None` for any other native.
 pub const fn math_call(native: Native) -> Option<MathCall> {
-    use crate::staged::math::{atan, atanh, cbrt, f16_round};
-    use MathCall::{Binary, Extreme, Imul, LeadingZeros, Libm, Unary};
+    if let Some(call) = math_rounding_call(native) {
+        return Some(call);
+    }
+    if let Some(call) = math_structural_call(native) {
+        return Some(call);
+    }
+    if let Some(call) = math_libm_call(native) {
+        return Some(call);
+    }
+    math_libm_hyperbolic_call(native)
+}
+
+/// The Math functions that round or take a sign, which `FloatUnary` names.
+const fn math_rounding_call(native: Native) -> Option<MathCall> {
+    use MathCall::Unary;
     Some(match native {
         Native::MathFloor => Unary(FloatUnary::Floor),
         Native::MathAbs => Unary(FloatUnary::Abs),
@@ -338,12 +351,29 @@ pub const fn math_call(native: Native) -> Option<MathCall> {
         Native::MathSqrt => Unary(FloatUnary::Sqrt),
         Native::MathFround => Unary(FloatUnary::Fround),
         Native::MathSign => Unary(FloatUnary::Sign),
+        _ => return None,
+    })
+}
+
+/// The Math functions with a structural form: bit counts, extremes, products and binary functions.
+const fn math_structural_call(native: Native) -> Option<MathCall> {
+    use MathCall::{Binary, Extreme, Imul, LeadingZeros};
+    Some(match native {
         Native::MathClz32 => LeadingZeros,
         Native::MathMax => Extreme(true),
         Native::MathMin => Extreme(false),
         Native::MathImul => Imul,
         Native::MathPow => Binary(crate::staged::math::power),
         Native::MathAtan2 => Binary(crate::staged::math::atan2),
+        _ => return None,
+    })
+}
+
+/// The Math functions computed by libm in their first group, as `MathCall::Libm` names them.
+const fn math_libm_call(native: Native) -> Option<MathCall> {
+    use MathCall::Libm;
+    use crate::staged::math::{atan, atanh, cbrt, f16_round};
+    Some(match native {
         Native::MathF16Round => Libm(f16_round),
         Native::MathAtanh => Libm(atanh),
         Native::MathAtan => Libm(atan),
@@ -351,6 +381,14 @@ pub const fn math_call(native: Native) -> Option<MathCall> {
         Native::MathAcos => Libm(f64::acos),
         Native::MathAsin => Libm(f64::asin),
         Native::MathCos => Libm(f64::cos),
+        _ => return math_libm_exponential_call(native),
+    })
+}
+
+/// The Math functions computed by libm in their second group: the exponential and trigonometric ones.
+const fn math_libm_exponential_call(native: Native) -> Option<MathCall> {
+    use MathCall::Libm;
+    Some(match native {
         Native::MathExp => Libm(f64::exp),
         Native::MathSin => Libm(f64::sin),
         Native::MathTan => Libm(f64::tan),
@@ -358,6 +396,14 @@ pub const fn math_call(native: Native) -> Option<MathCall> {
         Native::MathAsinh => Libm(f64::asinh),
         Native::MathCosh => Libm(f64::cosh),
         Native::MathExpm1 => Libm(f64::exp_m1),
+        _ => return None,
+    })
+}
+
+/// The last libm group: the logarithms and the hyperbolic sine and tangent.
+const fn math_libm_hyperbolic_call(native: Native) -> Option<MathCall> {
+    use MathCall::Libm;
+    Some(match native {
         Native::MathLog10 => Libm(f64::log10),
         Native::MathLog1p => Libm(f64::ln_1p),
         Native::MathLog => Libm(f64::ln),
