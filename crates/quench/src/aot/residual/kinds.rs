@@ -64,6 +64,8 @@ pub(super) enum Val {
     Readline,
     /// A line the host read at a blocking question: runtime bytes, as an argument's are.
     Line,
+    /// A readline interface's history: a non-terminal host keeps none.
+    History,
     /// The standard input and output streams a host module is made over.
     Stdin,
     Stdout,
@@ -83,6 +85,7 @@ pub(super) enum HostFunction {
     ReadlinePrompt,
     ReadlineOn,
     ReadlineClose,
+    ReadlineHistoryJoin,
 }
 
 /// A part of a `Concat`: a text, or the value operand `side` of the `+` at `pc` held there.

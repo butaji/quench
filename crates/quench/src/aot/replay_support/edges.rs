@@ -118,6 +118,19 @@ pub unsafe extern "C" fn quench_line_text(text: *const u8, length: usize) {
     line_append(if text.is_null() { b"undefined" } else { unsafe { core::slice::from_raw_parts(text, length) } });
 }
 
+/// Whether two byte strings are equal: a text comparison's edge row.
+///
+/// # Safety
+/// Each pointer must address its length's readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_text_equal(a: *const u8, a_length: usize, b: *const u8, b_length: usize) -> i8 {
+    // SAFETY: the caller's contract.
+    let a = unsafe { core::slice::from_raw_parts(a, a_length) };
+    // SAFETY: as above.
+    let b = unsafe { core::slice::from_raw_parts(b, b_length) };
+    i8::from(a == b)
+}
+
 /// Appends the decimal digits of the integer `value`, as Number's `toString` writes an integer
 /// below 2^53.
 #[unsafe(no_mangle)]

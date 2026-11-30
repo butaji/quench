@@ -22,6 +22,7 @@ impl Emitter<'_, '_> {
                 self.edge_call(Edge::ReadlineClose, &[]);
                 Ok(Held::Known)
             }
+            HostFunction::ReadlineHistoryJoin => self.history_join(state, instruction),
             HostFunction::ReadlineSetPrompt => self.set_prompt(state, instruction),
             HostFunction::ReadlinePrompt => {
                 self.edge_call(Edge::ReadlinePrompt, &[]);
@@ -29,6 +30,24 @@ impl Emitter<'_, '_> {
             }
             other => Err(format!("a host call of {other:?} this projection does not emit")),
         }
+    }
+
+    /// `history.join(separator)`: the non-terminal host keeps no history, so the joined text is
+    /// empty; its bytes and length are still a text the program reads.
+    fn history_join(&mut self, state: &[Val], instruction: WideInstruction) -> Result<Held, String> {
+        let window = instruction.call_window();
+        let separator = if window.count > 0 { kinds::register(state, window.base)? } else { Val::Undefined };
+        let pointer = self.module.pointer;
+        let (bytes, length) = match &separator {
+            Val::Text(text) => (self.data.address(self.b, text.as_bytes().to_vec(), pointer), self.b.ins().iconst(types::I64, text.len() as i64)),
+            Val::Undefined => (self.data.address(self.b, Vec::new(), pointer), self.b.ins().iconst(types::I64, 0)),
+            other => return Err(format!("a history join of {other:?}")),
+        };
+        let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, LENGTH_BYTES, LENGTH_ALIGN_SHIFT));
+        let out = self.b.ins().stack_addr(pointer, slot, 0);
+        let joined = self.edge_call(Edge::ReadlineHistoryJoin, &[bytes, length, out])[0];
+        let length = self.b.ins().load(pointer, MemFlagsData::trusted(), out, 0);
+        Ok(Held::Bytes(joined, length))
     }
 
     /// `setPrompt(prompt)`: the host's prompt buffer becomes the string's pieces.

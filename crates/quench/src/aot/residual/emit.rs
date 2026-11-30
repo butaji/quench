@@ -195,6 +195,22 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         let operator = instruction.binary_operator_field();
         let rank = ops::comparison(operator, &left_kind, &right_kind)?;
+        if rank == ops::RANK_TEXT {
+            let (a, a_length) = self.text_bytes(&left, &left_kind)?;
+            let (c, c_length) = self.text_bytes(&right, &right_kind)?;
+            let equal = self.edge_call(Edge::TextEqual, &[a, a_length, c, c_length])[0];
+            let zero = self.b.ins().iconst(types::I8, 0);
+            let equal = self.b.ins().icmp(quench_runtime::cranelift_codegen::ir::condcodes::IntCC::NotEqual, equal, zero);
+            let equality = [oxc_ast::ast::BinaryOperator::StrictEquality as u32,
+                oxc_ast::ast::BinaryOperator::Equality as u32].contains(&operator);
+            let holds = if equality { equal } else { self.b.ins().bnot(equal) };
+            let (on, taken) = (self.b.create_block(), self.b.create_block());
+            self.b.ins().brif(holds, on, &[], taken, &[]);
+            self.b.switch_to_block(on);
+            self.jump(pc, pc + 1)?;
+            self.b.switch_to_block(taken);
+            return self.jump(pc, instruction.jump_target() as usize);
+        }
         let holds = match (left, right) {
             (Held::Number(a, ra), Held::Number(c, rc)) => {
                 let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
@@ -221,6 +237,20 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (true, false) => Some(on),
             (false, true) => Some(taken),
             _ => None,
+        }
+    }
+
+    /// A text operand's bytes and length: the runtime pair, or a known text's data address.
+    fn text_bytes(&mut self, held: &Held, kind: &Val) -> Result<(ir::Value, ir::Value), String> {
+        match (held, kind) {
+            (Held::Bytes(bytes, length), _) => Ok((*bytes, *length)),
+            (_, Val::Text(text)) => {
+                let pointer = self.module.pointer;
+                let bytes = self.data.address(self.b, text.as_bytes().to_vec(), pointer);
+                let length = self.b.ins().iconst(types::I64, text.len() as i64);
+                Ok((bytes, length))
+            }
+            _ => Err(format!("a text comparison of {kind:?}")),
         }
     }
 

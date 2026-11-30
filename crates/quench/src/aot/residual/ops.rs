@@ -90,6 +90,14 @@ pub(super) fn arith_kind(arith: Arith) -> Val {
     }
 }
 
+/// The rank a comparison of two runtime texts branches at: not a numeric width, the edge row.
+pub(super) const RANK_TEXT: u8 = 3;
+
+/// Whether `value` is a text the image holds at run time or the build knows.
+fn is_text(value: &Val) -> bool {
+    matches!(value, Val::Text(_) | Val::Line | Val::Argument)
+}
+
 /// The comparison codes a residual jump keeps: the relations and the equalities, which on
 /// Numbers agree whether strict or loose.
 pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, String> {
@@ -99,9 +107,14 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
     }
-    let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b)).ok_or("a comparison of non-numbers")?;
     let known = [B::LessThan, B::LessEqualThan, B::GreaterThan, B::GreaterEqualThan, B::StrictEquality,
         B::StrictInequality, B::Equality, B::Inequality];
+    if is_text(left) && is_text(right) {
+        let equality = [B::StrictEquality, B::StrictInequality, B::Equality, B::Inequality];
+        return equality.iter().any(|op| *op as u32 == operator)
+            .then_some(RANK_TEXT).ok_or_else(|| format!("comparison operator {operator} of texts"));
+    }
+    let rank = left.rank().zip(right.rank()).map(|(a, b)| a.max(b)).ok_or("a comparison of non-numbers")?;
     known.iter().any(|op| *op as u32 == operator).then_some(rank).ok_or_else(|| format!("comparison operator {operator}"))
 }
 
@@ -192,6 +205,8 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (Val::Argv, Some("length")) => Val::Int32,
         (Val::Console, Some("log")) => Val::Log,
         (Val::Module(namespace), Some(name)) => super::kinds::module_export(namespace.as_ref(), name)?,
+        (Val::Readline, Some("history")) => Val::History,
+        (Val::History, Some("join")) => Val::HostFunction(super::kinds::HostFunction::ReadlineHistoryJoin),
         (Val::Readline, Some("question")) => Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion),
         (Val::Readline, Some("setPrompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlineSetPrompt),
         (Val::Readline, Some("prompt")) => Val::HostFunction(super::kinds::HostFunction::ReadlinePrompt),
@@ -352,6 +367,7 @@ pub(super) fn call(cx: &Context<'_>, state: &[Val], pc: usize, instruction: Wide
         Val::Method(atom) => super::union::call(cx, state, pc, instruction, atom, arguments, calls),
         Val::HostFunction(super::kinds::HostFunction::ReadlineCreateInterface) => Ok(Val::Readline),
         Val::HostFunction(super::kinds::HostFunction::ReadlineQuestion) => Ok(Val::Line),
+        Val::HostFunction(super::kinds::HostFunction::ReadlineHistoryJoin) => Ok(Val::Line),
         Val::HostFunction(super::kinds::HostFunction::ReadlineOn) => {
             let event = arguments.first().ok_or("a listener without an event")?;
             let callback = arguments.get(1).ok_or("a listener without a callback")?;

@@ -95,7 +95,7 @@ pub(super) fn capture(cx: &Context<'_>, instruction: WideInstruction) -> Result<
     let Some(frame) = frame else { return Ok(Val::Unset) };
     let value = cx.facts.env.get(frame as usize).and_then(|locals| locals.get(usize::from(instruction.capture_slot()))).cloned().unwrap_or(Val::Unset);
     match value {
-        Val::Closure(_) | Val::Text(_) | Val::Line | Val::Unset => Ok(value),
+        Val::Closure(_) | Val::Text(_) | Val::Line | Val::Readline | Val::Unset => Ok(value),
         other => Err(format!("a capture of {other:?}")),
     }
 }

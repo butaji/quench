@@ -70,6 +70,17 @@ pub unsafe extern "C" fn quench_readline_prompt_text(bytes: *const u8, length: u
     }
 }
 
+/// The history an interface joins: a non-terminal host records none, so `join` is empty.
+///
+/// # Safety
+/// `length` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_readline_history_join(_separator: *const u8, _separator_length: usize, length: *mut usize) -> *const u8 {
+    // SAFETY: the caller's contract.
+    unsafe { *length = 0 };
+    (&raw const LINE).cast()
+}
+
 /// Writes the prompt to standard output, as `rl.prompt()` does.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_readline_prompt() {
