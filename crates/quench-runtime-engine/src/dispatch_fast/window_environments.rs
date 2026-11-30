@@ -32,19 +32,42 @@ pub(super) unsafe fn window_environment(
             return made;
         }
         let slots = window_slots_taken(entries);
-        // A non-arrow binds its `this` where its closures' arrows find it
-        // (`Vm::captured_lexical_this`), as a frame does when a closure or the body itself
-        // can observe its implicit bindings (`Function::activation_bindings_observable`);
-        // any other scope names only its program, which needs no allocation.
-        let mut bindings = bindings.unwrap_or_default();
-        let body = code.function(function as usize);
-        if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code) {
-            bindings.insert(0, (vm.runtime_atoms.lexical_this, this));
-        }
+        let bindings = window_bindings(vm, code, function, this, bindings);
         let scope = window_scope_ref(program, bindings);
         let (environment, storage) = vm.allocate_environment(parent, function, slots, scope);
-        // Its storage links to its parent's for its closures' outer captures
-        // (`EnvironmentSlots::link`), as a capture walk would find the parent's.
+        link_parent_storage(vm, parent, storage);
+        write_window_environment(entries, environment, storage);
+        environment
+    }
+}
+
+/// The bindings the environment of a window takes: a non-arrow binds its `this` where its closures'
+/// arrows find it (`Vm::captured_lexical_this`), as a frame does when a closure or the body itself
+/// can observe its implicit bindings (`Function::activation_bindings_observable`); any other scope
+/// names only its program, which needs no allocation.
+fn window_bindings(
+    vm: &Vm,
+    code: &ResidualProgram,
+    function: u32,
+    this: Value,
+    bindings: Option<Vec<(quench_runtime::bytecode::Atom, Value)>>,
+) -> Vec<(quench_runtime::bytecode::Atom, Value)> {
+    let mut bindings = bindings.unwrap_or_default();
+    let body = code.function(function as usize);
+    if !body.is_arrow && body.activation_bindings_observable(code) && body.maker_bindings_read(code) {
+        bindings.insert(0, (vm.runtime_atoms.lexical_this, this));
+    }
+    bindings
+}
+
+/// Links the storage of a new environment to its parent's for its closures' outer captures
+/// (`EnvironmentSlots::link`), as a capture walk would find the parent's.
+///
+/// # Safety
+/// `storage` is the live storage `allocate_environment` made.
+unsafe fn link_parent_storage(vm: &Vm, parent: Value, storage: *const quench_runtime::tier_surface::EnvironmentSlots) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
         if let Some(quench_runtime::tier_surface::EnvironmentRecord { function: owner, slots: parent_slots, .. }) = vm.heap_reads().environment(parent)
             && *owner != u32::MAX
             && *owner != quench_runtime::vm::ROOT_FUNCTION_ID
@@ -53,11 +76,20 @@ pub(super) unsafe fn window_environment(
         {
             quench_runtime::tier_surface::EnvironmentSlots::link(own, parent_storage, vm.heap_reads().collection_epoch());
         }
+    }
+}
+
+/// Writes the environment and its storage into the window's entries.
+///
+/// # Safety
+/// `entries` starts the entries of a live environment window (`activate_environment_in_lane`).
+unsafe fn write_window_environment(entries: *mut Value, environment: Value, storage: *const quench_runtime::tier_surface::EnvironmentSlots) {
+    // SAFETY: as the caller guarantees.
+    unsafe {
         entries.add(usize::from(WINDOW_ENVIRONMENT)).write(environment);
         entries
             .add(usize::from(WINDOW_SLOTS))
             .write(std::mem::transmute::<u64, Value>(storage as u64));
-        environment
     }
 }
 

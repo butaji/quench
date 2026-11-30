@@ -156,10 +156,8 @@ fn speculative(kinds: &[Kind], followed: &[u16], at: &[Kind]) -> Vec<u16> {
     speculative
 }
 
-/// Whether a register of `Tagged` kind in `kinds` (one per register) has a definition of an
-/// int32 kind and an operator or comparison jump reads it: a read the flow may prove where only
-/// such definitions reach, which then takes a proven form.
-fn mixed(decoded: &[WideInstruction], defs: &[Defined], constants: &[Value], kinds: &[Kind], speculate: bool) -> Vec<u16> {
+/// The registers the operands of operator and comparison-jump records read.
+fn operand_registers_read(decoded: &[WideInstruction]) -> quench_runtime::compile::liveness::RegisterSet {
     let mut read = quench_runtime::compile::liveness::RegisterSet::default();
     for &instruction in decoded {
         if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Binary)
@@ -171,6 +169,14 @@ fn mixed(decoded: &[WideInstruction], defs: &[Defined], constants: &[Value], kin
             }
         }
     }
+    read
+}
+
+/// Whether a register of `Tagged` kind in `kinds` (one per register) has a definition of an
+/// int32 kind and an operator or comparison jump reads it: a read the flow may prove where only
+/// such definitions reach, which then takes a proven form.
+fn mixed(decoded: &[WideInstruction], defs: &[Defined], constants: &[Value], kinds: &[Kind], speculate: bool) -> Vec<u16> {
+    let read = operand_registers_read(decoded);
     let mut candidates: Vec<u16> = Vec::new();
     for (&instruction, &(_, single)) in decoded.iter().zip(defs) {
         if let Some(register) = single.filter(|&register| read.contains(usize::from(register)) && kinds.get(usize::from(register)) == Some(&Kind::Tagged))
@@ -252,6 +258,30 @@ fn defined(instruction: WideInstruction) -> Defined {
     (defined, instruction.defined_register().filter(|&register| defined == quench_runtime::compile::liveness::register_bit(register)))
 }
 
+/// The kind a `Binary` record defines (`kind_of`): an int32 for a bitwise operator whose result is
+/// one, when an operand is a Number.
+fn binary_kind(instruction: WideInstruction, constants: &[Value], register_kind: impl Fn(u16) -> Kind) -> Kind {
+        // A bitwise operator whose result is an int32 whatever its operands (not `>>>`).
+        // `>>>` by a constant count of 1 to 31 leaves an int32 too (its result is below 2^31).
+        let count = match instruction.operand_c().kind() {
+            Some(OperandKind::Constant) => constants.get(usize::from(instruction.operand_c().payload())).and_then(|constant| constant.as_number()),
+            _ => None,
+        };
+        let int32 = matches!(quench_runtime::staged::BinaryClass::of_operator(instruction.binary_operator()),
+            quench_runtime::staged::BinaryClass::Bitwise(operation) if operation.result_is_int32(count));
+        if !int32 {
+            return Kind::Tagged;
+        }
+        // A Number operand: a register of an int32 kind (a speculative one is a Number too),
+        // or a Number constant.
+        let number = |operand: quench_runtime::bytecode::Operand| match operand.kind() {
+            Some(OperandKind::Register) => operand.register_index().is_some_and(|register| register_kind(register) != Kind::Tagged),
+            Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).is_some_and(|constant| constant.as_number().is_some()),
+            _ => false,
+        };
+        if number(instruction.operand_b()) || number(instruction.operand_c()) { Kind::Int32 } else { Kind::Tagged }
+}
+
 /// The kind of the value `instruction` defines in its result register, given the current `kinds`.
 fn kind_of(instruction: WideInstruction, constants: &[Value], kinds: &[Kind], speculate: bool) -> Kind {
     let register_kind = |register: u16| kinds.get(usize::from(register)).copied().unwrap_or(Kind::Tagged);
@@ -270,27 +300,7 @@ fn kind_of(instruction: WideInstruction, constants: &[Value], kinds: &[Kind], sp
                 _ => Kind::Speculative,
             }
         }
-        _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Binary) && instruction.numeric_local_target().is_none() => {
-            // A bitwise operator whose result is an int32 whatever its operands (not `>>>`).
-            // `>>>` by a constant count of 1 to 31 leaves an int32 too (its result is below 2^31).
-            let count = match instruction.operand_c().kind() {
-                Some(OperandKind::Constant) => constants.get(usize::from(instruction.operand_c().payload())).and_then(|constant| constant.as_number()),
-                _ => None,
-            };
-            let int32 = matches!(quench_runtime::staged::BinaryClass::of_operator(instruction.binary_operator()),
-                quench_runtime::staged::BinaryClass::Bitwise(operation) if operation.result_is_int32(count));
-            if !int32 {
-                return Kind::Tagged;
-            }
-            // A Number operand: a register of an int32 kind (a speculative one is a Number too),
-            // or a Number constant.
-            let number = |operand: quench_runtime::bytecode::Operand| match operand.kind() {
-                Some(OperandKind::Register) => operand.register_index().is_some_and(|register| register_kind(register) != Kind::Tagged),
-                Some(OperandKind::Constant) => constants.get(usize::from(operand.payload())).is_some_and(|constant| constant.as_number().is_some()),
-                _ => false,
-            };
-            if number(instruction.operand_b()) || number(instruction.operand_c()) { Kind::Int32 } else { Kind::Tagged }
-        }
+        _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Binary) && instruction.numeric_local_target().is_none() => binary_kind(instruction, constants, register_kind),
         _ => Kind::Tagged,
     }
 }

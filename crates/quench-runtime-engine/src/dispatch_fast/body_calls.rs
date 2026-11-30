@@ -515,18 +515,7 @@ fn body_run_in_lane(cx: *mut LaneContext, call: &BodyCall, target: &ScriptCallTa
     let respecializes = own.respecializes();
     if respecializes || own.body_view_in_lane().is_none() { specialize_in_lane(cx, own, target.function, respecializes, &[], None); }
     let Some(method) = own.body_view_in_lane().filter(|method| body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS)) else {
-        unsafe { (*cx).callee_warming = own.warming() };
-        // Each call of it from native code leaves that code until it has a body (`note_native_caller`).
-        // Not a rest view yet (TOD-2052): its body, entered from a region's call, spreads its kept rest values
-        // with no frame of its own to read them from.
-        let rest_view = unsafe { &*(*cx).code }.function_get(target.function as usize).is_some_and(|function| function.rest_view());
-        // A caller with a body of its own planned this call already (`bind_callees`); a loop region did not.
-        let caller_body = calling_body_in_lane(cx);
-        if own.body_view_in_lane().is_none() && !rest_view && !caller_body { own.note_native_caller(); }
-        if quench_runtime::trace::Channel::BodyLeave.on() {
-            let why = if own.body_view_in_lane().is_some() { "not-admitted" } else if own.warming() { "warming" } else { "no-body" };
-            eprintln!("QUENCH_CALLEE_LEAVE callee={} why={why} tier={}", target.function, own.tier_note());
-        }
+        note_unadmitted_body(cx, own, target.function);
         return leave(start, Value::UNDEFINED);
     };
     let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
@@ -547,16 +536,38 @@ fn body_run_in_lane(cx: *mut LaneContext, call: &BodyCall, target: &ScriptCallTa
     if quench_runtime::trace::Channel::BodyLeave.on() { eprintln!("QUENCH_CALLEE_EXIT callee={} exit={exit:?}", target.function); }
     let (resumed, feedback) = body_left_in_lane(cx, registers, own, &method, exit);
     drop(method);
-    if leave_counts_in_lane(cx, exit) {
-        super::note_body_end_in_lane(cx, own, feedback, |left| note_leave_in_lane(cx, target.function, left));
-    } else {
-        super::note_warming_leave_in_lane(cx, own);
-    }
+    note_body_left(cx, own, exit, feedback, target.function);
     match resumed {
         LaneBodyLeft::Terminated => LANE_CALL_TERMINATED,
         LaneBodyLeft::Resume(_, resume, carried) => leave(resume, unsafe { carried.acc.get() }),
         LaneBodyLeft::Raised(_) => body_returned_in_lane(cx, call, None, constructs),
         LaneBodyLeft::Completed(_, value) => body_returned_in_lane(cx, call, Some(value), constructs),
+    }
+}
+
+/// A call of `function` from native code that finds no admitted body: the callee warms, and its
+/// caller notes the native call until it has a body (`note_native_caller`).
+fn note_unadmitted_body(cx: *mut LaneContext, own: &LaneView, function: u32) {
+    unsafe { (*cx).callee_warming = own.warming() };
+    // Each call of it from native code leaves that code until it has a body (`note_native_caller`).
+    // Not a rest view yet (TOD-2052): its body, entered from a region's call, spreads its kept rest values
+    // with no frame of its own to read them from.
+    let rest_view = unsafe { &*(*cx).code }.function_get(function as usize).is_some_and(|function| function.rest_view());
+    // A caller with a body of its own planned this call already (`bind_callees`); a loop region did not.
+    let caller_body = calling_body_in_lane(cx);
+    if own.body_view_in_lane().is_none() && !rest_view && !caller_body { own.note_native_caller(); }
+    if quench_runtime::trace::Channel::BodyLeave.on() {
+        let why = if own.body_view_in_lane().is_some() { "not-admitted" } else if own.warming() { "warming" } else { "no-body" };
+        eprintln!("QUENCH_CALLEE_LEAVE callee={} why={why} tier={}", function, own.tier_note());
+    }
+}
+
+/// Notes the end of a body's run that left the lane, to its callee's warming or counts (`note_leave_in_lane`).
+fn note_body_left(cx: *mut LaneContext, own: &LaneView, exit: crate::compiled::LaneExit, feedback: crate::compiled::LaneExit, function: u32) {
+    if leave_counts_in_lane(cx, exit) {
+        super::note_body_end_in_lane(cx, own, feedback, |left| note_leave_in_lane(cx, function, left));
+    } else {
+        super::note_warming_leave_in_lane(cx, own);
     }
 }
 
