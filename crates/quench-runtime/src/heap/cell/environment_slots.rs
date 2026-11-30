@@ -351,6 +351,42 @@ impl EnvironmentSlots {
         Some(Self(storage))
     }
 
+    /// `iteration_copy` of a dense source: every slot shares with its current owner, then the
+    /// fresh and reset ones own.
+    fn dense_iteration_copy(
+        &self,
+        environment: Value,
+        fresh: &[u16],
+        reset: crate::bytecode::Resets<'_>,
+        owned_value: impl Fn(Value, usize) -> Option<Value>,
+    ) -> Option<Self> {
+        // Every slot shares with its current owner, then the fresh and reset ones own: one
+        // copy of the words, then a select per word (a shared word names its owner already).
+        let shared = EnvironmentSlot::shared(environment);
+        let mut copy = super::thin_slice::ThinBoxSlice::from_slice(&self.0);
+        for slot in copy.iter_mut() {
+            if !slot.0.is_shared_environment_slot() {
+                *slot = shared;
+            }
+        }
+        for &slot in fresh {
+            let index = usize::from(slot);
+            let Some(source) = self.0.get(index) else {
+                continue;
+            };
+            copy[index] = EnvironmentSlot::owned(match source.state() {
+                EnvironmentSlotState::Owned(value) => value,
+                EnvironmentSlotState::Shared(owner) => owned_value(owner, index)?,
+            });
+        }
+        for slot in reset.iter() {
+            if let Some(target) = copy.get_mut(usize::from(slot)) {
+                *target = EnvironmentSlot::owned(Value::UNDEFINED);
+            }
+        }
+        return Self::compacted(copy);
+    }
+
     /// The slots of a per-iteration copy of `environment`, which holds these slots: a `reset`
     /// slot is `undefined`, a `fresh` slot owns its current value (`owned_value` reads a
     /// shared slot from its owner), and every other slot shares with the slot's current
@@ -381,31 +417,7 @@ impl EnvironmentSlots {
             })
         };
         let Some((_, owner)) = self.sparse() else {
-            // Every slot shares with its current owner, then the fresh and reset ones own: one
-            // copy of the words, then a select per word (a shared word names its owner already).
-            let shared = EnvironmentSlot::shared(environment);
-            let mut copy = super::thin_slice::ThinBoxSlice::from_slice(&self.0);
-            for slot in copy.iter_mut() {
-                if !slot.0.is_shared_environment_slot() {
-                    *slot = shared;
-                }
-            }
-            for &slot in fresh {
-                let index = usize::from(slot);
-                let Some(source) = self.0.get(index) else {
-                    continue;
-                };
-                copy[index] = EnvironmentSlot::owned(match source.state() {
-                    EnvironmentSlotState::Owned(value) => value,
-                    EnvironmentSlotState::Shared(owner) => owned_value(owner, index)?,
-                });
-            }
-            for slot in reset.iter() {
-                if let Some(target) = copy.get_mut(usize::from(slot)) {
-                    *target = EnvironmentSlot::owned(Value::UNDEFINED);
-                }
-            }
-            return Self::compacted(copy);
+            return self.dense_iteration_copy(environment, fresh, reset, &owned_value);
         };
         // Every slot the source does not list shares with `owner`, as the copy's do unless
         // they are fresh or reset.
