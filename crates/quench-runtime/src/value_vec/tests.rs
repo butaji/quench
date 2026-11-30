@@ -78,28 +78,7 @@ fn young_runs_reclaim_the_dead_at_once_and_move_survivors_below_the_floor() {
         assert!(!arena.holds_young_run(runs[index]));
         assert_eq!(arena.get(runs[index], 2).unwrap().as_number(), Some(index as f64 + 0.25));
     }
-    // The next cycle's runs reuse the reclaimed range above the survivors.
-    assert_eq!(young(&mut arena, 20.0).start(), floor + 2 * MIN_CAPACITY);
-    // A survivor takes a released run of its class before the floor.
-    arena.release(runs[3]);
-    let mut survivor = young(&mut arena, 30.0);
-    arena.evacuate_young(&mut survivor, false);
-    assert_eq!(survivor.start(), floor);
-    assert_eq!(arena.get(survivor, 1).unwrap().as_number(), Some(30.5));
-    // A range that no longer ends the arena serves young runs up to its end, then ordinary
-    // runs take over; one a compaction emptied starts again at the arena's end.
-    let _ = arena.with_values(1, &[Value::number(1.0); 5][..3]);
-    arena.finish_young_cycle();
-    let kept = young(&mut arena, 50.0);
-    assert!(arena.holds_young_run(kept), "the range stays");
-    let overflows = (0..NURSERY_GROWTH).any(|n| {
-        let run = young(&mut arena, n as f64);
-        !arena.holds_young_run(run)
-    });
-    assert!(overflows, "a range that cannot grow overflows into ordinary runs");
-    let length = arena.stats().0;
-    arena.finish_compaction(length);
-    assert_eq!(young(&mut arena, 60.0).start(), length);
+    reclaimed_ranges_are_reused(&mut arena, floor, runs[3]);
 }
 
 #[test]
@@ -410,8 +389,12 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
     assert_ne!(run.start(), start as usize);
     assert_eq!(arena.get(run, 10).unwrap().as_number(), Some(10.0));
     assert_eq!(arena.get(run, 3).unwrap().as_number(), Some(3.0));
-    // The end of a young cycle ends every reservation: once the next cycle's runs cover a
-    // reserved start again, it has no room past its class.
+    end_of_cycle_expires_reservations(&mut arena);
+}
+
+/// The end of a young cycle ends every reservation: once the next cycle's runs cover a
+/// reserved start again, it has no room past its class.
+fn end_of_cycle_expires_reservations(arena: &mut ValueArena) {
     let again = arena.young_reserved_run(10).unwrap();
     assert!(arena.reserved_room(ValueVec { start: again, auxiliary: 0 }, 10));
     arena.finish_young_cycle();
@@ -420,4 +403,33 @@ fn reserved_young_runs_grow_in_place_until_their_reservation_or_cycle_ends() {
     }
     assert!(arena.holds_young_run(ValueVec { start: again, auxiliary: 0 }));
     assert!(!arena.reserved_room(ValueVec { start: again, auxiliary: 0 }, 5));
+}
+
+/// The next cycle's runs reuse the reclaimed range above the survivors; a survivor takes a released run
+/// of its class before the floor; a range that no longer ends the arena serves young runs up to its end.
+fn reclaimed_ranges_are_reused(arena: &mut ValueArena, floor: usize, released: ValueVec) {
+    let values = |n: f64| [Value::number(n), Value::number(n + 0.5), Value::number(n + 0.25), Value::UNDEFINED];
+    let young = |arena: &mut ValueArena, n: f64| ValueVec { start: arena.young_run_padded(&values(n), 3, 1).unwrap(), auxiliary: 1 };
+    // The next cycle's runs reuse the reclaimed range above the survivors.
+    assert_eq!(young(&mut arena, 20.0).start(), floor + 2 * MIN_CAPACITY);
+    // A survivor takes a released run of its class before the floor.
+    arena.release(released);
+    let mut survivor = young(&mut arena, 30.0);
+    arena.evacuate_young(&mut survivor, false);
+    assert_eq!(survivor.start(), floor);
+    assert_eq!(arena.get(survivor, 1).unwrap().as_number(), Some(30.5));
+    // A range that no longer ends the arena serves young runs up to its end, then ordinary
+    // runs take over; one a compaction emptied starts again at the arena's end.
+    let _ = arena.with_values(1, &[Value::number(1.0); 5][..3]);
+    arena.finish_young_cycle();
+    let kept = young(&mut arena, 50.0);
+    assert!(arena.holds_young_run(kept), "the range stays");
+    let overflows = (0..NURSERY_GROWTH).any(|n| {
+        let run = young(&mut arena, n as f64);
+        !arena.holds_young_run(run)
+    });
+    assert!(overflows, "a range that cannot grow overflows into ordinary runs");
+    let length = arena.stats().0;
+    arena.finish_compaction(length);
+    assert_eq!(young(&mut arena, 60.0).start(), length);
 }
