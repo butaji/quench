@@ -1398,35 +1398,7 @@ impl Engine {
             if context.home_atom.is_none() && context.in_function && !private_name_overrides.is_empty());
         let wrapped_eval = matches!(expected_shape, ParsedProgramShape::Eval(context, _)
             if context.home_atom.is_some()) || ordinary_private_context;
-        let dynamic_function_shape = match expected_shape {
-            ParsedProgramShape::Any | ParsedProgramShape::FirstCallScript | ParsedProgramShape::KeptRecords | ParsedProgramShape::FirstCallChunk(_) => true,
-            ParsedProgramShape::Eval(_, expected_span) => {
-                !wrapped_eval || eval_method_body(&mut parsed.program, ordinary_private_context)
-                    .is_some_and(|body| Some(body.span) == expected_span)
-            }
-            ParsedProgramShape::DynamicFunction { parameter_list_end, .. } => {
-                match parsed.program.body.as_mut_slice() {
-                    [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
-                        Expression::ParenthesizedExpression(expression) => {
-                            match &mut expression.expression {
-                                Expression::FunctionExpression(function) => {
-                                    let valid = function.id.as_ref().is_some_and(|identifier| identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME)
-                                        && function.body.is_some()
-                                        && function.params.span.end as usize == parameter_list_end;
-                                    // The generated public source name is not a dynamic
-                                    // Function self binding. OXC still owns the grammar.
-                                    if valid { function.id = None; }
-                                    valid
-                                }
-                                _ => false,
-                            }
-                        }
-                        _ => false,
-                    },
-                    _ => false,
-                }
-            }
-        };
+        let dynamic_function_shape = dynamic_function_source_shape(&mut parsed.program, expected_shape, wrapped_eval, ordinary_private_context);
         if !dynamic_function_shape {
             return Err(vec![Diagnostic {
                 kind: DiagnosticKind::Syntax,
@@ -1505,33 +1477,7 @@ impl Engine {
         }
         // Parsing and analysis are done; the code generator's work starts here.
         compile_phase_boundary(CompilePhase::CodeGeneration);
-        let eval_context = if let ParsedProgramShape::Eval(context, _) = expected_shape {
-            if wrapped_eval {
-                let body = eval_method_body(&mut parsed.program, ordinary_private_context)
-                    .expect("validated eval context shape");
-                let statements = std::mem::replace(
-                    &mut body.statements,
-                    oxc_allocator::Vec::new_in(&&*allocator),
-                );
-                let directives = std::mem::replace(
-                    &mut body.directives,
-                    oxc_allocator::Vec::new_in(&&*allocator),
-                );
-                parsed.program.body = statements;
-                parsed.program.directives = directives;
-                if let Some(span) = checks::walk(&parsed.program, checks::Passes { eval_return: true, ..Default::default() }).eval_return {
-                    return Err(vec![Diagnostic {
-                        kind: DiagnosticKind::Syntax,
-                        source: name.into(),
-                        message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
-                        span,
-                    }]);
-                }
-            }
-            Some(context)
-        } else {
-            None
-        };
+        let eval_context = eval_context_of(&mut parsed.program, &allocator, name, expected_shape, wrapped_eval, ordinary_private_context)?;
         let mut compiler = match expected_shape {
             ParsedProgramShape::FirstCallChunk(window) => window.compiler(name, mode, atom_prefix, &mut parsed.program, private_name_ids, &mut private_name_labels, &mut prototype_unobservable),
             _ => Compiler::new(name, &normalized, mode, atom_prefix, private_name_ids),
@@ -4888,4 +4834,69 @@ fn closure_reads_of(
         let dynamic_scopes = if names_private_members { vec![true; facts.len()] } else { reachable.to_vec() };
         std::rc::Rc::new(capture_layout::closure_reads(facts, &dynamic_scopes, &initializers))
     })
+}
+
+/// Whether a dynamic function's or an eval's parsed tree has the shape its `expected_shape` requires.
+fn dynamic_function_source_shape(program: &mut Program<'_>, expected_shape: ParsedProgramShape<'_>, wrapped_eval: bool, ordinary_private_context: bool) -> bool {
+    match expected_shape {
+        ParsedProgramShape::Any | ParsedProgramShape::FirstCallScript | ParsedProgramShape::KeptRecords | ParsedProgramShape::FirstCallChunk(_) => true,
+        ParsedProgramShape::Eval(_, expected_span) => {
+            !wrapped_eval || eval_method_body(program, ordinary_private_context)
+                .is_some_and(|body| Some(body.span) == expected_span)
+        }
+        ParsedProgramShape::DynamicFunction { parameter_list_end, .. } => {
+            match program.body.as_mut_slice() {
+                [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
+                    Expression::ParenthesizedExpression(expression) => {
+                        match &mut expression.expression {
+                            Expression::FunctionExpression(function) => {
+                                let valid = function.id.as_ref().is_some_and(|identifier| identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME)
+                                    && function.body.is_some()
+                                    && function.params.span.end as usize == parameter_list_end;
+                                // The generated public source name is not a dynamic
+                                // Function self binding. OXC still owns the grammar.
+                                if valid { function.id = None; }
+                                valid
+                            }
+                            _ => false,
+                        }
+                    }
+                    _ => false,
+                },
+                _ => false,
+            }
+        }
+    }
+}
+
+/// The eval context of an eval's tree, whose wrapper (if any) is removed from `program`.
+fn eval_context_of<'a>(program: &mut Program<'a>, allocator: &'a Allocator, name: &str, expected_shape: ParsedProgramShape<'_>, wrapped_eval: bool, ordinary_private_context: bool) -> Result<Option<EvalContext>, Vec<Diagnostic>> {
+    let eval_context = if let ParsedProgramShape::Eval(context, _) = expected_shape {
+        if wrapped_eval {
+            let body = eval_method_body(program, ordinary_private_context)
+                .expect("validated eval context shape");
+            let statements = std::mem::replace(
+                &mut body.statements,
+                oxc_allocator::Vec::new_in(&&*allocator),
+            );
+            let directives = std::mem::replace(
+                &mut body.directives,
+                oxc_allocator::Vec::new_in(&&*allocator),
+            );
+            program.body = statements;
+            program.directives = directives;
+            if let Some(span) = checks::walk(&program, checks::Passes { eval_return: true, ..Default::default() }).eval_return {
+                return Err(vec![Diagnostic {
+                    kind: DiagnosticKind::Syntax,
+                    source: name.into(),
+                    message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
+                    span,
+                }]);
+            }
+        }
+        Some(context)
+    } else {
+        None
+    };
+    Ok(eval_context)
 }
