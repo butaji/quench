@@ -81,15 +81,7 @@ impl Vm {
         let holder = self.embedding_value(holder)?;
         let initializer = self.embedding_value(initializer)?;
         let program = self.embedding_program()?;
-        let keys = members
-            .iter()
-            .map(|(name, _)| {
-                // The key shares the atom table's text.
-                let atom = self.intern_atom(name);
-                let name = self.heap.alloc_string(self.atom_value(atom));
-                self.heap.root(name)
-            })
-            .collect::<Vec<_>>();
+        let keys = self.root_member_keys(members);
         let values = keys
             .iter()
             .zip(members)
@@ -112,6 +104,19 @@ impl Vm {
             self.heap.release_root(key);
         }
         defined
+    }
+
+    /// Roots the string keys of `members`, each sharing the atom table's text.
+    fn root_member_keys(&mut self, members: &[(&str, bool)]) -> Vec<RootId> {
+        members
+            .iter()
+            .map(|(name, _)| {
+                // The key shares the atom table's text.
+                let atom = self.intern_atom(name);
+                let name = self.heap.alloc_string(self.atom_value(atom));
+                self.heap.root(name)
+            })
+            .collect::<Vec<_>>()
     }
 
     /// Defines `members` (a rooted string or symbol key, whether it is enumerable while
