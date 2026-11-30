@@ -1,6 +1,7 @@
 //! Compiled-tier regressions: loop carried.
 
 use super::*;
+use std::sync::atomic::AtomicU8;
 const FEEDBACK: u64 = 0xD008;
 const STORED_MASK: u64 = 0x55;
 const UPDATE_LABEL: u32 = 0;
@@ -76,7 +77,6 @@ fn assert_countdown_results(memory: &CodeMemory, ty: ir::Type, step: i64) {
 
 #[test]
 fn loop_carried_updates_reuse_the_comparison_value() {
-    use std::sync::atomic::AtomicU8;
     use cranelift_codegen::settings::Configurable;
     const TEST_NAMESPACE: u32 = u32::from_be_bytes(*b"QLCU");
     const BOUND_LABEL_INDEX: u32 = 0;

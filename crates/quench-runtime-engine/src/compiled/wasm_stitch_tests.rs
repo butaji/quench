@@ -52,7 +52,7 @@ fn module() -> quench_runtime::WasmModule {
 type Entry = unsafe extern "C" fn(*mut CallContext, u64, u64, *const u64, *mut u64) -> u32;
 
 /// The constant at `at` in `program`, as the 64-bit bits the stitched rows read.
-fn stitched_constant(vm: &Vm, program: ProgramId, at: usize) -> Option<u64> {
+fn stitched_constant(vm: &Vm, program: quench_runtime::vm::ProgramId, at: usize) -> Option<u64> {
     let value = vm.programs.constant(program, at)?;
     Some(vm.decode_bits64(value).unwrap_or(u64::from(value.wasm_bits32())))
 }
