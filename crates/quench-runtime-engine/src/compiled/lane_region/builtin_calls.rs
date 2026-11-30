@@ -116,7 +116,7 @@ impl Lowering<'_, '_> {
         // The row answers NaN past the string's end, which leaves at `exit` before the call
         // changes anything: the result is an int32 wherever the call completes.
         // A read whose index the point proves below the string's length takes no bounds test.
-        let within = self.ranges.string_in_bounds(pc);
+        let within = self.analysis.ranges.string_in_bounds(pc);
         let code = match self.loop_string(pc, Some(receiver)) {
             Some(string) => self.held_char_code_at(state, string, argument, within, exit),
             None => self.char_code_at(state, receiver, argument, within, exit),
@@ -159,7 +159,7 @@ impl Lowering<'_, '_> {
 
     /// The word of the dispatch payload at `offset`.
     pub(super) fn dispatch_word(&mut self, offset: usize) -> ir::Value {
-        emit_js_payload_word(&mut self.builder, self.payload, offset)
+        emit_js_payload_word(&mut self.builder, self.values.payload, offset)
     }
 
     /// The flat string `register` holds, its units and length (`strings::flat_string`).
@@ -294,7 +294,7 @@ impl Lowering<'_, '_> {
         match hoisted {
             Some(hoisted) => self.hoisted_view(hoisted),
             None => {
-                let view = emit_dense_array_view(&mut self.builder, self.payload, base, false, exit);
+                let view = emit_dense_array_view(&mut self.builder, self.values.payload, base, false, exit);
                 (view.values, view.length)
             }
         }
@@ -303,7 +303,7 @@ impl Lowering<'_, '_> {
     /// Guards that the prototypes of the array `base` hold no index it could search past. A loop's entry proved them once
     /// (`hoist_arrays`); an invalidation unsets the flag, and the next search re-checks.
     fn guard_search_prototypes(&mut self, hoisted: Option<LoopArray>, base: ir::Value, exit: ir::Block) {
-        match hoisted.and_then(|hoisted| self.prototype_clear.get(&hoisted.source).copied()) {
+        match hoisted.and_then(|hoisted| self.hoists.prototype_clear.get(&hoisted.source).copied()) {
             Some(checked) => self.prototypes_checked(base, checked, exit),
             None => {
                 let clear = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);

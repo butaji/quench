@@ -143,31 +143,31 @@ impl Lowering<'_, '_> {
     /// `prototype` slot, its shape and its `@@hasInstance` holder.
     pub(crate) fn hold_instanceof(&mut self, state: &mut State, exit: ir::Block, constructor: Operand) -> Option<u32> {
         let identity = state.values[usize::from(constructor.register_index()?)].value.ty.function_identity()?;
-        let fact = (self.vm.online?.instanceofs)(identity)?;
+        let fact = (self.inputs.vm.online?.instanceofs)(identity)?;
         self.hold_stable(state, exit);
-        self.stable.instanceofs.insert(fact);
+        self.effects.stable.instanceofs.insert(fact);
         Some(fact.link)
     }
 
     /// The division this lowering specializes under: online where it may take code
     /// dependencies on the VM (`VmFacts::online`), offline for code shared across VMs.
     pub(crate) fn division(&self) -> Division {
-        match self.vm.online {
+        match self.inputs.vm.online {
             None => Division::Offline,
-            Some(_) if self.vm.frozen => Division::Frozen,
+            Some(_) if self.inputs.vm.frozen => Division::Frozen,
             Some(_) => Division::Online,
         }
     }
 
     /// Whether `held` is `identity`, a heap value the code names: a callee, a native, a folded value.
     pub(crate) fn is_identity(&mut self, held: ir::Value, identity: Value) -> ir::Value {
-        let word = self.stable.roots.embed_heap_identity(identity);
+        let word = self.effects.stable.roots.embed_heap_identity(identity);
         self.raw_compare_imm(Relation::Equal, held, word as i64)
     }
 
     /// `value`, a heap value or an immediate, as a constant the code names.
     pub(crate) fn identity_constant(&mut self, value: Value) -> ir::Value {
-        let word = self.stable.roots.embed_heap_identity(value);
+        let word = self.effects.stable.roots.embed_heap_identity(value);
         self.raw_const(Lane::I64, word as i64)
     }
 
@@ -176,7 +176,7 @@ impl Lowering<'_, '_> {
     /// where a change retired the code (Execution laws 2: the change triggers, a use checks
     /// nothing).
     pub(crate) fn hold_stable(&mut self, state: &mut State, exit: ir::Block) {
-        if state.proofs.stable || self.stable.stable_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.at)) {
+        if state.proofs.stable || self.effects.stable.stable_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.flow.at)) {
             return;
         }
         self.read_invalidation(state, exit);
@@ -185,9 +185,9 @@ impl Lowering<'_, '_> {
     /// The invalidation point of `hold_stable`, made here: the online division's word, or an AOT
     /// image's, whose closed-world facts (`VmFacts::closed`) are its dependencies.
     pub(crate) fn read_invalidation(&mut self, state: &mut State, exit: ir::Block) {
-        let closed = self.vm.closed.filter(|_| self.helpers.links()).map(|_| LINKED_WORD);
-        let live = self.vm.online.map(|online| online.invalidation).or(closed).expect("only a division with Stable facts reads the word");
-        read_invalidation_word(&mut self.builder, self.helpers, live, state, exit);
+        let closed = self.inputs.vm.closed.filter(|_| self.inputs.helpers.links()).map(|_| LINKED_WORD);
+        let live = self.inputs.vm.online.map(|online| online.invalidation).or(closed).expect("only a division with Stable facts reads the word");
+        read_invalidation_word(&mut self.builder, self.inputs.helpers, live, state, exit);
     }
 
     /// The view of the typed array in `register` of kind `kind` (for stores where `writable`) an earlier access proved
@@ -198,18 +198,18 @@ impl Lowering<'_, '_> {
         exit: ir::Block) -> Option<TypedProof> {
         let proof = state.proofs.typed.iter().find(|view| view.register == register && view.kind == kind && (view.writable || !writable)).copied()?;
         if !proof.kept { return Some(proof); }
-        let mut hold = StableHold { holders: &mut self.stable.holders, shapes: &mut self.stable.shapes, views: &mut self.stable.views, loops: &self.stable.stable_loops,
-            online: self.vm.online, at: self.at };
-        let held = hold.hold_views((&mut self.builder, self.helpers), state, exit).is_some();
+        let mut hold = StableHold { holders: &mut self.effects.stable.holders, shapes: &mut self.effects.stable.shapes, views: &mut self.effects.stable.views, loops: &self.effects.stable.stable_loops,
+            online: self.inputs.vm.online, at: self.flow.at };
+        let held = hold.hold_views((&mut self.builder, self.inputs.helpers), state, exit).is_some();
         state.proofs.typed.retain_mut(|view| { view.kept &= !held; !view.kept });
         held.then_some(TypedProof { kept: false, ..proof })
     }
 
     /// Holds the values of prototypes of exact shape `holder` (`hold_stable`).
     pub(crate) fn hold_holder(&mut self, state: &mut State, exit: ir::Block, holder: u32) {
-        let mut hold = StableHold { holders: &mut self.stable.holders, shapes: &mut self.stable.shapes, views: &mut self.stable.views, loops: &self.stable.stable_loops,
-            online: self.vm.online, at: self.at };
-        hold.hold_holder((&mut self.builder, self.helpers), state, exit, holder).expect("only a division with Stable facts holds a prototype");
+        let mut hold = StableHold { holders: &mut self.effects.stable.holders, shapes: &mut self.effects.stable.shapes, views: &mut self.effects.stable.views, loops: &self.effects.stable.stable_loops,
+            online: self.inputs.vm.online, at: self.flow.at };
+        hold.hold_holder((&mut self.builder, self.inputs.helpers), state, exit, holder).expect("only a division with Stable facts holds a prototype");
     }
 
     /// Holds the value of global cell `fact` (`hold_stable`), read from the global object
@@ -218,7 +218,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn hold_global(&mut self, state: &mut State, exit: ir::Block, fact: quench_runtime::tier_surface::GlobalFact,
         realm: (Value, i32)) {
         self.hold_stable(state, exit);
-        self.stable.globals.insert(fact);
+        self.effects.stable.globals.insert(fact);
         self.prove_realm(state, exit, realm);
     }
 
@@ -228,9 +228,9 @@ impl Lowering<'_, '_> {
     /// The layout's fact is the dependency's, which a slot read of the global object takes.
     pub(crate) fn hold_global_slot(&mut self, state: &mut State, exit: ir::Block, slot: quench_runtime::vm::global_facts::GlobalSlot) -> ShapeFact {
         self.hold_stable(state, exit);
-        let fact = self.stable.layouts.hold(slot.layout);
-        if let Some(dependency) = slot.dependency && !self.stable.slots.contains(&dependency) {
-            self.stable.slots.push(dependency);
+        let fact = self.effects.stable.layouts.hold(slot.layout);
+        if let Some(dependency) = slot.dependency && !self.effects.stable.slots.contains(&dependency) {
+            self.effects.stable.slots.push(dependency);
         }
         self.prove_realm(state, exit, (slot.global, slot.realm_offset));
         fact
@@ -240,14 +240,14 @@ impl Lowering<'_, '_> {
     /// declarative record's words, and the realm active that the record belongs to: a global lexical binding is read live, at its address.
     pub(crate) fn hold_lexical(&mut self, state: &mut State, exit: ir::Block, slot: quench_runtime::vm::global_facts::LexicalSlot) {
         self.hold_stable(state, exit);
-        self.stable.layouts.hold(slot.layout);
+        self.effects.stable.layouts.hold(slot.layout);
         self.prove_realm(state, exit, (slot.global, slot.realm_offset));
     }
 
     /// Proves the realm of global object `global` active, from the VM's field at `realm_offset`.
     /// A call returns to its caller's realm, so the proof outlives every call.
     pub(crate) fn prove_realm(&mut self, state: &mut State, exit: ir::Block, realm: (Value, i32)) {
-        if state.proofs.realm || self.stable.realm_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.at)) {
+        if state.proofs.realm || self.effects.stable.realm_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.flow.at)) {
             return;
         }
         self.test_realm(state, exit, realm);
@@ -255,7 +255,7 @@ impl Lowering<'_, '_> {
 
     /// The realm test of `prove_realm`, made here.
     pub(crate) fn test_realm(&mut self, state: &mut State, exit: ir::Block, (global, realm_offset): (Value, i32)) {
-        let vm = emit_js_payload_fixed_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.vm));
+        let vm = emit_js_payload_fixed_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.vm));
         let active = emit(&mut self.builder).load_u64(Region::Dispatch.mutable(), vm, realm_offset);
         let same = self.raw_compare_imm(Relation::Equal, active, global.to_bits() as i64);
         emit_js_guard(&mut self.builder, same, exit);
@@ -266,9 +266,9 @@ impl Lowering<'_, '_> {
     /// that is a Stable fact, which a cache naming it retires (`MethodCacheAtoms::name`), so the
     /// store reads the invalidation word, not the cache's names.
     pub(crate) fn store_held_unnamed(&mut self, atom: Atom, specialized: ir::Value) -> Option<ir::Value> {
-        let online = self.vm.online.filter(|online| !online.names(atom))?;
-        self.stable.atoms.insert(atom);
-        let invalidated = invalidation_word(&mut self.builder, self.helpers, online.invalidation);
+        let online = self.inputs.vm.online.filter(|online| !online.names(atom))?;
+        self.effects.stable.atoms.insert(atom);
+        let invalidated = invalidation_word(&mut self.builder, self.inputs.helpers, online.invalidation);
         let held = self.raw_compare_imm(Relation::Equal, invalidated, 0);
         Some(emit(&mut self.builder).all(specialized, held))
     }
@@ -278,10 +278,10 @@ impl Lowering<'_, '_> {
     /// the entry of a loop that keeps Stable facts (`hold_stable`), each leaving through `exit`
     /// where it fails, rather than each store testing both and joining the VM's store.
     pub(crate) fn online_store_held(&mut self, state: &mut State, atom: Atom, exit: ir::Block) -> Option<ir::Value> {
-        self.vm.online.filter(|online| !online.names(atom))?;
+        self.inputs.vm.online.filter(|online| !online.names(atom))?;
         self.hold_specialized(state, exit);
         self.hold_stable(state, exit);
-        self.stable.atoms.insert(atom);
+        self.effects.stable.atoms.insert(atom);
         Some(self.raw_const(Lane::I8, 1))
     }
 
@@ -289,8 +289,8 @@ impl Lowering<'_, '_> {
     /// yet: a guard leaving through `exit` where the run does not. The loop's entering edge makes
     /// this proof once for a loop whose stores all hold it (`hoist_stable`).
     pub(crate) fn hold_specialized(&mut self, state: &mut State, exit: ir::Block) {
-        if state.proofs.specialized || self.stable.specialized_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.at)) { return; }
-        let specialized = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.stores_specialized));
+        if state.proofs.specialized || self.effects.stable.specialized_loops.iter().any(|(header, end)| (*header..=*end).contains(&self.flow.at)) { return; }
+        let specialized = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.stores_specialized));
         let specialized = self.raw_compare_imm(Relation::NotEqual, specialized, 0);
         emit_js_guard(&mut self.builder, specialized, exit);
         state.proofs.specialized = true;
@@ -302,7 +302,7 @@ impl Lowering<'_, '_> {
     /// guest code; the store changes no fact the loop holds beyond the invalidation word it reads.
     pub(crate) fn store_keeps_facts(&self, pc: usize, instruction: WideInstruction) -> bool {
         let (_, join) = self.site_store_plan(instruction.cache_site_index(), Type::ANY);
-        join == StoreJoin::Host && matches!(self.coverage, Coverage::Loop { .. }) && !self.generic.contains(&pc)
+        join == StoreJoin::Host && matches!(self.analysis.coverage, Coverage::Loop { .. }) && !self.inputs.generic.contains(&pc)
     }
 
     /// Where offline code holds `atom` unnamed (`VmFacts::held_atoms`), the admission of its stores
@@ -310,9 +310,9 @@ impl Lowering<'_, '_> {
     /// naming the atom retires it before its next entry, and a run that calls nothing meets no
     /// cache that could name it (`entry_store_atoms`); a run that calls tests the caches.
     pub(crate) fn loop_held_atom(&mut self, atom: Atom) -> Option<ir::Value> {
-        if self.vm.online.is_some() || self.native_calls || self.helpers.links() { return None; }
-        self.vm.held_atoms.filter(|held| !held.names.contains(atom as usize))?;
-        self.stable.atoms.insert(atom);
+        if self.inputs.vm.online.is_some() || self.analysis.native_calls || self.inputs.helpers.links() { return None; }
+        self.inputs.vm.held_atoms.filter(|held| !held.names.contains(atom as usize))?;
+        self.effects.stable.atoms.insert(atom);
         Some(self.raw_const(Lane::I8, 1))
     }
 
@@ -320,9 +320,9 @@ impl Lowering<'_, '_> {
     /// code's invalidation word, so the block reads the word once after its last call
     /// (`State::proofs.stable`) and leaves through `exit` where it is set.
     pub(crate) fn called_held_atom(&mut self, state: &mut State, atom: Atom, exit: ir::Block) -> Option<ir::Value> {
-        if self.vm.online.is_some() || self.helpers.links() { return None; }
-        let held = self.vm.held_atoms.filter(|held| !held.names.contains(atom as usize))?;
-        self.stable.atoms.insert(atom);
+        if self.inputs.vm.online.is_some() || self.inputs.helpers.links() { return None; }
+        let held = self.inputs.vm.held_atoms.filter(|held| !held.names.contains(atom as usize))?;
+        self.effects.stable.atoms.insert(atom);
         self.read_region_invalidation(state, held, exit);
         Some(self.raw_const(Lane::I8, 1))
     }
@@ -342,14 +342,14 @@ impl Lowering<'_, '_> {
     /// (`VmFacts::held_atoms`: an OSR region, whose publication subscribes them and sets its
     /// invalidation word when one changes), as online code does under its plan's.
     pub(crate) fn region_holds_stable(&self) -> bool {
-        self.vm.online.is_none() && !self.helpers.links() && self.vm.held_atoms.is_some()
+        self.inputs.vm.online.is_none() && !self.inputs.helpers.links() && self.inputs.vm.held_atoms.is_some()
     }
 
     /// `hold_holder` for offline code that holds Stable facts (`region_holds_stable`): the
     /// prototype's values are a dependency of its publication, read through its invalidation word.
     pub(crate) fn region_hold_holder(&mut self, state: &mut State, exit: ir::Block, holder: u32) {
-        let held = self.vm.held_atoms.expect("a region that holds Stable facts");
-        self.stable.holders.insert_growing(holder as usize);
+        let held = self.inputs.vm.held_atoms.expect("a region that holds Stable facts");
+        self.effects.stable.holders.insert_growing(holder as usize);
         self.read_region_invalidation(state, held, exit);
     }
 
@@ -372,10 +372,10 @@ impl Lowering<'_, '_> {
     pub(crate) fn enters_only_at_header(&self, header: usize, end: usize) -> bool {
         let inside = header..=end;
         // A branch table's entries are among its successors, so an edge it makes is seen here too.
-        let entered_within = self.unit.instructions.iter().enumerate().any(|(pc, instruction)|
+        let entered_within = self.inputs.unit.instructions.iter().enumerate().any(|(pc, instruction)|
             !inside.contains(&pc) && successors(pc, *instruction).into_iter()
                 .any(|target| (target > header && target <= end) || (target == header && pc > end)));
-        !entered_within && !(header < self.stable.start && self.stable.start <= end)
+        !entered_within && !(header < self.effects.stable.start && self.effects.stable.start <= end)
     }
 
     /// Whether `instruction` at `pc` changes no Stable fact's subject and runs no guest code: it
@@ -383,22 +383,22 @@ impl Lowering<'_, '_> {
     /// or reads the global scope (`global_read`); calls, stores and constructions do not qualify.
     pub(crate) fn keeps_stable_facts(&self, pc: usize, instruction: WideInstruction) -> bool {
         match instruction.op().class() {
-            _ if matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. })) => self.global_reads.contains_key(&pc),
+            _ if matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. })) => self.inputs.global_reads.contains_key(&pc),
             _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) => !instruction.writes_current_this(),
             _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) => true,
             _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => self.store_keeps_facts(pc, instruction),
             // A held slot's store leaves where its admission or the slot's type fails (`global_cell`, `global_write`).
             _ if self.stores_global_slot(pc, instruction) => self.division().folds(BindingTime::Stable),
-            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Call) => super::native_calls::keeps_arrays(&self.intrinsics, pc),
+            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Call) => super::native_calls::keeps_arrays(&self.hoists.intrinsics, pc),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) => true,
-            _ => reads_only(&self.program.constants, instruction),
+            _ => reads_only(&self.inputs.program.constants, instruction),
         }
     }
 
     /// Notes loop `header..=end` as holding the proofs hoisted to its entry edges.
     pub(crate) fn hold_in_loop(&mut self, header: usize, end: usize, stable: bool, realm: bool, specialized: bool) {
-        if stable { self.stable.stable_loops.push((header, end)); }
-        if specialized { self.stable.specialized_loops.push((header, end)); }
-        if realm { self.stable.realm_loops.push((header, end)); }
+        if stable { self.effects.stable.stable_loops.push((header, end)); }
+        if specialized { self.effects.stable.specialized_loops.push((header, end)); }
+        if realm { self.effects.stable.realm_loops.push((header, end)); }
     }
 }

@@ -14,12 +14,12 @@ impl Lowering<'_, '_> {
     /// reads every other form of a call from the record's decode (`dispatch_fast::BodyCall`): a
     /// known function, a method site, a window or a list of argument registers.
     fn call_facts(&self) -> CallFacts {
-        CallFacts { registers: self.unit.registers, activates: self.completion.status_and_pc(), forwarding: false, forms: true }
+        CallFacts { registers: self.inputs.unit.registers, activates: self.analysis.completion.status_and_pc(), forwarding: false, forms: true }
     }
 
     /// The call or return row of `instruction` where the facts admit it.
     fn admitted_call(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
-        let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.program))?;
+        let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program))?;
         row.admitted(self.call_facts())?.then_some(row)
     }
 
@@ -31,13 +31,13 @@ impl Lowering<'_, '_> {
     /// Whether `instruction` is a construction with its arguments in registers, which the
     /// construct plan lowers where no call row did.
     pub(crate) fn is_construction(&self, instruction: WideInstruction) -> bool {
-        !self.completion.numeric() && Invocation::of(instruction, quench_runtime::staged::DecodeContext::of(self.program)).is_some_and(|site| site.constructs())
+        !self.analysis.completion.numeric() && Invocation::of(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program)).is_some_and(|site| site.constructs())
     }
 
     /// Whether the call at `pc` is a record of the caller whose window its registers hold: the
     /// registers the VM's call reads from the lane's file.
     fn in_callers_window(&self, pc: usize, site: &Invocation) -> bool {
-        matches!(self.unit.origins.get(pc), Some(Origin::Caller(_))) && site.window_end() <= u32::from(self.unit.caller_registers)
+        matches!(self.inputs.unit.origins.get(pc), Some(Origin::Caller(_))) && site.window_end() <= u32::from(self.inputs.unit.caller_registers)
     }
 
     /// The admitted row at `pc`, lowered by its staged definition: a return completes the

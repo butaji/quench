@@ -71,14 +71,14 @@ impl Lowering<'_, '_> {
     /// that receiver as its field values: a plain construction of registers whose site named one
     /// callee with such a plan (`OnlineFacts::construct_plans`).
     pub(crate) fn virtual_construct_plan(&self, pc: usize, instruction: WideInstruction) -> Option<ScalarConstructPlan> {
-        if self.completion.numeric() || instruction.result_flags() != 0 || !self.completion.status_and_pc() { return None; }
+        if self.analysis.completion.numeric() || instruction.result_flags() != 0 || !self.analysis.completion.status_and_pc() { return None; }
         if !self.is_construction(instruction) { return None; }
         let quench_runtime::bytecode::ConstructArguments::Registers(window) = instruction.construct_arguments() else { return None };
         if window.count > MAX_ARGUMENTS { return None; }
-        let plans = self.vm.construct_plans?;
-        let (function, at) = match self.unit.origins.get(pc).copied()? {
-            super::super::lane_unit::Origin::Caller(record) => (self.function_id, record),
-            super::super::lane_unit::Origin::Inlined { frame, pc } => (self.unit.frames[frame].target.function, pc),
+        let plans = self.inputs.vm.construct_plans?;
+        let (function, at) = match self.inputs.unit.origins.get(pc).copied()? {
+            super::super::lane_unit::Origin::Caller(record) => (self.inputs.function_id, record),
+            super::super::lane_unit::Origin::Inlined { frame, pc } => (self.inputs.unit.frames[frame].target.function, pc),
         };
         let plan = plans(function, at)?;
         // The register must be read as an object by nothing before its first field read: a
@@ -86,9 +86,9 @@ impl Lowering<'_, '_> {
         // allocates there anyway.
         // A construction that ends its block (`inner = new P(..)` as a branch's last
         // instruction) would carry the kept receiver into a join, where no state keeps it.
-        if self.blocks.get(pc + 1).is_some_and(Option::is_some) { return None; }
+        if self.analysis.blocks.get(pc + 1).is_some_and(Option::is_some) { return None; }
         let result = instruction.result_register();
-        (result < self.unit.registers && self.is_live(pc + 1, result)).then_some(plan)
+        (result < self.inputs.unit.registers && self.is_live(pc + 1, result)).then_some(plan)
     }
 
     /// The construction at `pc` by `plan`, kept as its field values: the callee is the plan's
@@ -101,7 +101,7 @@ impl Lowering<'_, '_> {
         let expected = self.plan_callee_word(plan.callee);
         let same = self.raw_compare(Relation::Equal, callee, expected);
         emit_js_guard(&mut self.builder, same, exit);
-        let ready = self.construct_ready.iter()
+        let ready = self.hoists.construct_ready.iter()
             .find(|ready| ready.callee == plan.callee && (ready.header..=ready.end).contains(&pc))
             .map(|ready| ready.variable);
         let holds = self.construct_plan_holds(ready, expected);
@@ -137,7 +137,7 @@ impl Lowering<'_, '_> {
                 let one = self.raw_const(Lane::I64, 1);
                 self.branch_if(flag, (join, &[one]), (slow, &[]));
                 self.builder.switch_to_block(slow);
-                let payload = self.payload;
+                let payload = self.values.payload;
                 let tested = self.helper_call(LaneHelper::ConstructPlanHolds, &[payload, expected]);
                 self.goto(join, &[tested]);
                 self.builder.switch_to_block(join);
@@ -146,7 +146,7 @@ impl Lowering<'_, '_> {
                 holds
             }
             None => {
-                let payload = self.payload;
+                let payload = self.values.payload;
                 self.helper_call(LaneHelper::ConstructPlanHolds, &[payload, expected])
             }
         }
@@ -191,7 +191,7 @@ impl Lowering<'_, '_> {
     /// Drops each kept receiver whose register the instruction, which reads none of them as an
     /// object, writes: the register names another value from there on.
     pub(crate) fn drop_overwritten_virtuals(&self, state: &mut State, instruction: WideInstruction) {
-        let (_, definitions) = quench_runtime::compile::liveness::transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
+        let (_, definitions) = quench_runtime::compile::liveness::transfer(instruction, self.inputs.program, &self.inputs.program.field_sites, &self.inputs.program.superinstructions);
         state.virtuals.retain(|kept| !definitions.contains(usize::from(kept.register)));
     }
 
@@ -199,9 +199,9 @@ impl Lowering<'_, '_> {
     /// but as a field the kept values answer, and it neither allocates nor calls nor ends the
     /// block with one live.
     pub(crate) fn keeps_virtuals(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
-        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
+        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.inputs.program, &self.inputs.program.field_sites, &self.inputs.program.superinstructions);
         let virtual_use = state.virtuals.iter().any(|kept| uses.contains(usize::from(kept.register)));
-        let ends_block = self.blocks.get(pc + 1).is_some_and(Option::is_some)
+        let ends_block = self.analysis.blocks.get(pc + 1).is_some_and(Option::is_some)
             || !matches!(instruction.op().control_flow_layout(), quench_runtime::bytecode::ControlFlowLayout::Fallthrough)
             || instruction.returns_from_frame();
         if ends_block && state.virtuals.iter().any(|kept| self.is_live(pc + 1, kept.register)) { return false; }
@@ -245,7 +245,7 @@ impl Lowering<'_, '_> {
             let arguments = self.slot_address(slot, 0);
             let callee = self.plan_callee_word(kept.callee);
             let argc = self.raw_const(Lane::I64, count as i64);
-            let payload = self.payload;
+            let payload = self.values.payload;
             let this = self.helper_call(LaneHelper::Construct, &[payload, callee, arguments, argc]);
             // The plan held at the construction and nothing since could retire it or make a
             // collection due: the allocation cannot refuse. Were it to, the code stops rather
@@ -259,8 +259,8 @@ impl Lowering<'_, '_> {
             self.unready_constructions();
             // The register's tagged view and fact alone: a leave's state holds no other proofs.
             let index = usize::from(kept.register);
-            self.written.insert(index);
-            self.builder.def_var(self.registers.tagged[index], this);
+            self.flow.written.insert(index);
+            self.builder.def_var(self.values.registers.tagged[index], this);
             let mut fact = RegisterFact::definition(Type::ANY, Representation::Tagged);
             fact.tagged = TaggedView::Value(this);
             state.values[index] = fact;
@@ -277,21 +277,21 @@ impl Lowering<'_, '_> {
         let Some(end) = self.loop_end(header).filter(|end| self.enters_only_at_header(header, *end)) else { return };
         let mut callees = smallvec::SmallVec::<[PlanCallee; 2]>::new();
         for pc in header..=end {
-            let Some(plan) = self.virtual_construct_plan(pc, self.unit.instructions[pc]) else { continue };
+            let Some(plan) = self.virtual_construct_plan(pc, self.inputs.unit.instructions[pc]) else { continue };
             if !callees.contains(&plan.callee) { callees.push(plan.callee); }
         }
         for callee in callees {
             // One variable per callee: an inner loop's entry and an outer one's define the same.
-            let variable = match self.construct_ready.iter().find(|ready| ready.callee == callee) {
+            let variable = match self.hoists.construct_ready.iter().find(|ready| ready.callee == callee) {
                 Some(ready) => ready.variable,
                 None => self.builder.declare_var(types::I64),
             };
             let expected = self.plan_callee_word(callee);
-            let payload = self.payload;
+            let payload = self.values.payload;
             let holds = self.helper_call(LaneHelper::ConstructPlanHolds, &[payload, expected]);
             self.builder.def_var(variable, holds);
-            if !self.construct_ready.iter().any(|ready| ready.callee == callee && ready.header == header) {
-                self.construct_ready.push(ConstructReady { callee, variable, header, end });
+            if !self.hoists.construct_ready.iter().any(|ready| ready.callee == callee && ready.header == header) {
+                self.hoists.construct_ready.push(ConstructReady { callee, variable, header, end });
             }
         }
     }
@@ -300,8 +300,8 @@ impl Lowering<'_, '_> {
     /// (`ConstructReady`): it allocates nothing, calls nothing, stores nothing and constructs
     /// nothing but a kept receiver, and runs no guest code.
     pub(crate) fn keeps_constructions_ready(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
-        if self.hoisted.contains_key(&pc) { return true; }
-        if self.unit.markers.contains(&pc) { return false; }
+        if self.hoists.hoisted.contains_key(&pc) { return true; }
+        if self.inputs.unit.markers.contains(&pc) { return false; }
         if self.virtual_construct_plan(pc, instruction).is_some() { return true; }
         if crate::compiled::meaning_compiled::is_get_field(instruction) {
             return self.field_base(pc, instruction).and_then(|base| base.register_index())
@@ -311,7 +311,7 @@ impl Lowering<'_, '_> {
         use quench_runtime::staged::meaning::{means, Meaning};
         if [Meaning::Move, Meaning::LoadConst, Meaning::Nop, Meaning::Jump].into_iter().any(|meaning| means(instruction, meaning)) { return true; }
         let Some(operands) = self.ready_operand_type(state, instruction) else { return false };
-        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
+        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.inputs.program, &self.inputs.program.field_sites, &self.inputs.program.superinstructions);
         (0..state.values.len()).filter(|register| uses.contains(*register))
             .all(|register| state.values[register].value.ty.is_subtype(operands))
     }
@@ -332,7 +332,7 @@ impl Lowering<'_, '_> {
         // would concatenate, a field read run a getter.
         if (compare_jump || means(instruction, Meaning::NumericBinary))
             && ![instruction.operand_b(), instruction.operand_c()].into_iter().all(|operand|
-                super::super::facts::operand_type(&self.program.constants, operand, typed).is_subtype(Type::NUMBER)) {
+                super::super::facts::operand_type(&self.inputs.program.constants, operand, typed).is_subtype(Type::NUMBER)) {
             return None;
         }
         Some(operands)
@@ -340,10 +340,10 @@ impl Lowering<'_, '_> {
 
     /// Forgets every construction readiness from here (`ConstructReady`).
     pub(crate) fn unready_constructions(&mut self) {
-        if self.construct_ready.is_empty() { return; }
+        if self.hoists.construct_ready.is_empty() { return; }
         let zero = self.raw_const(Lane::I64, 0);
         let mut forgotten = smallvec::SmallVec::<[Variable; 2]>::new();
-        for ready in &self.construct_ready {
+        for ready in &self.hoists.construct_ready {
             if !forgotten.contains(&ready.variable) { forgotten.push(ready.variable); }
         }
         for variable in forgotten { self.builder.def_var(variable, zero); }
@@ -351,6 +351,6 @@ impl Lowering<'_, '_> {
 
     /// The property arena's base again after an allocation, where the body holds one.
     fn reload_property_arena_if_entered(&mut self) {
-        if self.entry.is_some() { self.reload_property_arena(); }
+        if self.flow.entry.is_some() { self.reload_property_arena(); }
     }
 }

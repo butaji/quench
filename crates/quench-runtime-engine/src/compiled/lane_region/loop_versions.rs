@@ -133,9 +133,9 @@ impl Lowering<'_, '_> {
     fn version_loops(&mut self, state: &mut State, header: usize) {
         let mut compared: Vec<(ArraySource, Reach)> = Vec::new();
         let mut exit = None;
-        let versions: Vec<Version> = self.ranges.versioned().iter().copied().filter(|version| version.header == header).collect();
+        let versions: Vec<Version> = self.analysis.ranges.versioned().iter().copied().filter(|version| version.header == header).collect();
         for version in versions {
-            let access = self.unit.instructions[version.pc];
+            let access = self.inputs.unit.instructions[version.pc];
             let base = if matches!(crate::compiled::performed(access), Some(quench_runtime::staged::Operation::ElementRead { .. })) { access.operand_b().register_index() } else { Some(access.register_b()) };
             let array = self.loop_array(version.pc, base).expect("a versioned access indexes a hoisted array");
             if compared.contains(&(array.source, version.reach)) { continue; }
@@ -195,7 +195,7 @@ impl Lowering<'_, '_> {
             Term::Register(register) => self.entry_register(state, register, exit),
             Term::Constant(value) => self.raw_const(Lane::I64, i64::from(value)),
             Term::Hoisted(pc) => {
-                let read = self.hoisted.get(&pc).copied().expect("an enclosing loop's entry evaluated the operation");
+                let read = self.hoists.hoisted.get(&pc).copied().expect("an enclosing loop's entry evaluated the operation");
                 self.builder.use_var(read.value)
             }
         }

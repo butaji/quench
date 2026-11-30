@@ -87,7 +87,7 @@ impl Lowering<'_, '_> {
     /// The held string `register` names at `pc`, of the innermost loop around `pc` that holds it.
     pub(crate) fn loop_string(&self, pc: usize, register: Option<Register>) -> Option<LoopString> {
         let register = register?;
-        self.loop_strings.iter().copied()
+        self.loops.loop_strings.iter().copied()
             .filter(|string| string.hoisted && string.register == register && (string.header..=string.back).contains(&pc))
             .min_by_key(|string| string.back - string.header)
     }
@@ -95,7 +95,7 @@ impl Lowering<'_, '_> {
     /// The variables `register`'s held string lives in, declared once.
     fn string_variables(&mut self, register: Register) -> StringVariables {
         let builder = &mut self.builder;
-        *self.string_vars.entry(register).or_insert_with(|| StringVariables {
+        *self.loops.string_vars.entry(register).or_insert_with(|| StringVariables {
             record: builder.declare_var(types::I64),
             short: builder.declare_var(types::I64),
             wide: builder.declare_var(types::I64),
@@ -108,11 +108,11 @@ impl Lowering<'_, '_> {
     /// and the loop compares it exactly; a register a `charCodeAt` reads leaves at the header, as before.
     /// The last hoist of the header decides: the entering edge that reaches the loop body.
     fn strings_to_hoist(&mut self, state: &State, header: usize) -> Vec<LoopString> {
-        for string in self.loop_strings.iter_mut().filter(|string| string.header == header) {
+        for string in self.loops.loop_strings.iter_mut().filter(|string| string.header == header) {
             string.hoisted = string.reads_units || state.values[usize::from(string.register)].value.ty
                 .is_subtype(Type::language(quench_runtime::ValueType::String));
         }
-        self.loop_strings.iter().copied().filter(|string| string.header == header && string.hoisted).collect()
+        self.loops.loop_strings.iter().copied().filter(|string| string.header == header && string.hoisted).collect()
     }
 
     /// Prove the flat strings the loop at `header` holds on its entering edge (`loop_strings`). A
@@ -129,7 +129,7 @@ impl Lowering<'_, '_> {
             let ready = self.builder.create_block();
             let parts = [(); FLAT_RECORD_WORDS].map(|()| self.builder.append_block_param(ready, types::I64));
             let rope = cold_block(&mut self.builder);
-            let records = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+            let records = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
             let flat = self.flat_record_words(records, bits, rope);
             self.goto(ready, &flat);
             // A rope: the VM's flat copy of it, a new record the register holds from here on. The
@@ -150,12 +150,12 @@ impl Lowering<'_, '_> {
         // record it cannot make flat leaves at the header.
         self.builder.switch_to_block(rope);
         self.builder.seal_block(rope);
-        let flattened = self.helper_call(LaneHelper::FlattenString, &[self.payload, bits]);
+        let flattened = self.helper_call(LaneHelper::FlattenString, &[self.values.payload, bits]);
         let made = self.raw_compare_imm(Relation::NotEqual, flattened, Value::DELETED.to_bits() as i64);
         emit_js_guard(&mut self.builder, made, exit);
         self.allocated(state);
         self.define(state, register, flattened, RegisterFact::definition(Type::language(quench_runtime::ValueType::String), Representation::Tagged));
-        let records = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+        let records = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
         let flat = self.flat_record_words(records, flattened, exit);
         self.goto(ready, &flat);
     }

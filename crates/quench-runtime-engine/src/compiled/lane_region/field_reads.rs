@@ -53,8 +53,8 @@ impl Lowering<'_, '_> {
     /// loads' native reads, whose slot dependencies cover it: not a read the VM's caches stand
     /// in for (a probe of a miss, a link no native read admits), which no dependency covers.
     fn reads_covered_slots(&self, state: &State, instruction: WideInstruction) -> bool {
-        let Some(base) = self.field_base(self.at, instruction) else { return false };
-        last_read_site(self.program, instruction).and_then(|last| site_loads(self.fields, last))
+        let Some(base) = self.field_base(self.flow.at, instruction) else { return false };
+        last_read_site(self.inputs.program, instruction).and_then(|last| site_loads(self.inputs.fields, last))
             .is_some_and(|loads| field_plans::reads_natively(loads) && !self.probes_field_misses(loads)
                 && !self.inherited_off_record(state, base, loads))
     }
@@ -62,7 +62,7 @@ impl Lowering<'_, '_> {
     /// Whether a reached instruction reads or stores a named field: only then does the body
     /// look at the receiver's record and the property arena at entry.
     pub(crate) fn accesses_fields(&self, instructions: &[WideInstruction]) -> bool {
-        instructions.iter().enumerate().any(|(pc, instruction)| self.facts.reached(pc) && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NamedFieldAccess))
+        instructions.iter().enumerate().any(|(pc, instruction)| self.analysis.facts.reached(pc) && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NamedFieldAccess))
     }
 
     /// The entry facts of a body that never looks at the receiver's record: no object, no
@@ -86,7 +86,7 @@ impl Lowering<'_, '_> {
     /// to one retires this code rather than each run re-reading the member.
     /// `None` where the read is not one, or completes its frame or writes `this` besides.
     pub(crate) fn fold_native_member(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        let Some(&quench_runtime::vm::global_facts::GlobalRead::NativeMember { value, native, holder, folds, link, cell }) = self.global_reads.get(&pc) else { return None };
+        let Some(&quench_runtime::vm::global_facts::GlobalRead::NativeMember { value, native, holder, folds, link, cell }) = self.inputs.global_reads.get(&pc) else { return None };
         // A method read by name folds only where the receiver can hold no own member of that
         // name: a string primitive, whose members are its prototype's, or a direct array of no
         // named property whose prototype is the holder, or a Map or Set of no named property linked
@@ -156,7 +156,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn fold_frozen_field(&mut self, state: &mut State, read: (quench_runtime::bytecode::FieldBase, FieldLookup),
         first: (Atom, u16), destination: Register, exit: ir::Block) -> bool {
         if !self.division().folds(quench_runtime::staged::division::FROZEN_FIELD) { return false; }
-        let Some(expected) = self.vm.frozen_fields.and_then(|fields| fields.get(&first.0)).copied() else { return false };
+        let Some(expected) = self.inputs.vm.frozen_fields.and_then(|fields| fields.get(&first.0)).copied() else { return false };
         let Some(actual) = self.field_value(state, read, &[first], HeldRead::default(), exit) else { return false };
         let same = self.is_identity(actual, expected);
         emit_js_guard(&mut self.builder, same, exit);
@@ -206,7 +206,7 @@ impl Lowering<'_, '_> {
         self.define(state, destination, value, RegisterFact::definition(described, Representation::Tagged));
         // A slot that has held doubles, read only by Number operations: prove Number here,
         // once, and keep the double view, so its arithmetic takes the double operation first.
-        if ty != Type::INT32 && number_read(self.program, self.fields, instruction)
+        if ty != Type::INT32 && number_read(self.inputs.program, self.inputs.fields, instruction)
             && self.demand_from(pc + 1, usize::from(destination)).numeric_only() {
             self.number(state, destination, exit);
         }
@@ -226,7 +226,7 @@ impl Lowering<'_, '_> {
     /// is left untyped, as `define_read_value` proves it where only Number operations read it.
     fn prove_held_slot(&mut self, state: &mut State, instruction: WideInstruction, (value, fresh): (ir::Value, bool),
         exit: ir::Block) -> Type {
-        let Some(ty) = held_slot_type(self.program, self.fields, instruction) else { return Type::ANY };
+        let Some(ty) = held_slot_type(self.inputs.program, self.inputs.fields, instruction) else { return Type::ANY };
         if fresh && (self.division().folds(BindingTime::Site) || self.closed_typed_read(instruction)) && self.reads_covered_slots(state, instruction) {
             self.hold_stable(state, exit);
         } else if ty == Type::INT32 {
@@ -245,8 +245,8 @@ impl Lowering<'_, '_> {
     /// (`NativeFieldLoad::closed_typed`): the closed world's field type, which the image's slot
     /// dependencies hold (`ahead_images::guard_dependencies`), retiring it where a store widens one.
     fn closed_typed_read(&self, instruction: WideInstruction) -> bool {
-        self.vm.closed.is_some() && self.helpers.links()
-            && last_read_site(self.program, instruction).and_then(|last| site_loads(self.fields, last))
+        self.inputs.vm.closed.is_some() && self.inputs.helpers.links()
+            && last_read_site(self.inputs.program, instruction).and_then(|last| site_loads(self.inputs.fields, last))
                 .is_some_and(|loads| !loads.is_empty() && loads.iter().all(|load| load.closed_typed()))
     }
 
@@ -266,20 +266,20 @@ impl Lowering<'_, '_> {
     /// through the slot the entry projected and its reads take the carried word, boxing nothing.
     pub(crate) fn carries_number(&self, field: &LoopField, instruction: WideInstruction, boundaries: &quench_runtime::dataflow::BitSet) -> bool {
         let Some(FieldLookup::Atom { cache_site, .. }) = instruction.field_lookup() else { return false };
-        let raw_slot = |site: u16| match site_loads(self.fields, site).map(Vec::as_slice) {
+        let raw_slot = |site: u16| match site_loads(self.inputs.fields, site).map(Vec::as_slice) {
             Some([load]) if load.holder.is_none() && load.valid() && !load.function_shape && load.raw_double => Some((load.shape, load.slot)),
             _ => None,
         };
         let Some(slot) = raw_slot(cache_site) else { return false };
-        let reads = field.reads.iter().all(|pc| match self.unit.instructions[*pc].field_lookup() {
+        let reads = field.reads.iter().all(|pc| match self.inputs.unit.instructions[*pc].field_lookup() {
             Some(FieldLookup::Atom { cache_site, .. }) => raw_slot(cache_site) == Some(slot),
             _ => false,
         });
         reads && field.stores.iter().all(|store| {
-            let instruction = self.unit.instructions[*store];
+            let instruction = self.inputs.unit.instructions[*store];
             raw_slot(instruction.cache_site_index()) == Some(slot)
-                && self.facts.before(*store, instruction.register_a(), &self.unit.instructions, boundaries,
-                    &self.program.constants, &writes, self.native_calls).is_subtype(Type::NUMBER)
+                && self.analysis.facts.before(*store, instruction.register_a(), &self.inputs.unit.instructions, boundaries,
+                    &self.inputs.program.constants, &writes, self.analysis.native_calls).is_subtype(Type::NUMBER)
         })
     }
 }

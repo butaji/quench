@@ -9,8 +9,8 @@ impl Lowering<'_, '_> {
     /// A constant's value and type: an immediate, or in online code the string or BigInt the
     /// VM made of it (`OnlineFacts::constants`).
     pub(crate) fn constant_value(&self, index: usize) -> Option<(Value, Type)> {
-        let constant = self.program.constants.get(index)?;
-        let value = super::super::facts::immediate(constant).or_else(|| self.vm.online.as_ref()?.constants.get(index).copied())?;
+        let constant = self.inputs.program.constants.get(index)?;
+        let value = super::super::facts::immediate(constant).or_else(|| self.inputs.vm.online.as_ref()?.constants.get(index).copied())?;
         Some((value, super::super::facts::constant_type(constant)))
     }
 
@@ -21,7 +21,7 @@ impl Lowering<'_, '_> {
         let index = instruction.constant_index();
         // An image names the string by its recipe; the loader allocates it once (`HeapValueRecipe::String`).
         if super::super::facts::immediate(constant).is_none()
-            && let Some(key) = self.vm.ahead.and_then(|ahead| ahead.strings.get(&index).copied())
+            && let Some(key) = self.inputs.vm.ahead.and_then(|ahead| ahead.strings.get(&index).copied())
         {
             let value = self.reloc(RelocKind::HeapValue, key, Value::UNDEFINED.to_bits());
             self.define(state, instruction.result_register(), value,
@@ -30,7 +30,7 @@ impl Lowering<'_, '_> {
         }
         if super::super::facts::immediate(constant).is_none()
             && matches!(constant, quench_runtime::bytecode::Constant::String(_))
-            && let Some(base) = self.vm.frozen_constants
+            && let Some(base) = self.inputs.vm.frozen_constants
         {
             // The image materializes the string once at load; the read is checked
             // against the image's invalidation word like every other frozen fact.
@@ -52,7 +52,7 @@ impl Lowering<'_, '_> {
     /// The result type of a binary operator a string or BigInt operand takes
     /// (`facts::heap_primitive_binary`), by its operands' facts here.
     pub(crate) fn heap_primitive_binary(&self, state: &State, instruction: WideInstruction) -> Option<Type> {
-        let operand = |operand| super::super::facts::operand_type(&self.program.constants, operand, |register|
+        let operand = |operand| super::super::facts::operand_type(&self.inputs.program.constants, operand, |register|
             state.values.get(usize::from(register)).map_or(Type::ANY, |fact| fact.value.ty));
         super::super::facts::heap_primitive_binary(instruction.binary_operator(), operand(instruction.operand_b()), operand(instruction.operand_c()))
             .filter(|_| super::super::facts::heap_operator(instruction))
@@ -69,9 +69,9 @@ impl Lowering<'_, '_> {
         let concatenation = instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
             && ty.is_subtype(Type::language(quench_runtime::ValueType::String));
         let value = if concatenation {
-            self.helper_call(LaneHelper::ConcatPair, &[self.payload, left, right])
+            self.helper_call(LaneHelper::ConcatPair, &[self.values.payload, left, right])
         } else {
-            let (payload, operator) = (self.payload, self.raw_const(Lane::I64, i64::from(instruction.binary_operator())));
+            let (payload, operator) = (self.values.payload, self.raw_const(Lane::I64, i64::from(instruction.binary_operator())));
             self.helper_call(LaneHelper::Binary, &[payload, operator, left, right])
         };
         let made = self.raw_compare_imm(Relation::NotEqual, value, Value::DELETED.to_bits() as i64);
@@ -85,7 +85,7 @@ impl Lowering<'_, '_> {
     /// operand takes it, natively on Numbers otherwise (`Lowering::binary`).
     pub(crate) fn operator(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         // A frameless Number region has no VM helper capability (`LaneHelpers::Numeric`): a string operand leaves there.
-        let heap = (!self.helpers.is_numeric()).then(|| self.heap_primitive_binary(state, instruction)).flatten();
+        let heap = (!self.inputs.helpers.is_numeric()).then(|| self.heap_primitive_binary(state, instruction)).flatten();
         match heap.filter(|_| !instruction.returns_from_frame()) {
             Some(ty) => self.binary_by_definition(state, pc, instruction, ty),
             None => self.binary(state, pc, instruction),

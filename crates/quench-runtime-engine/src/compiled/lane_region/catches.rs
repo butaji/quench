@@ -197,9 +197,9 @@ impl Lowering<'_, '_> {
     /// may cover it (the interpreter's unwinding would run it); a loop region's only caller is
     /// the lane, which finds the handler of the record it resumes at.
     fn leaves_at(&self, pc: usize) -> Option<u32> {
-        let Some(Origin::Caller(record)) = self.unit.origins.get(pc).copied() else { return None };
-        let function = self.program.function(self.function_id as usize);
-        let admitted = match (self.completion, self.coverage) {
+        let Some(Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else { return None };
+        let function = self.inputs.program.function(self.inputs.function_id as usize);
+        let admitted = match (self.analysis.completion, self.analysis.coverage) {
             (Completion::Body, Coverage::Loop { .. }) => true,
             (Completion::Body, _) => function.handler_at(record).is_none() && unwinds_natively(function),
             (Completion::Number | Completion::Scalar(_), _) => false,
@@ -209,7 +209,7 @@ impl Lowering<'_, '_> {
 
     /// The native catch of the exception raised at unit PC `pc`.
     fn catch_of(&self, pc: usize) -> Option<Catch> {
-        self.catches.get(pc).copied().flatten()
+        self.analysis.catches.get(pc).copied().flatten()
     }
 
     /// Whether native code routes an exception raised at `pc`: a handler of its own catches it
@@ -225,7 +225,7 @@ impl Lowering<'_, '_> {
     /// the registers a handler of the lane's resumption reads are written back. `None` where
     /// it leaves at the throw for the interpreter to raise.
     pub(crate) fn throw(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        if !raising_instruction(instruction, self.unit.registers) { return None; }
+        if !raising_instruction(instruction, self.inputs.unit.registers) { return None; }
         if let Some(Catch { target, bind, record }) = self.catch_of(pc) {
             let value = self.tagged(state, instruction.register_a());
             self.bind_caught(state, record, bind, value);
@@ -235,7 +235,7 @@ impl Lowering<'_, '_> {
         let record = self.leaves_at(pc)?;
         let value = self.tagged(state, instruction.register_a());
         self.home_written(state, pc);
-        let raise_site = super::super::raise_site(self.function_id, record) as i64;
+        let raise_site = super::super::raise_site(self.inputs.function_id, record) as i64;
         let site = self.raw_const(Lane::I64, raise_site);
         self.helper_call(LaneHelper::Raise, &[value, site]);
         self.stop_with(LANE_BODY_THREW, record, None);
@@ -269,11 +269,11 @@ impl Lowering<'_, '_> {
             Bind::Nothing => {}
             Bind::Register(register) => self.set_tagged(state, register, value),
             Bind::Local(slot) => {
-                let address = super::frame::local_slot_address(&mut self.builder, self.payload, slot);
+                let address = super::frame::local_slot_address(&mut self.builder, self.values.payload, slot);
                 self.store_word(regions::frame(), value, address, 0);
             }
             Bind::Frame(register) => {
-                let context = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.lane_context));
+                let context = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.lane_context));
                 let record = self.raw_const(Lane::I64, pc as i64);
                 self.helper_call(LaneHelper::HandlerEdge, &[context, record, value]);
                 self.allocated(state);
@@ -286,9 +286,9 @@ impl Lowering<'_, '_> {
     /// `record` is the record that ends the activation (`JsStepDispatch::returned_pc`), which
     /// the lane's completion or raise resumes at.
     pub(crate) fn stop_with(&mut self, status: u32, record: u32, value: Option<ir::Value>) {
-        self.finishes = true;
+        self.flow.finishes = true;
         let record = self.raw_const(Lane::I64, i64::from(record));
-        let payload = self.payload;
+        let payload = self.values.payload;
         emit(&mut self.builder).store_u64(Region::Dispatch.mutable(), payload,
             i32::try_from(std::mem::offset_of!(JsStepDispatch, head.returned_pc)).expect("dispatch offset fits i32"), record);
         let status = self.raw_const(Lane::I32, i64::from(status));

@@ -11,9 +11,9 @@ impl Lowering<'_, '_> {
     /// moves and the kept views stay current past a store.
     pub(super) fn typed_only(&mut self, state: &mut State, (base, bits, native): (Register, ir::Value, quench_runtime::staged::typed_elements::NativeKind), (row, destination, exit): (Operation<ir::Value, EmitProof>, Option<Register>, ir::Block)) -> Option<ir::Value> {
         let view = self.typed_view_kept(state, (base, bits, native), destination.is_none(), exit);
-        let held = self.held_view.replace(frame_elements::Held::TypedValues(view));
+        let held = self.flow.held_view.replace(frame_elements::Held::TypedValues(view));
         let value = self.step(state, frame::Edges::ValueGuarded { miss: exit }, row);
-        self.held_view = held;
+        self.flow.held_view = held;
         match (value, destination) { (Step::Value(value), Some(_)) => Some(value), _ => None }
     }
 
@@ -41,7 +41,7 @@ impl Lowering<'_, '_> {
     pub(super) fn typed_stores(&self) -> bool {
         // A store's base is often another register holding the same array (a copy the reads do not name): any
         // typed-only store of the unit proves the reads' views for stores too, as one proof serves both.
-        self.unit.instructions.iter().enumerate().any(|(pc, instruction)| self.typed_only_at(pc)
+        self.inputs.unit.instructions.iter().enumerate().any(|(pc, instruction)| self.typed_only_at(pc)
             && matches!(crate::compiled::performed(*instruction), Some(Operation::ElementWrite { .. })))
     }
 
@@ -50,15 +50,15 @@ impl Lowering<'_, '_> {
     /// (`typed_read_integer`), any other's as its Number in a float register, with no Number word made and tested
     /// again. `false` where the read is not one, with nothing emitted.
     pub(super) fn typed_int_read(&mut self, state: &mut State, pc: usize, (destination, base, key): (Register, Register, quench_runtime::bytecode::Operand), exit: ir::Block) -> bool {
-        let Some(native) = self.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new) else { return false };
+        let Some(native) = self.inputs.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new) else { return false };
         let bits = self.tagged(state, base);
         if !native.is_int32() {
             // Any other native kind's element is read as the Number it is, into a float register (`typed_read`):
             // no Number word is boxed and tested again.
             let view = self.typed_view_kept(state, (base, bits, native), false, exit);
-            let held = self.held_view.replace(frame_elements::Held::Typed(view));
+            let held = self.flow.held_view.replace(frame_elements::Held::Typed(view));
             let read = self.step(state, frame::Edges::ValueGuarded { miss: exit }, Operation::ElementRead { base, key, destination });
-            self.held_view = held;
+            self.flow.held_view = held;
             let Step::Value(number) = read else { unreachable!("an element read yields a value or leaves at its miss edge") };
             self.set_number(state, destination, number);
             return true;
@@ -77,7 +77,7 @@ impl Lowering<'_, '_> {
 
     /// Whether the element access at `pc` takes `typed_only`: its record observed one native typed array kind.
     pub(in crate::compiled::lane_region) fn typed_only_at(&self, pc: usize) -> bool {
-        self.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new).is_some()
+        self.inputs.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new).is_some()
     }
 
     /// `row` on `state`, leaving at `exit`, whose value (a read's) goes to `join`.
@@ -92,10 +92,10 @@ impl Lowering<'_, '_> {
     pub(super) fn typed_arms(&mut self, entry: &State, (bits, kind): (ir::Value, Option<quench_runtime::staged::typed_elements::NativeKind>), (row, destination, exit, join): (Operation<ir::Value, EmitProof>, Option<Register>, ir::Block, ir::Block)) -> Vec<State> {
         let other = if destination.is_some() { exit } else { self.builder.create_block() };
         let view = self.typed_view_here((bits, kind), destination.is_none(), other, destination.is_some());
-        let held = self.held_view.replace(frame_elements::Held::TypedValues(view));
+        let held = self.flow.held_view.replace(frame_elements::Held::TypedValues(view));
         let mut arms = vec![entry.clone()];
         self.row_arm(&mut arms[0], (row, destination, exit, join));
-        self.held_view = held;
+        self.flow.held_view = held;
         if other != exit {
             self.builder.switch_to_block(other);
             arms.push(entry.clone());

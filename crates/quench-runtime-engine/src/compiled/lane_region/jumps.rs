@@ -10,11 +10,11 @@ impl Lowering<'_, '_> {
     pub(crate) fn jump(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let target = instruction.jump_target() as usize;
         if target <= pc {
-            self.backedge |= target == self.coverage.entry();
-            if target == self.coverage.entry() { self.count_trip(); }
+            self.effects.backedge |= target == self.analysis.coverage.entry();
+            if target == self.analysis.coverage.entry() { self.count_trip(); }
             if self.shared_backedge(state, target) { return false; }
             self.interrupt_check(state, pc as u32);
-            if let Some(header) = self.unit.instructions.get(target).copied()
+            if let Some(header) = self.inputs.unit.instructions.get(target).copied()
                 && quench_runtime::staged::meaning::means(header, quench_runtime::staged::meaning::Meaning::ConditionalJump)
                 && header.result_flags() == 0
                 && header.jump_target() as usize > pc

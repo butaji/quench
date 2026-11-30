@@ -10,7 +10,7 @@ impl Lowering<'_, '_> {
     /// its status and pc: an inlined callee's reads its own, which no window of this
     /// activation holds.
     pub(crate) fn own_arguments_read(&self, pc: usize, instruction: WideInstruction) -> bool {
-        self.completion.status_and_pc() && self.caller_record(pc) && instruction.local_slot() <= usize::from(u16::MAX)
+        self.analysis.completion.status_and_pc() && self.caller_record(pc) && instruction.local_slot() <= usize::from(u16::MAX)
     }
 
     /// `ArgumentsLength` of the entry function's own binding: the count its keeping
@@ -32,7 +32,7 @@ impl Lowering<'_, '_> {
     /// which reads the materialized object.
     fn arguments_read(&mut self, state: &mut State, pc: u32, instruction: WideInstruction, helper: LaneHelper, operands: &[ir::Value]) -> Option<bool> {
         let exit = self.guard_exit(state, pc);
-        let context = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.lane_context));
+        let context = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.lane_context));
         let slot = self.raw_const(Lane::I64, i64::from(instruction.local_slot() as u16));
         let mut arguments = vec![context, slot];
         arguments.extend_from_slice(operands);

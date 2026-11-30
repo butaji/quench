@@ -583,27 +583,15 @@ struct StepWith<'a> {
     site: Option<call_frames::Site<'a>>,
 }
 
-pub(crate) struct Lowering<'a, 'f> {
-    builder: FunctionBuilder<'f>,
+/// The region's inputs from its caller: the program, unit, helpers, sites and facts it lowers from.
+struct Inputs<'a> {
     program: &'a ResidualProgram,
     unit: &'a super::lane_unit::Unit,
+    /// The lowered function, which an exception it raises names as its source (`Lowering::throw`).
+    function_id: u32,
     /// The function's parameter count: an entry guard on a parameter declines the region
     /// when a call's value does not match the compiled entry fact.
     params: usize,
-    /// The lowered function, which an exception it raises names as its source (`Lowering::throw`).
-    function_id: u32,
-    /// The entry function's annotated locals: the register each lives in and the language type its
-    /// annotation seeds (`declared::declared_local_types`).
-    declared_definitions: Vec<(Register, Type)>,
-    /// The entry function's declared `this` type, which its `LoadThis` checks where it enters the destination.
-    declared_this: Option<Type>,
-    /// The entry function's unwritten rest parameter register and its declared element type (`declared::declared_rest_read`).
-    declared_rest: Option<(Register, Type)>,
-    /// The entry function's unwritten non-rest parameter registers, each with its parameter index
-    /// (`declared::declared_member_reads`), whose named reads the declared member types check.
-    declared_members: Vec<(Register, u16)>,
-    /// The entry function's signature key (its source span start), which `declared_members` are typed by.
-    declared_member_start: Option<u32>,
     helpers: LaneHelpers,
     /// The proved shapes and slots of each field cache site the unit reads or writes.
     fields: &'a FieldSites,
@@ -622,102 +610,82 @@ pub(crate) struct Lowering<'a, 'f> {
     /// The VM's facts: its `length` name, whose read of a direct array is its record's
     /// (`array_length`), and whether an IsHTMLDDA object can exist (`emit_nullish_branch`).
     vm: VmFacts<'a>,
-    /// The Stable facts the code folded, each a code dependency of its publication.
-    stable: stable::StableUses,
     /// The unit PCs a previous body left at (`Vm::compile_lane_method`): a construction there
     /// runs by the call protocol (`Lowering::construct`).
     generic: &'a [usize],
-    /// Whether the entry is proving a lane body's inputs: its guards share `entry_exit`.
-    proving_entry: bool,
-    /// Whether a previous body left at the instruction being lowered (`generic`): its reads probe the VM's caches.
-    left_here: bool,
-    /// The view of the loop's hoisted dense array the next element row reads or writes through, which
-    /// its entering edge proved once (`EmitFrame::held`).
-    held_view: Option<frame_elements::Held>,
-    /// Whether the held view's read leaves at a hole (`EmitFrame::hole_leaves`).
-    hole_leaves: bool,
-    /// The shared leave of a failed input proof (`LaneExit::Entry`), made at its first guard
-    /// and filled with the other exits.
-    entry_exit: Option<ir::Block>,
     direct: &'a DirectSites,
     /// Per inlined frame, its callee's dense capture slots (values and count), fixed by the
     /// callee's identity, which its call guards; null where they are not dense.
     frame_captures: &'a [(usize, usize)],
-    context: ir::Value,
-    /// An entry-bound poll page, or the ordinary atomic termination flag.
-    interrupt: ir::Value,
-    fault_poll: bool,
-    /// A loop region's completed iterations, flushed to its entry record where it leaves (`trips.rs`).
-    trips: Option<Variable>,
-    /// Callback completion edges can retire the native entry's interrupt ownership proof.
-    reentries: smallvec::SmallVec<[ir::Block; INLINE_EFFECT_EDGES]>,
-    polls: smallvec::SmallVec<[ir::Inst; INLINE_EFFECT_EDGES]>,
-    /// Already-conforming backedges meet before their common fault poll.
-    poll_latches: super::SecondaryMap<ir::Block, Option<ir::Block>>,
-    shared_headers: BitSet,
-    payload: ir::Value,
-    registers_base: ir::Value,
-    /// The running body's receiver and capture words its caller passes (`entry_cell::capture_word`).
-    entry_words: (ir::Value, ir::Value),
-    callee_slots: Vec<(u16, ir::Value)>,
-    registers: Registers,
-    written: BitSet,
-    /// Source operations already consumed by an exact, unobservable scalar pair.
-    consumed: BitSet,
-    blocks: Vec<Option<ir::Block>>,
-    /// Per resume PC, its leave blocks, one per set of registers stored (`exits.rs`).
-    exits: Vec<Vec<exits::ExitBlock>>,
-    /// The leave blocks shared by every caller-frame PC that stores the same registers, which
-    /// take the exit word as their parameter (`Lowering::shared_exit_block`).
-    shared_exits: Vec<exits::ExitBlock>,
-    /// Each block leader's register use demand (`demand::analyze`).
-    demands: demand::Demands,
-    entry: Option<Entry>,
-    native: usize,
-    /// Whether this entry's caller loop reaches its native latch.
-    backedge: bool,
-    /// Guard failure blocks to fill once the region is lowered (`guard_exit`).
-    // Recovery boxes register values; object/layout proofs authorize forward execution
-    // only and must not be retained in every guard's snapshot. With the lowering line that
-    // made each guard, which a diagnostics build records.
-    pending: Vec<GuardExit>,
-    /// Whether the unit makes native calls (`Lowering::call`): a callee may change `this`,
-    /// so no read or store folds the receiver facts its entry proved.
-    native_calls: bool,
-    /// Entry-bound guest depth for a region whose helpers cannot reenter.
-    call_budget: Option<ir::Value>,
-    /// The registers' types at each block leader (`facts::analyze`).
-    facts: super::facts::Facts,
+}
+
+/// The region's shape and analyses: its coverage, completion and views, liveness, exception edges and demands.
+struct Analysis<'a> {
+    coverage: Coverage,
+    completion: Completion,
+    views: ElementViews,
+    /// Whether loops version their bounds on entry (`RegionPlan::entry_bounds`).
+    entry_bounds: bool,
     /// The unit's register liveness by unit PC (`Unit::register_masks`), where the unit
     /// fits one register set; otherwise the caller's by its PCs and per inlined frame its
     /// callee's, projected per query (`Lowering::is_live`). A function without masks keeps
     /// every register live.
     live: Liveness<'a>,
-    valid: bool,
-    coverage: Coverage,
-    completion: Completion,
-    /// One return stays inline; additional returns spill without a region limit.
-    number_returns: smallvec::SmallVec<[NumberReturn; 1]>,
-    /// Per loop header, the reads its loop repeats unchanged (`invariant_reads`), made once
-    /// on the loop's one entry edge; each read's PC names the value it made there and
-    /// whether its int tag was tested.
-    hoists: BTreeMap<usize, Vec<InvariantRead>>,
-    /// The unit's block leaders (`leaders`), made once for the first loop whose reads hoist.
-    unit_leaders: std::cell::OnceCell<std::rc::Rc<BitSet>>,
-    /// The calls that run inline as Math operations (`native_calls::intrinsic_calls`).
-    intrinsics: native_calls::Intrinsics,
-    hoisted: BTreeMap<usize, LoopRead>,
-    /// The scalar native calls a loop's entry computed once, by PC (`native_calls::hoist_scalar_calls`).
-    scalar_values: BTreeMap<usize, native_calls::HoistedScalar>,
-    /// Per dense array a loop searches, whether its prototypes hold no index, proved on the loop's entry
-    /// (`hoist_arrays`) and unset by an invalidation (`forget_append_rooms`).
-    prototype_clear: BTreeMap<ArraySource, Variable>,
-    /// The hoisted dense arrays, by loop header and source, whose entering edge guarded every element
-    /// an int32 (`int_only_array`, `hoist_arrays`): their reads take the element's word as it is.
-    int_only: BTreeSet<(usize, ArraySource)>,
-    /// The loops whose entering edge tests the construct plan of each callee their kept
-    /// constructions build by, once for the loop (`virtual_objects::hoist_constructions`).
-    construct_ready: Vec<virtual_objects::ConstructReady>,
+    /// The throws native code catches itself, by unit PC (`catches::catch_edges`).
+    catches: catches::Catches,
+    /// The same throws as the analysis's exception edges (`facts::Raise`), ascending by PC.
+    raises: Vec<super::facts::Raise>,
+    /// Each block leader's register use demand (`demand::analyze`).
+    demands: demand::Demands,
+    /// Whether the unit makes native calls (`Lowering::call`): a callee may change `this`,
+    /// so no read or store folds the receiver facts its entry proved.
+    native_calls: bool,
+    /// The unit's integer proofs, computed once before lowering (`Lowering::prove_ranges`): the
+    /// arithmetic that cannot overflow and the hoisted element accesses within their array.
+    ranges: int_ranges::IntRanges,
+    /// The registers' types at each block leader (`facts::analyze`).
+    facts: super::facts::Facts,
+    blocks: Vec<Option<ir::Block>>,
+    /// The one epilogue every stop shares: it returns its status parameter.
+    leave: ir::Block,
+    /// The stop at a record: it writes its result word parameter and leaves stopped.
+    stop: ir::Block,
+}
+
+/// The entry's words and the registers the region's code reads and writes.
+struct Values {
+    context: ir::Value,
+    payload: ir::Value,
+    registers_base: ir::Value,
+    /// The running body's receiver and capture words its caller passes (`entry_cell::capture_word`).
+    entry_words: (ir::Value, ir::Value),
+    /// An entry-bound poll page, or the ordinary atomic termination flag.
+    interrupt: ir::Value,
+    fault_poll: bool,
+    shared_headers: BitSet,
+    registers: Registers,
+}
+
+/// The entry function's declared types, which its entry checks (`declared`).
+#[derive(Default)]
+struct Declared {
+    /// The entry function's annotated locals: the register each lives in and the language type its
+    /// annotation seeds (`declared::declared_local_types`).
+    declared_definitions: Vec<(Register, Type)>,
+    /// The entry function's declared `this` type, which its `LoadThis` checks where it enters the destination.
+    declared_this: Option<Type>,
+    /// The entry function's unwritten rest parameter register and its declared element type (`declared::declared_rest_read`).
+    declared_rest: Option<(Register, Type)>,
+    /// The entry function's unwritten non-rest parameter registers, each with its parameter index
+    /// (`declared::declared_member_reads`), whose named reads the declared member types check.
+    declared_members: Vec<(Register, u16)>,
+    /// The entry function's signature key (its source span start), which `declared_members` are typed by.
+    declared_member_start: Option<u32>,
+}
+
+/// The loops' hoisted state: the arrays, strings, shapes and fields each loop proves on its entering edge.
+#[derive(Default)]
+struct LoopState {
     /// Loop-invariant array bases whose views their loop's entry proves (`loop_arrays`).
     loop_arrays: Vec<LoopArray>,
     /// Loop-invariant strings whose flat facts their loop's entry proves (`loop_strings`).
@@ -734,48 +702,133 @@ pub(crate) struct Lowering<'a, 'f> {
     arrays_fixed: bool,
     /// Each hoisted base's tagged value and view, by register, across its loop's iterations.
     array_vars: BTreeMap<ArraySource, ArrayVariables>,
-    views: ElementViews,
-    /// Whether loops version their bounds on entry (`RegionPlan::entry_bounds`).
-    entry_bounds: bool,
     /// Successful write-through stores defining a loop-header field's SSA variable.
     loop_fields: Vec<LoopField>,
     loop_stores: BTreeMap<usize, LoopStore>,
-    /// The unit's integer proofs, computed once before lowering (`Lowering::prove_ranges`): the
-    /// arithmetic that cannot overflow and the hoisted element accesses within their array.
-    ranges: int_ranges::IntRanges,
-    /// The registers whose int32 range the entry guards once and the ranges pass takes as
-    /// the entry state (`Lowering::entering_ranges`).
-    entering: Vec<(Register, IntRange)>,
+    /// Per block leader a later PC also enters (a loop's header, a rotated body), its forward edge count and its last
+    /// entering PC, and the typed views its forward edges arrived with (`carry_typed_views`).
+    loop_carry: BTreeMap<usize, (usize, usize)>,
+    carried_typed: BTreeMap<usize, Vec<smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>>>,
+}
+
+/// The reads and calls a loop hoists once on its entering edge.
+#[derive(Default)]
+struct Hoists {
+    /// Per loop header, the reads its loop repeats unchanged (`invariant_reads`), made once
+    /// on the loop's one entry edge; each read's PC names the value it made there and
+    /// whether its int tag was tested.
+    hoists: BTreeMap<usize, Vec<InvariantRead>>,
+    hoisted: BTreeMap<usize, LoopRead>,
+    /// The scalar native calls a loop's entry computed once, by PC (`native_calls::hoist_scalar_calls`).
+    scalar_values: BTreeMap<usize, native_calls::HoistedScalar>,
+    /// Per dense array a loop searches, whether its prototypes hold no index, proved on the loop's entry
+    /// (`hoist_arrays`) and unset by an invalidation (`forget_append_rooms`).
+    prototype_clear: BTreeMap<ArraySource, Variable>,
+    /// The hoisted dense arrays, by loop header and source, whose entering edge guarded every element
+    /// an int32 (`int_only_array`, `hoist_arrays`): their reads take the element's word as it is.
+    int_only: BTreeSet<(usize, ArraySource)>,
+    /// The loops whose entering edge tests the construct plan of each callee their kept
+    /// constructions build by, once for the loop (`virtual_objects::hoist_constructions`).
+    construct_ready: Vec<virtual_objects::ConstructReady>,
+    /// The unit's block leaders (`leaders`), made once for the first loop whose reads hoist.
+    unit_leaders: std::cell::OnceCell<std::rc::Rc<BitSet>>,
+    /// The calls that run inline as Math operations (`native_calls::intrinsic_calls`).
+    intrinsics: native_calls::Intrinsics,
+}
+
+/// The effects the region's code keeps: its polls, trips, pending exits and stable facts.
+#[derive(Default)]
+struct Effects {
+    /// A loop region's completed iterations, flushed to its entry record where it leaves (`trips.rs`).
+    trips: Option<Variable>,
+    /// Callback completion edges can retire the native entry's interrupt ownership proof.
+    reentries: smallvec::SmallVec<[ir::Block; INLINE_EFFECT_EDGES]>,
+    polls: smallvec::SmallVec<[ir::Inst; INLINE_EFFECT_EDGES]>,
+    /// Already-conforming backedges meet before their common fault poll.
+    poll_latches: super::SecondaryMap<ir::Block, Option<ir::Block>>,
+    /// The block the call-outs' statuses of a leave in a callee, or a termination, reach with the
+    /// status, made at the first and filled at the region's end (`call_outs`).
+    call_out_stop: Option<ir::Block>,
+    /// Guard failure blocks to fill once the region is lowered (`guard_exit`).
+    // Recovery boxes register values; object/layout proofs authorize forward execution
+    // only and must not be retained in every guard's snapshot. With the lowering line that
+    // made each guard, which a diagnostics build records.
+    pending: Vec<GuardExit>,
+    /// One return stays inline; additional returns spill without a region limit.
+    number_returns: smallvec::SmallVec<[NumberReturn; 1]>,
+    /// The Stable facts the code folded, each a code dependency of its publication.
+    stable: stable::StableUses,
+    native: usize,
+    /// Whether this entry's caller loop reaches its native latch.
+    backedge: bool,
+    /// Entry-bound guest depth for a region whose helpers cannot reenter.
+    call_budget: Option<ir::Value>,
+    /// The leave blocks shared by every caller-frame PC that stores the same registers, which
+    /// take the exit word as their parameter (`Lowering::shared_exit_block`).
+    shared_exits: Vec<exits::ExitBlock>,
+}
+
+/// The walk's position and flow: the block leaders entered, the edges and the exits.
+struct Flow {
     /// The PC being lowered, whose edges to a header enter its loop or close it.
     at: usize,
     /// Per block leader, its forward edges (`forward_edges`), and the states the lowered
     /// ones arrived with: a block they all reach keeps the local proofs they share.
     forward: Vec<Option<usize>>,
     arrived: BTreeMap<usize, Vec<LocalProofs>>,
-    /// Per block leader a later PC also enters (a loop's header, a rotated body), its forward edge count and its last
-    /// entering PC, and the typed views its forward edges arrived with (`carry_typed_views`).
-    loop_carry: BTreeMap<usize, (usize, usize)>,
-    carried_typed: BTreeMap<usize, Vec<smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>>>,
-    /// The block leaders an entry or a lowered edge enters: a block none does is not
-    /// lowered, its code reached only past a leave.
-    entered: BitSet,
     /// The block leaders sealed when lowered, which only edges lowered before enter
     /// (`edges::leader_edges`): a variable read in one resolves without a parameter.
     sealable: BitSet,
+    /// The block leaders an entry or a lowered edge enters: a block none does is not
+    /// lowered, its code reached only past a leave.
+    entered: BitSet,
+    /// The registers whose int32 range the entry guards once and the ranges pass takes as
+    /// the entry state (`Lowering::entering_ranges`).
+    entering: Vec<(Register, IntRange)>,
+    written: BitSet,
+    /// Source operations already consumed by an exact, unobservable scalar pair.
+    consumed: BitSet,
+    callee_slots: Vec<(u16, ir::Value)>,
+    entry: Option<Entry>,
+    /// Whether the entry is proving a lane body's inputs: its guards share `entry_exit`.
+    proving_entry: bool,
+    /// Whether a previous body left at the instruction being lowered (`generic`): its reads probe the VM's caches.
+    left_here: bool,
+    /// The view of the loop's hoisted dense array the next element row reads or writes through, which
+    /// its entering edge proved once (`EmitFrame::held`).
+    held_view: Option<frame_elements::Held>,
+    /// Whether the held view's read leaves at a hole (`EmitFrame::hole_leaves`).
+    hole_leaves: bool,
+    /// The shared leave of a failed input proof (`LaneExit::Entry`), made at its first guard
+    /// and filled with the other exits.
+    entry_exit: Option<ir::Block>,
+    /// Per resume PC, its leave blocks, one per set of registers stored (`exits.rs`).
+    exits: Vec<Vec<exits::ExitBlock>>,
+    valid: bool,
     /// Whether a run can do anything but leave: complete natively or run a loop natively. A
     /// body that can do neither declines (`lower`).
     finishes: bool,
-    /// The one epilogue every stop shares: it returns its status parameter.
-    leave: ir::Block,
-    /// The stop at a record: it writes its result word parameter and leaves stopped.
-    stop: ir::Block,
-    /// The block the call-outs' statuses of a leave in a callee, or a termination, reach with the
-    /// status, made at the first and filled at the region's end (`call_outs`).
-    call_out_stop: Option<ir::Block>,
-    /// The throws native code catches itself, by unit PC (`catches::catch_edges`).
-    catches: catches::Catches,
-    /// The same throws as the analysis's exception edges (`facts::Raise`), ascending by PC.
-    raises: Vec<super::facts::Raise>,
+}
+
+impl Flow {
+    /// The walk's flow at its entry: no block leader entered yet, over `count` registers and `len` instructions.
+    fn new(count: usize, len: usize) -> Self {
+        Self { at: 0, forward: Vec::new(), arrived: BTreeMap::new(), sealable: BitSet::new(), entered: BitSet::with_capacity(len),
+            entering: Vec::new(), written: BitSet::with_capacity(count), consumed: BitSet::with_capacity(len), callee_slots: Vec::new(),
+            entry: None, proving_entry: false, left_here: false, held_view: None, hole_leaves: false, entry_exit: None,
+            exits: std::iter::repeat_with(Vec::new).take(len + 1).collect(), valid: true, finishes: false }
+    }
+}
+pub(crate) struct Lowering<'a, 'f> {
+    builder: FunctionBuilder<'f>,
+    inputs: Inputs<'a>,
+    analysis: Analysis<'a>,
+    values: Values,
+    declared: Declared,
+    loops: LoopState,
+    hoists: Hoists,
+    effects: Effects,
+    flow: Flow,
 }
 
 enum Liveness<'a> {
@@ -932,17 +985,17 @@ impl<'f> Builds<'f> for Lowering<'_, 'f> {
 
 impl<'a, 'f> Lowering<'a, 'f> {
     fn tagged(&mut self, state: &mut State, register: Register) -> ir::Value {
-        frame::register_tagged(&mut self.builder, &mut self.registers, state, register)
+        frame::register_tagged(&mut self.builder, &mut self.values.registers, state, register)
     }
 
     fn define(&mut self, state: &mut State, register: Register, value: ir::Value, fact: RegisterFact) {
-        frame::register_define(&mut self.builder, &mut self.registers, &mut self.written, state, register, value, fact);
+        frame::register_define(&mut self.builder, &mut self.values.registers, &mut self.flow.written, state, register, value, fact);
     }
 
     /// Whether `pc` is the entry function's own record: an inlined callee's records read that
     /// callee's activation, which no window of the entry's holds.
     fn caller_record(&self, pc: usize) -> bool {
-        matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_)))
+        matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_)))
     }
 
     fn set_tagged(&mut self, state: &mut State, register: Register, bits: ir::Value) {
@@ -969,12 +1022,12 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// Prove an exact int32 view once; a Number already in a float register
     /// needs no canonical encoding or tag test to establish that projection.
     fn int(&mut self, state: &mut State, register: Register, otherwise: ir::Block) -> ir::Value {
-        frame::register_int_value(&mut self.builder, &mut self.registers, state, register, otherwise).word()
+        frame::register_int_value(&mut self.builder, &mut self.values.registers, state, register, otherwise).word()
     }
 
     /// Prove Number only for a new untrusted value; later uses read its unboxed view.
     fn number(&mut self, state: &mut State, register: Register, otherwise: ir::Block) -> ir::Value {
-        frame::register_number_value(&mut self.builder, &mut self.registers, state, register, otherwise).word()
+        frame::register_number_value(&mut self.builder, &mut self.values.registers, state, register, otherwise).word()
     }
 
     fn canonicalize(&mut self, state: &mut State, pc: usize) {
@@ -989,25 +1042,25 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// (`JsStepDispatch::exit_line`).
     #[track_caller]
     fn exit(&mut self, state: &mut State, pc: u32) {
-        if self.vm.diagnostics && !self.completion.numeric() {
+        if self.inputs.vm.diagnostics && !self.analysis.completion.numeric() {
             let line = self.raw_const(Lane::I64, i64::from(std::panic::Location::caller().line()));
-            self.store_word(regions::dispatch(), line, self.payload, std::mem::offset_of!(JsStepDispatch, exit_line) as i32);
+            self.store_word(regions::dispatch(), line, self.values.payload, std::mem::offset_of!(JsStepDispatch, exit_line) as i32);
         }
         self.leave_at(state, pc);
     }
 
     /// Leave at `pc` with the interpreter's state: every written register back in the lane's file, but those it already holds.
     fn leave_at(&mut self, state: &mut State, pc: u32) {
-        if self.completion.numeric() {
+        if self.analysis.completion.numeric() {
             self.return_at(0);
             return;
         }
         // A pure callee miss restarts its call. A nested marker names the
         // parent's call PC, so recovery keeps any already-performed parent effects.
         let mut pc = pc as usize;
-        while let Some(super::lane_unit::Origin::Inlined { frame, .. }) = self.unit.origins.get(pc).copied() {
-            if self.unit.frames[frame].recovery != super::lane_unit::CallRecovery::RestartCall { break; }
-            pc = self.unit.markers[frame];
+        while let Some(super::lane_unit::Origin::Inlined { frame, .. }) = self.inputs.unit.origins.get(pc).copied() {
+            if self.inputs.unit.frames[frame].recovery != super::lane_unit::CallRecovery::RestartCall { break; }
+            pc = self.inputs.unit.markers[frame];
         }
         // A kept receiver the interpreter reads is an object again (`virtual_objects`).
         if !state.virtuals.is_empty() { self.materialize_virtuals(state, pc); }
@@ -1015,8 +1068,8 @@ impl<'a, 'f> Lowering<'a, 'f> {
         self.materialize_inlined(state, pc);
         // A caller-frame leave of a body differs from another storing the same registers only
         // by its exit word: one block stores them for all, the word its parameter.
-        let origin = self.unit.origins.get(pc).copied().unwrap_or(super::lane_unit::Origin::Caller(self.unit.end));
-        if let (Completion::Body, super::lane_unit::Origin::Caller(record)) = (self.completion, origin) {
+        let origin = self.inputs.unit.origins.get(pc).copied().unwrap_or(super::lane_unit::Origin::Caller(self.inputs.unit.end));
+        if let (Completion::Body, super::lane_unit::Origin::Caller(record)) = (self.analysis.completion, origin) {
             let block = self.shared_exit_block(stored);
             let word = self.raw_const(Lane::I64, LaneExit::At(record as usize).word() as i64);
             self.goto(block, &[word]);
@@ -1036,23 +1089,23 @@ impl<'a, 'f> Lowering<'a, 'f> {
         // No block's entry state keeps a receiver as its fields (`virtual_objects`): the
         // instruction that ends a block allocates any live one first, so one reaching an
         // edge is a lowering this code does not make.
-        if state.virtuals.iter().any(|kept| self.is_live(pc, kept.register)) { self.valid = false; declined("a kept receiver reaches an edge", pc); }
+        if state.virtuals.iter().any(|kept| self.is_live(pc, kept.register)) { self.flow.valid = false; declined("a kept receiver reaches an edge", pc); }
         state.virtuals.clear();
-        if !self.coverage.lowered(pc) {
+        if !self.analysis.coverage.lowered(pc) {
             self.exit(state, pc as u32);
             return;
         }
         // A block before this one that no edge entered was not lowered.
-        let lowered = pc > self.at || self.entered.contains(pc);
-        match self.blocks.get(pc).copied().flatten().filter(|_| lowered) {
+        let lowered = pc > self.flow.at || self.flow.entered.contains(pc);
+        match self.analysis.blocks.get(pc).copied().flatten().filter(|_| lowered) {
             // An edge the forward analysis did not see reaches a sealed block: decline.
-            Some(_) if pc <= self.at && self.sealable.contains(pc) => { self.valid = false; declined("an unseen edge reaches a sealed block", pc); }
+            Some(_) if pc <= self.flow.at && self.flow.sealable.contains(pc) => { self.flow.valid = false; declined("an unseen edge reaches a sealed block", pc); }
             Some(block) => {
-                self.entered.insert(pc);
-                self.finishes |= pc <= self.at;
-                if self.at < pc { self.hoist_entry(state, pc); }
+                self.flow.entered.insert(pc);
+                self.flow.finishes |= pc <= self.flow.at;
+                if self.flow.at < pc { self.hoist_entry(state, pc); }
                 self.conform(state, pc);
-                if self.at < pc { self.arrive(state, pc); }
+                if self.flow.at < pc { self.arrive(state, pc); }
                 self.goto(block, &[]);
             }
             None => self.exit(state, pc as u32),
@@ -1061,9 +1114,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// Record `state` arriving at block leader `pc` by one of its forward edges.
     fn arrive(&mut self, state: &State, pc: usize) {
-        if self.loop_carry.contains_key(&pc) { self.carried_typed.entry(pc).or_default().push(state.proofs.typed.clone()); }
-        if self.forward.get(pc).copied().flatten().is_some() {
-            self.arrived.entry(pc).or_default().push(state.proofs.clone());
+        if self.loops.loop_carry.contains_key(&pc) { self.loops.carried_typed.entry(pc).or_default().push(state.proofs.typed.clone()); }
+        if self.flow.forward.get(pc).copied().flatten().is_some() {
+            self.flow.arrived.entry(pc).or_default().push(state.proofs.clone());
         }
     }
 
@@ -1071,16 +1124,16 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// loop (`pc` to its last entering PC) retires one: each is a typed-only access, keeps array views, and writes no
     /// register a view names. The views were proved before the loop, in blocks over all its forward edges.
     fn carry_typed_views(&mut self, state: &mut State, pc: usize) {
-        let Some(&(edges, last)) = self.loop_carry.get(&pc) else { return };
-        let Some(arrived) = self.carried_typed.remove(&pc) else { return };
+        let Some(&(edges, last)) = self.loops.loop_carry.get(&pc) else { return };
+        let Some(arrived) = self.loops.carried_typed.remove(&pc) else { return };
         let Some((first, rest)) = arrived.split_first().filter(|_| arrived.len() == edges) else { return };
         let mut kept: smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]> = first.iter().copied()
             .filter(|view| rest.iter().all(|other| other.contains(view))).collect();
         if kept.is_empty() { return; }
-        for at in pc..=last.min(self.unit.instructions.len() - 1) {
-            let instruction = self.unit.instructions[at];
+        for at in pc..=last.min(self.inputs.unit.instructions.len() - 1) {
+            let instruction = self.inputs.unit.instructions[at];
             let typed_write = matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. }));
-            if self.unit.markers.contains(&at) || !retains_array_views(&self.program.constants, instruction) || (typed_write && !self.typed_only_at(at)) { return; }
+            if self.inputs.unit.markers.contains(&at) || !retains_array_views(&self.inputs.program.constants, instruction) || (typed_write && !self.typed_only_at(at)) { return; }
                 kept.retain(|view| instruction.written_registers().all(|register| register != view.register));
         }
         state.proofs.typed = kept;
@@ -1089,8 +1142,8 @@ impl<'a, 'f> Lowering<'a, 'f> {
     /// The local proofs every forward edge into `pc` arrived with, as the same values, for
     /// a block no other edge enters: each was made in a block over all of them, so over this.
     fn keep_shared_proofs(&mut self, state: &mut State, pc: usize) {
-        let Some(edges) = self.forward.get(pc).copied().flatten() else { return };
-        let Some(arrived) = self.arrived.remove(&pc) else { return };
+        let Some(edges) = self.flow.forward.get(pc).copied().flatten() else { return };
+        let Some(arrived) = self.flow.arrived.remove(&pc) else { return };
         let Some((first, rest)) = arrived.split_first().filter(|_| arrived.len() == edges) else { return };
         for (index, header) in state.proofs.headers.iter_mut().enumerate() {
             *header = first.headers[index].filter(|proof| rest.iter()
@@ -1121,7 +1174,7 @@ impl<'a, 'f> Lowering<'a, 'f> {
         state.proofs.realm = first.realm && rest.iter().all(|other| other.realm);
         state.proofs.specialized = first.specialized && rest.iter().all(|other| other.specialized);
         // A block a rotated latch also enters has an edge `rest` does not hold: only a sealable block keeps the homes.
-        if self.sealable.contains(pc) {
+        if self.flow.sealable.contains(pc) {
             state.proofs.homed.clone_from(&first.homed);
             for other in rest { state.proofs.meet_homed(&other.homed); }
         }
@@ -1129,7 +1182,7 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// Conform the machine view and discharge the target's semantic requirements.
     fn conform(&mut self, state: &mut State, target: usize) {
-        let Some(types) = self.facts.at(target).map(<[Type]>::to_vec) else {
+        let Some(types) = self.analysis.facts.at(target).map(<[Type]>::to_vec) else {
             self.canonicalize(state, target);
             return;
         };
@@ -1138,10 +1191,10 @@ impl<'a, 'f> Lowering<'a, 'f> {
             if !self.is_live(target, register) { continue; }
             // A parameter's entry fact varies per call: a mismatched value declines the
             // region (the lane runs the header) instead of exiting native code.
-            let saved = self.proving_entry;
-            if target == self.coverage.entry() && index < self.params { self.proving_entry = true; }
+            let saved = self.flow.proving_entry;
+            if target == self.analysis.coverage.entry() && index < self.inputs.params { self.flow.proving_entry = true; }
             let proved = self.conform_register(state, target, register, ty);
-            self.proving_entry = saved;
+            self.flow.proving_entry = saved;
             if !proved { return; }
         }
     }
@@ -1269,10 +1322,10 @@ impl<'a, 'f> Lowering<'a, 'f> {
     fn entry_state(&mut self, pc: usize, registers: usize) -> State {
         let mut state = State::canonical(registers);
         self.home_entry_registers(&mut state, pc);
-        let Some(types) = self.facts.at(pc) else { return state };
+        let Some(types) = self.analysis.facts.at(pc) else { return state };
         for (index, ty) in types.iter().copied().enumerate() {
             if !self.is_live(pc, index as Register) { continue; }
-            let Some(fact) = self.entry_fact(pc, ty) else { self.valid = false; declined("no entry fact for a live register", pc); return state; };
+            let Some(fact) = self.entry_fact(pc, ty) else { self.flow.valid = false; declined("no entry fact for a live register", pc); return state; };
             state.values[index] = fact;
         }
         state
@@ -1280,9 +1333,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// The live caller registers a once-entered region entry loaded from their frame slots.
     fn home_entry_registers(&self, state: &mut State, pc: usize) {
-        if pc == self.coverage.entry() && !self.completion.numeric()
-            && edges::entered_once(&self.unit.instructions, pc, |at| self.coverage.lowered(at)) {
-            for register in (0..self.unit.caller_registers).filter(|register| self.is_live(pc, *register)) {
+        if pc == self.analysis.coverage.entry() && !self.analysis.completion.numeric()
+            && edges::entered_once(&self.inputs.unit.instructions, pc, |at| self.analysis.coverage.lowered(at)) {
+            for register in (0..self.inputs.unit.caller_registers).filter(|register| self.is_live(pc, *register)) {
                 state.proofs.homed.insert(usize::from(register));
             }
         }
@@ -1290,7 +1343,7 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// The fact a register of type `ty` has at `pc`: guarded at the region entry, a definition after.
     fn entry_fact(&self, pc: usize, ty: Type) -> Option<RegisterFact> {
-        let entry = pc == self.coverage.entry();
+        let entry = pc == self.analysis.coverage.entry();
         RegisterFact::admit(Fact { ty, representation: number_domains::target_representation(ty),
             binding: if entry { BindingTime::Location } else { BindingTime::Dynamic },
             proof: if !entry { Proof::Definition }
@@ -1301,14 +1354,14 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     /// The unit's block leaders (`leaders`), made once for the unit.
     fn unit_leaders(&self) -> &BitSet {
-        self.unit_leaders.get_or_init(|| std::rc::Rc::new(leaders(&self.unit.instructions)))
+        self.hoists.unit_leaders.get_or_init(|| std::rc::Rc::new(leaders(&self.inputs.unit.instructions)))
     }
 
     /// The one-unit string constant `operand` names, for a strict comparison that decides on its unit
     /// (`Lowering::unit_compare`).
     fn one_unit_constant(&self, operand: Operand) -> Option<u16> {
         if operand.kind()? != OperandKind::Constant { return None; }
-        match self.program.constants.get(usize::from(operand.payload()))? {
+        match self.inputs.program.constants.get(usize::from(operand.payload()))? {
             quench_runtime::bytecode::Constant::String(text) => {
                 let mut units = text.encode_utf16();
                 let unit = units.next()?;
@@ -1330,39 +1383,39 @@ impl<'a, 'f> Lowering<'a, 'f> {
         // An inlined frame bound by its function (a closed-world call, `CalleeBinding::Function`) names
         // no closure: a leave inside it rebuilds the activation from the closure its callee register
         // holds (`body_inlined_activation_in_lane`), so that register lives through the frame.
-        let mut open = match self.unit.origins.get(pc).copied() { Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(frame), _ => None };
+        let mut open = match self.inputs.unit.origins.get(pc).copied() { Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(frame), _ => None };
         while let Some(index) = open {
-            let inlined = self.unit.frames[index];
+            let inlined = self.inputs.unit.frames[index];
             if inlined.target.identity().is_none() && inlined.callee_register == register { return true; }
             open = inlined.parent;
         }
-        let (caller, frames) = match &self.live {
+        let (caller, frames) = match &self.analysis.live {
             Liveness::Unit(masks) => return masks.as_deref().is_none_or(|live| live.is_live(pc, register)),
             Liveness::Frames { caller, frames } => (caller, frames),
         };
-        let (mut frame, mut at) = match self.unit.origins.get(pc).copied() {
+        let (mut frame, mut at) = match self.inputs.unit.origins.get(pc).copied() {
             Some(super::lane_unit::Origin::Inlined { frame, pc }) => (Some(frame), pc),
             Some(super::lane_unit::Origin::Caller(pc)) => (None, pc),
-            None => (None, self.unit.end),
+            None => (None, self.inputs.unit.end),
         };
         while let Some(index) = frame {
-            let inlined = self.unit.frames[index];
+            let inlined = self.inputs.unit.frames[index];
             if (inlined.base..inlined.base + inlined.registers).contains(&register) {
                 return frames[index].is_none_or(|live| live.is_live(at as usize, register - inlined.base));
             }
             (frame, at) = (inlined.parent, inlined.call);
         }
-        register < self.unit.caller_registers && caller.is_none_or(|live| live.is_live(at as usize, register))
+        register < self.inputs.unit.caller_registers && caller.is_none_or(|live| live.is_live(at as usize, register))
     }
 
     fn operand_number(&mut self, state: &mut State, operand: Operand, otherwise: ir::Block) -> Option<ir::Value> {
-        frame::operand_number(&mut self.builder, &mut self.registers, state, &self.program.constants,
+        frame::operand_number(&mut self.builder, &mut self.values.registers, state, &self.inputs.program.constants,
             operand, otherwise).map(quench_runtime::staged::Float64::word)
     }
 
     /// An operand's int32 value, statically where it is a constant int32.
     fn operand_int(&mut self, state: &mut State, operand: Operand, otherwise: ir::Block) -> Option<ir::Value> {
-        frame::operand_int(&mut self.builder, &mut self.registers, state, &self.program.constants,
+        frame::operand_int(&mut self.builder, &mut self.values.registers, state, &self.inputs.program.constants,
             operand, otherwise).map(quench_runtime::staged::Int32::word)
     }
 
@@ -1380,8 +1433,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
 
     fn operand_supported(&self, operand: Operand) -> bool {
         match operand.kind() {
-            Some(OperandKind::Register) => operand.register_index().is_some_and(|r| r < self.unit.registers),
+            Some(OperandKind::Register) => operand.register_index().is_some_and(|r| r < self.inputs.unit.registers),
             Some(OperandKind::Constant) => self
+                .inputs
                 .program
                 .constants
                 .get(usize::from(operand.payload()))
@@ -1977,6 +2031,7 @@ fn region_leaders(program: &ResidualProgram, function: &quench_runtime::bytecode
 /// The region's blocks: one per leader, then the leave and stop blocks, which are cold.
 fn region_blocks(builder: &mut FunctionBuilder<'_>, leaders: &BitSet, len: usize) -> (Vec<Option<ir::Block>>, ir::Block, ir::Block) {
     let blocks: Vec<_> = (0..len).map(|pc| leaders.contains(pc).then(|| builder.create_block())).collect();
+    let (leave, stop) = (builder.create_block(), builder.create_block());
     builder.append_block_param(leave, types::I32);
     builder.append_block_param(leave, types::I64);
     builder.append_block_param(stop, types::I64);
@@ -2060,31 +2115,33 @@ pub(crate) fn lower(
         &numeric_reads[..]
     } else { number_reads };
     let observed = super::facts::Observed(number_reads);
-    let mut lowering = new_lowering(builder, program, unit, usize::from(function.params), function_id, helpers, fields,
-        entry_fields, observed, int_entries, number_entries, int_captures, interrupt, fault_poll, shared_headers, global_reads,
-        vm, generic, direct, frame_captures, context, payload, registers_base, (entry_this, entry_captures), registers, blocks,
-        count, &leaders, live, views, entry_bounds, completion, coverage, (leave, stop), catches);
+    let inputs = lowering_inputs(program, unit, usize::from(function.params), function_id, helpers, fields, entry_fields, observed,
+        int_entries, number_entries, int_captures, global_reads, vm, generic, direct, frame_captures);
+    let values = Values { context, payload, registers_base, entry_words: (entry_this, entry_captures), interrupt, fault_poll,
+        shared_headers, registers };
+    let analysis = lowering_analysis(&inputs, &leaders, live, catches, coverage, completion, views, entry_bounds, blocks, (leave, stop));
+    let mut lowering = new_lowering(builder, inputs, analysis, values, count);
     let instructions = unit.instructions.clone();
     for instruction in &instructions {
         for register in writes(*instruction).into_iter().map(usize::from).filter(|r| *r < count) {
-            lowering.written.insert(register);
+            lowering.flow.written.insert(register);
         }
     }
     let mut initial = completion.initial_types(count, usize::from(function.params));
     if let Coverage::Loop { header, backedge, .. } = coverage {
         seed_constant_entries(&instructions, program, (header, backedge), &mut initial);
     }
-    let heap = literals::heap_primitive_pcs(entry_pc, &initial, &instructions, &leaders, &program.constants, lowering.native_calls, &lowering.raises);
+    let heap = literals::heap_primitive_pcs(entry_pc, &initial, &instructions, &leaders, &program.constants, lowering.analysis.native_calls, &lowering.analysis.raises);
     if !numeric {
-        scalar::require_entry_types(program, function, &instructions, |pc| generic.contains(&entry_leave(unit)) || heap.contains(pc), &lowering.written, &mut initial);
-        scalar::declared_entry_types(function, &lowering.written, &mut initial);
+        scalar::require_entry_types(program, function, &instructions, |pc| generic.contains(&entry_leave(unit)) || heap.contains(pc), &lowering.flow.written, &mut initial);
+        scalar::declared_entry_types(function, &lowering.flow.written, &mut initial);
         int_inputs::closed_entry_types(vm, function_id, function, &mut initial);
-        lowering.declared_definitions = declared::declared_local_types(program, function);
-        int_inputs::closed_local_types(vm, function_id, function, &mut lowering.declared_definitions);
-        lowering.declared_this = declared::declared_this(program, function);
-        lowering.declared_rest = declared::declared_rest_read(program, function, &lowering.written);
-        lowering.declared_members = declared::declared_member_reads(program, function, &lowering.written);
-        lowering.declared_member_start = function.source_span.map(|span| span.start);
+        lowering.declared.declared_definitions = declared::declared_local_types(program, function);
+        int_inputs::closed_local_types(vm, function_id, function, &mut lowering.declared.declared_definitions);
+        lowering.declared.declared_this = declared::declared_this(program, function);
+        lowering.declared.declared_rest = declared::declared_rest_read(program, function, &lowering.flow.written);
+        lowering.declared.declared_members = declared::declared_member_reads(program, function, &lowering.flow.written);
+        lowering.declared.declared_member_start = function.source_span.map(|span| span.start);
     }
     let own_shape = |pc: usize| {
         let instruction = instructions[pc];
@@ -2096,33 +2153,33 @@ pub(crate) fn lower(
         let [field] = site_loads(fields, cache_site)?.as_slice() else { return None };
         field.own_direct().then_some((base.register_index()?, field.shape))
     };
-    lowering.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, lowering.native_calls, &lowering.raises, super::facts::Seeds::observing(observed));
-    lowering.intrinsics = native_calls::intrinsic_calls(unit, global_reads, |pc| direct.contains_key(&pc));
-    let loops = local_loops(unit, &program.constants, entry_pc, &lowering.intrinsics, global_reads);
+    lowering.analysis.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, lowering.analysis.native_calls, &lowering.analysis.raises, super::facts::Seeds::observing(observed));
+    lowering.hoists.intrinsics = native_calls::intrinsic_calls(unit, global_reads, |pc| direct.contains_key(&pc));
+    let loops = local_loops(unit, &program.constants, entry_pc, &lowering.hoists.intrinsics, global_reads);
     // One entry query of the call depth replaces each binding's helper with its cached
     // target probe (`cached_call_target`). A completed call leaves the depth it found.
     if !numeric && unit.frames.iter().any(|frame| frame.target.callee == CalleeBinding::Function) {
-        let helper = lowering.helpers.target(&mut lowering.builder, LaneHelper::CallBudget);
-        lowering.call_budget = Some(emit_lane_helper_call(&mut lowering.builder, lowering.payload, helper, &[]));
+        let helper = lowering.inputs.helpers.target(&mut lowering.builder, LaneHelper::CallBudget);
+        lowering.effects.call_budget = Some(emit_lane_helper_call(&mut lowering.builder, lowering.values.payload, helper, &[]));
     }
     if coverage.selected_entry() {
         lowering.refine_selected_entry(program, unit, entry_pc, count, &instructions, &leaders, &loops, &writes, &own_shape, observed, &mut initial);
     }
     lowering.prepare_loops(program, unit, global_reads, generic, numeric, coverage, entry_pc, typed_kinds, typed_captures, string_entries,
         &instructions, &leaders, &loops, &initial, &own_shape);
-    (lowering.forward, lowering.sealable) = edges::leader_edges(&instructions, &leaders, entry_pc);
-    lowering.loop_carry = loop_carries(&instructions, &leaders, entry_pc);
+    (lowering.flow.forward, lowering.flow.sealable) = edges::leader_edges(&instructions, &leaders, entry_pc);
+    lowering.loops.loop_carry = loop_carries(&instructions, &leaders, entry_pc);
     // No forward edge of the bytecode's enters a handler's block: its proofs are none, and it
     // seals once the region ends.
-    for (pc, catch) in lowering.catches.iter().enumerate().filter_map(|(pc, catch)| Some((pc, (*catch)?))) {
-        lowering.forward[catch.target] = None;
-        lowering.sealable.remove(catch.target);
+    for (pc, catch) in lowering.analysis.catches.iter().enumerate().filter_map(|(pc, catch)| Some((pc, (*catch)?))) {
+        lowering.flow.forward[catch.target] = None;
+        lowering.flow.sealable.remove(catch.target);
         // A throw of an inlined callee reaches its caller's handler block after the walk passed
         // it: the block is lowered when the walk reaches it, as one an edge entered.
-        if catch.target < pc { lowering.entered.insert(catch.target); }
+        if catch.target < pc { lowering.flow.entered.insert(catch.target); }
     }
-    lowering.entered.insert(entry_pc);
-    lowering.stable.start = entry_pc;
+    lowering.flow.entered.insert(entry_pc);
+    lowering.effects.stable.start = entry_pc;
     let proven_types = lowering.enter_entry(entry_pc, count, function, completion, coverage, numeric, fault_poll, &parameters, registers_base, interrupt)?;
     let summarized = completion == Completion::Body && matches!(coverage, Coverage::Prefix);
     let mut census = clif_census::Census::new();
@@ -2131,7 +2188,7 @@ pub(crate) fn lower(
     let mut block_mark = lowering.builder.func.dfg.num_blocks();
     if let Some(census) = census.as_mut() { census.part(clif_census::Part::Entry, mark); }
     lowering.walk(&instructions, coverage, count, &mut census, &mut mark, &mut block_mark);
-    for (header, latch) in std::mem::take(&mut lowering.poll_latches).iter() {
+    for (header, latch) in std::mem::take(&mut lowering.effects.poll_latches).iter() {
         if let Some(latch) = latch {
             lowering.builder.switch_to_block(*latch);
             lowering.emit_fault_poll();
@@ -2139,7 +2196,7 @@ pub(crate) fn lower(
         }
     }
     // A prefix pays for its entry with a loop, or with the calls it runs inlined.
-    if matches!(coverage, Coverage::PrefixFrom(_)) && !lowering.backedge && unit.frames.is_empty() { return None; }
+    if matches!(coverage, Coverage::PrefixFrom(_)) && !lowering.effects.backedge && unit.frames.is_empty() { return None; }
     if let Some(census) = census.as_mut() { let now = emitted(&lowering); census.part(clif_census::Part::Tail, now - mark); mark = now; }
     let named = lowering.named_leaves();
     for GuardExit { block, values, homed, virtuals, pc, line, .. } in lowering.take_leaves() {
@@ -2178,17 +2235,17 @@ pub(crate) fn lower(
         Coverage::Prefix | Coverage::PrefixFrom(_) | Coverage::Full => true,
         Coverage::Loop { .. } => !unit.frames.is_empty(),
     };
-    if !lowering.valid || (completion.status_and_pc() && must_finish && !lowering.finishes) {
-        if lowering.valid { declined("the body does not finish", usize::MAX); }
+    if !lowering.flow.valid || (completion.status_and_pc() && must_finish && !lowering.flow.finishes) {
+        if lowering.flow.valid { declined("the body does not finish", usize::MAX); }
         return None;
     }
     let number_result = numeric.then(|| lowering.finish_number_returns());
     let summary = summarized.then(|| TypeSummary { result: lowering.returned_type(&instructions, &leaders, &writes) });
-    let native_count = lowering.native;
-    let hoists_arrays = !lowering.loop_arrays.is_empty();
-    let mut polls = std::mem::take(&mut lowering.polls);
-    let reentries = std::mem::take(&mut lowering.reentries);
-    let stable = lowering.stable.take();
+    let native_count = lowering.effects.native;
+    let hoists_arrays = !lowering.loops.loop_arrays.is_empty();
+    let mut polls = std::mem::take(&mut lowering.effects.polls);
+    let reentries = std::mem::take(&mut lowering.effects.reentries);
+    let stable = lowering.effects.stable.take();
     lowering.builder.seal_all_blocks();
     lowering.builder.finalize(isa.frontend_config());
     super::jit_backend::builder::keep_context(builder_context);
@@ -2200,129 +2257,37 @@ pub(crate) fn lower(
     Some(LoweredRegion { function: native, native: native_count, fault_poll, number_result, hoists_arrays, stable, summary, entry_types: proven_types, exits })
 }
 
-/// The lowering state of one region before its walk: the builder and the region's facts, sites and blocks.
-fn new_lowering<'a, 'f>(
-    builder: FunctionBuilder<'f>,
-    program: &'a ResidualProgram,
-    unit: &'a super::lane_unit::Unit,
-    params: usize,
-    function_id: u32,
-    helpers: LaneHelpers,
-    fields: &'a FieldSites,
-    entry_fields: &'a EntryWords,
-    observed: super::facts::Observed<'a>,
-    int_entries: &'a [(Register, IntRange)],
-    number_entries: &'a [Register],
-    int_captures: &'a [u16],
-    interrupt: ir::Value,
-    fault_poll: bool,
-    shared_headers: BitSet,
-    global_reads: &'a quench_runtime::vm::global_facts::GlobalReads,
-    vm: VmFacts<'a>,
-    generic: &'a [usize],
-    direct: &'a DirectSites,
-    frame_captures: &'a [(usize, usize)],
-    context: ir::Value,
-    payload: ir::Value,
-    registers_base: ir::Value,
-    entry_words: (ir::Value, ir::Value),
-    registers: Registers,
-    blocks: Vec<Option<ir::Block>>,
-    count: usize,
-    leaders: &BitSet,
-    live: Liveness<'a>,
-    views: ElementViews,
-    entry_bounds: bool,
-    completion: Completion,
-    coverage: Coverage,
-    (leave, stop): (ir::Block, ir::Block),
-    catches: catches::Catches,
-) -> Lowering<'a, 'f> {
-    Lowering {
-        builder,
-        program,
-        unit,
-        params: params,
-        function_id,
-        helpers,
-        fields,
-        entry_fields,
-        observed,
-        int_entries,
-        number_entries,
-        int_captures,
-        interrupt,
-        fault_poll,
-        trips: None,
-        reentries: smallvec::SmallVec::new(),
-        polls: smallvec::SmallVec::new(),
-        poll_latches: super::SecondaryMap::new(),
-        shared_headers,
-        global_reads,
-        vm,
-        stable: Default::default(),
-        generic,
-        proving_entry: false, left_here: false, held_view: None, hole_leaves: false, entry_exit: None,
-        direct,
-        frame_captures,
-        context,
-        payload,
-        registers_base,
-        entry_words,
-        callee_slots: Vec::new(),
-        declared_definitions: Vec::new(),
-        declared_this: None,
-        declared_rest: None,
-        declared_members: Vec::new(),
-        declared_member_start: None,
-        registers,
-        written: BitSet::with_capacity(count),
-        consumed: BitSet::with_capacity(unit.instructions.len()),
-        blocks,
-        exits: std::iter::repeat_with(Vec::new).take(unit.instructions.len() + 1).collect(),
-        shared_exits: Vec::new(),
-        demands: demand::analyze(program, unit, leaders, &live),
-        entry: None,
-        native: 0,
-        backedge: false,
-        pending: Vec::new(),
-        call_out_stop: None,
-        // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
-        native_calls: completion.status_and_pc()
-            && unit.instructions.iter().any(|instruction| instruction.op().control_flow_layout() == quench_runtime::bytecode::ControlFlowLayout::Call),
-        call_budget: None,
-        facts: super::facts::Facts::default(),
-        live,
-        valid: true,
-        coverage,
-        completion,
-        number_returns: smallvec::SmallVec::new(),
-        hoists: BTreeMap::new(),
-        unit_leaders: std::cell::OnceCell::new(),
-        intrinsics: Vec::new(),
-        hoisted: BTreeMap::new(),
-        scalar_values: BTreeMap::new(),
-        prototype_clear: BTreeMap::new(),
-        int_only: BTreeSet::new(),
-        construct_ready: Vec::new(),
-        loop_arrays: Vec::new(), loop_strings: Vec::new(), string_vars: BTreeMap::new(), pending_unit: None, loop_shapes: Vec::new(), arrays_fixed: false,
-        array_vars: BTreeMap::new(),
-        views,
-        entry_bounds,
-        loop_fields: Vec::new(),
-        loop_stores: BTreeMap::new(),
-        ranges: int_ranges::IntRanges::new(0),
-        entering: Vec::new(),
-        at: 0,
-        forward: Vec::new(), sealable: BitSet::new(),
-        arrived: BTreeMap::new(), loop_carry: BTreeMap::new(), carried_typed: BTreeMap::new(),
-        entered: BitSet::with_capacity(unit.instructions.len()),
-        finishes: false,
-        leave,
-        stop,
-        raises: catches::raises(&catches),
-        catches,
-    }
+/// The region's analyses, which its walk reads: its coverage and views, the liveness and exception edges of its
+/// unit, and the demands its blocks make on their registers.
+fn lowering_analysis<'a>(inputs: &Inputs<'a>, leaders: &quench_runtime::dataflow::BitSet, live: Liveness<'a>, catches: catches::Catches,
+    coverage: Coverage, completion: Completion, views: ElementViews, entry_bounds: bool, blocks: Vec<Option<ir::Block>>,
+    (leave, stop): (ir::Block, ir::Block)) -> Analysis<'a> {
+    let demands = demand::analyze(inputs.program, inputs.unit, leaders, &live);
+    // A static typed region's calls are guarded leaves (`guarded_call_instruction`); here any call-like one is native.
+    let native_calls = completion.status_and_pc()
+        && inputs.unit.instructions.iter().any(|instruction| instruction.op().control_flow_layout() == quench_runtime::bytecode::ControlFlowLayout::Call);
+    let raises = catches::raises(&catches);
+    Analysis { coverage, completion, views, entry_bounds, live, catches, raises, demands, native_calls,
+        ranges: int_ranges::IntRanges::new(0), facts: Default::default(), blocks, leave, stop }
+}
+
+/// The region's inputs from its caller, as `lower` gathers them.
+fn lowering_inputs<'a>(program: &'a ResidualProgram, unit: &'a super::lane_unit::Unit, params: usize, function_id: u32,
+    helpers: LaneHelpers, fields: &'a FieldSites, entry_fields: &'a EntryWords, observed: super::facts::Observed<'a>,
+    int_entries: &'a [(Register, IntRange)], number_entries: &'a [Register], int_captures: &'a [u16],
+    global_reads: &'a quench_runtime::vm::global_facts::GlobalReads, vm: VmFacts<'a>, generic: &'a [usize],
+    direct: &'a DirectSites, frame_captures: &'a [(usize, usize)]) -> Inputs<'a> {
+    Inputs { program, unit, function_id, params, helpers, fields, entry_fields, observed, int_entries, number_entries, int_captures,
+        global_reads, vm, generic, direct, frame_captures }
+}
+
+/// The lowering state of one region before its walk: the builder, the region's inputs, analyses and entry values,
+/// and the walk's flow over its `count` registers and unit.
+fn new_lowering<'a, 'f>(builder: FunctionBuilder<'f>, inputs: Inputs<'a>, analysis: Analysis<'a>, values: Values,
+    count: usize) -> Lowering<'a, 'f> {
+    let flow = Flow::new(count, inputs.unit.instructions.len());
+    Lowering { builder, inputs, analysis, values, declared: Declared::default(), loops: LoopState::default(),
+        hoists: Hoists::default(), effects: Effects::default(), flow }
 }
 
 impl Lowering<'_, '_> {
@@ -2331,14 +2296,14 @@ impl Lowering<'_, '_> {
     fn refine_selected_entry(&mut self, program: &ResidualProgram, unit: &super::lane_unit::Unit, entry_pc: usize, count: usize,
         instructions: &[WideInstruction], leaders: &BitSet, loops: &[(usize, usize)], writes: &dyn Fn(WideInstruction) -> super::facts::Writes,
         own_shape: &dyn Fn(usize) -> Option<(Register, u32)>, observed: super::facts::Observed<'_>, initial: &mut Vec<Type>) {
-    self.written = self.facts.written(&instructions, &writes, count);
+    self.flow.written = self.analysis.facts.written(&instructions, &writes, count);
     // Backedge definitions choose a numeric entry signature. Conformance
     // proves the external input once; every subsequent edge carries the
     // same verified SSA view. This is an admission requirement, not a fact
     // assumed about the source program (a declared parameter type is checked
     // the same way: `scalar::declared_entry_types`).
     let mut refined = false;
-    for (input, carried) in initial.iter_mut().take(usize::from(unit.caller_registers)).zip(self.facts.backedge().iter().map(|ty| ty.machine())) {
+    for (input, carried) in initial.iter_mut().take(usize::from(unit.caller_registers)).zip(self.analysis.facts.backedge().iter().map(|ty| ty.machine())) {
         if matches!(carried, Type::INT32 | Type::NUMBER) && *input != carried {
             *input = carried;
             refined = true;
@@ -2348,15 +2313,15 @@ impl Lowering<'_, '_> {
     // input directly. This selects a checked entry contract; a fractional
     // or wider bound resumes the original header with its value unchanged.
     let instruction = instructions[entry_pc];
-    if !self.facts.backedge().is_empty() && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
+    if !self.analysis.facts.backedge().is_empty() && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. }))
         && matches!(super::operations::NumberRelation::from_operator(instruction.binary_operator_field()),
                 Some(super::operations::NumberRelation::LessThan | super::operations::NumberRelation::LessEqual
                     | super::operations::NumberRelation::GreaterThan | super::operations::NumberRelation::GreaterEqual)) {
         let operands = [instruction.operand_b(), instruction.operand_c()];
         if operands.iter().any(|operand| super::facts::operand_type(&program.constants, *operand,
-            |register| self.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()) {
+            |register| self.analysis.facts.backedge().get(usize::from(register)).copied().unwrap_or(Type::ANY)).is_int32()) {
             for register in operands.into_iter().filter_map(Operand::register_index)
-                .filter(|register| *register < unit.caller_registers && !self.written.contains(usize::from(*register))) {
+                .filter(|register| *register < unit.caller_registers && !self.flow.written.contains(usize::from(*register))) {
                 if initial[usize::from(register)] == Type::NUMBER {
                     initial[usize::from(register)] = Type::INT32;
                     refined = true;
@@ -2365,7 +2330,7 @@ impl Lowering<'_, '_> {
         }
     }
     refined |= self.seed_loop_ints(initial, &loops);
-    if refined { self.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, self.native_calls, &self.raises, super::facts::Seeds::observing(observed)); }
+    if refined { self.analysis.facts = super::facts::analyze(entry_pc, &initial, &instructions, &leaders, &program.constants, &writes, &own_shape, self.analysis.native_calls, &self.analysis.raises, super::facts::Seeds::observing(observed)); }
     self.refine_inductive_inputs(initial, &instructions, &leaders, &loops, &own_shape);
     }
 }
@@ -2379,38 +2344,38 @@ impl Lowering<'_, '_> {
         initial: &[Type], own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
     self.refine_loop_inputs(entry_pc, &initial, &instructions, &leaders, &loops, &own_shape);
     self.require_object_latches(&instructions, &leaders, &loops);
-    for &pc in generic { self.facts.widen(pc); }
-    if !numeric { self.entry = Some(self.entry_facts(&instructions, &loops, &leaders)); }
+    for &pc in generic { self.analysis.facts.widen(pc); }
+    if !numeric { self.flow.entry = Some(self.entry_facts(&instructions, &loops, &leaders)); }
     // A preliminary run of the facts over the arrays the loops index without their captured reads
     // (`loop_arrays` before the hoists): a typed or double view's store the run proves a Number store
     // changes no length, so it does not keep a loop's `length` from its entry (`invariant_reads`).
-    self.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders, |_, _| false, |at| self.held_field(at),
-    self.views, typed_kinds, typed_captures, &self.intrinsics, |pc| coverage.lowered(pc));
-    self.entering = self.entering_ranges(entry_pc);
-    self.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
+    self.loops.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders, |_, _| false, |at| self.held_field(at),
+    self.analysis.views, typed_kinds, typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+    self.flow.entering = self.entering_ranges(entry_pc);
+    self.flow.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
     let preliminary = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
     let quiet_store = |pc: usize| preliminary.numeric_store(pc) && self.typed_access(pc) == Some(super::facts::TypedAccess::Store);
-    let hoists = invariant_reads(program, unit, &loops, &self.intrinsics, &quiet_store, global_reads);
-    self.hoists = hoists;
-    self.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders,
-    |header, at| self.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
+    let hoists = invariant_reads(program, unit, &loops, &self.hoists.intrinsics, &quiet_store, global_reads);
+    self.hoists.hoists = hoists;
+    self.loops.loop_arrays = loop_arrays::loop_arrays(unit, &loops, &leaders,
+    |header, at| self.hoists.hoists.get(&header).is_some_and(|reads| reads.iter().any(|read|
         read.pc == at && read.owner.is_none() && matches!(crate::compiled::performed(&instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })))),
-    |at| self.held_field(at), self.views, typed_kinds, typed_captures, &self.intrinsics, |pc| coverage.lowered(pc));
-    let arrays = std::mem::take(&mut self.loop_arrays);
-    self.loop_arrays = arrays.into_iter().filter(|array| !self.string_base(array)
+    |at| self.held_field(at), self.analysis.views, typed_kinds, typed_captures, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+    let arrays = std::mem::take(&mut self.loops.loop_arrays);
+    self.loops.loop_arrays = arrays.into_iter().filter(|array| !self.string_base(array)
     && !matches!(array.source, ArraySource::Register(register) if string_entries.contains(&register))).collect();
-    self.loop_strings = loop_strings::loop_strings(unit, &loops, &self.intrinsics, |pc| coverage.lowered(pc));
-    self.entering = self.entering_ranges(entry_pc);
-    self.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
-    self.ranges = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
-    self.arrays_fixed = self.arrays_stay_put(&leaders, &writes);
-    self.loop_fields = loop_fields(program, unit, &loops);
-    for field in &self.loop_fields {
-    self.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
+    self.loops.loop_strings = loop_strings::loop_strings(unit, &loops, &self.hoists.intrinsics, |pc| coverage.lowered(pc));
+    self.flow.entering = self.entering_ranges(entry_pc);
+    self.flow.entering = self.kept_entering(entry_pc, &initial, &instructions, &leaders, &own_shape);
+    self.analysis.ranges = self.prove_ranges(entry_pc, &initial, &instructions, &leaders, &own_shape, &loops);
+    self.loops.arrays_fixed = self.arrays_stay_put(&leaders, &writes);
+    self.loops.loop_fields = loop_fields(program, unit, &loops);
+    for field in &self.loops.loop_fields {
+    self.hoists.hoists.entry(field.header).or_default().push(InvariantRead { pc: field.reads[0], owner: Some(field.owner), rooted: false, callee: None });
     }
     // Field admissions establish the actual counterpart types used to select
     // capture views. Callee reads/bindings must precede their inlined captures.
-    for reads in self.hoists.values_mut() {
+    for reads in self.hoists.hoists.values_mut() {
     reads.sort_by_key(|read| (matches!(crate::compiled::performed(&instructions[read.pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
         matches!(unit.origins[read.pc], super::lane_unit::Origin::Inlined { .. })));
     }
@@ -2426,13 +2391,13 @@ impl Lowering<'_, '_> {
         self.goto(block, &[]);
         self.builder.switch_to_block(block);
         self.begin_trips();
-        if !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
+        if !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
             return None;
         }
         self.load_entry_window(count, function, completion, pc, registers_base);
-        let target = self.blocks.get(pc).copied().flatten()?;
+        let target = self.analysis.blocks.get(pc).copied().flatten()?;
         let mut state = State::canonical(count);
-        if let Some(budget) = self.call_budget {
+        if let Some(budget) = self.effects.call_budget {
             self.admit_call_budget(&state, pc, budget);
         }
         if numeric { self.enter_numeric_parameters(&mut state, pc, &parameters); }
@@ -2460,15 +2425,15 @@ impl Lowering<'_, '_> {
     /// lowering's entry admission declines the same arrays. A bounded range reads its fields at their sites; hoisting them
     /// to a shared entry guard would make every call leave at the entry.
     fn hoist_proven_entry(&mut self, state: &mut State, pc: usize) {
-        self.proving_entry = true;
+        self.flow.proving_entry = true;
         self.hoist_entry(state, pc);
-        self.proving_entry = false;
+        self.flow.proving_entry = false;
     }
 
     /// Admits the entry when the call budget covers the region's recovery depth. Every body edge is dominated by this
     /// admission. The closed region cannot change thread call depth before leaving to materialize.
     fn admit_call_budget(&mut self, state: &State, pc: usize, budget: ir::Value) {
-        let depth = self.unit.recovery_depth().max(1) as i64;
+        let depth = self.inputs.unit.recovery_depth().max(1) as i64;
         let admitted = self.raw_compare_imm(Relation::UnsignedGreaterEqual, budget, depth);
         let miss = self.guard_exit(state, pc as u32);
         emit_js_guard(&mut self.builder, admitted, miss);
@@ -2484,14 +2449,14 @@ impl Lowering<'_, '_> {
             let in_window = match completion {
                 Completion::Scalar(_) => false,
                 Completion::Number => register < usize::from(function.params),
-                Completion::Body => register < usize::from(self.unit.caller_registers) && self.is_live(pc, register as Register),
+                Completion::Body => register < usize::from(self.inputs.unit.caller_registers) && self.is_live(pc, register as Register),
             };
             let bits = if in_window {
                 self.raw_load(Lane::I64, regions::frame(), registers_base, register_offset(register as Register))
             } else {
                 undefined
             };
-            self.builder.def_var(self.registers.tagged[register], bits);
+            self.builder.def_var(self.values.registers.tagged[register], bits);
         }
     }
 
@@ -2500,10 +2465,10 @@ impl Lowering<'_, '_> {
     /// make are not run: the state holds them, and the entry conform proves them with no test. A shape is not held this
     /// way: its guard runs in every entry.
     fn seed_proven_entry(&mut self, state: &mut State, pc: usize, function: &quench_runtime::bytecode::Function) -> Box<[Type]> {
-        if !self.vm.proven_entry {
+        if !self.inputs.vm.proven_entry {
             return Box::default();
         }
-        let entered: Vec<Type> = self.facts.at(pc).map(|types| types.iter().copied().take(usize::from(function.params)).collect()).unwrap_or_default();
+        let entered: Vec<Type> = self.analysis.facts.at(pc).map(|types| types.iter().copied().take(usize::from(function.params)).collect()).unwrap_or_default();
         for (index, ty) in entered.iter().copied().enumerate() {
             if !self.is_live(pc, index as Register) || ty.object_shape().is_some() { continue; }
             state.values[index] = RegisterFact { tagged: state.values[index].tagged, ..RegisterFact::definition(ty, Representation::Tagged) };
@@ -2519,22 +2484,22 @@ impl Lowering<'_, '_> {
         let mut reachable = false;
         for (pc, instruction) in instructions.iter().copied().enumerate() {
             if !coverage.lowered(pc) { continue; }
-            if let Some(block) = self.blocks[pc] {
+            if let Some(block) = self.analysis.blocks[pc] {
                 if reachable {
                     self.hoist_entry(&mut state, pc);
                     self.conform(&mut state, pc);
                     self.arrive(&state, pc);
-                    self.entered.insert(pc);
+                    self.flow.entered.insert(pc);
                     self.goto(block, &[]);
                 }
                 // Marker alternatives add real native edges beyond the bytecode
                 // analysis's Nop fallthrough. Missing type facts select canonical
                 // guarded lowering; they do not make an entered block unreachable.
-                if !self.entered.contains(pc) {
+                if !self.flow.entered.contains(pc) {
                     reachable = false;
                     continue;
                 }
-                self.switch_to(block, self.sealable.contains(pc));
+                self.switch_to(block, self.flow.sealable.contains(pc));
                 state = self.entry_state(pc, count);
                 self.keep_shared_proofs(&mut state, pc);
                 self.carry_typed_views(&mut state, pc);
@@ -2544,7 +2509,7 @@ impl Lowering<'_, '_> {
             if !reachable {
                 continue;
             }
-            self.at = pc;
+            self.flow.at = pc;
             if let Some(census) = census.as_mut() { let now = self.emitted_insts(); census.part(clif_census::Part::Edges, now - *mark); *mark = now; *block_mark = self.builder.func.dfg.num_blocks(); }
             reachable = self.instruction(&mut state, pc, instruction);
             if let Some(census) = census.as_mut() {
@@ -2656,7 +2621,7 @@ fn name_process_statics(function: &mut ir::Function, helpers: LaneHelpers) {
 impl Lowering<'_, '_> {
     /// A bitwise operand's ToInt32 (`frame::operand_to_int32`).
     fn operand_to_int32(&mut self, state: &mut State, operand: Operand, exit: ir::Block) -> Option<ir::Value> {
-        frame::operand_to_int32(&mut self.builder, &mut self.registers, state, &self.program.constants, operand, exit).map(quench_runtime::staged::Int32::word)
+        frame::operand_to_int32(&mut self.builder, &mut self.values.registers, state, &self.inputs.program.constants, operand, exit).map(quench_runtime::staged::Int32::word)
     }
 
     /// Whether only the result's ToInt32 is read of `register`, written at `pc`: the next
@@ -2667,7 +2632,7 @@ impl Lowering<'_, '_> {
     /// mod 2^32), so V8 truncates chains only of int32 inputs.
     fn truncated(&self, pc: usize, register: Register) -> bool {
         let (at, register) = self.reader(pc + 1, register);
-        let Some(next) = self.unit.instructions.get(at).copied() else { return false };
+        let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
         if !quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary) || next.returns_from_frame() || next.writes_current_this() { return false; }
         let reads = [next.operand_b(), next.operand_c()].iter().filter(|operand| operand.register_index() == Some(register)).count();
         if reads == 0 || !(next.result_register() == register || self.dead_after(at, register)) { return false; }
@@ -2685,7 +2650,7 @@ impl Lowering<'_, '_> {
     /// with either differs from the other in the sign of a zero only, so the remainder's sign is unread.
     pub(crate) fn truncated_sum_operand(&self, pc: usize, register: Register) -> bool {
         let (at, reader) = self.reader(pc + 1, register);
-        let Some(next) = self.unit.instructions.get(at).copied() else { return false };
+        let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
         if !quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary) || next.returns_from_frame()
             || next.writes_current_this() || next.result_flags() != 0 { return false; }
         if !matches!(crate::compiled::number_arithmetic(next, next.binary_operator()),
@@ -2719,7 +2684,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn truncated_through_int32_sum(&self, state: &State, pc: usize, register: Register) -> bool {
         let (at, reader) = self.reader(pc + 1, register);
         if at != pc + 1 || reader != register { return false; }
-        let Some(next) = self.unit.instructions.get(at).copied() else { return false };
+        let Some(next) = self.inputs.unit.instructions.get(at).copied() else { return false };
         if !quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary) || next.returns_from_frame()
             || next.writes_current_this() || next.result_flags() != 0 { return false; }
         let Some(operation) = crate::compiled::number_arithmetic(next, next.binary_operator()) else { return false };
@@ -2737,7 +2702,7 @@ impl Lowering<'_, '_> {
     /// as its other operand and `register` dead past it: its PC and result register.
     fn int32_constant_sum(&self, pc: usize, register: Register) -> Option<(usize, Register)> {
         let (at, register) = self.reader(pc + 1, register);
-        let next = self.unit.instructions.get(at).copied()?;
+        let next = self.inputs.unit.instructions.get(at).copied()?;
         use quench_runtime::bytecode::ImmediateRole as Role;
         let operator = matches!(next.op().immediate_role(), Role::BinaryOperator | Role::AdditionOperator | Role::MultiplicationOperator);
         if !operator || next.returns_from_frame() || next.writes_current_this() || next.result_flags() != 0 { return None; }
@@ -2745,7 +2710,7 @@ impl Lowering<'_, '_> {
         if !operation.int32_projection_is_wrapping() { return None; }
         let operands = [next.operand_b(), next.operand_c()];
         let int32_constant = |operand: Operand| operand.kind() == Some(OperandKind::Constant)
-            && self.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).is_some_and(super::facts::is_int32);
+            && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).is_some_and(super::facts::is_int32);
         let [first, second] = operands;
         let paired = (first.register_index() == Some(register) && int32_constant(second))
             || (second.register_index() == Some(register) && int32_constant(first));
@@ -2759,19 +2724,19 @@ impl Lowering<'_, '_> {
     /// move reads them.
     fn dead_after(&self, at: usize, register: Register) -> bool {
         use super::lane_unit::Origin;
-        let origin = self.unit.origins.get(at).copied();
+        let origin = self.inputs.unit.origins.get(at).copied();
         if let Some(Origin::Inlined { frame, .. }) = origin
-            && self.unit.origins.get(at + 1).copied() == origin {
-            let inlined = self.unit.frames[frame];
+            && self.inputs.unit.origins.get(at + 1).copied() == origin {
+            let inlined = self.inputs.unit.frames[frame];
             let own = (inlined.base..inlined.base + inlined.registers).contains(&register);
             let mut pc = at + 1;
-            while own && self.unit.origins.get(pc).copied() == origin {
-                let Some(instruction) = self.unit.instructions.get(pc).copied() else { return false };
+            while own && self.inputs.unit.origins.get(pc).copied() == origin {
+                let Some(instruction) = self.inputs.unit.instructions.get(pc).copied() else { return false };
                 if instruction.op().copies_register() {
                     if instruction.register_b() == register { return false; }
                 } else if instruction.op().control_flow_layout() == quench_runtime::bytecode::ControlFlowLayout::Jump {
                     let target = instruction.jump_target() as usize;
-                    let leaves = !matches!(self.unit.origins.get(target).copied(), Some(Origin::Inlined { frame: to, .. }) if to == frame);
+                    let leaves = !matches!(self.inputs.unit.origins.get(target).copied(), Some(Origin::Inlined { frame: to, .. }) if to == frame);
                     return leaves;
                 } else {
                     return false;
@@ -2784,7 +2749,7 @@ impl Lowering<'_, '_> {
 
     /// Where `register` at `at` is next read, past an inlined completion's move and jump (`lane_unit`).
     fn reader(&self, at: usize, register: Register) -> (usize, Register) {
-        let instruction = |at: usize| self.unit.instructions.get(at).copied();
+        let instruction = |at: usize| self.inputs.unit.instructions.get(at).copied();
         let (at, register) = match instruction(at) {
             Some(moved) if moved.op().copies_register() && moved.register_b() == register && !self.is_live(at + 1, register) => (at + 1, moved.result_register()),
             _ => (at, register),
@@ -2796,7 +2761,7 @@ impl Lowering<'_, '_> {
     /// A join no verified fact describes invalidates the region.
     fn join_states(&mut self, state: &mut State, incoming: &State, pc: usize) {
         // A kept receiver never reaches a join: the block that would carry it allocates it.
-        if !state.virtuals.is_empty() || !incoming.virtuals.is_empty() { self.valid = false; declined("a kept receiver reaches a join", pc); }
+        if !state.virtuals.is_empty() || !incoming.virtuals.is_empty() { self.flow.valid = false; declined("a kept receiver reaches a join", pc); }
         // Only the same pre-branch SSA definition can survive both numeric arms.
         state.proofs.fields.retain(|field| incoming.proofs.fields.contains(field));
         state.join_kept_shapes(incoming);
@@ -2813,14 +2778,14 @@ impl Lowering<'_, '_> {
                 let representation = if current.value.representation == incoming.value.representation {
                     current.value.representation
                 } else {
-                    self.valid &= current.tagged.current() && incoming.tagged.current();
+                    self.flow.valid &= current.tagged.current() && incoming.tagged.current();
                     Representation::Tagged
                 };
                 let Some(mut fact) = RegisterFact::admit(Fact {
                     ty: current.value.ty.join(incoming.value.ty), representation,
                     binding: BindingTime::Dynamic, proof: Proof::Definition,
                     projection: Projection::Exact,
-                }) else { self.valid = false; declined("a join no fact describes", pc); return; };
+                }) else { self.flow.valid = false; declined("a join no fact describes", pc); return; };
                 // A tagged view no later use reads is dropped (`demand`): a leave rebuilds it from the unboxed view.
                 fact.tagged = if current.tagged == incoming.tagged { current.tagged }
                     else if current.tagged.current() && incoming.tagged.current()
@@ -2838,21 +2803,21 @@ impl Lowering<'_, '_> {
 
     /// `register`'s int32 view (`Registers::int`).
     fn int_var(&mut self, register: usize) -> Variable {
-        frame::register_int(&mut self.builder, &mut self.registers, register)
+        frame::register_int(&mut self.builder, &mut self.values.registers, register)
     }
 
     /// `register`'s float64 view (`Registers::float`).
     fn float_var(&mut self, register: usize) -> Variable {
-        frame::register_float(&mut self.builder, &mut self.registers, register)
+        frame::register_float(&mut self.builder, &mut self.values.registers, register)
     }
 
     /// Leaves with `word`: a lane body stops with it as its result word (`stop`); a static
     /// typed region returns it as the source PC its canonical code continues at.
     fn return_at(&mut self, word: u64) {
-        match self.completion {
+        match self.analysis.completion {
             Completion::Body => {
                 let word = self.raw_const(Lane::I64, word as i64);
-                let stop = self.stop;
+                let stop = self.analysis.stop;
                 self.goto(stop, &[word]);
             }
             Completion::Number | Completion::Scalar(_) => {
@@ -2866,9 +2831,9 @@ impl Lowering<'_, '_> {
     /// A Number return of `register`: the staged return, after the interrupt check and the
     /// type proof the lane keeps (a register not proved Number invalidates the region).
     fn return_number(&mut self, state: &mut State, register: Register, pc: u32) {
-        self.finishes = true;
+        self.flow.finishes = true;
         if !state.values[usize::from(register)].value.ty.is_subtype(Type::NUMBER) {
-            self.valid = false;
+            self.flow.valid = false;
             declined("a number return of a non-number", pc as usize);
             self.return_at(0);
             return;
@@ -2884,17 +2849,17 @@ impl Lowering<'_, '_> {
     /// typed after it. A return the facts do not type joins `ANY`; a body that never returns natively is `ANY`.
     fn returned_type(&self, instructions: &[WideInstruction], leaders: &BitSet,
         written: &dyn Fn(WideInstruction) -> super::facts::Writes) -> Type {
-        let native_calls = self.native_calls;
+        let native_calls = self.analysis.native_calls;
         let mut defined: Vec<Option<Type>> = vec![None; instructions.len()];
-        self.facts.for_each_definition(instructions, leaders, &self.program.constants, written, native_calls, 0..=instructions.len().saturating_sub(1), |pc, register, ty| {
+        self.analysis.facts.for_each_definition(instructions, leaders, &self.inputs.program.constants, written, native_calls, 0..=instructions.len().saturating_sub(1), |pc, register, ty| {
             if register == instructions[pc].result_register() { defined[pc] = Some(ty); }
         });
         let mut returned = Type::NEVER;
         for (pc, instruction) in instructions.iter().enumerate() {
-            if !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) { continue; }
+            if !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) { continue; }
             let ty = match crate::compiled::decoded(instruction) {
-                Some(quench_runtime::staged::Operation::Return { source }) => self.facts.before(pc, source, instructions,
-                    leaders, &self.program.constants, written, native_calls),
+                Some(quench_runtime::staged::Operation::Return { source }) => self.analysis.facts.before(pc, source, instructions,
+                    leaders, &self.inputs.program.constants, written, native_calls),
                 _ if instruction.returns_from_frame() => defined[pc].unwrap_or(Type::ANY),
                 _ => continue,
             };
@@ -2906,11 +2871,11 @@ impl Lowering<'_, '_> {
     /// The semantic join selects one ABI format for every successful return.
     /// Guards and termination leave without publishing a result.
     fn finish_number_returns(&mut self) -> NativeNumberResult {
-        let ty = self.number_returns.iter().fold(Type::NEVER, |ty, returned| ty.join(returned.fact.ty));
+        let ty = self.effects.number_returns.iter().fold(Type::NEVER, |ty, returned| ty.join(returned.fact.ty));
         let format = if ty != Type::NEVER && ty.is_subtype(Type::INT32) {
             NativeNumberResult::Int32
         } else { NativeNumberResult::Float64 };
-        for returned in std::mem::take(&mut self.number_returns) {
+        for returned in std::mem::take(&mut self.effects.number_returns) {
             self.builder.switch_to_block(returned.block);
             let value = self.builder.block_params(returned.block)[0];
             let value = match (format, returned.fact.representation) {
@@ -2939,7 +2904,7 @@ impl Lowering<'_, '_> {
     /// body's caller, the OSR region's `entry_protocol` descriptor, the AOT trampoline); a scalar
     /// entry, which takes none, reads its window's header.
     fn entry_receiver_bits(&mut self) -> ir::Value {
-        if self.completion == Completion::Body { return self.entry_words.0; }
+        if self.analysis.completion == Completion::Body { return self.values.entry_words.0; }
         let window = self.loop_window();
         emit_frame_word(&mut self.builder, window, quench_runtime::staged::frame::CONTEXT_THIS)
     }
@@ -2947,7 +2912,7 @@ impl Lowering<'_, '_> {
     /// The running activation's dense capture slots (address, count): a lane body's caller
     /// packs them in the entry's word (`entry_cell::capture_word`), a loop region reads its window's header.
     fn entry_capture_words(&mut self) -> (ir::Value, ir::Value, ir::Value) {
-        let word = if self.body_entry() { self.entry_words.1 } else {
+        let word = if self.body_entry() { self.values.entry_words.1 } else {
             let window = self.loop_window();
             emit_frame_word(&mut self.builder, window, quench_runtime::staged::frame::CONTEXT_BODY)
         };
@@ -2957,16 +2922,16 @@ impl Lowering<'_, '_> {
 
     /// The window a loop region runs in: its payload's register file, whose header holds its receiver and captures word.
     fn loop_window(&mut self) -> ir::Value {
-        emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, native_registers))
+        emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, native_registers))
     }
 
     /// Whether this run is a lane body, whose callers pass its receiver and captures as the
     /// entry's words; a loop region reads the payload's.
-    fn body_entry(&self) -> bool { matches!(self.coverage, Coverage::Prefix | Coverage::PrefixFrom(_)) }
+    fn body_entry(&self) -> bool { matches!(self.analysis.coverage, Coverage::Prefix | Coverage::PrefixFrom(_)) }
 
     /// The facts every run proves once at entry.
     fn entry_facts(&mut self, instructions: &[WideInstruction], _loops: &[(usize, usize)], _leaders: &BitSet) -> Entry {
-        let this_bits = match self.helpers {
+        let this_bits = match self.inputs.helpers {
             LaneHelpers::Numeric => unreachable!("Number signatures have no receiver"),
             LaneHelpers::Bound(..) => self.fixed_this(),
             LaneHelpers::Linked(..) => unreachable!("helper table bound before entry facts"),
@@ -2974,9 +2939,9 @@ impl Lowering<'_, '_> {
         };
         let accesses_fields = self.accesses_fields(instructions);
         // Code that holds the lane's `this` trust takes the receiver as a direct object (`StableFacts::this_trust`).
-        let trusted = accesses_fields && self.vm.this_trusted && self.vm.online.is_some() && self.completion == Completion::Body;
-        self.stable.this_trust |= trusted;
-        let receiver = if accesses_fields { emit_lane_receiver(&mut self.builder, self.payload, this_bits, trusted) } else { self.absent_receiver() };
+        let trusted = accesses_fields && self.inputs.vm.this_trusted && self.inputs.vm.online.is_some() && self.analysis.completion == Completion::Body;
+        self.effects.stable.this_trust |= trusted;
+        let receiver = if accesses_fields { emit_lane_receiver(&mut self.builder, self.values.payload, this_bits, trusted) } else { self.absent_receiver() };
         let this = self.builder.declare_var(types::I64);
         self.builder.def_var(this, this_bits);
         let receiver_shapes = self.entry_receiver_shapes(&receiver);
@@ -2997,29 +2962,29 @@ impl Lowering<'_, '_> {
         let mut miss = None;
         let object_table = accesses_fields
             .then(|| {
-                let base = emit_js_record_base(&mut self.builder, self.payload,
+                let base = emit_js_record_base(&mut self.builder, self.values.payload,
                     std::mem::offset_of!(JsStepDispatch, head.object_record_base));
                 let exit = *miss.get_or_insert_with(|| self.builder.create_block());
                 CheckedObjectTable::prove(&mut self.builder, base, exit)
             });
-        let mut calls = BitSet::with_capacity(self.unit.frames.len());
-        let mut call_receivers = BitSet::with_capacity(self.unit.frames.len());
-        if !self.completion.numeric() {
+        let mut calls = BitSet::with_capacity(self.inputs.unit.frames.len());
+        let mut call_receivers = BitSet::with_capacity(self.inputs.unit.frames.len());
+        if !self.analysis.completion.numeric() {
             // Roots name canonical caller homes never written by this unit.
             // Local Move aliases are valid only within their basic block.
-            let roots: Vec<_> = (0..self.unit.registers).map(|register|
-                (register < self.unit.caller_registers && !self.written.contains(usize::from(register)))
+            let roots: Vec<_> = (0..self.inputs.unit.registers).map(|register|
+                (register < self.inputs.unit.caller_registers && !self.flow.written.contains(usize::from(register)))
                     .then_some(register)).collect();
             let mut aliases = roots.clone();
             let mut admitted = smallvec::SmallVec::<[(Register, super::lane_unit::CallTarget); 2]>::new();
             let mut receivers = smallvec::SmallVec::<[(Register, ReceiverRecovery); 2]>::new();
             for (pc, instruction) in instructions.iter().copied().enumerate() {
-                if self.blocks[pc].is_some() { aliases.copy_from_slice(&roots); }
+                if self.analysis.blocks[pc].is_some() { aliases.copy_from_slice(&roots); }
                 if !self.admits_at_entry(pc) { continue; }
-                if let Some(frame) = self.unit.markers.iter().position(|marker| *marker == pc) {
-                    let call = self.unit.frames[frame];
-                    let body = self.program.function(call.target.function as usize);
-                    let numeric = restartable_numeric_function(self.program, body, body.instructions());
+                if let Some(frame) = self.inputs.unit.markers.iter().position(|marker| *marker == pc) {
+                    let call = self.inputs.unit.frames[frame];
+                    let body = self.inputs.program.function(call.target.function as usize);
+                    let numeric = restartable_numeric_function(self.inputs.program, body, body.instructions());
                     if !(call.recovery == super::lane_unit::CallRecovery::RestartCall && numeric)
                         && let Some(root) = aliases[usize::from(call.receiver)] {
                         let recovery = ReceiverRecovery::for_body(body);
@@ -3034,7 +2999,7 @@ impl Lowering<'_, '_> {
                         && let Some(root) = aliases[usize::from(call.callee_register)] {
                         let binding = (root, call.target);
                         if !admitted.contains(&binding) {
-                            let callee = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(root));
+                            let callee = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
                             let matched = match call.target.callee {
                                 CalleeBinding::Function => self.function_binding(callee, call.target.function),
                                 CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => self.is_identity(callee, identity),
@@ -3051,7 +3016,7 @@ impl Lowering<'_, '_> {
                 for register in writes(instruction) { aliases[usize::from(register)] = root; }
             }
             for (root, recovery) in receivers {
-                let receiver = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(root));
+                let receiver = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(root));
                 let matched = self.receiver_recovery(receiver, recovery);
                 let exit = *miss.get_or_insert_with(|| self.builder.create_block());
                 emit_js_guard(&mut self.builder, matched, exit);
@@ -3059,13 +3024,13 @@ impl Lowering<'_, '_> {
         }
         let fields = {
             let mut fields = smallvec::SmallVec::new();
-            if matches!(self.helpers, LaneHelpers::Bound(..)) {
+            if matches!(self.inputs.helpers, LaneHelpers::Bound(..)) {
                 let mut uses = smallvec::SmallVec::<[(u16, bool, Type); INLINE_FIELD_BINDINGS]>::new();
                 for (pc, instruction) in instructions.iter().enumerate() {
                     // An inlined call's later alternatives are entered by its switch, an edge
                     // the bytecode facts do not see: their sites bind too, or they would read
                     // through the VM's caches for the whole run.
-                    if !self.facts.reached(pc) && !matches!(self.unit.origins[pc], super::lane_unit::Origin::Inlined { .. }) { continue; }
+                    if !self.analysis.facts.reached(pc) && !matches!(self.inputs.unit.origins[pc], super::lane_unit::Origin::Inlined { .. }) { continue; }
                     // A field chain names sequential sites, not alternatives for
                     // one polymorphic access. Bind each distinct column once.
                     let mut sites = smallvec::SmallVec::<[u16; 3]>::new();
@@ -3073,7 +3038,7 @@ impl Lowering<'_, '_> {
                         _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) => match instruction.field_lookup() {
                             Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
                             Some(FieldLookup::Site(site)) => {
-                                let site = self.program.field_sites[site];
+                                let site = self.inputs.program.field_sites[site];
                                 sites.push(site.first.1);
                                 if let Some((_, cache)) = site.second { sites.push(cache); }
                                 if instruction.writes_current_this()
@@ -3087,11 +3052,11 @@ impl Lowering<'_, '_> {
                     let repeated = _loops.iter().any(|&(header, back)| (header..=back).contains(&pc));
                     for site in sites {
                         let writes = if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) {
-                            self.facts.before(pc, instruction.register_a(), instructions, _leaders,
-                                &self.program.constants, &writes, self.native_calls).machine()
+                            self.analysis.facts.before(pc, instruction.register_a(), instructions, _leaders,
+                                &self.inputs.program.constants, &writes, self.analysis.native_calls).machine()
                         } else if instruction.writes_current_this()
                             && matches!(instruction.field_lookup(), Some(FieldLookup::Site(index))
-                                if self.program.field_sites[index].sink.is_some_and(|(_, sink)| sink == site)) {
+                                if self.inputs.program.field_sites[index].sink.is_some_and(|(_, sink)| sink == site)) {
                             Type::ANY
                         } else { Type::NEVER };
                         if let Some((_, reused, domain)) = uses.iter_mut().find(|(known, _, _)| *known == site) {
@@ -3102,7 +3067,7 @@ impl Lowering<'_, '_> {
                 }
                 for (site, repeated, writes) in uses {
                     let exit = *miss.get_or_insert_with(|| self.builder.create_block());
-                    let mut binding = emit_js_field_binding(&mut self.builder, self.payload, site, exit, object_table);
+                    let mut binding = emit_js_field_binding(&mut self.builder, self.values.payload, site, exit, object_table);
                     let slot = binding.slot.read(&mut self.builder);
                     binding.slot = FieldSlot::Bound(slot);
                     // A slot whose writes the run does not admit leaves only at its stores
@@ -3127,11 +3092,11 @@ impl Lowering<'_, '_> {
             self.builder.set_cold_block(miss);
             // No guest operation has run and canonical registers are untouched.
             // Decline the whole run once, at its start, even for a speculative unused binding.
-            let origin = |pc: usize| match self.unit.origins[pc] {
+            let origin = |pc: usize| match self.inputs.unit.origins[pc] {
                 super::lane_unit::Origin::Caller(pc) => u64::from(pc),
                 super::lane_unit::Origin::Inlined { .. } => unreachable!("a run starts in the caller"),
             };
-            self.return_at(origin(self.coverage.entry()));
+            self.return_at(origin(self.analysis.coverage.entry()));
             self.builder.switch_to_block(admitted);
         }
         Entry { receiver, object_table, records, receiver_shapes, store_atoms, capture_values, capture_len, capture_stores, environment, this, fields, calls, call_receivers }
@@ -3140,7 +3105,7 @@ impl Lowering<'_, '_> {
     /// Per receiver shape a field site folds, whether the receiver has it.
     fn entry_receiver_shapes(&mut self, receiver: &LaneReceiver) -> BTreeMap<u32, Variable> {
         let mut receiver_shapes = BTreeMap::new();
-        for field in self.fields.iter().flatten().flatten().filter(|field| !field.guessed()) {
+        for field in self.inputs.fields.iter().flatten().flatten().filter(|field| !field.guessed()) {
             if receiver_shapes.contains_key(&field.shape) {
                 continue;
             }
@@ -3161,7 +3126,7 @@ impl Lowering<'_, '_> {
         let stored = instructions.iter().filter_map(|instruction| match () {
             _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => Some(instruction.atom_index()),
             _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) && instruction.writes_current_this() => match instruction.field_lookup() {
-                Some(FieldLookup::Site(index)) => self.program.field_sites.get(index).and_then(|site| site.sink).map(|(atom, _)| atom),
+                Some(FieldLookup::Site(index)) => self.inputs.program.field_sites.get(index).and_then(|site| site.sink).map(|(atom, _)| atom),
                 _ => None,
             },
             _ => None,
@@ -3181,7 +3146,7 @@ impl Lowering<'_, '_> {
     /// (`packet != null`) and so not one every run may be refused for: a body that left at
     /// its entry once admits them at their markers instead (`Lowering::inline_call`).
     fn admits_at_entry(&self, pc: usize) -> bool {
-        self.facts.reached(pc) && !self.generic.contains(&entry_leave(self.unit))
+        self.analysis.facts.reached(pc) && !self.inputs.generic.contains(&entry_leave(self.inputs.unit))
     }
 
     /// `invariant_field_records`; a body that left at its entry binds only its own receiver's
@@ -3189,26 +3154,26 @@ impl Lowering<'_, '_> {
     /// under a branch (`packet != null`) and the run declined at its start.
     fn entry_field_records(&mut self, instructions: &[WideInstruction], receiver: &LaneReceiver,
         object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>) -> Vec<Option<ObjectRecord>> {
-        let receiver_only = self.generic.contains(&entry_leave(self.unit));
+        let receiver_only = self.inputs.generic.contains(&entry_leave(self.inputs.unit));
         self.invariant_field_records(instructions, receiver, object_table, miss, receiver_only)
     }
 
     /// The register (or `unit.registers` for `this`) whose object the field access at `pc` reads or
     /// writes, where `instruction` is one.
     fn field_owner(&self, pc: usize, instruction: WideInstruction) -> Option<usize> {
-        let count = usize::from(self.unit.registers);
+        let count = usize::from(self.inputs.unit.registers);
         match () {
             // A native method's read folds to its holder's function whatever its receiver (`fold_native_member`):
             // a string primitive's `charCodeAt` reads no object's field.
-            _ if matches!(self.global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) => None,
-            _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) && !super::reads_length(self.program, instruction) => {
+            _ if matches!(self.inputs.global_reads.get(&pc), Some(quench_runtime::vm::global_facts::GlobalRead::NativeMember { .. })) => None,
+            _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })) && !super::reads_length(self.inputs.program, instruction) => {
                 let base = self.field_base(pc, instruction);
                 base.and_then(|base| if base == quench_runtime::bytecode::FieldBase::THIS { Some(count) }
                     else { base.register_index().map(usize::from) }).filter(|_| self.reads_own_field(instruction))
             }
-            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => Some(match (instruction.field_store_register(), self.unit.origins[pc]) {
+            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => Some(match (instruction.field_store_register(), self.inputs.unit.origins[pc]) {
                 (Some(register), _) => usize::from(register),
-                (None, super::lane_unit::Origin::Inlined { frame, .. }) => usize::from(self.unit.frames[frame].receiver),
+                (None, super::lane_unit::Origin::Inlined { frame, .. }) => usize::from(self.inputs.unit.frames[frame].receiver),
                 (None, _) => count,
             }),
             _ => None,
@@ -3219,15 +3184,15 @@ impl Lowering<'_, '_> {
     /// invariance, including renamed callee registers and synthesized returns.
     fn invariant_field_records(&mut self, instructions: &[WideInstruction], receiver: &LaneReceiver,
         object_table: Option<CheckedObjectTable>, miss: &mut Option<ir::Block>, receiver_only: bool) -> Vec<Option<ObjectRecord>> {
-        let count = usize::from(self.unit.registers);
+        let count = usize::from(self.inputs.unit.registers);
         let mut owners: BitSet = BitSet::with_capacity(count + 1);
         let mut reachable = false;
         for (pc, instruction) in instructions.iter().enumerate() {
-            if self.blocks[pc].is_some() { reachable = self.facts.at(pc).is_some(); }
+            if self.analysis.blocks[pc].is_some() { reachable = self.analysis.facts.at(pc).is_some(); }
             if !reachable { continue; }
             let owner = self.field_owner(pc, *instruction);
             if let Some(owner) = owner.filter(|owner| *owner == count
-                || (!receiver_only && *owner < usize::from(self.unit.caller_registers) && !self.written.contains(*owner))) {
+                || (!receiver_only && *owner < usize::from(self.inputs.unit.caller_registers) && !self.flow.written.contains(*owner))) {
                 owners.insert(owner);
             }
             if instruction.returns_from_frame() || instruction.op().control_flow_layout() == ControlFlowLayout::Terminal {
@@ -3248,10 +3213,10 @@ impl Lowering<'_, '_> {
                 let records = match object_table {
                     Some(table) => ObjectTable::Checked(table),
                     None => ObjectTable::Unchecked(*records.get_or_insert_with(|| emit_js_record_base(&mut self.builder,
-                        self.payload, std::mem::offset_of!(JsStepDispatch, head.object_record_base)))),
+                        self.values.payload, std::mem::offset_of!(JsStepDispatch, head.object_record_base)))),
                 };
                 // An unwritten register holds its entry value at either start, in the file.
-                let base = self.registers_base;
+                let base = self.values.registers_base;
                 let bits = self.raw_load(Lane::I64, regions::frame(), base, register_offset(owner as Register));
                 ObjectRecord::prove(&mut self.builder, bits, records, None, exit)
             });
@@ -3294,8 +3259,8 @@ impl Lowering<'_, '_> {
     fn slot_writes_admitted_as(&mut self, shape: ir::Value, slot: ir::Value, writes: Type, raw_double: bool) -> (ir::Value, Type) {
         let domain = quench_runtime::typed_ir::SlotType::from_type(writes);
         let encoded = self.raw_const(Lane::I64, domain as i64 | if raw_double { RAW_DOUBLE_WRITES as i64 } else { 0 });
-        let helper = self.helpers.target(&mut self.builder, LaneHelper::FieldWriteAdmission);
-        let admitted = emit_lane_helper_call(&mut self.builder, self.payload, helper, &[shape, slot, encoded]);
+        let helper = self.inputs.helpers.target(&mut self.builder, LaneHelper::FieldWriteAdmission);
+        let admitted = emit_lane_helper_call(&mut self.builder, self.values.payload, helper, &[shape, slot, encoded]);
         (self.raw_compare_imm(Relation::NotEqual, admitted, 0), domain.ty())
     }
 
@@ -3307,7 +3272,7 @@ impl Lowering<'_, '_> {
     /// (`store_atom_admission`).
     fn emit_store_atom_admission(&mut self, atom: Atom) -> (ir::Value, Option<(ir::Value, ir::Value)>) {
         if let Some(held) = self.loop_held_atom(atom) { return (held, None); }
-        let specialized = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.stores_specialized));
+        let specialized = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.stores_specialized));
         let specialized = self.raw_compare_imm(Relation::NotEqual, specialized, 0);
         if let Some(held) = self.store_held_unnamed(atom, specialized) { return (held, None); }
         let free = self.atom_unnamed(atom);
@@ -3318,27 +3283,27 @@ impl Lowering<'_, '_> {
     /// leaves through one shared block with `LaneExit::Entry`, its specialization's feedback
     /// that the inputs need no contract; other regions leave at `pc`.
     fn entry_conform(&mut self, state: &mut State, pc: usize, coverage: Coverage) {
-        self.proving_entry = matches!(coverage, Coverage::Prefix) && self.completion.status_and_pc();
+        self.flow.proving_entry = matches!(coverage, Coverage::Prefix) && self.analysis.completion.status_and_pc();
         self.conform(state, pc);
-        self.proving_entry = false;
+        self.flow.proving_entry = false;
         self.guard_entering_ranges(state, pc);
     }
 
     /// The guards' leaves to fill, once the entry's shared leave (`entry_conform`) is filled:
     /// it leaves with the plan's entry leave, with no register written yet to write back.
     fn take_leaves(&mut self) -> Vec<GuardExit> {
-        if let Some(block) = self.entry_exit.take() {
+        if let Some(block) = self.flow.entry_exit.take() {
             self.switch_to(block, true);
             self.return_entry();
         }
-        std::mem::take(&mut self.pending)
+        std::mem::take(&mut self.effects.pending)
     }
 
     /// The leave of a failed entry proof, before any instruction ran: a lane plan names it
     /// (`LaneExit::Entry`), so the activation's specialization drops the contract that
     /// failed; a Number entry misses, restarting the original call.
     fn return_entry(&mut self) {
-        match self.completion {
+        match self.analysis.completion {
             Completion::Body => self.return_at(super::LaneExit::Entry.word()),
             Completion::Number | Completion::Scalar(_) => self.return_at(0),
         }
@@ -3349,36 +3314,36 @@ impl Lowering<'_, '_> {
     /// (`quench_runtime::fallback`), at its own function's instruction.
     #[cold]
     fn unlowered_fallback(&self, pc: usize) {
-        let (function, at) = match self.unit.origins.get(pc) {
-            Some(super::lane_unit::Origin::Inlined { frame, pc }) => (self.unit.frames.get(*frame).map_or(self.function_id, |call| call.target.function), *pc),
-            Some(super::lane_unit::Origin::Caller(pc)) => (self.function_id, *pc),
-            None => (self.function_id, pc as u32),
+        let (function, at) = match self.inputs.unit.origins.get(pc) {
+            Some(super::lane_unit::Origin::Inlined { frame, pc }) => (self.inputs.unit.frames.get(*frame).map_or(self.inputs.function_id, |call| call.target.function), *pc),
+            Some(super::lane_unit::Origin::Caller(pc)) => (self.inputs.function_id, *pc),
+            None => (self.inputs.function_id, pc as u32),
         };
-        let what = if self.helpers == LaneHelpers::Ahead { "unlowered in an ahead image" } else { "unlowered" };
+        let what = if self.inputs.helpers == LaneHelpers::Ahead { "unlowered in an ahead image" } else { "unlowered" };
         quench_runtime::fallback::note(quench_runtime::fallback::Fallback::HelperCall, format_args!("{what}"),
-            quench_runtime::fallback::Site::new(self.program, function, at));
+            quench_runtime::fallback::Site::new(self.inputs.program, function, at));
     }
 
     fn instruction(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        if self.consumed.contains(pc) { return true; }
+        if self.flow.consumed.contains(pc) { return true; }
         // A construction readiness a loop's entry tested holds only across quiet instructions
         // (`virtual_objects::hoist_constructions`): any other forgets it here, before its code.
-        if !self.construct_ready.is_empty() && !self.keeps_constructions_ready(state, pc, instruction) {
+        if !self.hoists.construct_ready.is_empty() && !self.keeps_constructions_ready(state, pc, instruction) {
             self.unready_constructions();
         }
-        self.left_here = self.generic.contains(&pc);
+        self.flow.left_here = self.inputs.generic.contains(&pc);
         self.advance_inductions(pc);
-        if let Some(frame) = self.unit.markers.iter().position(|marker| *marker == pc) {
+        if let Some(frame) = self.inputs.unit.markers.iter().position(|marker| *marker == pc) {
             state.proofs.arrays.clear();
             // A call marker runs the call's guards and binds its frame's registers (from `base` up), and no guest
             // code: the views of the registers below stay proved.
-            let base = self.unit.frames[frame].base;
+            let base = self.inputs.unit.frames[frame].base;
             state.proofs.typed.retain(|view| view.register < base);
-        } else if !retains_array_views(&self.program.constants, instruction) {
+        } else if !retains_array_views(&self.inputs.program.constants, instruction) {
             state.proofs.arrays.clear();
             state.proofs.keep_typed_views();
         }
-        if let Some(read) = self.hoisted.get(&pc).copied() {
+        if let Some(read) = self.hoists.hoisted.get(&pc).copied() {
             self.hoisted_read(state, pc, instruction, read);
             return true;
         }
@@ -3387,7 +3352,7 @@ impl Lowering<'_, '_> {
         if !state.virtuals.is_empty() {
             state.virtuals.retain(|kept| self.is_live(pc, kept.register));
             if crate::compiled::meaning_compiled::is_get_field(instruction) && let Some(falls) = self.virtual_field(state, pc, instruction) {
-                self.native += 1;
+                self.effects.native += 1;
                 return falls;
             }
             if !state.virtuals.is_empty() {
@@ -3395,7 +3360,7 @@ impl Lowering<'_, '_> {
             }
         }
         if let Some(plan) = self.virtual_construct_plan(pc, instruction) && self.virtual_construct(state, pc, instruction, plan) {
-            self.native += 1;
+            self.effects.native += 1;
             return true;
         }
         let pc32 = pc as u32;
@@ -3411,16 +3376,16 @@ impl Lowering<'_, '_> {
             _ if self.is_register_row(instruction) => Some(self.register_step(state, pc, instruction)),
             _ if self.is_window_row(pc, instruction) => Some(self.window_step(state, pc, instruction)),
             _ if matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. }))
-                && plain && self.global_reads.contains_key(&pc) => Some(self.global_read(state, pc, instruction)),
-            _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Nop)) && plain => match self.unit.markers.iter().position(|marker| *marker == pc) {
+                && plain && self.inputs.global_reads.contains_key(&pc) => Some(self.global_read(state, pc, instruction)),
+            _ if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Nop)) && plain => match self.inputs.unit.markers.iter().position(|marker| *marker == pc) {
                 Some(frame) => Some(self.inline_call(state, pc, frame)),
                 None => Some(true),
             },
             _ if plain && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst) => {
-                let Some(constant) = self.program.constants.get(instruction.constant_index()) else { return false };
+                let Some(constant) = self.inputs.program.constants.get(instruction.constant_index()) else { return false };
                 self.load_constant(state, pc, instruction, constant)
             }
-            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Return { .. })) && plain && self.completion.numeric() => {
+            _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Return { .. })) && plain && self.analysis.completion.numeric() => {
                 self.return_number(state, instruction.register_a(), pc32);
                 Some(false)
             }
@@ -3442,17 +3407,17 @@ impl Lowering<'_, '_> {
                 ran
             }
             _ if self.is_element_row(instruction) => Some(self.element_step(state, pc, instruction)),
-            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::SetFunctionName) && plain && self.completion.status_and_pc() => self.function_name(state, pc, instruction),
+            _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::SetFunctionName) && plain && self.analysis.completion.status_and_pc() => self.function_name(state, pc, instruction),
             _ if matches!((plain, instruction.op().field_store()), (true, Some(_))) => self.set_field(state, pc, instruction),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) && instruction.numeric_local_target().is_none() => {
                 self.operator(state, pc, instruction).or_else(|| self.binary_call_out(state, pc, instruction))
             }
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && plain && instruction.unary_operator() == quench_runtime::bytecode::UNARY_TYPEOF_INDEX
-                && instruction.register_b() < self.unit.registers => self.typeof_index(state, pc, instruction),
+                && instruction.register_b() < self.inputs.unit.registers => self.typeof_index(state, pc, instruction),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::Unary) && quench_runtime::bytecode::typeof_test(instruction.unary_operator()).is_some()
-                && !self.helpers.is_numeric() => self.typeof_test(state, pc, instruction),
+                && !self.inputs.helpers.is_numeric() => self.typeof_test(state, pc, instruction),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)
-                && instruction.register_b() < self.unit.registers => self.unary(state, pc, instruction),
+                && instruction.register_b() < self.inputs.unit.registers => self.unary(state, pc, instruction),
             _ if self.allocation_row(pc, instruction) => Some(self.allocation(state, pc, instruction)),
             _ if self.is_construction(instruction) => self.construct(state, pc, instruction),
             // The entry function's own `arguments` binding, whose values the activation kept
@@ -3483,7 +3448,7 @@ impl Lowering<'_, '_> {
         };
         match ran {
             Some(falls) => {
-                self.native += 1;
+                self.effects.native += 1;
                 if falls { self.conform_declared_definitions(state, pc, instruction); }
                 falls
             }
@@ -3503,13 +3468,13 @@ impl Lowering<'_, '_> {
         self.leave_with(terminate, None);
         self.builder.switch_to_block(callee);
         let word = self.raw_const(Lane::I64, LaneExit::Callee.word() as i64);
-        let stop = self.stop;
+        let stop = self.analysis.stop;
         self.goto(stop, &[word]);
     }
 
     /// A helper's result, read from the lane's register `destination` as the register's value.
     fn reload_result(&mut self, state: &mut State, destination: Register) {
-        let base = self.registers_base;
+        let base = self.values.registers_base;
         let bits = self.raw_load(Lane::I64, regions::frame(), base, register_offset(destination));
         self.set_tagged(state, destination, bits);
         state.proofs.homed.insert(usize::from(destination));
@@ -3517,8 +3482,8 @@ impl Lowering<'_, '_> {
 
     /// The registers the body wrote that are live at `pc`: what a helper reads from the lane's file.
     fn spilled(&self, pc: usize) -> Vec<Register> {
-        self.written.iter().map(|register| register as Register)
-            .take_while(|register| *register < self.unit.caller_registers)
+        self.flow.written.iter().map(|register| register as Register)
+            .take_while(|register| *register < self.inputs.unit.caller_registers)
             .filter(|register| self.is_live(pc, *register)).collect()
     }
 
@@ -3529,7 +3494,7 @@ impl Lowering<'_, '_> {
             let index = usize::from(register);
             if state.proofs.homed.contains(index) { continue; }
             let bits = self.tagged(state, register);
-            let base = self.registers_base;
+            let base = self.values.registers_base;
             self.store_word(regions::frame(), bits, base, register_offset(register));
             state.proofs.homed.insert(index);
         }
@@ -3540,14 +3505,14 @@ impl Lowering<'_, '_> {
     fn relation(&mut self, state: &mut State, pc: u32, operator: u32,
         left: Operand, right: Operand) -> Option<ir::Value> {
         let numbers = [left, right].iter().all(|operand| super::facts::operand_type(
-            &self.program.constants, *operand, |register| state.values[usize::from(register)].value.ty)
+            &self.inputs.program.constants, *operand, |register| state.values[usize::from(register)].value.ty)
             .is_subtype(Type::NUMBER));
         // A frameless Number region has no VM helper capability (`LaneHelpers::Numeric`).
-        let helpers = !self.helpers.is_numeric();
+        let helpers = !self.inputs.helpers.is_numeric();
         if operator == oxc_ast::ast::BinaryOperator::Instanceof as u32 {
             return helpers.then(|| self.instance_of(state, pc, left, right)).flatten();
         }
-        let typed = |operand: Operand| super::facts::operand_type(&self.program.constants, operand,
+        let typed = |operand: Operand| super::facts::operand_type(&self.inputs.program.constants, operand,
             |register| state.values[usize::from(register)].value.ty).is_subtype(Type::NUMBER);
         match super::operations::equality_operator(operator) {
             Some((true, negated)) if !numbers && (typed(left) || typed(right)) && self.operand_supported(left) && self.operand_supported(right) => {
@@ -3570,14 +3535,14 @@ impl Lowering<'_, '_> {
 
     /// A helper's call, by its address in the running image's table (`LaneHelpers::address`).
     fn helper_call(&mut self, helper: LaneHelper, arguments: &[ir::Value]) -> ir::Value {
-        let address = self.helpers.target(&mut self.builder, helper);
-        emit_lane_helper_call(&mut self.builder, self.payload, address, arguments)
+        let address = self.inputs.helpers.target(&mut self.builder, helper);
+        emit_lane_helper_call(&mut self.builder, self.values.payload, address, arguments)
     }
 
     /// The property arena's base again, which an allocation may have moved.
     fn reload_property_arena(&mut self) {
-        let properties = self.entry.as_ref().expect("entry facts").receiver.properties;
-        let (values, _) = emit_js_property_values(&mut self.builder, self.payload);
+        let properties = self.flow.entry.as_ref().expect("entry facts").receiver.properties;
+        let (values, _) = emit_js_property_values(&mut self.builder, self.values.payload);
         self.builder.def_var(properties, values);
     }
 
@@ -3602,9 +3567,9 @@ impl Lowering<'_, '_> {
     /// (`typeof_is_in_lane`). A returning test completes the activation with its Boolean.
     fn typeof_test(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let (index, negated) = quench_runtime::bytecode::typeof_test(instruction.unary_operator())?;
-        let completes = match (instruction.returns_from_frame(), self.unit.origins.get(pc).copied()) {
+        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
             (false, _) if instruction.result_flags() == 0 => None,
-            (true, Some(super::lane_unit::Origin::Caller(record))) if self.completion.status_and_pc() => Some(record),
+            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(record),
             _ => return None,
         };
         let value = self.tagged(state, instruction.register_b());
@@ -3665,22 +3630,22 @@ impl Lowering<'_, '_> {
     /// `step` with what the operation's frame needs beyond its edges (`StepWith`).
     fn step_with(&mut self, state: &mut State, edges: frame::Edges, operation: quench_runtime::staged::Operation<ir::Value, EmitProof>,
         StepWith { access, sites, site }: StepWith<'_>) -> quench_runtime::staged::Step<ir::Value, ()> {
-        let locals = !self.completion.numeric();
+        let locals = !self.analysis.completion.numeric();
         let makes_environment = operation.makes_environment();
-        let property_values = access.and_then(|_| self.entry.as_ref()).map(|entry| self.builder.use_var(entry.receiver.properties));
-        let gate = access.map(|_| self.payload);
-        let mut stage = Emit { builder: &mut self.builder, property_values, gate, payload: Some(self.payload) };
-        let fields = access.map(|(plans, held)| FieldFacts { plans, entry: self.entry.as_ref(), native_calls: self.native_calls,
+        let property_values = access.and_then(|_| self.flow.entry.as_ref()).map(|entry| self.builder.use_var(entry.receiver.properties));
+        let gate = access.map(|_| self.values.payload);
+        let mut stage = Emit { builder: &mut self.builder, property_values, gate, payload: Some(self.values.payload) };
+        let fields = access.map(|(plans, held)| FieldFacts { plans, entry: self.flow.entry.as_ref(), native_calls: self.analysis.native_calls,
             held,
-            stable: StableHold { holders: &mut self.stable.holders, shapes: &mut self.stable.shapes, views: &mut self.stable.views, loops: &self.stable.stable_loops, online: self.vm.online, at: self.at } });
-        let mut frame = EmitFrame { registers: &mut self.registers, written: &mut self.written,
-            state, edges, constants: &self.program.constants, this: self.entry.as_ref().map(|entry| entry.this),
-            payload: self.payload, helpers: self.helpers, locals, polls: &mut self.polls,
-            roots: &mut self.stable.roots, number_returns: &mut self.number_returns, fields,
-            call_out: sites.call_out, capture: sites.capture, html_dda: self.vm.html_dda, tiers: self.vm.tiers,
-            prototype: sites.prototype, table_entry: self.entry.as_ref(),
-            held: self.held_view.take(), hole_leaves: std::mem::take(&mut self.hole_leaves), arrays_fixed: self.arrays_fixed, site, proven_arguments: Default::default(), rebinds: Default::default(),
-            this_trust: (self.vm.this_trusted && self.vm.online.is_some()).then_some(&mut self.stable.this_trust) };
+            stable: StableHold { holders: &mut self.effects.stable.holders, shapes: &mut self.effects.stable.shapes, views: &mut self.effects.stable.views, loops: &self.effects.stable.stable_loops, online: self.inputs.vm.online, at: self.flow.at } });
+        let mut frame = EmitFrame { registers: &mut self.values.registers, written: &mut self.flow.written,
+            state, edges, constants: &self.inputs.program.constants, this: self.flow.entry.as_ref().map(|entry| entry.this),
+            payload: self.values.payload, helpers: self.inputs.helpers, locals, polls: &mut self.effects.polls,
+            roots: &mut self.effects.stable.roots, number_returns: &mut self.effects.number_returns, fields,
+            call_out: sites.call_out, capture: sites.capture, html_dda: self.inputs.vm.html_dda, tiers: self.inputs.vm.tiers,
+            prototype: sites.prototype, table_entry: self.flow.entry.as_ref(),
+            held: self.flow.held_view.take(), hole_leaves: std::mem::take(&mut self.flow.hole_leaves), arrays_fixed: self.loops.arrays_fixed, site, proven_arguments: Default::default(), rebinds: Default::default(),
+            this_trust: (self.inputs.vm.this_trusted && self.inputs.vm.online.is_some()).then_some(&mut self.effects.stable.this_trust) };
         super::record_boxed_numbers();
         let step = quench_runtime::staged::step_apart(&mut stage, &mut frame, operation);
         // A Number the step boxed (a raw-double slot's read) reads back as the word it boxed.
@@ -3697,13 +3662,13 @@ impl Lowering<'_, '_> {
     /// Whether a literal's allocation lowers here: plain, or the one that returns its value
     /// from a caller record, which completes the activation (`literal_done`).
     fn literal_completes(&self, instruction: WideInstruction, pc: usize) -> bool {
-        self.completion.status_and_pc() && (instruction.result_flags() == 0
-            || (instruction.returns_from_frame() && matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_)))))
+        self.analysis.completion.status_and_pc() && (instruction.result_flags() == 0
+            || (instruction.returns_from_frame() && matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_)))))
     }
 
     /// A literal's allocation ran: a returning one completes its activation with the result.
     fn literal_done(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        let Some(super::lane_unit::Origin::Caller(record)) = self.unit.origins.get(pc).copied().filter(|_| instruction.returns_from_frame()) else { return true };
+        let Some(super::lane_unit::Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied().filter(|_| instruction.returns_from_frame()) else { return true };
         let value = self.tagged(state, instruction.result_register());
         self.return_value(record, value);
         false
@@ -3819,7 +3784,7 @@ impl Lowering<'_, '_> {
         let unequal = self.raw_const(Lane::I8, 0);
         self.branch_if(compared, (cells, &[]), (join, &[unequal]));
         self.builder.switch_to_block(cells);
-        let base = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
+        let base = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.string_record_base));
         let same_text = quench_runtime::staged::string_length::short_strings_equal(&mut emit(&mut self.builder), base, [left, right], compare)
             .expect("the emit stage continues past its guards");
         self.goto(join, &[same_text]);
@@ -3876,24 +3841,24 @@ impl Lowering<'_, '_> {
 
     /// `source`'s value into `destination`, with every fact proved of it.
     fn copy(&mut self, state: &mut State, destination: Register, source: Register) -> ir::Value {
-        frame::register_copy(&mut self.builder, &mut self.registers, &mut self.written, state,
+        frame::register_copy(&mut self.builder, &mut self.values.registers, &mut self.flow.written, state,
             destination, source)
     }
 
     /// The inlined call's receiver admitted where no dominating proof covers it: the body's own
     /// receiver recovery, a guard leaving at `exit`, but for a restartable numeric callee.
     fn guard_inlined_receiver(&mut self, state: &mut State, frame: usize, exit: ir::Block) {
-        let inlined = self.unit.frames[frame];
+        let inlined = self.inputs.unit.frames[frame];
         let receiver = self.tagged(state, inlined.receiver);
         // A numeric body has no entry facts: only a dominating proof admits its receiver.
-        let entry = self.entry.as_ref();
+        let entry = self.flow.entry.as_ref();
         let admitted = entry.is_some_and(|entry| entry.call_receivers.contains(frame))
             || state.proofs.headers[usize::from(inlined.receiver)].is_some()
             || entry.is_some_and(|entry| entry.records[usize::from(inlined.receiver)].is_some()
                 || (state.proofs.receivers.contains(&inlined.receiver) && entry.records[state.values.len()].is_some()));
-        let callee = self.program.function(inlined.target.function as usize);
+        let callee = self.inputs.program.function(inlined.target.function as usize);
         let numeric = inlined.recovery == super::lane_unit::CallRecovery::RestartCall
-            && restartable_numeric_function(self.program, callee, callee.instructions());
+            && restartable_numeric_function(self.inputs.program, callee, callee.instructions());
         if !admitted && !numeric {
             let admitted = self.receiver_recovery(receiver, ReceiverRecovery::for_body(callee));
             emit_js_guard(&mut self.builder, admitted, exit);
@@ -3908,7 +3873,7 @@ impl Lowering<'_, '_> {
     /// parameters take the call's arguments and its other registers `undefined`, as its
     /// activation would (`push_passed_in_lane`).
     fn inline_call(&mut self, state: &mut State, pc: usize, frame: usize) -> bool {
-        let inlined = self.unit.frames[frame];
+        let inlined = self.inputs.unit.frames[frame];
         let exit = self.guard_exit(state, pc as u32);
         // An OSR region's callee comes from the entry snapshot: the caller's read is
         // resolved at compile time and dropped, and its register is reused by the loop.
@@ -3920,7 +3885,7 @@ impl Lowering<'_, '_> {
         let (same, proved) = match inlined.target.callee {
             // A dominating proof of the identity needs no compare.
             CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } if state.values[callee_index].value.ty.function_identity() == Some(identity)
-                || self.entry.as_ref().is_some_and(|entry| entry.calls.contains(frame)) =>
+                || self.flow.entry.as_ref().is_some_and(|entry| entry.calls.contains(frame)) =>
                     (None, Type::function(identity)),
             CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => (
                 Some(self.is_identity(callee, identity)),
@@ -3928,7 +3893,7 @@ impl Lowering<'_, '_> {
             ),
             CalleeBinding::Function => (
                 if state.values[callee_index].value.ty.body_index() == Some(inlined.target.function)
-                    || self.entry.as_ref().is_some_and(|entry| entry.calls.contains(frame))
+                    || self.flow.entry.as_ref().is_some_and(|entry| entry.calls.contains(frame))
                     || self.closed_call(state, exit, frame) { None }
                     else { Some(self.function_binding(callee, inlined.target.function)) },
                 Some(Type::function_body(inlined.target.function)),
@@ -3959,7 +3924,7 @@ impl Lowering<'_, '_> {
             let seen = self.is_identity(native, through);
             emit_js_guard(&mut self.builder, seen, exit);
         }
-        let callee = self.program.function(inlined.target.function as usize);
+        let callee = self.inputs.program.function(inlined.target.function as usize);
         self.guard_inlined_receiver(state, frame, exit);
         for register in 0..inlined.registers {
             let destination = inlined.base + register;
@@ -3994,14 +3959,14 @@ impl Lowering<'_, '_> {
     /// length the body reloads.
     fn call(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         use quench_runtime::staged::{CallOperation, Operation};
-        let decoded = Operation::<ir::Value, EmitProof>::decode(instruction, quench_runtime::staged::DecodeContext::of(self.program));
+        let decoded = Operation::<ir::Value, EmitProof>::decode(instruction, quench_runtime::staged::DecodeContext::of(self.inputs.program));
         // A callee's exception must go where native code takes it (`Lowering::raises_from`): a call
         // it cannot unwind from is made by the lane.
-        let origin = self.unit.origins.get(pc).copied().filter(|_| self.raises_from(pc));
+        let origin = self.inputs.unit.origins.get(pc).copied().filter(|_| self.raises_from(pc));
         let (Some(super::lane_unit::Origin::Caller(record)), Some(Operation::Call(CallOperation::Site(site)))) = (origin, decoded) else {
             if quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!("aot-lanes: function {} call at unit pc {pc} leaves: origin {:?}, raises from {}, decoded as a call site {}", self.function_id,
-                    self.unit.origins.get(pc), self.raises_from(pc), matches!(decoded, Some(Operation::Call(CallOperation::Site(_)))));
+                eprintln!("aot-lanes: function {} call at unit pc {pc} leaves: origin {:?}, raises from {}, decoded as a call site {}", self.inputs.function_id,
+                    self.inputs.unit.origins.get(pc), self.raises_from(pc), matches!(decoded, Some(Operation::Call(CallOperation::Site(_)))));
             }
             self.exit(state, pc as u32);
             return false;
@@ -4016,14 +3981,14 @@ impl Lowering<'_, '_> {
         self.raised_call(state, pc, record, raised);
         self.builder.switch_to_block(entered);
         // SAFETY: the body owns its callees for as long as its code runs.
-        let callees: Vec<&DirectCallee> = self.direct.get(&pc).map(|sites| sites.iter().map(|callee| unsafe { &**callee }).collect()).unwrap_or_default();
+        let callees: Vec<&DirectCallee> = self.inputs.direct.get(&pc).map(|sites| sites.iter().map(|callee| unsafe { &**callee }).collect()).unwrap_or_default();
         // An image's call the closed world proves reads its callee's words from the site's record (`ProvenCall`): a
         // construction takes the VM's call, as the proven callee is not a construction's.
-        let arms: &[ProvenCall] = self.vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice);
+        let arms: &[ProvenCall] = self.inputs.vm.ahead.and_then(|ahead| ahead.calls.get(&pc)).filter(|_| !site.constructs()).map_or(&[], Vec::as_slice);
         let proven = arms.first().copied().filter(|_| arms.len() == 1);
         // The declared result the call's completion conforms to: the callee's, where every candidate declares the same one.
         let returns = callees.iter().filter(|_| !site.constructs())
-            .map(|callee| declared::declared_return(self.program, callee.target.function))
+            .map(|callee| declared::declared_return(self.inputs.program, callee.target.function))
             .reduce(|first, next| if first == next { first } else { None }).flatten();
         // The result a bound callee's summary types (`call_results`): its native return continues at `returned` with
         // the word, and the helper's completion tests it (`typed_completion`).
@@ -4036,7 +4001,7 @@ impl Lowering<'_, '_> {
             _ => {
                 let owned = callees.first().copied();
                 let callee = owned.map(DirectSite::Owned).or(proven.map(DirectSite::Proven));
-                if callee.is_some() && !site.returns && !site.constructs() && let Some(ty) = self.observed.at(pc).filter(|ty| self.typed_native_result(pc, *ty)) {
+                if callee.is_some() && !site.returns && !site.constructs() && let Some(ty) = self.inputs.observed.at(pc).filter(|ty| self.typed_native_result(pc, *ty)) {
                     let returned = self.builder.create_block();
                     self.builder.append_block_param(returned, types::I64);
                     typed = Some((ty, returned));
@@ -4052,12 +4017,12 @@ impl Lowering<'_, '_> {
                     _ => None,
                 };
                 let returned = typed.map(|(_, returned)| returned);
-                let call = CallSite { callee, record, context: self.context, registers: self.registers_base, completed, returned, missed, raised,
+                let call = CallSite { callee, record, context: self.values.context, registers: self.values.registers_base, completed, returned, missed, raised,
                     stop: self.call_out_stop(), leave: self.leave_site(), initializing };
                 self.step_with(state, frame::Edges::ValueGuarded { miss: generic }, Operation::Call(CallOperation::Site(site)), StepWith { site: Some(Site::Call(call)), ..StepWith::default() });
             }
         }
-        self.reentries.push(completed);
+        self.effects.reentries.push(completed);
         // A returning call's completion is its activation's: the lane completes it with the
         // result, which the call left in its register (`LaneExit::Returned`).
         if site.returns {
@@ -4075,7 +4040,7 @@ impl Lowering<'_, '_> {
         }
         if let Some(ty) = returns { self.conform_declared_result(state, pc, site.result, ty); }
         // Any other call's result is checked once where the call completes, whichever path completed it.
-        if typed.is_none() && let Some(ty) = self.observed.at(pc) { self.conform_declared_result(state, pc, site.result, ty); }
+        if typed.is_none() && let Some(ty) = self.inputs.observed.at(pc) { self.conform_declared_result(state, pc, site.result, ty); }
         true
     }
 
@@ -4095,7 +4060,7 @@ impl Lowering<'_, '_> {
         let float = number_domains::target_representation(ty) == Representation::Float64;
         let join = self.builder.create_block();
         let param = self.builder.append_block_param(join, if float { types::F64 } else { types::I64 });
-        let base = self.registers_base;
+        let base = self.values.registers_base;
         let bits = self.raw_load(Lane::I64, regions::frame(), base, register_offset(result));
         let mut helper = state.clone();
         helper.call_effect();
@@ -4106,7 +4071,7 @@ impl Lowering<'_, '_> {
             self.builder.use_var(variable)
         } else { bits };
         self.goto(join, &[helper_value]);
-        self.reentries.push(returned);
+        self.effects.reentries.push(returned);
         self.builder.switch_to_block(returned);
         let word = self.builder.block_params(returned)[0];
         let native = if float { emit_known_number(&mut self.builder, word) } else { word };
@@ -4131,9 +4096,9 @@ impl Lowering<'_, '_> {
     fn polymorphic_call(&mut self, state: &mut State, site: quench_runtime::staged::Invocation, record: u32, register: Register,
         callees: &[&DirectCallee], (completed, missed, raised): (ir::Block, ir::Block, ir::Block)) {
         use quench_runtime::staged::{CallOperation, Operation};
-        let (stop, leave, context, registers) = (self.call_out_stop(), self.leave_site(), self.context, self.registers_base);
+        let (stop, leave, context, registers) = (self.call_out_stop(), self.leave_site(), self.values.context, self.values.registers_base);
         // The callee register is read once: the steps write nothing before a test runs.
-        let word = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(register));
+        let word = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(register));
         let tests: Vec<ir::Block> = callees.iter().map(|_| self.builder.create_block()).collect();
         let fallback = self.builder.create_block();
         self.goto(tests[0], &[]);
@@ -4163,12 +4128,12 @@ impl Lowering<'_, '_> {
     fn closed_set_call(&mut self, state: &mut State, site: quench_runtime::staged::Invocation, record: u32, register: Register,
         arms: &[ProvenCall], (completed, missed, raised): (ir::Block, ir::Block, ir::Block)) {
         use quench_runtime::staged::{CallOperation, Operation};
-        let (stop, leave, context, registers) = (self.call_out_stop(), self.leave_site(), self.context, self.registers_base);
-        let word = self.raw_load(Lane::I64, regions::frame(), self.registers_base, register_offset(register));
+        let (stop, leave, context, registers) = (self.call_out_stop(), self.leave_site(), self.values.context, self.values.registers_base);
+        let word = self.raw_load(Lane::I64, regions::frame(), self.values.registers_base, register_offset(register));
         // A record is bound by the VM's call, which runs between this body's runs and inside its calls out: read it at each test.
         let record_flags = regions::flags(quench_runtime::staged::Region::EntryCell.mutable());
         if quench_runtime::trace::Channel::AotLanes.on() {
-            eprintln!("aot-lanes: function {} closed-set call at record {record}: arms {:?}", self.function_id, arms.iter().map(|arm| arm.function).collect::<Vec<_>>());
+            eprintln!("aot-lanes: function {} closed-set call at record {record}: arms {:?}", self.inputs.function_id, arms.iter().map(|arm| arm.function).collect::<Vec<_>>());
         }
         let Some((&last, tested)) = arms.split_last() else { return };
         for &arm in tested {
@@ -4195,32 +4160,32 @@ impl Lowering<'_, '_> {
     fn return_register(&mut self, state: &mut State, record: u32, register: Register) -> bool {
         let site = Site::Return(ReturnSite { record, leave: self.leave_site() });
         self.step_with(state, frame::Edges::Value, quench_runtime::staged::Operation::Return { source: register }, StepWith { site: Some(site), ..StepWith::default() });
-        self.finishes = true;
+        self.flow.finishes = true;
         false
     }
 
     /// The activation completes with `register`, which the record at `pc` names. Only a caller
     /// record can: an inlined callee's `Return` is the unit's move and jump.
     fn complete(&mut self, state: &mut State, pc: usize, register: Register) -> bool {
-        let Some(super::lane_unit::Origin::Caller(record)) = self.unit.origins.get(pc).copied() else {
+        let Some(super::lane_unit::Origin::Caller(record)) = self.inputs.unit.origins.get(pc).copied() else {
             self.exit(state, pc as u32);
             return false;
         };
-        self.native += 1;
+        self.effects.native += 1;
         self.return_register(state, record, register)
     }
 
     /// Stops with the activation's completion: `value` in the result word, `record` the
     /// record that completes it (`LANE_BODY_RETURNED`).
     fn return_value(&mut self, record: u32, value: ir::Value) {
-        self.finishes = true;
+        self.flow.finishes = true;
         let leave = self.leave_site();
-        ReturnSite { record, leave }.complete(&mut self.builder, self.payload, value);
+        ReturnSite { record, leave }.complete(&mut self.builder, self.values.payload, value);
     }
 
     /// Where this run's completion goes (`Leave`).
     fn leave_site(&self) -> Leave {
-        Leave { block: self.leave }
+        Leave { block: self.analysis.leave }
     }
 
     /// Leaves with `status`, and with `word` as the result word where a run publishes one.
@@ -4230,8 +4195,8 @@ impl Lowering<'_, '_> {
 
     fn continue_branch(&mut self, state: &mut State, pc: usize, target: usize,
         taken_block: ir::Block, fall_block: ir::Block) {
-        let back = target <= pc && target == self.coverage.entry();
-        self.backedge |= back;
+        let back = target <= pc && target == self.analysis.coverage.entry();
+        self.effects.backedge |= back;
         let refinements = std::mem::take(&mut state.refinements);
         self.switch_to(taken_block, true);
         if back { self.count_trip(); }
@@ -4263,7 +4228,7 @@ impl Lowering<'_, '_> {
         loops: &[(usize, usize)]) {
         for &(header, back) in loops {
             if !matches!(crate::compiled::decoded(instructions[back]), Some(quench_runtime::staged::Operation::Jump))
-                || self.unit.markers.iter().any(|pc| (header..=back).contains(pc)) { continue; }
+                || self.inputs.unit.markers.iter().any(|pc| (header..=back).contains(pc)) { continue; }
             let first = instructions[header];
             if !matches!(crate::compiled::decoded(first), Some(quench_runtime::staged::Operation::GetField { .. })) || first.result_flags() != 0 { continue; }
             let Some(FieldLookup::Atom { base, .. }) = first.field_lookup() else { continue };
@@ -4284,24 +4249,24 @@ impl Lowering<'_, '_> {
                 if leaders.contains(pc) { inputs.push((pc, required)); }
             }
             let Some(pc) = predicate else { continue };
-            let Some(comparison) = nullish_comparison(&self.program.constants, instructions[pc], |_| Type::ANY)
+            let Some(comparison) = nullish_comparison(&self.inputs.program.constants, instructions[pc], |_| Type::ANY)
                 .filter(|comparison| !comparison.strict && comparison.negated
                     && instructions[pc].jump_target() as usize > back) else { continue };
             let root = |register| move_root(instructions, leaders, (header, pc), register);
             if root(required) != root(comparison.source) { continue; }
             if !inputs.iter().any(|&(leader, _)| leader == pc + 1) { inputs.push((pc + 1, required)); }
-            if !inputs.iter().all(|&(pc, register)| self.facts.at(pc)
+            if !inputs.iter().all(|&(pc, register)| self.analysis.facts.at(pc)
                 .and_then(|types| types.get(usize::from(register)))
                 .is_some_and(|ty| ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
                     || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty))) { continue; }
-            for (pc, register) in inputs { self.facts.require(pc, register, Type::DIRECT_OBJECT_FAMILY); }
+            for (pc, register) in inputs { self.analysis.facts.require(pc, register, Type::DIRECT_OBJECT_FAMILY); }
         }
     }
 
     /// Whether a loop definition of `register` of type `ty` makes it a candidate for an int32
     /// entry contract: the definition yields an int32, or the register held one at entry.
     fn int32_candidate(&self, register: Register, ty: Type) -> bool {
-        ty.is_int32() || self.int_entries.iter().any(|(entry, _)| *entry == register)
+        ty.is_int32() || self.inputs.int_entries.iter().any(|(entry, _)| *entry == register)
     }
 
     /// An unchanged arm preserves a checked entry hypothesis. Every definition
@@ -4310,52 +4275,52 @@ impl Lowering<'_, '_> {
     fn refine_inductive_inputs(&mut self, initial: &mut [Type], instructions: &[WideInstruction],
         boundaries: &BitSet, loops: &[(usize, usize)],
         own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
-        let header = self.coverage.entry();
+        let header = self.analysis.coverage.entry();
         let Some((_, back)) = loops.iter().copied().filter(|(start, _)| *start == header)
             .max_by_key(|(_, back)| *back) else { return };
         // Alternative markers add edges beyond the bytecode Nop transfer.
         // Keep their canonical lowering until this analysis models those edges.
-        if self.unit.markers.iter().zip(&self.unit.frames).any(|(pc, frame)|
+        if self.inputs.unit.markers.iter().zip(&self.inputs.unit.frames).any(|(pc, frame)|
             (header..=back).contains(pc) && frame.alternative.is_some()) { return; }
         let mut candidates: BitSet = BitSet::with_capacity(initial.len());
-        self.facts.for_each_definition(instructions, boundaries, &self.program.constants, &writes, self.native_calls, header..=back,
+        self.analysis.facts.for_each_definition(instructions, boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls, header..=back,
             |pc, register, ty| {
                 let index = usize::from(register);
-                if (header..=back).contains(&pc) && register < self.unit.caller_registers
-                    && self.is_live(header, register) && self.written.contains(index)
+                if (header..=back).contains(&pc) && register < self.inputs.unit.caller_registers
+                    && self.is_live(header, register) && self.flow.written.contains(index)
                     && initial[index].is_any_or_number() && self.int32_candidate(register, ty) {
                     candidates.insert(index);
                 }
             });
         if let Some(facts) = super::facts::inductive_int32(initial, candidates, header..=back,
-            instructions, boundaries, &self.program.constants, &writes, own_shape, self.native_calls, &self.raises, self.observed) {
-            self.facts = facts;
+            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
+            self.analysis.facts = facts;
         }
         // An accumulator that entered as a Number (an int32 or a double) and that every
         // definition keeps a Number is carried as a double, as C carries its `double` sum: the
         // entering edge proves it once, and the loop neither boxes nor tests it.
         let mut numbers: BitSet = BitSet::with_capacity(initial.len());
-        self.facts.for_each_definition(instructions, boundaries, &self.program.constants, &writes, self.native_calls, header..=back,
+        self.analysis.facts.for_each_definition(instructions, boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls, header..=back,
             |pc, register, _| {
                 let index = usize::from(register);
-                let entered = self.int_entries.iter().any(|(entry, _)| *entry == register) || self.number_entries.contains(&register);
-                if (header..=back).contains(&pc) && register < self.unit.caller_registers && entered
-                    && self.is_live(header, register) && self.written.contains(index) && initial[index] == Type::ANY {
+                let entered = self.inputs.int_entries.iter().any(|(entry, _)| *entry == register) || self.inputs.number_entries.contains(&register);
+                if (header..=back).contains(&pc) && register < self.inputs.unit.caller_registers && entered
+                    && self.is_live(header, register) && self.flow.written.contains(index) && initial[index] == Type::ANY {
                     numbers.insert(index);
                 }
             });
         if !numbers.is_empty() && let Some(facts) = super::facts::inductive(initial, numbers, Type::NUMBER, header..=back,
-            instructions, boundaries, &self.program.constants, &writes, own_shape, self.native_calls, &self.raises, self.observed) {
-            self.facts = facts;
+            instructions, boundaries, &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
+            self.analysis.facts = facts;
         }
     }
 
     /// The registers a loop never writes whose every use proves them Numbers, each a Number header
     /// contract: proved once on the entering edge, so the body holds it as a double and tests it no more.
     fn number_inputs(&self, header: usize, back: usize, defined: &BitSet, candidates: &mut Vec<(super::facts::Contract, std::ops::RangeInclusive<usize>)>) {
-        let Some(types) = self.facts.at(header) else { return };
-        for instruction in &self.unit.instructions[header..=back] {
-            for register in super::facts::proves_numbers(*instruction, types.len(), &self.program.constants, &writes, self.native_calls) {
+        let Some(types) = self.analysis.facts.at(header) else { return };
+        for instruction in &self.inputs.unit.instructions[header..=back] {
+            for register in super::facts::proves_numbers(*instruction, types.len(), &self.inputs.program.constants, &writes, self.analysis.native_calls) {
                 let index = usize::from(register);
                 let contract = (header, register, Type::NUMBER);
                 if !defined.contains(index) && !types[index].is_subtype(Type::NUMBER) && self.is_live(header, register)
@@ -4374,8 +4339,8 @@ impl Lowering<'_, '_> {
         boundaries: &BitSet, loops: &[(usize, usize)],
         own_shape: &dyn Fn(usize) -> Option<(Register, u32)>) {
         let mut candidates = Vec::new();
-        for &(header, back) in loops.iter().filter(|(header, _)| *header != self.coverage.entry()) {
-            let Some(types) = self.facts.at(header) else { continue };
+        for &(header, back) in loops.iter().filter(|(header, _)| *header != self.analysis.coverage.entry()) {
+            let Some(types) = self.analysis.facts.at(header) else { continue };
             let mut defined: BitSet = BitSet::with_capacity(types.len());
             for instruction in &instructions[header..=back] {
                 for register in writes(*instruction) { defined.insert(usize::from(register)); }
@@ -4388,8 +4353,8 @@ impl Lowering<'_, '_> {
             self.number_inputs(header, back, &defined, &mut candidates);
         }
         if let Some(facts) = super::facts::loop_int32(entry, initial, candidates, instructions, boundaries,
-            &self.program.constants, &writes, own_shape, self.native_calls, &self.raises, self.observed) {
-            self.facts = facts;
+            &self.inputs.program.constants, &writes, own_shape, self.analysis.native_calls, &self.analysis.raises, self.inputs.observed) {
+            self.analysis.facts = facts;
         }
     }
 
@@ -4397,20 +4362,20 @@ impl Lowering<'_, '_> {
     /// an admitted field read carries its actual loop-entry contract, even when
     /// the general analysis has no field feedback (as in linked AOT).
     fn int32_operand_at(&self, pc: usize, operand: Operand, boundaries: &BitSet) -> bool {
-        if super::facts::operand_type(&self.program.constants, operand, |_| Type::ANY).is_int32() { return true; }
+        if super::facts::operand_type(&self.inputs.program.constants, operand, |_| Type::ANY).is_int32() { return true; }
         let Some(mut register) = operand.register_index() else { return false };
-        if self.facts.before(pc, register, &self.unit.instructions, boundaries,
-            &self.program.constants, &writes, self.native_calls).is_int32() { return true; }
+        if self.analysis.facts.before(pc, register, &self.inputs.unit.instructions, boundaries,
+            &self.inputs.program.constants, &writes, self.analysis.native_calls).is_int32() { return true; }
         for at in (0..pc).rev() {
-            if boundaries.contains(at + 1) || self.unit.markers.contains(&at) { return false; }
-            let instruction = self.unit.instructions[at];
+            if boundaries.contains(at + 1) || self.inputs.unit.markers.contains(&at) { return false; }
+            let instruction = self.inputs.unit.instructions[at];
             if instruction.op().control_flow_layout() != ControlFlowLayout::Fallthrough { return false; }
             if writes(instruction).contains(&register) {
                 if matches!(super::decoded(instruction), Some(quench_runtime::staged::Operation::Move { .. })) && instruction.result_register() == register {
                     register = instruction.register_b();
                 } else {
                     return instruction.defined_register() == Some(register)
-                        && self.hoisted.get(&at).is_some_and(|read| read.ty == Type::INT32);
+                        && self.hoists.hoisted.get(&at).is_some_and(|read| read.ty == Type::INT32);
                 }
             }
         }
@@ -4420,18 +4385,18 @@ impl Lowering<'_, '_> {
     /// Whether the capture `instruction` reads held an int32 when this body compiled, so its
     /// entry guard takes the checked integer view (a guess the guard checks, as for `int_entries`).
     fn capture_observed_int(&self, instruction: WideInstruction) -> bool {
-        instruction.capture_depth() == 0 && self.int_captures.contains(&quench_runtime::bytecode::ImmediateLayout::capture_slot(instruction.imm()))
+        instruction.capture_depth() == 0 && self.inputs.int_captures.contains(&quench_runtime::bytecode::ImmediateLayout::capture_slot(instruction.imm()))
     }
 
     /// A capture may choose the same checked integer view as a bitwise use, or
     /// as the already-proved integer on the other side of a Number relation.
     /// This selects an entry guard; it does not prove the capture's type.
     fn capture_int32_use(&self, pc: usize, boundaries: &BitSet) -> bool {
-        let mut aliases: BitSet = BitSet::with_capacity(usize::from(self.unit.registers));
-        aliases.insert(usize::from(self.unit.instructions[pc].result_register()));
-        for at in pc + 1..self.unit.instructions.len() {
-            if boundaries.contains(at) || self.unit.markers.contains(&at) { break; }
-            let instruction = self.unit.instructions[at];
+        let mut aliases: BitSet = BitSet::with_capacity(usize::from(self.inputs.unit.registers));
+        aliases.insert(usize::from(self.inputs.unit.instructions[pc].result_register()));
+        for at in pc + 1..self.inputs.unit.instructions.len() {
+            if boundaries.contains(at) || self.inputs.unit.markers.contains(&at) { break; }
+            let instruction = self.inputs.unit.instructions[at];
             let operator = match () {
                 _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::CompareJump { .. })) => Some(instruction.binary_operator_field()),
                 _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) => Some(instruction.binary_operator()),
@@ -4461,7 +4426,7 @@ impl Lowering<'_, '_> {
     /// this loop's, so the read is invariant there too): reading it again at each entry here would
     /// be a helper call inside the outer loop, spilling every value live across it.
     fn hoisted_by_enclosing_loop(&self, pc: usize, owner: Option<Register>) -> bool {
-        owner.is_none() && matches!(crate::compiled::performed(&self.unit.instructions[pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })) && self.hoisted.contains_key(&pc)
+        owner.is_none() && matches!(crate::compiled::performed(&self.inputs.unit.instructions[pc]), Some(quench_runtime::staged::Operation::LoadCapture { .. })) && self.hoists.hoisted.contains_key(&pc)
     }
 
     /// The hoisted read of the callee an inlined capture read belongs to, where it is the callee
@@ -4469,19 +4434,19 @@ impl Lowering<'_, '_> {
     /// admitted (its loop then reads it where it runs).
     fn admitted_callee_read(&mut self, state: &mut State, pc: usize, reads: &[InvariantRead], boundaries: &BitSet,
         exit: ir::Block, held: Option<Register>) -> Result<Option<ir::Value>, ()> {
-        let super::lane_unit::Origin::Inlined { frame, .. } = self.unit.origins[pc] else { return Ok(None) };
+        let super::lane_unit::Origin::Inlined { frame, .. } = self.inputs.unit.origins[pc] else { return Ok(None) };
         if let Some(register) = held {
             // The closure the entry holds, admitted by its function on this edge: the capture view
             // every iteration reads through is the one it resolves here.
             let callee = self.tagged(state, register);
-            let function = self.unit.frames[frame].target.function;
+            let function = self.inputs.unit.frames[frame].target.function;
             let matched = self.function_binding(callee, function);
             emit_js_guard(&mut self.builder, matched, exit);
             return Ok(Some(callee));
         }
-        let read = invariant_callee_read(self.unit, reads.iter().map(|read| read.pc), frame, boundaries)
-            .and_then(|read| self.hoisted.get(&read).copied()).ok_or(())?;
-        let target = self.unit.frames[frame].target;
+        let read = invariant_callee_read(self.inputs.unit, reads.iter().map(|read| read.pc), frame, boundaries)
+            .and_then(|read| self.hoists.hoisted.get(&read).copied()).ok_or(())?;
+        let target = self.inputs.unit.frames[frame].target;
         let admitted = match target.callee {
             CalleeBinding::Identity(identity) | CalleeBinding::Forwarded { callee: identity, .. } => read.ty.function_identity() == Some(identity),
             CalleeBinding::Function => read.ty.body_index() == Some(target.function),
@@ -4491,12 +4456,12 @@ impl Lowering<'_, '_> {
 
     /// The loop's invariant captures and fields, read once on its entry edge.
     fn hoist_reads(&mut self, state: &mut State, header: usize) {
-        let Some(reads) = self.hoists.get(&header).cloned() else { return };
-        let boundaries = leaders(&self.unit.instructions);
+        let Some(reads) = self.hoists.hoists.get(&header).cloned() else { return };
+        let boundaries = leaders(&self.inputs.unit.instructions);
         for InvariantRead { pc, owner, rooted, callee } in reads.iter().copied() {
-            let instruction = self.unit.instructions[pc];
+            let instruction = self.inputs.unit.instructions[pc];
             if self.hoisted_by_enclosing_loop(pc, owner) { continue; }
-            let field = self.loop_fields.iter().position(|field| field.reads[0] == pc);
+            let field = self.loops.loop_fields.iter().position(|field| field.reads[0] == pc);
             let exit = self.guard_exit(state, header as u32);
             let (value, int32) = if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
                 let Ok(admitted_callee) = self.admitted_callee_read(state, pc, &reads, &boundaries, exit, callee) else { continue };
@@ -4507,7 +4472,7 @@ impl Lowering<'_, '_> {
                 let Some(FieldLookup::Atom { atom, base, cache_site }) = instruction.field_lookup() else { continue };
                 let register = owner.or_else(|| base.register_index());
                 // A `length` read is made once, natively where its base is a direct array.
-                match register.filter(|_| super::names_length(self.program, atom)) {
+                match register.filter(|_| super::names_length(self.inputs.program, atom)) {
                     Some(register) => {
                         let length = self.length_read(state, pc, register, (atom, cache_site), exit, Some(header));
                         (int_tagged(&mut self.builder, length), true)
@@ -4516,18 +4481,18 @@ impl Lowering<'_, '_> {
                         let base = register.map_or(quench_runtime::bytecode::FieldBase::THIS, quench_runtime::bytecode::FieldBase::register);
                         let lookup = FieldLookup::Atom { atom, base, cache_site };
                         let Some(value) = self.field_value(state, (base, lookup), &[(atom, cache_site)], HeldRead::default(), exit) else { continue };
-                        (value, field_reads::int32_read(self.program, self.fields, instruction))
+                        (value, field_reads::int32_read(self.inputs.program, self.inputs.fields, instruction))
                     }
                 }
             };
             let carried = field.is_some();
             let int32 = if carried {
-                self.loop_fields[field.unwrap()].stores.iter().all(|store| {
-                    self.facts.before(*store, self.unit.instructions[*store].register_a(),
-                        &self.unit.instructions, &boundaries, &self.program.constants, &writes, self.native_calls).is_int32()
+                self.loops.loop_fields[field.unwrap()].stores.iter().all(|store| {
+                    self.analysis.facts.before(*store, self.inputs.unit.instructions[*store].register_a(),
+                        &self.inputs.unit.instructions, &boundaries, &self.inputs.program.constants, &writes, self.analysis.native_calls).is_int32()
                 })
             } else { int32 };
-            let number = carried && !int32 && self.carries_number(&self.loop_fields[field.unwrap()], instruction, &boundaries);
+            let number = carried && !int32 && self.carries_number(&self.loops.loop_fields[field.unwrap()], instruction, &boundaries);
             if int32 {
                 let integer = is_int_tagged(&mut self.builder, value);
                 emit_js_guard(&mut self.builder, integer, exit);
@@ -4537,8 +4502,8 @@ impl Lowering<'_, '_> {
                 // This is a candidate, never a proof from source syntax. Admit the
                 // loaded closure on the same entry edge that already hoists its
                 // immutable read. A failed admission exits before loop effects.
-                let target = self.unit.markers.iter().enumerate().find_map(|(frame, marker)| {
-                    let call = self.unit.frames[frame];
+                let target = self.inputs.unit.markers.iter().enumerate().find_map(|(frame, marker)| {
+                    let call = self.inputs.unit.frames[frame];
                     let supplies = if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::LoadCapture { .. })) {
                         // Preserve the existing caller-capture admission, including
                         // function-bound alternatives. Hoisting a callee's own
@@ -4546,11 +4511,11 @@ impl Lowering<'_, '_> {
                         let destination = instruction.result_register();
                         *marker > pc && call.callee_register == destination
                             && (call.target.callee == CalleeBinding::Function
-                                || (call.alternative.is_none() && !self.unit.frames.iter()
+                                || (call.alternative.is_none() && !self.inputs.unit.frames.iter()
                                     .any(|other| other.alternative == Some(*marker))))
-                            && !self.unit.instructions[pc + 1..*marker].iter()
+                            && !self.inputs.unit.instructions[pc + 1..*marker].iter()
                                 .any(|instruction| writes(*instruction).contains(&destination))
-                    } else { invariant_callee_read(self.unit, [pc], frame, &boundaries) == Some(pc) };
+                    } else { invariant_callee_read(self.inputs.unit, [pc], frame, &boundaries) == Some(pc) };
                     supplies.then_some(call.target)
                 });
                 if let Some(target) = target {
@@ -4587,10 +4552,10 @@ impl Lowering<'_, '_> {
                 }
             } else { None };
             let stores: smallvec::SmallVec<[(usize, Option<FieldSlotBinding>); INLINE_FIELD_BINDINGS]> =
-                field.into_iter().flat_map(|index| self.loop_fields[index].stores.iter()).filter_map(|store| {
+                field.into_iter().flat_map(|index| self.loops.loop_fields[index].stores.iter()).filter_map(|store| {
                     if !int32 && !number { return None; }
-                    let site = self.unit.instructions[*store].cache_site_index();
-                    let binding = self.entry.as_ref()?.fields.iter().find_map(|(known, binding)|
+                    let site = self.inputs.unit.instructions[*store].cache_site_index();
+                    let binding = self.flow.entry.as_ref()?.fields.iter().find_map(|(known, binding)|
                         (*known == site).then_some(*binding));
                     Some((*store, binding))
                 }).collect();
@@ -4600,10 +4565,10 @@ impl Lowering<'_, '_> {
             if let (Some((owner, _)), Some(object_header)) = (receiver, object_header) {
                 let object = self.tagged(state, owner);
                 for (store, binding) in stores {
-                    let instruction = self.unit.instructions[store];
+                    let instruction = self.inputs.unit.instructions[store];
                     let site = instruction.cache_site_index();
                     let mut binding = binding.unwrap_or_else(|| emit_js_field_binding(
-                        &mut self.builder, self.payload, site, exit, None));
+                        &mut self.builder, self.values.payload, site, exit, None));
                     if number {
                         // The slot keeps raw doubles, which the carried Number stores as they are.
                         let shape = self.raw_unary(Unary::ZeroExtend(Lane::I64), binding.receiver);
@@ -4619,7 +4584,7 @@ impl Lowering<'_, '_> {
                     let done = self.builder.create_block();
                     let address = self.builder.append_block_param(done, types::I64);
                     let (arena_address, _) = emit_js_cached_field_slot(&mut self.builder,
-                        self.payload, object, site,
+                        self.values.payload, object, site,
                         false, exit, Some(binding), Some(object_header), Some(packed));
                     self.goto(done, &[arena_address]);
                     self.builder.switch_to_block(packed);
@@ -4631,17 +4596,17 @@ impl Lowering<'_, '_> {
                     }
                     self.builder.switch_to_block(done);
                     let packed_range = field.and_then(|index| {
-                        let field = &self.loop_fields[index];
+                        let field = &self.loops.loop_fields[index];
                         field.stores.iter().position(|pc| *pc == store).and_then(|index| field.store_ranges[index])
                     });
                     let domain = if number { Type::NUMBER } else { Type::INT32 };
-                    self.loop_stores.insert(store, LoopStore { header: object_header, address, packed_range, domain });
+                    self.loops.loop_stores.insert(store, LoopStore { header: object_header, address, packed_range, domain });
                 }
             }
             let read = LoopRead { value: variable, ty, representation, receiver, header: object_header, step: None };
             if let Some(index) = field {
-                for pc in &self.loop_fields[index].reads { self.hoisted.insert(*pc, read); }
-            } else { self.hoisted.insert(pc, read); }
+                for pc in &self.loops.loop_fields[index].reads { self.hoists.hoisted.insert(*pc, read); }
+            } else { self.hoists.hoisted.insert(pc, read); }
         }
     }
 
@@ -4651,10 +4616,10 @@ impl Lowering<'_, '_> {
         match instruction.field_lookup()? {
             FieldLookup::Atom { base, .. } => Some(base),
             FieldLookup::Site(index) => {
-                let base = self.program.field_sites.get(index)?.base;
-                match self.unit.origins.get(pc)? {
+                let base = self.inputs.program.field_sites.get(index)?.base;
+                match self.inputs.unit.origins.get(pc)? {
                     super::lane_unit::Origin::Inlined { frame, .. } => {
-                        let frame = self.unit.frames[*frame];
+                        let frame = self.inputs.unit.frames[*frame];
                         Some(FieldBase::register(if base == FieldBase::THIS { frame.receiver }
                             else { frame.base.checked_add(base.register_index()?)? }))
                     }
@@ -4667,7 +4632,7 @@ impl Lowering<'_, '_> {
     /// Prove the views of the arrays the loop at `header` indexes without redefining them, on
     /// its entering edge; a base that is no such array leaves at the header.
     fn hoist_arrays(&mut self, state: &mut State, header: usize, captured: bool) {
-        let arrays: Vec<LoopArray> = self.loop_arrays.iter().copied()
+        let arrays: Vec<LoopArray> = self.loops.loop_arrays.iter().copied()
             .filter(|array| array.header == header && matches!(array.source, ArraySource::Capture(_)) == captured).collect();
         if arrays.is_empty() { return; }
         let exit = self.guard_exit(state, header as u32);
@@ -4677,7 +4642,7 @@ impl Lowering<'_, '_> {
             self.builder.def_var(variables.bits, bits);
             match array.views {
                 ElementViews::Dense => {
-                    let view = super::emit_dense_array_view(&mut self.builder, self.payload, bits, array.writable, exit);
+                    let view = super::emit_dense_array_view(&mut self.builder, self.values.payload, bits, array.writable, exit);
                     if self.int32_loop(array) {
                         // An int32 loop keeps the backing's exact count of others, which is zero: guarded here
                         // before any mark, and kept by its int32 stores (`int32_loop`), so the view marks nothing.
@@ -4697,22 +4662,22 @@ impl Lowering<'_, '_> {
                             let mut stage = super::object_slots::emit(&mut self.builder);
                             quench_runtime::staged::elements::int_only_backing(&mut stage, view.values, exit)
                                 .expect("the emit stage continues past its guards");
-                            self.int_only.insert((array.header, array.source));
+                            self.hoists.int_only.insert((array.header, array.source));
                         }
                     }
                     self.builder.def_var(variables.values, view.values);
                     self.builder.def_var(variables.length, view.length);
                     let unproved = self.raw_const(Lane::I32, 0);
                     self.builder.def_var(variables.room, unproved);
-                    if (array.header..=array.back).any(|pc| native_calls::searches(&self.intrinsics, pc)) {
+                    if (array.header..=array.back).any(|pc| native_calls::searches(&self.hoists.intrinsics, pc)) {
                         let base = self.builder.use_var(variables.bits);
                         let held = self.helper_call(LaneHelper::PrototypesHoldNoIndex, &[base]);
                         let clear = self.raw_compare_imm(Relation::NotEqual, held, 0);
-                        let checked = match self.prototype_clear.get(&array.source).copied() {
+                        let checked = match self.hoists.prototype_clear.get(&array.source).copied() {
                             Some(checked) => checked,
                             None => {
                                 let checked = self.builder.declare_var(types::I8);
-                                self.prototype_clear.insert(array.source, checked);
+                                self.hoists.prototype_clear.insert(array.source, checked);
                                 checked
                             }
                         };
@@ -4740,7 +4705,7 @@ impl Lowering<'_, '_> {
                     }
                 }
                 ElementViews::Double => {
-                    let (values, length) = super::emit_double_array_view(&mut self.builder, self.payload, bits, array.writable, exit);
+                    let (values, length) = super::emit_double_array_view(&mut self.builder, self.values.payload, bits, array.writable, exit);
                     self.builder.def_var(variables.values, values);
                     self.builder.def_var(variables.length, length);
                 }
@@ -4754,10 +4719,10 @@ impl Lowering<'_, '_> {
         match array.source {
             ArraySource::Register(register) => Some(self.tagged(state, register)),
             ArraySource::Capture(pc) => {
-                let read = self.hoisted.get(&pc).copied().filter(|read| read.representation == Representation::Tagged)?;
+                let read = self.hoists.hoisted.get(&pc).copied().filter(|read| read.representation == Representation::Tagged)?;
                 Some(self.builder.use_var(read.value))
             }
-            ArraySource::Field(pc) => Some(self.loop_entry_word(self.entry_fields.get(pc).copied().flatten()?)),
+            ArraySource::Field(pc) => Some(self.loop_entry_word(self.inputs.entry_fields.get(pc).copied().flatten()?)),
         }
     }
 
@@ -4795,7 +4760,7 @@ impl Lowering<'_, '_> {
     fn array_variables(&mut self, array: LoopArray) -> ArrayVariables {
         let builder = &mut self.builder;
         let length = if array.views == ElementViews::Dense { types::I32 } else { types::I64 };
-        *self.array_vars.entry(array.source).or_insert_with(|| ArrayVariables {
+        *self.loops.array_vars.entry(array.source).or_insert_with(|| ArrayVariables {
             bits: builder.declare_var(types::I64),
             values: builder.declare_var(types::I64),
             length: builder.declare_var(length),
@@ -4817,20 +4782,20 @@ impl Lowering<'_, '_> {
     /// shortens one in place): each view reads its count again, and its append room, the
     /// backing's capacity, and its prototypes' proof stay.
     fn reload_dense_views(&mut self, pc: usize) {
-        let arrays: Vec<LoopArray> = self.loop_arrays.iter().copied()
+        let arrays: Vec<LoopArray> = self.loops.loop_arrays.iter().copied()
             .filter(|array| matches!(array.views, ElementViews::Dense | ElementViews::Double) && (array.header..=array.back).contains(&pc)).collect();
         for array in arrays {
             // An int-only array has no store or append in its loop (`int_only_array`), so no reload reaches it.
-            debug_assert!(!self.int_only.contains(&(array.header, array.source)), "a reload of an int-only array");
+            debug_assert!(!self.hoists.int_only.contains(&(array.header, array.source)), "a reload of an int-only array");
             let variables = self.array_variables(array);
             let bits = self.builder.use_var(variables.bits);
             if array.views == ElementViews::Double {
-                let (values, length) = super::emit_double_array_reload(&mut self.builder, self.payload, bits);
+                let (values, length) = super::emit_double_array_reload(&mut self.builder, self.values.payload, bits);
                 self.builder.def_var(variables.values, values);
                 self.builder.def_var(variables.length, length);
                 continue;
             }
-            let (values, length) = super::emit_dense_array_reload(&mut self.builder, self.payload, bits);
+            let (values, length) = super::emit_dense_array_reload(&mut self.builder, self.values.payload, bits);
             // A grown backing may count its values again; stores through the view keep none. An int32
             // loop's count stays exact (`hoist_arrays`), so its view marks nothing.
             if array.writable && !self.int32_loop(array) {
@@ -4867,7 +4832,7 @@ impl Lowering<'_, '_> {
         number: bool, exit: ir::Block) {
         let index = self.int(state, instruction.register_c(), exit);
         let (values, length) = self.hoisted_view(array);
-        let in_bounds = self.ranges.in_bounds(pc as usize);
+        let in_bounds = self.analysis.ranges.in_bounds(pc as usize);
         let value = self.tagged(state, instruction.register_a());
         let base = self.tagged(state, instruction.register_b());
         let key = self.tagged(state, instruction.register_c());
@@ -4876,7 +4841,7 @@ impl Lowering<'_, '_> {
         self.builder.set_cold_block(helper);
         if !number {
             let mut stage = super::object_slots::emit(&mut self.builder);
-            frame_elements::store_gate(&mut stage, self.payload, base, value, helper)
+            frame_elements::store_gate(&mut stage, self.values.payload, base, value, helper)
                 .expect("the emit stage continues past its guards");
         }
         let view = super::DenseArrayView { values, length, writable: true, uncounted: true, double: None };
@@ -4911,7 +4876,7 @@ impl Lowering<'_, '_> {
         Some(match instruction.field_lookup()? {
             FieldLookup::Atom { atom, cache_site, .. } => (vec![(atom, cache_site)], None),
             FieldLookup::Site(index) => {
-                let site = *self.program.field_sites.get(index)?;
+                let site = *self.inputs.program.field_sites.get(index)?;
                 let reads = [Some(site.first), site.second].into_iter().flatten().collect();
                 (reads, instruction.writes_current_this().then_some(site.sink).flatten())
             }
@@ -4923,7 +4888,7 @@ impl Lowering<'_, '_> {
     fn plain_field(&self, instruction: WideInstruction, owner: Option<Register>, plain: bool) -> Option<Option<(Option<Register>, Atom)>> {
         Some(match instruction.field_lookup() {
             Some(FieldLookup::Atom { atom, .. }) if plain => Some((owner, atom)),
-            Some(FieldLookup::Site(index)) if plain => Some((owner, self.program.field_sites.get(index)?.first.0)),
+            Some(FieldLookup::Site(index)) if plain => Some((owner, self.inputs.program.field_sites.get(index)?.first.0)),
             _ => None,
         })
     }
@@ -4934,9 +4899,9 @@ impl Lowering<'_, '_> {
     fn get_field(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         // A returning read completes the activation with its value, at a caller record; an
         // inlined callee's is the unit's read, move and jump (`lane_unit`).
-        let completes = match (instruction.returns_from_frame(), self.unit.origins.get(pc).copied()) {
+        let completes = match (instruction.returns_from_frame(), self.inputs.unit.origins.get(pc).copied()) {
             (false, _) => None,
-            (true, Some(super::lane_unit::Origin::Caller(record))) if self.completion.status_and_pc() => Some(record),
+            (true, Some(super::lane_unit::Origin::Caller(record))) if self.analysis.completion.status_and_pc() => Some(record),
             (true, _) => return None,
         };
         // A nested lookup is a chain of reads from one base, each through its own site; a
@@ -4945,8 +4910,8 @@ impl Lowering<'_, '_> {
         // sink field too, after its reads (`FieldSite::sink`).
         // An inlined frame's nested site names its base, and its sink's `this`, by the callee's
         // registers: they are the frame's (`lane_unit::InlinedCall`).
-        let frame = match self.unit.origins.get(pc) {
-            Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(self.unit.frames[*frame]),
+        let frame = match self.inputs.unit.origins.get(pc) {
+            Some(super::lane_unit::Origin::Inlined { frame, .. }) => Some(self.inputs.unit.frames[*frame]),
             _ => None,
         };
         let base = self.field_base(pc, instruction)?;
@@ -4956,7 +4921,7 @@ impl Lowering<'_, '_> {
             return None;
         }
         let register = base.register_index();
-        if register.is_some_and(|register| register >= self.unit.registers)
+        if register.is_some_and(|register| register >= self.inputs.unit.registers)
             || (base != quench_runtime::bytecode::FieldBase::THIS && register.is_none())
         {
             return None;
@@ -4966,13 +4931,13 @@ impl Lowering<'_, '_> {
         // An OSR region's static field read answers from the entry record, as the verified
         // lowering's does: the value the field held at entry, which the loop does not write.
         if sink.is_none() && completes.is_none() && !instruction.writes_current_this()
-            && let Some(Some(word)) = self.entry_fields.get(pc).copied()
+            && let Some(Some(word)) = self.inputs.entry_fields.get(pc).copied()
         {
             let exit = self.guard_exit(state, pc as u32);
             let held = HeldRead { entry_word: Some(word), ..HeldRead::default() };
             let bits = self.field_value(state, (base, lookup), &[], held, exit)?;
             // A register's `length` read is an int32 to the facts (`osr_compile::observed_reads`).
-            if register.is_some() && super::reads_length(self.program, instruction) {
+            if register.is_some() && super::reads_length(self.inputs.program, instruction) {
                 let integer = is_int_tagged(&mut self.builder, bits);
                 emit_js_guard(&mut self.builder, integer, exit);
                 let int = self.raw_unary(Unary::Narrow(Lane::I32), bits);
@@ -4986,7 +4951,7 @@ impl Lowering<'_, '_> {
         let (first, rest) = parts.split_first()?;
         // A direct array's `length` is its record's, an int32.
         if let (Some(register), [], None, None) = (register, rest, sink, completes)
-            && super::names_length(self.program, first.0)
+            && super::names_length(self.inputs.program, first.0)
         {
             let length = self.length_read(state, pc, register, *first, exit, None);
             self.set_int(state, destination, length);
@@ -5028,7 +4993,7 @@ impl Lowering<'_, '_> {
             first.probed |= self.inherited_off_record(state, base, &first.loads);
         }
         let folds = self.division().folds(quench_runtime::staged::division::INHERITED_FIELD);
-        if folds { field_plans::embed_inherited(&inputs, &mut self.stable); }
+        if folds { field_plans::embed_inherited(&inputs, &mut self.effects.stable); }
         with_read_plan(&inputs, (folds, held.known.is_some()), |plans| {
             let edges = frame::Edges::ValueGuarded { miss: exit };
             match self.field_step(state, edges, quench_runtime::staged::Operation::GetField { base, lookup, destination: 0 }, (plans, held)) {
@@ -5040,7 +5005,7 @@ impl Lowering<'_, '_> {
 
     /// A chain link's site, with the loads its cache proved and whether its misses probe.
     fn link_input(&self, (atom, site): (Atom, u16)) -> LinkInput {
-        let loads = site_loads(self.fields, site).cloned().unwrap_or_default();
+        let loads = site_loads(self.inputs.fields, site).cloned().unwrap_or_default();
         let probed = self.probes_field_misses(&loads);
         LinkInput { atom, site, loads, probed }
     }
@@ -5075,7 +5040,7 @@ impl Lowering<'_, '_> {
         let generic = cold_block(&mut self.builder);
         let join = self.builder.create_block();
         let length = self.builder.append_block_param(join, types::I32);
-        let native = super::emit_array_length_read(&mut self.builder, self.payload, base, generic);
+        let native = super::emit_array_length_read(&mut self.builder, self.values.payload, base, generic);
         self.goto(join, &[native]);
         self.builder.switch_to_block(generic);
         let probe = cold_block(&mut self.builder);
@@ -5099,7 +5064,7 @@ impl Lowering<'_, '_> {
     /// receiver would fail at every run, and asks the VM's entries on a guard miss instead.
     fn reads_own_field(&self, instruction: WideInstruction) -> bool {
         let Some(FieldLookup::Atom { cache_site, .. }) = instruction.field_lookup() else { return true };
-        site_loads(self.fields, cache_site).is_none_or(|loads| loads.iter().any(|load| load.holder.is_none()))
+        site_loads(self.inputs.fields, cache_site).is_none_or(|loads| loads.iter().any(|load| load.holder.is_none()))
     }
 
     /// Whether `register`, whose type no object proof covers, may hold a receiver the object
@@ -5113,35 +5078,35 @@ impl Lowering<'_, '_> {
 
     /// Whether a read of these shapes asks the VM's caches on a guard miss rather than leaves.
     fn probes_field_misses(&self, shapes: &[NativeFieldLoad]) -> bool {
-        self.left_here || self.left_a_field_read() || NativeFieldLoad::probes_misses(shapes)
+        self.flow.left_here || self.left_a_field_read() || NativeFieldLoad::probes_misses(shapes)
     }
 
     /// Whether a previous body left at some field read of this unit: its shapes were not all
     /// seen when it was planned, so every read now asks the VM's caches on a guard miss rather
     /// than leave, as this unit's other reads would leave one recompile at a time.
     fn left_a_field_read(&self) -> bool {
-        self.generic.iter().any(|pc| self.unit.instructions.get(*pc).is_some_and(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. }))))
+        self.inputs.generic.iter().any(|pc| self.inputs.unit.instructions.get(*pc).is_some_and(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. }))))
     }
 
     /// Word `word` of the loop's entry record (`frame_fields::entry_record_word`).
     fn loop_entry_word(&mut self, word: u32) -> ir::Value {
-        frame_fields::entry_record_word(&mut self.builder, self.payload, word)
+        frame_fields::entry_record_word(&mut self.builder, self.values.payload, word)
     }
 
     /// A dominating proof of `owner`'s object (`headers::object_header`).
     fn object_header(&mut self, state: &mut State, owner: Option<Register>, read: bool, exit: ir::Block) -> ObjectHeader {
-        let entry = self.entry.as_ref().expect("entry facts");
-        headers::object_header(&mut self.builder, &mut self.registers, state, (entry, self.payload), owner, read, exit)
+        let entry = self.flow.entry.as_ref().expect("entry facts");
+        headers::object_header(&mut self.builder, &mut self.values.registers, state, (entry, self.values.payload), owner, read, exit)
     }
 
     fn set_field(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
         let source = instruction.register_a();
-        if source >= self.unit.registers || instruction.writes_current_this() || instruction.returns_from_frame() {
+        if source >= self.inputs.unit.registers || instruction.writes_current_this() || instruction.returns_from_frame() {
             return None;
         }
         let register = self.store_owner(pc, instruction)?;
-        let carried = match self.loop_fields.iter().find(|field| field.stores.contains(&pc)) {
-            Some(field) => Some(*self.hoisted.get(&field.reads[0])?),
+        let carried = match self.loops.loop_fields.iter().find(|field| field.stores.contains(&pc)) {
+            Some(field) => Some(*self.hoists.hoisted.get(&field.reads[0])?),
             None => None,
         };
         let exit = self.guard_exit(state, pc as u32);
@@ -5159,7 +5124,7 @@ impl Lowering<'_, '_> {
         // again.
         // The site's own shapes still store in place first: a body that left here once (before
         // the site cached a shape, say) keeps its arms, and only their miss adds.
-        if self.generic.contains(&pc) && self.completion.status_and_pc() {
+        if self.inputs.generic.contains(&pc) && self.analysis.completion.status_and_pc() {
             let (arms, _) = self.site_store_plan(instruction.cache_site_index(), ty);
             let admitted = (!arms.is_empty()).then(|| self.store_atom_admitted(state, instruction.atom_index(), exit));
             state.proofs.write_field(instruction.atom_index());
@@ -5196,16 +5161,16 @@ impl Lowering<'_, '_> {
     fn store_owner(&self, pc: usize, instruction: WideInstruction) -> Option<Option<Register>> {
         let register = if let Some(register) = instruction.field_store_register() {
             Some(register)
-        } else if let Some(super::lane_unit::Origin::Inlined { frame, .. }) = self.unit.origins.get(pc) {
-            Some(self.unit.frames[*frame].receiver)
+        } else if let Some(super::lane_unit::Origin::Inlined { frame, .. }) = self.inputs.unit.origins.get(pc) {
+            Some(self.inputs.unit.frames[*frame].receiver)
         } else { None };
-        (!register.is_some_and(|register| register >= self.unit.registers)).then_some(register)
+        (!register.is_some_and(|register| register >= self.inputs.unit.registers)).then_some(register)
     }
 
     /// The slot a loop's entry projected for the int32 store at `pc` (`LoopStore`), where the
     /// store's object is the record the projection addresses.
     fn projected_slot(&self, state: &State, pc: usize, (register, ty): (Option<Register>, Type)) -> Option<LoopStore> {
-        self.loop_stores.get(&pc).copied().filter(|slot| ty.is_subtype(slot.domain)
+        self.loops.loop_stores.get(&pc).copied().filter(|slot| ty.is_subtype(slot.domain)
             && state.proofs.headers[state.header_index(register)].is_some_and(|header| header.record == slot.header.record))
     }
 
@@ -5249,8 +5214,8 @@ impl Lowering<'_, '_> {
     /// the VM's polymorphic entries (`status_and_pc`) a site of several shapes ends in its
     /// adding entry.
     fn site_store_plan(&self, site: u16, ty: Type) -> (Vec<StoreArm>, StoreJoin) {
-        let own: Vec<&NativeFieldLoad> = site_loads(self.fields, site).into_iter().flatten().filter(|load| load.holder.is_none()).collect();
-        let bound = self.entry.as_ref().is_some_and(|entry| entry.fields.iter().any(|(known, _)| *known == site));
+        let own: Vec<&NativeFieldLoad> = site_loads(self.inputs.fields, site).into_iter().flatten().filter(|load| load.holder.is_none()).collect();
+        let bound = self.flow.entry.as_ref().is_some_and(|entry| entry.fields.iter().any(|(known, _)| *known == site));
         let arms = own.iter().filter(|load| load.valid())
             .filter_map(|load| StoreArm::of_rep((load.shape, load.slot), load.ty, ty,
                 (load.raw_double, quench_runtime::staged::Form::of(load.storage, load.storage_len)))
@@ -5259,7 +5224,7 @@ impl Lowering<'_, '_> {
             // shape the image guessed once per stored class (`ahead_images::fields`) keeps the
             // class the value may be.
             .filter(|arm: &StoreArm| arm.holds.is_none_or(|holds| holds.is_subtype(ty))).collect();
-        let join = if own.len() > 1 && self.completion.status_and_pc() { StoreJoin::Add }
+        let join = if own.len() > 1 && self.analysis.completion.status_and_pc() { StoreJoin::Add }
             else if bound { StoreJoin::Bound } else { StoreJoin::Host };
         (arms, join)
     }
@@ -5269,14 +5234,14 @@ impl Lowering<'_, '_> {
     /// loop's poll (a reentry). A store left at often enough is widened (`LoopTier::left_at`), and
     /// the recompile takes the VM's store there.
     fn store_leaves(&self) -> bool {
-        matches!(self.coverage, Coverage::Loop { .. }) && !self.generic.contains(&self.at)
+        matches!(self.analysis.coverage, Coverage::Loop { .. }) && !self.inputs.generic.contains(&self.flow.at)
     }
 
     /// What a store the VM may have completed changes: an adding entry reshapes any object, so
     /// every proof of one retires and the receiver's facts load again; the VM's own-field hit
     /// writes a field, which a prototype's Stable facts may have named.
     fn after_store(&mut self, state: &mut State, join: StoreJoin) {
-        self.forget_append_rooms(self.at);
+        self.forget_append_rooms(self.flow.at);
         match join {
             StoreJoin::Add => {
                 self.reshaped(state);
@@ -5299,7 +5264,7 @@ impl Lowering<'_, '_> {
     /// The receiver's shape and storage kind again, and the entry's tests of its shape, after
     /// a store that may have changed them (`emit_lane_receiver`, `Lowering::entry_facts`).
     fn reload_receiver(&mut self) {
-        let entry = self.entry.as_ref().expect("entry facts");
+        let entry = self.flow.entry.as_ref().expect("entry facts");
         let (object_var, shape_var, inline_var) = (entry.receiver.object, entry.receiver.shape, entry.receiver.inline);
         let tests: Vec<(u32, Variable)> = entry.receiver_shapes.iter().map(|(shape, variable)| (*shape, *variable)).collect();
         let object = self.builder.use_var(object_var);
@@ -5330,8 +5295,8 @@ impl Lowering<'_, '_> {
     /// stores specialize, and that no method cache names the atom (`HeldRead::split`), which an
     /// in-place arm may do without for a quiet store (`store::admit_named`).
     fn store_atom_admission(&mut self, state: &mut State, atom: Atom, exit: ir::Block) -> (ir::Value, Option<(ir::Value, ir::Value)>) {
-        if !self.native_calls {
-            return (self.builder.use_var(self.entry.as_ref().expect("entry facts").store_atoms[&atom]), None);
+        if !self.analysis.native_calls {
+            return (self.builder.use_var(self.flow.entry.as_ref().expect("entry facts").store_atoms[&atom]), None);
         }
         if let Some(held) = self.called_held_atom(state, atom, exit) { return (held, None); }
         if let Some(held) = self.online_store_held(state, atom, exit) { return (held, None); }
@@ -5345,7 +5310,7 @@ impl Lowering<'_, '_> {
         // A returning result completes the activation as a returning binary's does.
         let returns = instruction.returns_from_frame();
         if instruction.writes_current_this() || (instruction.result_flags() != 0 && !returns)
-            || (returns && (self.completion.numeric() || !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))))) {
+            || (returns && (self.analysis.completion.numeric() || !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))))) {
             return None;
         }
         let operation = crate::compiled::number_unary(instruction, instruction.unary_operator())?;
@@ -5378,7 +5343,7 @@ impl Lowering<'_, '_> {
         // record (`Lowering::complete`); an inlined callee's is the unit's binary, move and
         // jump (`lane_unit`). A jump to the function's dead terminal `Return` instead would
         // leave there: no block starts at it.
-        if returns && !matches!(self.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
+        if returns && !matches!(self.inputs.unit.origins.get(pc), Some(super::lane_unit::Origin::Caller(_))) {
             return None;
         }
         let destination = instruction.result_register();
@@ -5395,21 +5360,21 @@ impl Lowering<'_, '_> {
             && operator == super::operations::REMAINDER;
         // Arithmetic takes Number constants; a relation decides its own (`relation`).
         if (arithmetic.is_some() || bitwise.is_some() || remainder) && [left, right].iter().any(|operand| operand.kind() == Some(OperandKind::Constant)
-            && self.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).and_then(Value::as_number).is_none()) {
+            && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::facts::immediate).and_then(Value::as_number).is_none()) {
             return None;
         }
         let exit = self.guard_exit(state, pc as u32);
         if let Some(arithmetic) = arithmetic
-            && arithmetic.int32_projection_is_wrapping() && !self.left_here
+            && arithmetic.int32_projection_is_wrapping() && !self.flow.left_here
             && instruction.result_flags() == 0
-            && let Some(next) = self.unit.instructions.get(pc + 1).copied()
+            && let Some(next) = self.inputs.unit.instructions.get(pc + 1).copied()
             && next.result_flags() == 0
             && quench_runtime::staged::meaning::means(next, quench_runtime::staged::meaning::Meaning::Binary)
             && crate::compiled::number_bitwise(next, next.binary_operator())
                 == Some(super::operations::NumberBitwise::Or)
             && next.operand_b().register_index() == Some(destination)
-            && super::facts::constant_number(&self.program.constants, next.operand_c()) == Some(0.0)
-            && self.blocks[pc + 1].is_none()
+            && super::facts::constant_number(&self.inputs.program.constants, next.operand_c()) == Some(0.0)
+            && self.analysis.blocks[pc + 1].is_none()
             && (next.result_register() == destination || !self.is_live(pc + AFTER_NEXT_PC, destination))
         {
             // No source edge or observer can see the intermediate Number.
@@ -5419,7 +5384,7 @@ impl Lowering<'_, '_> {
             let right = self.operand_int(state, right, exit)?;
             let bits = quench_runtime::staged::number_machine::wrapping_int32_arithmetic(&mut super::object_slots::emit(&mut self.builder), arithmetic, left, right);
             self.set_int(state, next.result_register(), bits);
-            self.consumed.insert(pc + 1);
+            self.flow.consumed.insert(pc + 1);
             return Some(true);
         }
         match (arithmetic, bitwise) {
@@ -5428,7 +5393,7 @@ impl Lowering<'_, '_> {
             (_, Some(bitwise)) => {
                 let left_int = self.operand_to_int32(state, left, exit)?;
                 let right_int = self.operand_to_int32(state, right, exit)?;
-                let right_constant = super::facts::constant_number(&self.program.constants, right);
+                let right_constant = super::facts::constant_number(&self.inputs.program.constants, right);
                 if !bitwise.result_is_int32(right_constant) {
                     let number = quench_runtime::staged::number_machine::number_bitwise(&mut super::object_slots::emit(&mut self.builder), bitwise, left_int, right_int);
                     self.set_number(state, destination, number);
@@ -5444,13 +5409,13 @@ impl Lowering<'_, '_> {
                 self.set_boolean(state, destination, boolean);
             }
         }
-        if returns && self.completion.numeric() {
+        if returns && self.analysis.completion.numeric() {
             self.return_number(state, destination, pc as u32);
             return Some(false);
         }
         if returns {
             self.complete_result(state, pc, destination);
-            self.native += 1;
+            self.effects.native += 1;
             return Some(false);
         }
         Some(true)
@@ -5461,17 +5426,17 @@ impl Lowering<'_, '_> {
     /// `Return` where it has one, whose register the lane reads it from, else the operator's own
     /// record.
     fn complete_result(&mut self, state: &mut State, pc: usize, destination: Register) {
-        let terminal = self.unit.instructions.len().checked_sub(1)
-            .filter(|terminal| matches!(crate::compiled::decoded(self.unit.instructions[*terminal]), Some(quench_runtime::staged::Operation::Return { .. })))
-            .and_then(|terminal| match self.unit.origins.get(terminal) {
-                Some(super::lane_unit::Origin::Caller(record)) => Some((*record, self.unit.instructions[terminal].register_a())),
+        let terminal = self.inputs.unit.instructions.len().checked_sub(1)
+            .filter(|terminal| matches!(crate::compiled::decoded(self.inputs.unit.instructions[*terminal]), Some(quench_runtime::staged::Operation::Return { .. })))
+            .and_then(|terminal| match self.inputs.unit.origins.get(terminal) {
+                Some(super::lane_unit::Origin::Caller(record)) => Some((*record, self.inputs.unit.instructions[terminal].register_a())),
                 _ => None,
             });
-        let Some(super::lane_unit::Origin::Caller(own)) = self.unit.origins.get(pc).copied() else { unreachable!("a returning operator is a caller record's") };
+        let Some(super::lane_unit::Origin::Caller(own)) = self.inputs.unit.origins.get(pc).copied() else { unreachable!("a returning operator is a caller record's") };
         let bits = self.tagged(state, destination);
         // The activation's `Return` register holds it too, as the record it names reads.
         if let Some((_, register)) = terminal {
-            let base = self.registers_base;
+            let base = self.values.registers_base;
             self.store_word(regions::frame(), bits, base, register_offset(register));
         }
         self.return_value(terminal.map_or(own, |(record, _)| record), bits);

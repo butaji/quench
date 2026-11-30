@@ -17,7 +17,7 @@ impl Lowering<'_, '_> {
     /// The row of `instruction` where it is an element access whose operands this unit holds.
     fn element_row(&self, instruction: WideInstruction) -> Option<Operation<ir::Value, EmitProof>> {
         let row = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)?;
-        let held = |register: Register| register < self.unit.registers;
+        let held = |register: Register| register < self.inputs.unit.registers;
         let supported = match row {
             Operation::ElementRead { base, key, .. } => held(base) && self.operand_supported(key),
             Operation::ElementWrite { value, base, key, .. } => [value, base, key].into_iter().all(held),
@@ -51,22 +51,22 @@ impl Lowering<'_, '_> {
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Element);
         let array = self.loop_array(pc, Some(base));
         if let Some(pending) = self.unit_compare(state, pc, (destination, base, key), exit) {
-            self.pending_unit = Some(pending);
+            self.loops.pending_unit = Some(pending);
             return true;
         }
         if self.typed_element_read(state, pc, (destination, base, key), array, exit) { return true; }
         // An element read as a Number (`number_reads`) needs no hole test of its own: a hole is a NaN
         // pattern, which the Number proof's one NaN test sends to the tag check that leaves.
-        let packed = self.observed.at(pc).is_some();
-        let within = self.ranges.in_bounds(pc);
-        self.held_view = array.map(|array| self.held_array(array, (packed, within)));
+        let packed = self.inputs.observed.at(pc).is_some();
+        let within = self.analysis.ranges.in_bounds(pc);
+        self.flow.held_view = array.map(|array| self.held_array(array, (packed, within)));
         // A hoisted array's hole leaves, until the read has left often enough to be widened
         // (`LoopTier::left_at`), whose recompile then takes the VM's read.
-        self.hole_leaves = array.is_some() && !self.generic.contains(&pc);
+        self.flow.hole_leaves = array.is_some() && !self.inputs.generic.contains(&pc);
         let value = match (array, key.register_index()) {
             // A base no loop array holds, read by a register key: a string's unit (`string_or_row`).
             (None, Some(index)) => {
-                let string_within = self.ranges.string_in_bounds(pc);
+                let string_within = self.analysis.ranges.string_in_bounds(pc);
                 self.string_or_row(state, pc, (destination, base, index, key), string_within, exit)
             }
             _ => self.element_read_row(state, pc, array.is_some(), exit, Operation::ElementRead { base, key, destination }),
@@ -84,8 +84,8 @@ impl Lowering<'_, '_> {
             && self.int32_element_read(state, (destination, key), array, exit) { return true; }
         if let Some(array) = array.filter(|array| self.reads_int32(*array))
             && self.integer_element_read(state, (destination, key), array, exit) { return true; }
-        if let Some(array) = array.filter(|array| self.int_only.contains(&(array.header, array.source)))
-            && self.observed.at(pc).is_some_and(|ty| ty.is_int32())
+        if let Some(array) = array.filter(|array| self.hoists.int_only.contains(&(array.header, array.source)))
+            && self.inputs.observed.at(pc).is_some_and(|ty| ty.is_int32())
             && self.proved_int_element_read(state, pc, (destination, key), array, exit) { return true; }
         array.is_none() && self.typed_int_read(state, pc, (destination, base, key), exit)
     }
@@ -98,7 +98,7 @@ impl Lowering<'_, '_> {
         } else {
             self.set_tagged(state, destination, value);
         }
-        match self.observed.at(pc) {
+        match self.inputs.observed.at(pc) {
             Some(ty) if ty.is_int32() => { self.int(state, destination, exit); }
             Some(_) => { self.number(state, destination, exit); }
             None => {}
@@ -124,7 +124,7 @@ impl Lowering<'_, '_> {
         exit: ir::Block) -> Option<PendingUnit> {
         let index = key.register_index()?;
         let next = pc + 1;
-        let instruction = *self.unit.instructions.get(next)?;
+        let instruction = *self.inputs.unit.instructions.get(next)?;
         let Some(quench_runtime::staged::Operation::CompareJump { comparison: quench_runtime::staged::Comparison::Equality { strict: true, negated }, left, right, .. })
             = crate::compiled::performed(instruction) else { return None };
         let constant = match (left.register_index(), right.register_index()) {
@@ -135,13 +135,13 @@ impl Lowering<'_, '_> {
         let target = instruction.jump_target() as usize;
         let string_base = self.loop_array(pc, Some(base)).is_none_or(|array| self.string_base(&array));
         let unread = !self.is_live(pc + AFTER_NEXT_PC, destination) && !self.is_live(target, destination);
-        if !string_base || !unread || self.hoisted.contains_key(&next) || self.unit_leaders().contains(next) { return None; }
-        let within = self.ranges.string_in_bounds(pc);
+        if !string_base || !unread || self.hoists.hoisted.contains_key(&next) || self.unit_leaders().contains(next) { return None; }
+        let within = self.analysis.ranges.string_in_bounds(pc);
         let bits = self.tagged(state, base);
         let is_string = { let mut stage = super::super::object_slots::emit(&mut self.builder); quench_runtime::staged::value::is_direct_string(&mut stage, bits) };
         emit_js_guard(&mut self.builder, is_string, exit);
         let key_word = self.tagged(state, index);
-        let records = super::super::emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.string_record_base));
+        let records = super::super::emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.string_record_base));
         let unit = {
             let mut stage = super::super::object_slots::emit(&mut self.builder);
             let units = quench_runtime::staged::strings::flat_string(&mut stage, records, bits, exit).expect("the emit stage continues past its guards");
@@ -171,8 +171,8 @@ impl Lowering<'_, '_> {
         let (string, row, join) = (self.builder.create_block(), self.builder.create_block(), self.builder.create_block());
         self.branch_if(is_string, (string, &[]), (row, &[]));
         self.builder.switch_to_block(string);
-        let records = super::super::emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.string_record_base));
-        let table = super::super::emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.ascii_unit_strings));
+        let records = super::super::emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.string_record_base));
+        let table = super::super::emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(super::super::JsStepDispatch, head.ascii_unit_strings));
         let character = {
             let mut stage = super::super::object_slots::emit(&mut self.builder);
             let units = quench_runtime::staged::strings::flat_string(&mut stage, records, bits, exit).expect("the emit stage continues past its guards");
@@ -205,7 +205,7 @@ impl Lowering<'_, '_> {
         for register in operands.into_iter().flatten() { self.tagged(state, register); }
         let destination = match row { Operation::ElementRead { destination, .. } => Some(destination), _ => None };
         // The kind the interpreter's record observed (`body_views::typed_reads`) proves the view for that kind alone.
-        let kind = self.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new);
+        let kind = self.inputs.observed.kind_at(pc).and_then(quench_runtime::staged::typed_elements::NativeKind::new);
         if let Some(native) = kind { return self.typed_only(state, (base, bits, native), (row, destination, exit)); }
         let is_array = { let mut stage = super::super::object_slots::emit(&mut self.builder); quench_runtime::staged::value::is_direct_array(&mut stage, bits) };
         let (dense, typed, join) = (self.builder.create_block(), self.builder.create_block(), self.builder.create_block());
@@ -242,15 +242,15 @@ impl Lowering<'_, '_> {
     /// read at `pc` is one the loop observed as an int32 (`int32_read_at`): such a read takes no tag test.
     fn int32_read(&self, array: LoopArray, pc: usize) -> bool {
         let ArraySource::Register(source) = array.source else { return false };
-        self.int32_loop(array) && self.int32_read_at(pc, source) && !self.generic.contains(&pc)
+        self.int32_loop(array) && self.int32_read_at(pc, source) && !self.inputs.generic.contains(&pc)
     }
 
     /// Whether the element read at `pc` reads register `source` as its base and was observed an int32.
     fn int32_read_at(&self, pc: usize, source: Register) -> bool {
-        let instruction = self.unit.instructions[pc];
+        let instruction = self.inputs.unit.instructions[pc];
         matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. }))
             && instruction.operand_b().register_index() == Some(source)
-            && self.observed.at(pc).is_some_and(|ty| ty.is_int32())
+            && self.inputs.observed.at(pc).is_some_and(|ty| ty.is_int32())
     }
 
     /// Whether the hoisted dense `array` holds only int32s for its whole loop, so its element
@@ -264,7 +264,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn int32_loop(&self, array: LoopArray) -> bool {
         let ArraySource::Register(source) = array.source else { return false };
         array.writable && array.views == ElementViews::Dense && self.int32_stores(array, source)
-            && (array.header..=array.back).any(|pc| self.int32_read_at(pc, source) && !self.generic.contains(&pc))
+            && (array.header..=array.back).any(|pc| self.int32_read_at(pc, source) && !self.inputs.generic.contains(&pc))
     }
 
     /// Whether every store of the loop `array` belongs to is an int32 stored through `source`, the
@@ -273,10 +273,10 @@ impl Lowering<'_, '_> {
     /// element, and a pop changes the count the view keeps.
     fn int32_stores(&self, array: LoopArray, source: Register) -> bool {
         (array.header..=array.back).all(|pc| {
-            if super::native_calls::resizes(&self.intrinsics, pc) { return false; }
-            match crate::compiled::performed(self.unit.instructions[pc]) {
+            if super::native_calls::resizes(&self.hoists.intrinsics, pc) { return false; }
+            match crate::compiled::performed(self.inputs.unit.instructions[pc]) {
                 Some(quench_runtime::staged::Operation::ElementWrite { value, base, .. }) => base == source
-                    && self.facts.at(pc).and_then(|types| types.get(usize::from(value))).is_some_and(|ty| ty.is_subtype(Type::INT32)),
+                    && self.analysis.facts.at(pc).and_then(|types| types.get(usize::from(value))).is_some_and(|ty| ty.is_subtype(Type::INT32)),
                 _ => true,
             }
         })
@@ -330,16 +330,16 @@ impl Lowering<'_, '_> {
         if array.views != ElementViews::Dense || array.writable { return false; }
         let mut reads = false;
         for pc in array.header..=array.back {
-            let instruction = self.unit.instructions[pc];
+            let instruction = self.inputs.unit.instructions[pc];
             // A call or construction may run code that stores into the backing in place, which no
             // reload follows: its loop keeps the per-read test.
             let stores = matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. }))
-                || native_calls::resizes(&self.intrinsics, pc)
+                || native_calls::resizes(&self.hoists.intrinsics, pc)
                 || quench_runtime::staged::meaning::means(&instruction, quench_runtime::staged::meaning::Meaning::Call)
                 || quench_runtime::staged::meaning::means(&instruction, quench_runtime::staged::meaning::Meaning::Construct);
             if stores { return false; }
             if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) {
-                if !self.observed.at(pc).is_some_and(|ty| ty.is_int32()) { return false; }
+                if !self.inputs.observed.at(pc).is_some_and(|ty| ty.is_int32()) { return false; }
                 reads = true;
             }
         }
@@ -356,7 +356,7 @@ impl Lowering<'_, '_> {
         let Some(register) = key.register_index() else { return false };
         let index = self.int(state, register, exit);
         let (values, length) = self.hoisted_view(array);
-        let within = self.ranges.in_bounds(pc);
+        let within = self.analysis.ranges.in_bounds(pc);
         let word = {
             let mut stage = super::super::object_slots::emit(&mut self.builder);
             quench_runtime::staged::elements::int_element(&mut stage, values, length, index, within, exit)
@@ -371,7 +371,7 @@ impl Lowering<'_, '_> {
     /// base is no array, so its element reads take the string row and it is no hoisted view.
     pub(crate) fn string_base(&self, array: &LoopArray) -> bool {
         let super::loop_arrays::ArraySource::Register(register) = array.source else { return false };
-        self.facts.at(array.header).and_then(|types| types.get(usize::from(register)).copied())
+        self.analysis.facts.at(array.header).and_then(|types| types.get(usize::from(register)).copied())
             .is_some_and(|ty| ty.is_subtype(Type::language(quench_runtime::ValueType::String)))
     }
 
@@ -408,7 +408,7 @@ impl Lowering<'_, '_> {
             .filter(|array| array.writable && (number || array.views == ElementViews::Dense));
         let keeps_typed = array.is_none() && self.typed_only_at(pc);
         match array {
-            Some(array) if array.views == ElementViews::Dense && self.left_here =>
+            Some(array) if array.views == ElementViews::Dense && self.flow.left_here =>
                 self.dense_element_write(state, array, pc as u32, instruction, number, exit),
             held => self.write_row(state, (pc, instruction), (value, base, key), held, exit),
         }
@@ -420,7 +420,7 @@ impl Lowering<'_, '_> {
     /// The element write row at `pc` through the `held` view of a loop's array, else the general row (`row_or_typed`).
     fn write_row(&mut self, state: &mut State, (pc, instruction): (usize, WideInstruction), (value, base, key): (Register, Register, Register),
         held: Option<LoopArray>, exit: ir::Block) {
-        self.held_view = held.map(|array| self.held_array(array, (false, self.ranges.in_bounds(pc))));
+        self.flow.held_view = held.map(|array| self.held_array(array, (false, self.analysis.ranges.in_bounds(pc))));
         let row = Operation::ElementWrite { value, base, key, strict: instruction.boolean_flag().unwrap_or(false) };
         if held.is_some() { self.step(state, frame::Edges::ValueGuarded { miss: exit }, row); } else { self.row_or_typed(state, pc, base, exit, row); }
         // A store through a held view leaves where it misses (`index_set_host`) and calls no

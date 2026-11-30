@@ -13,7 +13,7 @@ impl Lowering<'_, '_> {
     /// The products whose loop is the one at `header`, held from the counter's value on its entering
     /// edge from `state`.
     pub(crate) fn start_inductions(&mut self, state: &mut State, header: usize) {
-        let inductions: Vec<Induction> = self.ranges.inductions().iter().copied().filter(|induction| induction.span.0 == header).collect();
+        let inductions: Vec<Induction> = self.analysis.ranges.inductions().iter().copied().filter(|induction| induction.span.0 == header).collect();
         if inductions.is_empty() { return; }
         let exit = self.guard_exit(state, header as u32);
         for induction in inductions {
@@ -23,8 +23,8 @@ impl Lowering<'_, '_> {
             let (value, advance) = (self.builder.declare_var(types::I64), self.builder.declare_var(types::I64));
             self.builder.def_var(value, start);
             self.builder.def_var(advance, step);
-            let range = self.ranges.index_range(induction.multiply).expect("an induction's product has an index range");
-            self.hoisted.insert(induction.multiply, LoopRead { value, ty: Type::int(super::super::index_math::held(range)),
+            let range = self.analysis.ranges.index_range(induction.multiply).expect("an induction's product has an index range");
+            self.hoists.hoisted.insert(induction.multiply, LoopRead { value, ty: Type::int(super::super::index_math::held(range)),
                 representation: Representation::Int64, receiver: None, header: None, step: Some(advance) });
         }
     }
@@ -32,12 +32,12 @@ impl Lowering<'_, '_> {
     /// Advances each product held for the counter the instruction at `pc` steps: before the step, which no
     /// instruction between observes.
     pub(crate) fn advance_inductions(&mut self, pc: usize) {
-        let instruction = self.unit.instructions[pc];
-        for index in 0..self.ranges.inductions().len() {
-            let induction = self.ranges.inductions()[index];
+        let instruction = self.inputs.unit.instructions[pc];
+        for index in 0..self.analysis.ranges.inductions().len() {
+            let induction = self.analysis.ranges.inductions()[index];
             let steps = (induction.span.0..=induction.span.1).contains(&pc)
                 && instruction.written_registers().any(|written| written == induction.counter);
-            let Some(LoopRead { value, step: Some(step), .. }) = self.hoisted.get(&induction.multiply).copied().filter(|_| steps) else { continue };
+            let Some(LoopRead { value, step: Some(step), .. }) = self.hoists.hoisted.get(&induction.multiply).copied().filter(|_| steps) else { continue };
             let (current, step) = (self.builder.use_var(value), self.builder.use_var(step));
             let next = self.raw_binary(Binary::Add, current, step);
             self.builder.def_var(value, next);

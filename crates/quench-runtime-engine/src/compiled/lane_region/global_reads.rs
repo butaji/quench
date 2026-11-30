@@ -18,10 +18,10 @@ impl Lowering<'_, '_> {
             self.hold_global(state, exit, fact, (global, realm_offset));
         }
         let mut held_slot = None;
-        if let (GlobalBinding::Typed { .. }, Some(&(GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. })), Some(exit)) = (binding, self.global_reads.get(&pc), exit) {
+        if let (GlobalBinding::Typed { .. }, Some(&(GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. })), Some(exit)) = (binding, self.inputs.global_reads.get(&pc), exit) {
             held_slot = Some((slot, self.hold_global_slot(state, exit, slot)));
         }
-        if let (GlobalBinding::Lexical { .. }, Some(&GlobalRead::Lexical(slot)), Some(exit)) = (binding, self.global_reads.get(&pc), exit) {
+        if let (GlobalBinding::Lexical { .. }, Some(&GlobalRead::Lexical(slot)), Some(exit)) = (binding, self.inputs.global_reads.get(&pc), exit) {
             self.hold_lexical(state, exit, slot);
         }
         let proof = super::EmitProof::GlobalRead { miss: exit, binding, slot: held_slot };
@@ -34,7 +34,7 @@ impl Lowering<'_, '_> {
     /// The by-name load at `pc` of a loop's callee, read on the entering edge of the loop at `header` (`hoist_scalar_calls`):
     /// the read `global_read` makes, but a miss leaves at the header, before the loop ran. Its tagged value.
     pub(crate) fn hoist_native_read(&mut self, state: &mut State, header: usize, pc: usize) -> Option<ir::Value> {
-        let instruction = self.unit.instructions[pc];
+        let instruction = self.inputs.unit.instructions[pc];
         if !matches!(quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()), Some(quench_runtime::staged::Operation::LoadName { .. })) { return None; }
         let (binding, held) = self.global_binding(pc);
         let exit = (!matches!(binding, GlobalBinding::Constant(_))).then(|| self.guard_exit_for(state, header as u32, ExitFact::Global));
@@ -42,7 +42,7 @@ impl Lowering<'_, '_> {
             self.hold_global(state, exit, fact, (global, realm_offset));
         }
         let mut held_slot = None;
-        if let (GlobalBinding::Typed { .. }, Some(&(GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. })), Some(exit)) = (binding, self.global_reads.get(&pc), exit) {
+        if let (GlobalBinding::Typed { .. }, Some(&(GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. })), Some(exit)) = (binding, self.inputs.global_reads.get(&pc), exit) {
             held_slot = Some((slot, self.hold_global_slot(state, exit, slot)));
         }
         let proof = super::EmitProof::GlobalRead { miss: exit, binding, slot: held_slot };
@@ -55,7 +55,7 @@ impl Lowering<'_, '_> {
     /// The binding `pc`'s read takes, and the fact that holds it: what the read's own binding
     /// time (`GlobalBinding::time`) leaves this lowering's division to fold, else the lane's read.
     fn global_binding(&self, pc: usize) -> (GlobalBinding, Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>) {
-        let (binding, held) = match self.global_reads[&pc] {
+        let (binding, held) = match self.inputs.global_reads[&pc] {
             GlobalRead::Constant(value) => (GlobalBinding::Constant(value), None),
             GlobalRead::Stable { value, ty, fact, global, realm_offset } =>
                 (GlobalBinding::Held { value, ty }, Some((fact, global, realm_offset))),
@@ -74,7 +74,7 @@ impl Lowering<'_, '_> {
     /// that no method cache names its atom (`emit_store_atom_admitted`).
     pub(crate) fn global_cell(&mut self, state: &mut State, pc: usize, row: &quench_runtime::staged::Operation<ir::Value, EmitProof>, exit: ir::Block)
         -> Option<(GlobalSlot, quench_runtime::staged::ShapeFact)> {
-        let GlobalRead::Slot(slot) = *self.global_reads.get(&pc)? else { return None };
+        let GlobalRead::Slot(slot) = *self.inputs.global_reads.get(&pc)? else { return None };
         if !self.division().folds(BindingTime::Stable) { return None; }
         let fact = self.hold_global_slot(state, exit, slot);
         // Online, the admission is a block proof the loop's entering edge may make once (`online_store_held`).
@@ -109,12 +109,12 @@ impl Lowering<'_, '_> {
 
     /// Whether loop `header..=end` reads a Stable fact: a Stable global read of a realm the loop does not hold, or a field read.
     fn loop_reads_stable(&self, global: Option<((Value, i32), bool)>, header: usize, end: usize) -> bool {
-        matches!(global, Some((_, false))) || self.unit.instructions[header..=end].iter().any(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })))
+        matches!(global, Some((_, false))) || self.inputs.unit.instructions[header..=end].iter().any(|instruction| matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::GetField { .. })))
     }
 
     /// Whether every instruction of loop `header..=end` keeps the Stable facts (`keeps_stable_facts`).
     fn loop_keeps_stable_facts(&self, header: usize, end: usize) -> bool {
-        (header..=end).all(|pc| self.keeps_stable_facts(pc, self.unit.instructions[pc]))
+        (header..=end).all(|pc| self.keeps_stable_facts(pc, self.inputs.unit.instructions[pc]))
     }
 
     /// Holds the Stable facts `hoist_stable` found for loop `(header, end)`: the invalidation word where the loop is stable,
@@ -134,7 +134,7 @@ impl Lowering<'_, '_> {
     /// the stores whose Stable proofs `hoist_stable` may hold on the entering edge.
     fn loop_holds_stores(&self, header: usize, end: usize) -> bool {
         (header..=end).any(|pc| {
-            let instruction = self.unit.instructions[pc];
+            let instruction = self.inputs.unit.instructions[pc];
             matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. }))
                 && self.store_keeps_facts(pc, instruction)
         })
@@ -142,7 +142,7 @@ impl Lowering<'_, '_> {
 
     /// The last backedge of the loop at `header`, if one closes there.
     pub(crate) fn loop_end(&self, header: usize) -> Option<usize> {
-        self.unit.instructions.iter().rposition(|instruction|
+        self.inputs.unit.instructions.iter().rposition(|instruction|
             matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Jump)) && instruction.jump_target() as usize == header).filter(|end| *end >= header)
     }
 
@@ -151,7 +151,7 @@ impl Lowering<'_, '_> {
     fn loop_realm(&self, header: usize, end: usize) -> Option<((Value, i32), bool)> {
         let folds = self.division().folds(BindingTime::Stable);
         let mut held = None;
-        for (_, read) in self.global_reads.range(header..=end) {
+        for (_, read) in self.inputs.global_reads.range(header..=end) {
             match *read {
                 GlobalRead::Stable { global, realm_offset, .. } => return Some(((global, realm_offset), false)),
                 GlobalRead::Slot(slot) | GlobalRead::NativeSlot { slot, .. } if folds => { held.get_or_insert(((slot.global, slot.realm_offset), true)); }
@@ -164,12 +164,12 @@ impl Lowering<'_, '_> {
 
     /// Whether loop `header..=end` stores a held global slot (`global_cell`).
     fn loop_global_slots(&self, header: usize, end: usize) -> bool {
-        (header..=end).any(|pc| self.stores_global_slot(pc, self.unit.instructions[pc]))
+        (header..=end).any(|pc| self.stores_global_slot(pc, self.inputs.unit.instructions[pc]))
     }
 
     /// Whether `instruction` at `pc` is a `StoreName` of a global slot this lowering holds (`global_cell`).
     pub(crate) fn stores_global_slot(&self, pc: usize, instruction: WideInstruction) -> bool {
         matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::GlobalWrite { initialize: false, .. }))
-            && matches!(self.global_reads.get(&pc), Some(GlobalRead::Slot(_)))
+            && matches!(self.inputs.global_reads.get(&pc), Some(GlobalRead::Slot(_)))
     }
 }

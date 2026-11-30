@@ -278,18 +278,18 @@ impl Lowering<'_, '_> {
     /// The views the uses of `register` from `pc` on read: the instructions to the next
     /// leader, then that leader's row; every use where no demand was solved.
     pub(crate) fn demand_from(&self, pc: usize, register: usize) -> Demand {
-        if self.demands.registers == 0 { return Demand::TAGGED; }
+        if self.analysis.demands.registers == 0 { return Demand::TAGGED; }
         let mut demand = Demand::default();
-        for (at, instruction) in self.unit.instructions.iter().copied().enumerate().skip(pc) {
-            if at != pc && let Some(row) = self.demands.row(at) { return demand.union(row[register]); }
-            let (uses, defs) = transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
+        for (at, instruction) in self.inputs.unit.instructions.iter().copied().enumerate().skip(pc) {
+            if at != pc && let Some(row) = self.analysis.demands.row(at) { return demand.union(row[register]); }
+            let (uses, defs) = transfer(instruction, self.inputs.program, &self.inputs.program.field_sites, &self.inputs.program.superinstructions);
             let after = || self.demand_from(at + 1, usize::from(instruction.result_register()));
-            demand = demand.union(reads(self.unit, at, instruction, uses.contains(register), register,
+            demand = demand.union(reads(self.inputs.unit, at, instruction, uses.contains(register), register,
                 (&|pc, register| self.is_live(pc, register), &after)));
             if defs.contains(register) { return demand; }
             let next = successors(at, instruction);
             if next.as_slice() != [at + 1] {
-                return next.into_iter().filter_map(|target| self.demands.row(target))
+                return next.into_iter().filter_map(|target| self.analysis.demands.row(target))
                     .fold(demand, |demand, row| demand.union(row[register]));
             }
         }

@@ -72,31 +72,31 @@ fn specialize_interrupt_owner(function: &mut ir::Function, call: ir::Inst, polls
 
 impl Lowering<'_, '_> {
     pub(crate) fn interrupt_check(&mut self, state: &mut State, pc: u32) {
-        if self.fault_poll {
-            let interrupt = self.interrupt;
+        if self.values.fault_poll {
+            let interrupt = self.values.interrupt;
             let proof = super::super::EmitProof::Safepoint { interrupt };
             self.step(state, frame::Edges::Value, quench_runtime::staged::Operation::Safepoint { proof });
             return;
         }
         // The shared back-edge poll (`staged::poll`): one flag load and one guard. The exit is cold;
         // whatever an interrupted loop does afterwards runs there, not on the edge.
-        let interrupt = self.interrupt;
+        let interrupt = self.values.interrupt;
         let exit = self.guard_exit(state, pc);
         quench_runtime::staged::poll::back_edge_poll(&mut super::super::object_slots::emit(&mut self.builder), interrupt, exit).expect("a guard always emits");
     }
 
     pub(crate) fn emit_fault_poll(&mut self) {
-        frame::calls::safepoint_parts(&mut self.builder, &mut self.polls,
-            super::super::EmitProof::Safepoint { interrupt: self.interrupt });
+        frame::calls::safepoint_parts(&mut self.builder, &mut self.effects.polls,
+            super::super::EmitProof::Safepoint { interrupt: self.values.interrupt });
     }
 
     /// Joining edges must not move a guard, conversion or recovery across the
     /// interrupt check. Only already-conforming SSA views may share this latch;
     /// flag-based checks retain their exact-PC recovery on the original edge.
     pub(crate) fn shared_backedge(&mut self, state: &State, target: usize) -> bool {
-        if !self.fault_poll || !self.shared_headers.contains(target) || !self.entered.contains(target) { return false; }
-        let Some(block) = self.blocks.get(target).copied().flatten() else { return false };
-        let Some(types) = self.facts.at(target) else { return false };
+        if !self.values.fault_poll || !self.values.shared_headers.contains(target) || !self.flow.entered.contains(target) { return false; }
+        let Some(block) = self.analysis.blocks.get(target).copied().flatten() else { return false };
+        let Some(types) = self.analysis.facts.at(target) else { return false };
         if !types.iter().copied().map(Type::machine).enumerate().all(|(index, ty)| {
             if !self.is_live(target, index as Register) { return true; }
             let fact = state.values[index];
@@ -106,15 +106,15 @@ impl Lowering<'_, '_> {
                 fact.value.representation == Representation::Float64
             } else { fact.tagged.current() }
         }) { return false; }
-        let latch = match self.poll_latches[block] {
+        let latch = match self.effects.poll_latches[block] {
             Some(latch) => latch,
             None => {
                 let latch = self.builder.create_block();
-                self.poll_latches[block] = Some(latch);
+                self.effects.poll_latches[block] = Some(latch);
                 latch
             }
         };
-        self.finishes = true;
+        self.flow.finishes = true;
         self.goto(latch, &[]);
         true
     }

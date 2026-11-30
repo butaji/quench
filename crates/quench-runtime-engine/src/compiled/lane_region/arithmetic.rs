@@ -43,10 +43,10 @@ impl Lowering<'_, '_> {
         operands.iter().any(|operand| match operand.kind() {
             Some(OperandKind::Register) => matches!(state.values[usize::from(operand.payload())].value.representation,
                 Representation::Float64 | Representation::Int64),
-            Some(OperandKind::Constant) => self.program.constants.get(usize::from(operand.payload()))
+            Some(OperandKind::Constant) => self.inputs.program.constants.get(usize::from(operand.payload()))
                 .and_then(super::super::facts::immediate).is_some_and(|value| !super::super::facts::is_int32(value)),
             _ => false,
-        }) || self.left_here
+        }) || self.flow.left_here
     }
 
     /// Operands proved int32: the int32 result, which leaves where it overflows. A result the
@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
         let truncated = match operation {
             NumberArithmetic::Add | NumberArithmetic::Subtract => self.truncated_through_sums(pc, operands.0),
             NumberArithmetic::Multiply if self.truncated_through_sums(pc, operands.0) || self.truncated_through_int32_sum(state, pc, operands.0) => {
-                if !self.small_int32_factor(operands.1) && !self.ranges.overflow_free(pc) {
+                if !self.small_int32_factor(operands.1) && !self.analysis.ranges.overflow_free(pc) {
                     self.truncated_product(state, operands, exit);
                     return;
                 }
@@ -65,10 +65,10 @@ impl Lowering<'_, '_> {
             }
             _ => false,
         };
-        let wrapping = self.ranges.overflow_free(pc) || truncated;
+        let wrapping = self.analysis.ranges.overflow_free(pc) || truncated;
         let overflow = if wrapping { Overflow::Wrap } else { Overflow::Exit };
         // ToInt32 reads -0 as 0, the wrapping product's own zero.
-        let zero = if truncated || self.ranges.ignores_negative_zero(pc) { NegativeZero::Ignore } else { NegativeZero::Exit };
+        let zero = if truncated || self.analysis.ranges.ignores_negative_zero(pc) { NegativeZero::Ignore } else { NegativeZero::Exit };
         self.arithmetic_step(state, (operands, operation), (Domain::Int32, overflow, zero), exit);
     }
 
@@ -88,7 +88,7 @@ impl Lowering<'_, '_> {
     /// magnitude at most 2^21, so the product's magnitude is under 2^52 (`truncated_through_sums`).
     fn small_int32_factor(&self, operands: [Operand; 2]) -> bool {
         operands.iter().any(|operand| operand.kind() == Some(OperandKind::Constant)
-            && self.program.constants.get(usize::from(operand.payload())).and_then(super::super::facts::immediate)
+            && self.inputs.program.constants.get(usize::from(operand.payload())).and_then(super::super::facts::immediate)
                 .and_then(|value| value.as_int()).is_some_and(|factor| factor.unsigned_abs() <= 1 << SMALL_FACTOR_BITS))
     }
 

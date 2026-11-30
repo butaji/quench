@@ -147,10 +147,10 @@ impl Lowering<'_, '_> {
     /// The hoisted array `register` names at `pc` (`copied_from`, `resolved_base`), of the loop
     /// around `pc` that proved it (the outermost lowered one: `loop_arrays`), if any.
     pub(crate) fn loop_array(&self, pc: usize, register: Option<Register>) -> Option<LoopArray> {
-        let source = copied_from(&self.unit.instructions, |at| self.blocks[at].is_some(),
-            |at| self.hoisted.get(&at).is_some_and(|read| read.representation == Representation::Tagged) && matches!(crate::compiled::performed(self.unit.instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
+        let source = copied_from(&self.inputs.unit.instructions, |at| self.analysis.blocks[at].is_some(),
+            |at| self.hoists.hoisted.get(&at).is_some_and(|read| read.representation == Representation::Tagged) && matches!(crate::compiled::performed(self.inputs.unit.instructions[at]), Some(quench_runtime::staged::Operation::LoadCapture { .. })),
             |at| self.held_field(at), pc, register?);
-        self.loop_arrays.iter().copied()
+        self.loops.loop_arrays.iter().copied()
             .filter(|array| array.source == source && (array.header..=array.back).contains(&pc))
             .min_by_key(|array| array.back - array.header)
     }
@@ -161,7 +161,7 @@ impl Lowering<'_, '_> {
     /// `dense_element_write`), whose miss leaves the body, so nothing runs between the access
     /// and its next instruction.
     pub(crate) fn hoisted_access(&self, pc: usize) -> bool {
-        let instruction = self.unit.instructions[pc];
+        let instruction = self.inputs.unit.instructions[pc];
         let base = match instruction.op().class() {
             _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementRead { .. })) => instruction.operand_b().register_index(),
             _ if matches!(crate::compiled::performed(instruction), Some(quench_runtime::staged::Operation::ElementWrite { .. })) => Some(instruction.register_b()),
@@ -177,10 +177,10 @@ impl Lowering<'_, '_> {
     /// typed or double view, which the held view writes or leaves at its miss (`element_write`). Any
     /// other access, or one through a view that is not hoisted, is `None`.
     pub(crate) fn typed_access(&self, pc: usize) -> Option<TypedAccess> {
-        let instruction = self.unit.instructions[pc];
+        let instruction = self.inputs.unit.instructions[pc];
         let (base, access) = match crate::compiled::performed(instruction) {
             Some(quench_runtime::staged::Operation::ElementWrite { .. }) if !instruction.returns_from_frame() => (Some(instruction.register_b()), TypedAccess::Store),
-            _ if crate::compiled::reads_length(self.program, instruction) => match instruction.field_lookup() {
+            _ if crate::compiled::reads_length(self.inputs.program, instruction) => match instruction.field_lookup() {
                 Some(FieldLookup::Atom { base, .. }) => (base.register_index(), TypedAccess::Length),
                 _ => return None,
             },
@@ -199,13 +199,13 @@ impl Lowering<'_, '_> {
     /// Whether the read at `pc` is a field read the loop's entry record answers (`field_read`'s held read), where the
     /// region's arrays are typed arrays: a string or record array read through a field keeps its rows.
     pub(crate) fn held_field(&self, pc: usize) -> bool {
-        matches!(self.views, ElementViews::Typed(Some(_))) && self.entry_fields.get(pc).copied().flatten().is_some()
-            && matches!(crate::compiled::performed(self.unit.instructions[pc]), Some(quench_runtime::staged::Operation::GetField { .. }))
+        matches!(self.analysis.views, ElementViews::Typed(Some(_))) && self.inputs.entry_fields.get(pc).copied().flatten().is_some()
+            && matches!(crate::compiled::performed(self.inputs.unit.instructions[pc]), Some(quench_runtime::staged::Operation::GetField { .. }))
     }
 
     /// The payload's typed view records (`JsStepHead::typed_view_directory`), which a view proof reads.
     pub(crate) fn typed_records(&mut self) -> quench_runtime::staged::typed_view::TypedRecords<ir::Value> {
-        let mut word = |offset| emit_js_payload_word(&mut self.builder, self.payload, offset);
+        let mut word = |offset| emit_js_payload_word(&mut self.builder, self.values.payload, offset);
         quench_runtime::staged::typed_view::TypedRecords {
             directory: word(std::mem::offset_of!(JsStepDispatch, head.typed_view_directory)),
             pages: word(std::mem::offset_of!(JsStepDispatch, head.typed_view_pages)),

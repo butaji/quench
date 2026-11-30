@@ -38,9 +38,9 @@ impl Lowering<'_, '_> {
     /// The exact shape the loop-invariant register of each access in `header..=end` expects, for
     /// the registers every access agrees on and the loop never writes.
     fn invariant_receiver_shapes(&self, header: usize, end: usize) -> Vec<(Register, u32)> {
-        let instructions = &self.unit.instructions[header..=end];
+        let instructions = &self.inputs.unit.instructions[header..=end];
         let accesses = (header..=end).zip(instructions).filter_map(|(pc, instruction)|
-            self.field_owner(pc, *instruction).filter(|owner| *owner < usize::from(self.unit.registers))
+            self.field_owner(pc, *instruction).filter(|owner| *owner < usize::from(self.inputs.unit.registers))
                 .map(|owner| (owner as Register, self.access_shape(*instruction))));
         agreed_shapes(accesses, instructions.iter().flat_map(|instruction| writes(*instruction)))
     }
@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
             _ if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::SetField { .. })) => instruction.cache_site_index(),
             _ => return None,
         };
-        let [load] = site_loads(self.fields, site)?.as_slice() else { return None };
+        let [load] = site_loads(self.inputs.fields, site)?.as_slice() else { return None };
         (load.holder.is_none() && load.valid() && !load.function_shape && !load.guessed()).then_some(load.shape)
     }
 
@@ -65,7 +65,7 @@ impl Lowering<'_, '_> {
     /// its accesses agree on holds an object of the shape they expect, where the VM holds the
     /// shape stable. A register of another shape leaves at the header, before the loop runs.
     pub(crate) fn hoist_receivers(&mut self, state: &mut State, header: usize) {
-        let Some(online) = self.vm.online.filter(|_| self.entry.is_some() && self.division().folds(BindingTime::Site)) else { return };
+        let Some(online) = self.inputs.vm.online.filter(|_| self.flow.entry.is_some() && self.division().folds(BindingTime::Site)) else { return };
         let Some(end) = self.loop_end(header).filter(|end| self.enters_only_at_header(header, *end)) else { return };
         for (register, shape) in self.invariant_receiver_shapes(header, end) {
             if !(online.shape_stable)(shape) { continue; }
@@ -75,14 +75,14 @@ impl Lowering<'_, '_> {
             state.values[usize::from(register)] = RegisterFact { tagged: state.values[usize::from(register)].tagged,
                 ..RegisterFact::definition(Type::direct_object(shape), Representation::Tagged) };
             let held = LoopShape { header, end, register, shape };
-            if !self.loop_shapes.iter().any(|known| known.header == header && known.register == register) { self.loop_shapes.push(held); }
+            if !self.loops.loop_shapes.iter().any(|known| known.header == header && known.register == register) { self.loops.loop_shapes.push(held); }
         }
     }
 
     /// At the block leader `pc`, the shapes the loops around it proved on their entering edges
     /// (`hoist_receivers`), kept for the registers' next uses (`kept_shapes`).
     pub(crate) fn seed_loop_shapes(&self, state: &mut State, pc: usize) {
-        for held in self.loop_shapes.iter().filter(|held| (held.header..=held.end).contains(&pc)) {
+        for held in self.loops.loop_shapes.iter().filter(|held| (held.header..=held.end).contains(&pc)) {
             let fact = state.values[usize::from(held.register)];
             if fact.value.ty.object_shape().is_none() && fact.value.representation == Representation::Tagged && fact.tagged.current() {
                 state.proofs.kept_shapes.insert(held.register, held.shape);

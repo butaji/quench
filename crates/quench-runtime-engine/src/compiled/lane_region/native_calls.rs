@@ -202,10 +202,10 @@ impl Lowering<'_, '_> {
     /// where it differs) and on each operand its operation reads (a Number, a flat string, a
     /// dense array). False where the call is not one.
     pub(crate) fn intrinsic_call(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
-        let Some(&Some((callee, inline, holder))) = self.intrinsics.get(pc) else { return false };
+        let Some(&Some((callee, inline, holder))) = self.hoists.intrinsics.get(pc) else { return false };
         // A scalar native whose callee identity and arguments the loop's entry proved (`hoist_scalar_calls`): the call's
         // value is the one the entry computed, its callee being the same function on each iteration.
-        if let Some(hoisted) = self.scalar_values.get(&pc).copied() && hoisted.fixed {
+        if let Some(hoisted) = self.hoists.scalar_values.get(&pc).copied() && hoisted.fixed {
             let value = self.builder.use_var(hoisted.value);
             self.set_tagged(state, instruction.result_register(), value);
             return true;
@@ -259,7 +259,7 @@ impl Lowering<'_, '_> {
     /// due collection).
     fn scalar_native_call(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, held: ir::Value, receiver: Option<Option<Register>>, exit: ir::Block) {
         // The value the loop's entry computed (`hoist_scalar_calls`), where the callee's identity guard at this call holds.
-        if let Some(hoisted) = self.scalar_values.get(&pc).copied() {
+        if let Some(hoisted) = self.hoists.scalar_values.get(&pc).copied() {
             let value = self.builder.use_var(hoisted.value);
             self.set_tagged(state, instruction.result_register(), value);
             return;
@@ -278,7 +278,7 @@ impl Lowering<'_, '_> {
             }
             None => (undefined, count),
         };
-        let value = self.helper_call(LaneHelper::ScalarNative, &[self.payload, held, count, this, first, second]);
+        let value = self.helper_call(LaneHelper::ScalarNative, &[self.values.payload, held, count, this, first, second]);
         let done = self.raw_compare_imm(Relation::NotEqual, value, Value::DELETED.to_bits() as i64);
         emit_js_guard(&mut self.builder, done, exit);
         // A Number or other primitive argument may allocate its text, which a body's proofs of object layouts do not survive.
@@ -343,11 +343,11 @@ impl Lowering<'_, '_> {
     /// can run before the loop: a pure native on primitive arguments, whose exit (an object argument, an error, a due
     /// collection) leaves at the header before the loop ran, as each iteration would have left at the call.
     pub(crate) fn hoist_scalar_calls(&mut self, state: &mut State, header: usize) {
-        if self.generic.contains(&header) || !self.holds_holders() { return; }
+        if self.inputs.generic.contains(&header) || !self.holds_holders() { return; }
         let Some(end) = self.loop_end(header) else { return };
         if !self.enters_only_at_header(header, end) { return; }
-        let calls: Vec<usize> = (header..=end).filter(|&pc| matches!(self.intrinsics.get(pc), Some(Some((_, Inline::Scalar, _))))
-            && !self.scalar_values.contains_key(&pc) && !self.hoisted.contains_key(&pc) && !self.generic.contains(&pc)).collect();
+        let calls: Vec<usize> = (header..=end).filter(|&pc| matches!(self.hoists.intrinsics.get(pc), Some(Some((_, Inline::Scalar, _))))
+            && !self.hoists.scalar_values.contains_key(&pc) && !self.hoists.hoisted.contains_key(&pc) && !self.inputs.generic.contains(&pc)).collect();
         for pc in calls {
             self.hoist_scalar_call(state, header, end, pc);
         }
@@ -356,19 +356,19 @@ impl Lowering<'_, '_> {
     /// The scalar native call at `pc` in the loop `header..=end` (`hoist_scalar_calls`), where its callee is held and its
     /// arguments are loop-invariant; else nothing is hoisted.
     fn hoist_scalar_call(&mut self, state: &mut State, header: usize, end: usize, pc: usize) -> Option<()> {
-        let instruction = self.unit.instructions[pc];
+        let instruction = self.inputs.unit.instructions[pc];
         let argc = quench_runtime::bytecode::ImmediateLayout::argument_count(instruction.imm());
         let window = quench_runtime::bytecode::ImmediateLayout::call_window_base(instruction.imm());
         let callee = instruction.register_b();
-        let Some(Some((identity, _, holder))) = self.intrinsics.get(pc).copied() else { return None };
+        let Some(Some((identity, _, holder))) = self.hoists.intrinsics.get(pc).copied() else { return None };
         if argc == 0 { return None; }
-        let writes = |at: usize| self.unit.instructions[at].written_registers().any(|written| written == callee);
+        let writes = |at: usize| self.inputs.unit.instructions[at].written_registers().any(|written| written == callee);
         let loop_writes: Vec<usize> = (header..=end).filter(|&at| writes(at)).collect();
         let defined = (0..pc).rev().find(|&at| writes(at))?;
         // A callee the loop writes is its one by-name read of the native (`defined`), read on the entering edge: else the
         // callee is no loop write and the entry's guard holds throughout.
         let fixed = loop_writes.is_empty();
-        if !fixed && (loop_writes != [defined] || defined < header || !matches!(self.global_reads.get(&defined), Some(GlobalRead::NativeSlot { .. }))) {
+        if !fixed && (loop_writes != [defined] || defined < header || !matches!(self.inputs.global_reads.get(&defined), Some(GlobalRead::NativeSlot { .. }))) {
             return None;
         }
         let arguments: Vec<ScalarArgument> = (0..argc).map(|index| self.scalar_argument(header, end, pc, window + index)).collect::<Option<_>>()?;
@@ -381,14 +381,14 @@ impl Lowering<'_, '_> {
         let undefined = self.raw_const(Lane::I64, Value::UNDEFINED.to_bits() as i64);
         let count = self.raw_const(Lane::I64, i64::from(argc));
         let second = if argc == BINARY_ARGUMENTS { values[1] } else { undefined };
-        let value = self.helper_call(LaneHelper::ScalarNative, &[self.payload, entry, count, undefined, values[0], second]);
+        let value = self.helper_call(LaneHelper::ScalarNative, &[self.values.payload, entry, count, undefined, values[0], second]);
         let done = self.raw_compare_imm(Relation::NotEqual, value, Value::DELETED.to_bits() as i64);
         emit_js_guard(&mut self.builder, done, exit);
         // As the call does in the loop, a primitive argument may allocate its text.
         self.allocated(state);
         let variable = self.builder.declare_var(ir::types::I64);
         self.builder.def_var(variable, value);
-        self.scalar_values.insert(pc, HoistedScalar { value: variable, fixed });
+        self.hoists.scalar_values.insert(pc, HoistedScalar { value: variable, fixed });
         Some(())
     }
 
@@ -407,15 +407,15 @@ impl Lowering<'_, '_> {
     /// The argument the window register `register` holds at the call at `pc` in the loop `header..=end`: the source of the
     /// one copy or constant load that writes it, in the call's own block, where the loop writes that source nowhere.
     fn scalar_argument(&self, header: usize, end: usize, pc: usize, register: Register) -> Option<ScalarArgument> {
-        let at = (header..pc).rev().find(|&at| self.unit.instructions[at].written_registers().any(|written| written == register))?;
-        if ((at + 1)..pc).any(|later| self.blocks.get(later).is_some_and(|block| block.is_some())) { return None; }
-        let instruction = self.unit.instructions[at];
+        let at = (header..pc).rev().find(|&at| self.inputs.unit.instructions[at].written_registers().any(|written| written == register))?;
+        if ((at + 1)..pc).any(|later| self.analysis.blocks.get(later).is_some_and(|block| block.is_some())) { return None; }
+        let instruction = self.inputs.unit.instructions[at];
         if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst) {
-            let constant = self.program.constants.get(instruction.constant_index())?;
+            let constant = self.inputs.program.constants.get(instruction.constant_index())?;
             return super::super::facts::immediate(constant).map(ScalarArgument::Constant);
         }
         let Some(quench_runtime::staged::Operation::<(), ()>::Move { source, .. }) = quench_runtime::staged::Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY) else { return None };
-        (header..=end).all(|at| !self.unit.instructions[at].written_registers().any(|written| written == source)).then_some(ScalarArgument::Register(source))
+        (header..=end).all(|at| !self.inputs.unit.instructions[at].written_registers().any(|written| written == source)).then_some(ScalarArgument::Register(source))
     }
 }
 

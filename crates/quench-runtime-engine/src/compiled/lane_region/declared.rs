@@ -103,7 +103,7 @@ impl Lowering<'_, '_> {
     /// Whether a check after the instruction at `pc` can resume at the next PC: a fused successor
     /// (`consumed`) is executed by its predecessor's lowering, so an exit there would run it twice.
     pub(crate) fn resumes_after(&self, pc: usize) -> bool {
-        pc + 1 < self.unit.instructions.len() && !self.consumed.contains(pc + 1)
+        pc + 1 < self.inputs.unit.instructions.len() && !self.flow.consumed.contains(pc + 1)
     }
 
     /// Conforms a call's declared result where the call completes: the result register holds the
@@ -126,12 +126,12 @@ impl Lowering<'_, '_> {
     pub(crate) fn conform_declared_definitions(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) {
         if !self.caller_record(pc) || !self.resumes_after(pc) { return; }
         // The entry function's own `this` read (`LoadThis`) enters its destination with the declared type.
-        if let Some(ty) = self.declared_this && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::LoadThis { .. })) {
+        if let Some(ty) = self.declared.declared_this && matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::LoadThis { .. })) {
             self.conform_declared(state, pc + 1, instruction.result_register(), ty);
         }
-        if self.declared_definitions.is_empty() { return; }
+        if self.declared.declared_definitions.is_empty() { return; }
         for register in instruction.written_registers() {
-            let Some(ty) = self.declared_definitions.iter().find(|(local, _)| *local == register).map(|(_, ty)| *ty) else { continue };
+            let Some(ty) = self.declared.declared_definitions.iter().find(|(local, _)| *local == register).map(|(_, ty)| *ty) else { continue };
             self.conform_declared(state, pc + 1, register, ty);
         }
     }
@@ -140,7 +140,7 @@ impl Lowering<'_, '_> {
     /// the register `base`) yields: the result register holds the declared element type, checked
     /// once where the read completes. Any other base is left alone.
     pub(crate) fn conform_declared_rest_read(&mut self, state: &mut State, pc: usize, base: Register, result: Register) {
-        let Some((rest, ty)) = self.declared_rest else { return };
+        let Some((rest, ty)) = self.declared.declared_rest else { return };
         if base != rest || !self.caller_record(pc) || !self.resumes_after(pc) { return; }
         self.conform_declared(state, pc + 1, result, ty);
     }
@@ -149,10 +149,10 @@ impl Lowering<'_, '_> {
     /// one of `declared_members`) yields: the result register holds the member's declared type,
     /// checked once where the read completes. Any other base, or a name the signature does not type, is left alone.
     pub(crate) fn conform_declared_member_read(&mut self, state: &mut State, pc: usize, base: Register, atom: Atom, result: Register) {
-        let Some(&(_, parameter)) = self.declared_members.iter().find(|(register, _)| *register == base) else { return };
-        let Some(start) = self.declared_member_start else { return };
+        let Some(&(_, parameter)) = self.declared.declared_members.iter().find(|(register, _)| *register == base) else { return };
+        let Some(start) = self.declared.declared_member_start else { return };
         if !self.caller_record(pc) || !self.resumes_after(pc) { return; }
-        let program = self.program;
+        let program = self.inputs.program;
         let Some(ty) = declared_member_type(program, start, parameter, &program.atoms[atom as usize]) else { return };
         self.conform_declared(state, pc + 1, result, ty);
         narrow_field_read(state, base, atom, result);
