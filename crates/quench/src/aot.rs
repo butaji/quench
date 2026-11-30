@@ -162,8 +162,8 @@ pub fn saved_wait(saved: &'static [SavedWait]) -> Option<(usize, &'static SavedW
 pub fn run_image_process(run: impl FnOnce() -> Result<u8, String> + Send + 'static) -> ! {
     // SAFETY: plain system calls on the standard descriptors, before any thread starts.
     unsafe {
-        let mut descriptors = [0, 1, 2].map(|fd| libc::pollfd { fd, events: 0, revents: 0 });
-        if libc::poll(descriptors.as_mut_ptr(), 3, 0) >= 0 {
+        let mut descriptors = [libc::STDIN_FILENO, libc::STDOUT_FILENO, libc::STDERR_FILENO].map(|fd| libc::pollfd { fd, events: 0, revents: 0 });
+        if libc::poll(descriptors.as_mut_ptr(), descriptors.len() as libc::nfds_t, 0) >= 0 {
             for descriptor in descriptors {
                 if descriptor.revents & libc::POLLNVAL != 0 {
                     libc::open(c"/dev/null".as_ptr(), libc::O_RDWR);

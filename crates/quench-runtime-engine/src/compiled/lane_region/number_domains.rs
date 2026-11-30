@@ -45,7 +45,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn proved_int(&self, state: &State, operands: [Operand; 2]) -> bool {
         operands.iter().all(|operand| match operand.kind() {
             Some(OperandKind::Register) => state.values[usize::from(operand.payload())].value.ty.is_subtype(Type::INT32),
-            Some(OperandKind::Constant) => self.program.constants.get(usize::from(operand.payload()))
+            Some(OperandKind::Constant) => self.inputs.program.constants.get(usize::from(operand.payload()))
                 .and_then(super::super::facts::immediate).is_some_and(super::super::facts::is_int32),
             _ => false,
         })
@@ -66,20 +66,20 @@ impl Lowering<'_, '_> {
         // one) calls it through the `NumberRemainder` helper symbol (`slow_path_symbol`), which the
         // loader resolves; any other linking lowering has no symbol for it, so the record leaves and
         // the lane computes it (the image's `wrapUp` otherwise branched into that process's binary).
-        if self.helpers.links() && !self.helpers.names_symbols() {
+        if self.inputs.helpers.links() && !self.inputs.helpers.names_symbols() {
             self.exit(state, pc as u32);
             return false;
         }
-        let int = self.proved_int(state, [left, right]) && !self.left_here;
+        let int = self.proved_int(state, [left, right]) && !self.flow.left_here;
         let domain = if int {
             quench_runtime::staged::Domain::Int32
         } else {
             quench_runtime::staged::Domain::Float64
         };
         let (zero, divisor_nonzero) = if int {
-            let sign_unread = self.ranges.non_negative_dividend(pc) || self.truncated_sum_operand(pc, destination);
+            let sign_unread = self.analysis.ranges.non_negative_dividend(pc) || self.truncated_sum_operand(pc, destination);
             let zero = if sign_unread { quench_runtime::staged::NegativeZero::Ignore } else { quench_runtime::staged::NegativeZero::Exit };
-            (zero, self.ranges.nonzero_divisor(pc))
+            (zero, self.analysis.ranges.nonzero_divisor(pc))
         } else {
             (quench_runtime::staged::NegativeZero::Exit, false)
         };

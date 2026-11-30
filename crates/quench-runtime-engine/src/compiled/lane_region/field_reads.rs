@@ -2,7 +2,7 @@
 //! prototype value folded under its guard, or the read value with the int32 view a slot
 //! that has only held int32 values proves: by the code's dependency on the slot's observation
 //! (an online body), else by a tag test.
-use quench_runtime::vm::global_facts::ReceiverLink;
+use quench_runtime::vm::global_facts::{ReceiverLink, StableCell};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use super::*;
@@ -53,8 +53,8 @@ impl Lowering<'_, '_> {
     /// loads' native reads, whose slot dependencies cover it: not a read the VM's caches stand
     /// in for (a probe of a miss, a link no native read admits), which no dependency covers.
     fn reads_covered_slots(&self, state: &State, instruction: WideInstruction) -> bool {
-        let Some(base) = self.field_base(self.at, instruction) else { return false };
-        last_read_site(self.program, instruction).and_then(|last| site_loads(self.fields, last))
+        let Some(base) = self.field_base(self.flow.at, instruction) else { return false };
+        last_read_site(self.inputs.program, instruction).and_then(|last| site_loads(self.inputs.fields, last))
             .is_some_and(|loads| field_plans::reads_natively(loads) && !self.probes_field_misses(loads)
                 && !self.inherited_off_record(state, base, loads))
     }
@@ -62,7 +62,7 @@ impl Lowering<'_, '_> {
     /// Whether a reached instruction reads or stores a named field: only then does the body
     /// look at the receiver's record and the property arena at entry.
     pub(crate) fn accesses_fields(&self, instructions: &[WideInstruction]) -> bool {
-        instructions.iter().enumerate().any(|(pc, instruction)| self.facts.reached(pc) && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NamedFieldAccess))
+        instructions.iter().enumerate().any(|(pc, instruction)| self.analysis.facts.reached(pc) && quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NamedFieldAccess))
     }
 
     /// The entry facts of a body that never looks at the receiver's record: no object, no
@@ -86,7 +86,7 @@ impl Lowering<'_, '_> {
     /// to one retires this code rather than each run re-reading the member.
     /// `None` where the read is not one, or completes its frame or writes `this` besides.
     pub(crate) fn fold_native_member(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> Option<bool> {
-        let Some(&quench_runtime::vm::global_facts::GlobalRead::NativeMember { value, native, holder, folds, link, cell }) = self.global_reads.get(&pc) else { return None };
+        let Some(&quench_runtime::vm::global_facts::GlobalRead::NativeMember { value, native, holder, folds, link, cell }) = self.inputs.global_reads.get(&pc) else { return None };
         // A method read by name folds only where the receiver can hold no own member of that
         // name: a string primitive, whose members are its prototype's, or a direct array of no
         // named property whose prototype is the holder, or a Map or Set of no named property linked
@@ -98,25 +98,26 @@ impl Lowering<'_, '_> {
             Some(FieldLookup::Atom { base, .. }) => base.register_index().filter(|register| usize::from(*register) < state.values.len()),
             _ => None,
         };
-        let string = Type::language(quench_runtime::ValueType::String);
-        let string_method = matches!(native, quench_runtime::tier_surface::Native::StringCharCodeAt | quench_runtime::tier_surface::Native::StringCharAt);
         // A member of a global read by name (`Math.imul`) stands for the object the global's cell held. Code that holds the
         // cell folds the read under it; code that holds none (an offline region) reads the global live, so the read's
         // receiver is compared with that object once: after `Math = other` it leaves.
         let held_cell = folds && self.division().folds(BindingTime::Stable);
-        let live_cell = match (folds, cell, receiver) {
-            (true, Some(cell), Some(register)) if !held_cell => Some((register, cell.value)),
-            (true, Some(_), None) if !held_cell => return None,
-            _ => None,
-        };
-        let receiver = match (folds, receiver) {
-            (true, _) => None,
-            (false, Some(register)) if string_method && (string.is_subtype(state.values[usize::from(register)].value.ty) || state.values[usize::from(register)].value.ty.is_subtype(string)) => Some(register),
-            (false, Some(register)) if link != ReceiverLink::None => Some(register),
-            _ => return None,
-        };
+        let (receiver, live_cell) = read_receivers(state, (folds, cell, receiver), (native, link, held_cell))?;
         if !self.holds_holders() || instruction.returns_from_frame() || instruction.writes_current_this() { return None; }
         let exit = self.guard_exit_for(state, pc as u32, ExitFact::Shape);
+        self.guard_method_receiver(state, receiver, link, exit);
+        self.guard_cell(state, (cell, live_cell, held_cell), exit);
+        self.hold_holder_any(state, exit, holder);
+        let constant = self.identity_constant(value);
+        self.define(state, instruction.result_register(), constant, RegisterFact::definition(Type::immediate(value), Representation::Tagged));
+        Some(true)
+    }
+
+    /// Guards the receiver of a folded method read by the link its receiver proves: an array's or a collection's record
+    /// as the link names it, else a string primitive (a direct string, by its tag) the read's receiver is, when the
+    /// facts do not prove it one already.
+    fn guard_method_receiver(&mut self, state: &mut State, receiver: Option<Register>, link: ReceiverLink, exit: ir::Block) {
+        let string = Type::language(quench_runtime::ValueType::String);
         if let (Some(register), ReceiverLink::Array(link)) = (receiver, link) {
             let bits = self.tagged(state, register);
             let records = self.dispatch_word(std::mem::offset_of!(JsStepDispatch, head.array_record_base));
@@ -136,6 +137,11 @@ impl Lowering<'_, '_> {
             state.values[usize::from(register)] = RegisterFact { tagged: state.values[usize::from(register)].tagged,
                 ..RegisterFact::definition(string, Representation::Tagged) };
         }
+    }
+
+    /// Guards the global cell a folded method read names: a cell the code holds folds under its hold (`hold_global`), and
+    /// a cell it does not hold is read live, so the receiver's identity is compared with the object the cell held once.
+    fn guard_cell(&mut self, state: &mut State, (cell, live_cell, held_cell): (Option<StableCell>, Option<(Register, Value)>, bool), exit: ir::Block) {
         match (cell, live_cell) {
             (_, Some((register, object))) => {
                 let bits = self.tagged(state, register);
@@ -145,16 +151,12 @@ impl Lowering<'_, '_> {
             (Some(cell), None) if held_cell => self.hold_global(state, exit, cell.fact, (cell.global, cell.realm_offset)),
             _ => {}
         }
-        self.hold_holder_any(state, exit, holder);
-        let constant = self.identity_constant(value);
-        self.define(state, instruction.result_register(), constant, RegisterFact::definition(Type::immediate(value), Representation::Tagged));
-        Some(true)
     }
 
     pub(crate) fn fold_frozen_field(&mut self, state: &mut State, read: (quench_runtime::bytecode::FieldBase, FieldLookup),
         first: (Atom, u16), destination: Register, exit: ir::Block) -> bool {
         if !self.division().folds(quench_runtime::staged::division::FROZEN_FIELD) { return false; }
-        let Some(expected) = self.vm.frozen_fields.and_then(|fields| fields.get(&first.0)).copied() else { return false };
+        let Some(expected) = self.inputs.vm.frozen_fields.and_then(|fields| fields.get(&first.0)).copied() else { return false };
         let Some(actual) = self.field_value(state, read, &[first], HeldRead::default(), exit) else { return false };
         let same = self.is_identity(actual, expected);
         emit_js_guard(&mut self.builder, same, exit);
@@ -204,7 +206,7 @@ impl Lowering<'_, '_> {
         self.define(state, destination, value, RegisterFact::definition(described, Representation::Tagged));
         // A slot that has held doubles, read only by Number operations: prove Number here,
         // once, and keep the double view, so its arithmetic takes the double operation first.
-        if ty != Type::INT32 && number_read(self.program, self.fields, instruction)
+        if ty != Type::INT32 && number_read(self.inputs.program, self.inputs.fields, instruction)
             && self.demand_from(pc + 1, usize::from(destination)).numeric_only() {
             self.number(state, destination, exit);
         }
@@ -224,7 +226,7 @@ impl Lowering<'_, '_> {
     /// is left untyped, as `define_read_value` proves it where only Number operations read it.
     fn prove_held_slot(&mut self, state: &mut State, instruction: WideInstruction, (value, fresh): (ir::Value, bool),
         exit: ir::Block) -> Type {
-        let Some(ty) = held_slot_type(self.program, self.fields, instruction) else { return Type::ANY };
+        let Some(ty) = held_slot_type(self.inputs.program, self.inputs.fields, instruction) else { return Type::ANY };
         if fresh && (self.division().folds(BindingTime::Site) || self.closed_typed_read(instruction)) && self.reads_covered_slots(state, instruction) {
             self.hold_stable(state, exit);
         } else if ty == Type::INT32 {
@@ -243,8 +245,8 @@ impl Lowering<'_, '_> {
     /// (`NativeFieldLoad::closed_typed`): the closed world's field type, which the image's slot
     /// dependencies hold (`ahead_images::guard_dependencies`), retiring it where a store widens one.
     fn closed_typed_read(&self, instruction: WideInstruction) -> bool {
-        self.vm.closed.is_some() && self.helpers.links()
-            && last_read_site(self.program, instruction).and_then(|last| site_loads(self.fields, last))
+        self.inputs.vm.closed.is_some() && self.inputs.helpers.links()
+            && last_read_site(self.inputs.program, instruction).and_then(|last| site_loads(self.inputs.fields, last))
                 .is_some_and(|loads| !loads.is_empty() && loads.iter().all(|load| load.closed_typed()))
     }
 
@@ -264,21 +266,41 @@ impl Lowering<'_, '_> {
     /// through the slot the entry projected and its reads take the carried word, boxing nothing.
     pub(crate) fn carries_number(&self, field: &LoopField, instruction: WideInstruction, boundaries: &quench_runtime::dataflow::BitSet) -> bool {
         let Some(FieldLookup::Atom { cache_site, .. }) = instruction.field_lookup() else { return false };
-        let raw_slot = |site: u16| match site_loads(self.fields, site).map(Vec::as_slice) {
+        let raw_slot = |site: u16| match site_loads(self.inputs.fields, site).map(Vec::as_slice) {
             Some([load]) if load.holder.is_none() && load.valid() && !load.function_shape && load.raw_double => Some((load.shape, load.slot)),
             _ => None,
         };
         let Some(slot) = raw_slot(cache_site) else { return false };
-        let reads = field.reads.iter().all(|pc| match self.unit.instructions[*pc].field_lookup() {
+        let reads = field.reads.iter().all(|pc| match self.inputs.unit.instructions[*pc].field_lookup() {
             Some(FieldLookup::Atom { cache_site, .. }) => raw_slot(cache_site) == Some(slot),
             _ => false,
         });
         reads && field.stores.iter().all(|store| {
-            let instruction = self.unit.instructions[*store];
+            let instruction = self.inputs.unit.instructions[*store];
             raw_slot(instruction.cache_site_index()) == Some(slot)
-                && self.facts.before(*store, instruction.register_a(), &self.unit.instructions, boundaries,
-                    &self.program.constants, &writes, self.native_calls).is_subtype(Type::NUMBER)
+                && self.analysis.facts.before(*store, instruction.register_a(), &self.inputs.unit.instructions, boundaries,
+                    &self.inputs.program.constants, &writes, self.analysis.native_calls).is_subtype(Type::NUMBER)
         })
     }
 }
 
+/// The receiver a folded method read guards (`guard_method_receiver`), and the live cell it compares (`guard_cell`): a
+/// read that folds guards no receiver but a string method's string receiver or a linked receiver, and a live cell's
+/// receiver is the register the read's base names. `None` where the read does not fold.
+fn read_receivers(state: &State, (folds, cell, receiver): (bool, Option<StableCell>, Option<Register>),
+    (native, link, held_cell): (quench_runtime::tier_surface::Native, ReceiverLink, bool)) -> Option<(Option<Register>, Option<(Register, Value)>)> {
+    let string = Type::language(quench_runtime::ValueType::String);
+    let string_method = matches!(native, quench_runtime::tier_surface::Native::StringCharCodeAt | quench_runtime::tier_surface::Native::StringCharAt);
+    let live_cell = match (folds, cell, receiver) {
+        (true, Some(cell), Some(register)) if !held_cell => Some((register, cell.value)),
+        (true, Some(_), None) if !held_cell => return None,
+        _ => None,
+    };
+    let receiver = match (folds, receiver) {
+        (true, _) => None,
+        (false, Some(register)) if string_method && (string.is_subtype(state.values[usize::from(register)].value.ty) || state.values[usize::from(register)].value.ty.is_subtype(string)) => Some(register),
+        (false, Some(register)) if link != ReceiverLink::None => Some(register),
+        _ => return None,
+    };
+    Some((receiver, live_cell))
+}

@@ -25,7 +25,7 @@ impl Lowering<'_, '_> {
     /// result leaves int32 within `IntRange::WORD`, its operands are int32 or already words, and
     /// only an index reads it.
     pub(crate) fn index_math(&self, state: &State, pc: usize, instruction: WideInstruction) -> Option<IntRange> {
-        let range = self.ranges.index_range(pc)?;
+        let range = self.analysis.ranges.index_range(pc)?;
         let integral = |operand: Operand| match operand.kind() {
             Some(OperandKind::Register) => matches!(state.values[usize::from(operand.payload())].value.representation,
                 Representation::Int32 | Representation::Int64),
@@ -33,7 +33,7 @@ impl Lowering<'_, '_> {
             _ => false,
         };
         let read = self.demand_from(pc + 1, usize::from(instruction.result_register()));
-        (!self.left_here && !instruction.returns_from_frame() && integral(instruction.operand_b())
+        (!self.flow.left_here && !instruction.returns_from_frame() && integral(instruction.operand_b())
             && integral(instruction.operand_c()) && read.index_only()).then_some(range)
     }
 
@@ -62,13 +62,13 @@ impl Lowering<'_, '_> {
     /// which the element rows zero-extend.
     pub(crate) fn operand_index(&mut self, state: &mut State, operand: Operand, otherwise: ir::Block) -> Option<ir::Value> {
         let long = operand.register_index()
-            .and_then(|register| frame::held_long(&mut self.builder, &mut self.registers, state, register));
+            .and_then(|register| frame::held_long(&mut self.builder, &mut self.values.registers, state, register));
         long.or_else(|| self.operand_int(state, operand, otherwise))
     }
 
     /// An operand's integer value as a signed 64-bit word (`frame::operand_long`).
     fn operand_long(&mut self, state: &mut State, operand: Operand, otherwise: ir::Block) -> Option<ir::Value> {
-        frame::operand_long(&mut self.builder, &mut self.registers, state, &self.program.constants, operand, otherwise)
+        frame::operand_long(&mut self.builder, &mut self.values.registers, state, &self.inputs.program.constants, operand, otherwise)
     }
 
     /// Continues where the word `result` lies within `IntRange::EXACT`, else at `exit`.

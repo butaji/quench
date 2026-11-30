@@ -19,18 +19,18 @@ impl Lowering<'_, '_> {
 
     /// Whether the closed world proves inlined `frame`'s target (`closed_call`), which no entry admits either.
     pub(crate) fn closed_proves(&self, frame: usize) -> bool {
-        let Some(closed) = self.vm.closed else { return false };
-        let call = self.unit.frames[frame];
-        let caller = call.parent.map_or(self.function_id, |parent| self.unit.frames[parent].target.function);
+        let Some(closed) = self.inputs.vm.closed else { return false };
+        let call = self.inputs.unit.frames[frame];
+        let caller = call.parent.map_or(self.inputs.function_id, |parent| self.inputs.unit.frames[parent].target.function);
         call.target.callee == CalleeBinding::Function && closed.function_facts(caller).proven_call_target(call.call) == Some(call.target.function)
     }
 
     pub(crate) fn function_binding(&mut self, callee: ir::Value, function: u32) -> ir::Value {
-        let program = self.raw_load(Lane::I32, regions::dispatch(), self.payload, std::mem::offset_of!(JsStepDispatch, program_id) as i32);
+        let program = self.raw_load(Lane::I32, regions::dispatch(), self.values.payload, std::mem::offset_of!(JsStepDispatch, program_id) as i32);
         let program = self.raw_unary(Unary::ZeroExtend(Lane::I64), program);
         let probed = function != super::super::ROOT_FUNCTION_ID;
         let function = self.raw_const(Lane::I64, i64::from(function));
-        let admitted = if self.call_budget.is_some() && probed {
+        let admitted = if self.effects.call_budget.is_some() && probed {
             let (slow, join) = (self.builder.create_block(), self.builder.create_block());
             self.builder.set_cold_block(slow);
             let admitted = self.builder.append_block_param(join, types::I64);
@@ -38,16 +38,16 @@ impl Lowering<'_, '_> {
             let one = self.raw_const(Lane::I64, 1);
             self.branch_if(hit, (join, &[one]), (slow, &[]));
             self.builder.switch_to_block(slow);
-            let helper = self.helpers.target(&mut self.builder, LaneHelper::AdmittedFunctionBinding);
-            let called = emit_lane_helper_call(&mut self.builder, self.payload, helper, &[program, callee, function]);
+            let helper = self.inputs.helpers.target(&mut self.builder, LaneHelper::AdmittedFunctionBinding);
+            let called = emit_lane_helper_call(&mut self.builder, self.values.payload, helper, &[program, callee, function]);
             self.goto(join, &[called]);
             self.builder.switch_to_block(join);
             admitted
         } else {
-            let depth = self.unit.recovery_depth().max(1) as i64;
+            let depth = self.inputs.unit.recovery_depth().max(1) as i64;
             let depth = self.raw_const(Lane::I64, depth);
-            let helper = self.helpers.target(&mut self.builder, LaneHelper::FunctionBinding);
-            emit_lane_helper_call(&mut self.builder, self.payload, helper, &[program, callee, function, depth])
+            let helper = self.inputs.helpers.target(&mut self.builder, LaneHelper::FunctionBinding);
+            emit_lane_helper_call(&mut self.builder, self.values.payload, helper, &[program, callee, function, depth])
         };
         self.raw_compare_imm(Relation::NotEqual, admitted, 0)
     }
@@ -57,7 +57,7 @@ impl Lowering<'_, '_> {
     /// as `admitted_function_binding_in_lane` decides, without its call.
     fn cached_call_target(&mut self, program: ir::Value, callee: ir::Value, function: ir::Value) -> ir::Value {
         type Target = super::super::InLoopCallTarget;
-        let table = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, call_targets));
+        let table = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, call_targets));
         let slot = self.raw_binary_imm(Binary::And, callee, (super::super::CALL_TARGET_CACHE_SIZE - 1) as i64);
         let offset = self.raw_binary_imm(Binary::Mul, slot, std::mem::size_of::<Target>() as i64);
         let entry = self.raw_binary(Binary::Add, table, offset);
@@ -70,8 +70,8 @@ impl Lowering<'_, '_> {
         let bound = self.raw_compare(Relation::Equal, body, function);
         let hit = self.raw_binary(Binary::And, same, owned);
         let hit = self.raw_binary(Binary::And, hit, bound);
-        if self.fault_poll { return hit; }
-        let flag = self.interrupt;
+        if self.values.fault_poll { return hit; }
+        let flag = self.values.interrupt;
         let requested = self.raw_atomic_load(Lane::I8, regions::dispatch(), flag);
         let clear = self.raw_compare_imm(Relation::Equal, requested, 0);
         self.raw_binary(Binary::And, hit, clear)

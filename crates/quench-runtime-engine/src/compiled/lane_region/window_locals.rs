@@ -27,13 +27,13 @@ enum Access {
 impl Lowering<'_, '_> {
     /// The payload's environment storage word.
     pub(crate) fn environment_word(&mut self) -> ir::Value {
-        emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.environment_storage))
+        emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.environment_storage))
     }
 
     /// The storage word again, after an operation that made the environment.
     /// A numeric body (no entry facts) holds no environment word: its locals live in no window.
     pub(crate) fn reload_environment(&mut self) {
-        let Some(variable) = self.entry.as_ref().map(|entry| entry.environment) else { return };
+        let Some(variable) = self.flow.entry.as_ref().map(|entry| entry.environment) else { return };
         let word = self.environment_word();
         self.builder.def_var(variable, word);
     }
@@ -41,13 +41,12 @@ impl Lowering<'_, '_> {
     /// The slot and access of `instruction` where it reaches an environment-owned local of this body's function: a
     /// record of the caller, in a lane body (a loop region's payload names no storage), over registers the unit holds.
     fn window_access(&self, pc: usize, instruction: WideInstruction) -> Option<(u16, Access)> {
-        let function = self.program.function(self.function_id as usize);
+        let function = self.inputs.program.function(self.inputs.function_id as usize);
         if instruction.op().immediate_role() != quench_runtime::bytecode::ImmediateRole::LocalSlot { return None; }
         let slot = u16::try_from(instruction.local_slot()).ok()
-            .filter(|slot| super::super::base_region::env_owned(function, self.function_id, usize::from(*slot)))?;
-        let caller = matches!(self.unit.origins.get(pc), Some(Origin::Caller(_)));
-        if !(caller && self.body_entry() && self.completion.status_and_pc() && instruction.result_flags() == 0) { return None; }
-        let held = |register: Register| (register < self.unit.registers).then_some(register);
+            .filter(|slot| super::super::base_region::env_owned(function, self.inputs.function_id, usize::from(*slot)))?;
+        if !self.caller_window_at(pc, instruction) { return None; }
+        let held = |register: Register| (register < self.inputs.unit.registers).then_some(register);
         let access = match instruction.op().class() {
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadLocal) && !instruction.writes_numeric_local() => Access::Read(held(instruction.result_register())?),
             _ if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::StoreLocal) || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::StoreVarBinding) => self.store_access(function, instruction)?,
@@ -57,11 +56,18 @@ impl Lowering<'_, '_> {
         Some((slot, access))
     }
 
+    /// Whether the instruction at `pc` is a caller's window access a lane body can hold: its origin is the caller's, the body
+    /// enters at its entry, the completion is a status and PC, and the instruction sets no result flag.
+    fn caller_window_at(&self, pc: usize, instruction: WideInstruction) -> bool {
+        let caller = matches!(self.inputs.unit.origins.get(pc), Some(Origin::Caller(_)));
+        caller && self.body_entry() && self.analysis.completion.status_and_pc() && instruction.result_flags() == 0
+    }
+
     /// The store of `instruction` to a slot of `function`, over registers the unit holds. A function's Annex B store to its
     /// `var` binding (`StoreVarBinding`) is a store to the slot (`Function::window_reads_locals`); only a program's root
     /// stores through the global object.
     fn store_access(&self, function: &Function, instruction: WideInstruction) -> Option<Access> {
-        let held = |register: Register| (register < self.unit.registers).then_some(register);
+        let held = |register: Register| (register < self.inputs.unit.registers).then_some(register);
         let source = held(instruction.register_a())?;
         if function.is_self_binding_slot(instruction.local_slot()) { return None; }
         if quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::StoreVarBinding) {
@@ -83,7 +89,7 @@ impl Lowering<'_, '_> {
     pub(crate) fn window_step(&mut self, state: &mut State, pc: usize, instruction: WideInstruction) -> bool {
         let (slot, access) = self.window_access(pc, instruction).expect("a window row decodes");
         let miss = self.guard_exit(state, pc as u32);
-        let storage = self.builder.use_var(self.entry.as_ref().expect("entry facts").environment);
+        let storage = self.builder.use_var(self.flow.entry.as_ref().expect("entry facts").environment);
         let written = match access {
             Access::Write { source, .. } => Some(self.tagged(state, source)),
             Access::Read(_) | Access::Open => None,

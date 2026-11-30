@@ -133,7 +133,7 @@ impl Lowering<'_, '_> {
     /// The PC of the latest write of `register` before `pc`, within `pc`'s block.
     fn local_definition(&self, instructions: &[WideInstruction], pc: usize, register: Register) -> Option<usize> {
         let mut at = pc;
-        while at > 0 && self.blocks[at].is_none() {
+        while at > 0 && self.analysis.blocks[at].is_none() {
             at -= 1;
             if instructions[at].written_registers().any(|written| written == register) { return Some(at); }
         }
@@ -180,7 +180,7 @@ impl Lowering<'_, '_> {
         let registers: Vec<Register> = shape.bound.into_iter().chain(terms.clone().filter_map(Term::register)).collect();
         let floor = terms.filter_map(Term::hoisted).filter_map(|pc| nest.hoists.iter().find(|hoist| hoist.pc == pc))
             .map(|hoist| hoist.header).fold(array.header, usize::max);
-        nest.around(shape.pc).into_iter().find(|&span| span.0 >= floor && !self.generic.contains(&span.0)
+        nest.around(shape.pc).into_iter().find(|&span| span.0 >= floor && !self.inputs.generic.contains(&span.0)
             && nest.unwritten(span, &registers) && registers.iter().all(|register| self.int32_at(span.0, *register))
             && !(span.0..=span.1).any(|at| model.disturbs_lengths(at, nest.instructions[at], ranges.numeric_store(at))))
             .map(|(header, _)| header)
@@ -202,19 +202,19 @@ impl Lowering<'_, '_> {
     fn steps_by_one(&self, instruction: WideInstruction, counter: Register) -> bool {
         use quench_runtime::staged::{DecodeContext, NumberOperation, Operation};
         instruction.result_flags() == 0
-            && matches!(Operation::<ir::Value, EmitProof>::decode(instruction, DecodeContext::of(self.program)),
+            && matches!(Operation::<ir::Value, EmitProof>::decode(instruction, DecodeContext::of(self.inputs.program)),
                 Some(Operation::Number(NumberOperation::IncDec { destination, source, decrement: false, .. }))
                     if destination == counter && source == counter)
     }
 
     /// Whether the register holds an int32 on entry to the block led by `header`.
     fn int32_at(&self, header: usize, register: Register) -> bool {
-        self.facts.at(header).and_then(|types| types.get(usize::from(register))).is_some_and(|ty| ty.is_subtype(Type::INT32))
+        self.analysis.facts.at(header).and_then(|types| types.get(usize::from(register))).is_some_and(|ty| ty.is_subtype(Type::INT32))
     }
 
     /// The int32 `operand` is, where it is a constant one.
     pub(crate) fn int32_constant(&self, operand: Operand) -> Option<i32> {
-        let value = super::super::super::facts::constant_number(&self.program.constants, operand)?;
+        let value = super::super::super::facts::constant_number(&self.inputs.program.constants, operand)?;
         (value == f64::from(value as i32)).then_some(value as i32)
     }
 }

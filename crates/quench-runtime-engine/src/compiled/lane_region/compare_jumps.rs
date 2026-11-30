@@ -27,7 +27,7 @@ impl Lowering<'_, '_> {
         let Some(Operation::CompareJump { comparison, .. }) = self.compare_row(instruction) else {
             unreachable!("a comparison jump decodes")
         };
-        if let Some(pending) = self.pending_unit.take().filter(|pending| pending.pc == pc) {
+        if let Some(pending) = self.loops.pending_unit.take().filter(|pending| pending.pc == pc) {
             self.unit_compare_jump(state, pc, instruction, pending);
             return true;
         }
@@ -61,7 +61,7 @@ impl Lowering<'_, '_> {
     fn strict_equality_jump(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, comparison: Comparison) -> bool {
         let Comparison::Equality { strict: true, negated } = comparison else { return false };
         let (left, right) = (instruction.operand_b(), instruction.operand_c());
-        if self.hoisted.contains_key(&pc) || self.helpers.is_numeric() || self.numbers_typed(state, left, right)
+        if self.hoists.hoisted.contains_key(&pc) || self.inputs.helpers.is_numeric() || self.numbers_typed(state, left, right)
             || !(self.operand_supported(left) && self.operand_supported(right)) {
             return false;
         }
@@ -81,7 +81,7 @@ impl Lowering<'_, '_> {
     fn nullish_test(&self, state: &State, instruction: WideInstruction) -> Option<(Comparison, [Operand; 2])> {
         let register_type = |register: Register| state.values[usize::from(register)].value.ty;
         let NullishComparison { source, expected, strict, negated } =
-            nullish_comparison(&self.program.constants, instruction, register_type)?;
+            nullish_comparison(&self.inputs.program.constants, instruction, register_type)?;
         let (b, c) = (instruction.operand_b(), instruction.operand_c());
         let other = if c.register_index() == Some(source) { b } else { c };
         Some((Comparison::Nullish { expected: nullish_of(expected)?, strict, negated }, [Operand::register(source), other]))
@@ -91,14 +91,14 @@ impl Lowering<'_, '_> {
     /// facts to prove, a constant's is known.
     pub(crate) fn numbers_supported(&self, left: Operand, right: Operand) -> bool {
         [left, right].iter().all(|operand| operand.kind() != Some(OperandKind::Constant)
-            || super::super::facts::operand_type(&self.program.constants, *operand, |_| Type::ANY).is_subtype(Type::NUMBER))
+            || super::super::facts::operand_type(&self.inputs.program.constants, *operand, |_| Type::ANY).is_subtype(Type::NUMBER))
     }
 
     /// The Number domain the facts prove of two operands: int32 where both are, binary64 where a
     /// register holds an unboxed one; `None` where only their tags type them.
     pub(crate) fn number_domain(&self, state: &State, left: Operand, right: Operand) -> Option<Domain> {
         let integer = [left, right].iter().all(|operand| super::super::facts::operand_type(
-            &self.program.constants, *operand, |register| state.values[usize::from(register)].value.ty)
+            &self.inputs.program.constants, *operand, |register| state.values[usize::from(register)].value.ty)
             .is_subtype(Type::INT32));
         let tagged = |operand: &Operand| operand.register_index()
             .is_none_or(|register| state.values[usize::from(register)].value.representation == Representation::Tagged);
@@ -116,15 +116,13 @@ impl Lowering<'_, '_> {
         let [left, right] = operands;
         if !(self.operand_supported(left) && self.operand_supported(right)) { return None; }
         let domain = self.number_domain(state, left, right).unwrap_or(Domain::Float64);
-        let helpers = !self.helpers.is_numeric();
+        let helpers = !self.inputs.helpers.is_numeric();
         let numberless = [left, right].iter().filter_map(|operand| operand.register_index())
             .any(|register| super::super::facts::numberless(state.values[usize::from(register)].value.ty));
         match comparison.by_vm() {
             // A relation of a register the facts prove is no Number: the VM's decision, whose
             // operands are registers (a constant operand leaves the jump to the exact path).
-            Comparison::Relation { .. } if numberless && helpers
-                && [left, right].iter().all(|operand| operand.register_index().is_some()) =>
-                Some(Comparison::Decided(operator)),
+            Comparison::Relation { .. } if vm_decides(numberless, helpers, [left, right]) => Some(Comparison::Decided(operator)),
             Comparison::Relation { relation, .. } if self.numbers_supported(left, right) =>
                 Some(Comparison::Relation { relation, domain }),
             Comparison::Equality { negated, .. } if self.numbers_typed(state, left, right) => Some(Comparison::Relation {
@@ -137,14 +135,14 @@ impl Lowering<'_, '_> {
 
     /// Whether both operands are typed Numbers: a register by its facts, a constant by its value.
     fn numbers_typed(&self, state: &State, left: Operand, right: Operand) -> bool {
-        [left, right].iter().all(|operand| super::super::facts::operand_type(&self.program.constants, *operand,
+        [left, right].iter().all(|operand| super::super::facts::operand_type(&self.inputs.program.constants, *operand,
             |register| state.values[usize::from(register)].value.ty).is_subtype(Type::NUMBER))
     }
 
     /// A relation jump: the staged step of the comparison its operands settle on. Whether it
     /// lowered.
     fn relation_jump(&mut self, state: &mut State, pc: usize, instruction: WideInstruction, comparison: Comparison) -> bool {
-        if let Some(read) = self.hoisted.get(&pc).copied() {
+        if let Some(read) = self.hoists.hoisted.get(&pc).copied() {
             self.decided_jump(state, pc, instruction, read.value);
             return true;
         }
@@ -186,4 +184,10 @@ impl Lowering<'_, '_> {
         if comparison.runs_guest_code() { state.call_effect(); }
         self.continue_branch(state, pc, target, taken, fall);
     }
+}
+
+/// Whether the VM's helper decides a relation whose operands the facts prove are no Numbers (`numberless`), in a region
+/// with helpers, when both operands are registers (a constant operand leaves the jump to the exact path).
+fn vm_decides(numberless: bool, helpers: bool, operands: [Operand; 2]) -> bool {
+    numberless && helpers && operands.iter().all(|operand| operand.register_index().is_some())
 }

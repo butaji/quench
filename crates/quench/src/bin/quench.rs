@@ -92,6 +92,11 @@ static LIMIT_THREAD_CACHE: extern "C" fn(
 
 quench::install_process_start!();
 
+/// The arguments of a `-o <file>` pair, which `compile_command` looks for.
+const ARGUMENT_PAIR: usize = 2;
+/// The status of a run whose result file could not be written.
+const RESULT_WRITE_FAILURE_STATUS: u8 = 2;
+
 /// The C runtime's entry, in place of the Rust runtime's start, which reads `/proc/self/maps`
 /// for the main thread's stack guard (115K instructions and ten system calls of a P0 start's
 /// 1.7M, 2026-11-29). The rest of that start the CLI does itself: the standard descriptors
@@ -114,24 +119,41 @@ fn run() -> std::process::ExitCode {
         return std::process::ExitCode::FAILURE;
     }
     let arguments: Vec<_> = std::env::args().skip(1).collect();
-    // `compile` is the AOT compile command; `--build-aot` is an alias of it.
-    let result = if let Some(result) = quench::qimg::route(&arguments) {
-        result
-    } else if arguments.first().is_some_and(|argument| argument == "compile" || argument == "--build-aot") {
-        // `-o <x>.qimg` records the images into a file the VM loads (`qimg`); any other output is an
-        // executable the object linker builds (`aot::cli`). Both lower through the one image driver (`aot_image::lower`).
-        let qimg = arguments.windows(2).any(|pair| pair[0] == "-o" && pair[1].ends_with(quench::qimg::EXTENSION));
-        if qimg { quench::qimg::compile(arguments.into_iter().skip(1).collect()) } else { quench::aot::cli::run(arguments.into_iter().skip(1).collect()) }
-    } else {
-        quench::shared_run::run_shared_cli(arguments)
-    };
-    let status = match result {
+    let status = match dispatch(arguments) {
         Ok(status) => status,
         Err(error) => {
             eprintln!("{error}");
             std::process::ExitCode::FAILURE
         }
     };
+    record_test_case_result(status)
+}
+
+/// Runs the command the arguments name: a `qimg` route, the AOT compile command, or the CLI.
+fn dispatch(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
+    if let Some(result) = quench::qimg::route(&arguments) {
+        return result;
+    }
+    if arguments.first().is_some_and(|argument| argument == "compile" || argument == "--build-aot") {
+        return compile_command(arguments);
+    }
+    quench::shared_run::run_shared_cli(arguments)
+}
+
+/// `compile` is the AOT compile command; `--build-aot` is an alias of it.
+fn compile_command(arguments: Vec<String>) -> Result<std::process::ExitCode, String> {
+    // `-o <x>.qimg` records the images into a file the VM loads (`qimg`); any other output is an
+    // executable the object linker builds (`aot::cli`). Both lower through the one image driver (`aot_image::lower`).
+    let qimg = arguments.windows(ARGUMENT_PAIR).any(|pair| pair[0] == "-o" && pair[1].ends_with(quench::qimg::EXTENSION));
+    if qimg {
+        quench::qimg::compile(arguments.into_iter().skip(1).collect())
+    } else {
+        quench::aot::cli::run(arguments.into_iter().skip(1).collect())
+    }
+}
+
+/// Records a run's outcome in the private result file a harness names, when it names one.
+fn record_test_case_result(status: std::process::ExitCode) -> std::process::ExitCode {
     // A parallel fixture may replace itself with process.execve(process.execPath).
     // Preserve the harness's private result channel across that replacement.
     if let Some(result_path) = std::env::var_os("QUENCH_NODE_TEST_CASE_RESULT") {
@@ -142,7 +164,7 @@ fn run() -> std::process::ExitCode {
         };
         if let Err(error) = std::fs::write(result_path, result) {
             eprintln!("write replaced Node worker result: {error}");
-            return std::process::ExitCode::from(2);
+            return std::process::ExitCode::from(RESULT_WRITE_FAILURE_STATUS);
         }
     }
     status

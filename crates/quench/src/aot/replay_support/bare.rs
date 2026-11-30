@@ -53,6 +53,9 @@ static mut ENVIRONMENT: *const *const u8 = core::ptr::null();
 /// The process's arguments and their count, as its start's stack held them (`start`).
 static mut ARGUMENTS: *const *const u8 = core::ptr::null();
 static mut ARGUMENT_COUNT: usize = 0;
+/// The start stack's words besides the argument pointers: the argument count and the null that
+/// ends the argument list.
+const START_STACK_ARGUMENT_FRAME_WORDS: usize = 2;
 
 /// The process starts here, its stack holding the argument count, the arguments, a null, the
 /// environment and a null; `start` runs the image's entry and exits with its status.
@@ -84,7 +87,7 @@ unsafe extern "C" fn start(stack: *const usize) -> ! {
         let arguments = *stack;
         ARGUMENT_COUNT = arguments;
         ARGUMENTS = stack.add(1).cast();
-        ENVIRONMENT = stack.add(arguments + 2).cast();
+        ENVIRONMENT = stack.add(arguments + START_STACK_ARGUMENT_FRAME_WORDS).cast();
         let status = main();
         syscall(call::EXIT_GROUP, status as usize, 0, 0, 0);
     }

@@ -13,8 +13,8 @@ impl Lowering<'_, '_> {
     /// definitions (`ARRAY_LITERAL_WINDOW`): the definitions the allocation of an array
     /// literal makes with it.
     fn straight_following(&self, pc: usize) -> &[WideInstruction] {
-        let after = self.unit.instructions.get(pc + 1..).unwrap_or_default();
-        let run = (pc + 1..).zip(after).take(ARRAY_LITERAL_WINDOW).take_while(|(at, _)| self.blocks[*at].is_none()).count();
+        let after = self.inputs.unit.instructions.get(pc + 1..).unwrap_or_default();
+        let run = (pc + 1..).zip(after).take(ARRAY_LITERAL_WINDOW).take_while(|(at, _)| self.analysis.blocks[*at].is_none()).count();
         &after[..run]
     }
 
@@ -26,11 +26,11 @@ impl Lowering<'_, '_> {
     pub(crate) fn allocation_row(&self, pc: usize, instruction: WideInstruction) -> bool {
         let Some((_, allocation)) = Allocation::decode(instruction, self.straight_following(pc)) else { return false };
         let inside = |window: quench_runtime::bytecode::RegisterWindow|
-            u32::from(window.base) + u32::from(window.count) <= u32::from(self.unit.registers);
-        let callers = matches!(self.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)));
-        let plain = instruction.result_flags() == 0 && self.completion.status_and_pc();
+            u32::from(window.base) + u32::from(window.count) <= u32::from(self.inputs.unit.registers);
+        let callers = matches!(self.inputs.unit.origins.get(pc), Some(super::super::lane_unit::Origin::Caller(_)));
+        let plain = instruction.result_flags() == 0 && self.analysis.completion.status_and_pc();
         match allocation {
-            Allocation::ArrayOf { elements } => elements.registers().iter().all(|register| *register < self.unit.registers)
+            Allocation::ArrayOf { elements } => elements.registers().iter().all(|register| *register < self.inputs.unit.registers)
                 && self.literal_completes(instruction, pc),
             Allocation::Array { .. } | Allocation::RegExp { .. } | Allocation::Empty | Allocation::ConstArray { .. } | Allocation::ObjectPair { .. } =>
                 self.literal_completes(instruction, pc),
@@ -62,8 +62,8 @@ impl Lowering<'_, '_> {
     /// The `count` element definitions after `pc` that the array literal's allocation made.
     fn consume_definitions(&mut self, pc: usize, count: usize) {
         for definition in pc + 1..=pc + count {
-            self.consumed.insert(definition);
+            self.flow.consumed.insert(definition);
         }
-        self.native += count;
+        self.effects.native += count;
     }
 }

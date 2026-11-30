@@ -88,21 +88,21 @@ pub(crate) fn atom_symbol(builder: &mut FunctionBuilder<'_>, atom: u32) -> ir::V
 impl Lowering<'_, '_> {
     /// The word of `atom`: its id now for a live lowering, its symbol for a linking one.
     pub(crate) fn atom_word(&mut self, atom: u32) -> ir::Value {
-        self.helpers.atom_word(&mut self.builder, atom)
+        self.inputs.helpers.atom_word(&mut self.builder, atom)
     }
 
     /// Whether no method cache names `atom`, from the payload's atom bits.
     pub(crate) fn atom_unnamed(&mut self, atom: u32) -> ir::Value {
-        if !self.helpers.links() { return super::super::general_store::emit_atom_unnamed(&mut self.builder, self.payload, atom); }
-        let words = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atoms));
-        let length = emit_js_payload_word(&mut self.builder, self.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atom_words));
+        if !self.inputs.helpers.links() { return super::super::general_store::emit_atom_unnamed(&mut self.builder, self.values.payload, atom); }
+        let words = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atoms));
+        let length = emit_js_payload_word(&mut self.builder, self.values.payload, std::mem::offset_of!(JsStepDispatch, head.method_cache_atom_words));
         let atom = self.atom_word(atom);
         crate::symbol_words::atom_unnamed(&mut self.builder, (words, length), atom)
     }
 
     /// The address of `kind` for `key`, which is `live` now (`address`).
     pub(crate) fn reloc(&mut self, kind: RelocKind, key: u32, live: u64) -> ir::Value {
-        address(self.helpers, &mut self.builder, kind, key, live)
+        address(self.inputs.helpers, &mut self.builder, kind, key, live)
     }
 }
 

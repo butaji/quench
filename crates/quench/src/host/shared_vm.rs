@@ -5,6 +5,8 @@ use super::NodeHost;
 use quench_runtime::{HostCallback, HostFunctionDescriptor, NativeContext, RootedError, SystemHost};
 
 pub(crate) mod commonjs;
+mod module_sources;
+use module_sources::{builtin_module_source, module_file_text};
 pub(crate) mod commonjs_exports;
 mod esm_errors;
 pub(crate) mod typescript_files;
@@ -635,6 +637,25 @@ impl NodeHost {
         Ok(module)
     }
 
+    /// The location `specifier` resolves to from `referrer`, which Node's loader caches as a
+    /// resolution (`ModuleLoader#resolveCache`): `None` when the import has none to load.
+    fn cached_import_location(
+        &mut self, referrer: &str, specifier: &str, from_require: bool,
+    ) -> Result<Option<std::rc::Rc<ImportLocation>>, quench_runtime::ModuleLoadError> {
+        if let Some(location) = self.resolved_imports.get(referrer).and_then(|imports| imports.get(specifier)) {
+            return Ok(Some(std::rc::Rc::clone(location)));
+        }
+        let Some(location) = self.import_location(referrer, specifier, from_require)? else {
+            return Ok(None);
+        };
+        let location = std::rc::Rc::new(location);
+        self.resolved_imports
+            .entry(referrer.into())
+            .or_default()
+            .insert(specifier.into(), std::rc::Rc::clone(&location));
+        Ok(Some(location))
+    }
+
     /// Node's source/interop policy for a resolved import; frozen images use its
     /// compiler-captured result through the same host contract.
     fn resolve_filesystem_import(
@@ -652,56 +673,14 @@ impl NodeHost {
             return Err(error);
         }
         if builtin {
-            let exports = builtin_export_names(builtin_name);
-            let require_specifier = format!("node:{builtin_name}");
-            let mut source = format!(
-                "const __quenchModule = globalThis[\"\\0quench:require\"]({});\nexport default __quenchModule;\n",
-                serde_json::to_string(&require_specifier).map_err(|error| error.to_string())?
-            );
-            // lib/internal/bootstrap/realm.js `syncExports`: each name is read with `getOwn`,
-            // in the order the module lists its own keys (`builtin_export_values`). A member
-            // still a pending lazy data property is bound to its pending value instead, and
-            // the listener gives the binding the member's value when its group materializes.
-            let assignments: String = exports
-                .iter()
-                .enumerate()
-                .map(|(index, name)| format!("case {index}: {name} = value; break; "))
-                .collect();
-            source.push_str(&format!(
-                "const __quenchExports = globalThis[{}](__quenchModule, {}, (index, value) => {{ switch (index) {{ {assignments}}} }});\n",
-                serde_json::to_string(crate::host::shared_vm::commonjs::BUILTIN_EXPORT_VALUES)
-                    .map_err(|error| error.to_string())?,
-                serde_json::to_string(exports).map_err(|error| error.to_string())?
-            ));
-            for (index, name) in exports.iter().enumerate() {
-                source.push_str(&format!("export let {name} = __quenchExports[{index}];\n"));
-            }
-            return Ok(Some(quench_runtime::ModuleSource::text(
-                format!("node:quench-builtin/{builtin_name}"),
-                source,
-            )));
+            return builtin_module_source(builtin_name).map(Some);
         }
 
         // Each (referrer, specifier) resolves to one location, as Node's loader caches a
         // resolution (`ModuleLoader#resolveCache`); module linking asks for each request in
         // several of its phases.
-        let location = match self
-            .resolved_imports
-            .get(referrer)
-            .and_then(|imports| imports.get(specifier))
-        {
-            Some(location) => std::rc::Rc::clone(location),
-            None => {
-                let Some(location) = self.import_location(referrer, specifier, from_require)? else {
-                    return Ok(None);
-                };
-                let location = std::rc::Rc::new(location);
-                self.resolved_imports
-                    .entry(referrer.into())
-                    .or_default()
-                    .insert(specifier.into(), std::rc::Rc::clone(&location));
-                location
-            }
+        let Some(location) = self.cached_import_location(referrer, specifier, from_require)? else {
+            return Ok(None);
         };
         let (path, name) = (location.path.clone(), location.name.clone());
         let bytes = std::fs::read(&path).map_err(|error| match error.kind() {
@@ -744,10 +723,7 @@ impl NodeHost {
             .and_then(|value| value.to_str())
             .unwrap_or("");
         if extension == "wasm" {
-            self.record_module_bytes(path, quench_runtime::SourceKind::Module, &bytes).map_err(|error| error.to_string())?;
-            // Node's `wasm` format: the module record is a facade over the instance.
-            let source = esm_wasm::facade(&name, path, &bytes)?;
-            return Ok(quench_runtime::ModuleSource::text(name, source));
+            return self.wasm_module_source(path, name, &bytes);
         }
         // Detection-first on purpose: a CommonJS file's module source is a facade over
         // `require`, so its goal is needed before anything is compiled (compile-first would
@@ -759,42 +735,9 @@ impl NodeHost {
         let source = if extension == "json" {
             commonjs::source_text(&bytes).into_owned()
         } else if kind == quench_runtime::SourceKind::Module {
-            let source = String::from_utf8(bytes)
-                .map_err(|error| format!("module {} is not UTF-8: {error}", path.display()))?;
-            if TypeScriptFile::of_extension(extension).is_some_and(TypeScriptFile::loads_as_module) {
-                crate::host::ts_checker::prepare(path, &source, 0..source.len(), 0);
-            }
-            source
+            module_file_text(path, extension, bytes)?
         } else {
-            self.record_module_resolution(path, &path.to_string_lossy(), path)?;
-            let filename = serde_json::to_string(&path.to_string_lossy())
-                .map_err(|error| error.to_string())?;
-            let mut source = format!(
-                "import {{ createRequire as __quenchCreateRequire }} from 'node:module';\nconst __quenchRequire = __quenchCreateRequire({filename});\nconst __quenchModule = __quenchRequire({filename});\nexport default __quenchModule;\n"
-            );
-            source.push_str("export { __quenchModule as 'module.exports' };\n");
-            for (index, export) in
-                commonjs_exports::names(path, &commonjs::source_text(&bytes))
-                    .into_iter()
-                    .enumerate()
-            {
-                let local = format!("__quenchExport{index}");
-                source.push_str("const ");
-                source.push_str(&local);
-                source.push_str(" = __quenchModule[");
-                source.push_str(
-                    &serde_json::to_string(&export).map_err(|error| error.to_string())?,
-                );
-                source.push_str("];\n");
-                source.push_str("export { ");
-                source.push_str(&local);
-                source.push_str(" as ");
-                source.push_str(
-                    &serde_json::to_string(&export).map_err(|error| error.to_string())?,
-                );
-                source.push_str(" };\n");
-            }
-            source
+            self.commonjs_facade(path, &bytes)?
         };
         // Node exposes no module's bytes: it rejects `type: "bytes"` and has source-phase
         // objects only for WebAssembly. So a CommonJS or JSON interop wrapper keeps only the
@@ -802,6 +745,52 @@ impl NodeHost {
         Ok(quench_runtime::ModuleSource::text(name, source).with_typescript(
             kind == quench_runtime::SourceKind::Module && TypeScriptFile::of_extension(extension).is_some_and(TypeScriptFile::loads_as_module),
         ))
+    }
+
+    /// The module of a WebAssembly file: a facade over its instance.
+    fn wasm_module_source(
+        &mut self, path: &std::path::Path, name: String, bytes: &[u8],
+    ) -> Result<quench_runtime::ModuleSource, quench_runtime::ModuleLoadError> {
+        self.record_module_bytes(path, quench_runtime::SourceKind::Module, bytes).map_err(|error| error.to_string())?;
+        // Node's `wasm` format: the module record is a facade over the instance.
+        let source = esm_wasm::facade(&name, path, bytes)?;
+        Ok(quench_runtime::ModuleSource::text(name, source))
+    }
+
+    /// The facade a CommonJS file's module source is: its `module.exports`, and each export it
+    /// names as a live binding.
+    fn commonjs_facade(
+        &mut self, path: &std::path::Path, bytes: &[u8],
+    ) -> Result<String, quench_runtime::ModuleLoadError> {
+        self.record_module_resolution(path, &path.to_string_lossy(), path)?;
+        let filename = serde_json::to_string(&path.to_string_lossy())
+            .map_err(|error| error.to_string())?;
+        let mut source = format!(
+            "import {{ createRequire as __quenchCreateRequire }} from 'node:module';\nconst __quenchRequire = __quenchCreateRequire({filename});\nconst __quenchModule = __quenchRequire({filename});\nexport default __quenchModule;\n"
+        );
+        source.push_str("export { __quenchModule as 'module.exports' };\n");
+        for (index, export) in
+            commonjs_exports::names(path, &commonjs::source_text(bytes))
+                .into_iter()
+                .enumerate()
+        {
+            let local = format!("__quenchExport{index}");
+            source.push_str("const ");
+            source.push_str(&local);
+            source.push_str(" = __quenchModule[");
+            source.push_str(
+                &serde_json::to_string(&export).map_err(|error| error.to_string())?,
+            );
+            source.push_str("];\n");
+            source.push_str("export { ");
+            source.push_str(&local);
+            source.push_str(" as ");
+            source.push_str(
+                &serde_json::to_string(&export).map_err(|error| error.to_string())?,
+            );
+            source.push_str(" };\n");
+        }
+        Ok(source)
     }
 }
 

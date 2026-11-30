@@ -12,6 +12,30 @@ use quench_runtime::tier_surface::Native;
 use quench_runtime::staged::data_view::{self, DataViewElement, DataViewWords};
 use super::builtin_calls::continues;
 
+/// The arguments a DataView setter takes: its offset and its value.
+const SETTER_ARGUMENTS: u16 = 2;
+
+/// Each DataView getter and setter of a fixed-width element (not Float16 or BigInt), with the element it reads or writes
+/// and whether it sets.
+const CALLS: [(Native, DataViewElement, bool); 16] = [
+    (Native::DataViewGetInt8, DataViewElement::Int8, false),
+    (Native::DataViewGetUint8, DataViewElement::Uint8, false),
+    (Native::DataViewGetInt16, DataViewElement::Int16, false),
+    (Native::DataViewGetUint16, DataViewElement::Uint16, false),
+    (Native::DataViewGetInt32, DataViewElement::Int32, false),
+    (Native::DataViewGetUint32, DataViewElement::Uint32, false),
+    (Native::DataViewGetFloat32, DataViewElement::Float32, false),
+    (Native::DataViewGetFloat64, DataViewElement::Float64, false),
+    (Native::DataViewSetInt8, DataViewElement::Int8, true),
+    (Native::DataViewSetUint8, DataViewElement::Uint8, true),
+    (Native::DataViewSetInt16, DataViewElement::Int16, true),
+    (Native::DataViewSetUint16, DataViewElement::Uint16, true),
+    (Native::DataViewSetInt32, DataViewElement::Int32, true),
+    (Native::DataViewSetUint32, DataViewElement::Uint32, true),
+    (Native::DataViewSetFloat32, DataViewElement::Float32, true),
+    (Native::DataViewSetFloat64, DataViewElement::Float64, true),
+];
+
 /// A DataView getter or setter of a fixed-width element, by its element kind and direction.
 #[derive(Clone, Copy)]
 pub(crate) struct DataViewCall {
@@ -22,31 +46,12 @@ pub(crate) struct DataViewCall {
 impl DataViewCall {
     /// The getter or setter `native` is, where it reads or writes a fixed-width element (not Float16 or BigInt).
     pub(crate) fn of(native: Native) -> Option<Self> {
-        let (element, setter) = match native {
-            Native::DataViewGetInt8 => (DataViewElement::Int8, false),
-            Native::DataViewGetUint8 => (DataViewElement::Uint8, false),
-            Native::DataViewGetInt16 => (DataViewElement::Int16, false),
-            Native::DataViewGetUint16 => (DataViewElement::Uint16, false),
-            Native::DataViewGetInt32 => (DataViewElement::Int32, false),
-            Native::DataViewGetUint32 => (DataViewElement::Uint32, false),
-            Native::DataViewGetFloat32 => (DataViewElement::Float32, false),
-            Native::DataViewGetFloat64 => (DataViewElement::Float64, false),
-            Native::DataViewSetInt8 => (DataViewElement::Int8, true),
-            Native::DataViewSetUint8 => (DataViewElement::Uint8, true),
-            Native::DataViewSetInt16 => (DataViewElement::Int16, true),
-            Native::DataViewSetUint16 => (DataViewElement::Uint16, true),
-            Native::DataViewSetInt32 => (DataViewElement::Int32, true),
-            Native::DataViewSetUint32 => (DataViewElement::Uint32, true),
-            Native::DataViewSetFloat32 => (DataViewElement::Float32, true),
-            Native::DataViewSetFloat64 => (DataViewElement::Float64, true),
-            _ => return None,
-        };
-        Some(Self { element, setter })
+        CALLS.iter().find(|(call, _, _)| *call == native).map(|&(_, element, setter)| Self { element, setter })
     }
 
     /// The arguments the call takes at least: an offset, and for a setter the value after it.
     pub(crate) const fn required(self) -> u16 {
-        if self.setter { 2 } else { 1 }
+        if self.setter { SETTER_ARGUMENTS } else { 1 }
     }
 
     /// Whether a call passing `count` arguments runs inline: the required ones, and the endianness flag after them.
@@ -66,27 +71,14 @@ impl Lowering<'_, '_> {
         let index = self.int(state, window, exit);
         let index = self.raw_unary(Unary::ZeroExtend(Lane::I64), index);
         let value = call.setter.then(|| self.number(state, window + 1, exit));
-        let flag = (argc == call.required() + 1).then(|| self.tagged(state, window + if call.setter { 2 } else { 1 }));
+        let flag = (argc == call.required() + 1).then(|| self.tagged(state, window + if call.setter { SETTER_ARGUMENTS } else { 1 }));
         let bits = self.tagged(state, receiver);
         let writable = call.setter;
 
         // The view's proof on the call's entry, and where it fails the slow arm publishes the record and proves again.
         let view = self.data_view_proof(bits, writable, exit);
         let mut stage = super::super::object_slots::emit(&mut self.builder);
-        let little = match flag {
-            Some(flag) => {
-                // The flag is a Boolean (ToBoolean reads nothing of any other value): anything else leaves to the VM.
-                let yes = stage.eq_imm(flag, Value::TRUE.to_bits());
-                let no = stage.eq_imm(flag, Value::FALSE.to_bits());
-                let boolean = stage.any(yes, no);
-                continues(stage.guard(boolean, exit));
-                yes
-            }
-            None => {
-                let zero = stage.constant(0);
-                stage.eq_imm(zero, 1u64)
-            }
-        };
+        let little = little_endian(&mut stage, flag, exit);
         match value {
             None => {
                 let number = continues(data_view::data_view_read(&mut stage, view, index, call.element, little, exit));
@@ -130,5 +122,24 @@ impl Lowering<'_, '_> {
             .expect("the emit stage continues past its guards");
         self.builder.def_var(values, view.values);
         self.builder.def_var(length, view.length);
+    }
+}
+
+/// The endianness flag of a DataView access, as a word that is 1 for little-endian: the call's flag if it passes one, else
+/// big-endian.
+fn little_endian(stage: &mut super::super::object_slots::Emit<'_, '_>, flag: Option<ir::Value>, exit: ir::Block) -> ir::Value {
+    match flag {
+        Some(flag) => {
+            // The flag is a Boolean (ToBoolean reads nothing of any other value): anything else leaves to the VM.
+            let yes = stage.eq_imm(flag, Value::TRUE.to_bits());
+            let no = stage.eq_imm(flag, Value::FALSE.to_bits());
+            let boolean = stage.any(yes, no);
+            continues(stage.guard(boolean, exit));
+            yes
+        }
+        None => {
+            let zero = stage.constant(0);
+            stage.eq_imm(zero, 1u64)
+        }
     }
 }

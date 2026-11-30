@@ -16,11 +16,11 @@ impl Lowering<'_, '_> {
     /// or a return, or a `Binary` or equality whose operands the facts prove Numbers, which the lane
     /// lowers inline (a residual with no call-out); any other instruction may.
     pub(crate) fn arrays_stay_put(&self, leaders: &quench_runtime::dataflow::BitSet, writes: &dyn Fn(WideInstruction) -> super::super::facts::Writes) -> bool {
-        let instructions = &self.unit.instructions;
-        let number = |pc: usize, register: Register| self.facts.before(pc, register, instructions, leaders,
-            &self.program.constants, writes, self.native_calls).is_subtype(Type::NUMBER);
-        let untyped: Vec<Constant> = self.program.constants.iter().map(|_| Constant::untyped(Value::UNDEFINED)).collect();
-        let context = quench_runtime::staged::DecodeContext { constants: &untyped, ..quench_runtime::staged::DecodeContext::of(self.program) };
+        let instructions = &self.inputs.unit.instructions;
+        let number = |pc: usize, register: Register| self.analysis.facts.before(pc, register, instructions, leaders,
+            &self.inputs.program.constants, writes, self.analysis.native_calls).is_subtype(Type::NUMBER);
+        let untyped: Vec<Constant> = self.inputs.program.constants.iter().map(|_| Constant::untyped(Value::UNDEFINED)).collect();
+        let context = quench_runtime::staged::DecodeContext { constants: &untyped, ..quench_runtime::staged::DecodeContext::of(self.inputs.program) };
         instructions.iter().enumerate().all(|(pc, instruction)| {
             if matches!(crate::compiled::decoded(instruction), Some(quench_runtime::staged::Operation::Return { .. })) { return true; }
             let decoded = Operation::<ir::Value, EmitProof>::decode(*instruction, context);

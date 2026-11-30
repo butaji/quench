@@ -25,6 +25,10 @@ const OPENSSL_MAJOR_SHIFT: u32 = 28;
 const OPENSSL_MINOR_SHIFT: u32 = 20;
 const OPENSSL_PATCH_SHIFT: u32 = 4;
 const OPENSSL_FIELD_MASK: u64 = 0xff;
+/// The radix of `DEP_OPENSSL_VERSION_NUMBER`, which the `openssl` build script writes in hexadecimal.
+const HEX_RADIX: u32 = 16;
+/// The first OpenSSL version number with the provider interface (OpenSSL 3.0.0).
+const OPENSSL_PROVIDER_VERSION_NUMBER: u64 = 0x3000_0000;
 
 /// Set to `off` to link without the trained symbol order: a build whose code layout owes
 /// nothing to a recorded profile (no PGO, BOLT or ordering), for measurements of source
@@ -33,18 +37,7 @@ const LINK_ORDER_ENV: &str = "QUENCH_LINK_ORDER";
 const LINK_ORDER_OFF: &str = "off";
 
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(quench_openssl_provider)");
-    println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
-    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER").ok()
-        .and_then(|v| u64::from_str_radix(&v,16).ok());
-    let provider = version_number.is_some_and(|v|v>=0x3000_0000);
-    if provider { println!("cargo:rustc-cfg=quench_openssl_provider"); }
-    // `process.versions.openssl`: the linked library's MAJOR.MINOR.PATCH, from its
-    // OPENSSL_VERSION_NUMBER (0xMNN00PP0 since OpenSSL 3).
-    let version = version_number.map_or_else(String::new, |number| {
-        format!("{}.{}.{}", number >> OPENSSL_MAJOR_SHIFT, (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK, (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK)
-    });
-    println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
+    configure_openssl_version();
     configure_icu();
     build_replay_support();
     discover_strict_link();
@@ -52,6 +45,28 @@ fn main() {
     println!("cargo:rerun-if-changed=../link_layout.rs");
     println!("cargo:rerun-if-changed={NODE_API_DYNAMIC_LIST}");
     println!("cargo:rerun-if-env-changed={LINK_ORDER_ENV}");
+    configure_openssl_engine();
+    link_binaries_for_target();
+}
+
+/// The linked OpenSSL's provider interface and its version, as `process.versions.openssl`.
+fn configure_openssl_version() {
+    println!("cargo:rustc-check-cfg=cfg(quench_openssl_provider)");
+    println!("cargo:rerun-if-env-changed=DEP_OPENSSL_VERSION_NUMBER");
+    let version_number = std::env::var("DEP_OPENSSL_VERSION_NUMBER").ok()
+        .and_then(|v| u64::from_str_radix(&v, HEX_RADIX).ok());
+    let provider = version_number.is_some_and(|v| v >= OPENSSL_PROVIDER_VERSION_NUMBER);
+    if provider { println!("cargo:rustc-cfg=quench_openssl_provider"); }
+    // `process.versions.openssl`: the linked library's MAJOR.MINOR.PATCH, from its
+    // OPENSSL_VERSION_NUMBER (0xMNN00PP0 since OpenSSL 3).
+    let version = version_number.map_or_else(String::new, |number| {
+        format!("{}.{}.{}", number >> OPENSSL_MAJOR_SHIFT, (number >> OPENSSL_MINOR_SHIFT) & OPENSSL_FIELD_MASK, (number >> OPENSSL_PATCH_SHIFT) & OPENSSL_FIELD_MASK)
+    });
+    println!("cargo:rustc-env=QUENCH_OPENSSL_VERSION={version}");
+}
+
+/// Whether the linked OpenSSL has an engine interface (`quench_openssl_engine`).
+fn configure_openssl_engine() {
     println!("cargo:rustc-check-cfg=cfg(quench_openssl_engine)");
     println!("cargo:rerun-if-env-changed=DEP_OPENSSL_CONF");
     let configuration = std::env::var("DEP_OPENSSL_CONF").unwrap_or_default();
@@ -64,28 +79,40 @@ fn main() {
     {
         println!("cargo:rustc-cfg=quench_openssl_engine");
     }
+}
+
+/// The link arguments of the binaries for the target, then the link order's export.
+fn link_binaries_for_target() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let static_runtime = link_layout::static_runtime();
-    if os == "linux" && !static_runtime {
-        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(NODE_API_DYNAMIC_LIST);
-        println!("cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}", list.display());
-        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-            link_static_unwinder();
-        }
-    }
-    if os == "linux" && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
-        defer_crypto_capabilities();
-    }
-    if os == "linux" && static_runtime {
-        // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move
-        // basic blocks: the qualification build's block layout (`bolt-profile`).
-        println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
+    if os == "linux" {
+        link_linux_binaries(static_runtime);
     }
     let arguments = link_layout::link_binaries(env::var_os(LINK_ORDER_ENV).is_none_or(|value| value != LINK_ORDER_OFF));
     if arguments.iter().any(|argument| argument.starts_with(ORDER_OPTION)) {
         align_code_to_huge_pages();
     }
     export_link_arguments(&arguments);
+}
+
+/// The Linux link arguments: the dynamic list and the unwinder of a dynamic runtime, the
+/// deferred crypto probe, and the relocations of a static one.
+fn link_linux_binaries(static_runtime: bool) {
+    if !static_runtime {
+        let list = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(NODE_API_DYNAMIC_LIST);
+        println!("cargo:rustc-link-arg-bins=-Wl,--dynamic-list={}", list.display());
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+            link_static_unwinder();
+        }
+    }
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
+        defer_crypto_capabilities();
+    }
+    if static_runtime {
+        // The link's relocations stay in the file (never loaded), so `llvm-bolt` can move
+        // basic blocks: the qualification build's block layout (`bolt-profile`).
+        println!("cargo:rustc-link-arg-bins=-Wl,--emit-relocs");
+    }
 }
 
 /// The x86_64 huge page, 2 MiB (`host::start_text::HUGE_PAGE_BYTES`).
@@ -235,30 +262,34 @@ fn discover_strict_link() {
             let text = String::from_utf8_lossy(&output.stderr).into_owned();
             text.lines().rev().find(|line| line.contains(LINK_INPUT)).map(split_command)
         })
-        .and_then(|words| {
-            let (program, arguments) = words.split_first()?;
-            let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
-                on_path("ld.gold").or_else(|| on_path("ld"))?
-            } else {
-                PathBuf::from(program)
-            };
-            let mut kept = Vec::new();
-            let mut arguments = arguments.iter();
-            while let Some(argument) = arguments.next() {
-                if argument == "-plugin" {
-                    arguments.next();
-                } else if !argument.starts_with("-plugin-opt=") {
-                    kept.push(argument.clone());
-                }
-            }
-            Some((program.to_str()?.to_owned(), kept))
-        });
+        .and_then(recorded_linker);
     let link = match recorded {
         Some((program, arguments)) => format!("Some(({program:?}, &{arguments:?}))"),
         None => "None".to_owned(),
     };
     let source = format!("StrictLink {{ options: &{:?}, output: {LINK_OUTPUT:?}, input: {LINK_INPUT:?}, linker: {link} }}", strict_link_options());
     std::fs::write(out.join("strict_link.rs"), source).expect("write the strict image link");
+}
+
+/// The linker a recorded command runs and the arguments it keeps: `collect2` runs the gold
+/// linker where it is on the path, and the LTO plugin's arguments are left out.
+fn recorded_linker(words: Vec<String>) -> Option<(String, Vec<String>)> {
+    let (program, arguments) = words.split_first()?;
+    let program = if Path::new(program).file_name()?.to_str()?.starts_with("collect2") {
+        on_path("ld.gold").or_else(|| on_path("ld"))?
+    } else {
+        PathBuf::from(program)
+    };
+    let mut kept = Vec::new();
+    let mut arguments = arguments.iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "-plugin" {
+            arguments.next();
+        } else if !argument.starts_with("-plugin-opt=") {
+            kept.push(argument.clone());
+        }
+    }
+    Some((program.to_str()?.to_owned(), kept))
 }
 
 /// The words of a command as `cc -###` prints it: separated by spaces, each maybe in double

@@ -31,10 +31,10 @@ impl Lowering<'_, '_> {
     /// (`Vm::admit_lane_stores`); other code registers them here, at each entry. A frozen
     /// image has no plan, so it admits them at each entry, as offline code does.
     pub(crate) fn admit_store_domains(&mut self, instructions: &[WideInstruction], miss: &mut Option<ir::Block>) {
-        if self.vm.online.is_some() && !self.vm.frozen {
+        if self.inputs.vm.online.is_some() && !self.inputs.vm.frozen {
             return;
         }
-        for (shape, slot, domain, raw) in store_domains(instructions, |site| super::site_loads(self.fields, site).map(Vec::as_slice)) {
+        for (shape, slot, domain, raw) in store_domains(instructions, |site| super::site_loads(self.inputs.fields, site).map(Vec::as_slice)) {
             let exit = *miss.get_or_insert_with(|| self.builder.create_block());
             let shape = self.raw_const(Lane::I64, i64::from(shape));
             let slot = self.raw_const(Lane::I64, i64::from(slot));
