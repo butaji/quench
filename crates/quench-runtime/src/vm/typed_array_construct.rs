@@ -1,5 +1,7 @@
 use super::*;
 
+mod buffer_views;
+
 const BYTE_OFFSET_ARGUMENT: usize = 1;
 const LENGTH_ARGUMENT: usize = 2;
 
@@ -8,6 +10,18 @@ enum TypedArrayInitialization {
     ArrayLike(usize),
     TypedArray(usize),
     List(Vec<RootId>),
+}
+
+/// The roots one typed array constructor call holds, released when it returns.
+struct ConstructRoots {
+    source_root: RootId,
+    offset: Option<RootId>,
+    requested_length: Option<RootId>,
+    new_target_root: Option<RootId>,
+    initialization: Option<TypedArrayInitialization>,
+    backing: Option<RootId>,
+    target: Option<RootId>,
+    prototype_root: Option<RootId>,
 }
 
 impl Vm {
@@ -65,205 +79,217 @@ impl Vm {
             .root(args.first().copied().unwrap_or(Value::UNDEFINED));
         let source = self.heap.root_value(source_root).unwrap();
         let buffer_source = matches!(self.heap.get(source), Some(Cell::ArrayBuffer { .. }));
-        let offset = buffer_source
-            .then(|| {
-                args.get(BYTE_OFFSET_ARGUMENT)
-                    .map(|value| self.heap.root(*value))
-            })
-            .flatten();
-        let requested_length = buffer_source
-            .then(|| {
-                args.get(LENGTH_ARGUMENT)
-                    .filter(|value| !value.is_undefined())
-                    .map(|value| self.heap.root(*value))
-            })
-            .flatten();
-        let mut initialization = None;
-        let mut backing = None;
-        let mut target = None;
-        let mut prototype_root = None;
+        let (offset, requested_length) = self.buffer_view_arguments(args, buffer_source);
         let new_target_root = new_target.map(|value| self.heap.root(value));
-        let outcome =
-            (|| {
-                let source = self.heap.root_value(source_root).unwrap();
-                if !self.is_object_like(source) {
-                    initialization = Some(self.typed_array_initialization(p, source_root)?);
-                }
-                let prototype = if let Some(root) = new_target_root {
-                    let new_target = self.heap.root_value(root).unwrap();
-                    let native = kind.native();
-                    self.native_constructor_prototype(p, new_target, native)?
-                        .expect("typed array constructors have intrinsic prototypes")
-                } else {
-                    self.typed_array_proto(kind)
-                };
-                prototype_root = Some(self.heap.root(prototype));
-                let width = kind.width();
-                if buffer_source {
-                    let offset_value = offset
-                        .and_then(|root| self.heap.root_value(root))
-                        .unwrap_or_else(|| Value::number(0.0));
-                    let offset = self.buffer_to_index(
-                        p,
-                        offset_value,
-                        super::array_buffer::BufferIndexUse::TypedArrayByteOffset,
-                    )?;
-                    if !offset.is_multiple_of(width) {
-                        return Err(self
-                            .range_error(p, format!("{name} byte offset is out of range")));
-                    }
-                    let requested_length = match requested_length {
-                        Some(root) => {
-                            let value = self.heap.root_value(root).unwrap();
-                            Some(self.array_buffer_to_index(p, value)?)
-                        }
-                        None => None,
-                    };
-                    let source = self.heap.root_value(source_root).unwrap();
-                    let Some(Cell::ArrayBuffer {
-                        bytes,
-                        detached,
-                        resizable,
-                        ..
-                    }) = self.heap.get(source)
-                    else {
-                        unreachable!("typed array buffer source remains live")
-                    };
-                    let resizable = *resizable;
-                    let buffer_length = bytes.len();
-                    if *detached {
-                        return Err(
-                            self.type_error(p, format!("{name} backing buffer is detached"))
-                        );
-                    }
-                    if offset > buffer_length {
-                        return Err(self
-                            .range_error(p, format!("{name} byte offset is out of range")));
-                    }
-                    if requested_length.is_none()
-                        && !resizable
-                        && !(buffer_length - offset).is_multiple_of(width)
-                    {
-                        return Err(self.range_error(
-                            p,
-                            format!("{name} byte length is not divisible by element size"),
-                        ));
-                    }
-                    let length = requested_length.unwrap_or((buffer_length - offset) / width);
-                    let byte_length = length.checked_mul(width).ok_or_else(|| {
-                        self.range_error(p, format!("{name} length is out of range"))
-                    })?;
-                    if offset
-                        .checked_add(byte_length)
-                        .is_none_or(|end| end > buffer_length)
-                    {
-                        return Err(
-                            self.range_error(p, format!("{name} length is out of range"))
-                        );
-                    }
-                    return Ok(self.heap.alloc(Cell::TypedArray {
-                        object: Box::new(crate::heap::BufferViewObject {
-                            native: crate::heap::NativeView::typed(kind),
-                            object: Self::empty_object(
-                                self.heap.root_value(prototype_root.unwrap()).unwrap(),
-                            ),
-                            offset,
-                        }),
-                        buffer: source,
-                        length: crate::heap::ViewLength::new(length, resizable && requested_length.is_none()),
-                    }));
-                }
-
-                if initialization.is_none() {
-                    initialization = Some(self.typed_array_initialization(p, source_root)?);
-                }
-                let length = match initialization.as_ref().unwrap() {
-                    TypedArrayInitialization::Length(length)
-                    | TypedArrayInitialization::ArrayLike(length)
-                    | TypedArrayInitialization::TypedArray(length) => *length,
-                    TypedArrayInitialization::List(values) => values.len(),
-                };
-                let byte_length = length.checked_mul(width).ok_or_else(|| {
-                    self.range_error(p, "typed array byte length is out of range".into())
-                })?;
-                // A same-kind typed source is a byte copy, taken straight into the new
-                // backing store instead of zeroing it first.
-                let copied = matches!(initialization, Some(TypedArrayInitialization::TypedArray(_)))
-                    .then(|| self.heap.root_value(source_root).unwrap())
-                    .filter(|source| {
-                        matches!(self.heap.get(*source), Some(Cell::TypedArray { object, .. }) if object.native.kind() == kind)
-                    })
-                    .and_then(|source| self.embedding_with_view_bytes(source, |bytes| bytes.get(..byte_length).map(<[u8]>::to_vec))?);
-                let source_copied = copied.is_some();
-                let buffer = match copied {
-                    Some(bytes) => self.fixed_array_buffer_from(bytes.into(), false),
-                    None => self.new_fixed_array_buffer(p, byte_length, false)?,
-                };
-                let buffer_root = self.heap.root(buffer);
-                backing = Some(buffer_root);
-                let typed_array = self.heap.alloc(Cell::TypedArray {
-                    object: Box::new(crate::heap::BufferViewObject {
-                        native: crate::heap::NativeView::typed(kind),
-                        object: Self::empty_object(
-                            self.heap.root_value(prototype_root.unwrap()).unwrap(),
-                        ),
-                        offset: 0,
-                    }),
-                    buffer: self.heap.root_value(buffer_root).unwrap(),
-                    length: crate::heap::ViewLength::fixed(length),
-                });
-                let target_root = self.heap.root(typed_array);
-                target = Some(target_root);
-                if matches!(
-                    initialization,
-                    Some(TypedArrayInitialization::TypedArray(_))
-                ) {
-                    if !source_copied {
-                        let source = self.heap.root_value(source_root).unwrap();
-                        self.typed_array_copy_elements(p, source, typed_array, 0, length)?;
-                    }
-                    return Ok(self.heap.root_value(target_root).unwrap());
-                }
-                for index in 0..length {
-                    let value = match initialization.as_ref().unwrap() {
-                        TypedArrayInitialization::Length(_) => break,
-                        TypedArrayInitialization::TypedArray(_) => {
-                            unreachable!("typed sources use buffer copying")
-                        }
-                        TypedArrayInitialization::List(values) => {
-                            self.heap.root_value(values[index]).unwrap()
-                        }
-                        TypedArrayInitialization::ArrayLike(_) => {
-                            let source = self.heap.root_value(source_root).unwrap();
-                            self.get_index(p, source, Value::number(index as f64))?
-                        }
-                    };
-                    let target = self.heap.root_value(target_root).unwrap();
-                    self.typed_array_set(p, target, index, value)?;
-                }
-                Ok(self.heap.root_value(target_root).unwrap())
-            })();
-        for root in [
-            Some(source_root),
+        let mut roots = ConstructRoots {
+            source_root,
             offset,
             requested_length,
-            backing,
-            target,
-            prototype_root,
             new_target_root,
-        ]
-        .into_iter()
-        .flatten()
-        {
+            initialization: None,
+            backing: None,
+            target: None,
+            prototype_root: None,
+        };
+        let outcome = self.construct_with_roots(p, kind, name, buffer_source, &mut roots);
+        self.release_construct_roots(roots);
+        outcome
+    }
+
+    /// The constructor's work once its arguments are rooted: the source's initialization, the
+    /// prototype, then the buffer view or the fresh view, recording what it roots in `roots`.
+    fn construct_with_roots(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        name: &str,
+        buffer_source: bool,
+        roots: &mut ConstructRoots,
+    ) -> Result<Value, JsError> {
+        let source_root = roots.source_root;
+        let source = self.heap.root_value(source_root).unwrap();
+        if !self.is_object_like(source) {
+            roots.initialization = Some(self.typed_array_initialization(p, source_root)?);
+        }
+        let prototype = self.constructed_prototype(p, kind, roots.new_target_root)?;
+        let prototype = self.heap.root(prototype);
+        roots.prototype_root = Some(prototype);
+        if buffer_source {
+            return self.construct_from_buffer(
+                p,
+                name,
+                kind,
+                source_root,
+                roots.offset,
+                roots.requested_length,
+                prototype,
+            );
+        }
+        self.construct_from_values(
+            p,
+            kind,
+            source_root,
+            prototype,
+            &mut roots.initialization,
+            &mut roots.backing,
+            &mut roots.target,
+        )
+    }
+
+    /// The prototype a constructed view takes: the new target's for `new`, else the kind's.
+    fn constructed_prototype(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        new_target_root: Option<RootId>,
+    ) -> Result<Value, JsError> {
+        let Some(root) = new_target_root else {
+            return Ok(self.typed_array_proto(kind));
+        };
+        let new_target = self.heap.root_value(root).unwrap();
+        let native = kind.native();
+        Ok(self
+            .native_constructor_prototype(p, new_target, native)?
+            .expect("typed array constructors have intrinsic prototypes"))
+    }
+
+    /// Releases the roots a constructor call took, then the values of a list initialization.
+    fn release_construct_roots(&mut self, roots: ConstructRoots) {
+        let rooted = [
+            Some(roots.source_root),
+            roots.offset,
+            roots.requested_length,
+            roots.backing,
+            roots.target,
+            roots.prototype_root,
+            roots.new_target_root,
+        ];
+        for root in rooted.into_iter().flatten() {
             self.heap.release_root(root);
         }
-        if let Some(TypedArrayInitialization::List(values)) = initialization {
+        if let Some(TypedArrayInitialization::List(values)) = roots.initialization {
             for value in values {
                 self.heap.release_root(value);
             }
         }
-        outcome
     }
+
+    /// A typed array constructor's fresh form: a new buffer of the length the source gives, filled
+    /// from the source's elements (`initialization`), with `backing`, `target` rooted for release.
+    fn construct_from_values(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        source_root: RootId,
+        prototype_root: RootId,
+        initialization: &mut Option<TypedArrayInitialization>,
+        backing: &mut Option<RootId>,
+        target: &mut Option<RootId>,
+    ) -> Result<Value, JsError> {
+        let width = kind.width();
+        if initialization.is_none() {
+            *initialization = Some(self.typed_array_initialization(p, source_root)?);
+        }
+        let length = initialization_length(initialization.as_ref().unwrap());
+        let byte_length = length.checked_mul(width).ok_or_else(|| {
+            self.range_error(p, "typed array byte length is out of range".into())
+        })?;
+        let copied = self.same_kind_source_bytes(source_root, kind, byte_length, initialization);
+        let source_copied = copied.is_some();
+        let (buffer_root, target_root) =
+            self.new_constructed_view(p, kind, prototype_root, length, byte_length, copied)?;
+        *backing = Some(buffer_root);
+        *target = Some(target_root);
+        self.fill_constructed_elements(p, source_root, target_root, length, source_copied, initialization)?;
+        Ok(self.heap.root_value(target_root).unwrap())
+    }
+
+    /// The bytes of a same-kind typed array source, copied straight into a new backing store
+    /// instead of zeroing it first; `None` for any other source.
+    fn same_kind_source_bytes(
+        &mut self,
+        source_root: RootId,
+        kind: TypedArrayKind,
+        byte_length: usize,
+        initialization: &Option<TypedArrayInitialization>,
+    ) -> Option<Vec<u8>> {
+        matches!(initialization, Some(TypedArrayInitialization::TypedArray(_)))
+            .then(|| self.heap.root_value(source_root).unwrap())
+            .filter(|source| {
+                matches!(self.heap.get(*source), Some(Cell::TypedArray { object, .. }) if object.native.kind() == kind)
+            })
+            .and_then(|source| self.embedding_with_view_bytes(source, |bytes| bytes.get(..byte_length).map(<[u8]>::to_vec))?)
+    }
+
+    /// A new view of `length` elements over a new buffer of `byte_length` bytes (`copied` when given),
+    /// returning the buffer and the view rooted.
+    fn new_constructed_view(
+        &mut self,
+        p: &ResidualProgram,
+        kind: TypedArrayKind,
+        prototype_root: RootId,
+        length: usize,
+        byte_length: usize,
+        copied: Option<Vec<u8>>,
+    ) -> Result<(RootId, RootId), JsError> {
+        let buffer = match copied {
+            Some(bytes) => self.fixed_array_buffer_from(bytes.into(), false),
+            None => self.new_fixed_array_buffer(p, byte_length, false)?,
+        };
+        let buffer_root = self.heap.root(buffer);
+        let typed_array = self.heap.alloc(Cell::TypedArray {
+            object: Box::new(crate::heap::BufferViewObject {
+                native: crate::heap::NativeView::typed(kind),
+                object: Self::empty_object(
+                    self.heap.root_value(prototype_root).unwrap(),
+                ),
+                offset: 0,
+            }),
+            buffer: self.heap.root_value(buffer_root).unwrap(),
+            length: crate::heap::ViewLength::fixed(length),
+        });
+        Ok((buffer_root, self.heap.root(typed_array)))
+    }
+
+    /// Fills the new view `target_root` with the source's elements: a typed source's unless its
+    /// bytes were copied (`source_copied`), otherwise each listed or array-like element.
+    fn fill_constructed_elements(
+        &mut self,
+        p: &ResidualProgram,
+        source_root: RootId,
+        target_root: RootId,
+        length: usize,
+        source_copied: bool,
+        initialization: &Option<TypedArrayInitialization>,
+    ) -> Result<(), JsError> {
+        if matches!(initialization, Some(TypedArrayInitialization::TypedArray(_))) {
+            if !source_copied {
+                let source = self.heap.root_value(source_root).unwrap();
+                let target = self.heap.root_value(target_root).unwrap();
+                self.typed_array_copy_elements(p, source, target, 0, length)?;
+            }
+            return Ok(());
+        }
+        for index in 0..length {
+            let value = match initialization.as_ref().unwrap() {
+                TypedArrayInitialization::Length(_) => break,
+                TypedArrayInitialization::TypedArray(_) => {
+                    unreachable!("typed sources use buffer copying")
+                }
+                TypedArrayInitialization::List(values) => {
+                    self.heap.root_value(values[index]).unwrap()
+                }
+                TypedArrayInitialization::ArrayLike(_) => {
+                    let source = self.heap.root_value(source_root).unwrap();
+                    self.get_index(p, source, Value::number(index as f64))?
+                }
+            };
+            let target = self.heap.root_value(target_root).unwrap();
+            self.typed_array_set(p, target, index, value)?;
+        }
+        Ok(())
+    }
+
 
     pub(super) fn typed_array_proto(&self, kind: TypedArrayKind) -> Value {
         let native = kind.native();
@@ -383,43 +409,80 @@ impl Vm {
             return Ok(TypedArrayInitialization::TypedArray(length));
         }
         if !self.is_object_like(object) {
-            // TypedArray length failures have a distinct diagnostic from
-            // ArrayBuffer length failures. Keep ToIndex's conversion rules,
-            // but preserve the original number for Node's constructor error.
-            let number = self.to_number(p, object)?;
-            let Some(length) = crate::units::to_index(number) else {
-                return Err(self.range_error(
-                    p,
-                    format!(
-                        "Invalid typed array length: {}",
-                        crate::number_to_string::format(number)
-                    ),
-                ));
-            };
-            return Ok(TypedArrayInitialization::Length(length));
+            return self.length_initialization(p, object);
         }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) {
-            let method = self.get_index(p, object, symbol)?;
-            if !method.is_undefined() && !method.is_null() {
-                if !self.is_function(method) {
-                    return Err(self.type_error(p, "iterator method is not callable".into()));
-                }
-                let object = self.heap.root_value(source).unwrap();
-                return self
-                    .rooted_iterator_list(p, object, method)
-                    .map(TypedArrayInitialization::List);
-            }
+        if let Some(values) = self.iterable_initialization(p, source, object)? {
+            return Ok(values);
         }
         let object = self.heap.root_value(source).unwrap();
         let length = self.array_like_length(p, object)?;
         let object = self.heap.root_value(source).unwrap();
+        self.prepare_array_like_reads(object, length);
+        Ok(TypedArrayInitialization::ArrayLike(length))
+    }
+
+    /// The length a non-object source gives: its ToIndex, with its own diagnostic.
+    fn length_initialization(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+    ) -> Result<TypedArrayInitialization, JsError> {
+        // TypedArray length failures have a distinct diagnostic from
+        // ArrayBuffer length failures. Keep ToIndex's conversion rules,
+        // but preserve the original number for Node's constructor error.
+        let number = self.to_number(p, object)?;
+        let Some(length) = crate::units::to_index(number) else {
+            return Err(self.range_error(
+                p,
+                format!(
+                    "Invalid typed array length: {}",
+                    crate::number_to_string::format(number)
+                ),
+            ));
+        };
+        Ok(TypedArrayInitialization::Length(length))
+    }
+
+    /// The elements of an iterable source, listed through its iterator method; `None` when the
+    /// source has no iterator method.
+    fn iterable_initialization(
+        &mut self,
+        p: &ResidualProgram,
+        source: RootId,
+        object: Value,
+    ) -> Result<Option<TypedArrayInitialization>, JsError> {
+        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
+            return Ok(None);
+        };
+        let method = self.get_index(p, object, symbol)?;
+        if method.is_undefined() || method.is_null() {
+            return Ok(None);
+        }
+        if !self.is_function(method) {
+            return Err(self.type_error(p, "iterator method is not callable".into()));
+        }
+        let object = self.heap.root_value(source).unwrap();
+        let values = self.rooted_iterator_list(p, object, method)?;
+        Ok(Some(TypedArrayInitialization::List(values)))
+    }
+
+    /// Prepares the derived lookup for repeated array-like element reads of `object`, when it has
+    /// more than one element. Getters still run normally; mutations select a new immutable shape.
+    fn prepare_array_like_reads(&mut self, object: Value, length: usize) {
         if length > 1
             && let Some(shape) = self.object_data(object).map(Object::shape)
         {
-            // Prepare the derived lookup for repeated array-like element reads.
-            // Getters still run normally; mutations select a new immutable shape.
             self.shape_entry_count(shape);
         }
-        Ok(TypedArrayInitialization::ArrayLike(length))
+    }
+}
+
+/// The element count a typed array initialization gives the new array.
+fn initialization_length(initialization: &TypedArrayInitialization) -> usize {
+    match initialization {
+        TypedArrayInitialization::Length(length)
+        | TypedArrayInitialization::ArrayLike(length)
+        | TypedArrayInitialization::TypedArray(length) => *length,
+        TypedArrayInitialization::List(values) => values.len(),
     }
 }
