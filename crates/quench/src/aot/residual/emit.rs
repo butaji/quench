@@ -3,7 +3,7 @@
 //! widening its target's kinds ask for (an int32 that joins a Number).
 use super::kinds::{self, Context, FunctionKinds, Val, RANK_INT32, RANK_NUMBER};
 use super::lower::{Edge, Key, Module, Variables, EDGES};
-use super::ops::{self, float_condition, int_condition};
+use super::ops::{self, int_condition};
 use oxc_ast::ast::UnaryOperator as U;
 use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
@@ -196,11 +196,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let operator = instruction.binary_operator_field();
         let rank = ops::comparison(operator, &left_kind, &right_kind)?;
         let holds = match (left, right) {
-            (Held::Number(a, ra), Held::Number(c, rc)) => {
-                let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
-                self.compare(rank, operator, a, c)
-            }
-            (Held::Pointer(a), Held::Pointer(c)) => self.b.ins().icmp(int_condition(operator), a, c),
+            (Held::Number(..), Held::Number(..)) => self.relation(operator, ((instruction.operand_b(), left), (instruction.operand_c(), right)))?,
+            (Held::Pointer(a), Held::Pointer(c)) if rank == kinds::RANK_POINTER => self.b.ins().icmp(int_condition(operator), a, c),
             _ => return Err("a comparison of values of different kinds".into()),
         };
         let (on, taken) = (self.b.create_block(), self.b.create_block());
@@ -221,16 +218,6 @@ impl<'a, 'f> Emitter<'a, 'f> {
             (true, false) => Some(on),
             (false, true) => Some(taken),
             _ => None,
-        }
-    }
-
-    /// The condition of comparing `a` and `c`, both of rank `rank`: a float comparison for a
-    /// Number, an integer one otherwise.
-    fn compare(&mut self, rank: u8, operator: u32, a: ir::Value, c: ir::Value) -> ir::Value {
-        if rank == RANK_NUMBER {
-            self.b.ins().fcmp(float_condition(operator), a, c)
-        } else {
-            self.b.ins().icmp(int_condition(operator), a, c)
         }
     }
 
@@ -399,7 +386,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let (right, right_kind) = self.operand(state, instruction.operand_c())?;
         // A comparison of numbers is a boolean (`ops::binary`).
         if let (Held::Number(..), Held::Number(..), Ok(_)) = (left, right, ops::comparison(instruction.binary_operator(), &left_kind, &right_kind)) {
-            return Ok(self.compare_value(instruction.binary_operator(), left, right));
+            let condition = self.relation(instruction.binary_operator(), ((instruction.operand_b(), left), (instruction.operand_c(), right)))?;
+            return Ok(Held::Boolean(condition));
         }
         let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else {
             for (side, held) in [(0u8, left), (1u8, right)] {

@@ -5,7 +5,7 @@ use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, WideInstruction};
 use quench_runtime::staged::{numeric, Domain, NegativeZero, NumberOperation, Overflow};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
-use quench_runtime::cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use quench_runtime::cranelift_codegen::ir::condcodes::IntCC;
 
 /// The most magnitude bits an integer kind keeps: every integer up to 2^53 is a binary64, so a
 /// truncated integer operation whose exact result stays within it computes as the wrapping int32 one.
@@ -316,18 +316,6 @@ pub(super) fn printable(value: &Val) -> Result<(), String> {
 /// Whether the operator code `operator` is `op`.
 pub(super) fn is_op(operator: u32, op: B) -> bool {
     operator == op as u32
-}
-
-/// The float condition code a comparison jump branches on for `operator`.
-pub(super) fn float_condition(operator: u32) -> FloatCC {
-    match () {
-        _ if is_op(operator, B::LessThan) => FloatCC::LessThan,
-        _ if is_op(operator, B::LessEqualThan) => FloatCC::LessThanOrEqual,
-        _ if is_op(operator, B::GreaterThan) => FloatCC::GreaterThan,
-        _ if is_op(operator, B::GreaterEqualThan) => FloatCC::GreaterThanOrEqual,
-        _ if is_op(operator, B::StrictEquality) || is_op(operator, B::Equality) => FloatCC::Equal,
-        _ => FloatCC::NotEqual,
-    }
 }
 
 /// The integer condition code a comparison jump branches on for `operator`.

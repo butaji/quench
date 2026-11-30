@@ -99,15 +99,15 @@ impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
 }
 
 /// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
-/// `homes`: `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
+/// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
 /// must not keep (it declines the function, whose builder then holds a jump to a miss with no code).
-pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<(), Residue> {
+pub fn number(builder: &mut FunctionBuilder<'_>, homes: &mut impl Homes, operation: NumberOperation) -> Result<ir::Value, Residue> {
     let miss = builder.create_block();
     let mut stage = Emit { builder: &mut *builder, property_values: None, gate: None, payload: None };
     let mut frame = ClosedFrame { homes, miss };
     let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, operation);
     match step {
-        staged::Step::Value(_) if !has_predecessor(builder, miss) => Ok(()),
+        staged::Step::Value(word) if !has_predecessor(builder, miss) => Ok(word),
         _ => Err(Residue),
     }
 }

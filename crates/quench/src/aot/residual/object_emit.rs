@@ -6,7 +6,7 @@ use super::emit::{Emitter, Held};
 use super::heap::FIELD_BYTES;
 use super::kinds::{self, Val, RANK_NUMBER};
 use super::lower::{Edge, Key};
-use super::ops::{self, int_condition};
+use super::ops;
 use quench_runtime::bytecode::{Op, RegisterWindow, WideInstruction};
 use quench_runtime::cranelift_codegen::ir::{self, InstBuilder, MemFlagsData};
 
@@ -47,14 +47,6 @@ impl Emitter<'_, '_> {
         self.jump(pc, pc + 1)?;
         self.b.switch_to_block(taken);
         self.jump(pc, instruction.jump_target() as usize)
-    }
-
-    /// A comparison's value: its condition as a byte.
-    pub(super) fn compare_value(&mut self, operator: u32, left: Held, right: Held) -> Held {
-        let (Held::Number(a, ra), Held::Number(c, rc)) = (left, right) else { return Held::Known };
-        let rank = ra.max(rc);
-        let (a, c) = (self.widen(a, ra, rank), self.widen(c, rc, rank));
-        Held::Boolean(if rank == RANK_NUMBER { self.b.ins().fcmp(ops::float_condition(operator), a, c) } else { self.b.ins().icmp(int_condition(operator), a, c) })
     }
 
     /// The function's object `this`.

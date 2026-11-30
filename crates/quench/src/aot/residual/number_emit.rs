@@ -10,6 +10,7 @@ use quench_runtime::bytecode::Operand;
 use quench_runtime::cranelift_codegen::ir;
 use quench_runtime::cranelift_frontend::FunctionBuilder;
 use quench_runtime::staged::{Domain, NumberOperation};
+use quench_runtime::vm::operations::NumberRelation;
 
 /// A row's operands, read where the residual keeps them before it runs, and the value it defines.
 struct Operands {
@@ -43,9 +44,26 @@ impl Emitter<'_, '_> {
             Held::Number(value, rank) => domain(*rank).map(|domain| (*operand, *value, domain)).ok_or("a Number operand of no rank"),
             _ => Err("a Number operand that is no number"),
         }).collect::<Result<Vec<_>, _>>()?;
-        let mut homes = Operands { read, defined: None };
-        closed::number(self.b, &mut homes, operation).map_err(|_| "a Number row that leaves residue on its facts")?;
-        let (value, domain) = homes.defined.ok_or("a Number row that defines no value")?;
+        let (_, defined) = self.run_row(operation, read)?;
+        let (value, domain) = defined.ok_or("a Number row that defines no value")?;
         Ok(Held::Number(value, if domain == Domain::Int32 { RANK_INT32 } else { RANK_NUMBER }))
+    }
+
+    /// The condition of the relation `operator` names (`NumberRelation::from_operator`, the row's own table)
+    /// between two numbers, by the staged relation row in the narrowest domain both hold.
+    pub(super) fn relation(&mut self, operator: u32, (left, right): ((Operand, Held), (Operand, Held))) -> Result<ir::Value, String> {
+        let relation = NumberRelation::from_operator(operator).ok_or("a comparison no Number relation names")?;
+        let (Held::Number(a, ra), Held::Number(c, rc)) = (left.1, right.1) else { return Err("a relation of non-numbers".into()) };
+        let domain = if ra == RANK_INT32 && rc == RANK_INT32 { Domain::Int32 } else { Domain::Float64 };
+        let read = vec![(left.0, a, self::domain(ra).ok_or("a rankless number")?), (right.0, c, self::domain(rc).ok_or("a rankless number")?)];
+        let operation = NumberOperation::Relation { left: left.0, right: right.0, relation, domain };
+        Ok(self.run_row(operation, read)?.0)
+    }
+
+    /// Runs `operation`'s row over operands `read`: its word, and the value it defined, if any.
+    fn run_row(&mut self, operation: NumberOperation, read: Vec<(Operand, ir::Value, Domain)>) -> Result<(ir::Value, Option<(ir::Value, Domain)>), String> {
+        let mut homes = Operands { read, defined: None };
+        let word = closed::number(self.b, &mut homes, operation).map_err(|_| "a Number row that leaves residue on its facts")?;
+        Ok((word, homes.defined))
     }
 }
