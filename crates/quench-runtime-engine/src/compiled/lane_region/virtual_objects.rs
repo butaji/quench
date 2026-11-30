@@ -205,17 +205,21 @@ impl Lowering<'_, '_> {
             || !matches!(instruction.op().control_flow_layout(), quench_runtime::bytecode::ControlFlowLayout::Fallthrough)
             || instruction.returns_from_frame();
         if ends_block && state.virtuals.iter().any(|kept| self.is_live(pc + 1, kept.register)) { return false; }
-        if virtual_use {
-            return crate::compiled::meaning_compiled::is_get_field(instruction) && self.field_base(pc, instruction)
-                .and_then(|base| base.register_index())
-                .is_some_and(|base| state.virtuals.iter().any(|kept| kept.register == base && self.virtual_reads(instruction, kept)));
-        }
+        if virtual_use { return self.virtual_use_kept(state, pc, instruction); }
         let op = instruction.op();
         let numbers = || (0..state.values.len()).filter(|register| uses.contains(*register))
             .all(|register| state.values[register].value.ty.is_subtype(Type::NUMBER));
         op.copies_register()
             || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::LoadConst)
             || (quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)) && numbers()
+    }
+
+    /// Whether the instruction at `pc`, which reads a kept receiver, leaves it kept: a field read the receiver's kept values
+    /// answer.
+    fn virtual_use_kept(&self, state: &State, pc: usize, instruction: WideInstruction) -> bool {
+        crate::compiled::meaning_compiled::is_get_field(instruction) && self.field_base(pc, instruction)
+            .and_then(|base| base.register_index())
+            .is_some_and(|base| state.virtuals.iter().any(|kept| kept.register == base && self.virtual_reads(instruction, kept)))
     }
 
     /// Whether `kept`'s values answer the read `instruction`: one plain read of a field it keeps.
@@ -306,24 +310,32 @@ impl Lowering<'_, '_> {
         }
         use quench_runtime::staged::meaning::{means, Meaning};
         if [Meaning::Move, Meaning::LoadConst, Meaning::Nop, Meaning::Jump].into_iter().any(|meaning| means(instruction, meaning)) { return true; }
+        let Some(operands) = self.ready_operand_type(state, instruction) else { return false };
+        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
+        (0..state.values.len()).filter(|register| uses.contains(*register))
+            .all(|register| state.values[register].value.ty.is_subtype(operands))
+    }
+
+    /// The type a step's operands must have to run no guest code and allocate nothing (`keeps_constructions_ready`): the
+    /// immediates of a ToBoolean, the Numbers of Number arithmetic and relations. `None` where the step may run guest code.
+    fn ready_operand_type(&self, state: &State, instruction: WideInstruction) -> Option<Type> {
+        use quench_runtime::staged::meaning::{means, Meaning};
         let compare_jump = means(instruction, Meaning::CompareJump);
         // ToBoolean of any immediate, and Number arithmetic and relations, run no guest code
         // and allocate nothing; on any other operand the step may.
         let operands = if means(instruction, Meaning::TruthJump) { Type::IMMEDIATE }
             else if compare_jump || means(instruction, Meaning::IncDec)
-                || (quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary) || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericUnary)) { Type::NUMBER }
-            else { return false };
+                || (means(instruction, Meaning::NumericBinary) || means(instruction, Meaning::NumericUnary)) { Type::NUMBER }
+            else { return None };
         let typed = |register: Register| state.values.get(usize::from(register)).map_or(Type::ANY, |fact| fact.value.ty);
         // A binary step's operands may also be constants, fields or locals: a string constant
         // would concatenate, a field read run a getter.
-        if (compare_jump || quench_runtime::staged::meaning::means(instruction, quench_runtime::staged::meaning::Meaning::NumericBinary))
+        if (compare_jump || means(instruction, Meaning::NumericBinary))
             && ![instruction.operand_b(), instruction.operand_c()].into_iter().all(|operand|
                 super::super::facts::operand_type(&self.program.constants, operand, typed).is_subtype(Type::NUMBER)) {
-            return false;
+            return None;
         }
-        let (uses, _) = quench_runtime::compile::liveness::transfer(instruction, self.program, &self.program.field_sites, &self.program.superinstructions);
-        (0..state.values.len()).filter(|register| uses.contains(*register))
-            .all(|register| state.values[register].value.ty.is_subtype(operands))
+        Some(operands)
     }
 
     /// Forgets every construction readiness from here (`ConstructReady`).
