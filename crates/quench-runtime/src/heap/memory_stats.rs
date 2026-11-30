@@ -69,6 +69,94 @@ pub struct HeapMemoryComposition {
     pub profile_instrumentation_bytes: usize,
 }
 
+/// Which direct-record family a live value's identity names (`Value::direct_*_index`).
+struct DirectFlags {
+    array: bool,
+    object: bool,
+    function: bool,
+    promise: bool,
+    await_state: bool,
+    iterator: bool,
+    collection: bool,
+    string: bool,
+    v128: bool,
+    environment: bool,
+    symbol: bool,
+    wasm_gc: bool,
+}
+
+impl DirectFlags {
+    fn of(identity: Value) -> Self {
+        Self {
+            array: identity.direct_array_index().is_some(),
+            object: identity.direct_object_index().is_some(),
+            function: identity.direct_function_index().is_some(),
+            promise: identity.direct_promise_index().is_some(),
+            await_state: identity.direct_await_index().is_some(),
+            iterator: identity.direct_iterator_index().is_some(),
+            collection: identity.direct_collection_index().is_some(),
+            string: identity.direct_string_index().is_some(),
+            v128: identity.direct_v128_index().is_some(),
+            environment: identity.direct_environment_index().is_some(),
+            symbol: identity.direct_symbol_index().is_some(),
+            wasm_gc: identity.direct_wasm_gc_index().is_some(),
+        }
+    }
+
+    /// The cell kinds that the first records of `live_cell_kind` name.
+    fn early_cell_kind(&self) -> Option<usize> {
+        if self.wasm_gc {
+            Some(CellKind::WasmGc as usize)
+        } else if self.symbol {
+            Some(CellKind::Symbol as usize)
+        } else if self.environment {
+            Some(CellKind::Environment as usize)
+        } else if self.v128 {
+            Some(CellKind::WasmV128 as usize)
+        } else if self.string {
+            Some(CellKind::String as usize)
+        } else if self.iterator {
+            Some(CellKind::Iterator as usize)
+        } else {
+            None
+        }
+    }
+
+    /// The variant names that the first records of `live_cell_variant_name` name.
+    fn early_variant_name(&self) -> Option<&'static str> {
+        if self.wasm_gc {
+            Some("wasm_gc")
+        } else if self.symbol {
+            Some("symbol")
+        } else if self.environment {
+            Some("environment")
+        } else if self.v128 {
+            Some("wasm_v128")
+        } else if self.object {
+            Some("object")
+        } else if self.array {
+            Some("array")
+        } else {
+            None
+        }
+    }
+
+    /// The variant names of the async and iterator records, which follow the early ones.
+    fn async_variant_name(&self) -> Option<&'static str> {
+        if self.function {
+            Some("function")
+        } else if self.promise {
+            Some("promise")
+        } else if self.await_state {
+            Some("await_state")
+        } else if self.iterator {
+            Some("iterator")
+        } else {
+            None
+        }
+    }
+}
+
 impl Heap {
     #[cfg(feature = "profile-memory")]
     pub(crate) fn report_record_pages(&self, phase: &str) {
@@ -76,6 +164,49 @@ impl Heap {
         self.array_records.report_pages("array", phase);
         self.function_records.report_pages("function", phase);
         self.string_records.report_pages("string", phase);
+    }
+
+    /// The `CellKind` a live value's cell counts as in `memory_composition`.
+    fn live_cell_kind(&self, identity: Value, cell: Option<&Cell>) -> usize {
+        let flags = DirectFlags::of(identity);
+        if let Some(kind) = flags.early_cell_kind() {
+            return kind;
+        }
+        if flags.collection {
+            self.collection(identity).map_or(CellKind::Map, CollectionRecord::cell_kind) as usize
+        } else if flags.await_state {
+            CellKind::AwaitState as usize
+        } else if flags.object || flags.promise {
+            CellKind::Object as usize
+        } else if flags.array {
+            CellKind::Array as usize
+        } else if flags.function {
+            CellKind::Function as usize
+        } else {
+            Self::cell_kind(cell.expect("live legacy value has a Cell")) as usize
+        }
+    }
+
+    /// The variant name a live value's cell is profiled under in `memory_composition`.
+    fn live_cell_variant_name(&self, identity: Value, cell: Option<&Cell>) -> &'static str {
+        let flags = DirectFlags::of(identity);
+        if let Some(name) = flags.early_variant_name() {
+            return name;
+        }
+        if let Some(name) = flags.async_variant_name() {
+            return name;
+        }
+        if flags.collection {
+            match self.collection(identity).map(|collection| &collection.entries) {
+                Some(CollectionStorage::Set(_)) => "set",
+                _ => "map",
+            }
+        } else if flags.string {
+            "string"
+        } else {
+            cell.expect("live legacy value has a Cell")
+                .profile_variant_name()
+        }
     }
 
     pub(crate) fn memory_composition(&self) -> HeapMemoryComposition {
@@ -142,63 +273,9 @@ impl Heap {
                     || direct_symbol
                     || direct_wasm_gc,
             );
-            let kind = if direct_wasm_gc {
-                CellKind::WasmGc as usize
-            } else if direct_symbol {
-                CellKind::Symbol as usize
-            } else if direct_environment {
-                CellKind::Environment as usize
-            } else if direct_v128 {
-                CellKind::WasmV128 as usize
-            } else if direct_string {
-                CellKind::String as usize
-            } else if direct_iterator {
-                CellKind::Iterator as usize
-            } else if direct_collection {
-                self.collection(identity).map_or(CellKind::Map, CollectionRecord::cell_kind) as usize
-            } else if direct_await {
-                CellKind::AwaitState as usize
-            } else if direct_object || direct_promise {
-                CellKind::Object as usize
-            } else if direct_array {
-                CellKind::Array as usize
-            } else if direct_function {
-                CellKind::Function as usize
-            } else {
-                Self::cell_kind(cell.expect("live legacy value has a Cell")) as usize
-            };
+            let kind = self.live_cell_kind(identity, cell);
             cell_counts[kind] += 1;
-            let variant_name = if direct_wasm_gc {
-                "wasm_gc"
-            } else if direct_symbol {
-                "symbol"
-            } else if direct_environment {
-                "environment"
-            } else if direct_v128 {
-                "wasm_v128"
-            } else if direct_object {
-                "object"
-            } else if direct_array {
-                "array"
-            } else if direct_function {
-                "function"
-            } else if direct_promise {
-                "promise"
-            } else if direct_await {
-                "await_state"
-            } else if direct_iterator {
-                "iterator"
-            } else if direct_collection {
-                match self.collection(identity).map(|collection| &collection.entries) {
-                    Some(CollectionStorage::Set(_)) => "set",
-                    _ => "map",
-                }
-            } else if direct_string {
-                "string"
-            } else {
-                cell.expect("live legacy value has a Cell")
-                    .profile_variant_name()
-            };
+            let variant_name = self.live_cell_variant_name(identity, cell);
             *cell_variant_counts.entry(variant_name).or_insert(0usize) += 1;
             let object = object_record.or_else(|| self.object(identity));
             if let Some(object) = object {
