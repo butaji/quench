@@ -103,25 +103,62 @@ pub(crate) fn math_call(
     use quench_runtime::vm::global_facts::GlobalRead;
     (shape.form == CallForm::Plain && (1..=MAX_NATIVE_ARGUMENTS).contains(&shape.argc))
         .then_some(())?;
-    let local = (shape.call_pc - region.header) as usize;
-    let defined = (0..local).rev().find(|at| {
-        region.instructions()[*at]
-            .written_registers()
-            .any(|register| register == shape.callee)
-    })?;
+    let defined = defining_read(region, shape)?;
     let GlobalRead::NativeMember {
         value,
         native,
         holder,
         cell,
         ..
-    } = *sites
-        .known
-        .globals?
-        .get(&(region.header as usize + defined))?
+    } = member_read(sites, region, defined)?
     else {
         return None;
     };
+    let operation = math_row(native, shape)?;
+    Some(member_call_rows(
+        region, defined, shape, value, holder, cell, operation,
+    ))
+}
+
+/// The rows of a Math call whose callee is the member read at `defined`: the operation alone where that read is the callee's
+/// only definition on every path to the call, else the identity guard of the callee, then the operation.
+/// Where the read is the callee's only definition on every path to the call, the callee is the native while the code runs:
+/// the holder's exact shape is held (a change of its values retires the body, and a run inside it learns that from the
+/// invalidation word after a call), as `fold::pairs` holds it for a folded call. The identity guard is then none.
+fn member_call_rows(
+    region: &LoopRegion,
+    defined: usize,
+    shape: &CallShape,
+    value: quench_runtime::Value,
+    holder: u32,
+    cell: Option<quench_runtime::vm::global_facts::StableCell>,
+    operation: Decoded,
+) -> Vec<Decoded> {
+    if sole_definition(
+        region,
+        defined,
+        (shape.call_pc - region.header) as usize,
+        shape.callee,
+    ) {
+        return vec![Decoded {
+            holder: Some(holder),
+            cell,
+            ..operation
+        }];
+    }
+    vec![identity_guard(value, holder, shape.callee), operation]
+}
+
+fn identity_guard(value: quench_runtime::Value, holder: u32, callee: Register) -> Decoded {
+    let guard = Decoded {
+        hole: value.to_bits(),
+        holder: Some(holder),
+        ..Decoded::heap(Heap::Identity, None, Some(Source::Register(callee)), None)
+    };
+    guard
+}
+
+fn math_row(native: quench_runtime::tier_surface::Native, shape: &CallShape) -> Option<Decoded> {
     let kind = fold::math_kind(native)?;
     let binary = matches!(kind, Kind::Min | Kind::Max | Kind::Imul);
     (u16::from(binary) + 1 == shape.argc as u16).then_some(())?;
@@ -133,27 +170,7 @@ pub(crate) fn math_call(
         second,
         None,
     );
-    // Where the read is the callee's only definition on every path to the call, the callee is the native while the code runs:
-    // the holder's exact shape is held (a change of its values retires the body, and a run inside it learns that from the
-    // invalidation word after a call), as `fold::pairs` holds it for a folded call. The identity guard is then none.
-    if sole_definition(region, defined, local, shape.callee) {
-        return Some(vec![Decoded {
-            holder: Some(holder),
-            cell,
-            ..operation
-        }]);
-    }
-    let guard = Decoded {
-        hole: value.to_bits(),
-        holder: Some(holder),
-        ..Decoded::heap(
-            Heap::Identity,
-            None,
-            Some(Source::Register(shape.callee)),
-            None,
-        )
-    };
-    Some(vec![guard, operation])
+    Some(operation)
 }
 
 /// Whether the read at the local index `defined` of `region` is the only definition of `callee` that reaches the call at `local`:
@@ -193,11 +210,7 @@ pub(crate) fn native_call(
 ) -> Option<Vec<Decoded>> {
     (shape.form == CallForm::Plain).then_some(())?;
     let local = (shape.call_pc - region.header) as usize;
-    let defined = (0..local).rev().find(|at| {
-        region.instructions()[*at]
-            .written_registers()
-            .any(|register| register == shape.callee)
-    })?;
+    let defined = defining_read(region, shape)?;
     let (value, native, holder) = native_global(sites, region, defined)?;
     let row = native_row(region, sites, local, shape, native)?;
     let guard = Decoded {
@@ -302,4 +315,28 @@ pub(crate) fn radix_is_ten(
         .get(load.constant_index())
         .and_then(|value| value.as_number())
         == Some(PARSE_INT_RADIX_TEN)
+}
+
+/// The last instruction before `shape`'s call that writes its callee register: the read the callee was defined by.
+fn defining_read(region: &LoopRegion, shape: &CallShape) -> Option<usize> {
+    let local = (shape.call_pc - region.header) as usize;
+    (0..local).rev().find(|at| {
+        region.instructions()[*at]
+            .written_registers()
+            .any(|register| register == shape.callee)
+    })
+}
+
+/// The global read the defined register's instruction names, when it is a native member of a global.
+fn member_read(
+    sites: &Sites,
+    region: &LoopRegion,
+    defined: usize,
+) -> Option<quench_runtime::vm::global_facts::GlobalRead> {
+    Some(
+        *sites
+            .known
+            .globals?
+            .get(&(region.header as usize + defined))?,
+    )
 }
