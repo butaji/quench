@@ -446,7 +446,14 @@ pub(crate) fn with_trips<'f>(
     };
     let plan = planner.plan_weighted(function_id, function, budget);
     let registers = u16::try_from(planner.registers).ok()?;
-    let mut emitter = Emitter {
+    let mut emitter = unit_emitter(&plan, caller_registers, registers);
+    emitter.emit(&plan, None, 0, 0, 0, 0)?;
+    Some(emitter.unit)
+}
+
+/// An emitter over an empty unit of the caller's `caller_registers` and `registers`, sized for `plan`'s code.
+fn unit_emitter(plan: &Plan, caller_registers: u16, registers: u16) -> Emitter {
+    Emitter {
         unit: Unit {
             instructions: Vec::with_capacity(plan.length(true) as usize),
             origins: Vec::with_capacity(plan.length(true) as usize),
@@ -456,7 +463,5 @@ pub(crate) fn with_trips<'f>(
             registers,
             end: plan.code.len() as u32,
         },
-    };
-    emitter.emit(&plan, None, 0, 0, 0, 0)?;
-    Some(emitter.unit)
+    }
 }
