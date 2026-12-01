@@ -47,6 +47,8 @@ use super::{
 
 /// A register holding no position: an unset capture bound.
 const UNSET: usize = usize::MAX;
+/// The registers a capture takes: its start and its end.
+const REGISTERS_PER_CAPTURE: usize = 2;
 mod exhaustion;
 pub use exhaustion::take_backtrack_exhausted;
 use exhaustion::{EXHAUSTED, MAXIMUM_STACK_FRAMES};
@@ -1380,29 +1382,61 @@ fn prefix_entry(prefix_length: usize, anchored: bool, instructions: &[Inst]) -> 
     })
 }
 
+/// The code of `expr` compiled for a program with `capture_count` captures, or `None` when it
+/// does not compile or its registers overflow.
+fn code_of(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Compiler> {
+    let mut compiler = Compiler {
+        registers: u32::try_from(REGISTERS_PER_CAPTURE * capture_count).ok()?,
+        ..Compiler::default()
+    };
+    compiler.compile(expr, flags).ok()?;
+    compiler.emit(Inst::Match);
+    Some(compiler)
+}
+
+/// The starts of `expr`, whether a match can only start at the subject's start, and the ASCII
+/// scan its starts allow.
+fn start_facts(expr: &Expr, flags: Flags) -> (Option<Starts>, bool, AsciiScan) {
+    let starts = starts(expr, flags);
+    let anchored = starts.as_ref().is_some_and(|starts| starts.only_at_start);
+    let scan = starts.as_ref().map_or(AsciiScan::Nothing, |starts| {
+        AsciiScan::of(starts.units.ascii)
+    });
+    (starts, anchored, scan)
+}
+
+/// The possessive marks of `compiler`'s code, then the restart skip and the inner literal a run
+/// of the program uses, given whether the match is `scanned` (anchored or with a prefix).
+fn possessive_plan(
+    compiler: &mut Compiler,
+    scanned: bool,
+) -> (Option<UnitTest>, Option<(UnitTest, u8)>) {
+    possessive::mark(&mut compiler.instructions, &compiler.sets);
+    let restart_skip = possessive::restart_skip(&compiler.instructions, scanned);
+    let inner_literal =
+        possessive::run_then_literal(&compiler.instructions, &compiler.sets, scanned);
+    (restart_skip, inner_literal)
+}
+
+/// The set of the first unit of an anchored program, when `anchored` and `expr` has one.
+fn anchored_first_set(expr: &Expr, flags: Flags, anchored: bool) -> Option<Box<MatchSet>> {
+    anchored
+        .then(|| anchored_first_units(expr, flags))
+        .flatten()
+        .map(|units| Box::new(MatchSet::from(units)))
+}
+
 impl Program {
     /// The program for `expr`, or `None` when it uses a construct this matcher does not run.
     pub(crate) fn compile(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Self> {
-        let mut compiler = Compiler {
-            registers: u32::try_from(2 * capture_count).ok()?,
-            ..Compiler::default()
-        };
-        compiler.compile(expr, flags).ok()?;
-        compiler.emit(Inst::Match);
+        let mut compiler = code_of(expr, flags, capture_count)?;
         let mut prefix = Vec::new();
         let whole_literal = literal_prefix(expr, flags, &mut prefix);
-        let starts = starts(expr, flags);
-        let anchored = starts.as_ref().is_some_and(|starts| starts.only_at_start);
+        let (starts, anchored, scan) = start_facts(expr, flags);
         let entry = prefix_entry(prefix.len(), anchored, &compiler.instructions);
         let class_run = class_run_of(&compiler.instructions, &compiler.sets, capture_count);
-        possessive::mark(&mut compiler.instructions, &compiler.sets);
-        let restart_skip =
-            possessive::restart_skip(&compiler.instructions, anchored || !prefix.is_empty());
-        let inner_literal = possessive::run_then_literal(
-            &compiler.instructions,
-            &compiler.sets,
-            anchored || !prefix.is_empty(),
-        );
+        let (restart_skip, inner_literal) =
+            possessive_plan(&mut compiler, anchored || !prefix.is_empty());
         Some(Self {
             class_run,
             restart_skip,
@@ -1418,13 +1452,8 @@ impl Program {
             capture_count,
             register_count: compiler.registers as usize,
             anchored,
-            anchored_first: anchored
-                .then(|| anchored_first_units(expr, flags))
-                .flatten()
-                .map(|units| Box::new(MatchSet::from(units))),
-            scan: starts.as_ref().map_or(AsciiScan::Nothing, |starts| {
-                AsciiScan::of(starts.units.ascii)
-            }),
+            anchored_first: anchored_first_set(expr, flags, anchored),
+            scan,
             starts: starts.map(MatchStarts::from),
             literal_length: (whole_literal && capture_count == 0 && !prefix.is_empty())
                 .then_some(prefix.len()),
