@@ -98,6 +98,45 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
 #[test]
 #[cfg(not(quench_profiled))]
 fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
+    let program = numeric_loop_program();
+    assert!(
+        super::super::js_compiled::compile(&program, 1).is_some(),
+        "direct compile failed\n{}",
+        program.disassemble()
+    );
+    assert!(
+        super::super::js_compiled::function_candidate(
+            program.function_get(2).expect("capacity function"),
+            &program
+        ),
+        "capacity function candidate rejected"
+    );
+    assert!(
+        super::super::js_compiled::compile(&program, 2).is_some(),
+        "direct bitwise compile failed\n{}",
+        program.disassemble()
+    );
+    let mut vm = Vm::new(TestHost::default());
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.execute(&program).unwrap();
+    assert!(
+        matches!(
+            vm.programs
+                .js_tier(super::super::program_store::ProgramId::MAIN, 1),
+            Some(super::super::program_store::JsTierState::Compiled(_))
+        ),
+        "{}",
+        program.disassemble()
+    );
+    assert!(matches!(
+        vm.programs
+            .js_tier(super::super::program_store::ProgramId::MAIN, 2),
+        Some(super::super::program_store::JsTierState::Compiled(_))
+    ));
+}
+
+/// The pure numeric loops program with backedge polls.
+fn numeric_loop_program() -> crate::ResidualProgram {
     let program = Engine::compile(crate::ExecutionRequest::script(
         r#"
           function sumTo(limit) {
@@ -135,40 +174,7 @@ fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
         "js-jit-numeric-loop.js",
     ))
     .unwrap();
-    assert!(
-        super::super::js_compiled::compile(&program, 1).is_some(),
-        "direct compile failed\n{}",
-        program.disassemble()
-    );
-    assert!(
-        super::super::js_compiled::function_candidate(
-            program.function_get(2).expect("capacity function"),
-            &program
-        ),
-        "capacity function candidate rejected"
-    );
-    assert!(
-        super::super::js_compiled::compile(&program, 2).is_some(),
-        "direct bitwise compile failed\n{}",
-        program.disassemble()
-    );
-    let mut vm = Vm::new(TestHost::default());
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.execute(&program).unwrap();
-    assert!(
-        matches!(
-            vm.programs
-                .js_tier(super::super::program_store::ProgramId::MAIN, 1),
-            Some(super::super::program_store::JsTierState::Compiled(_))
-        ),
-        "{}",
-        program.disassemble()
-    );
-    assert!(matches!(
-        vm.programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, 2),
-        Some(super::super::program_store::JsTierState::Compiled(_))
-    ));
+    program
 }
 
 #[test]
@@ -199,37 +205,7 @@ fn js_jit_field_guard_observes_reassigned_parameter() {
 #[test]
 #[cfg(not(quench_profiled))]
 fn js_jit_compiles_number_truthiness_branches() {
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function jumpFalse(value) {
-            if (value) return 1;
-            return 0;
-          }
-          function jumpTrue(value) {
-            if (!value) return 2;
-            return 3;
-          }
-          function conditional(value) {
-            return value ? 4 : 5;
-          }
-          const values = [0, -0, NaN, 1, -1, Infinity, -Infinity, 'x'];
-          for (const value of values) {
-            const truthy = typeof value === 'number'
-              ? value !== 0 && !Number.isNaN(value)
-              : true;
-            if (jumpFalse(value) !== (truthy ? 1 : 0)) throw Error('JumpFalse truthiness');
-            if (jumpTrue(value) !== (truthy ? 3 : 2)) throw Error('JumpTrue truthiness');
-            if (conditional(value) !== (truthy ? 4 : 5)) throw Error('conditional truthiness');
-          }
-          for (let index = 0; index < 40; index++) {
-            jumpFalse(index - 20);
-            jumpTrue(index - 20);
-            conditional(index - 20);
-          }
-        "#,
-        "js-jit-number-truthiness.js",
-    ))
-    .unwrap();
+    let program = truthiness_program();
     let function_id = |name: &str| {
         program
             .functions
@@ -267,6 +243,42 @@ fn js_jit_compiles_number_truthiness_branches() {
         };
         assert!(artifact.native_entries() > 0);
     }
+}
+
+/// The truthiness program: a function per branch shape, each called by the tests.
+fn truthiness_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
+          function jumpFalse(value) {
+            if (value) return 1;
+            return 0;
+          }
+          function jumpTrue(value) {
+            if (!value) return 2;
+            return 3;
+          }
+          function conditional(value) {
+            return value ? 4 : 5;
+          }
+          const values = [0, -0, NaN, 1, -1, Infinity, -Infinity, 'x'];
+          for (const value of values) {
+            const truthy = typeof value === 'number'
+              ? value !== 0 && !Number.isNaN(value)
+              : true;
+            if (jumpFalse(value) !== (truthy ? 1 : 0)) throw Error('JumpFalse truthiness');
+            if (jumpTrue(value) !== (truthy ? 3 : 2)) throw Error('JumpTrue truthiness');
+            if (conditional(value) !== (truthy ? 4 : 5)) throw Error('conditional truthiness');
+          }
+          for (let index = 0; index < 40; index++) {
+            jumpFalse(index - 20);
+            jumpTrue(index - 20);
+            conditional(index - 20);
+          }
+        "#,
+        "js-jit-number-truthiness.js",
+    ))
+    .unwrap();
+    program
 }
 
 #[test]

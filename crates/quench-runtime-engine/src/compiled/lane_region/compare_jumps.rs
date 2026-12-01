@@ -106,6 +106,20 @@ impl Lowering<'_, '_> {
         let Some(equal) = self.equality(state, pc as u32, left, right, true) else {
             return false;
         };
+        self.strict_equality_branch(state, pc, instruction, equal, negated);
+        true
+    }
+
+    /// Takes the jump of a strict equality at `pc` where its comparison fails: `equal` is the comparison's
+    /// result, negated where the comparison is `!==`.
+    fn strict_equality_branch(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+        equal: ir::Value,
+        negated: bool,
+    ) {
         // The jump is taken where the comparison fails, as `staged_jump` takes it.
         let holds = if negated {
             self.raw_binary_imm(Binary::Xor, equal, 1)
@@ -119,7 +133,6 @@ impl Lowering<'_, '_> {
         let (taken, fall) = (self.builder.create_block(), self.builder.create_block());
         self.branch_if(holds, (fall, &[]), (taken, &[]));
         self.continue_branch(state, pc, target, taken, fall);
-        true
     }
 
     /// The nullish test the facts settle on: an equality of a register with an operand typed exactly

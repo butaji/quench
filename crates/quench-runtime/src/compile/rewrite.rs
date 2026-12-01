@@ -181,39 +181,60 @@ pub(super) fn apply(
     }
     // Each pass hands the liveness of the code it leaves unchanged to the next.
     let mut liveness = None;
-    if coalesce_distant_producer_moves(
+    changed_passes += run_later_passes(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        &mut liveness,
+        scratch,
+    );
+    if let Some(facts) = liveness {
+        facts.recycle(scratch);
+    }
+    trace_rewrite(input, function, changed_passes);
+}
+
+/// The three passes after the window rewrite, each handing its liveness to the next; returns how
+/// many of them changed the code.
+fn run_later_passes(
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &mut SiteTable<'_, FieldSite>,
+    superinstructions: &mut SiteTable<'_, Superinstruction>,
+    liveness: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> usize {
+    let mut changed = 0;
+    changed += usize::from(coalesce_distant_producer_moves(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if forward_move_sources(
+    ));
+    changed += usize::from(forward_move_sources(
         function,
         methods,
         field_sites.as_slice(),
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if rewrite_once(
+    ));
+    changed += usize::from(rewrite_once(
         function,
         methods,
         field_sites,
         superinstructions.as_slice(),
-        &mut liveness,
+        liveness,
         scratch,
-    ) {
-        changed_passes += 1;
-    }
-    if let Some(facts) = liveness {
-        facts.recycle(scratch);
-    }
+    ));
+    changed
+}
+
+/// The rewrite's trace record of `input` instructions in and `function` out, when that channel is on.
+fn trace_rewrite(input: usize, function: &BcFunction, changed_passes: usize) {
     if crate::trace::Channel::Rewrite.on() {
         eprintln!(
             "{{\"kind\":\"quench-rewrite\",\"input\":{input},\"output\":{},\"changed_passes\":{changed_passes},\"scans\":{}}}",
@@ -297,22 +318,12 @@ fn remove_dead_moves(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let removable = |i: Instr| {
-        i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
-    };
-    if !function
-        .code
-        .iter()
-        .any(|&instruction| removable(instruction))
-    {
-        return false;
-    }
-    let Some(analysis) = CodeLiveness::of(
-        current,
+    let Some(analysis) = removal_analysis(
         function,
         methods,
         field_sites,
         superinstructions,
+        current,
         scratch,
     ) else {
         return false;
@@ -337,6 +348,37 @@ fn remove_dead_moves(
         field_sites,
         superinstructions,
         current,
+    )
+}
+
+/// Whether `i` is a pure instruction a dead move may be: removable when its result is unread.
+fn removable(i: Instr) -> bool {
+    i.op().traits().has(Traits::REMOVABLE_WHEN_DEAD) && !i.is_wide() && i.result_flags() == 0
+}
+
+/// The liveness a removal pass reads, or `None` when `function` has no removable instruction.
+fn removal_analysis(
+    function: &BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    current: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) -> Option<CodeLiveness> {
+    if !function
+        .code
+        .iter()
+        .any(|&instruction| removable(instruction))
+    {
+        return None;
+    }
+    CodeLiveness::of(
+        current,
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        scratch,
     )
 }
 

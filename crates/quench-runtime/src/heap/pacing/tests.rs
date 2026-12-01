@@ -376,10 +376,7 @@ fn aging_turning_off_resets_the_full_collection_back_off() {
     let live = 1 << 14;
     let mut state = PacingState::default();
     pacing.plan(&mut state, minor(live, live, 1 << 14));
-    let freed = AgedFates {
-        died: 9,
-        promoted: 1,
-    };
+    let freed = freed_fates();
     pacing.plan(
         &mut state,
         CollectionOutcome {
@@ -395,10 +392,7 @@ fn aging_turning_off_resets_the_full_collection_back_off() {
     assert_eq!(state.cap_backoff, pacing.maximum_cap_backoff);
     // Aged survivors outliving their second minor turn aging off and drop the back-off, and
     // the full right after, which finds those promotions living, does not raise it again.
-    let outliving = AgedFates {
-        died: 1,
-        promoted: 9,
-    };
+    let outliving = outliving_fates();
     for _ in 0..2 {
         pacing.plan(
             &mut state,
@@ -414,6 +408,24 @@ fn aging_turning_off_resets_the_full_collection_back_off() {
     assert_eq!(state.cap_backoff, 0);
     pacing.plan(&mut state, full_after_promoting(live, 1 << 14, 1 << 14));
     assert_eq!(state.cap_backoff, 1);
+}
+
+/// Fates that free nine and promote one.
+fn freed_fates() -> AgedFates {
+    let freed = AgedFates {
+        died: 9,
+        promoted: 1,
+    };
+    freed
+}
+
+/// Fates that free one and promote nine.
+fn outliving_fates() -> AgedFates {
+    let outliving = AgedFates {
+        died: 1,
+        promoted: 9,
+    };
+    outliving
 }
 
 #[test]

@@ -547,18 +547,18 @@ impl Point {
         pc: usize,
         instruction: WideInstruction,
     ) -> IndexProof {
-        let (array, index) = match Operation::<u64, ()>::of(instruction) {
-            Some(Operation::ElementRead { base, key, .. }) => (Some(base), key.register_index()),
-            Some(Operation::ElementWrite { base, key, .. }) => (Some(base), Some(key)),
-            _ => return IndexProof::Check,
-        };
-        let Some((array, index)) = array.zip(index) else {
+        let Some((array, index)) = indexed_access(instruction) else {
             return IndexProof::Check;
         };
         let non_negative = self.int_range(index).is_some_and(|range| range.min >= 0);
         if !(model.dense)(pc) || !non_negative {
             return IndexProof::Check;
         }
+        self.relation_proof(array, index)
+    }
+
+    /// The proof of an in-range index from the registers it is related to, else its known ceiling.
+    fn relation_proof(&self, array: Register, index: Register) -> IndexProof {
         let related = |table: &[Option<Register>]| table.get(usize::from(index)).copied().flatten();
         let ceiling = self
             .int_range(index)

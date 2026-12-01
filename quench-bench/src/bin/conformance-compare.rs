@@ -214,13 +214,19 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     })
 }
 
-fn run(options: &Options) -> Result<(), String> {
+/// The output directory must not exist yet: a run never reuses another's results.
+fn ensure_new_out(options: &Options) -> Result<(), String> {
     if options.out.exists() {
         return Err(format!(
             "{} exists; use a new output directory",
             options.out.display()
         ));
     }
+    Ok(())
+}
+
+fn run(options: &Options) -> Result<(), String> {
+    ensure_new_out(options)?;
     fs::create_dir_all(options.out.join("scratch")).map_err(|error| error.to_string())?;
     let (cases, excluded) = match options.suite {
         Suite::Test262 => test262_cases(options)?,
@@ -393,22 +399,9 @@ fn environment(engine: usize, options: &Options) -> Vec<CString> {
 
 /// Starts `argv` with `posix_spawn`; stdin and stdout are `/dev/null`, stderr is `stderr`.
 fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc::pid_t, String> {
-    let arguments = argv
-        .iter()
-        .map(|argument| {
-            CString::new(argument.as_str()).map_err(|_| format!("{argument:?} contains NUL"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut argv = arguments
-        .iter()
-        .map(|argument| argument.as_ptr().cast_mut())
-        .collect::<Vec<_>>();
-    argv.push(std::ptr::null_mut());
-    let mut envp = environment
-        .iter()
-        .map(|variable| variable.as_ptr().cast_mut())
-        .collect::<Vec<_>>();
-    envp.push(std::ptr::null_mut());
+    let arguments = c_arguments(argv)?;
+    let argv = null_terminated_pointers(&arguments);
+    let envp = null_terminated_pointers(environment);
     let null = CString::new("/dev/null").unwrap();
     let stderr = CString::new(stderr.as_os_str().as_encoded_bytes())
         .map_err(|_| "stderr path contains NUL")?;
@@ -417,27 +410,7 @@ fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc
     unsafe {
         let mut actions: libc::posix_spawn_file_actions_t = std::mem::zeroed();
         libc::posix_spawn_file_actions_init(&mut actions);
-        libc::posix_spawn_file_actions_addopen(
-            &mut actions,
-            libc::STDIN_FILENO,
-            null.as_ptr(),
-            libc::O_RDONLY,
-            0,
-        );
-        libc::posix_spawn_file_actions_addopen(
-            &mut actions,
-            libc::STDOUT_FILENO,
-            null.as_ptr(),
-            libc::O_WRONLY,
-            0,
-        );
-        libc::posix_spawn_file_actions_addopen(
-            &mut actions,
-            libc::STDERR_FILENO,
-            stderr.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
-            STDERR_FILE_MODE,
-        );
+        stdio_actions(&mut actions, &null, &stderr);
         let mut pid = 0;
         let spawned = libc::posix_spawn(
             &mut pid,
@@ -456,6 +429,53 @@ fn spawn(argv: &[String], environment: &[CString], stderr: &Path) -> Result<libc
             ));
         }
         Ok(pid)
+    }
+}
+
+/// `argv` as C strings; an argument with a NUL byte is an error.
+fn c_arguments(argv: &[String]) -> Result<Vec<CString>, String> {
+    argv.iter()
+        .map(|argument| {
+            CString::new(argument.as_str()).map_err(|_| format!("{argument:?} contains NUL"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+}
+
+/// The pointers of `strings`, then a null pointer, as `posix_spawn` takes them.
+fn null_terminated_pointers(strings: &[CString]) -> Vec<*mut libc::c_char> {
+    let mut pointers: Vec<*mut libc::c_char> = strings
+        .iter()
+        .map(|string| string.as_ptr().cast_mut())
+        .collect();
+    pointers.push(std::ptr::null_mut());
+    pointers
+}
+
+/// Stdin and stdout go to `/dev/null`, and stderr to `stderr`, truncated.
+fn stdio_actions(actions: &mut libc::posix_spawn_file_actions_t, null: &CString, stderr: &CString) {
+    // SAFETY: `actions` is initialized, and each path outlives the call that copies it.
+    unsafe {
+        libc::posix_spawn_file_actions_addopen(
+            actions,
+            libc::STDIN_FILENO,
+            null.as_ptr(),
+            libc::O_RDONLY,
+            0,
+        );
+        libc::posix_spawn_file_actions_addopen(
+            actions,
+            libc::STDOUT_FILENO,
+            null.as_ptr(),
+            libc::O_WRONLY,
+            0,
+        );
+        libc::posix_spawn_file_actions_addopen(
+            actions,
+            libc::STDERR_FILENO,
+            stderr.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC,
+            STDERR_FILE_MODE,
+        );
     }
 }
 

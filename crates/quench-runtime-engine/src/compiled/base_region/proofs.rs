@@ -341,6 +341,14 @@ pub(crate) fn prove(
         stores: true,
         ..Proved::default()
     });
+    propagate(rows, span, &mut before);
+    settle(rows, span, reached, &mut before);
+}
+
+/// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
+/// meet of its predecessors' outs, and a row whose `before` moves is queued again.
+fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
+    let count = rows.len();
     let mut pending = vec![0];
     while let Some(k) = pending.pop() {
         let Some(held) = before[k].clone() else {
@@ -362,7 +370,6 @@ pub(crate) fn prove(
             }
         }
     }
-    settle(rows, span, reached, &mut before);
 }
 
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its

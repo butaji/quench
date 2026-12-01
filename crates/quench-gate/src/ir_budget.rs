@@ -56,6 +56,7 @@ use crate::{
 
 use callgrind::{Split, dumps, split};
 use debt::{debt_write, hold_debt};
+use judge::judge_full;
 use measure::*;
 use modes::*;
 use report::*;
@@ -63,6 +64,7 @@ use tier_faults::tiers;
 
 mod callgrind;
 mod debt;
+mod judge;
 mod measure;
 mod modes;
 mod report;
@@ -323,87 +325,6 @@ struct Judged {
     over: usize,
     floors_before: String,
     floors: BTreeMap<String, ir_floor::Floor>,
-}
-
-fn judge_full(
-    config: &Config,
-    ops: &[String],
-    tiered: bool,
-    rows: &mut BTreeMap<String, Row>,
-    recorded: &BTreeMap<String, BTreeMap<String, f64>>,
-) -> Result<Judged, String> {
-    let measured = measure(config, INTERPRETER, ops)?;
-    let (baseline, optimized) = if tiered {
-        (
-            measure(config, "--b-jit", ops)?,
-            measure(config, DEFAULT, ops)?,
-        )
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    let (tier_failures, tier_report) = if tiered {
-        tiers(
-            config,
-            ops,
-            rows,
-            [
-                measured.as_slice(),
-                baseline.as_slice(),
-                optimized.as_slice(),
-            ],
-        )?
-    } else {
-        (Vec::new(), String::new())
-    };
-    let over_budget: BTreeSet<String> = measured
-        .iter()
-        .filter(|(name, count, _, _)| {
-            rows.get(name)
-                .is_some_and(|row| *count > row.budget + SAME_COUNT)
-        })
-        .map(|(name, ..)| name.clone())
-        .collect();
-    let mut grown = ratchet(config, &measured, rows, recorded, ops.is_empty());
-    let (floor_report, floor_grown, floors_before, floors) = c_floor(
-        config,
-        ops,
-        &measured,
-        tiered.then_some([baseline.as_slice(), optimized.as_slice()]),
-        rows,
-    );
-    grown.extend(tier_failures);
-    grown.extend(floor_grown);
-    let measured_names: BTreeSet<String> = measured.iter().map(|(name, ..)| name.clone()).collect();
-    grown.extend(hold_debt(
-        config,
-        INTERPRETER_OVER,
-        &over_budget,
-        &measured_names,
-        debt_write(ops),
-    )?);
-    let (op_failures, op_report) = op_budgets(
-        config,
-        ops,
-        [
-            measured.as_slice(),
-            baseline.as_slice(),
-            optimized.as_slice(),
-        ],
-    )?;
-    grown.extend(op_failures);
-    let mut report = format!("{}\n\n{floor_report}", measured_report(&measured, rows));
-    if tiered {
-        report = format!("{report}\n\n{tier_report}");
-    }
-    report = format!("{report}\n\n{op_report}");
-    Ok(Judged {
-        over: over_budget.len(),
-        measured,
-        grown,
-        report,
-        floors_before,
-        floors,
-    })
 }
 
 /// The step. The default (`tiers`) measures every op under all three tiers and fails on a tier

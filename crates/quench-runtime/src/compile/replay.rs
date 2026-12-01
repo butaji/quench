@@ -627,28 +627,27 @@ impl ProgramReplay {
             },
             exits: Box::default(),
             functions: FxHashMap::default(),
-            name_shared_sites: name_shared
-                .iter()
-                .map(|&(store, atom, site)| {
-                    (
-                        (
-                            if store {
-                                super::NamedAccess::Store
-                            } else {
-                                super::NamedAccess::Load
-                            },
-                            atom,
-                        ),
-                        site,
-                    )
-                })
-                .collect(),
+            name_shared_sites: Self::named_access_sites(name_shared).collect(),
             direct_stubs,
             chunk_name_sites: ChunkNameSites::new(next_site),
             #[cfg(feature = "verify-replay")]
             released: FxHashMap::default(),
             views: ReplayViews::default(),
         }
+    }
+
+    /// The name-shared sites of `name_shared`, keyed by the access each one names.
+    fn named_access_sites(
+        name_shared: &[(bool, u32, u16)],
+    ) -> impl Iterator<Item = ((super::NamedAccess, u32), u16)> + '_ {
+        name_shared.iter().map(|&(store, atom, site)| {
+            let access = if store {
+                super::NamedAccess::Store
+            } else {
+                super::NamedAccess::Load
+            };
+            ((access, atom), site)
+        })
     }
 
     /// The ids of the functions a replay can compile.

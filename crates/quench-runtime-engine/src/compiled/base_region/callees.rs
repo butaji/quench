@@ -416,10 +416,7 @@ impl Callees {
         // A method call's callee is the scratch register its site read writes first (`calls::method_call_inlined`).
         // A site that reached more than one callee calls each by its direct row (`call_plan::plan_call`): an inlined
         // callee stands behind its identity guard, which any other callee would fail, leaving the body at the call.
-        if targets
-            .get(shape.call_pc as usize)
-            .is_some_and(|reached| reached.len() > 1)
-        {
+        if shares_site(targets, shape.call_pc) {
             return None;
         }
         let at = self.at.get(shape.call_pc as usize)?.as_ref()?.start;
@@ -442,25 +439,42 @@ impl Callees {
             stable: self.stable[shape.call_pc as usize].and_then(Held::global),
             captures: (callee.capture_values.addr(), callee.capture_len),
         };
-        let mut trial = context.clone();
-        let site = InlineSite::plan(
-            shape,
-            targets[shape.call_pc as usize].first()?,
-            &inlinable,
-            &mut trial,
-        )
-        .inspect_err(|why| {
-            super::note(|_, rejects| {
-                *rejects
-                    .entry(format!("inline refused: {why:?}"))
-                    .or_default() += 1
-            })
-        })
-        .ok()?;
-        *context = trial;
-        note_inlined();
-        Some(site)
+        let target = targets[shape.call_pc as usize].first()?;
+        plan_inline(shape, target, &inlinable, context)
     }
+}
+
+/// The inline site of `shape`'s call to `target`, planned in a trial of `context` that is kept only when the
+/// site is planned.
+fn plan_inline(
+    shape: &CallShape,
+    target: &DirectFacts,
+    inlinable: &Callee<'_>,
+    context: &mut Context,
+) -> Option<InlineSite> {
+    let mut trial = context.clone();
+    let site = InlineSite::plan(shape, target, inlinable, &mut trial)
+        .inspect_err(note_inline_refusal)
+        .ok()?;
+    *context = trial;
+    note_inlined();
+    Some(site)
+}
+
+/// Whether the site at `call_pc` reached more than one callee, which a direct row cannot inline.
+fn shares_site(targets: &[Vec<DirectFacts>], call_pc: u32) -> bool {
+    targets
+        .get(call_pc as usize)
+        .is_some_and(|reached| reached.len() > 1)
+}
+
+/// Notes a refused inline in the trace's rejections, by why it was refused.
+fn note_inline_refusal<E: std::fmt::Debug>(why: &E) {
+    super::note(|_, rejects| {
+        *rejects
+            .entry(format!("inline refused: {why:?}"))
+            .or_default() += 1
+    })
 }
 
 /// The hole of a direct row that holds its record's address (`call_plan::direct_part`).

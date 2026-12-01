@@ -32,11 +32,7 @@ impl Lowering<'_, '_> {
         {
             held_slot = Some((slot, self.hold_global_slot(state, exit, slot)));
         }
-        if let (GlobalBinding::Lexical { .. }, Some(&GlobalRead::Lexical(slot)), Some(exit)) =
-            (binding, self.inputs.global_reads.get(&pc), exit)
-        {
-            self.hold_lexical(state, exit, slot);
-        }
+        self.hold_lexical_read(state, pc, binding, exit);
         let proof = super::EmitProof::GlobalRead {
             miss: exit,
             binding,
@@ -49,6 +45,21 @@ impl Lowering<'_, '_> {
             .expect("a global read is a name read");
         self.step(state, edges, row);
         true
+    }
+
+    /// Holds the lexical slot a by-name read of a lexical binding loads, past the read's exit.
+    fn hold_lexical_read(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        binding: GlobalBinding,
+        exit: Option<ir::Block>,
+    ) {
+        if let (GlobalBinding::Lexical { .. }, Some(&GlobalRead::Lexical(slot)), Some(exit)) =
+            (binding, self.inputs.global_reads.get(&pc), exit)
+        {
+            self.hold_lexical(state, exit, slot);
+        }
     }
 
     /// Whether `instruction` is a by-name load of a global.

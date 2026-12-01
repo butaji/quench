@@ -129,22 +129,29 @@ fn propagate_aliases(
                     after.must |= destination;
                 }
             }
-            for (target, _) in scratch.successors.at(pc) {
-                let Some(entry) = scratch.incoming.get_mut(target) else {
-                    continue;
-                };
-                let next = entry.map_or(after, |old| Aliases {
-                    may: old.may | after.may,
-                    must: old.must & after.must,
-                });
-                changed |= *entry != Some(next);
-                *entry = Some(next);
-            }
+            changed |= join_successors(scratch, pc, after);
         }
         if !changed {
             break;
         }
     }
+}
+
+/// Joins `after` into the incoming aliases of each successor of `pc`; whether any changed.
+fn join_successors(scratch: &mut CompileScratch, pc: usize, after: Aliases) -> bool {
+    let mut changed = false;
+    for (target, _) in scratch.successors.at(pc) {
+        let Some(entry) = scratch.incoming.get_mut(target) else {
+            continue;
+        };
+        let next = entry.map_or(after, |old| Aliases {
+            may: old.may | after.may,
+            must: old.must & after.must,
+        });
+        changed |= *entry != Some(next);
+        *entry = Some(next);
+    }
+    changed
 }
 
 /// The parameter registers that legacy arguments reflection can observe.

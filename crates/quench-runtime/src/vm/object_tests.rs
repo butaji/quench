@@ -102,6 +102,13 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
     function.local_registers = Default::default();
     function.parameter_end_pc = 0;
     function.source_positions = Default::default();
+    mark_method_roots(&mut program);
+    program.validate().unwrap();
+    program
+}
+
+/// Marks the register roots of `program`, with its method sites as the method caches.
+fn mark_method_roots(program: &mut ResidualProgram) {
     let methods = program
         .method_sites
         .iter()
@@ -113,6 +120,4 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
         &program.field_sites,
         &program.superinstructions,
     );
-    program.validate().unwrap();
-    program
 }

@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 839
+# total 838
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -129,7 +129,7 @@
 ../../quench-runtime-engine/src/compiled/base_region/globals.rs Operation:GlobalTypeof 2
 ../../quench-runtime-engine/src/compiled/base_region/globals.rs Operation:LoadName 1
 ../../quench-runtime-engine/src/compiled/base_region/locals.rs Operation:LoadEnvLocal 1
-../../quench-runtime-engine/src/compiled/base_region/locals.rs Operation:Protocol 7
+../../quench-runtime-engine/src/compiled/base_region/locals.rs Operation:Protocol 6
 ../../quench-runtime-engine/src/compiled/base_region/locals.rs Operation:StoreEnvLocal 1
 ../../quench-runtime-engine/src/compiled/base_region/names.rs Operation:Protocol 1
 ../../quench-runtime-engine/src/compiled/base_region/sites.rs Operation:CompareJump 1
@@ -163,12 +163,14 @@
 ../../quench-runtime-engine/src/compiled/facts/flow.rs Operation:Number 3
 ../../quench-runtime-engine/src/compiled/facts/flow.rs Operation:RequireObjectCoercible 1
 ../../quench-runtime-engine/src/compiled/facts/flow.rs Operation:SetField 1
-../../quench-runtime-engine/src/compiled/facts/lengths.rs Operation:ElementRead 1
-../../quench-runtime-engine/src/compiled/facts/lengths.rs Operation:ElementWrite 2
+../../quench-runtime-engine/src/compiled/facts/lengths.rs Operation:ElementWrite 1
 ../../quench-runtime-engine/src/compiled/facts/lengths.rs Operation:Move 1
 ../../quench-runtime-engine/src/compiled/facts/lengths.rs Operation:Number 1
+../../quench-runtime-engine/src/compiled/facts/lengths/index.rs Operation:ElementRead 1
+../../quench-runtime-engine/src/compiled/facts/lengths/index.rs Operation:ElementWrite 1
 ../../quench-runtime-engine/src/compiled/facts/ranges.rs Operation:Number 1
-../../quench-runtime-engine/src/compiled/facts/run.rs Meaning:CompareJump 2
+../../quench-runtime-engine/src/compiled/facts/run.rs Meaning:CompareJump 1
+../../quench-runtime-engine/src/compiled/facts/run/head_pcs.rs Meaning:CompareJump 1
 ../../quench-runtime-engine/src/compiled/fallback_sites.rs Operation:Jump 1
 ../../quench-runtime-engine/src/compiled/frozen.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/compiled/frozen.rs Operation:LoadName 1
@@ -233,10 +235,10 @@
 ../../quench-runtime-engine/src/compiled/lane_region/entry_proofs.rs Operation:GetField 3
 ../../quench-runtime-engine/src/compiled/lane_region/entry_proofs.rs Operation:Move 1
 ../../quench-runtime-engine/src/compiled/lane_region/entry_proofs.rs Operation:SetField 4
-../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:FieldGetHost 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:GetField 2
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses.rs Operation:StoreField 2
 ../../quench-runtime-engine/src/compiled/lane_region/field_accesses/dense_writes.rs Operation:IndexSetHelper 1
+../../quench-runtime-engine/src/compiled/lane_region/field_accesses/host_length.rs Operation:FieldGetHost 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_reads.rs Meaning:NamedFieldAccess 1
 ../../quench-runtime-engine/src/compiled/lane_region/field_reads.rs Operation:GetField 1
 ../../quench-runtime-engine/src/compiled/lane_region/fixed_arrays.rs Operation:Binary 1
@@ -315,11 +317,11 @@
 ../../quench-runtime-engine/src/compiled/lane_region/region_walk.rs Operation:GetField 1
 ../../quench-runtime-engine/src/compiled/lane_region/region_walk.rs Operation:LoadCapture 2
 ../../quench-runtime-engine/src/compiled/lane_region/register_rows.rs Operation:Number 1
-../../quench-runtime-engine/src/compiled/lane_region/register_state.rs Meaning:ConditionalJump 1
 ../../quench-runtime-engine/src/compiled/lane_region/register_state.rs Meaning:NumericBinary 1
 ../../quench-runtime-engine/src/compiled/lane_region/register_state.rs Operation:Call 1
 ../../quench-runtime-engine/src/compiled/lane_region/register_state.rs Operation:GetField 1
 ../../quench-runtime-engine/src/compiled/lane_region/register_state.rs Operation:LoadThis 1
+../../quench-runtime-engine/src/compiled/lane_region/register_state/rotated.rs Meaning:ConditionalJump 1
 ../../quench-runtime-engine/src/compiled/lane_region/relations_and_calls.rs Operation:Call 3
 ../../quench-runtime-engine/src/compiled/lane_region/relations_and_calls.rs Operation:Number 1
 ../../quench-runtime-engine/src/compiled/lane_region/scalar.rs Meaning:Call 1

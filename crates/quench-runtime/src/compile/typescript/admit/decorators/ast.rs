@@ -111,28 +111,52 @@ impl<'a> Emit<'a> {
                 statements.extend(self.temporaries(None, values));
                 statements.extend(self.applications(Site::Class(class), metadata, &slots, count));
             }
-            Some(key) => {
-                let site = Site::Member(&key);
-                let target = if is_static {
-                    self.identifier(class)
-                } else {
-                    self.member(self.identifier(class), "prototype")
-                };
-                statements.extend(self.temporaries(Some(target), values));
-                let descriptor = if has_descriptor {
-                    self.descriptor(site)
-                } else {
-                    self.void_zero()
-                };
-                statements.push(self.variables(
-                    VariableDeclarationKind::Let,
-                    vec![self.declarator("$$quench_r", descriptor)],
-                ));
-                statements.extend(self.applications(site, metadata, &slots, count));
-                statements.push(self.define(site));
-            }
+            Some(key) => statements.extend(self.member_statements(
+                class,
+                &key,
+                is_static,
+                has_descriptor,
+                values,
+                metadata,
+                &slots,
+                count,
+            )),
         }
         Statement::new_block_statement(self.span, self.many(statements), &self.ast)
+    }
+
+    /// A member's statements: its target, its descriptor, its applications, and its definition.
+    fn member_statements(
+        &self,
+        class: &str,
+        key: &str,
+        is_static: bool,
+        has_descriptor: bool,
+        values: Vec<Expression<'a>>,
+        metadata: Vec<(&'static str, Runtime)>,
+        slots: &[(usize, usize)],
+        count: usize,
+    ) -> Vec<Statement<'a>> {
+        let mut statements = Vec::new();
+        let site = Site::Member(key);
+        let target = if is_static {
+            self.identifier(class)
+        } else {
+            self.member(self.identifier(class), "prototype")
+        };
+        statements.extend(self.temporaries(Some(target), values));
+        let descriptor = if has_descriptor {
+            self.descriptor(site)
+        } else {
+            self.void_zero()
+        };
+        statements.push(self.variables(
+            VariableDeclarationKind::Let,
+            vec![self.declarator("$$quench_r", descriptor)],
+        ));
+        statements.extend(self.applications(site, metadata, slots, count));
+        statements.push(self.define(site));
+        statements
     }
 
     /// `const $$quench_t = target, $$quench_d0 = …;`: the target (for a member) and each

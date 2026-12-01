@@ -566,24 +566,27 @@ impl Compiler<'_> {
                 captures.push((depth as u32 + 1, slot));
                 bindings.push((&self.atoms[atom as usize], depth as u16, slot));
             }
-            let kinds = crate::bytecode::LexicalBindingKind::ALL
-                .map(Some)
-                .into_iter()
-                .chain([None]);
-            for marker in kinds.filter_map(|kind| self.capture_markers.get(&(kind, atom)).copied())
-            {
-                if let Some((depth, slot)) = scopes.find(marker) {
-                    bindings.push((&self.atoms[marker as usize], depth as u16, slot));
-                }
+            self.push_capture_markers(scopes, atom, &mut bindings);
+        }
+        Some(nested_stub(captures, bindings, scopes, strict))
+    }
+
+    /// The capture markers of `atom` that `scopes` hold, as bindings.
+    fn push_capture_markers<'s>(
+        &'s self,
+        scopes: &capture_scope::ScopeChain,
+        atom: Atom,
+        bindings: &mut Vec<(&'s str, u16, u16)>,
+    ) {
+        let kinds = crate::bytecode::LexicalBindingKind::ALL
+            .map(Some)
+            .into_iter()
+            .chain([None]);
+        for marker in kinds.filter_map(|kind| self.capture_markers.get(&(kind, atom)).copied()) {
+            if let Some((depth, slot)) = scopes.find(marker) {
+                bindings.push((&self.atoms[marker as usize], depth as u16, slot));
             }
         }
-        captures.sort_unstable();
-        captures.dedup();
-        let levels = scopes.levels().len() as u16;
-        Some(NestedStub {
-            captures: captures.into_boxed_slice(),
-            scopes: FirstCallScopes::new(levels, bindings.into_iter().collect(), strict),
-        })
     }
 
     /// Whether a place lets a function compile as a nested stub: its source's first compile,
@@ -675,5 +678,21 @@ impl Compiler<'_> {
         {
             adopt(scopes.chain(&mut self.atoms), scopes.strict);
         }
+    }
+}
+
+/// The nested stub of a function with the `captures` its chunk reads and the `bindings` it names.
+fn nested_stub<'s>(
+    mut captures: Vec<(u32, u16)>,
+    bindings: Vec<(&'s str, u16, u16)>,
+    scopes: &capture_scope::ScopeChain,
+    strict: bool,
+) -> NestedStub {
+    captures.sort_unstable();
+    captures.dedup();
+    let levels = scopes.levels().len() as u16;
+    NestedStub {
+        captures: captures.into_boxed_slice(),
+        scopes: FirstCallScopes::new(levels, bindings.into_iter().collect(), strict),
     }
 }

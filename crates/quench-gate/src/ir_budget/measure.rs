@@ -1,3 +1,4 @@
+use super::callgrind::Dump;
 use super::*;
 
 /// Instructions per iteration of each op, in `ops` order (every op of ops.js when empty). Each op
@@ -65,12 +66,7 @@ pub(super) fn listed(config: &Config) -> Result<Vec<String>, String> {
             .arg("--list")
             .env("QUENCH_DEV", "ir-mark"),
     )?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
+    let names = runner_names(&run.stdout);
     if run.success && !names.is_empty() {
         Ok(names)
     } else {
@@ -89,46 +85,9 @@ pub(super) fn measure_in(
     let scratch = scratch.to_path_buf();
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
-    let mut command = config.command("valgrind");
-    command
-        .arg("--tool=callgrind")
-        .arg(format!("--dump-before={MARK}"))
-        .arg("--dump-instr=no")
-        .arg(format!(
-            "--callgrind-out-file={}",
-            scratch.join("cg.out").display()
-        ))
-        // JIT tiers patch the code they emitted (call links, stubs): valgrind must see each write.
-        .args((mode != INTERPRETER).then_some("--smc-check=all"))
-        .arg(host)
-        .args((mode != DEFAULT).then_some(mode))
-        .args(COLLECT.then_some("--expose-gc"))
-        .arg(RUNNER)
-        .arg(ITERATIONS.to_string())
-        .args(ops)
-        .env(
-            "QUENCH_DEV",
-            if mode == INTERPRETER {
-                "ir-mark"
-            } else {
-                "ir-mark,sync-compile"
-            },
-        )
-        .env(
-            "IRBUDGET_WARMUP",
-            if mode == INTERPRETER { "3" } else { "12" },
-        )
-        .env("IRBUDGET_PAIRS", pairs(mode).to_string())
-        .env("QUENCH_COMPILE_CACHE", "")
-        .env("QUENCH_STARTUP_SNAPSHOT", "off")
-        .env("XDG_CACHE_HOME", &scratch);
+    let mut command = callgrind_command(config, mode, ops, &host, &scratch);
     let run = process::run(&mut command)?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
+    let names = runner_names(&run.stdout);
     if !run.success || names.is_empty() {
         return Err(format!(
             "{RUNNER} failed under callgrind\n{}",
@@ -146,28 +105,90 @@ pub(super) fn measure_in(
             marks
         ));
     }
-    let measured = |index: usize| {
-        // Dump k holds the counts from mark k-1 to mark k: per pair, op(n) then op(2n).
-        let window = |offset: usize| {
-            (0..pairs(mode))
-                .map(|pair| &totals[index * marks + pair * MARKS_PER_PAIR + offset])
-                .min_by_key(|dump| dump.total)
-                .unwrap()
-        };
-        let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
-        let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
-        (
-            (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
-            split(shorter, longer),
-            records,
-        )
-    };
     Ok(names
         .into_iter()
         .enumerate()
         .map(|(index, name)| {
-            let (count, split, records) = measured(index);
+            let (count, split, records) = measured_window(&totals, marks, mode, index);
             (name, count, split, records)
         })
         .collect())
+}
+
+/// The valgrind command that runs the op runner under callgrind, dumping into `scratch`.
+/// The valgrind command that runs the op runner under callgrind, dumping into `scratch`.
+fn callgrind_command(
+    config: &Config,
+    mode: &str,
+    ops: &[String],
+    host: &Path,
+    scratch: &Path,
+) -> std::process::Command {
+    let mut command = config.command("valgrind");
+    command
+        .arg("--tool=callgrind")
+        .arg(format!("--dump-before={MARK}"))
+        .arg("--dump-instr=no")
+        .arg(format!(
+            "--callgrind-out-file={}",
+            scratch.join("cg.out").display()
+        ))
+        // JIT tiers patch the code they emitted (call links, stubs): valgrind must see each write.
+        .args((mode != INTERPRETER).then_some("--smc-check=all"))
+        .arg(host)
+        .args((mode != DEFAULT).then_some(mode))
+        .args(COLLECT.then_some("--expose-gc"))
+        .arg(RUNNER)
+        .arg(ITERATIONS.to_string())
+        .args(ops);
+    runner_env(&mut command, mode, scratch);
+    command
+}
+
+/// The environment of one op runner process under callgrind.
+fn runner_env(command: &mut std::process::Command, mode: &str, scratch: &Path) {
+    command
+        .env(
+            "QUENCH_DEV",
+            if mode == INTERPRETER {
+                "ir-mark"
+            } else {
+                "ir-mark,sync-compile"
+            },
+        )
+        .env(
+            "IRBUDGET_WARMUP",
+            if mode == INTERPRETER { "3" } else { "12" },
+        )
+        .env("IRBUDGET_PAIRS", pairs(mode).to_string())
+        .env("QUENCH_COMPILE_CACHE", "")
+        .env("QUENCH_STARTUP_SNAPSHOT", "off")
+        .env("XDG_CACHE_HOME", scratch);
+}
+
+/// The `IRBUDGET` op names one runner process printed, in run order.
+fn runner_names(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The count, split and records of the op at `index`, from the cheapest pair of its windows.
+fn measured_window(totals: &[Dump], marks: usize, mode: &str, index: usize) -> (f64, Split, f64) {
+    // Dump k holds the counts from mark k-1 to mark k: per pair, op(n) then op(2n).
+    let window = |offset: usize| {
+        (0..pairs(mode))
+            .map(|pair| &totals[index * marks + pair * MARKS_PER_PAIR + offset])
+            .min_by_key(|dump| dump.total)
+            .unwrap()
+    };
+    let (shorter, longer) = (window(SHORT_WINDOW), window(LONG_WINDOW));
+    let records = (longer.entries as f64 - shorter.entries as f64) / ITERATIONS as f64;
+    (
+        (longer.total as f64 - shorter.total as f64) / ITERATIONS as f64,
+        split(shorter, longer),
+        records,
+    )
 }

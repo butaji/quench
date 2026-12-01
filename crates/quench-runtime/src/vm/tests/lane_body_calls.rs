@@ -116,13 +116,7 @@ fn lane_calls_with_materialized_array_arguments_keep_their_result() {
     assert_lane_matches_interpreter(&source, "js-jit-call-array.js", &["total"]);
 }
 
-#[test]
-fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
-    // `step` calls `add`, which stores `this` fields: the call inlines into `step`'s lane
-    // body. A string total makes `add` leave inside it, a double makes its int path
-    // leave, and swapping `add` makes the call's guard leave at the call itself. The callee
-    // captures its scale in an environment distinct from the caller's mutable bias.
-    let source = r#"(function () {
+const LANE_BODY_INLINE_STORING_SOURCE: &str = r#"(function () {
       function Counter(n) { this.n = n; this.total = 0; this.calls = 0; }
       let bias = 7, coercions = 0;
       function makeAdder(scale) {
@@ -161,6 +155,14 @@ fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
       globalThis.inlineCounter = counters[0];
       globalThis.inlineStep = Counter.prototype.step;
     })();"#;
+
+#[test]
+fn lane_bodies_inline_storing_callees_and_leave_inside_them_exactly() {
+    // `step` calls `add`, which stores `this` fields: the call inlines into `step`'s lane
+    // body. A string total makes `add` leave inside it, a double makes its int path
+    // leave, and swapping `add` makes the call's guard leave at the call itself. The callee
+    // captures its scale in an environment distinct from the caller's mutable bias.
+    let source = LANE_BODY_INLINE_STORING_SOURCE;
     let program = Engine::specialize(source, "lane-inline.js").unwrap();
     let mut answers = Vec::new();
     for mode in [

@@ -1,5 +1,9 @@
 use super::*;
 
+#[path = "register_state/rotated.rs"]
+mod rotated;
+use rotated::rotated_edges;
+
 /// Per block leader that a later PC enters (a loop's header, or a rotated body a latch enters), its forward edges and
 /// the last PC that enters it (`Lowering::carry_typed_views`). The entry `start` has edges no instruction names: none.
 pub(super) fn loop_carries(
@@ -24,21 +28,7 @@ pub(super) fn loop_carries(
             add(pc, target);
         }
     }
-    // A latch whose loop's header is a test repeats it (`edges::rotated_bodies`): its edges are the test's, from the latch.
-    for (latch, header) in quench_runtime::bytecode::back_edges_of(instructions.iter().copied()) {
-        let Some(&test) = instructions.get(header) else {
-            continue;
-        };
-        if !quench_runtime::staged::meaning::means(
-            test,
-            quench_runtime::staged::meaning::Meaning::ConditionalJump,
-        ) {
-            continue;
-        }
-        for target in successors(header, test) {
-            add(latch, target);
-        }
-    }
+    rotated_edges(instructions, &mut add);
     edges
         .into_iter()
         .filter_map(|(pc, (forward, last))| Some((pc, (forward, last?))))

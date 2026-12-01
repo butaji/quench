@@ -320,6 +320,24 @@ fn aot_serial_source_bytes() -> Result<Option<u64>, String> {
     }
 }
 
+/// The test262 checkout: `TEST262_DIR`, or `tests/test262` beside the working directory.
+fn test262_root() -> PathBuf {
+    env::var_os("TEST262_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("tests/test262"))
+}
+
+/// The exit of a case: success for a pass, else its reason on stderr and a failure exit.
+fn outcome_exit(outcome: TestOutcome) -> ExitCode {
+    match outcome {
+        TestOutcome::Pass => ExitCode::SUCCESS,
+        TestOutcome::Fail { reason } => {
+            eprintln!("{reason}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn run_case_entry() -> ExitCode {
     let mut args = env::args_os().skip(2).collect::<Vec<_>>();
     let dynamic_source = take_dynamic_source(&mut args);
@@ -330,9 +348,7 @@ fn run_case_entry() -> ExitCode {
     let Some(path) = args.into_iter().next().map(PathBuf::from) else {
         return fail("--case requires a test path".into());
     };
-    let root = env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"));
+    let root = test262_root();
     let host = match Test262RuntimeHost::new(mode).with_native_support(
         dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource),
     ) {
@@ -349,13 +365,7 @@ fn run_case_entry() -> ExitCode {
             {
                 return fail(error);
             }
-            match quench_test262::aggregate_variants(&outcomes) {
-                TestOutcome::Pass => ExitCode::SUCCESS,
-                TestOutcome::Fail { reason } => {
-                    eprintln!("{reason}");
-                    ExitCode::from(1)
-                }
-            }
+            outcome_exit(quench_test262::aggregate_variants(&outcomes))
         }
         Err(failure) => {
             eprintln!("{failure}");

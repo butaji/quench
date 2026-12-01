@@ -39,7 +39,20 @@ print(readK() + "|" + readK.toString());"##,
         r##"var dataW = [1, 2]
 print(dataW.join("+"));"##,
     ];
-    let expected = [
+    let expected = expected_outputs();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    for (index, program) in programs.iter().enumerate() {
+        let name = format!("data_script_literals_{index}.js");
+        vm.execute(&Engine::specialize(program, &name).unwrap())
+            .unwrap();
+    }
+    assert_eq!(output.borrow().as_slice(), expected);
+}
+
+/// Printed output of each program in the test program list, in order.
+fn expected_outputs() -> [&'static str; 17] {
+    [
         r##"2:[{"id":1,"tags":["a","b"],"v":1.5},{"id":2,"tags":[],"v":0}]:true"##,
         r##"2,b,a{"2":2,"b":3,"a":{"x":[true,false,null]}}"##,
         r##"6|Infinity|1,0.0025"##,
@@ -57,15 +70,7 @@ print(dataW.join("+"));"##,
         r##"1,226"##,
         r##"[{"k":5},{"k":2,"j":3}]"##,
         r##"1+2"##,
-    ];
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    for (index, program) in programs.iter().enumerate() {
-        let name = format!("data_script_literals_{index}.js");
-        vm.execute(&Engine::specialize(program, &name).unwrap())
-            .unwrap();
-    }
-    assert_eq!(output.borrow().as_slice(), expected);
+    ]
 }
 
 /// The `source` text of `plain_data_equality_proves_only_plain_data`.

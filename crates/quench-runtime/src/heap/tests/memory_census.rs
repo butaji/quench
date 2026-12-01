@@ -105,6 +105,11 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
         .make_mut()
         .truncate(0);
     assert!(heap.array_elements(direct).unwrap().is_empty());
+    assert_census_after_release(&mut heap, grown_payload_bytes, header_bytes);
+}
+
+/// The census of a dense array's emptied backing, kept and then collected.
+fn assert_census_after_release(heap: &mut Heap, grown_payload_bytes: usize, header_bytes: usize) {
     let reserved_empty = heap.memory_composition();
     assert_eq!(reserved_empty.dense_array_backing_count, 1);
     assert_eq!(

@@ -135,36 +135,7 @@ fn array_copy_roots_release_after_success_getters_and_coercion_errors() {
 
 #[test]
 fn reduction_roots_release_on_success_and_abrupt_completion() {
-    let cases = [
-        (
-            "var source = [1, 2]; var callback = (accumulator, value) => ({sum: 42});",
-            false,
-            false,
-        ),
-        (
-            "var source = [1, 2]; var callback = () => {throw new Error('callback')};",
-            true,
-            true,
-        ),
-        (
-            "var source = [1, 2]; var callback = () => ({sum: 42}); \
-          for (var index of [0, 1]) Object.defineProperty(source, index, \
-          {get() {throw new Error('getter')}});",
-            true,
-            true,
-        ),
-        (
-            "var source = new Proxy([1, 2], {has() {throw new Error('has')}}); \
-          var callback = () => ({sum: 42});",
-            true,
-            true,
-        ),
-        (
-            "var source = []; var callback = () => ({sum: 42});",
-            true,
-            false,
-        ),
-    ];
+    let cases = reduction_cases();
     for compile in [
         Engine::specialize as fn(&str, &str) -> _,
         Engine::specialize_unspecialized,
@@ -198,6 +169,40 @@ fn reduction_roots_release_on_success_and_abrupt_completion() {
             }
         }
     }
+}
+
+/// Source, and whether the reduction fails without and with an initial value.
+fn reduction_cases() -> [(&'static str, bool, bool); 5] {
+    [
+        (
+            "var source = [1, 2]; var callback = (accumulator, value) => ({sum: 42});",
+            false,
+            false,
+        ),
+        (
+            "var source = [1, 2]; var callback = () => {throw new Error('callback')};",
+            true,
+            true,
+        ),
+        (
+            "var source = [1, 2]; var callback = () => ({sum: 42}); \
+          for (var index of [0, 1]) Object.defineProperty(source, index, \
+          {get() {throw new Error('getter')}});",
+            true,
+            true,
+        ),
+        (
+            "var source = new Proxy([1, 2], {has() {throw new Error('has')}}); \
+          var callback = () => ({sum: 42});",
+            true,
+            true,
+        ),
+        (
+            "var source = []; var callback = () => ({sum: 42});",
+            true,
+            false,
+        ),
+    ]
 }
 
 #[test]

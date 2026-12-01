@@ -153,14 +153,7 @@ pub(in crate::compile) fn reparse<'a>(
     let mut known = rustc_hash::FxHashMap::default();
     let (names, recorded) = match nesting {
         Nesting::Parse(found, direct) => {
-            let from = delta.wrapping_add(offset + 1);
-            if let Some(to) = from.checked_add((text.len() as u32).saturating_sub(offset + 1)) {
-                known.extend(
-                    found
-                        .ends_in(from..to)
-                        .map(|(start, end)| (start.wrapping_sub(delta), end.wrapping_sub(delta))),
-                );
-            }
+            extend_known(&mut known, found, text, offset, delta);
             (Some(FreeNameCheck::new(found, delta, direct)), None)
         }
         Nesting::Recorded(starts) => (None, Some(starts)),
@@ -222,9 +215,35 @@ pub(in crate::compile) fn reparse<'a>(
             text.len(),
         );
     }
-    // The early checks passed before code generation (`BodyFacts::check`); the depth of the tree
-    // is checked again here, where the function compiles.
-    // A body whose check at load took the parse's verdict has its depth checked only here.
+    finish_reparse(parsed, declared, delta)
+}
+
+/// The bodies of `found` that lie in `text` (a function at `offset`, `delta` past its place in the
+/// program), keyed by their starts in `text`, with their ends.
+fn extend_known(
+    known: &mut rustc_hash::FxHashMap<u32, u32>,
+    found: &FreeNames,
+    text: &str,
+    offset: u32,
+    delta: u32,
+) {
+    let from = delta.wrapping_add(offset + 1);
+    if let Some(to) = from.checked_add((text.len() as u32).saturating_sub(offset + 1)) {
+        known.extend(
+            found
+                .ends_in(from..to)
+                .map(|(start, end)| (start.wrapping_sub(delta), end.wrapping_sub(delta))),
+        );
+    }
+}
+
+/// The parse's verdict on `parsed`: its depth and diagnostics are checked here, where the function
+/// compiles; its spans and type names move by `delta` into the program's text.
+fn finish_reparse<'a>(
+    mut parsed: oxc_parser::ParserReturn<'a>,
+    mut declared: crate::bytecode::DeclaredTypes,
+    delta: u32,
+) -> Result<Reparsed<'a>, ReparseFailure> {
     if parsed.stack_exhausted || crate::compile::stack::validate(&parsed.program).is_err() {
         return Err(ReparseFailure::StackExhausted);
     }

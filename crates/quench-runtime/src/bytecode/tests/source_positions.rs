@@ -62,15 +62,7 @@ fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
     }
     assert_eq!(source.source_line(7), None);
     assert_eq!(source.source_line(0), None);
-    let wrapped = super::super::ProgramSource {
-        text: super::super::SourceText::Shared("wrapper\r\n😀first\rsecond\u{2028}third".into()),
-        typescript: false,
-        base: 0,
-        line_offset: 1,
-        column_offset: 2,
-        call_sites: Default::default(),
-        layout: Default::default(),
-    };
+    let wrapped = wrapped_source();
     assert_eq!(wrapped.source_line(1), Some("first"));
     assert_eq!(wrapped.source_line(2), Some("second"));
     assert_eq!(wrapped.source_line(3), Some("third"));
@@ -92,6 +84,20 @@ fn source_lines_share_javascript_boundaries_and_preserve_wrapper_origins() {
     let second = (prefix.len() + body.find("second").unwrap()) as u32;
     assert_eq!(retained.slice(second, second + 6), Some("second"));
     assert_eq!(retained.slice(0, second), None);
+}
+
+/// A source of three lines, the first of them wrapped by a wrapper prefix.
+fn wrapped_source() -> super::super::ProgramSource {
+    let wrapped = super::super::ProgramSource {
+        text: super::super::SourceText::Shared("wrapper\r\n😀first\rsecond\u{2028}third".into()),
+        typescript: false,
+        base: 0,
+        line_offset: 1,
+        column_offset: 2,
+        call_sites: Default::default(),
+        layout: Default::default(),
+    };
+    wrapped
 }
 
 #[test]
