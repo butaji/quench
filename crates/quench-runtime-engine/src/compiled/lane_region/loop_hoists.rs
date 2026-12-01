@@ -132,33 +132,37 @@ impl Lowering<'_, '_> {
                 );
                 Some((int_tagged(&mut self.builder, length), true))
             }
-            None => {
-                let base = register.map_or(
-                    quench_runtime::bytecode::FieldBase::THIS,
-                    quench_runtime::bytecode::FieldBase::register,
-                );
-                let lookup = FieldLookup::Atom {
-                    atom,
-                    base,
-                    cache_site,
-                };
-                let value = self.field_value(
-                    state,
-                    (base, lookup),
-                    &[(atom, cache_site)],
-                    HeldRead::default(),
-                    site.exit,
-                )?;
-                Some((
-                    value,
-                    field_reads::int32_read(
-                        self.inputs.program,
-                        self.inputs.fields,
-                        site.instruction,
-                    ),
-                ))
-            }
+            None => self.atom_field_value(state, site, (atom, cache_site, register)),
         }
+    }
+
+    /// The value of a field read by name at `site`'s base: `register`, or `this` where it has none.
+    fn atom_field_value(
+        &mut self,
+        state: &mut State,
+        site: &HoistSite,
+        (atom, cache_site, register): (quench_runtime::bytecode::Atom, u16, Option<Register>),
+    ) -> Option<(ir::Value, bool)> {
+        let base = register.map_or(
+            quench_runtime::bytecode::FieldBase::THIS,
+            quench_runtime::bytecode::FieldBase::register,
+        );
+        let lookup = FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        };
+        let value = self.field_value(
+            state,
+            (base, lookup),
+            &[(atom, cache_site)],
+            HeldRead::default(),
+            site.exit,
+        )?;
+        Some((
+            value,
+            field_reads::int32_read(self.inputs.program, self.inputs.fields, site.instruction),
+        ))
     }
 
     /// Whether the read is an int32 or a Number: a carried field is an int32 where every store of it is, a Number where
