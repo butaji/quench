@@ -50,42 +50,9 @@ pub(super) fn compare(operator: Binary, selector: u16, value: u32, target: Targe
 /// The rows of a branch table on `selector`: past the cases, the default; inside, a binary
 /// search down to runs of equality tests.
 pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
-    fn search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
-        if high - low <= LINEAR_SEARCH_CASES {
-            for case in low..high - 1 {
-                rows.push(compare(
-                    Binary::Equal,
-                    selector,
-                    case as u32,
-                    Target::Pc(cases[case]),
-                ));
-            }
-            rows.push(row(
-                (codes::GOTO, 0, codes::W64, codes::REGISTER),
-                [0; ZEROED_ROW_HOLES],
-                Some(cases[high - 1]),
-            ));
-            return;
-        }
-        let middle = (low + high) / BINARY_SEARCH_SPLIT;
-        let split = rows.len();
-        rows.push(compare(
-            Binary::GreaterEqualUnsigned,
-            selector,
-            middle as u32,
-            Target::Row(0),
-        ));
-        search(rows, selector, cases, low, middle);
-        rows[split].taken = Some(Target::Row(rows.len()));
-        search(rows, selector, cases, middle, high);
-    }
     let mut rows = Vec::new();
     if cases.is_empty() {
-        rows.push(row(
-            (codes::GOTO, 0, codes::W64, codes::REGISTER),
-            [0; ZEROED_ROW_HOLES],
-            Some(default),
-        ));
+        rows.push(goto_row(default));
         return rows;
     }
     rows.push(compare(
@@ -94,8 +61,45 @@ pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Plann
         cases.len() as u32,
         Target::Pc(default),
     ));
-    search(&mut rows, selector, cases, 0, cases.len());
+    table_search(&mut rows, selector, cases, 0, cases.len());
     rows
+}
+
+/// The rows of the cases `low..high` of a branch table, appended to `rows`: a run of equality
+/// tests for a short run, else a comparison that splits it in two.
+fn table_search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
+    if high - low <= LINEAR_SEARCH_CASES {
+        for case in low..high - 1 {
+            rows.push(compare(
+                Binary::Equal,
+                selector,
+                case as u32,
+                Target::Pc(cases[case]),
+            ));
+        }
+        rows.push(goto_row(cases[high - 1]));
+        return;
+    }
+    let middle = (low + high) / BINARY_SEARCH_SPLIT;
+    let split = rows.len();
+    rows.push(compare(
+        Binary::GreaterEqualUnsigned,
+        selector,
+        middle as u32,
+        Target::Row(0),
+    ));
+    table_search(rows, selector, cases, low, middle);
+    rows[split].taken = Some(Target::Row(rows.len()));
+    table_search(rows, selector, cases, middle, high);
+}
+
+/// The row that jumps to `target`.
+fn goto_row(target: usize) -> Planned {
+    row(
+        (codes::GOTO, 0, codes::W64, codes::REGISTER),
+        [0; ZEROED_ROW_HOLES],
+        Some(target),
+    )
 }
 
 /// A row name, interned for the life of the process: the names are a fixed, small set.
