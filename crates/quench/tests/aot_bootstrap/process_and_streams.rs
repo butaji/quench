@@ -2,19 +2,8 @@
 
 use super::*;
 
-#[test]
-#[ignore = "explicit source-independent process and fs stream policy qualification"]
-fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
-    use std::{fs, process::Command};
-    let directory =
-        std::env::temp_dir().join(format!("quench lazy node policies, {}", std::process::id()));
-    fs::create_dir(&directory).unwrap();
-    let data = directory.join("data.txt");
-    fs::write(&data, "hé🙂\nsecond-line\n").unwrap();
-    let missing = directory.join("missing.txt");
-    let sdk = directory.join("support.jsonl");
-    fs::write(&sdk, pinned_support_report()).unwrap();
-    let guest = r#"
+/// The `guest` text of `compile_command_preserves_lazy_process_and_fs_stream_policies`.
+const COMPILE_COMMAND_PRESERVES_LAZY_PROCESS_AND_FS_STREAM_POLICIES_GUEST: &str = r#"
 const fs = require('node:fs');
 const flags = process.allowedNodeEnvironmentFlags;
 const descriptor = Object.getOwnPropertyDescriptor(process, 'allowedNodeEnvironmentFlags');
@@ -38,6 +27,20 @@ stream.on('close', () => {
       length: fs.createReadStream.length, closed: stream.closed, destroyed: stream.destroyed, ended: stream.readableEnded } }));
 });
 "#;
+
+#[test]
+#[ignore = "explicit source-independent process and fs stream policy qualification"]
+fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
+    use std::{fs, process::Command};
+    let directory =
+        std::env::temp_dir().join(format!("quench lazy node policies, {}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let data = directory.join("data.txt");
+    fs::write(&data, "hé🙂\nsecond-line\n").unwrap();
+    let missing = directory.join("missing.txt");
+    let sdk = directory.join("support.jsonl");
+    fs::write(&sdk, pinned_support_report()).unwrap();
+    let guest = COMPILE_COMMAND_PRESERVES_LAZY_PROCESS_AND_FS_STREAM_POLICIES_GUEST;
     for extension in ["cjs", "cts"] {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();

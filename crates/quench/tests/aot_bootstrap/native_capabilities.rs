@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// The `source` text of `native_bootstrap_keeps_process_inputs_fresh_after_source_removal`.
+const NATIVE_BOOTSTRAP_KEEPS_PROCESS_INPUTS_FRESH_AFTER_SOURCE_REMOVAL_SOURCE: &str = r#"
+const descriptor = Object.getOwnPropertyDescriptor(process, 'argv');
+console.log(JSON.stringify({argv: process.argv.slice(1), pid: process.pid, ppid: process.ppid,
+  cwd: process.cwd(), marker: process.env.QUENCH_BOOTSTRAP_TEST_MARKER, gc: typeof globalThis.gc,
+  execPath: process.execPath, now: Date.now(), origin: performance.timeOrigin,
+  attributes: [descriptor.writable, descriptor.enumerable, descriptor.configurable],
+  paths: require('node:module').globalPaths}));
+"#;
+
 #[test]
 #[ignore = "explicit release SDK qualification of native bootstrap fresh inputs and configuration fallback"]
 fn native_bootstrap_keeps_process_inputs_fresh_after_source_removal() {
@@ -31,14 +41,7 @@ fn native_bootstrap_keeps_process_inputs_fresh_after_source_removal() {
     fs::create_dir(&cwd).unwrap();
     let sdk = directory.join("sdk.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
-    let source = r#"
-const descriptor = Object.getOwnPropertyDescriptor(process, 'argv');
-console.log(JSON.stringify({argv: process.argv.slice(1), pid: process.pid, ppid: process.ppid,
-  cwd: process.cwd(), marker: process.env.QUENCH_BOOTSTRAP_TEST_MARKER, gc: typeof globalThis.gc,
-  execPath: process.execPath, now: Date.now(), origin: performance.timeOrigin,
-  attributes: [descriptor.writable, descriptor.enumerable, descriptor.configurable],
-  paths: require('node:module').globalPaths}));
-"#;
+    let source = NATIVE_BOOTSTRAP_KEEPS_PROCESS_INPUTS_FRESH_AFTER_SOURCE_REMOVAL_SOURCE;
     let run = |binary: &Path, script: Option<&Path>, configuration: Configuration| {
         let mut command = Command::new(binary);
         command

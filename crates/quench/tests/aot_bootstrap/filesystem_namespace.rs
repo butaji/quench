@@ -2,23 +2,8 @@
 
 use super::*;
 
-#[test]
-#[ignore = "explicit source-independent fs namespace/library-policy qualification"]
-fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
-    use std::{fs, process::Command};
-    let directory = std::env::temp_dir().join(format!(
-        "quench fs library policies, {}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory).unwrap();
-    let data = directory.join("data");
-    fs::create_dir(&data).unwrap();
-    fs::create_dir(data.join("sub")).unwrap();
-    fs::write(data.join("héllo.txt"), "one").unwrap();
-    fs::write(data.join("sub/nested.txt"), "two").unwrap();
-    let sdk = directory.join("support.jsonl");
-    fs::write(&sdk, pinned_support_report()).unwrap();
-    let guest = r#"
+/// The `guest` text of `compile_command_freezes_fs_namespace_directory_and_glob_policies`.
+const COMPILE_COMMAND_FREEZES_FS_NAMESPACE_DIRECTORY_AND_GLOB_POLICIES_GUEST: &str = r#"
 const fs = require('node:fs');
 const data = process.argv[2], beforeCwd = process.cwd();
 const policy = ['Dirent','glob','globSync','readdirSync'].map(name => {
@@ -35,6 +20,24 @@ let error; try { fs.readdirSync(data+'/missing'); } catch(failure) {
 }
 console.log(JSON.stringify({policy,entries,matches,error,promiseGlob:typeof fs.promises.glob,sameCwd:process.cwd()===beforeCwd}));
 "#;
+
+#[test]
+#[ignore = "explicit source-independent fs namespace/library-policy qualification"]
+fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
+    use std::{fs, process::Command};
+    let directory = std::env::temp_dir().join(format!(
+        "quench fs library policies, {}",
+        std::process::id()
+    ));
+    fs::create_dir(&directory).unwrap();
+    let data = directory.join("data");
+    fs::create_dir(&data).unwrap();
+    fs::create_dir(data.join("sub")).unwrap();
+    fs::write(data.join("héllo.txt"), "one").unwrap();
+    fs::write(data.join("sub/nested.txt"), "two").unwrap();
+    let sdk = directory.join("support.jsonl");
+    fs::write(&sdk, pinned_support_report()).unwrap();
+    let guest = COMPILE_COMMAND_FREEZES_FS_NAMESPACE_DIRECTORY_AND_GLOB_POLICIES_GUEST;
     for extension in ["cjs", "cts"] {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();
