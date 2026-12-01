@@ -1,20 +1,9 @@
 //! OSR number conversion tests: wrapping and bounds.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 /// The program source of `shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound`.
 const SHARED_OSR_BOUNDED_ENTRIES_PROVE_PRODUCTS_AND_WIDEN_BEYOND_THEIR_BOUND_SOURCE: &str = r#"
@@ -83,7 +72,7 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
     // naming the field, and the next compilation holds it as an `f64`.
     let source = SHARED_OSR_WIDENS_AN_INT32_FIELD_THAT_HOLDS_A_DOUBLE_SOURCE;
     let program = Engine::specialize(source, "osr-field-widening.js").unwrap();
-    let function_id = function_index_named(&program, "sum");
+    let function_id = function_named(&program, "sum");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -147,7 +136,7 @@ print(result);
 fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
     let source = SHARED_OSR_WRAPPING_LEFT_SHIFT_PRESERVES_NEGATIVE_ZERO_PRODUCTS_SOURCE;
     let program = Engine::specialize(source, "osr-wrapping-shift-zero.js").unwrap();
-    let function_id = function_index_named(&program, "shiftedZero");
+    let function_id = function_named(&program, "shiftedZero");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));

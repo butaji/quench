@@ -131,7 +131,7 @@ fn main_osr(vm: &Vm, function: usize) -> crate::vm::engine_types::OsrDiagnostics
 
 #[cfg(not(quench_profiled))]
 /// The index of the function named `name` in `program`.
-fn function_named(program: &crate::ResidualProgram, name: &str) -> usize {
+pub(in crate::vm) fn function_named(program: &crate::ResidualProgram, name: &str) -> usize {
     program
         .functions
         .iter()
