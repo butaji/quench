@@ -326,6 +326,39 @@ fn unit_samples() -> [f64; 29] {
 fn stencil_layout_matches() {
     use stencil_layout as mirror;
     eprintln!("OFFSETS {:?}", payload_offsets());
+    layout_structs_match();
+    field_cache_match();
+    heap_constants_match();
+    value_words_match();
+    typed_kinds_match();
+    assert_eq!(
+        super::super::NATIVE_JS_STOPPED,
+        mirror::call_record::NATIVE_JS_STOPPED
+    );
+    for (name, runtime, copy) in payload_offsets() {
+        assert_eq!(
+            runtime, copy,
+            "{name}: the runtime's offset is the stencil layout's"
+        );
+    }
+    assert_eq!(
+        [
+            form::RECORD_SIZE as i32,
+            form::SHORT_LENGTH_OFFSET,
+            form::SHARED_LENGTH_OFFSET
+        ],
+        [
+            mirror::string_form::RECORD_SIZE as i32,
+            mirror::string_form::SHORT_LENGTH_OFFSET,
+            mirror::string_form::SHARED_LENGTH_OFFSET
+        ]
+    );
+}
+
+/// The native object, function, array, typed array and environment layouts, as the stencil layout
+/// has them.
+fn layout_structs_match() {
+    use stencil_layout as mirror;
     assert_eq!(
         format!("{:?}", quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT),
         format!("{:?}", mirror::NATIVE_OBJECT_LAYOUT)
@@ -352,6 +385,11 @@ fn stencil_layout_matches() {
         ),
         format!("{:?}", mirror::NATIVE_ENVIRONMENT_LAYOUT)
     );
+}
+
+/// The field-cache layout of the stencil, entry by entry.
+fn field_cache_match() {
+    use stencil_layout as mirror;
     let (cache, copy) = (
         quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT,
         mirror::NATIVE_FIELD_CACHE_LAYOUT,
@@ -386,6 +424,11 @@ fn stencil_layout_matches() {
             copy.own_holder
         ]
     );
+}
+
+/// The heap and string constants the stencils read, as the runtime defines them.
+fn heap_constants_match() {
+    use stencil_layout as mirror;
     assert_eq!(
         [
             quench_runtime::heap::NARROW_LEN as u64,
@@ -408,30 +451,6 @@ fn stencil_layout_matches() {
             mirror::INLINE_PROPERTIES as u64,
             u64::from(mirror::SMALL_STRING_ID_MASK),
             u64::from(mirror::SMALL_STRING_ID_BASE)
-        ]
-    );
-    value_words_match();
-    typed_kinds_match();
-    assert_eq!(
-        super::super::NATIVE_JS_STOPPED,
-        mirror::call_record::NATIVE_JS_STOPPED
-    );
-    for (name, runtime, copy) in payload_offsets() {
-        assert_eq!(
-            runtime, copy,
-            "{name}: the runtime's offset is the stencil layout's"
-        );
-    }
-    assert_eq!(
-        [
-            form::RECORD_SIZE as i32,
-            form::SHORT_LENGTH_OFFSET,
-            form::SHARED_LENGTH_OFFSET
-        ],
-        [
-            mirror::string_form::RECORD_SIZE as i32,
-            mirror::string_form::SHORT_LENGTH_OFFSET,
-            mirror::string_form::SHARED_LENGTH_OFFSET
         ]
     );
 }
