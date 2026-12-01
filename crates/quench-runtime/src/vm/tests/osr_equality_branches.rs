@@ -96,39 +96,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function classify(value) {
-            let total = 0;
-            let iteration = 0;
-            while (iteration < 8) {
-              switch (typeof value) {
-                case 'number': total += 1; break;
-                case 'object': total += 2; break;
-                case 'boolean': total += 3; break;
-                case 'undefined': total += 4; break;
-              }
-              iteration++;
-            }
-            return total;
-          }
-          let total = 0;
-          for (let call = 0; call < 200; call++) total += classify(call % 2 ? 17 : false);
-          print(total);
-          print(classify(null));
-          print(classify(undefined));
-          print(classify('heap string'));
-          print(classify({}));
-          print(classify(NaN));
-          print(classify(-0));
-          print(classify(true));
-          print(classify(1.25));
-          print(classify(Infinity));
-          print(classify(-Infinity));
-        "#,
-        "osr-typeof-switch-index.js",
-    ))
-    .unwrap();
+    let program = typeof_switch_program();
     let function_id = program
         .functions
         .iter()
@@ -172,6 +140,43 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
         diagnostics.exits, 16,
         "only the two eight-iteration heap cases should leave at typeof: {diagnostics:?}",
     );
+}
+
+fn typeof_switch_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
+          function classify(value) {
+            let total = 0;
+            let iteration = 0;
+            while (iteration < 8) {
+              switch (typeof value) {
+                case 'number': total += 1; break;
+                case 'object': total += 2; break;
+                case 'boolean': total += 3; break;
+                case 'undefined': total += 4; break;
+              }
+              iteration++;
+            }
+            return total;
+          }
+          let total = 0;
+          for (let call = 0; call < 200; call++) total += classify(call % 2 ? 17 : false);
+          print(total);
+          print(classify(null));
+          print(classify(undefined));
+          print(classify('heap string'));
+          print(classify({}));
+          print(classify(NaN));
+          print(classify(-0));
+          print(classify(true));
+          print(classify(1.25));
+          print(classify(Infinity));
+          print(classify(-Infinity));
+        "#,
+        "osr-typeof-switch-index.js",
+    ))
+    .unwrap();
+    program
 }
 
 #[test]
