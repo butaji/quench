@@ -57,6 +57,10 @@ const WATCHDOG_INTERVAL: Duration = Duration::from_millis(50);
 #[path = "../process_status.rs"]
 mod process_status;
 use process_status::SIGNAL_STATUS_BASE;
+
+#[path = "conformance-compare/commands.rs"]
+mod commands;
+use commands::*;
 const TIMEOUT_STATUS: i32 = -1;
 const KIB: f64 = 1024.0;
 const STDERR_FILE_MODE: libc::mode_t = 0o600;
@@ -289,32 +293,6 @@ fn test262_cases(options: &Options) -> Result<(Vec<Case>, usize), String> {
         });
     }
     Ok((cases, excluded))
-}
-
-/// The three commands of a test262 case (quench, node, bun), run in `jit` or interpreter mode.
-fn test262_commands(
-    options: &Options,
-    runner: &Path,
-    file: &Path,
-    relative: &str,
-    jit: bool,
-) -> [Vec<String>; 3] {
-    let mut quench = vec![options.quench.display().to_string(), "--case".into()];
-    if !jit {
-        quench.push("--no-jit".into());
-    }
-    quench.push(file.display().to_string());
-    let mut node = vec![options.node.display().to_string()];
-    if !jit {
-        node.push("--jitless".into());
-    }
-    node.extend([runner.display().to_string(), relative.to_owned()]);
-    let bun = vec![
-        options.bun.display().to_string(),
-        runner.display().to_string(),
-        relative.to_owned(),
-    ];
-    [quench, node, bun]
 }
 
 /// Whether the case's frontmatter flags it as a module.
