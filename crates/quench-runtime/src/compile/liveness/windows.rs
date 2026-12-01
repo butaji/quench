@@ -78,7 +78,7 @@ pub(super) fn masked(
 
 /// The parameter registers a body's windowed liveness observes at its exit: none when its legacy
 /// caller access is restricted.
-fn parameter_mask(function: &Function) -> RegisterSet {
+pub(crate) fn parameter_mask(function: &Function) -> RegisterSet {
     if function.has_restricted_legacy_caller_access() {
         RegisterSet::default()
     } else {
