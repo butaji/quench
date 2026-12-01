@@ -328,18 +328,7 @@ fn remove_dead_moves(
     ) else {
         return false;
     };
-    let protected = function_protected_positions(function);
-    let parameter_storage = parameter_register_set(function);
-    let changed = unread_move_positions(
-        function,
-        &analysis,
-        &protected,
-        parameter_storage,
-        &removable,
-    );
-    for &pc in &changed {
-        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
-    }
+    let changed = nop_unread_moves(function, &analysis);
     hand_on(
         analysis,
         &changed,
