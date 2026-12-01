@@ -406,6 +406,17 @@ impl Vm {
         Ok(false)
     }
 
+    /// Stores `value` into the property `atom` of the global object, which a global var binding is.
+    fn store_global_object_var(
+        &mut self,
+        p: &ResidualProgram,
+        atom: Atom,
+        value: Value,
+    ) -> Result<(), JsError> {
+        self.set_property_with_receiver(p, self.realm.globals, atom, value, self.realm.globals)?;
+        Ok(())
+    }
+
     /// Annex B targets the VariableEnvironment directly; object environments
     /// and the block's lexical binding do not participate in this write.
     pub(in crate::vm) fn store_var_binding(
@@ -433,14 +444,7 @@ impl Vm {
             .global_object_var_atom(self.owner_view(owner), slot)
             .is_some()
         {
-            self.set_property_with_receiver(
-                p,
-                self.realm.globals,
-                atom,
-                value,
-                self.realm.globals,
-            )?;
-            return Ok(());
+            return self.store_global_object_var(p, atom, value);
         }
         if !self.store_owner_slot(owner, slot, value) {
             return Err(JsError("invalid variable binding".into()));

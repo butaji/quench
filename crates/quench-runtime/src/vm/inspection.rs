@@ -29,6 +29,19 @@ impl Vm {
         }
     }
 
+    /// The original name of the constructor that `current` holds under `key`, when it is specific.
+    fn named_constructor_on(&self, current: Value, key: Atom) -> Option<JsString> {
+        if let DiagnosticProperty::Data(constructor) =
+            self.diagnostic_own_property(current, PropertyKey::string(key))
+            && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
+            && let Some(name) = self.original_debug_name(constructor)
+            && constructor_name_is_specific(&name)
+        {
+            return Some(name);
+        }
+        None
+    }
+
     pub(super) fn constructor_name(&self, value: Value) -> Option<JsString> {
         let object = self.object_data(value)?;
         if self.proxy_parts(value).is_some() {
@@ -59,11 +72,7 @@ impl Vm {
             }
             if current != value
                 && let Some(key) = constructor
-                && let DiagnosticProperty::Data(constructor) =
-                    self.diagnostic_own_property(current, PropertyKey::string(key))
-                && matches!(self.heap.function(constructor), Some(FunctionRecord { kind, .. }) if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)))
-                && let Some(name) = self.original_debug_name(constructor)
-                && constructor_name_is_specific(&name)
+                && let Some(name) = self.named_constructor_on(current, key)
             {
                 return Some(name);
             }
