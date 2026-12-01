@@ -527,7 +527,7 @@ fn push_array_step_in_lane(
     }
     vm.lane_stack.steps.push(step);
     let admitted = match &step.header {
-        Some(header) => admit_step_header(cx, header, shape.room),
+        Some(header) => admit_callback_header(cx, header, shape.room, LaneStack::push_step_header),
         None => admit_prepared_in_lane(cx, &shape.activation, shape.room),
     };
     let Some(window) = admitted else {
@@ -545,24 +545,6 @@ fn push_array_step_in_lane(
             window,
         )
     })
-}
-
-/// `admit_prepared_in_lane` of an array step's callback header (`LaneStack::push_step_header`):
-/// the callback family's admission row, then the header over a window at the values' top.
-#[inline(always)]
-fn admit_step_header(
-    cx: *mut LaneContext,
-    header: &CallbackHeader,
-    room: usize,
-) -> Option<*mut Value> {
-    let stack = &mut unsafe { vm(cx) }.lane_stack;
-    if !admits_callback(stack, room) {
-        return None;
-    }
-    let at = stack.values.top();
-    // SAFETY: admitted above; the window starts at the values' top; the step's entry is pushed.
-    unsafe { stack.push_step_header(header, at) };
-    Some(at)
 }
 
 script_handler! {
