@@ -104,23 +104,7 @@ impl FunctionCompiler<'_, '_> {
             let receiver = self.reg();
             self.emit(Op::LoadThis, receiver, 0, 0, 0);
         }
-        let object =
-            if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
-                let base = self.expression(object);
-                let prototype = self.reg();
-                let atom = self.owner.atom("prototype");
-                let cache = self.owner.cache_site();
-                self.emit(
-                    Op::GetField,
-                    prototype,
-                    FieldBase::register(base).0,
-                    cache,
-                    atom,
-                );
-                prototype
-            } else {
-                self.expression(object)
-            };
+        let object = self.computed_object(object);
         match self.static_property_key(key) {
             Some(StaticKey::Index(index)) => {
                 let (dst, index) = (self.reg(), self.literal(Constant::Number(f64::from(index))));
@@ -146,6 +130,27 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         self.emit(Op::GetIndex, dst, object, key, 0);
         dst
+    }
+
+    /// The object a computed read addresses: a `super` base's prototype when the read has no
+    /// static or home object of its own, else the object's value.
+    fn computed_object(&mut self, object: &Expression<'_>) -> Register {
+        if matches!(object, Expression::Super(_)) && !self.super_static && !self.super_home {
+            let base = self.expression(object);
+            let prototype = self.reg();
+            let atom = self.owner.atom("prototype");
+            let cache = self.owner.cache_site();
+            self.emit(
+                Op::GetField,
+                prototype,
+                FieldBase::register(base).0,
+                cache,
+                atom,
+            );
+            prototype
+        } else {
+            self.expression(object)
+        }
     }
 
     /// The state's hidden local of the innermost for-in whose body this read `o[k]` is in, where
@@ -191,8 +196,10 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(in crate::compile::ast) fn update(&mut self, value: &UpdateExpression<'_>, result_used: bool) -> Register {
-        let write_source = if value.prefix {
+    /// The source offset an update's store is attributed to: the target for a prefix, else the
+    /// operator's delimiter.
+    fn update_write_source(&mut self, value: &UpdateExpression<'_>) -> u32 {
+        if value.prefix {
             match &value.argument {
                 SimpleAssignmentTarget::StaticMemberExpression(member) => self.static_access_source_offset(member),
                 SimpleAssignmentTarget::ComputedMemberExpression(member) => self.computed_access_source_offset(member),
@@ -202,7 +209,11 @@ impl FunctionCompiler<'_, '_> {
         } else {
             self.owner.source_delimiter(value.argument.span().end, value.span.end,
                 value.operator.as_str().chars().next().expect("update operator"))
-        };
+        }
+    }
+
+    pub(in crate::compile::ast) fn update(&mut self, value: &UpdateExpression<'_>, result_used: bool) -> Register {
+        let write_source = self.update_write_source(value);
         let last_operand = std::mem::take(&mut self.last_operand);
         // An update reads the name at once, so its reference is settled.
         let reference = self.prepare_assignment_reference_settled(&value.argument, true);

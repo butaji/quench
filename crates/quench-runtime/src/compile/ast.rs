@@ -192,6 +192,24 @@ pub(super) struct DisposalScope {
     asynchronous: bool,
 }
 
+/// The register each promoted local slot takes, in slot order; a slot outside the table or a
+/// register past the register range is rejected.
+fn promoted_local_registers(owner: &mut Compiler<'_>, local_count: usize, promoted_local_slots: &[u16]) -> Vec<Option<Register>> {
+    let mut local_registers = vec![None; local_count];
+    for (register, slot) in promoted_local_slots.iter().copied().enumerate() {
+        let Some(location) = local_registers.get_mut(usize::from(slot)) else {
+            owner.reject(Span::default(), "promoted local is outside the local table");
+            continue;
+        };
+        let Ok(register) = Register::try_from(register) else {
+            owner.reject(Span::default(), "too many promoted local registers");
+            continue;
+        };
+        *location = Some(register);
+    }
+    local_registers
+}
+
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(super) fn new(
         owner: &'a mut Compiler<'b>,
@@ -213,18 +231,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             owner.reject(Span::default(), "function exceeds the local-slot limit");
         }
         let local_slots = Rc::new(locals.iter().enumerate().map(|(slot, atom)| (*atom, slot as u16)).collect());
-        let mut local_registers = vec![None; locals.len()];
-        for (register, slot) in promoted_local_slots.iter().copied().enumerate() {
-            let Some(location) = local_registers.get_mut(usize::from(slot)) else {
-                owner.reject(Span::default(), "promoted local is outside the local table");
-                continue;
-            };
-            let Ok(register) = Register::try_from(register) else {
-                owner.reject(Span::default(), "too many promoted local registers");
-                continue;
-            };
-            *location = Some(register);
-        }
+        let local_registers = promoted_local_registers(owner, locals.len(), promoted_local_slots);
         let mut clobbered_locals = vec![false; locals.len()];
         for &slot in clobbered_local_slots {
             if let Some(clobbered) = clobbered_locals.get_mut(usize::from(slot)) {
