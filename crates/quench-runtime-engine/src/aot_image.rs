@@ -88,40 +88,7 @@ pub(crate) fn lower(
         })
         .collect::<Result<Vec<_>, String>>()?;
     if quench_runtime::trace::Channel::AotLanes.on() {
-        let lanes = functions
-            .iter()
-            .filter(|function| function.lane.is_some())
-            .count();
-        let leaves: usize = functions
-            .iter()
-            .map(|function| function.base.generic_rows())
-            .sum();
-        eprintln!(
-            "aot-lanes: {} {lanes} of {} functions have a lane body; base bodies leave at {leaves} records",
-            program.source_name,
-            functions.len()
-        );
-        // The opcodes those records stand for, most first: what staging drives the leaves to zero.
-        let mut by_op = std::collections::BTreeMap::<&str, usize>::new();
-        for function in &functions {
-            let code: Vec<_> = program
-                .function(function.id as usize)
-                .instructions()
-                .collect();
-            for &pc in function.base.generic.iter() {
-                if let Some(instruction) = code.get(pc as usize) {
-                    *by_op
-                        .entry(quench_runtime::bytecode::Op::NAMES[instruction.op() as usize])
-                        .or_default() += 1;
-                }
-            }
-        }
-        let mut by_op: Vec<_> = by_op.into_iter().collect();
-        by_op.sort_by(|a, b| b.1.cmp(&a.1));
-        eprintln!(
-            "aot-lanes: {} leaves by opcode: {by_op:?}",
-            program.source_name
-        );
+        trace_lanes(program, &functions);
     }
     let mut image = assemble(program, functions, symbols.finish(), &sites)?;
     image.regexps = regexps(program);
@@ -347,6 +314,46 @@ impl AotImage {
             .map(|function| function.base.generic_rows())
             .sum()
     }
+}
+
+/// Prints the lane bodies and the base records each function of `functions` leaves, when the `AotLanes`
+/// trace channel is on.
+#[cfg(feature = "jit")]
+fn trace_lanes(program: &ResidualProgram, functions: &[AotFunction]) {
+    let lanes = functions
+        .iter()
+        .filter(|function| function.lane.is_some())
+        .count();
+    let leaves: usize = functions
+        .iter()
+        .map(|function| function.base.generic_rows())
+        .sum();
+    eprintln!(
+        "aot-lanes: {} {lanes} of {} functions have a lane body; base bodies leave at {leaves} records",
+        program.source_name,
+        functions.len()
+    );
+    // The opcodes those records stand for, most first: what staging drives the leaves to zero.
+    let mut by_op = std::collections::BTreeMap::<&str, usize>::new();
+    for function in functions {
+        let code: Vec<_> = program
+            .function(function.id as usize)
+            .instructions()
+            .collect();
+        for &pc in function.base.generic.iter() {
+            if let Some(instruction) = code.get(pc as usize) {
+                *by_op
+                    .entry(quench_runtime::bytecode::Op::NAMES[instruction.op() as usize])
+                    .or_default() += 1;
+            }
+        }
+    }
+    let mut by_op: Vec<_> = by_op.into_iter().collect();
+    by_op.sort_by(|a, b| b.1.cmp(&a.1));
+    eprintln!(
+        "aot-lanes: {} leaves by opcode: {by_op:?}",
+        program.source_name
+    );
 }
 
 /// An execution-only build carries no lowering; the compiler that builds images enables `jit`.
