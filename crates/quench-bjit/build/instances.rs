@@ -65,13 +65,9 @@ pub(super) fn heap_unit(kind: u8) -> usize {
     }
 }
 
-/// The numeric, heap and supernode rows of the base tier, with their weights (`number_weight`, `heap_weight`).
-pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, (usize, usize))> {
-    // The base tier's rows are built for both hosted targets (an AOT image stencils them).
-    if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
-        return Vec::new();
-    }
-    let numbers = library::library().into_iter().map(|c| {
+/// The number rows of the library, each with its weight and unit.
+fn number_row_entries() -> impl Iterator<Item = (String, (usize, usize))> {
+    library::library().into_iter().map(|c| {
         (
             format!(
                 "number_row!({}, {}, {}, {}, {}, {});\n",
@@ -84,8 +80,12 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
             ),
             (number_weight(c.0), shards::UNIT_NUMBER),
         )
-    });
-    let heaps = library::heap_library().into_iter().map(|c| {
+    })
+}
+
+/// The heap rows of the library, each with its weight and unit.
+fn heap_row_entries() -> impl Iterator<Item = (String, (usize, usize))> {
+    library::heap_library().into_iter().map(|c| {
         (
             format!(
                 "heap_row!({}, {}, {}, {}, {}, {});\n",
@@ -98,13 +98,18 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
             ),
             (heap_weight(c.0), heap_unit(c.0)),
         )
-    });
-    // A supernode inlines each of its rows, so it weighs what they weigh together.
+    })
+}
+
+/// The supernode rows: each inlines its rows, so it weighs what they weigh together.
+fn supernode_row_entries(
+    listed: &supernodes::Listed,
+) -> impl Iterator<Item = (String, (usize, usize))> {
     let node_weight = |node: &supernode_rules::Node| match node {
         supernode_rules::Node::Number(code) => (number_weight(code.0), shards::UNIT_NUMBER),
         supernode_rules::Node::Heap(code) => (heap_weight(code.0), heap_unit(code.0)),
     };
-    let supers = supernodes::instances(listed).into_iter().map(|nodes| {
+    supernodes::instances(listed).into_iter().map(move |nodes| {
         let weights = nodes
             .iter()
             .map(node_weight)
@@ -117,8 +122,19 @@ pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String,
             ),
             weights,
         )
-    });
-    numbers.chain(heaps).chain(supers).collect()
+    })
+}
+
+/// The numeric, heap and supernode rows of the base tier, with their weights (`number_weight`, `heap_weight`).
+pub(super) fn base_rows(listed: &supernodes::Listed, arch: Arch) -> Vec<(String, (usize, usize))> {
+    // The base tier's rows are built for both hosted targets (an AOT image stencils them).
+    if !matches!(arch, Arch::X86_64 | Arch::Aarch64) {
+        return Vec::new();
+    }
+    number_row_entries()
+        .chain(heap_row_entries())
+        .chain(supernode_row_entries(listed))
+        .collect()
 }
 
 /// The regexp rows, one per row code, with their routines' family (`stencils/regexp_rows.rs`).
