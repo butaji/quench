@@ -479,7 +479,6 @@ complexity crates/quench-runtime/src/compile.rs::Engine::specialize_parsing 42
 complexity crates/quench-runtime/src/compile/arrow.rs::Compiler<'_>::compile_arrow_function 14
 complexity crates/quench-runtime/src/compile/ast/instruction_emission.rs::FunctionCompiler<'a,'b>::emit_hoisted 17
 complexity crates/quench-runtime/src/compile/ast/call.rs::FunctionCompiler<'_,'_>::call 12
-complexity crates/quench-runtime/src/compile/ast/capture.rs::FunctionCompiler<'_,'_>::capture_base 12
 complexity crates/quench-runtime/src/compile/ast/destructure.rs::FunctionCompiler<'_,'_>::assignment 13
 complexity crates/quench-runtime/src/compile/ast/expression.rs::FunctionCompiler<'_,'_>::expression_at_current_position 57
 complexity crates/quench-runtime/src/compile/ast/expression/atom_loads.rs::FunctionCompiler<'_,'_>::static_atom_reference 18
@@ -500,7 +499,6 @@ complexity crates/quench-runtime/src/compile/frame_registers.rs::drop_unread_sel
 complexity crates/quench-runtime/src/compile/frame_registers.rs::promote 45
 complexity crates/quench-runtime/src/compile/locals.rs::Compiler<'_>::collect_locals_into 47
 complexity crates/quench-runtime/src/compile/native_sources/constructors.rs::Discovery<'_>::expression 18
-complexity crates/quench-runtime/src/compile/object_registers.rs::promote 11
 complexity crates/quench-runtime/src/compile/object_registers.rs::replacement 25
 complexity crates/quench-runtime/src/compile/regexp.rs::validate_quantified_assertions 12
 complexity crates/quench-runtime/src/compile/regexp.rs::validate_unicode_escapes 14
@@ -517,7 +515,6 @@ complexity crates/quench-runtime/src/heap/environment_trace.rs::Heap::trace_envi
 complexity crates/quench-runtime/src/heap/memory_profile.rs::cell_bytes 17
 complexity crates/quench-runtime/src/heap/memory_stats.rs::Heap::memory_composition 34
 complexity crates/quench-runtime/src/heap/parallel_mark.rs::ParallelMarkView<'heap>::mark_value 15
-complexity crates/quench-runtime/src/native_link/link.rs::exact_dependency 12
 complexity crates/quench-runtime/src/native_link/payload.rs::verify_runtime_payload 12
 complexity crates/quench-runtime/src/owned_clone.rs::Capture::value 28
 complexity crates/quench-runtime/src/owned_clone.rs::import 16
@@ -894,7 +891,6 @@ file-lines crates/quench-runtime/src/heap/pacing.rs 752
 file-lines crates/quench-runtime/src/heap/records.rs 1115
 file-lines crates/quench-runtime/src/heap/records.rs 1114
 file-lines crates/quench-runtime/src/host.rs 543
-file-lines crates/quench-runtime/src/native_link/link.rs 508
 file-lines crates/quench-runtime/src/snapshot.rs 802
 file-lines crates/quench-runtime/src/value.rs 738
 file-lines crates/quench-runtime/src/value_vec.rs 503
@@ -1953,7 +1949,6 @@ function-lines crates/quench-runtime/src/host_stack_tests.rs::host_default_stack
 function-lines crates/quench-runtime/src/memory_edge.rs::report_allocator_memory 46
 function-lines crates/quench-runtime/src/memory_edge.rs::report_allocator_memory#1 53
 function-lines crates/quench-runtime/src/memory_edge/code_residency.rs::report 53
-function-lines crates/quench-runtime/src/native_link/link.rs::exact_dependency 50
 function-lines crates/quench-runtime/src/native_link/payload.rs::verify_runtime_payload 51
 function-lines crates/quench-runtime/src/owned_clone.rs::Capture::value 132
 function-lines crates/quench-runtime/src/owned_clone.rs::import 59
