@@ -12,6 +12,9 @@
 use super::super::facts::{self, Model, Observed, ObservedRead, Point, Seeds, Text};
 use super::loop_versions::{Bound, Decision, Hoist, Induction, Nest, Resolved, Shape, Version};
 use super::*;
+#[path = "int_ranges/bounds.rs"]
+mod bounds;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -454,38 +457,6 @@ impl Lowering<'_, '_> {
                 proved.nonzero_divisor.insert(pc);
             }
         }
-    }
-
-    /// The register a relation jump at `instruction` orders against an int32 counter, where no int32
-    /// proves it at the point (a Number or tagged bound): its loop's entry may prove it int32 once
-    /// (`Lowering::hoist_bounds`), so the comparison is an int32 one in the loop.
-    fn int_bound(&self, instruction: WideInstruction, point: &Point) -> Option<Register> {
-        use quench_runtime::staged::{Comparison, Operation};
-        let Some(Operation::<(), ()>::CompareJump {
-            comparison: Comparison::Relation { .. },
-            left,
-            right,
-            ..
-        }) = Operation::decode(instruction, quench_runtime::staged::DecodeContext::EMPTY)
-        else {
-            return None;
-        };
-        let int32 = |register: Register| {
-            point
-                .int_range(register)
-                .is_some_and(|range| range.fits_int32())
-        };
-        let int = |operand: Operand| {
-            operand
-                .register_index()
-                .map_or_else(|| self.int32_constant(operand).is_some(), int32)
-        };
-        let bound = |operand: Operand, counter: Operand| {
-            operand
-                .register_index()
-                .filter(|&register| !int32(register) && int(counter))
-        };
-        bound(left, right).or_else(|| bound(right, left))
     }
 
     /// The string and index register of the read at `pc` that reads a string's units at an index: a

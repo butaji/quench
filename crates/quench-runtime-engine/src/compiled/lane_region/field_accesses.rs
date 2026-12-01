@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "field_accesses/dense_writes.rs"]
+mod dense_writes;
+
 impl Lowering<'_, '_> {
     /// A store through a hoisted dense array view at a site that left (`left_here`): a Number in place,
     /// else appended inline (`dense_append`), else the VM's store. A reference first passes the barrier
@@ -52,46 +55,6 @@ impl Lowering<'_, '_> {
             (slow, helper, done),
             exit,
         );
-    }
-
-    /// The paths of a dense element write past the in-place store: the append of a store at the end, and the VM's store
-    /// that follows it, which an int32 loop leaves instead (`int32_loop`). Both continue at `done`.
-    pub(super) fn dense_write_slow_paths(
-        &mut self,
-        state: &mut State,
-        array: LoopArray,
-        pc: u32,
-        (index, value, base, key): (ir::Value, ir::Value, ir::Value, ir::Value),
-        (slow, helper, done): (ir::Block, ir::Block, ir::Block),
-        exit: ir::Block,
-    ) {
-        self.builder.switch_to_block(slow);
-        self.builder.seal_block(slow);
-        self.dense_append(array, pc, index, value, base, done);
-        self.goto(helper, &[]);
-        self.builder.switch_to_block(helper);
-        self.builder.seal_block(helper);
-        if self.int32_loop(array) {
-            // An int32 loop's store past the end would make a hole, which its reads do not test for
-            // (`int32_loop`): it leaves before any write, and the VM makes the store.
-            self.goto(exit, &[]);
-        } else {
-            let proof = super::super::EmitProof::IndexSetHelper { miss: exit };
-            self.step(
-                state,
-                frame::Edges::ValueGuarded { miss: exit },
-                quench_runtime::staged::Operation::IndexSetHelper {
-                    base,
-                    key,
-                    value,
-                    proof,
-                },
-            );
-            self.reload_dense_arrays(pc as usize);
-            self.goto(done, &[]);
-        }
-        self.builder.switch_to_block(done);
-        self.builder.seal_block(done);
     }
 
     /// The reads of `instruction`'s lookup, one per site, and the sink a nested read of the
@@ -744,6 +707,14 @@ impl Lowering<'_, '_> {
         })
     }
 
+    /// Whether a store of `arms` at `join` leaves to the VM. A store whose one arm is an ahead image's layout
+    /// (`StoreArm::layout`) is of the class the closed world gives its site: a miss leaves, so the layout's proof
+    /// holds past the store.
+    fn store_leaves_at(&self, arms: &[StoreArm], join: StoreJoin) -> bool {
+        let layout = matches!(arms, [arm] if arm.layout);
+        join == StoreJoin::Host && (self.store_leaves() || layout)
+    }
+
     /// The named store of `operation` through its site's plan: `ty` is the stored value's type,
     /// and the site's own shapes, binding and completion decide how it writes (`site_store_plan`).
     pub(super) fn site_store(
@@ -761,10 +732,7 @@ impl Lowering<'_, '_> {
         } else {
             (None, None)
         };
-        // A store whose one arm is an ahead image's layout (`StoreArm::layout`) is of the class the closed world
-        // gives its site: a miss leaves, so the layout's proof holds past the store.
-        let layout = matches!(&arms[..], [arm] if arm.layout);
-        let leaves = join == StoreJoin::Host && (self.store_leaves() || layout);
+        let leaves = self.store_leaves_at(&arms, join);
         state.proofs.write_field(atom);
         self.store_step(
             state,

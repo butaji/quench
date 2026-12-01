@@ -411,14 +411,9 @@ fn unit_region_calls(
     crate::compiled::RegionCalls::direct(candidates)
 }
 
-/// The PC of each dynamic field read of `region`, by its field index.
-fn field_read_pcs(region: &crate::compiled::LoopRegion) -> std::collections::HashMap<usize, usize> {
-    region
-        .field_reads()
-        .iter()
-        .map(|(offset, index)| (*index, region.header as usize + *offset as usize))
-        .collect()
-}
+#[path = "loop_tier/field_reads.rs"]
+mod field_reads;
+use self::field_reads::*;
 
 /// The descriptors of the dynamic field reads of `region` native code makes itself.
 fn native_field_loads(

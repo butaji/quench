@@ -346,6 +346,18 @@ impl Lowering<'_, '_> {
             .map(|(header, _)| header)
     }
 
+    /// Whether every write of `counter` in the span `span` of `nest` steps it by one.
+    fn span_steps_by_one(&self, nest: Nest<'_>, span: (usize, usize), counter: Register) -> bool {
+        nest.instructions[span.0..=span.1]
+            .iter()
+            .filter(|instruction| {
+                instruction
+                    .written_registers()
+                    .any(|written| written == counter)
+            })
+            .all(|instruction| self.steps_by_one(*instruction, counter))
+    }
+
     /// The induction of the product at `multiply` of `counter` and `scale`, where `counter` only steps by
     /// one in the innermost loop that writes it and the product is an index word no hoist already holds.
     fn induction(
@@ -368,14 +380,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .rev()
             .find(|&span| !nest.unwritten(span, &[counter]))?;
-        let steps = nest.instructions[span.0..=span.1]
-            .iter()
-            .filter(|instruction| {
-                instruction
-                    .written_registers()
-                    .any(|written| written == counter)
-            })
-            .all(|instruction| self.steps_by_one(*instruction, counter));
+        let steps = self.span_steps_by_one(nest, span, counter);
         (indexed
             && steps
             && self.int32_at(span.0, counter)
