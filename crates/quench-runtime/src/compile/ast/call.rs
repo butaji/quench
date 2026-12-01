@@ -106,18 +106,7 @@ impl FunctionCompiler<'_, '_> {
                 return self.direct_eval_spread_call(value);
             }
             if matches!(&value.callee, Expression::Super(_)) {
-                let superclass = self.super_constructor();
-                let arguments = self.spread_arguments(&value.arguments);
-                let result = self.reg();
-                self.emit(
-                    Op::Construct,
-                    result,
-                    superclass,
-                    arguments,
-                    crate::bytecode::ImmediateLayout::construct_immediate(1, true, true),
-                );
-                self.after_super_call(result);
-                return result;
+                return self.spread_super_call(value);
             }
             let (callee, this) = self.callee(&value.callee);
             let result = self.spread_call(callee, this, &value.arguments);
@@ -173,6 +162,22 @@ impl FunctionCompiler<'_, '_> {
             }
         }
         dst
+    }
+
+    /// `super(...args)`: the superclass constructs with the spread arguments as one list.
+    fn spread_super_call(&mut self, value: &CallExpression<'_>) -> Register {
+        let superclass = self.super_constructor();
+        let arguments = self.spread_arguments(&value.arguments);
+        let result = self.reg();
+        self.emit(
+            Op::Construct,
+            result,
+            superclass,
+            arguments,
+            crate::bytecode::ImmediateLayout::construct_immediate(1, true, true),
+        );
+        self.after_super_call(result);
+        result
     }
 
     fn lexical_binding_projection(

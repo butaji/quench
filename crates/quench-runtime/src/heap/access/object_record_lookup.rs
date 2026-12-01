@@ -142,50 +142,39 @@ impl Heap {
         if let HeapReference::LegacySlot(index) = reference {
             self.remember(index as usize);
         }
-        let Self {
-            object_records,
-            array_records,
-            function_records,
-            promise_records,
-            iterator_records,
-            collection_records,
-            slots,
-            properties,
-            ..
-        } = self;
         let object: &mut Object = match reference {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             HeapReference::ObjectRecord(record_id) => unsafe {
-                object_records.get_live_mut(record_id, properties)
+                self.object_records.get_live_mut(record_id, &mut self.properties)
             },
             // SAFETY: direct-array Values name live records; `&mut self` is exclusive.
             HeapReference::ArrayRecord(record_id) => unsafe {
-                array_records.get_live_mut(record_id, properties)
+                self.array_records.get_live_mut(record_id, &mut self.properties)
             },
             // SAFETY: direct-function Values name live records; `&mut self` is exclusive.
             HeapReference::FunctionRecord(record_id) => {
-                &mut unsafe { function_records.get_live_mut(record_id, properties) }.object
+                &mut unsafe { self.function_records.get_live_mut(record_id, &mut self.properties) }.object
             }
             // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
             HeapReference::PromiseRecord(record_id) => {
-                &mut unsafe { promise_records.get_live_mut(record_id, properties) }.object
+                &mut unsafe { self.promise_records.get_live_mut(record_id, &mut self.properties) }.object
             }
             // SAFETY: direct-iterator Values name live records; `&mut self` is exclusive.
             HeapReference::IteratorRecord(record_id) => {
-                &mut unsafe { iterator_records.get_live_mut(record_id, properties) }.object
+                &mut unsafe { self.iterator_records.get_live_mut(record_id, &mut self.properties) }.object
             }
             // SAFETY: direct-collection Values name live records; `&mut self` is exclusive.
             HeapReference::CollectionRecord(record_id) => {
-                &mut unsafe { collection_records.get_live_mut(record_id, properties) }.object
+                &mut unsafe { self.collection_records.get_live_mut(record_id, &mut self.properties) }.object
             }
             HeapReference::AwaitRecord(_) | HeapReference::StringRecord(_) | HeapReference::V128Record(_) | HeapReference::EnvironmentRecord(_) | HeapReference::SymbolRecord(_) | HeapReference::WasmGcRecord(_) => {
                 return None;
             }
             HeapReference::LegacySlot(index) => {
-                slots.get_mut(index as usize)?.cell.as_mut()?.object_mut()?
+                self.slots.get_mut(index as usize)?.cell.as_mut()?.object_mut()?
             }
         };
-        Some((object, properties))
+        Some((object, &mut self.properties))
     }
 
     #[quench_macros::test_visible]

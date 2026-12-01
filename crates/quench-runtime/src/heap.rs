@@ -127,6 +127,14 @@ macro_rules! reset_record_spaces {
     };
 }
 
+mod diagnostics;
+mod sweep;
+mod tracing_children;
+mod compaction;
+mod reset;
+mod profile;
+mod maintenance;
+mod sparse;
 mod access;
 mod array_elements;
 pub(crate) mod growth;
@@ -451,51 +459,6 @@ impl<'slots> ParallelSweepSlab<'slots> {
         }
     }
 
-    fn sweep(&mut self, marks: &[AtomicU64], compacts: bool) -> ParallelSweepResult {
-        let mut result = ParallelSweepResult {
-            slab: (self.base / SLOTS_PER_SLAB) as u32,
-            ..ParallelSweepResult::default()
-        };
-        // SAFETY: the wrapper exclusively owns this disjoint slab until the
-        // joined Rayon task returns. No other code accesses its cells during
-        // the stop-the-world sweep.
-        let slots = unsafe { std::slice::from_raw_parts_mut(self.slots, self.len) };
-        result.swept_slots = slots.len();
-        for (offset, slot) in slots.iter_mut().enumerate() {
-            let Some(cell) = slot.cell.as_ref() else {
-                continue;
-            };
-            let index = self.base + offset;
-            if Heap::marked(marks, index) {
-                result.live += 1;
-                result.live_payload_bytes += cell.payload_bytes();
-                if let Some(object) = cell.object()
-                    && compacts && object.properties().has_compact_range() {
-                        result
-                            .property_owners
-                            .push(pack_offset_owner(object.properties().start_offset(), index));
-                    }
-                continue;
-            }
-
-            let cell = slot.cell.take().expect("occupied dead sweep slot");
-            result.external_bytes = result.external_bytes.saturating_add(cell.external_bytes());
-            if let Cell::Promise(promise) = &cell {
-                result.abandoned_contexts.abandon(&promise.record);
-            }
-            if let Some(object) = cell.object() {
-                result.released_properties.push(object.properties());
-            }
-            result.free_slots.insert(offset);
-            let dead = StoppedCellDrop(Some(cell));
-            if cell_rc_drop_lock(dead.0.as_ref().expect("dead sweep cell")).is_some() {
-                result.rc_cells.push(dead);
-            } else {
-                drop(dead);
-            }
-        }
-        result
-    }
 }
 
 #[derive(Default)]
@@ -652,19 +615,6 @@ const FREED_TRIM_SHARE_MIN_BYTES: usize = 1 << 20;
 /// The share of the payload a full collection must free, as `1 / FREED_TRIM_SHARE_FRACTION`.
 const FREED_TRIM_SHARE_FRACTION: usize = 4;
 
-/// Returns the allocator's free memory to the kernel. Quench's small-object allocator, where it
-/// is the global allocator, releases its empty pages and ages its kept large blocks
-/// (`quench_alloc::release_empty_pages`; paced by its own purge delay). Glibc's free heap is
-/// trimmed too (`malloc_trim`): it serves every block past the small classes, which the
-/// allocator's purge does not reach.
-fn release_freed_allocator_memory() {
-    quench_alloc::release_empty_pages();
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: `malloc_trim` only advises the kernel about free allocator memory.
-    unsafe {
-        libc::malloc_trim(0);
-    }
-}
 
 #[derive(Default)]
 pub struct Heap {
@@ -1191,22 +1141,6 @@ impl Heap {
         self.record_families_mut().iter().map(|(family, _)| family.occupied_bytes()).sum::<usize>() + payload
     }
 
-    /// Each program a live cell or function can still run or resolve names in
-    /// (`Cell::program_references`).
-    pub(crate) fn for_each_program_reference(&mut self, mut visit: impl FnMut(crate::vm::ProgramId)) {
-        self.function_records
-            .for_each_live(|_, function| function.program().into_iter().for_each(&mut visit));
-        self.await_records
-            .for_each_live(|_, state| state.program_references(&mut visit));
-        self.iterator_records
-            .for_each_live(|_, iterator| iterator.program_references(&mut visit));
-        self.environment_records.for_each_live(|_, environment| {
-            if let Some(program) = environment.scope.program() {
-                visit(crate::vm::ProgramId::from_raw(program));
-            }
-        });
-        self.for_each_cell(|cell| cell.program_references(&mut visit));
-    }
 
     /// Every live await state, in its record or in a slot.
     #[cfg(test)]
@@ -1261,33 +1195,6 @@ impl Heap {
                 .sum::<usize>()
     }
 
-    #[cfg(feature = "profile-memory")]
-    pub(crate) fn slot_slab_census(
-        &self,
-        page_size: Option<usize>,
-    ) -> (usize, usize, usize, Option<usize>) {
-        let complete_slabs = self.slots.len() / SLOTS_PER_SLAB;
-        let fully_free_slabs = self
-            .free_by_slab
-            .iter()
-            .take(complete_slabs)
-            .filter(|free| free.len() == SLOTS_PER_SLAB)
-            .count();
-        let partial_slabs = self
-            .free_by_slab
-            .iter()
-            .take(complete_slabs)
-            .filter(|free| !free.is_empty() && free.len() < SLOTS_PER_SLAB)
-            .count();
-        let fully_empty_pages =
-            page_size.map(|page_size| self.slots.fully_empty_page_count(page_size));
-        (
-            complete_slabs,
-            fully_free_slabs,
-            partial_slabs,
-            fully_empty_pages,
-        )
-    }
 
     /// The registered prototypes, direct objects, of exact shape `shape`; none where the
     /// registry does not know every prototype.
@@ -2189,59 +2096,7 @@ impl Heap {
     pub(crate) fn register_property_shape(&mut self, shape: u32, length: usize, parent: Option<(u32, usize)>) {
         self.properties.register_derived_shape(shape, length, parent);
     }
-    /// Moves every live object to its compacted shape, and registers the compacted table:
-    /// each shape's length and parent (a parent precedes its children), its slot owners, and
-    /// their representations joined anew from the values live objects hold.
-    pub(crate) fn remap_live_object_shapes(&mut self, mapping: &[u32], layouts: &[(usize, Option<(u32, usize)>)]) {
-        self.dependencies_mut().retire_all(); // renumbered ids; shape readers reset below
-        self.object_records.for_each_live_mut(|_, object| {
-            let old_shape = object.shape() as usize;
-            object.renumber_shape(mapping[old_shape]);
-        });
-        self.array_records.for_each_live_mut(|_, array| {
-            let old_shape = array.shape() as usize;
-            array.renumber_shape(mapping[old_shape]);
-        });
-        self.function_records.for_each_live_mut(|_, function| {
-            let old_shape = function.object.shape() as usize;
-            function.object.renumber_shape(mapping[old_shape]);
-        });
-        self.promise_records.for_each_live_mut(|_, promise| {
-            let old_shape = promise.object.shape() as usize;
-            promise.object.renumber_shape(mapping[old_shape]);
-        });
-        self.iterator_records.for_each_live_mut(|_, iterator| {
-            let old_shape = iterator.object.shape() as usize;
-            iterator.object.renumber_shape(mapping[old_shape]);
-        });
-        self.collection_records.for_each_live_mut(|_, collection| {
-            let old_shape = collection.object.shape() as usize;
-            collection.object.renumber_shape(mapping[old_shape]);
-        });
-        for slot in self.slots.iter_mut() {
-            let Some(object) = slot.cell.as_mut().and_then(Cell::object_mut) else {
-                continue;
-            };
-            let old_shape = object.shape() as usize;
-            object.renumber_shape(mapping[old_shape]);
-        }
-        self.register_shape_layouts(layouts);
-    }
 
-    /// Registers a whole shape table, each shape's length and parent (a parent precedes its
-    /// children), and, where representations are kept, their slot owners and their
-    /// representations joined anew from the values live objects hold.
-    fn register_shape_layouts(&mut self, layouts: &[(usize, Option<(u32, usize)>)]) {
-        let tracking = self.properties.tracks();
-        self.properties.reset_shapes();
-        if tracking { self.properties.track(); }
-        for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
-            debug_assert!(parent.is_none_or(|(parent, _)| (parent as usize) < shape), "a parent precedes its children");
-            self.properties.register_derived_shape(shape as u32, length, parent);
-        }
-        self.join_live_slot_values();
-        self.recode_all_slots();
-    }
 
     #[quench_macros::test_visible]
     /// Keeps slot representations from now on (`ValueArena::track`), over the shape table
@@ -2257,48 +2112,11 @@ impl Heap {
         if !self.properties.tracks() { return; }
         self.visit_live_objects(join_object_slot_values);
     }
-    /// Moves the surviving young runs of `owners`, live direct objects and functions
-    /// (`YoungOwner`), out of the nursery's young range, in the order of their starts, and
-    /// ends the young cycle (`ValueArena::finish_young_cycle`).
-    fn evacuate_young_runs(&mut self, mut owners: Vec<(usize, YoungOwner)>) {
-        owners.sort_unstable_by_key(|&(start, _)| start);
-        for (_, owner) in owners {
-            // SAFETY: the owners were listed from records the sweep kept.
-            let object = match owner {
-                YoungOwner::Object(record_id) => unsafe { self.object_records.get_live_mut_unbarriered(record_id) },
-                YoungOwner::Function(record_id) => &mut unsafe { self.function_records.get_live_mut_unbarriered(record_id) }.object,
-            };
-            let mut vector = object.properties();
-            // A promoted plain object's values may take a narrow run, as at compaction.
-            let narrows = self.narrow_runs && !object.has_extras();
-            self.properties.evacuate_young(&mut vector, narrows);
-            object.set_properties(vector, &mut self.properties);
-        }
-        self.properties.finish_young_cycle();
-    }
 
     /// The property arena words from which a full collection that does not compact narrows
     /// live runs (`narrow_live_runs`).
     const NARROW_PASS_MIN_ARENA_WORDS: usize = 1 << 20;
 
-    /// Moves each live plain object's ordinary run whose values all have a narrow form into a
-    /// released range of the narrow class (`ValueArena::narrow_into_released`), at a full
-    /// collection that does not compact: objects that grew after promotion.
-    fn narrow_live_runs(&mut self) {
-        let Self { object_records, properties, .. } = self;
-        object_records.for_each_live_mut(|_, object| {
-            if object.has_extras() {
-                return;
-            }
-            let vector = object.properties();
-            if vector.is_narrow() || vector.is_dictionary() || vector.has_inline_property_storage() || properties.holds_young_run(vector) {
-                return;
-            }
-            if let Some(narrow) = properties.narrow_into_released(vector) {
-                object.set_properties(narrow, properties);
-            }
-        });
-    }
 
     /// The property-arena owners of the live objects, as the sweep lists them for a compacting
     /// full collection (`sweep_serial`, `sweep_disposing` closures): the packed legacy slot
@@ -2309,55 +2127,7 @@ impl Heap {
         (self.slot_property_owners(), self.direct_property_owners())
     }
 
-    /// The cells whose property vectors are compact ranges, packed with their slot (`list_property_owners`).
-    fn slot_property_owners(&self) -> Vec<u64> {
-        let mut slot_owners = Vec::with_capacity(self.property_owner_counts.0);
-        let properties = &self.properties;
-        for (index, slot) in self.slots.iter().enumerate() {
-            if let Some(object) = slot.cell.as_ref().and_then(Cell::object)
-                && properties.has_compact_range(object.properties())
-            {
-                slot_owners.push(pack_offset_owner(object.properties().start_offset(), index));
-            }
-        }
-        slot_owners
-    }
 
-    /// The records whose property vectors are compact ranges, with their range offset (`list_property_owners`).
-    fn direct_property_owners(&self) -> Vec<(usize, Value)> {
-        let mut direct_owners = Vec::with_capacity(self.property_owner_counts.1);
-        self.object_records.for_each_live(|record_id, object| {
-            if object.properties().has_compact_range() {
-                direct_owners.push((object.properties().start_offset(), Value::direct_object(record_id)));
-            }
-        });
-        self.function_records.for_each_live(|record_id, function| {
-            if function.object.properties().has_compact_range() {
-                direct_owners.push((function.object.properties().start_offset(), Value::direct_function(record_id)));
-            }
-        });
-        self.promise_records.for_each_live(|record_id, promise| {
-            if promise.object.properties().has_compact_range() {
-                direct_owners.push((promise.object.properties().start_offset(), Value::direct_promise(record_id)));
-            }
-        });
-        self.iterator_records.for_each_live(|record_id, iterator| {
-            if iterator.object.properties().has_compact_range() {
-                direct_owners.push((iterator.object.properties().start_offset(), Value::direct_iterator(record_id)));
-            }
-        });
-        self.collection_records.for_each_live(|record_id, collection| {
-            if collection.object.properties().has_compact_range() {
-                direct_owners.push((collection.object.properties().start_offset(), Value::direct_collection(record_id)));
-            }
-        });
-        self.array_records.for_each_live(|record_id, array| {
-            if array.properties().has_compact_range() {
-                direct_owners.push((array.properties().start_offset(), Value::direct_array(record_id)));
-            }
-        });
-        direct_owners
-    }
 
     /// Whether the vector of `object`, the property owner `owner`, takes a narrow run when compacted:
     /// a plain object's, while narrow runs are on (`compact_property_arena`).
@@ -2365,146 +2135,14 @@ impl Heap {
         narrow_runs && owner.direct_object_index().is_some() && !object.has_extras() && !object.is_array()
     }
 
-    /// Slide every live arena range down over released ones, in offset order.
-    /// `objects` holds each live arena owner packed with its range offset.
-    fn compact_property_arena(
-        &mut self,
-        slot_owners: Vec<u64>,
-        direct_owners: Vec<(usize, Value)>,
-    ) {
-        if !self.properties.compaction_due() {
-            return;
-        }
-        #[cfg(feature = "profile-memory")]
-        let before = self.properties.stats();
-        let mut owners = Vec::with_capacity(slot_owners.len() + direct_owners.len());
-        owners.extend(slot_owners.into_iter().map(|key| {
-            let offset = (key >> u32::BITS) as usize;
-            let owner = owner_of_packed(key) as u32;
-            (offset, Value::heap(owner))
-        }));
-        owners.extend(direct_owners);
-        owners.sort_unstable_by_key(|(offset, _)| *offset);
-        let mut target = 0;
-        let Self {
-            object_records,
-            array_records,
-            function_records,
-            promise_records,
-            iterator_records,
-            collection_records,
-            slots,
-            properties,
-            narrow_runs,
-            ..
-        } = self;
-        for (_, owner) in owners {
-            let object = if let Some(record_id) = owner.direct_object_index() {
-                // SAFETY: direct owners were collected from live marked records.
-                Some(unsafe { object_records.get_live_mut_unbarriered(record_id) })
-            } else if let Some(record_id) = owner.direct_array_index() {
-                // SAFETY: array owners were collected from live array records.
-                Some(&mut **unsafe { array_records.get_live_mut_unbarriered(record_id) })
-            } else if let Some(record_id) = owner.direct_function_index() {
-                // SAFETY: function owners were collected from live function records.
-                Some(&mut unsafe { function_records.get_live_mut_unbarriered(record_id) }.object)
-            } else if let Some(record_id) = owner.direct_promise_index() {
-                // SAFETY: promise owners were collected from live promise records.
-                Some(&mut unsafe { promise_records.get_live_mut_unbarriered(record_id) }.object)
-            } else if let Some(record_id) = owner.direct_iterator_index() {
-                // SAFETY: iterator owners were collected from live iterator records.
-                Some(&mut unsafe { iterator_records.get_live_mut_unbarriered(record_id) }.object)
-            } else if let Some(record_id) = owner.direct_collection_index() {
-                // SAFETY: collection owners were collected from live collection records.
-                Some(&mut unsafe { collection_records.get_live_mut_unbarriered(record_id) }.object)
-            } else {
-                owner
-                    .legacy_heap_index()
-                    .and_then(|index| slots.get_mut(index as usize))
-                    .and_then(|slot| slot.cell.as_mut())
-                    .and_then(Cell::object_mut)
-            }
-            .expect("property owner remains live during compaction");
-            let mut vector = object.properties();
-            // A plain object's values may take a narrow run (`value_vec::NARROW_FORM`).
-            let narrows = Self::compacts_narrow(*narrow_runs, owner, object);
-            target += properties.compact_vector(&mut vector, target, narrows);
-            object.set_properties(vector, properties);
-        }
-        properties.finish_compaction(target);
-        #[cfg(feature = "profile-memory")]
-        if crate::trace::Channel::Memory.on() {
-            let after = properties.stats();
-            eprintln!(
-                "{{\"kind\":\"quench-property-compaction\",\"values_before\":{},\"values_after\":{},\"capacity_before\":{},\"capacity_after\":{},\"free_ranges_before\":{},\"free_ranges_after\":{}}}",
-                before.0, after.0, before.1, after.1, before.2, after.2
-            );
-        }
-    }
+
     for_each_record_space!(reset_record_spaces,);
 
-    pub(crate) fn reset(&mut self) {
-        self.slots.clear();
-        self.reset_record_spaces();
-        self.small_views = small_strings::SmallViews::default();
-        self.small_templates = small_strings::SmallTemplates::default();
-        self.clear_string_atoms();
-        self.marks.clear();
-        self.aged.clear();
-        self.free_by_slab.clear();
-        self.free_slabs.clear();
-        self.bump_bits = 0;
-        self.free_slots = 0;
-        buffer_bytes::bump_view_epoch();
-        self.external_bytes = 0;
-        self.external_since_collection = 0;
-        self.external_collection_budget = self.pacing().minimum_external_budget;
-        self.payload_bytes = 0;
-        self.allocated = 0;
-        self.allocated_at_collection = 0;
-        self.allocated_at_full = 0;
-        self.reclaimable_program_bytes_since_full = 0;
-        self.reclaimable_program_bytes_after_full = 0;
-        self.live_after_full = 0;
-        self.live_at_environment_trim = None;
-        self.full_due = false;
-        self.pacing_state = pacing::PacingState::default();
-        self.live_weight_after_previous = 0;
-        self.live_weight_after_full = 0;
-        self.resident_at_full_start = 0;
-        self.resident_after_full = 0;
-        self.rc_zero.clear();
-        self.rc_candidates.clear();
-        self.rc_suspects.clear();
-        // The fresh record spaces keep counts as the old ones did.
-        if self.rc_active {
-            self.set_rc(true);
-        }
-        self.weight_between_fulls = 0;
-        self.old_live = 0;
-        self.collections = 0;
-        self.layout_id = Self::next_layout_id();
-        self.peak_live = 0;
-        self.peak_survivors = 0;
-        self.max_threshold = 0;
-        self.set_young_budget(self.pacing().minimum_young);
-        self.properties.reset();
-        self.remembered_marks.clear();
-        self.remembered.clear();
-        self.carried_owners.clear();
-        self.young.clear();
-        self.young_weak.clear();
-        self.weak_cells.clear();
-        self.roots.clear(); self.folded = Default::default(); // the discarded heap's identities root nothing
-        self.sparse_arrays = None;
-        // The shared unit strings name cells of the discarded heap.
-        self.ascii_unit_strings = None;
-        self.collection_state = CollectionState::Idle;
-        #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
-        { self.gc_profile = GcProfile::default(); }
-        #[cfg(feature = "profile-memory")]
-        { self.memory_profile = memory_profile::MemoryProfile::default(); }
-    }
+
+
+
+
+
     /// Counts collections; a slot index names the same cell for as long as this is unchanged.
     #[inline(always)]
     pub fn collection_epoch(&self) -> u64 {
@@ -2576,45 +2214,6 @@ impl Heap {
     pub(crate) fn take_abandoned_contexts(&mut self) -> AbandonedHostContexts {
         std::mem::take(&mut self.abandoned_contexts)
     }
-    pub(crate) fn should_full_collect(&self) -> bool {
-        // Under counts, minor collections free old garbage: the backup trace runs when
-        // `Heap::rc_plan` finds the live records grown, not at an allocation cap.
-        self.full_due
-            || !self.rc_active && self.pacing().allocation_cap_reached(
-                self.live_after_full,
-                self.allocated_since_full(),
-                self.pacing_state.cap_backoff,
-            )
-            || self.pacing().program_growth_reached(
-                self.reclaimable_program_bytes_after_full,
-                self.reclaimable_program_bytes_since_full,
-            )
-            || self.pacing().arena_growth_reached(self.properties.settled_values(), self.properties.occupied_values())
-    }
-    /// Charges a reclaimable program (dynamic code: `eval`, `new Function`, scripts) of
-    /// `bytes` (`ProgramFootprint`) as old growth of the programs the last full collection
-    /// kept: only a full collection finds a program unreferenced and reclaims it, and minor
-    /// collections, which free the heap garbage that made it, never would. Without it, a loop
-    /// of `new Function` under Throughput ran two full collections in 80K programs and held
-    /// every program. Measured against the programs that stay (`ProgramStore::
-    /// settled_reclaimable_bytes`), a large program a process keeps raises its own threshold,
-    /// while a stream of short-lived ones keeps the minimum.
-    pub(crate) fn charge_reclaimable_program(&mut self, bytes: usize) {
-        /// The least program footprint since the last full collection that makes one due on
-        /// charge. Distinct from `pacing::PACING_MINIMUM_PROGRAM_GROWTH`, the floor
-        /// `should_full_collect` checks through the pacing table on each query.
-        const CHARGE_MINIMUM_PROGRAM_GROWTH: usize = 256 << 10;
-        self.reclaimable_program_bytes_since_full = self.reclaimable_program_bytes_since_full.saturating_add(bytes);
-        // Programs die without allocating on the heap: once as much program as the last full
-        // collection kept has come since, a full collection is due by itself, or a code-load
-        // loop keeps every dead program until heap allocation happens to make one
-        // (octane-code-load: no full collection in a run). Against what was kept, programs
-        // that all stay (one live function per eval) make it due ever less often.
-        if self.reclaimable_program_bytes_since_full >= self.reclaimable_program_bytes_after_full.max(CHARGE_MINIMUM_PROGRAM_GROWTH) {
-            self.full_due = true;
-            self.request_collection();
-        }
-    }
     /// Records the footprints of the reclaimable programs that stay, after a full collection.
     pub(crate) fn set_reclaimable_programs_after_full(&mut self, bytes: usize) {
         self.reclaimable_program_bytes_after_full = bytes;
@@ -2670,71 +2269,7 @@ impl Heap {
     pub fn collect(&mut self, roots: impl IntoIterator<Item = Value>) -> Vec<(Value, Value)> {
         self.collect_with_object_roots(roots, |_, _, _, _, _| {}, None, None, true)
     }
-    /// Whether a collection requested as `full` traces and sweeps the whole heap. Records
-    /// and legacy cells share one generation rule: survivors of their `promotion_age`-th
-    /// minor collection, or of a full one, stay marked (old), the write barriers log old
-    /// owners they write, and a minor traces roots, that log and the old owners of what an
-    /// earlier minor left young (`carried_owners`) only.
-    /// Whether this full collection traces closure environments through their reads
-    /// (`live_at_environment_trim`).
-    fn environment_trim_due(&self) -> bool {
-        self.live_at_environment_trim.is_none_or(|trimmed| {
-            self.live_after_full >= trimmed.saturating_add(ENVIRONMENT_TRIM_GROWTH.of(trimmed))
-        })
-    }
-    /// After a sweep: a prototype it freed may have its record reused by an object no proof
-    /// names, so the proofs made under the current `prototype_layout_epoch` retire. A dead
-    /// object record's id is withheld from reuse instead, until `WITHHELD_PROTOTYPE_IDS` are;
-    /// a sweep that freed no other prototype keeps the proofs.
-    fn retire_dead_prototypes(&mut self) {
-        let mut died_subjects = Vec::new();
-        let mut died_unrecorded = false;
-        let mut withheld = 0;
-        let mut prototypes = std::mem::take(&mut self.prototypes);
-        prototypes.retain(|&(prototype, subject)| {
-            let live = self.is_live(prototype);
-            if !live {
-                died_subjects.push(subject);
-                // A dead object record's id is withheld instead: no object takes its
-                // Value, so no proof can name another object by it, as a class
-                // declared in a hot function leaves one dead prototype per call.
-                match prototype.direct_object_index() {
-                    Some(id) => withheld = self.object_records.withhold(id),
-                    None => died_unrecorded = true,
-                }
-            }
-            live
-        });
-        for subject in died_subjects {
-            self.dependencies.release(subject);
-        }
-        self.prototypes = prototypes;
-        let retire = died_unrecorded || withheld > WITHHELD_PROTOTYPE_IDS;
-        if retire {
-            // Every proof made under the old epoch, and every chain cell, retires, so the
-            // withheld ids are free again: a proof may name a record (a receiver's prototype
-            // link, a holder) its cell's subjects do not.
-            advance_prototype_layout_epoch();
-            self.dependencies.retire_cells();
-            self.object_records.release_withheld();
-        }
-    }
 
-    /// After a full collection that swept `payload_before` payload bytes: returns the empty record
-    /// pages (`RecordSpace::return_free_pages`), the whole pages of the property arena's released
-    /// runs (`ValueArena::return_free_pages`), and the allocator's free memory when the sweep
-    /// freed a lot (`release_freed_allocator_memory`).
-    fn return_freed_memory(&mut self, payload_before: usize) {
-        for (family, _) in self.record_families_mut() {
-            family.return_free_pages();
-        }
-        self.properties.return_free_pages();
-        let freed = payload_before.saturating_sub(self.payload_bytes);
-        let share_freed = freed >= FREED_TRIM_SHARE_MIN_BYTES && freed.saturating_mul(FREED_TRIM_SHARE_FRACTION) > payload_before;
-        if freed > FREED_TRIM_BYTES || share_freed {
-            release_freed_allocator_memory();
-        }
-    }
 
     /// Frees the unallocated rest of each hot space's cursor run and refunds its charge
     /// (`RecordSpace::retire_cursor`), before a collection reads occupancy or `allocated`.
@@ -3528,201 +3063,7 @@ impl Heap {
         self.memory_profile.collection_finished();
         finalization_jobs
     }
-    fn sweep_full_parallel(&mut self, pool: &ThreadPool, compacts: bool) -> SweepOutput {
-        self.collection_state = CollectionState::Sweeping;
-        let slot_len = self.slots.len();
-        let mut slabs = self
-            .slots
-            .slabs_mut()
-            .map(|(base, slots)| ParallelSweepSlab::new(base, slots))
-            .collect::<Vec<_>>();
-        let mut output = SweepOutput::default();
 
-        for batch in slabs.chunks_mut(PARALLEL_SWEEP_SLAB_BATCH_SIZE) {
-            let results = {
-                let marks = &self.marks;
-                pool.install(|| {
-                    batch
-                        .par_iter_mut()
-                        .map(|slab| slab.sweep(marks, compacts))
-                        .collect::<Vec<_>>()
-                })
-            };
-
-            for result in results {
-                let ParallelSweepResult {
-                    slab,
-                    live,
-                    property_owners,
-                    free_slots,
-                    released_properties,
-                    rc_cells,
-                    external_bytes,
-                    live_payload_bytes,
-                    abandoned_contexts,
-                    swept_slots,
-                } = result;
-                self.abandoned_contexts.append(abandoned_contexts);
-                let freed_cells = free_slots.len();
-                if freed_cells > 0 {
-                    let slab_free = &mut self.free_by_slab[slab as usize];
-                    if slab_free.is_empty() {
-                        self.free_slabs.push(slab);
-                    }
-                    slab_free.merge(&free_slots);
-                    self.free_slots += freed_cells;
-                    for properties in released_properties {
-                        self.properties.release(properties);
-                    }
-                    self.external_bytes = self.external_bytes.saturating_sub(external_bytes);
-                }
-                for cell in rc_cells {
-                    cell.drop_on_owner();
-                }
-                output.live += live;
-                output.live_payload_bytes += live_payload_bytes;
-                output.property_owners.extend(property_owners);
-                output.freed_cells += freed_cells;
-                output.swept_slots += swept_slots;
-            }
-        }
-        debug_assert_eq!(output.swept_slots, slot_len);
-        output
-    }
-
-    /// Sweeps the slots: every slot for a `full` collection, else the young ones, aging and
-    /// promoting their survivors under `age` and listing in `promoted_cells` the aged cells it
-    /// promotes.
-    fn sweep_serial(
-        &mut self,
-        full: bool,
-        compacts: bool,
-        age: PromotionAge,
-        promoted_cells: &mut Vec<Value>,
-    ) -> SweepOutput {
-        let mut live = 0;
-        let mut live_payload_bytes = 0;
-        let mut freed_cells = 0;
-        let mut swept_slots = 0;
-        let properties = &mut self.properties;
-        let mut property_owners_for_sweep = Vec::with_capacity(if compacts {
-            self.property_owner_counts.0
-        } else {
-            0
-        });
-        {
-            let external_bytes = &mut self.external_bytes;
-            let payload_bytes = &mut self.payload_bytes;
-            let abandoned_contexts = &mut self.abandoned_contexts;
-            let free_by_slab = &mut self.free_by_slab;
-            let free_slabs = &mut self.free_slabs;
-            let free_slot_count = &mut self.free_slots;
-            #[cfg(feature = "profile-memory")]
-            let memory_profile = &mut self.memory_profile;
-            // Frees `slot`'s cell, if it has one. A BigInt, the cell most often freed where
-            // BigInt arithmetic runs, owns nothing beyond its slot but spilled digits, which its
-            // own drop releases: no payload or external bytes, no properties, no cell move.
-            let mut release = |properties: &mut ValueArena, index: usize, slot: &mut Slot| -> bool {
-                let _ = index; // the memory profile's alone (`profile-memory`)
-                match &slot.cell {
-                    None => return false,
-                    Some(Cell::BigInt(_)) => {
-                        #[cfg(feature = "profile-memory")]
-                        memory_profile.freed(Value::heap(index as u32), slot.cell.as_ref().unwrap(), None);
-                        if let Some(Cell::BigInt(value)) = &mut slot.cell {
-                            // SAFETY: dropped once; the slot then holds no cell.
-                            unsafe { std::ptr::drop_in_place(value) };
-                        }
-                        // SAFETY: the cell's only owned memory was released above.
-                        unsafe { std::ptr::write(&mut slot.cell, None) };
-                    }
-                    Some(_) => {
-                        let cell = slot.cell.take().unwrap();
-                        #[cfg(feature = "profile-memory")]
-                        {
-                            let object_slots = cell
-                                .object()
-                                .map(|object| properties.len(object.properties()));
-                            memory_profile.freed(Value::heap(index as u32), &cell, object_slots);
-                        }
-                        *external_bytes = external_bytes.saturating_sub(cell.external_bytes());
-                        *payload_bytes = payload_bytes.saturating_sub(cell.payload_bytes());
-                        if let Cell::Promise(promise) = &cell {
-                            abandoned_contexts.abandon(&promise.record);
-                        }
-                        if let Some(object) = cell.object() {
-                            properties.release(object.properties());
-                        }
-                    }
-                }
-                true
-            };
-            // Lists the slots `bits` names in the heap's word `word` of slots as free.
-            let mut free_word = |word: usize, bits: u64| {
-                let slab = word / FREE_SLOT_WORDS;
-                let slab_free = &mut free_by_slab[slab];
-                if slab_free.is_empty() {
-                    free_slabs.push(slab as u32);
-                }
-                slab_free.insert_word(word % FREE_SLOT_WORDS, bits);
-                *free_slot_count += bits.count_ones() as usize;
-                freed_cells += bits.count_ones() as usize;
-            };
-            self.collection_state = CollectionState::Sweeping;
-            if full {
-                for (base, slab) in self.slots.slabs_mut() {
-                    for (offset, slot) in slab.iter_mut().enumerate() {
-                        let index = base + offset;
-                        swept_slots += 1;
-                        if Self::marked(&self.marks, index) {
-                            live += 1;
-                            live_payload_bytes += slot.cell.as_ref().map_or(0, Cell::payload_bytes);
-                            if let Some(object) = slot.cell.as_ref().and_then(Cell::object)
-                                && compacts && properties.has_compact_range(object.properties()) {
-                                    property_owners_for_sweep.push(pack_offset_owner(
-                                        object.properties().start_offset(),
-                                        index,
-                                    ));
-                                }
-                        } else if release(properties, index, slot) {
-                            free_word(index / u64::BITS as usize, 1_u64 << (index % u64::BITS as usize));
-                        }
-                    }
-                }
-            } else {
-                // Each young cell is freed, promoted (left marked), or, when `age` ages it on
-                // its first survival, aged: unmarked and young for one more minor collection.
-                // An aged cell is freed or promoted whatever `age` is now.
-                let slots = &mut self.slots;
-                let young = self.young.sweep(
-                    &self.marks,
-                    &mut self.aged,
-                    age,
-                    promoted_cells,
-                    |index| slots.get_mut(index).is_some_and(|slot| release(properties, index, slot)),
-                    &mut free_word,
-                );
-                swept_slots += young.swept;
-                let (promoted, stays_young) = (young.promoted, young.stays_young);
-                let aged_fates = young.aged_fates;
-                for index in self.remembered.iter().copied() {
-                    let index = index as usize;
-                    self.remembered_marks[index / 64] &= !(1 << (index % 64));
-                }
-                self.remembered.clear();
-                self.old_live = self.old_live.saturating_add(promoted);
-                live = self.old_live + stays_young;
-                self.aged_fates.add(aged_fates);
-            }
-        }
-        SweepOutput {
-            live,
-            live_payload_bytes,
-            property_owners: property_owners_for_sweep,
-            freed_cells,
-            swept_slots,
-        }
-    }
 
     #[cfg(debug_assertions)]
     fn snapshot_record_marks(&self) -> Vec<Vec<u64>> {
@@ -3739,118 +3080,7 @@ impl Heap {
         }
     }
 
-    #[cfg(debug_assertions)]
-    fn debug_verify_full(
-        &mut self,
-        roots: &[Value],
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        closure_reads: Option<&dyn ClosureReadSource>,
-        environment_reads: EnvironmentReads,
-    ) {
-        let parallel_marks = Self::snapshot_marks(&self.marks);
-        let parallel_record_marks = self.snapshot_record_marks();
-        #[cfg(feature = "profile-aggregate")]
-        let profile = self.gc_profile;
-        Self::clear_marks(&self.marks);
-        for (family, _) in self.record_families_mut() {
-            family.clear_marks();
-        }
-        let mut work = roots.to_vec();
-        let mut ephemerons = weak::EphemeronWork::default();
-        self.mark_work(
-            &mut work,
-            object_roots,
-            None,
-            &mut ephemerons,
-            GcTraceKind::VerifyFull,
-            &mut EnvironmentTrace::new(closure_reads, environment_reads),
-        );
-        let sequential_marks = Self::snapshot_marks(&self.marks);
-        let sequential_record_marks = self.snapshot_record_marks();
-        let agree = |sequential: &[u64], collector: &[u64]| sequential == collector;
-        assert!(agree(&sequential_marks, &parallel_marks) && sequential_record_marks.iter().zip(&parallel_record_marks).all(|(s, c)| agree(s, c)), "full mark misses what the single-threaded verifier reaches");
-        Self::restore_marks(&self.marks, &parallel_marks);
-        self.restore_record_marks(&parallel_record_marks);
-        self.collection_state = CollectionState::FullMarking;
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile = profile;
-        }
-    }
 
-    #[cfg(debug_assertions)]
-    fn debug_verify_minor(
-        &mut self,
-        roots: &[Value],
-        old_records: &[Value],
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    ) {
-        let minor_marks = Self::snapshot_marks(&self.marks);
-        let minor_record_marks = self.snapshot_record_marks();
-        let young: Vec<usize> = self.young.indices().collect();
-        #[cfg(feature = "profile-aggregate")]
-        let profile = self.gc_profile;
-        Self::clear_marks(&self.marks);
-        for (family, _) in self.record_families_mut() {
-            family.clear_marks();
-        }
-        let pinned_records: rustc_hash::FxHashSet<Value> = old_records.iter().copied().collect();
-        let mut young_slots = vec![false; self.slots.len()];
-        for index in young.iter().copied() {
-            young_slots[index] = true;
-        }
-        let mut work = roots.to_vec();
-        work.extend(self.slots.iter().enumerate().filter_map(|(index, slot)| {
-            (slot.cell.is_some() && !young_slots[index] && Self::marked_words(&minor_marks, index))
-                .then_some(Value::heap(index as u32))
-        }));
-        work.extend(old_records.iter().copied());
-        let mut ephemerons = weak::EphemeronWork::default();
-        self.collection_state = CollectionState::FullMarking;
-        self.mark_work(
-            &mut work,
-            object_roots,
-            None,
-            &mut ephemerons,
-            GcTraceKind::VerifyFull,
-            &mut EnvironmentTrace::new(None, EnvironmentReads::Closures),
-        );
-        let verified_record_marks = self.snapshot_record_marks();
-        let marked = |marks: &[u64], id: RecordId| {
-            marks[id as usize / u64::BITS as usize] & (1_u64 << (id as usize % u64::BITS as usize)) != 0
-        };
-        for (((family, handle), minor), verified) in self
-            .record_families()
-            .into_iter()
-            .zip(&minor_record_marks)
-            .zip(&verified_record_marks)
-        {
-            family.for_each_live_id(&mut |id| {
-                let identity = handle(id);
-                assert!(
-                    pinned_records.contains(&identity) || marked(minor, id) == marked(verified, id),
-                    "minor collection's young records differ from a full mark with old records pinned: {identity:?}"
-                );
-            });
-        }
-        self.restore_record_marks(&minor_record_marks);
-        for index in young {
-            let index = index as usize;
-            if self.get(Value::heap(index as u32)).is_some() {
-                assert_eq!(
-                    Self::marked(&self.marks, index),
-                    Self::marked_words(&minor_marks, index),
-                    "minor collection's young live set differs from a full mark with old cells pinned: {index}"
-                );
-            }
-        }
-        Self::restore_marks(&self.marks, &minor_marks);
-        self.collection_state = CollectionState::MinorMarking;
-        #[cfg(feature = "profile-aggregate")]
-        {
-            self.gc_profile = profile;
-        }
-    }
 
     /// Marks everything `work` reaches, with the closure environments it reaches through
     /// `environments` and the weak map values through `ephemerons`. With `parallel`, work
@@ -4450,79 +3680,6 @@ impl Heap {
             _ => {}
         }
     }
-    pub(crate) fn sparse_set(&mut self, array: Value, index: usize, value: Value) {
-        self.note_prototype_elements(array);
-        self.write_barrier(array);
-        if let Some(object) = self.object_mut(array) {
-            object.mark_sparse_elements();
-        }
-        let arrays = self
-            .sparse_arrays
-            .get_or_insert_with(|| Box::new(FxHashMap::default()));
-        let elements = arrays.entry(array).or_default();
-        elements.values.insert(index, value);
-        elements.length = elements.length.max(index.saturating_add(1));
-        let (length, sparse_count) = (elements.length, elements.values.len());
-        // Dense storage of the whole length takes no more words than the elements hold. Holes
-        // in the dense prefix are not elements; counting them would promote an array whose
-        // writes only grow its length, doubling its storage at every far write.
-        let fills = |count: usize| dense_storage_fits(count.saturating_add(sparse_count), length);
-        // Counting the dense prefix's elements is linear, so it runs as the sparse count
-        // doubles: a promotion comes at most twice as late, and a write stays O(1) amortized.
-        let dense = self.array_elements(array);
-        let dense_enough = sparse_count.is_power_of_two()
-            && fills(dense.map_or(0, |dense| dense.len()))
-            && fills(dense.map_or(0, |dense| dense.iter().filter(|value| !value.is_deleted()).count()));
-        if length <= MAX_DENSE_ARRAY_HOLE_LENGTH || dense_enough {
-            self.materialize_sparse_array(array, length);
-        }
-    }
-    pub(crate) fn sparse_set_length(&mut self, array: Value, length: usize) {
-        self.note_prototype_elements(array);
-        let Some(elements) = self.array_elements(array) else {
-            return;
-        };
-        let dense_length = elements.len();
-        let sparse_length = self.sparse_length(array);
-        if sparse_length.is_none() && length == dense_length {
-            return;
-        }
-        if length <= MAX_DENSE_ARRAY_HOLE_LENGTH || length <= dense_length {
-            self.materialize_sparse_array(array, length);
-            return;
-        }
-        if let Some(object) = self.object_mut(array) {
-            object.mark_sparse_elements();
-        }
-        let arrays = self
-            .sparse_arrays
-            .get_or_insert_with(|| Box::new(FxHashMap::default()));
-        let elements = arrays.entry(array).or_default();
-        if length < elements.length {
-            elements.values.retain(|index, _| *index < length);
-        }
-        elements.length = length;
-    }
-    fn materialize_sparse_array(&mut self, array: Value, length: usize) {
-        let sparse = self
-            .sparse_arrays
-            .as_mut()
-            .and_then(|arrays| arrays.remove(&array));
-        if let Some(arrays) = &mut self.sparse_arrays
-            && arrays.is_empty()
-        {
-            self.sparse_arrays = None;
-        }
-        self.grow_array_elements(array, |elements| {
-            let dense_length = elements.len();
-            elements.resize(length, Value::DELETED);
-            for (index, value) in sparse.into_iter().flat_map(|elements| elements.values) {
-                if index < length && (index >= dense_length || elements[index].is_deleted()) {
-                    elements.set(index, value);
-                }
-            }
-        });
-    }
     #[inline(always)] pub fn property_get(&self, object: &Object, slot: usize) -> Option<Value> {
         let value = match object.properties().has_inline_property_storage() {
             true if slot < INLINE_PROPERTY_COUNT => object.inline_property(slot),
@@ -5049,86 +4206,9 @@ impl Heap {
             });
     }
 
-    #[cfg(feature = "profile-memory")]
-    fn profile_allocation(&mut self, identity: Value) {
-        let Self {
-            object_records,
-            array_records,
-            function_records,
-            promise_records,
-            iterator_records,
-            symbol_records,
-            collection_records,
-            wasm_gc_records,
-            slots,
-            properties,
-            memory_profile,
-            ..
-        } = self;
-        if let Some(record_id) = identity.direct_object_index() {
-            // SAFETY: called immediately after insertion into the direct space.
-            let object = unsafe { object_records.get_live(record_id) };
-            memory_profile.allocated_object(identity, object, properties.len(object.properties()));
-            return;
-        }
-        if let Some(record_id) = identity.direct_array_index() {
-            // SAFETY: profile runs immediately after inserting this array.
-            let array = unsafe { array_records.get_live(record_id) };
-            memory_profile.allocated_array(identity, array, properties.len(array.properties()));
-            return;
-        }
-        if let Some(record_id) = identity.direct_function_index() {
-            // SAFETY: profile runs immediately after inserting this function.
-            let function = unsafe { function_records.get_live(record_id) };
-            let slots = properties.len(function.object.properties());
-            memory_profile.allocated_function(identity, function, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_promise_index() {
-            // SAFETY: profile runs immediately after inserting this promise.
-            let promise = unsafe { promise_records.get_live(record_id) };
-            let slots = properties.len(promise.object.properties());
-            memory_profile.allocated_promise(identity, promise, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_iterator_index() {
-            // SAFETY: profile runs immediately after inserting this iterator.
-            let iterator = unsafe { iterator_records.get_live(record_id) };
-            let slots = properties.len(iterator.object.properties());
-            memory_profile.allocated_iterator(identity, iterator, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_symbol_index() {
-            // SAFETY: profile runs immediately after inserting this symbol.
-            let symbol = unsafe { symbol_records.get_live(record_id) };
-            memory_profile.allocated_symbol(identity, symbol);
-            return;
-        }
-        if let Some(record_id) = identity.direct_wasm_gc_index() {
-            // SAFETY: profile runs immediately after inserting this Wasm GC object.
-            let record = unsafe { wasm_gc_records.get_live(record_id) };
-            memory_profile.allocated_wasm_gc(identity, record);
-            return;
-        }
-        if let Some(record_id) = identity.direct_collection_index() {
-            // SAFETY: profile runs immediately after inserting this collection.
-            let collection = unsafe { collection_records.get_live(record_id) };
-            let slots = properties.len(collection.object.properties());
-            memory_profile.allocated_collection(identity, collection, slots);
-            return;
-        }
-        let index = identity
-            .legacy_heap_index()
-            .expect("legacy allocation has a slot index") as usize;
-        let cell = slots
-            .get_mut(index)
-            .and_then(|slot| slot.cell.as_ref())
-            .expect("allocated slot contains its Cell");
-        let object_slots = cell
-            .object()
-            .map(|object| properties.len(object.properties()));
-        memory_profile.allocated(identity, cell, object_slots);
-    }
+
+
+
 
     #[cfg(feature = "profile-memory")]
     pub(crate) fn note_object_slots(&mut self, object: Value, slots: usize) {
@@ -5230,150 +4310,6 @@ impl Heap {
         work.extend(with_objects.iter().copied());
     }
 
-    fn children(
-        owner: Value,
-        cell: &Cell,
-        properties: &ValueArena,
-        work: &mut Vec<Value>,
-        object_roots: &mut impl FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-        trace_kind: GcTraceKind,
-        last_proto: &mut PushedProtos,
-    ) {
-        let mut object = |object: &Object| {
-            Self::object_children(
-                owner,
-                object,
-                properties,
-                work,
-                object_roots,
-                trace_kind,
-                last_proto,
-            );
-        };
-        if let Some((value, buffer)) = cell.typed_array_backing() {
-            object(value);
-            work.push(buffer);
-            return;
-        }
-        match cell {
-            Cell::ArrayBuffer { object: value, .. } => object(value),
-            Cell::RegExp {
-                object: value,
-                meta,
-                ..
-            } => {
-                object(value);
-                work.push(meta.legacy_constructor.constructor());
-            }
-            Cell::DataView {
-                object: value,
-                buffer,
-                ..
-            } => {
-                object(value);
-                work.push(*buffer);
-            }
-            Cell::ShadowRealm {
-                object: value,
-                caller_global,
-                realm_global,
-            } => {
-                object(value);
-                work.extend([*caller_global, *realm_global]);
-            }
-            Cell::WeakMap { object: value, .. } | Cell::WeakSet { object: value, .. } => {
-                object(value);
-            }
-            Cell::WeakRef { object: value, .. } => object(value),
-            Cell::FinalizationRegistry {
-                object: value,
-                callback,
-                entries,
-            } => {
-                object(value);
-                work.push(*callback);
-                work.extend(entries.iter().map(|entry| entry.held));
-            }
-            Cell::AwaitState(state) => state.extend_roots(work),
-            Cell::ArrayFromAsyncState(state) => {
-                work.extend([state.output, state.result, state.this_arg]);
-                work.extend(state.iterator);
-                work.extend(state.mapper);
-                work.extend(state.array_like.map(|(source, _)| source));
-            }
-            Cell::Proxy {
-                object: value,
-                target,
-                handler,
-                ..
-            } => {
-                object(value);
-                work.extend([*target, *handler]);
-            }
-            Cell::WasmGlobal { header, bits, ty, .. } => {
-                object(&header.object);
-                work.extend((WasmStorage::of(*ty) == WasmStorage::Handle).then(|| Value::from_bits(*bits)));
-            }
-            Cell::BindingReference { environment, .. } => work.push(*environment),
-            Cell::WasmElements(elements) => work.extend(elements.iter().copied()),
-            Cell::WasmTable { object: value, elements, .. } => {
-                object(value);
-                work.extend(elements.iter().copied());
-            }
-            Cell::WasmExtern(value) => work.push(*value),
-            Cell::AccessorPair { getter, setter } => {
-                work.push(*getter);
-                work.push(*setter);
-            }
-            Cell::WasmException { tag, payload } => {
-                work.push(*tag);
-                work.extend(payload.iter().copied());
-            }
-            Cell::PromiseResolvingState { promise, .. } => work.push(*promise),
-            Cell::Promise(promise) => {
-                object(&promise.object);
-                promise.record.append_roots(work);
-            }
-            Cell::Date { object: value, .. }
-            | Cell::TemporalDuration { object: value, .. }
-            | Cell::TemporalPlainDate { object: value, .. }
-            | Cell::TemporalPlainDateTime { object: value, .. }
-            | Cell::TemporalPlainMonthDay { object: value, .. }
-            | Cell::TemporalPlainYearMonth { object: value, .. }
-            | Cell::TemporalZonedDateTime { object: value, .. }
-            | Cell::TemporalInstant { object: value, .. }
-            | Cell::WasmTag { object: value, .. } => object(value),
-            Cell::BigInt(_)
-            | Cell::Error(_)
-            | Cell::WasmHostFunction {
-                target: crate::heap::WasmHostTarget::Host(_),
-                ..
-            }
-            | Cell::WasmBits64(_) | Cell::WasmInstance(_) | Cell::WasmV128(_) => {}
-            Cell::WasmHostFunction {
-                target: crate::heap::WasmHostTarget::Js(target),
-                ..
-            } => work.push(*target),
-            Cell::WasmHostFunction {
-                target: crate::heap::WasmHostTarget::JsEmscriptenMemcpy(target),
-                ..
-            } => {
-                work.push(target.function);
-                work.push(target.view_environment);
-            }
-            Cell::WasmObject { object: value, slot } => {
-                object(value);
-                if let crate::heap::WasmObjectSlot::Instance { exports } = slot {
-                    work.push(*exports);
-                }
-            }
-            Cell::WasmMemory { header, buffer, .. } => {
-                object(&header.object);
-                work.push(*buffer);
-            }
-            _ => unreachable!("typed array backing handled above"),
-        }
-    }
 
     /// A direct Array record traces its object part, then its heap-valued elements.
     // Inlined into each mark visit, as the serial mark had it: left to its heuristics, LLVM
@@ -5456,65 +4392,6 @@ impl Heap {
             CollectionStorage::Set(entries) => work.extend(entries.iter()),
         }
     }
-    /// An iterator's edges besides its object: its source, cached next method, helper
-    /// state and suspended generator.
-    fn iterator_edges(iterator: &IteratorRecord, work: &mut Vec<Value>) {
-        let IteratorExt {
-            next_method,
-            helper,
-            generator,
-            ..
-        } = &iterator.ext;
-        work.push(iterator.source);
-        work.extend(*next_method);
-        if let Some(helper) = helper {
-            match helper.as_ref() {
-                IteratorHelper::Map { callback, .. }
-                | IteratorHelper::Filter { callback, .. }
-                | IteratorHelper::FlatMap { callback, .. } => work.push(*callback),
-                IteratorHelper::RegExpStringMatchAll { input, .. } => work.push(*input),
-                IteratorHelper::Take { .. } | IteratorHelper::Drop { .. } => {}
-                IteratorHelper::Concat {
-                    items,
-                    methods,
-                    opened,
-                    active,
-                    ..
-                } => {
-                    work.extend(items.iter().copied());
-                    work.extend(methods.iter().copied());
-                    work.extend(opened.iter().flatten().copied());
-                    work.extend(*active);
-                }
-                IteratorHelper::Zip {
-                    iterators,
-                    padding,
-                    keys,
-                    ..
-                } => {
-                    work.extend(iterators.iter().copied());
-                    work.extend(padding.iter().copied());
-                    work.extend(keys.iter().flatten().copied());
-                }
-            }
-            match helper.as_ref() {
-                IteratorHelper::FlatMap {
-                    inner: Some(inner), ..
-                } => work.push(*inner),
-                IteratorHelper::FlatMap { inner: None, .. } => {}
-                IteratorHelper::Zip { .. }
-                | IteratorHelper::Map { .. }
-                | IteratorHelper::Filter { .. }
-                | IteratorHelper::Take { .. }
-                | IteratorHelper::Drop { .. }
-                | IteratorHelper::Concat { .. }
-                | IteratorHelper::RegExpStringMatchAll { .. } => {}
-            }
-        }
-        if let Some(record) = generator {
-            record.extend_roots(work);
-        }
-    }
     /// A function's edges: its object (with any realm override), and its closure environment.
     // Inlined into each mark visit, as `array_children`.
     #[inline(always)]
@@ -5538,103 +4415,6 @@ impl Heap {
         );
         // The environment edge is the caller's (`EnvironmentTrace::closure`). The realm edge is
         // the object's extras (`visit_extras_roots`) when overridden, and the main realm is a root.
-    }
-    pub(super) fn cell_kind(cell: &Cell) -> CellKind {
-        match cell {
-            Cell::WasmObject { .. }
-            | Cell::ArrayBuffer { .. }
-            | Cell::TypedArray { .. }
-            | Cell::DataView { .. }
-            | Cell::ShadowRealm { .. }
-            | Cell::Proxy { .. }
-            | Cell::PromiseResolvingState { .. }
-            | Cell::Promise(_) => CellKind::Object,
-            Cell::WeakMap { .. } => CellKind::WeakMap,
-            Cell::WeakSet { .. } => CellKind::WeakSet,
-            Cell::WeakRef { .. } | Cell::FinalizationRegistry { .. } => CellKind::WeakRef,
-            Cell::BindingReference { .. } => CellKind::Environment,
-            Cell::BigInt(_) => CellKind::BigInt,
-            Cell::WasmElements(_) | Cell::WasmInstance(_) => CellKind::WasmElements,
-            Cell::WasmGlobal { .. } => CellKind::WasmGlobal,
-            Cell::WasmMemory { .. } => CellKind::WasmMemory,
-            Cell::WasmTable { .. } => CellKind::WasmTable,
-            Cell::WasmBits64(_) => CellKind::WasmBits64,
-            Cell::WasmV128(_) => CellKind::WasmV128,
-            Cell::WasmExtern(_) => CellKind::WasmExtern,
-            Cell::AccessorPair { .. } => CellKind::Function,
-            Cell::WasmTag { .. } => CellKind::WasmTag,
-            Cell::WasmException { .. } => CellKind::WasmException,
-            Cell::WasmHostFunction { .. } => CellKind::WasmHostFunction,
-            Cell::Date { .. } => CellKind::Date,
-            Cell::Error(_) => CellKind::Error,
-            Cell::RegExp { .. } => CellKind::RegExp,
-            Cell::ArrayFromAsyncState(_) => CellKind::ArrayFromAsync,
-            Cell::AwaitState(_) => CellKind::AwaitState,
-            Cell::TemporalDuration { .. } => CellKind::TemporalDuration,
-            Cell::TemporalPlainDate { .. } => CellKind::TemporalPlainDate,
-            Cell::TemporalPlainDateTime { .. } => CellKind::TemporalPlainDateTime,
-            Cell::TemporalPlainMonthDay { .. } => CellKind::TemporalPlainMonthDay,
-            Cell::TemporalPlainYearMonth { .. } => CellKind::TemporalPlainYearMonth,
-            Cell::TemporalZonedDateTime { .. } => CellKind::TemporalZonedDateTime,
-            Cell::TemporalInstant { .. } => CellKind::TemporalInstant,
-        }
-    }
-    pub(super) fn cell_payload_bytes(cell: &Cell) -> usize {
-        let object_extra_bytes = cell
-            .object()
-            .map_or(0, |object| object.allocated_extra_bytes());
-        object_extra_bytes
-            + match cell {
-                Cell::WasmObject { .. }
-                | Cell::ShadowRealm { .. }
-                | Cell::ArrayFromAsyncState(_)
-                | Cell::AwaitState(_)
-                | Cell::Proxy { .. }
-                | Cell::Date { .. }
-                | Cell::PromiseResolvingState { .. }
-                | Cell::BindingReference { .. }
-                | Cell::TemporalDuration { .. }
-                | Cell::TemporalInstant { .. }
-                | Cell::TypedArray { .. }
-                | Cell::DataView { .. }
-                | Cell::WeakRef { .. }
-                | Cell::FinalizationRegistry { .. }
-                | Cell::WasmGlobal { .. }
-                | Cell::WasmInstance(_)
-                | Cell::WasmBits64(_)
-                | Cell::WasmV128(_)
-                | Cell::WasmExtern(_)
-                | Cell::AccessorPair { .. }
-                | Cell::WasmTag { .. } => 0,
-                Cell::Promise(promise) => size_of::<PromiseCell>() + promise.record.reaction_heap_bytes(),
-                Cell::WasmException { payload, .. } => payload.capacity() * size_of::<Value>(),
-                Cell::WasmHostFunction { target, signature } => {
-                    size_of::<crate::WasmSignature>()
-                        + (signature.params.capacity() + signature.results.capacity())
-                            * size_of::<crate::WasmType>()
-                        + if matches!(target, crate::heap::WasmHostTarget::JsEmscriptenMemcpy(_)) {
-                            size_of::<crate::heap::WasmHostMemcpyTarget>()
-                        } else {
-                            0
-                        }
-                }
-                Cell::WasmElements(elements) => elements.capacity() * size_of::<Value>(),
-                Cell::WasmTable { elements, .. } => elements.external_bytes(),
-                Cell::TemporalPlainDate { calendar, .. }
-                | Cell::TemporalPlainDateTime { calendar, .. }
-                | Cell::TemporalPlainMonthDay { calendar, .. }
-                | Cell::TemporalPlainYearMonth { calendar, .. } => calendar.capacity(),
-                Cell::TemporalZonedDateTime {
-                    instant, calendar, ..
-                } => instant.time_zone.capacity() + calendar.capacity(),
-                Cell::RegExp { meta, .. } => meta.source.capacity(),
-                Cell::ArrayBuffer { bytes, .. } => bytes.capacity(),
-                Cell::WasmMemory { bytes, .. } => bytes.capacity(),
-                Cell::WeakMap { entries, .. } => entries.allocated_bytes(),
-                Cell::WeakSet { entries, .. } => entries.allocated_bytes(),
-                Cell::BigInt(value) => value.spilled_bytes(),
-                Cell::Error(value) => value.capacity(),
-            }
     }
 }
 #[cfg(test)]
@@ -5660,31 +4440,6 @@ fn owner_of_packed(key: u64) -> usize {
     (key & u64::from(u32::MAX)) as usize
 }
 
-/// Orders packed owner keys by arena offset in linear time. Offsets are distinct arena
-/// positions, so stable passes over the offset half give a full ordering.
-#[cfg(test)]
-fn sort_by_unique_offset(keys: &mut Vec<u64>) {
-    let buckets = 1usize << OFFSET_RADIX_BITS;
-    let mask = (buckets - 1) as u64;
-    let mut scratch = vec![0; keys.len()];
-    let mut counts = vec![0usize; buckets + 1];
-    for pass in 0..OFFSET_RADIX_PASSES {
-        let shift = OWNER_KEY_HALF_BITS + pass * OFFSET_RADIX_BITS;
-        counts.fill(0);
-        for key in keys.iter() {
-            counts[((key >> shift) & mask) as usize + 1] += 1;
-        }
-        for bucket in 0..buckets {
-            counts[bucket + 1] += counts[bucket];
-        }
-        for key in keys.iter() {
-            let bucket = ((key >> shift) & mask) as usize;
-            scratch[counts[bucket]] = *key;
-            counts[bucket] += 1;
-        }
-        std::mem::swap(keys, &mut scratch);
-    }
-}
 
 /// Lists a young survivor's run for `Heap::evacuate_young_runs`, out of line: survivors are
 /// few, and the sweep's visitor stays small enough to inline.
@@ -5843,22 +4598,6 @@ fn store_packed_inline(data: &mut Object, properties: &mut ValueArena, slot: usi
     true
 }
 
-/// The store into a narrow run: a narrow value in place; another value widens the run first,
-/// unless `layout` declines it (false).
-fn store_narrow_run(data: &mut Object, properties: &mut ValueArena, slot: usize, value: Value, layout: PropertyStoreLayout) -> bool {
-    match value.to_narrow() {
-        // SAFETY: as above.
-        Some(narrow) => unsafe { properties.narrow_set(data.properties(), slot, narrow) },
-        None if layout != PropertyStoreLayout::MayWiden => return false,
-        None => {
-            let wide = properties.widen_for_value(data.properties());
-            data.set_properties(wide, properties);
-            // SAFETY: as above; the widened run holds every slot.
-            unsafe { properties.set_unchecked(data.properties(), slot, value) };
-        }
-    }
-    true
-}
 
 /// `store_exact_slot` of an `Extended` object, without the prototype epoch: into the inline
 /// values its extras hold, or its arena run.
@@ -5877,6 +4616,9 @@ unsafe fn store_extended_slot(data: &mut Object, properties: &mut ValueArena, (s
 
 #[cfg(test)]
 mod offset_order_tests;
+use maintenance::store_narrow_run;
+#[cfg(test)]
+use maintenance::sort_by_unique_offset;
 
 /// The prototypes a mark walk pushed last (`Heap::object_children`): two, as a walk of plain
 /// objects alternates between theirs and their arrays' (V8-v7 Splay's leaves: one entry
@@ -5990,36 +4732,6 @@ struct StorageCensus {
     map_bytes: usize,
 }
 
-/// Tallies the own-property storage of one object (an array's or a function's included):
-/// its values, and whether it is narrow already, or why not.
-fn census_object(properties: &ValueArena, object: &Object, census: &mut StorageCensus) {
-    let vector = object.properties();
-    if vector.is_dictionary() {
-        return;
-    }
-    let len = properties.len(vector);
-    if !vector.has_inline_property_storage() {
-        census.own.words += properties.capacity(vector);
-    }
-    if vector.is_narrow() || vector.has_inline_property_storage() {
-        // Already 4 bytes a value, or in the record's own word: nothing more to save.
-        census.runs_narrow += usize::from(vector.is_narrow());
-        census.own.containers += 1;
-        census.own.values += len;
-        return;
-    }
-    let all_narrow = (0..len).all(|slot| properties.get(vector, slot).is_some_and(|v| v.to_narrow().is_some()));
-    let idx = if !all_narrow {
-        REASON_WIDE
-    } else if properties.narrow_class_smaller(len) {
-        REASON_ELIGIBLE
-    } else {
-        REASON_SAME_CLASS
-    };
-    census.reasons[idx].0 += 1;
-    census.reasons[idx].1 += len;
-    census.own.take((0..len).filter_map(|slot| properties.get(vector, slot)));
-}
 
 impl Heap {
     /// `QUENCH_TRACE=storage-census`: per container, the live 8-byte values and how many have a
@@ -6054,43 +4766,6 @@ impl Heap {
         );
     }
 
-    /// Tallies the live containers for `trace_storage_census`: objects, arrays, functions,
-    /// collections and environments, and the narrow forms of their values.
-    fn census_containers(&self) -> StorageCensus {
-        let properties = &self.properties;
-        let mut census = StorageCensus::default();
-        self.object_records.for_each_live(|_, object| {
-            census.objects += 1;
-            census_object(properties, object, &mut census);
-        });
-        self.array_records.for_each_live(|_, array| {
-            census.arrays += 1;
-            census_object(properties, array, &mut census);
-            let backing = array.elements();
-            census.elements.words += backing.capacity();
-            census.elements.take(backing.as_slice().iter().copied());
-        });
-        self.function_records.for_each_live(|_, function| {
-            census.functions += 1;
-            census_object(properties, &function.object, &mut census);
-        });
-        self.census_environments(&mut census);
-        census.cells = self.slots.iter().filter(|slot| slot.cell.is_some()).count();
-        self.collection_records.for_each_live(|_, collection| {
-            census.map_bytes += collection.entries.payload_bytes();
-            match &collection.entries {
-                CollectionStorage::Map(entries) => {
-                    census.maps.words += MAP_WORDS_PER_ENTRY * entries.capacity();
-                    census.maps.take(entries.iter().flat_map(|(key, value)| [key, value]));
-                }
-                CollectionStorage::Set(entries) => {
-                    census.sets.words += entries.capacity();
-                    census.sets.take(entries.iter());
-                }
-            }
-        });
-        census
-    }
 
     /// Tallies the live environments for `trace_storage_census`: their count and their slots.
     fn census_environments(&self, census: &mut StorageCensus) {
@@ -6114,29 +4789,4 @@ impl Heap {
         (strings, string_bytes)
     }
 
-    /// The live cells and collections by kind, with the payload each owns beyond its slot.
-    fn census_cell_kinds(&self) -> std::collections::BTreeMap<&'static str, (usize, usize)> {
-        let mut kinds: std::collections::BTreeMap<&'static str, (usize, usize)> = Default::default();
-        for slot in self.slots.iter() {
-            let Some(cell) = slot.cell.as_ref() else { continue };
-            let kind = match cell {
-                Cell::Proxy { .. } => "proxy", Cell::WeakMap { .. } => "weakmap",
-                Cell::AccessorPair { .. } => "accessor", Cell::BindingReference { .. } => "binding",
-                _ => "other",
-            };
-            let entry = kinds.entry(kind).or_default();
-            entry.0 += 1;
-            entry.1 += cell.payload_bytes();
-        }
-        self.collection_records.for_each_live(|_, collection| {
-            let kind = match collection.entries {
-                CollectionStorage::Map(_) => "map",
-                CollectionStorage::Set(_) => "set",
-            };
-            let entry = kinds.entry(kind).or_default();
-            entry.0 += 1;
-            entry.1 += collection.entries.payload_bytes();
-        });
-        kinds
-    }
 }

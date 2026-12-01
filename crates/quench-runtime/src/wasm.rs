@@ -31,6 +31,8 @@ pub const INDEX_GROW_FAILURE: i64 = -1;
 pub use memory::{WasmData, WasmDataMode, WasmMemory};
 mod control;
 mod inline;
+mod validate;
+mod assembly;
 #[cfg(test)]
 pub(crate) use inline::COMPILED_CALLS_KEPT_FOR_TEST;
 mod scalar;
@@ -686,129 +688,9 @@ impl Engine {
     }
 }
 
-/// The table, memory and instance-binding limits, which are checked before any function
-/// lowers.
-fn check_instance_declarations(
-    name: &str,
-    types: &WasmTypes,
-    globals: &[WasmGlobal],
-    memories: &[WasmMemory],
-    data: &[WasmData],
-    tables: &[WasmTable],
-    elements: &[WasmElement],
-    imports: &[WasmFunctionImport],
-    tags: &[WasmTag],
-) -> Result<(), Diagnostic> {
-    if tables
-        .iter()
-        .any(|table| !table::supported_table(&table.ty, types))
-    {
-        return Err(Diagnostic::unsupported(
-            name,
-            "unsupported Wasm table declaration",
-        ));
-    }
-    if memories
-        .iter()
-        .any(|memory| !memory::supported_memory(&memory.ty))
-    {
-        return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
-    }
-    if globals
-        .len()
-        .checked_add(memories.len())
-        .and_then(|len| len.checked_add(data.len()))
-        .and_then(|len| len.checked_add(tables.len()))
-        .and_then(|len| len.checked_add(elements.len()))
-        .and_then(|len| len.checked_add(imports.len()))
-        .and_then(|len| len.checked_add(tags.len()))
-        .is_none_or(|len| len > usize::from(u16::MAX) + 1)
-    {
-        return Err(Diagnostic::unsupported(
-            name,
-            "too many Wasm instance bindings",
-        ));
-    }
-    Ok(())
-}
 
-/// The element segments: their sizes, reference types and table targets.
-fn check_element_segments(
-    name: &str,
-    types: &WasmTypes,
-    tables: &[WasmTable],
-    elements: &[WasmElement],
-) -> Result<(), Diagnostic> {
-    for element in elements {
-        if u32::try_from(element.items.len()).is_err() {
-            return Err(Diagnostic::unsupported(name, "too many Wasm element items"));
-        }
-        if types
-            .callable_value_type(wasmparser::ValType::Ref(element.element_type))
-            .is_none()
-        {
-            return Err(Diagnostic::unsupported(
-                name,
-                "unsupported Wasm element reference type",
-            ));
-        }
-        if let WasmElementMode::Active { table, .. } = &element.mode {
-            tables.get(*table as usize).ok_or_else(|| {
-                Diagnostic::unsupported(name, "Wasm element table out of bounds")
-            })?;
-        }
-    }
-    Ok(())
-}
 
-/// The data segments: their sizes and memory targets.
-fn check_data_segments(
-    name: &str,
-    memories: &[WasmMemory],
-    data: &[WasmData],
-) -> Result<(), Diagnostic> {
-    for segment in data {
-        if u32::try_from(segment.bytes.len()).is_err() {
-            return Err(Diagnostic::unsupported(
-                name,
-                "Wasm data segment exceeds index domain",
-            ));
-        }
-        if let WasmDataMode::Active { memory, .. } = &segment.mode {
-            memories.get(*memory as usize).ok_or_else(|| {
-                Diagnostic::unsupported(name, "Wasm data memory index out of bounds")
-            })?;
-        }
-    }
-    Ok(())
-}
 
-/// The import indices must cover `0..n` in order.
-fn check_import_indices(
-    name: &str,
-    imports: &[scalar::CallableImport],
-    globals: &[WasmGlobal],
-    memories: &[WasmMemory],
-    tables: &[WasmTable],
-    tags: &[WasmTag],
-) -> Result<(), Diagnostic> {
-    let mut import_indices: Vec<_> =
-        import_names(imports, globals, memories, tables, tags)
-            .map(|(name, _)| name.index)
-            .collect();
-    import_indices.sort_unstable();
-    if import_indices
-        .iter()
-        .enumerate()
-        .any(|(index, stored)| index as u64 != u64::from(*stored))
-    {
-        return Err(Diagnostic::unsupported(
-            name,
-            "invalid Wasm import index domain",
-        ));
-    }
-    Ok(())
-}
 
 /// Lowers each defined function of a module. When the module is lowered lazily, only its
 /// first function keeps a record, and each other function keeps its header until its first
@@ -844,103 +726,12 @@ fn lower_module_slots<'a, I: inline::Operators<'a>>(
     Ok(slots)
 }
 
-/// Packages the lowered functions, constants and signatures of a module as its program.
-fn finish_wasm_module(
-    bindings: &ModuleBindings<'_>,
-    lazy: Option<Rc<WasmLazyCode>>,
-    constants: ConstantPool,
-    slots: Vec<crate::bytecode::FunctionSlot>,
-    facts: inline::PlanFacts,
-    signatures: WasmSignatures,
-) -> Result<WasmModule, Diagnostic> {
-    let ModuleBindings { name, globals, memories, data, tables, elements, tags } = *bindings;
-    let signatures = Rc::new(signatures);
-    let globals: Rc<[WasmGlobal]> = globals.into();
-    let memories: Rc<[WasmMemory]> = memories.into();
-    let data: Rc<[WasmData]> = data.into();
-    let tables: Rc<[WasmTable]> = tables.into();
-    let elements: Rc<[WasmElement]> = elements.into();
-    let tags: Rc<[WasmTag]> = tags.into();
-    let lazy_lowering = lazy.is_some();
-    let (program_constants, kept_constants) = if lazy_lowering {
-        let (settled, pool) = constants.settle();
-        (settled, Some(pool))
-    } else {
-        (constants.into_constants(), None)
-    };
-    let wasm_lazy = lazy.zip(kept_constants).map(|(code, constants)| {
-        Rc::new(WasmLazy {
-            name: name.into(),
-            code,
-            facts,
-            constants: std::cell::RefCell::new(constants),
-            signatures: signatures.clone(),
-            globals: globals.clone(),
-            memories: memories.clone(),
-            data: data.clone(),
-            tables: tables.clone(),
-            elements: elements.clone(),
-            tags: tags.clone(),
-        })
-    });
-    let program = wasm_residual_program(name, program_constants, slots, wasm_lazy)?;
-    Ok(WasmModule {
-        program: Rc::new(program),
-        signatures,
-        globals,
-        memories,
-        data,
-        tables,
-        elements,
-        tags,
-        start: None,
-        exports: Rc::default(),
-        custom_sections: Rc::default(),
-    })
-}
 
-/// The residual program of a lowered module, validated and established.
-fn wasm_residual_program(
-    name: &str,
-    program_constants: Vec<Constant>,
-    slots: Vec<crate::bytecode::FunctionSlot>,
-    wasm_lazy: Option<Rc<WasmLazy>>,
-) -> Result<ResidualProgram, Diagnostic> {
-    let program = ResidualProgram {
-        specialized: false,
-        kind: ProgramKind::Wasm,
-        module_requests: vec![],
-        module_imports: vec![],
-        module_link_plan: None,
-        declared_types: None,
-        source_name: name.into(),
-        source: None,
-        atoms: AtomTable::default(),
-        constants: program_constants.into(),
-        functions: slots.into(),
-        cache_sites: Default::default(),
-        method_sites: vec![].into(),
-        method_arguments: vec![].into(),
-        field_sites: vec![].into(),
-        object_sites: vec![].into(),
-        regexp_literal_sites: vec![].into(),
-        literal_templates: Vec::new().into(),
-        superinstructions: vec![].into(), rewrite_ranges: Default::default(),
-        replay: None, first_call_scopes: Default::default(),
-        encoded_records: None,
-        validated: Default::default(),
-        undefined_constant: Default::default(),
-        load_encoding: Default::default(),
-        closure_reads: None,
-        wasm_lazy,
-    };
-    program.validate().map_err(|e| Diagnostic::unsupported(name, e))?;
-    program.validated.establish();
-    Ok(program)
-}
 
 #[cfg(test)]
 mod tests;
+use assembly::finish_wasm_module;
+use validate::{check_instance_declarations, check_element_segments, check_data_segments, check_import_indices};
 
 
 /// The code section of a module whose functions lower on their first calls, kept so each
