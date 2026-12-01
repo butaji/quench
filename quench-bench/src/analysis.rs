@@ -1559,7 +1559,11 @@ mod tests {
     }
 
     /// The synthetic round `round` of a diagnostic A/B report: execution order and each engine's sample.
-    fn diagnostic_ab_round(config: &DiagnosticAbConfig, engines: &[&str], round: usize) -> RoundInput {
+    fn diagnostic_ab_round(
+        config: &DiagnosticAbConfig,
+        engines: &[&str],
+        round: usize,
+    ) -> RoundInput {
         let execution_order = engines
             .iter()
             .cycle()

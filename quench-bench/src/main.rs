@@ -3503,14 +3503,14 @@ mod tests {
     /// The host record of the checkpoint fixture: fixed strings and counts, so resume metadata compares equal.
     fn checkpoint_test_host() -> HostRecord {
         HostRecord {
-                uname: "test host".into(),
-                rustc: "rustc test".into(),
-                model: Some("test model".into()),
-                memory_bytes: Some(1),
-                memory_limit_bytes: Some(1),
-                cpu_quota: Some("400000 100000".into()),
-                logical_cpus: Some(4),
-                process_metrics_backend: "wait4 test".into(),
+            uname: "test host".into(),
+            rustc: "rustc test".into(),
+            model: Some("test model".into()),
+            memory_bytes: Some(1),
+            memory_limit_bytes: Some(1),
+            cpu_quota: Some("400000 100000".into()),
+            logical_cpus: Some(4),
+            process_metrics_backend: "wait4 test".into(),
         }
     }
 
