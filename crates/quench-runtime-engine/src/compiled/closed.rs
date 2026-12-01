@@ -493,6 +493,10 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         slot: u16,
         source: Register,
     ) -> Option<()> {
+        // A slot every store fills with a value the build holds whole keeps no word: nothing to read or write.
+        if let Some(SlotAt::Known) = self.plans.slot {
+            return Some(());
+        }
         if self.plans.slot.is_some() {
             let value = self.word(stage, source);
             return self.slot_write(stage, value);

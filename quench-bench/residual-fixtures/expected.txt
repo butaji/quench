@@ -18,3 +18,4 @@ math.js 10|0|math 11 2 1|aot
 index_store.js 3|0|index_store 37|aot
 copy_bound.js 3|0|copy_bound 26|aot
 wrap_counter.js 10|0|wrap_counter 25|aot
+module_classes.js 3|0|module_classes 3|aot
