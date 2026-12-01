@@ -2,22 +2,40 @@
 
 use super::*;
 
-unsafe extern "C" fn nested_outer_entry(context: *mut CallContext, _: u64, _: u64,
-    arguments: *const u64, out: *mut u64) -> u32 {
+unsafe extern "C" fn nested_outer_entry(
+    context: *mut CallContext,
+    _: u64,
+    _: u64,
+    arguments: *const u64,
+    out: *mut u64,
+) -> u32 {
     // Only borrowed raw inputs live across the poll: recovery skips no destructor.
     let inputs = unsafe { std::slice::from_raw_parts(arguments, 4) };
     let vm = unsafe { &mut *(inputs[0] as *mut Vm) };
     let method = unsafe { &*(inputs[1] as *const LaneMethod) };
     let program = unsafe { &*(inputs[2] as *const ResidualProgram) };
     let registers = inputs[3] as *mut Value;
-    let result = vm.run_nested_lane_method(method, ProgramId::MAIN, program,
-        registers, Value::DELETED, std::ptr::null(), std::ptr::null_mut());
-    let LaneExit::Returned { value, .. } = result else { return NATIVE_JS_STOPPED; };
-    unsafe { out.write(value.to_bits()); }
+    let result = vm.run_nested_lane_method(
+        method,
+        ProgramId::MAIN,
+        program,
+        registers,
+        Value::DELETED,
+        std::ptr::null(),
+        std::ptr::null_mut(),
+    );
+    let LaneExit::Returned { value, .. } = result else {
+        return NATIVE_JS_STOPPED;
+    };
+    unsafe {
+        out.write(value.to_bits());
+    }
     vm.execution_interrupt.request_termination();
     // The restored outer landing must own this fault, after the inner landing died.
     let poll = unsafe { (*context).poll_start as *const std::sync::atomic::AtomicBool };
-    unsafe { (*poll).load(std::sync::atomic::Ordering::Acquire); }
+    unsafe {
+        (*poll).load(std::sync::atomic::Ordering::Acquire);
+    }
     0
 }
 
@@ -25,8 +43,15 @@ unsafe extern "C" fn nested_outer_entry(context: *mut CallContext, _: u64, _: u6
 fn binding_fields(frame: *mut BodyRunContext) -> impl PartialEq + std::fmt::Debug {
     unsafe {
         let context = &(*frame).context;
-        (context.stack_limit, context.entry_stack, context.interrupt,
-            context.adapter_payload, context.poll_start, context.poll_end, context.interrupt_owner)
+        (
+            context.stack_limit,
+            context.entry_stack,
+            context.interrupt,
+            context.adapter_payload,
+            context.poll_start,
+            context.poll_end,
+            context.interrupt_owner,
+        )
     }
 }
 
@@ -56,17 +81,67 @@ fn nested_lane_entry_restores_outer_fault_binding() {
     let result = vm.run_nested_lane_method(&method, ProgramId::MAIN, &program,
         registers.as_mut_ptr(), Value::DELETED, std::ptr::null(), std::ptr::null_mut());
     assert!(matches!(result, LaneExit::Returned { value, .. } if value == Value::number(7.0)));
-    assert_eq!(before, binding_fields(frame), "outer native recovery binding is borrowed, not replaced");
-    assert_eq!(unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) }, outer_program,
-        "the nested entry must restore the outer program's field table");
-    unsafe { ((*frame).dispatch.program_id, (*frame).dispatch.field_entries) = original_program; (*frame).context.entry_stack = original_landing; }
+    assert_outer_binding_kept(frame, before, outer_program);
+    unsafe {
+        (
+            (*frame).dispatch.program_id,
+            (*frame).dispatch.field_entries,
+        ) = original_program;
+        (*frame).context.entry_stack = original_landing;
+    }
 
-    let inputs = [&mut vm as *mut _ as u64, &method as *const _ as u64,
-        &program as *const _ as u64, registers.as_mut_ptr() as u64];
+    enter_nested_under_poll_page(&mut vm, &method, &program, &mut registers, frame);
+}
+
+/// Checks that a nested entry left the outer frame's native recovery binding and program table as
+/// they were before it ran.
+fn assert_outer_binding_kept<B: PartialEq + std::fmt::Debug>(
+    frame: *mut BodyRunContext,
+    before: B,
+    outer_program: (ProgramId, usize),
+) {
+    assert_eq!(
+        before,
+        binding_fields(frame),
+        "outer native recovery binding is borrowed, not replaced"
+    );
+    assert_eq!(
+        unsafe {
+            (
+                (*frame).dispatch.program_id,
+                (*frame).dispatch.field_entries,
+            )
+        },
+        outer_program,
+        "the nested entry must restore the outer program's field table"
+    );
+}
+
+/// Enters the polling nested body under the outer frame's native binding with an owned poll page,
+/// and checks that it returns the register value it was given.
+fn enter_nested_under_poll_page(
+    vm: &mut Vm,
+    method: &LaneMethod,
+    program: &ResidualProgram,
+    registers: &mut Vec<Value>,
+    frame: *mut BodyRunContext,
+) {
+    let inputs = [
+        &mut *vm as *mut _ as u64,
+        method as *const _ as u64,
+        program as *const _ as u64,
+        registers.as_mut_ptr() as u64,
+    ];
     let page = native_poll_page(&vm.execution_interrupt).expect("owned poll page");
     let context = unsafe { &mut (*frame).context };
-    context.bind_native_adapter(context.adapter_payload, vm.execution_interrupt.attention_flag(), Some(page));
-    let mut out = 0; let status = unsafe { enter_wasm(context, 0, 0, inputs.as_ptr(), &mut out, nested_outer_entry) };
+    context.bind_native_adapter(
+        context.adapter_payload,
+        vm.execution_interrupt.attention_flag(),
+        Some(page),
+    );
+    let mut out = 0;
+    let status =
+        unsafe { enter_wasm(context, 0, 0, inputs.as_ptr(), &mut out, nested_outer_entry) };
     assert_eq!(i64::from(status), TERMINATED_STATUS);
     assert_eq!(Value::from_bits(out), Value::number(7.0));
 }
@@ -121,8 +196,12 @@ fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {
     let current = vm.programs.get(ProgramId::MAIN).unwrap();
     let body = current.function(0);
     let mut frame = Box::new(Frame::empty(ProgramId::MAIN, 0));
-    frame.registers.resize(usize::from(body.registers), Value::UNDEFINED);
-    frame.locals.resize(usize::from(body.locals), Value::UNDEFINED);
+    frame
+        .registers
+        .resize(usize::from(body.registers), Value::UNDEFINED);
+    frame
+        .locals
+        .resize(usize::from(body.locals), Value::UNDEFINED);
     frame.initialized_registers = frame.registers.len();
     vm.frames.push(frame);
     vm.active_registers = vm.frames[0].registers.as_mut_ptr();
@@ -135,8 +214,12 @@ fn assert_binding(vm: &mut Vm, expected: usize) {
     JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
         assert_ne!(expected, 0);
         assert_eq!(activation.object_record_base, expected);
-        assert_eq!(vm.heap_reads().object_record_base().unwrap() as usize, expected);
-    }).unwrap();
+        assert_eq!(
+            vm.heap_reads().object_record_base().unwrap() as usize,
+            expected
+        );
+    })
+    .unwrap();
 }
 
 /// Publishes compiled `code` of a function lowered with `native_entry_signature` to

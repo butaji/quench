@@ -64,12 +64,22 @@ fn lane_dependencies_retire_at_holder_departures_only() {
 /// leaves it standing; a change of a link's prototype on it, a link's death or an event no
 /// prototype names (a shape compaction, a collection that may reuse a record) retires it.
 /// Subscribes a published code to the prototype chain `chain` of the heap's objects, and returns it.
-fn subscribed(heap: &mut Heap, chain: quench_runtime::code_dependencies::PrototypeChain) -> Rc<PublishedCode<()>> {
+fn subscribed(
+    heap: &mut Heap,
+    chain: quench_runtime::code_dependencies::PrototypeChain,
+) -> Rc<PublishedCode<()>> {
     let code = Rc::new(PublishedCode::new(()));
     let reader: Rc<dyn DependentCode> = code.clone();
-    let stable = super::super::lane_region::StableFacts { chains: Box::new([chain]), ..Default::default() };
+    let stable = super::super::lane_region::StableFacts {
+        chains: Box::new([chain]),
+        ..Default::default()
+    };
     let mut readers = quench_runtime::code_dependencies::CodeReaders::default();
-    assert!(LaneDependencies::default().subscribe(&stable, &reader, &mut quench_runtime::vm::tier_queries::FactWatch::of(heap, &mut readers)));
+    assert!(LaneDependencies::default().subscribe(
+        &stable,
+        &reader,
+        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap, &mut readers)
+    ));
     code
 }
 

@@ -262,7 +262,9 @@ fn invalid_function_address_relocations_are_diagnostics() {
 }
 
 /// Function-address relocations that name an undeclared function, run past their data, or overlap, each with its diagnostic.
-fn invalid_function_addresses(pointer_bytes: usize) -> [(Vec<NativeFunctionAddress>, &'static str); 3] {
+fn invalid_function_addresses(
+    pointer_bytes: usize,
+) -> [(Vec<NativeFunctionAddress>, &'static str); 3] {
     [
         (
             vec![NativeFunctionAddress {

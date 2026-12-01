@@ -54,7 +54,10 @@ type Entry = unsafe extern "C" fn(*mut CallContext, u64, u64, *const u64, *mut u
 /// The constant at `at` in `program`, as the 64-bit bits the stitched rows read.
 fn stitched_constant(vm: &Vm, program: quench_runtime::vm::ProgramId, at: usize) -> Option<u64> {
     let value = vm.programs.constant(program, at)?;
-    Some(vm.decode_bits64(value).unwrap_or(u64::from(value.wasm_bits32())))
+    Some(
+        vm.decode_bits64(value)
+            .unwrap_or(u64::from(value.wasm_bits32())),
+    )
 }
 
 /// Places stitched code bytes in executable memory, returning the memory and its entry routine.

@@ -66,7 +66,15 @@ fn source_vector_loads() -> Vec<Operator<'static>> {
 fn lane_operator_rows() -> Vec<Vec<Operator<'static>>> {
     let (v, w) = (|| local(3), || local(4));
     let rotation = |left: i32, right: i32| {
-        vec![v(), constant(left), Operator::I64x2Shl, v(), constant(right), Operator::I64x2ShrU, Operator::V128Or]
+        vec![
+            v(),
+            constant(left),
+            Operator::I64x2Shl,
+            v(),
+            constant(right),
+            Operator::I64x2ShrU,
+            Operator::V128Or,
+        ]
     };
     [
         vec![v(), w(), Operator::I64x2Add],
@@ -183,23 +191,56 @@ fn wasm_function_body(
     quench_runtime::WasmFunctionBody {
         ty: quench_runtime::WasmCallableType::Embedded(quench_runtime::WasmSignature {
             params: vec![quench_runtime::WasmType::I32; params],
-            results: if result { vec![quench_runtime::WasmType::I32] } else { vec![] },
+            results: if result {
+                vec![quench_runtime::WasmType::I32]
+            } else {
+                vec![]
+            },
         }),
         locals,
         operators: operators.into_iter().map(Ok),
     }
 }
 
-fn fixture(mode: quench_runtime::ExecutionMode) -> Fixture {
-    let module = quench_runtime::Engine::lower_wasm_module_with_state(
+/// The five function bodies of the vector-region fixture module, in function-index order.
+fn vector_region_bodies() -> Vec<quench_runtime::WasmFunctionBody> {
+    vec![
+        wasm_function_body(
+            3,
+            vec![ValType::V128, ValType::V128],
+            false,
+            region_body_in_lane(),
+        ),
+        wasm_function_body(
+            2,
+            vec![],
+            false,
+            vec![
+                local(0),
+                local(1),
+                Operator::I32Store { memarg: word(0) },
+                Operator::End,
+            ],
+        ),
+        wasm_function_body(
+            1,
+            vec![],
+            true,
+            vec![
+                local(0),
+                Operator::I32Load { memarg: word(0) },
+                Operator::End,
+            ],
+        ),
+        wasm_function_body(3, vec![ValType::V128, ValType::I32], false, division_body()),
+        wasm_function_body(2, vec![], false, copy_body()),
+    ]
+}
+
+fn lower_vector_region_module() -> quench_runtime::WasmModule {
+    quench_runtime::Engine::lower_wasm_module_with_state(
         "vector-regions",
-        [
-            wasm_function_body(3, vec![ValType::V128, ValType::V128], false, region_body_in_lane()),
-            wasm_function_body(2, vec![], false, vec![local(0), local(1), Operator::I32Store { memarg: word(0) }, Operator::End]),
-            wasm_function_body(1, vec![], true, vec![local(0), Operator::I32Load { memarg: word(0) }, Operator::End]),
-            wasm_function_body(3, vec![ValType::V128, ValType::I32], false, division_body()),
-            wasm_function_body(2, vec![], false, copy_body()),
-        ],
+        vector_region_bodies(),
         &quench_runtime::WasmTypes::default(),
         &[],
         &[quench_runtime::WasmMemory {
@@ -214,7 +255,11 @@ fn fixture(mode: quench_runtime::ExecutionMode) -> Fixture {
         }],
         &[],
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn fixture(mode: quench_runtime::ExecutionMode) -> Fixture {
+    let module = lower_vector_region_module();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);

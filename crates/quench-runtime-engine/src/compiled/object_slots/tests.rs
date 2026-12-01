@@ -67,7 +67,10 @@ fn checked_table_admits_once_without_admitting_receiver_handles() {
 }
 
 #[cfg(feature = "jit")]
-fn family_admission_function(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: Option<quench_runtime::typed_ir::Type>) -> ir::Function {
+fn family_admission_function(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    ty: Option<quench_runtime::typed_ir::Type>,
+) -> ir::Function {
     use quench_runtime::typed_ir::{BindingTime, Fact, Projection, Proof, Representation};
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 2]);
@@ -80,14 +83,24 @@ fn family_admission_function(isa: &dyn cranelift_codegen::isa::TargetIsa, ty: Op
     builder.switch_to_block(entry);
     let parameters = builder.block_params(entry).to_vec();
     let miss = builder.create_block();
-    let known = ty.map(|ty| Fact { ty, representation: Representation::Tagged,
-        binding: BindingTime::Dynamic, proof: Proof::Definition, projection: Projection::Exact }
-        .verified().unwrap());
+    let known = ty.map(|ty| {
+        Fact {
+            ty,
+            representation: Representation::Tagged,
+            binding: BindingTime::Dynamic,
+            proof: Proof::Definition,
+            projection: Projection::Exact,
+        }
+        .verified()
+        .unwrap()
+    });
     let record = ObjectRecord::prove(&mut builder, parameters[1], parameters[0], known, miss);
     let address = record.address(&mut builder);
     builder.ins().return_(&[address]);
     builder.switch_to_block(miss);
-    let deleted = builder.ins().iconst(types::I64, Value::DELETED.to_bits() as i64);
+    let deleted = builder
+        .ins()
+        .iconst(types::I64, Value::DELETED.to_bits() as i64);
     builder.ins().return_(&[deleted]);
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
