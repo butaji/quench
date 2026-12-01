@@ -3,7 +3,7 @@
 //! arena and calls the constructor with the object as its first parameter; a field is one load
 //! or store; parameters and calls pass numbers in their kind's register and objects as addresses.
 use super::emit::{Emitter, Held};
-use super::kinds::{self, Val};
+use super::kinds::{self, Intrinsic, Val};
 use super::lower::{Edge, Key};
 use quench_layers::engine::closed::{ClosedPlans, FieldAt, Rep, SlotAt, StoreAt};
 use quench_layers::engine::closed_code::{self as code, ir};
@@ -393,24 +393,6 @@ impl Emitter<'_, '_> {
         ) {
             return Ok(FieldAt::Known(None));
         }
-        // An array's length: a growing array's record holds it; a fixed literal's is its count, Static.
-        if let Val::Length(site) = result {
-            if self.module.analysis.facts.grown(site).is_some() {
-                return Ok(FieldAt::Sealed(sealed::Place::word(
-                    super::heap::GROWN_LENGTH,
-                    sealed::Held::Int32,
-                )));
-            }
-            let code = self.module.analysis.bodies.code(site.0);
-            let Some((_, quench_runtime::staged::Allocation::Array { length, .. })) = code
-                .get(site.1 as usize)
-                .and_then(|literal| quench_runtime::staged::Allocation::decode(*literal, &[]))
-            else {
-                return Err("a length of no array literal".into());
-            };
-            let length = code::constant(self.b, ir::types::I32, i64::from(length));
-            return Ok(FieldAt::Known(Some((length, Rep::Int32))));
-        }
         let registers = self.registers;
         let kind = match (base.register_index(), base.local_index()) {
             (Some(register), _) => kinds::register(state, register)?,
@@ -420,6 +402,33 @@ impl Emitter<'_, '_> {
                 .ok_or("a local past the frame")?,
             (None, None) => self.kinds.this.clone(),
         };
+        // An array's `length`: a growing array's record holds it; a fixed literal's is its count, Static. A field of
+        // another object that holds a length it read is an ordinary field.
+        if let (Val::Length(site), Val::Array(..)) = (&result, &kind) {
+            let site = *site;
+            if self.module.analysis.facts.grown(site).is_some() {
+                return Ok(FieldAt::Sealed(sealed::Place::word(
+                    super::heap::GROWN_LENGTH,
+                    sealed::Held::Int32,
+                )));
+            }
+            // `new Array()` builds no element: its length is 0, as `[]`'s is.
+            let length = match self.module.analysis.bodies.code(site.0).get(site.1 as usize) {
+                Some(built)
+                    if built.op().immediate_layout()
+                        == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags =>
+                {
+                    0
+                }
+                Some(literal) => match quench_runtime::staged::Allocation::decode(*literal, &[]) {
+                    Some((_, quench_runtime::staged::Allocation::Array { length, .. })) => length,
+                    _ => return Err("a length of no array literal".into()),
+                },
+                None => return Err("a length of no array literal".into()),
+            };
+            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            return Ok(FieldAt::Known(Some((length, Rep::Int32))));
+        }
         // An intrinsic of `Math` no store replaced: a constant's Number, or a function the build holds whole.
         let replaced = |record| {
             self.module
@@ -514,10 +523,13 @@ impl Emitter<'_, '_> {
         let class = match kinds::register(state, class)? {
             Val::Closure(class) => class,
             // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
-            Val::DateClass => {
+            Val::Constructor(Intrinsic::Date) => {
                 let time = self.edge_call(Edge::TimeValue, &[])[0];
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
             }
+            // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
+            Val::Constructor(Intrinsic::Array) => return Ok(Held::Pointer(self.array_at(pc, 0))),
+            Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             callee => return Err(format!("a construction of {callee:?}")),
         };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));

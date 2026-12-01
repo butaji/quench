@@ -9,7 +9,8 @@ use super::kinds::{Analysis, Val};
 use quench_runtime::bytecode::unfold::{self, Body, Site};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldBase, FieldLookup, FieldSite, ImmediateLayout, ImmediateRole,
-    Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits, WideInstruction,
+    ConstructArguments, Initialized, InitializedSlot, Op, Register, ResidualProgram, Traits,
+    WideInstruction,
 };
 use quench_runtime::compile::aot_facts::truncated;
 use quench_runtime::staged::{Allocation, InlineEmpty, Operation};
@@ -305,7 +306,8 @@ fn threaded(mut code: Vec<WideInstruction>) -> Vec<WideInstruction> {
     code
 }
 
-/// The site (function, pc) of each empty object literal of `code`, in program order.
+/// The site (function, pc) of each object literal of `code`, in program order: an object literal, or a construction
+/// of no arguments, which is one where it constructs the intrinsic `Object` (`heap::construct`).
 fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
     code.iter()
         .enumerate()
@@ -313,6 +315,11 @@ fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
             code.iter()
                 .enumerate()
                 .filter_map(move |(pc, instruction)| {
+                    if instruction.op().immediate_layout() == ImmediateLayout::ConstructCountAndFlags
+                        && matches!(instruction.construct_arguments(), ConstructArguments::Registers(window) if window.count == 0)
+                    {
+                        return Some((function as u32, pc as u32));
+                    }
                     let (_, allocation) = Allocation::decode(*instruction, &[])?;
                     let object = allocation.inline_empty() == Some(InlineEmpty::Object)
                         || matches!(

@@ -276,8 +276,9 @@ impl Emitter<'_, '_> {
         let stepped =
             closed::step(self.b, &mut homes, plans, instruction, context).map_err(|_| {
                 format!(
-                    "a {} row that leaves residue on its facts (pc {pc})",
-                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize]
+                    "a {} row that leaves residue on its facts (function {} pc {pc})",
+                    quench_runtime::bytecode::Op::NAMES[instruction.op() as usize],
+                    self.index
                 )
             })?;
         match stepped {
