@@ -101,6 +101,15 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
     code::ret(&mut builder, &[status]);
     builder.seal_block(start);
     builder.finalize(isa.frontend_config());
+    let functions = module_functions(&signature, entry);
+    emit_native_module_for("quench_strict_image", functions, data.records, target)
+}
+
+/// The module's functions: each callee's import with its signature, then the entry definition.
+fn module_functions(
+    signature: &dyn Fn(&[Param], bool) -> ir::Signature,
+    entry: ir::Function,
+) -> Vec<NativeFunction> {
     let mut functions: Vec<NativeFunction> = CALLEES
         .iter()
         .map(|(name, params, returns)| NativeFunction::Import {
@@ -112,7 +121,7 @@ pub(super) fn object(runs: &[Run<'_>], target: &NativeTarget) -> Result<Vec<u8>,
         name: ENTRY.to_owned(),
         function: entry,
     });
-    emit_native_module_for("quench_strict_image", functions, data.records, target)
+    functions
 }
 
 /// Imports the entry's callees into `entry`, in `CALLEES`' order, each with its signature.
