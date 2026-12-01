@@ -751,13 +751,7 @@ impl Lowering<'_, '_> {
             let variables = self.array_variables(array);
             let bits = self.builder.use_var(variables.bits);
             if array.views == ElementViews::Double {
-                let (values, length) = super::super::emit_double_array_reload(
-                    &mut self.builder,
-                    self.values.payload,
-                    bits,
-                );
-                self.builder.def_var(variables.values, values);
-                self.builder.def_var(variables.length, length);
+                self.reload_double_view(variables, bits);
                 continue;
             }
             let (values, length) =
