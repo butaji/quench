@@ -92,7 +92,30 @@ fn exclude_named_slots(
     // follows its slot into a register (`ThrownValueSlot::Register`).
     let parameters = usize::from(function.params).min(eligible.len());
     (0..parameters).for_each(|slot| eligible.remove(slot));
-    let cloned = function
+    let cloned = environment_clone_indices(function, superinstructions);
+    let named = function
+        .arguments_slot
+        .into_iter()
+        .chain(function.self_binding_slot)
+        .chain(
+            function
+                .handlers
+                .iter()
+                .filter_map(|handler| handler.return_slot),
+        )
+        .chain(function.environment_clones.named_slots(cloned.into_iter()))
+        .chain(eval_binding_slots(function));
+    for slot in named {
+        eligible.remove(usize::from(slot));
+    }
+}
+
+/// The environment clone indices of `function`'s code, its superinstructions' bodies included.
+fn environment_clone_indices<'a>(
+    function: &'a Function,
+    superinstructions: &'a [Superinstruction],
+) -> impl Iterator<Item = usize> + 'a {
+    function
         .instructions()
         .chain(
             function
@@ -108,29 +131,19 @@ fn exclude_named_slots(
                 }),
         )
         .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
-        .map(|instruction| instruction.environment_clone_index());
-    let named = function
-        .arguments_slot
-        .into_iter()
-        .chain(function.self_binding_slot)
-        .chain(
-            function
-                .handlers
-                .iter()
-                .filter_map(|handler| handler.return_slot),
-        )
-        .chain(function.environment_clones.named_slots(cloned.into_iter()))
-        .chain(function.binding_sites.iter().flat_map(|site| {
-            site.bindings
-                .iter()
-                .filter_map(|binding| match binding.location {
-                    EvalBindingLocation::Local(slot) => Some(slot),
-                    EvalBindingLocation::Capture { .. } => None,
-                })
-        }));
-    for slot in named {
-        eligible.remove(usize::from(slot));
-    }
+        .map(|instruction| instruction.environment_clone_index())
+}
+
+/// The local slots that eval binding sites name, which no parameter or capture is.
+fn eval_binding_slots(function: &Function) -> impl Iterator<Item = u16> + '_ {
+    function.binding_sites.iter().flat_map(|site| {
+        site.bindings
+            .iter()
+            .filter_map(|binding| match binding.location {
+                EvalBindingLocation::Local(slot) => Some(slot),
+                EvalBindingLocation::Capture { .. } => None,
+            })
+    })
 }
 
 /// `plain_slots` are `function`'s plain local slots (`Function::plain_local_slots`);
