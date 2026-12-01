@@ -31,6 +31,18 @@ fn own_store_global(vm: &mut Vm, name: &str) -> Value {
     vm.own_property(vm.realm.globals, atom).unwrap()
 }
 
+fn own_store_index(program: &crate::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 fn own_store_program(program: &crate::ResidualProgram) {
     let mut vm = Vm::new(TestHost::default());
     vm.execute(program).unwrap();
@@ -98,15 +110,7 @@ fn own_store_function(
     left: crate::bytecode::Atom,
     effects: crate::bytecode::Atom,
 ) {
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let id = own_store_index(program, name);
     let body = program.function(id);
     let instructions: Vec<_> = body.instructions().collect();
     let function = own_store_global(vm, name);
@@ -129,10 +133,6 @@ fn own_store_function(
     }
     own_store_accessors(vm, program, body, &method, function, effects);
     let (object, method) = own_store_collection(vm, program, function, id);
-    assert!(
-        own_store_marked(vm, object),
-        "the first heap write must require logging"
-    );
     own_store_numeric(vm, program, object, left);
     own_store_heap_write(vm, program, function, body, &method, object, left);
 }
@@ -249,15 +249,11 @@ fn own_store_numeric(
     object: Value,
     left: crate::bytecode::Atom,
 ) {
-    let numeric = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "writeNumber")
-        })
-        .unwrap();
+    assert!(
+        own_store_marked(vm, object),
+        "the first heap write must require logging"
+    );
+    let numeric = own_store_index(program, "writeNumber");
     let numeric_function = own_store_global(vm, "writeNumber");
     vm.call_value(
         &program,
@@ -400,15 +396,7 @@ fn own_store_replaced_method(
     original: Value,
     left: crate::bytecode::Atom,
 ) {
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "write")
-        })
-        .unwrap();
+    let id = own_store_index(program, "write");
     let body = program.function(id);
     let method = vm
         .compile_lane_method(
