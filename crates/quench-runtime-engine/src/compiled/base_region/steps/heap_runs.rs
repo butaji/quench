@@ -23,6 +23,31 @@ pub(super) fn fast_operands(
     )
 }
 
+/// The heap row of a fast arm over its operands, with its holes.
+pub(super) fn fast_row(
+    decoded: &Decoded,
+    layout: &Layout,
+    fast: Heap,
+    operands: ((Place, u64), (Place, u64), (Place, u64)),
+) -> (HeapRow, [u64; HOLES]) {
+    let ((read, read_hole), (written, written_hole), (second, second_hole)) = operands;
+    let row = HeapRow {
+        heap: fast,
+        dst: written,
+        a: read,
+        b: second,
+        entry: false,
+    };
+    let holes = heap_holes(
+        decoded,
+        &layout.homes,
+        fast,
+        false,
+        [written_hole, read_hole, second_hole],
+    );
+    (row, holes)
+}
+
 /// The `typeof` arm of a fast heap run: a number's `typeof` is a move of its name word.
 pub(super) fn number_typeof_plan(
     decoded: &Decoded,

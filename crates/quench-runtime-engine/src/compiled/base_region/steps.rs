@@ -437,8 +437,8 @@ fn plan_fast(
     slow: Option<Planned>,
     helpers: LaneHelpers,
 ) -> Result<Planned, String> {
-    let ((read, read_hole), (written, written_hole), (second, second_hole)) =
-        fast_operands(decoded, layout, fast);
+    let operands = fast_operands(decoded, layout, fast);
+    let ((read, _), (written, _), (second, _)) = operands;
     if written != Place::Mem {
         return slow.map_or_else(|| leave(pc), Ok);
     }
@@ -448,20 +448,7 @@ fn plan_fast(
     if (read != Place::Mem || second != Place::Mem) && fast.reads_frame_word() {
         return slow.map_or_else(|| leave(pc), Ok);
     }
-    let row = HeapRow {
-        heap: fast,
-        dst: written,
-        a: read,
-        b: second,
-        entry: false,
-    };
-    let holes = heap_holes(
-        decoded,
-        &layout.homes,
-        fast,
-        false,
-        [written_hole, read_hole, second_hole],
-    );
+    let (row, holes) = fast_row(decoded, layout, fast, operands);
     fast_heap_run(decoded, row, holes, pc, slow)
 }
 
