@@ -101,15 +101,8 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
         .ok()
         .filter(|top| *top <= super::REGISTER_MASK)
         .ok_or(Refused::Registers)?;
-    let written: Vec<Register> = live_code(code, &reached)
-        .flat_map(|(_, instruction)| instruction.written_registers())
-        .collect();
-    let (copied, aliased): (Vec<_>, Vec<_>) =
-        homes.iter().partition(|(_, home)| written.contains(home));
-    let aliases: Vec<(Register, Register)> = aliased
-        .iter()
-        .map(|(argument, home)| (*home, site.window + argument))
-        .collect();
+    let written = live_written_registers(code, &reached);
+    let (copied, aliases) = split_parameters(site, homes, &written);
     let unfolding = Unfolding {
         site,
         base: site.base,
@@ -135,6 +128,56 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
         aliases: unfolding.aliases,
         registers: callee.registers,
     })
+}
+
+/// Splits the parameter homes into those the callee writes, which are copied into the window
+/// first, and those it never writes, which are read in place from their argument register.
+fn split_parameters<'h>(
+    site: Site,
+    homes: &'h [(u16, Register)],
+    written: &[Register],
+) -> (Vec<&'h (u16, Register)>, Vec<(Register, Register)>) {
+    let (copied, aliased): (Vec<&'h (u16, Register)>, Vec<&'h (u16, Register)>) =
+        homes.iter().partition(|(_, home)| written.contains(home));
+    let aliases: Vec<(Register, Register)> = aliased
+        .iter()
+        .map(|(argument, home)| (*home, site.window + argument))
+        .collect();
+    (copied, aliases)
+}
+
+/// The registers still unwritten at a pc once `incoming` joins what is known there, or `None` when
+/// nothing new is known.
+fn join_unwritten(known: Option<&[bool]>, incoming: Vec<bool>) -> Option<Vec<bool>> {
+    match known {
+        Some(known) if incoming.iter().zip(known).all(|(new, old)| !new || *old) => None,
+        Some(known) => Some(
+            known
+                .iter()
+                .zip(&incoming)
+                .map(|(old, new)| *old || *new)
+                .collect(),
+        ),
+        None => Some(incoming),
+    }
+}
+
+/// The registers unwritten after `instruction` runs from the unwritten set `merged`.
+fn unwritten_after(merged: &[bool], instruction: WideInstruction) -> Vec<bool> {
+    let mut out = merged.to_vec();
+    for register in instruction.written_registers() {
+        if let Some(slot) = out.get_mut(usize::from(register)) {
+            *slot = false;
+        }
+    }
+    out
+}
+
+/// The registers the reached instructions of `code` write.
+fn live_written_registers(code: &[WideInstruction], reached: &BitSet) -> Vec<Register> {
+    live_code(code, reached)
+        .flat_map(|(_, instruction)| instruction.written_registers())
+        .collect()
 }
 
 /// The reached instructions of `code`, with their pcs.
@@ -224,16 +267,8 @@ impl Unfolding {
             let Some(instruction) = code.get(pc).copied() else {
                 continue;
             };
-            let merged: Vec<bool> = match &unwritten[pc] {
-                Some(known) if incoming.iter().zip(known).all(|(new, old)| !new || *old) => {
-                    continue;
-                }
-                Some(known) => known
-                    .iter()
-                    .zip(&incoming)
-                    .map(|(old, new)| *old || *new)
-                    .collect(),
-                None => incoming,
+            let Some(merged) = join_unwritten(unwritten[pc].as_deref(), incoming) else {
+                continue;
             };
             if reads(instruction)
                 .into_iter()
@@ -241,12 +276,7 @@ impl Unfolding {
             {
                 return Err(Refused::Uninitialized);
             }
-            let mut out = merged.clone();
-            for register in instruction.written_registers() {
-                if let Some(slot) = out.get_mut(usize::from(register)) {
-                    *slot = false;
-                }
-            }
+            let out = unwritten_after(&merged, instruction);
             unwritten[pc] = Some(merged);
             super::for_each_instruction_successor(pc, instruction, |next| {
                 work.push((next, out.clone()))
@@ -305,6 +335,29 @@ pub struct Frame<'a> {
 /// `Return` completes the call, an instruction that returns its result computes it and completes, `LoadThis` is
 /// a move of `this`, a store through `this` one through its register, and anything else is renamed; `None`
 /// where the instruction names a field no rename covers.
+/// The callee instruction `plain` over the caller's registers, with `this` taken from the call's receiver.
+fn this_or_renamed(plain: WideInstruction, frame: &Frame<'_>) -> Option<WideInstruction> {
+    match plain.op() {
+        Op::LoadThis => Some(WideInstruction::new(
+            Op::Move,
+            (frame.register)(plain.result_register()),
+            frame.this,
+            0,
+            0,
+        )),
+        op => match this_store(op) {
+            Some(store) => Some(WideInstruction::new(
+                store,
+                (frame.register)(plain.register_a()),
+                frame.this,
+                plain.c(),
+                plain.imm(),
+            )),
+            None => renamed(plain, frame.register, frame.this, frame.target),
+        },
+    }
+}
+
 pub fn into(
     instruction: WideInstruction,
     frame: &Frame<'_>,
@@ -321,25 +374,7 @@ pub fn into(
     } else {
         instruction
     };
-    out.push(match plain.op() {
-        Op::LoadThis => WideInstruction::new(
-            Op::Move,
-            (frame.register)(plain.result_register()),
-            frame.this,
-            0,
-            0,
-        ),
-        op => match this_store(op) {
-            Some(store) => WideInstruction::new(
-                store,
-                (frame.register)(plain.register_a()),
-                frame.this,
-                plain.c(),
-                plain.imm(),
-            ),
-            None => renamed(plain, frame.register, frame.this, frame.target)?,
-        },
-    });
+    out.push(this_or_renamed(plain, frame)?);
     if returning {
         complete(
             frame,
@@ -418,43 +453,62 @@ pub fn renamed(
     target: &dyn Fn(u32) -> Option<u32>,
 ) -> Option<WideInstruction> {
     let op = instruction.op();
-    let rename = |field: InstructionField, raw: u16| -> Option<u16> {
-        Some(match op.field_layout(field) {
-            FieldLayout::Unused
-            | FieldLayout::BooleanFlag
-            | FieldLayout::BinaryOperator
-            | FieldLayout::CacheSiteIndex
-            | FieldLayout::FieldLookupCacheSiteIndex => raw,
-            FieldLayout::ResultRegister
-            | FieldLayout::Register
-            | FieldLayout::WriteRegister
-            | FieldLayout::ReadWriteRegister => {
-                (raw <= Operand::PAYLOAD_MASK).then_some(())?;
-                register(raw)
+    let a = renamed_field(op, InstructionField::A, instruction.a(), register, this)?;
+    let b = renamed_field(op, InstructionField::B, instruction.b(), register, this)?;
+    let c = renamed_field(op, InstructionField::C, instruction.c(), register, this)?;
+    let imm = renamed_immediate(instruction, register, target)?;
+    Some(WideInstruction::new(op, a, b, c, imm))
+}
+
+/// The raw value of one field of `op` with its registers renamed; `None` when the field cannot be renamed.
+fn renamed_field(
+    op: Op,
+    field: InstructionField,
+    raw: u16,
+    register: &dyn Fn(Register) -> Register,
+    this: Register,
+) -> Option<u16> {
+    Some(match op.field_layout(field) {
+        FieldLayout::Unused
+        | FieldLayout::BooleanFlag
+        | FieldLayout::BinaryOperator
+        | FieldLayout::CacheSiteIndex
+        | FieldLayout::FieldLookupCacheSiteIndex => raw,
+        FieldLayout::ResultRegister
+        | FieldLayout::Register
+        | FieldLayout::WriteRegister
+        | FieldLayout::ReadWriteRegister => {
+            (raw <= Operand::PAYLOAD_MASK).then_some(())?;
+            register(raw)
+        }
+        FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
+            let operand = Operand(raw);
+            match operand.kind()? {
+                OperandKind::Register => Operand::register(register(operand.payload())).0,
+                OperandKind::Constant => raw,
+                OperandKind::Field | OperandKind::Local => return None,
             }
-            FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
-                let operand = Operand(raw);
-                match operand.kind()? {
-                    OperandKind::Register => Operand::register(register(operand.payload())).0,
-                    OperandKind::Constant => raw,
-                    OperandKind::Field | OperandKind::Local => return None,
-                }
+        }
+        FieldLayout::FieldBase => {
+            let base = FieldBase(raw);
+            if base == FieldBase::THIS {
+                FieldBase::register(this).0
+            } else {
+                FieldBase::register(register(base.register_index()?)).0
             }
-            FieldLayout::FieldBase => {
-                let base = FieldBase(raw);
-                if base == FieldBase::THIS {
-                    FieldBase::register(this).0
-                } else {
-                    FieldBase::register(register(base.register_index()?)).0
-                }
-            }
-            _ => return None,
-        })
-    };
-    let a = rename(InstructionField::A, instruction.a())?;
-    let b = rename(InstructionField::B, instruction.b())?;
-    let c = rename(InstructionField::C, instruction.c())?;
-    let imm = match op.immediate_role() {
+        }
+        _ => return None,
+    })
+}
+
+/// The immediate of `instruction` with its jump target or call window renamed.
+fn renamed_immediate(
+    instruction: WideInstruction,
+    register: &dyn Fn(Register) -> Register,
+    target: &dyn Fn(u32) -> Option<u32>,
+) -> Option<u32> {
+    let op = instruction.op();
+    Some(match op.immediate_role() {
         ImmediateRole::JumpTarget => target(instruction.imm())?,
         // A call's argument window renames as one block: each of its registers to the one after the base's rename.
         _ if crate::staged::calls(op) => {
@@ -473,6 +527,5 @@ pub fn renamed(
             )
         }
         _ => instruction.imm(),
-    };
-    Some(WideInstruction::new(op, a, b, c, imm))
+    })
 }

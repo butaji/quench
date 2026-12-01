@@ -101,20 +101,31 @@ fn write_field(
         FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
             write_operand_field(output, instruction, field)
         }
-        FieldLayout::BinaryOperator => {
-            write!(output, " operator={}", instruction.binary_operator_field())
+        FieldLayout::BinaryOperator | FieldLayout::NumericLocalTarget => {
+            write_operator_field(output, instruction, layout)
         }
-        FieldLayout::NumericLocalTarget => write!(
-            output,
-            " local-update={:?}",
-            instruction.numeric_local_store_target()
-        ),
         FieldLayout::Unused
         | FieldLayout::NumericLocalStoreMarker
         | FieldLayout::ConstructArguments
         | FieldLayout::FieldBase
         | FieldLayout::FieldLookupCacheSiteIndex => Ok(()),
     }
+}
+
+/// Writes the binary operator or the numeric local update target of an instruction.
+fn write_operator_field(
+    output: &mut String,
+    instruction: WideInstruction,
+    layout: FieldLayout,
+) -> fmt::Result {
+    if layout == FieldLayout::BinaryOperator {
+        return write!(output, " operator={}", instruction.binary_operator_field());
+    }
+    write!(
+        output,
+        " local-update={:?}",
+        instruction.numeric_local_store_target()
+    )
 }
 
 fn skip_field(layout: FieldLayout) -> bool {
@@ -293,6 +304,16 @@ fn write_site_index_immediate(output: &mut String, instruction: WideInstruction)
         ImmediateRole::ObjectSiteIndex => {
             write!(output, " object-site={}", instruction.object_site_index())
         }
+        _ => write_superinstruction_immediate(output, instruction),
+    }
+}
+
+/// Writes the superinstruction or global lexical index immediate of an instruction.
+fn write_superinstruction_immediate(
+    output: &mut String,
+    instruction: WideInstruction,
+) -> fmt::Result {
+    match instruction.op().immediate_role() {
         ImmediateRole::SuperinstructionIndex => {
             write!(
                 output,
@@ -424,6 +445,13 @@ fn write_wasm_tag_value(output: &mut String, instruction: WideInstruction) -> fm
             " check={:?}",
             crate::wasm::reference::NonNullCheck::from_tag(instruction.imm())
         ),
+        _ => write_wasm_reference_value(output, instruction),
+    }
+}
+
+/// The target, conversion or operator of a Wasm reference, i31 or integer immediate.
+fn write_wasm_reference_value(output: &mut String, instruction: WideInstruction) -> fmt::Result {
+    match instruction.op().immediate_role() {
         #[cfg(feature = "wasm")]
         ImmediateRole::WasmReferenceTarget => write!(
             output,
