@@ -236,16 +236,7 @@ pub(super) fn inputs(
 ) -> Vec<LayoutInputs> {
     let dynamic_ancestors = dynamic_scope_ancestors(facts, dynamic);
     let immutable = immutable_declarations(facts, &dynamic_ancestors);
-    let mut captured = facts.iter().map(|_| Vec::new()).collect::<Vec<_>>();
-    for (id, function) in facts.iter().enumerate() {
-        for &(distance, slot) in function.captures.iter() {
-            if let Some(owner) = ancestor(facts, id, distance as usize)
-                && slot < facts[owner].locals
-            {
-                captured[owner].push(slot);
-            }
-        }
-    }
+    let captured = captured_slots(facts);
     // A capture of the parent's slot (distance 1) that the parent declares and nothing writes is the declaration's identity.
     let declared_captures = facts.iter().map(|function| -> Vec<u16> {
         match function.parent {
@@ -274,6 +265,21 @@ pub(super) fn inputs(
             },
         )
         .collect()
+}
+
+/// The slots each function's nested functions capture from it, in capture order.
+fn captured_slots(facts: &[FunctionFacts]) -> Vec<Vec<u16>> {
+    let mut captured = facts.iter().map(|_| Vec::new()).collect::<Vec<_>>();
+    for (id, function) in facts.iter().enumerate() {
+        for &(distance, slot) in function.captures.iter() {
+            if let Some(owner) = ancestor(facts, id, distance as usize)
+                && slot < facts[owner].locals
+            {
+                captured[owner].push(slot);
+            }
+        }
+    }
+    captured
 }
 
 /// The slots of each function's declarations that nothing writes, sorted: a declaration the function stores once
