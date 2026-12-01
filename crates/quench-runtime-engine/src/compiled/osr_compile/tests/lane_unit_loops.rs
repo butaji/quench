@@ -99,7 +99,8 @@ fn an_inlining_region_maps_onto_a_lane_unit() {
         .constants
         .iter()
         .map(|constant| {
-            super::super::super::facts::immediate(constant).unwrap_or(quench_runtime::Value::UNDEFINED)
+            super::super::super::facts::immediate(constant)
+                .unwrap_or(quench_runtime::Value::UNDEFINED)
         })
         .collect();
     let live = program.register_root_masks(caller_id).unwrap();
