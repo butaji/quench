@@ -525,8 +525,18 @@ fn static_trip(
     if test(program, row, condition).is_none() {
         return false;
     }
+    let Some(step) = counter_step(&instructions[header + 1..latch], counter, bound) else {
+        return false;
+    };
+    within_unroll(program, row, condition, counter, step)
+}
+
+/// The constant step the body gives `counter`: its one `IncDec` on itself, with the bound and
+/// the counter written nowhere else. `None` when the body writes either otherwise, or steps
+/// the counter in no constant way.
+fn counter_step(body: &[WideInstruction], counter: Option<u16>, bound: Option<u16>) -> Option<f64> {
     let mut step = None;
-    for instruction in instructions[header + 1..latch].iter().copied() {
+    for instruction in body.iter().copied() {
         for written in super::lane_region::writes(instruction) {
             let stepping = Some(written) == counter
                 && instruction.register_b() == written
@@ -542,11 +552,11 @@ fn static_trip(
                     .boolean_flag()
                     .map(|decrement| if decrement { -1.0 } else { 1.0 });
             } else if Some(written) == counter || Some(written) == bound {
-                return false;
+                return None;
             }
         }
     }
-    step.is_some_and(|step| within_unroll(program, row, condition, counter, step))
+    step
 }
 
 /// The most trips a specializer runs out whole (Termination: past it the loop stays residual,
