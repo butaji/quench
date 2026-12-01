@@ -98,36 +98,46 @@ pub(super) fn declared_parameters(
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let declared = item
-                .type_annotation
-                .as_ref()
-                .map_or(DECLARED_ANY, |annotation| match names {
-                    Some(names) => declared_language_in(&annotation.type_annotation, names),
-                    None => declared_language(&annotation.type_annotation),
-                });
             let checked = checked.map_or(DECLARED_ANY, |languages| languages[index]);
-            // A checker answers the family bit (`OBJECT`) only; it admits an exact plain object or array.
-            let checked = if checked & bits::OBJECT != 0 {
-                checked | bits::OBJECT_PLAIN | bits::ARRAY
-            } else {
-                checked
-            };
-            let set = if declared & checked == 0 {
-                DECLARED_ANY
-            } else {
-                declared & checked
-            };
-            if set != DECLARED_ANY && (item.optional || item.initializer.is_some()) {
-                set | language_bit(crate::ValueType::Undefined)
-            } else {
-                set
-            }
+            parameter_language(item, checked, names)
         })
         .collect();
     if parameters.iter().all(|&set| set == DECLARED_ANY) {
         Vec::new()
     } else {
         parameters
+    }
+}
+
+/// One parameter's language set: its annotation's declared set, narrowed by the checker's `checked`
+/// set, and admitting `undefined` where it may be omitted.
+fn parameter_language(
+    item: &FormalParameter<'_>,
+    checked: u16,
+    names: Option<&TypeNames<'_>>,
+) -> u16 {
+    let declared = item
+        .type_annotation
+        .as_ref()
+        .map_or(DECLARED_ANY, |annotation| match names {
+            Some(names) => declared_language_in(&annotation.type_annotation, names),
+            None => declared_language(&annotation.type_annotation),
+        });
+    // A checker answers the family bit (`OBJECT`) only; it admits an exact plain object or array.
+    let checked = if checked & bits::OBJECT != 0 {
+        checked | bits::OBJECT_PLAIN | bits::ARRAY
+    } else {
+        checked
+    };
+    let set = if declared & checked == 0 {
+        DECLARED_ANY
+    } else {
+        declared & checked
+    };
+    if set != DECLARED_ANY && (item.optional || item.initializer.is_some()) {
+        set | language_bit(crate::ValueType::Undefined)
+    } else {
+        set
     }
 }
 
@@ -366,10 +376,7 @@ fn builtin_languages(
     depth: u8,
 ) -> u16 {
     use crate::ValueType as V;
-    let params: &[TSType<'_>] = match arguments {
-        Some(arguments) => arguments.params.as_slice(),
-        None => &[],
-    };
+    let params: &[TSType<'_>] = arguments.map_or(&[], |arguments| arguments.params.as_slice());
     match (name, params) {
         ("Partial" | "Required" | "Readonly", [target]) => {
             languages(target, names, depth) | language_bit(V::Object)
