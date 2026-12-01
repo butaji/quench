@@ -34,12 +34,7 @@ pub(super) fn resume(entry: &Path, rest: &Path, arguments: Vec<String>) -> Resul
 /// question by its key and its answer) and writes what it left to `journal`.
 pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> Result<(), String> {
     super::prefix::begin_spine(parse_assumptions(assumptions)?);
-    let input = crate::shared_run::SharedInput::File {
-        path: entry.to_owned(),
-        exec_argv: Vec::new(),
-        goal: crate::shared_run::EntryGoal::Node,
-    };
-    let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
+    let (input, argv) = entry_input(entry);
     // Interpreted, so the run's work bound falls at the same point everywhere (`prefix::bound`).
     let completion = crate::shared_run::execute_shared_with_execution_mode(
         input,
@@ -72,7 +67,22 @@ pub(super) fn evaluate(entry: &Path, journal: &Path, assumptions: &[String]) -> 
             json!({"status": "effects", "exit": status, "effects": effects})
         }
     };
-    let mut report = report;
+    write_journal(report, journal)
+}
+
+/// The shared input and argv that run `entry` as the program, its path the first argument.
+fn entry_input(entry: &Path) -> (crate::shared_run::SharedInput, Vec<String>) {
+    let input = crate::shared_run::SharedInput::File {
+        path: entry.to_owned(),
+        exec_argv: Vec::new(),
+        goal: crate::shared_run::EntryGoal::Node,
+    };
+    let argv = vec!["quench".to_owned(), entry.to_string_lossy().into_owned()];
+    (input, argv)
+}
+
+/// Writes the worker's `report` to `journal`, with the questions it left unasked.
+fn write_journal(mut report: Value, journal: &Path) -> Result<(), String> {
     report["unasked"] = json!(
         super::prefix::unasked()
             .iter()
