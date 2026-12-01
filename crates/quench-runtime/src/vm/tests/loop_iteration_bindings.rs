@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn loop_calls_to_numeric_closures_run_initialization_once() {
-    let source = r#"
+/// The program source of `loop_calls_to_numeric_closures_run_initialization_once`.
+const LOOP_CALLS_TO_NUMERIC_CLOSURES_RUN_INITIALIZATION_ONCE_SOURCE: &str = r#"
         globalThis.effects=0;
         function pipe(){
             globalThis.effects++;
@@ -18,24 +17,17 @@ fn loop_calls_to_numeric_closures_run_initialization_once() {
         for(let pass=0;pass<96;pass++)result=pipe(4000);
         globalThis.answer=result;
     "#;
+
+#[test]
+fn loop_calls_to_numeric_closures_run_initialization_once() {
+    let source = LOOP_CALLS_TO_NUMERIC_CLOSURES_RUN_INITIALIZATION_ONCE_SOURCE;
     let program = Engine::specialize(source, "default-osr-calls.js").unwrap();
     let mut answers = Vec::new();
     for mode in [
         crate::ExecutionMode::Interpreted,
         crate::ExecutionMode::Compiled,
     ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.set_execution_mode(mode);
-        #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let answer = vm.intern_atom("answer");
-        let effects = vm.intern_atom("effects");
-        answers.push((
-            vm.own_property(global, answer).unwrap(),
-            vm.own_property(global, effects).unwrap(),
-        ));
+        answers.push(run_in_mode_for_globals(&program, mode));
     }
     assert_eq!(answers[0], answers[1]);
     assert_eq!(
@@ -98,12 +90,7 @@ fn fresh_execution_does_not_reuse_a_capture_walk_from_the_previous_heap() {
     let old_slots = Box::new(crate::heap::EnvironmentSlots::from(vec![Value::number(
         42.0,
     )]));
-    vm.capture_walks
-        .iter_mut()
-        .find(|walk| walk.cache.env == old_env)
-        .unwrap()
-        .cache
-        .slots = std::ptr::from_ref(old_slots.as_ref());
+    point_capture_walk_at(&mut vm, old_env, &old_slots);
 
     vm.initialize(&program).unwrap();
     let (new_env, _) = vm.heap.alloc_environment(
@@ -346,4 +333,33 @@ fn loop_iterations_release_their_environments_and_eval_programs() {
     let kept = vm.own_property(vm.realm.globals, name).unwrap();
     let joined = vm.to_string(&program, kept).unwrap();
     assert_eq!(&*joined, "0,1,2,3");
+}
+
+/// Points the capture walk cached for `old_env` at `old_slots`, a view the discarded heap owned.
+fn point_capture_walk_at(vm: &mut Vm, old_env: Value, old_slots: &crate::heap::EnvironmentSlots) {
+    vm.capture_walks
+        .iter_mut()
+        .find(|walk| walk.cache.env == old_env)
+        .unwrap()
+        .cache
+        .slots = std::ptr::from_ref(old_slots);
+}
+
+/// Runs `program` in `mode` and returns the `answer` and `effects` globals it left.
+fn run_in_mode_for_globals(
+    program: &crate::ResidualProgram,
+    mode: crate::ExecutionMode,
+) -> (Value, Value) {
+    let mut vm = Vm::new(TestHost::default());
+    vm.set_execution_mode(mode);
+    #[cfg(not(quench_profiled))]
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(program).unwrap();
+    let global = vm.realm.globals;
+    let answer = vm.intern_atom("answer");
+    let effects = vm.intern_atom("effects");
+    (
+        vm.own_property(global, answer).unwrap(),
+        vm.own_property(global, effects).unwrap(),
+    )
 }

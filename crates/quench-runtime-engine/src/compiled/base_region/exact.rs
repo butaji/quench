@@ -7,7 +7,7 @@
 //! int32 here. A function with exception handlers, a generator or async state, a dynamic scope or an
 //! aliasing `arguments` object proves none: the analysis does not model the states those reach.
 
-use super::super::facts::{self, Observed, Seeds, Text};
+use super::super::facts::{self, Text};
 use super::super::lane_region::{leaders, writes};
 use super::*;
 #[allow(unused_imports)]
@@ -39,12 +39,7 @@ pub(crate) fn checked(kind: Kind) -> Kind {
 /// from pc 0 with every register unknown; `None` where the analysis models less than the function does: handlers,
 /// a generator or async state resumed at a saved PC, a dynamic scope (`eval`), or an `arguments` object that may alias a register.
 fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> {
-    if !function.handlers.is_empty()
-        || function.is_generator
-        || function.is_async
-        || function.has_dynamic_scope_access()
-        || function.arguments_slot.is_some()
-    {
+    if !super::call_args::is_modelled(function) {
         return None;
     }
     let instructions: Vec<WideInstruction> = function.instructions().collect();
@@ -60,13 +55,7 @@ fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> 
         native_calls: true,
         raises: &[],
     };
-    let seeds = Seeds {
-        contracts: &[],
-        observed: Observed::NONE,
-        entering: &[],
-        model: None,
-        signless: &[],
-    };
+    let seeds = super::call_args::unseeded();
     let mut exact: BitSet = BitSet::with_capacity(instructions.len());
     facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
         if point.overflow_free(constants, instructions[pc]) {

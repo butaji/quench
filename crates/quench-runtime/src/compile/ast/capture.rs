@@ -111,6 +111,28 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => (Rc::default(), 0),
         };
+        if !self.bind_new_base_locals(first_new, count, arguments, &bindings) {
+            // A name rebound to another slot: earlier positions keep what they saw; start over.
+            self.capture_memo.base = None;
+            return self.capture_base();
+        }
+        self.capture_memo.base = Some(((count, parameter_context), Rc::clone(&bindings)));
+        CaptureBase {
+            bindings,
+            visible: count as u32,
+            arguments,
+        }
+    }
+
+    /// Binds the locals `first_new..count` into the base; false when a name was rebound to
+    /// another slot.
+    fn bind_new_base_locals(
+        &mut self,
+        first_new: usize,
+        count: usize,
+        arguments: Option<(Atom, u16)>,
+        bindings: &BaseBindings,
+    ) -> bool {
         for index in first_new..count {
             let atom = self.locals[index];
             let Some(&slot) = self.local_slots.get(&atom) else {
@@ -128,17 +150,10 @@ impl FunctionCompiler<'_, '_> {
                 && !shadowed
                 && !bindings.bind(atom, index as u32, slot)
             {
-                // A name rebound to another slot: earlier positions keep what they saw; start over.
-                self.capture_memo.base = None;
-                return self.capture_base();
+                return false;
             }
         }
-        self.capture_memo.base = Some(((count, parameter_context), Rc::clone(&bindings)));
-        CaptureBase {
-            bindings,
-            visible: count as u32,
-            arguments,
-        }
+        true
     }
 
     /// The current function's bindings visible to a closure created at this position: the

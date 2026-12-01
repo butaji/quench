@@ -226,19 +226,25 @@ impl FunctionCompiler<'_, '_> {
             }
         }
         if let Some(rest) = &array.rest {
-            if let Some(target) = rest.target.as_simple_assignment_target() {
-                let reference = self.prepare_assignment_reference(target);
-                let reference = self.canonicalize_assignment_reference(reference, false);
-                let rest_value = self.binding_iterator_rest(iterator);
-                self.store_assignment_reference(reference, rest_value);
-            } else {
-                let rest_value = self.binding_iterator_rest(iterator);
-                self.assign_pattern(&rest.target, rest_value);
-            }
+            self.assign_array_rest(iterator, rest);
         }
         self.end_binding_iterator_protection(iterator, protected_start, error_atom);
         if let Some(done) = direct {
             self.patch(done);
+        }
+    }
+
+    /// The rest element of an array pattern: its value, the iterator's remainder, stored to the
+    /// rest target (through a reference when it is a simple target).
+    fn assign_array_rest(&mut self, iterator: BindingIterator, rest: &AssignmentTargetRest<'_>) {
+        if let Some(target) = rest.target.as_simple_assignment_target() {
+            let reference = self.prepare_assignment_reference(target);
+            let reference = self.canonicalize_assignment_reference(reference, false);
+            let rest_value = self.binding_iterator_rest(iterator);
+            self.store_assignment_reference(reference, rest_value);
+        } else {
+            let rest_value = self.binding_iterator_rest(iterator);
+            self.assign_pattern(&rest.target, rest_value);
         }
     }
 
@@ -261,36 +267,15 @@ impl FunctionCompiler<'_, '_> {
         let Expression::ArrayExpression(literal) = &value.right else {
             return None;
         };
-        if array.rest.is_some()
-            || array.elements.is_empty()
-            || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
-            || literal.elements.len() < array.elements.len()
-            || literal.elements.len() > u16::MAX as usize
-        {
+        if !literal_pattern_shape(array, literal) {
             return None;
         }
         let targets = self.local_targets(&array.elements)?;
-        let expressions = literal
-            .elements
-            .iter()
-            .map(ArrayExpressionElement::as_expression)
-            .collect::<Option<Vec<_>>>()?;
+        let expressions = literal_expressions(literal)?;
         // Each value in a register of its own: a store may overwrite a local an element read (`[a, b] = [b, a]`).
         let values = self.evaluate_into_fresh_registers(&expressions);
-        let fits = self.reg();
-        self.emit(
-            Op::Unary,
-            fits,
-            values[0],
-            0,
-            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN,
-        );
-        let made = self.emit(Op::JumpFalse, fits, 0, 0, 0);
-        for (target, value) in targets.iter().zip(&values) {
-            if let Some(atom) = *target {
-                self.store_atom_with_initialization(atom, *value, false);
-            }
-        }
+        let made = self.fresh_array_pattern_guard(values[0]);
+        self.store_fresh_values(&targets, &values);
         let done = self.emit(Op::Jump, 0, 0, 0, 0);
         self.patch(made);
         let made = self.make_array_of(&values);
@@ -298,6 +283,29 @@ impl FunctionCompiler<'_, '_> {
         self.assign_array_pattern(array, made, false);
         self.patch(done);
         Some(made)
+    }
+
+    /// The fresh-array guard of `literal_array_pattern`: a jump past the direct stores taken when
+    /// `UNARY_FRESH_ARRAY_PATTERN` does not hold for `first`.
+    fn fresh_array_pattern_guard(&mut self, first: Register) -> usize {
+        let fits = self.reg();
+        self.emit(
+            Op::Unary,
+            fits,
+            first,
+            0,
+            crate::bytecode::UNARY_FRESH_ARRAY_PATTERN,
+        );
+        self.emit(Op::JumpFalse, fits, 0, 0, 0)
+    }
+
+    /// Stores each fresh value into the local its element targets, in order.
+    fn store_fresh_values(&mut self, targets: &[Option<Atom>], values: &[Register]) {
+        for (target, value) in targets.iter().zip(values) {
+            if let Some(atom) = *target {
+                self.store_atom_with_initialization(atom, *value, false);
+            }
+        }
     }
 
     /// The local each element of an array pattern stores to (`None` for an elision), when every
@@ -378,4 +386,25 @@ impl FunctionCompiler<'_, '_> {
         self.patch(protocol);
         done
     }
+}
+
+/// Whether an array literal can feed `array`'s pattern directly: no rest, a non-empty pattern
+/// within the element limit, and at least as many literal elements as pattern elements.
+fn literal_pattern_shape(array: &ArrayAssignmentTarget<'_>, literal: &ArrayExpression<'_>) -> bool {
+    !(array.rest.is_some()
+        || array.elements.is_empty()
+        || array.elements.len() > crate::bytecode::ARRAY_PATTERN_MAX_ELEMENTS as usize
+        || literal.elements.len() < array.elements.len()
+        || literal.elements.len() > u16::MAX as usize)
+}
+
+/// The plain expressions of an array literal's elements, or `None` when one is a spread or hole.
+fn literal_expressions<'a, 'b>(
+    literal: &'a ArrayExpression<'b>,
+) -> Option<Vec<&'a Expression<'b>>> {
+    literal
+        .elements
+        .iter()
+        .map(ArrayExpressionElement::as_expression)
+        .collect()
 }

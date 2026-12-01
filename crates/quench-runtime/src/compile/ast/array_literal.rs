@@ -12,23 +12,7 @@ impl FunctionCompiler<'_, '_> {
             return self.array_expression_with_spread(value);
         }
         let dst = self.reg();
-        let constants = value
-            .elements
-            .iter()
-            .map(|item| item.as_expression().and_then(binding_time::expression))
-            .collect::<Option<Vec<_>>>();
-        if let Some(constants) = constants
-            && !constants.is_empty()
-            && constants.len() <= u16::MAX as usize
-        {
-            let start = self.owner.constant_run(constants);
-            self.emit(
-                Op::MakeConstArray,
-                dst,
-                value.elements.len() as u16,
-                0,
-                start,
-            );
+        if self.const_array_literal(dst, value) {
             return dst;
         }
         if self.short_array_literal(dst, value) {
@@ -45,6 +29,30 @@ impl FunctionCompiler<'_, '_> {
             self.next_reg = element_temporaries;
         }
         dst
+    }
+
+    /// An array literal of constant elements, made as one constant run: true when it was emitted.
+    fn const_array_literal(&mut self, dst: Register, value: &ArrayExpression<'_>) -> bool {
+        let constants = value
+            .elements
+            .iter()
+            .map(|item| item.as_expression().and_then(binding_time::expression))
+            .collect::<Option<Vec<_>>>();
+        let Some(constants) = constants else {
+            return false;
+        };
+        if constants.is_empty() || constants.len() > u16::MAX as usize {
+            return false;
+        }
+        let start = self.owner.constant_run(constants);
+        self.emit(
+            Op::MakeConstArray,
+            dst,
+            value.elements.len() as u16,
+            0,
+            start,
+        );
+        true
     }
 
     /// A short literal without holes (`literal_element_values`) made into `dst`: its

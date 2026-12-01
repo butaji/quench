@@ -244,28 +244,35 @@ fn exponent_part(text: &[u8], exponent: &mut i64) -> Option<usize> {
 }
 
 /// The correctly rounded value of `parsed`.
+/// The value of the digits when they and the exponent are exact in `f64`: the significand scaled
+/// by an exact power of ten, `None` otherwise.
+fn exact_digits_value(parsed: &Digits) -> Option<f64> {
+    let significand = parsed
+        .digits
+        .iter()
+        .take(parsed.count)
+        .fold(0u64, |value, &digit| {
+            value * u64::from(DECIMAL_BASE) + u64::from(digit)
+        });
+    let power = usize::try_from(parsed.exponent.unsigned_abs())
+        .ok()
+        .and_then(|at| EXACT_POWERS.get(at));
+    let &power = power.filter(|_| significand < 1 << SIGNIFICAND_BITS)?;
+    Some(if parsed.exponent < 0 {
+        significand as f64 / power
+    } else {
+        significand as f64 * power
+    })
+}
+
 fn digits_value(parsed: &mut Digits) -> f64 {
     if parsed.count == 0 {
         return 0.0;
     }
     let sticky = parsed.digits[MOST_DIGITS] != 0;
     if parsed.count <= EXACT_DIGITS && !sticky {
-        let significand = parsed
-            .digits
-            .iter()
-            .take(parsed.count)
-            .fold(0u64, |value, &digit| {
-                value * u64::from(DECIMAL_BASE) + u64::from(digit)
-            });
-        let power = usize::try_from(parsed.exponent.unsigned_abs())
-            .ok()
-            .and_then(|at| EXACT_POWERS.get(at));
-        if let Some(&power) = power.filter(|_| significand < 1 << SIGNIFICAND_BITS) {
-            return if parsed.exponent < 0 {
-                significand as f64 / power
-            } else {
-                significand as f64 * power
-            };
+        if let Some(value) = exact_digits_value(parsed) {
+            return value;
         }
     }
     if let Some(digit) = parsed.digits.get_mut(parsed.count).filter(|_| sticky) {

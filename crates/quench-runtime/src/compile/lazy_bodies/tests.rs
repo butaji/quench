@@ -71,6 +71,16 @@ fn lazy_syntax_check_agrees_on_a_corpus() {
     assert!(differ.is_empty(), "{differ:#?}");
 }
 
+fn sorted_free_names(facts: &super::BodyFacts) -> Vec<(u32, Vec<String>)> {
+    let mut found: Vec<(u32, Vec<String>)> = facts
+        .free_names
+        .iter()
+        .map(|(start, names)| (*start, names.iter().map(|name| name.to_string()).collect()))
+        .collect();
+    found.sort_unstable();
+    found
+}
+
 /// The free names each lazily parsed function has, as the parser's skim finds them or as the
 /// semantic check of its tree does; `None` when a body failed its check.
 fn lazy_free_names(source: &str, skim: bool) -> Option<Vec<(u32, Vec<String>)>> {
@@ -105,12 +115,7 @@ fn lazy_free_names(source: &str, skim: bool) -> Option<Vec<(u32, Vec<String>)>> 
     );
     assert!(parsed.diagnostics.is_empty(), "{source}");
     let facts = facts.into_inner();
-    let mut found: Vec<(u32, Vec<String>)> = facts
-        .free_names
-        .iter()
-        .map(|(start, names)| (*start, names.iter().map(|name| name.to_string()).collect()))
-        .collect();
-    found.sort_unstable();
+    let found = sorted_free_names(&facts);
     (!facts.failed).then_some(found)
 }
 

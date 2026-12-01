@@ -1,6 +1,13 @@
 //! The stitch plans: the planned rows of one wasm instruction (their stencil code and holes), the table and compare shapes a control row takes, and the planners for numeric, memory and call instructions.
 
 use super::*;
+use quench_runtime::staged::wasm_float::Float;
+use quench_runtime::staged::wasm_operation::Form;
+use quench_runtime::wasm::conversion::ScalarConversionOperator;
+use quench_runtime::wasm::float::{
+    F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary,
+};
+use quench_runtime::wasm::integer::I64UnaryOperator as Unary;
 
 /// What one instruction places: a row of the library or a routine, its holes and the instruction
 /// its taken successor is.
@@ -43,42 +50,9 @@ pub(super) fn compare(operator: Binary, selector: u16, value: u32, target: Targe
 /// The rows of a branch table on `selector`: past the cases, the default; inside, a binary
 /// search down to runs of equality tests.
 pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Planned> {
-    fn search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
-        if high - low <= LINEAR_SEARCH_CASES {
-            for case in low..high - 1 {
-                rows.push(compare(
-                    Binary::Equal,
-                    selector,
-                    case as u32,
-                    Target::Pc(cases[case]),
-                ));
-            }
-            rows.push(row(
-                (codes::GOTO, 0, codes::W64, codes::REGISTER),
-                [0; ZEROED_ROW_HOLES],
-                Some(cases[high - 1]),
-            ));
-            return;
-        }
-        let middle = (low + high) / BINARY_SEARCH_SPLIT;
-        let split = rows.len();
-        rows.push(compare(
-            Binary::GreaterEqualUnsigned,
-            selector,
-            middle as u32,
-            Target::Row(0),
-        ));
-        search(rows, selector, cases, low, middle);
-        rows[split].taken = Some(Target::Row(rows.len()));
-        search(rows, selector, cases, middle, high);
-    }
     let mut rows = Vec::new();
     if cases.is_empty() {
-        rows.push(row(
-            (codes::GOTO, 0, codes::W64, codes::REGISTER),
-            [0; ZEROED_ROW_HOLES],
-            Some(default),
-        ));
+        rows.push(goto_row(default));
         return rows;
     }
     rows.push(compare(
@@ -87,8 +61,45 @@ pub(super) fn table(selector: u16, cases: &[usize], default: usize) -> Vec<Plann
         cases.len() as u32,
         Target::Pc(default),
     ));
-    search(&mut rows, selector, cases, 0, cases.len());
+    table_search(&mut rows, selector, cases, 0, cases.len());
     rows
+}
+
+/// The rows of the cases `low..high` of a branch table, appended to `rows`: a run of equality
+/// tests for a short run, else a comparison that splits it in two.
+fn table_search(rows: &mut Vec<Planned>, selector: u16, cases: &[usize], low: usize, high: usize) {
+    if high - low <= LINEAR_SEARCH_CASES {
+        for case in low..high - 1 {
+            rows.push(compare(
+                Binary::Equal,
+                selector,
+                case as u32,
+                Target::Pc(cases[case]),
+            ));
+        }
+        rows.push(goto_row(cases[high - 1]));
+        return;
+    }
+    let middle = (low + high) / BINARY_SEARCH_SPLIT;
+    let split = rows.len();
+    rows.push(compare(
+        Binary::GreaterEqualUnsigned,
+        selector,
+        middle as u32,
+        Target::Row(0),
+    ));
+    table_search(rows, selector, cases, low, middle);
+    rows[split].taken = Some(Target::Row(rows.len()));
+    table_search(rows, selector, cases, middle, high);
+}
+
+/// The row that jumps to `target`.
+fn goto_row(target: usize) -> Planned {
+    row(
+        (codes::GOTO, 0, codes::W64, codes::REGISTER),
+        [0; ZEROED_ROW_HOLES],
+        Some(target),
+    )
 }
 
 /// A row name, interned for the life of the process: the names are a fixed, small set.
@@ -150,128 +161,167 @@ fn branch_row(
 }
 
 /// The rows of `operation`, or `None` for one without rows yet.
+/// The rows of `operation`, or `None` for one without rows yet.
 pub(super) fn numeric(
     instruction: WideInstruction,
     operation: WasmOperation,
 ) -> Option<Vec<Planned>> {
-    let (a, b) = (instruction.a(), instruction.b());
     Some(match operation {
         WasmOperation::Binary {
             operator,
             width,
             form,
-        } if form.branches() => {
-            vec![branch_row(
-                instruction,
-                operator,
-                width,
-                form.left(instruction),
-                form.right(instruction),
-            )]
-        }
-        WasmOperation::Binary {
-            operator,
-            width,
-            form,
-        } => {
-            vec![binary_row(
-                operator,
-                width,
-                form.right(instruction),
-                a,
-                form.left(instruction),
-            )]
-        }
-        WasmOperation::Unary { operator, width } => {
-            vec![row(
-                (
-                    codes::UNARY,
-                    operator as u32,
-                    width_code(width),
-                    codes::REGISTER,
-                ),
-                [slot(a), slot(b), 0],
-                None,
-            )]
-        }
-        WasmOperation::Test { nonzero } => {
-            let operator = if nonzero {
-                Binary::NotEqual
-            } else {
-                Binary::Equal
-            };
-            vec![branch_row(
-                instruction,
-                operator,
-                Width::I32,
-                a,
-                Operand::Constant(0),
-            )]
-        }
-        WasmOperation::AddBranch => vec![
-            binary_row(
-                Binary::Add,
-                Width::I32,
-                Operand::Constant(i64::from(instruction.c() as i16)),
-                a,
-                b,
-            ),
-            branch_row(
-                instruction,
-                Binary::NotEqual,
-                Width::I32,
-                a,
-                Operand::Constant(0),
-            ),
-        ],
-        WasmOperation::BitField => vec![
-            binary_row(
-                Binary::ShiftRightUnsigned,
-                Width::I32,
-                Operand::Constant(i64::from(instruction.c() as i16)),
-                a,
-                b,
-            ),
-            binary_row(
-                Binary::And,
-                Width::I32,
-                Operand::Constant(i64::from(instruction.imm() as i32)),
-                a,
-                a,
-            ),
-        ],
+        } => binary_rows(instruction, operator, width, form),
+        WasmOperation::Unary { operator, width } => vec![unary_row(instruction, operator, width)],
+        WasmOperation::Test { nonzero } => test_rows(instruction, nonzero),
+        WasmOperation::AddBranch => add_branch_rows(instruction),
+        WasmOperation::BitField => bit_field_rows(instruction),
         WasmOperation::FloatBinary { operator, float } => {
-            vec![row(
-                (
-                    codes::FLOAT_BINARY,
-                    operator as u32,
-                    float_code(float),
-                    codes::REGISTER,
-                ),
-                [slot(a), slot(b), slot(instruction.c())],
-                None,
-            )]
+            vec![float_binary_row(instruction, operator, float)]
         }
         WasmOperation::FloatUnary { operator, float } => {
-            vec![row(
-                (
-                    codes::FLOAT_UNARY,
-                    operator as u32,
-                    float_code(float),
-                    codes::REGISTER,
-                ),
-                [slot(a), slot(b), 0],
-                None,
-            )]
+            vec![float_unary_row(instruction, operator, float)]
         }
-        WasmOperation::Convert { operator } => {
-            vec![row(
-                (codes::CONVERT, operator as u32, codes::W64, codes::REGISTER),
-                [slot(a), slot(b), 0],
-                None,
-            )]
-        }
+        WasmOperation::Convert { operator } => vec![convert_row(instruction, operator)],
     })
+}
+
+/// The rows of `a = b op c` on a scalar of `width`: a jump where the result is taken, else the
+/// result's row.
+fn binary_rows(
+    instruction: WideInstruction,
+    operator: Binary,
+    width: Width,
+    form: Form,
+) -> Vec<Planned> {
+    if form.branches() {
+        vec![branch_row(
+            instruction,
+            operator,
+            width,
+            form.left(instruction),
+            form.right(instruction),
+        )]
+    } else {
+        vec![binary_row(
+            operator,
+            width,
+            form.right(instruction),
+            instruction.a(),
+            form.left(instruction),
+        )]
+    }
+}
+
+/// The row of `a = op b` on a scalar of `width`.
+fn unary_row(instruction: WideInstruction, operator: Unary, width: Width) -> Planned {
+    row(
+        (
+            codes::UNARY,
+            operator as u32,
+            width_code(width),
+            codes::REGISTER,
+        ),
+        [slot(instruction.a()), slot(instruction.b()), 0],
+        None,
+    )
+}
+
+/// The rows of a test: a jump where `a` is nonzero (or zero).
+fn test_rows(instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
+    let operator = if nonzero {
+        Binary::NotEqual
+    } else {
+        Binary::Equal
+    };
+    vec![branch_row(
+        instruction,
+        operator,
+        Width::I32,
+        instruction.a(),
+        Operand::Constant(0),
+    )]
+}
+
+/// The rows of `a = b + c` on i32, then a jump where the sum is nonzero.
+fn add_branch_rows(instruction: WideInstruction) -> Vec<Planned> {
+    vec![
+        binary_row(
+            Binary::Add,
+            Width::I32,
+            Operand::Constant(i64::from(instruction.c() as i16)),
+            instruction.a(),
+            instruction.b(),
+        ),
+        branch_row(
+            instruction,
+            Binary::NotEqual,
+            Width::I32,
+            instruction.a(),
+            Operand::Constant(0),
+        ),
+    ]
+}
+
+/// The rows of the bit-field extract `a = (b >> c) & imm` on i32.
+fn bit_field_rows(instruction: WideInstruction) -> Vec<Planned> {
+    vec![
+        binary_row(
+            Binary::ShiftRightUnsigned,
+            Width::I32,
+            Operand::Constant(i64::from(instruction.c() as i16)),
+            instruction.a(),
+            instruction.b(),
+        ),
+        binary_row(
+            Binary::And,
+            Width::I32,
+            Operand::Constant(i64::from(instruction.imm() as i32)),
+            instruction.a(),
+            instruction.a(),
+        ),
+    ]
+}
+
+/// The row of `a = b op c` on floats.
+fn float_binary_row(instruction: WideInstruction, operator: FloatBinary, float: Float) -> Planned {
+    row(
+        (
+            codes::FLOAT_BINARY,
+            operator as u32,
+            float_code(float),
+            codes::REGISTER,
+        ),
+        [
+            slot(instruction.a()),
+            slot(instruction.b()),
+            slot(instruction.c()),
+        ],
+        None,
+    )
+}
+
+/// The row of `a = op b` on a float.
+fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Float) -> Planned {
+    row(
+        (
+            codes::FLOAT_UNARY,
+            operator as u32,
+            float_code(float),
+            codes::REGISTER,
+        ),
+        [slot(instruction.a()), slot(instruction.b()), 0],
+        None,
+    )
+}
+
+/// The row of `a = op b`, a conversion between scalar types.
+fn convert_row(instruction: WideInstruction, operator: ScalarConversionOperator) -> Planned {
+    row(
+        (codes::CONVERT, operator as u32, codes::W64, codes::REGISTER),
+        [slot(instruction.a()), slot(instruction.b()), 0],
+        None,
+    )
 }
 
 /// The code of a scalar access in the row library (`ACCESSES`).
@@ -325,24 +375,55 @@ pub(super) fn known_call(
 ) -> Option<Planned> {
     let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
     if let Some(cell) = (world.callee)(callee) {
-        let holes = [slot(destination), slot(window), cell];
-        // A callee that may grow the memory makes the row reload the base and length: the length
-        // comes from the context, at hole `HOLE_FOURTH` (`reload_memory`, `wasm_rows.rs`). One that
-        // cannot keeps them (`CALL_KEEP`), and its row reads no length.
-        if world.grows_memory.len() > callee && !world.grows_memory.contains(callee) {
-            return Some(row(
-                (codes::CALL_KEEP, 0, codes::W64, codes::REGISTER),
-                holes,
-                None,
-            ));
-        }
-        let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
-        call.holes[EXTRA_HOLE] = length;
-        return Some(call);
+        return Some(direct_call_row(
+            destination,
+            window,
+            cell,
+            length,
+            callee,
+            world,
+        ));
     }
     if !world.memory_stable {
         return None;
     }
+    vm_call_row(destination, window, callee, length, world)
+}
+
+/// The row of a call to a callee whose body is compiled here, at `cell`: it keeps the memory's
+/// base and length where the callee cannot grow the memory, else it reloads them.
+fn direct_call_row(
+    destination: u16,
+    window: u16,
+    cell: u64,
+    length: u64,
+    callee: usize,
+    world: &World<'_>,
+) -> Planned {
+    let holes = [slot(destination), slot(window), cell];
+    // A callee that may grow the memory makes the row reload the base and length: the length
+    // comes from the context, at hole `HOLE_FOURTH` (`reload_memory`, `wasm_rows.rs`). One that
+    // cannot keeps them (`CALL_KEEP`), and its row reads no length.
+    if world.grows_memory.len() > callee && !world.grows_memory.contains(callee) {
+        return row(
+            (codes::CALL_KEEP, 0, codes::W64, codes::REGISTER),
+            holes,
+            None,
+        );
+    }
+    let mut call = row((codes::CALL, 0, codes::W64, codes::REGISTER), holes, None);
+    call.holes[EXTRA_HOLE] = length;
+    call
+}
+
+/// The row of a call through the VM's call helper, for a callee the VM resolves at `callee`.
+fn vm_call_row(
+    destination: u16,
+    window: u16,
+    callee: usize,
+    length: u64,
+    world: &World<'_>,
+) -> Option<Planned> {
     let holes = [
         slot(destination),
         slot(window) | length << HIGH_HALF_SHIFT,

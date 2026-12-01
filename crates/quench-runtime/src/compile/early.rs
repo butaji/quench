@@ -1,3 +1,5 @@
+use aliases::alias_declaration;
+mod aliases;
 mod strict;
 use oxc_ast::ast::{
     ArrowFunctionExpression, AssignmentExpression, BindingPattern, CallExpression, Expression,
@@ -1967,24 +1969,7 @@ pub(super) fn arguments_alias<'a>(
     params: Option<&FormalParameters<'a>>,
     body: &[Statement<'a>],
 ) -> Option<String> {
-    let (declared_at, alias) = body.iter().find_map(|statement| {
-        let Statement::VariableDeclaration(declaration) = statement else {
-            return None;
-        };
-        let [declarator] = declaration.declarations.as_slice() else {
-            return None;
-        };
-        match (&declarator.id, &declarator.init) {
-            (BindingPattern::BindingIdentifier(name), Some(Expression::Identifier(init)))
-                if declaration.kind == VariableDeclarationKind::Var
-                    && init.name == ARGUMENTS
-                    && name.name != ARGUMENTS =>
-            {
-                Some((declarator.span.end, name.name.as_str()))
-            }
-            _ => None,
-        }
-    })?;
+    let (declared_at, alias) = alias_declaration(body)?;
     let mut uses = AliasUses {
         alias,
         declared_at,

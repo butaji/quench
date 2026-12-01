@@ -23,44 +23,58 @@ fn body(
     }
 }
 
+fn summing_body() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    let set = |local_index| LocalSet { local_index };
+    body(
+        0,
+        vec![ValType::I32, ValType::I32],
+        vec![
+            Block {
+                blockty: wasmparser::BlockType::Empty,
+            },
+            Loop {
+                blockty: wasmparser::BlockType::Empty,
+            },
+            get(1),
+            get(0),
+            I32GeS,
+            BrIf { relative_depth: 1 },
+            get(2),
+            get(1),
+            I32Add,
+            set(2),
+            get(1),
+            I32Const { value: 1 },
+            I32Add,
+            set(1),
+            Br { relative_depth: 0 },
+            End,
+            End,
+            get(2),
+            End,
+        ],
+    )
+}
+
+fn summing_types() -> WasmTypes {
+    WasmTypes::from_functions([
+        FuncType::new([ValType::I32], [ValType::I32]),
+        FuncType::new([ValType::I32, ValType::I32], [ValType::I32]),
+        FuncType::new([ValType::I64, ValType::I64], [ValType::I64]),
+    ])
+}
+
 /// Function 0 sums `0..n` in a loop; function 1 divides signed; function 2 is `rotl(a * b, a)`
 /// on i64; function 3 counts the set bits of `n` and tests it for zero.
 fn module() -> quench_runtime::WasmModule {
     use Operator::*;
     let get = |local_index| LocalGet { local_index };
-    let set = |local_index| LocalSet { local_index };
     Engine::lower_wasm_module_with_tables(
         "stitched",
         [
-            body(
-                0,
-                vec![ValType::I32, ValType::I32],
-                vec![
-                    Block {
-                        blockty: wasmparser::BlockType::Empty,
-                    },
-                    Loop {
-                        blockty: wasmparser::BlockType::Empty,
-                    },
-                    get(1),
-                    get(0),
-                    I32GeS,
-                    BrIf { relative_depth: 1 },
-                    get(2),
-                    get(1),
-                    I32Add,
-                    set(2),
-                    get(1),
-                    I32Const { value: 1 },
-                    I32Add,
-                    set(1),
-                    Br { relative_depth: 0 },
-                    End,
-                    End,
-                    get(2),
-                    End,
-                ],
-            ),
+            summing_body(),
             body(1, vec![], vec![get(0), get(1), I32DivS, End]),
             body(
                 2,
@@ -81,11 +95,7 @@ fn module() -> quench_runtime::WasmModule {
                 ],
             ),
         ],
-        &WasmTypes::from_functions([
-            FuncType::new([ValType::I32], [ValType::I32]),
-            FuncType::new([ValType::I32, ValType::I32], [ValType::I32]),
-            FuncType::new([ValType::I64, ValType::I64], [ValType::I64]),
-        ]),
+        &summing_types(),
         &[],
         &[],
         &[],
@@ -200,6 +210,15 @@ fn a_stitched_function_computes_and_traps_as_the_interpreter() {
     let module = module();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::SystemHost);
     let instance = vm.instantiate_wasm_module(&module).unwrap();
+    sum_and_divide_agree(&mut vm, &module, &instance);
+    wide_and_bits_agree(&mut vm, &module, &instance);
+}
+
+fn sum_and_divide_agree(
+    mut vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    instance: &quench_runtime::WasmInstance,
+) {
     let (_sum_code, sum) = stitched(&vm, &module, 0);
     for n in [0, 1, 10, 1000, -5] {
         assert_eq!(
@@ -222,6 +241,13 @@ fn a_stitched_function_computes_and_traps_as_the_interpreter() {
             "{a} / {b}"
         );
     }
+}
+
+fn wide_and_bits_agree(
+    mut vm: &mut Vm,
+    module: &quench_runtime::WasmModule,
+    instance: &quench_runtime::WasmInstance,
+) {
     let (_wide_code, wide) = stitched(&vm, &module, 2);
     for (a, b) in [(3_i64, 5_i64), (-1, i64::MAX), (0x1234_5678_9abc, 77)] {
         let words = [a as u64, b as u64];
@@ -246,6 +272,29 @@ fn a_stitched_function_computes_and_traps_as_the_interpreter() {
     }
 }
 
+fn memory_module_body_0() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    let at = |offset, align| wasmparser::MemArg {
+        align,
+        max_align: align,
+        offset,
+        memory: 0,
+    };
+    body(
+        0,
+        vec![],
+        vec![
+            get(0),
+            get(1),
+            I64Store { memarg: at(8, 3) },
+            get(0),
+            I64Load16S { memarg: at(8, 1) },
+            End,
+        ],
+    )
+}
+
 /// Function 0 stores an i64 at `addr + 8` and loads its low 16 bits back sign-extended;
 /// function 1 loads the byte at `addr`; one page of memory.
 fn memory_module() -> quench_runtime::WasmModule {
@@ -260,18 +309,7 @@ fn memory_module() -> quench_runtime::WasmModule {
     Engine::lower_wasm_module_with_tables(
         "stitched-memory",
         [
-            body(
-                0,
-                vec![],
-                vec![
-                    get(0),
-                    get(1),
-                    I64Store { memarg: at(8, 3) },
-                    get(0),
-                    I64Load16S { memarg: at(8, 1) },
-                    End,
-                ],
-            ),
+            memory_module_body_0(),
             body(1, vec![], vec![get(0), I32Load8U { memarg: at(0, 0) }, End]),
         ],
         &WasmTypes::from_functions([
@@ -295,56 +333,68 @@ fn memory_module() -> quench_runtime::WasmModule {
     .unwrap()
 }
 
-/// Function 0 is `a * b + 0.5` on f64, then `floor` and a compare-select of the larger of it and
-/// `b`; function 1 is f32 `sqrt(a) - b` promoted to f64; function 2 traps unreachable when `a` is 0.
-fn float_module() -> quench_runtime::WasmModule {
+fn float_module_body_0() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
     use Operator::*;
     let get = |local_index| LocalGet { local_index };
     let half = F64Const {
         value: wasmparser::Ieee64::from(0.5_f64),
     };
+    body(
+        0,
+        vec![ValType::F64],
+        vec![
+            get(0),
+            get(1),
+            F64Mul,
+            half,
+            F64Add,
+            F64Floor,
+            LocalTee { local_index: 2 },
+            get(1),
+            get(2),
+            get(1),
+            F64Gt,
+            Select,
+            End,
+        ],
+    )
+}
+
+fn float_module_body_2() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    body(
+        2,
+        vec![],
+        vec![
+            get(0),
+            I32Eqz,
+            If {
+                blockty: wasmparser::BlockType::Empty,
+            },
+            Unreachable,
+            End,
+            get(0),
+            End,
+        ],
+    )
+}
+
+/// Function 0 is `a * b + 0.5` on f64, then `floor` and a compare-select of the larger of it and
+/// `b`; function 1 is f32 `sqrt(a) - b` promoted to f64; function 2 traps unreachable when `a` is 0.
+fn float_module() -> quench_runtime::WasmModule {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
     Engine::lower_wasm_module_with_tables(
         "stitched-float",
         [
-            body(
-                0,
-                vec![ValType::F64],
-                vec![
-                    get(0),
-                    get(1),
-                    F64Mul,
-                    half,
-                    F64Add,
-                    F64Floor,
-                    LocalTee { local_index: 2 },
-                    get(1),
-                    get(2),
-                    get(1),
-                    F64Gt,
-                    Select,
-                    End,
-                ],
-            ),
+            float_module_body_0(),
             body(
                 1,
                 vec![],
                 vec![get(0), F32Sqrt, get(1), F32Sub, F64PromoteF32, End],
             ),
-            body(
-                2,
-                vec![],
-                vec![
-                    get(0),
-                    I32Eqz,
-                    If {
-                        blockty: wasmparser::BlockType::Empty,
-                    },
-                    Unreachable,
-                    End,
-                    get(0),
-                    End,
-                ],
-            ),
+            float_module_body_2(),
         ],
         &WasmTypes::from_functions([
             FuncType::new([ValType::F64, ValType::F64], [ValType::F64]),
@@ -359,10 +409,7 @@ fn float_module() -> quench_runtime::WasmModule {
     .unwrap()
 }
 
-/// Function 0 fills `c` bytes at `a` with `b` and returns the memory's size in pages plus the
-/// byte at `a`; function 1 copies `c` bytes from `b` to `a` (overlap allowed) and returns the
-/// byte at `a + c - 1`; one page of memory.
-fn bulk_module() -> quench_runtime::WasmModule {
+fn bulk_module_body_0() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
     use Operator::*;
     let get = |local_index| LocalGet { local_index };
     let at = |offset| wasmparser::MemArg {
@@ -371,43 +418,59 @@ fn bulk_module() -> quench_runtime::WasmModule {
         offset,
         memory: 0,
     };
+    body(
+        0,
+        vec![],
+        vec![
+            get(0),
+            get(1),
+            get(2),
+            MemoryFill { mem: 0 },
+            MemorySize { mem: 0 },
+            get(0),
+            I32Load8U { memarg: at(0) },
+            I32Add,
+            End,
+        ],
+    )
+}
+
+fn bulk_module_body_1() -> WasmFunctionBody<Vec<Result<Operator<'static>, BinaryReaderError>>> {
+    use Operator::*;
+    let get = |local_index| LocalGet { local_index };
+    let at = |offset| wasmparser::MemArg {
+        align: 0,
+        max_align: 0,
+        offset,
+        memory: 0,
+    };
+    body(
+        0,
+        vec![],
+        vec![
+            get(0),
+            get(1),
+            get(2),
+            MemoryCopy {
+                dst_mem: 0,
+                src_mem: 0,
+            },
+            get(0),
+            get(2),
+            I32Add,
+            I32Load8U { memarg: at(0) },
+            End,
+        ],
+    )
+}
+
+/// Function 0 fills `c` bytes at `a` with `b` and returns the memory's size in pages plus the
+/// byte at `a`; function 1 copies `c` bytes from `b` to `a` (overlap allowed) and returns the
+/// byte at `a + c - 1`; one page of memory.
+fn bulk_module() -> quench_runtime::WasmModule {
     Engine::lower_wasm_module_with_tables(
         "stitched-bulk",
-        [
-            body(
-                0,
-                vec![],
-                vec![
-                    get(0),
-                    get(1),
-                    get(2),
-                    MemoryFill { mem: 0 },
-                    MemorySize { mem: 0 },
-                    get(0),
-                    I32Load8U { memarg: at(0) },
-                    I32Add,
-                    End,
-                ],
-            ),
-            body(
-                0,
-                vec![],
-                vec![
-                    get(0),
-                    get(1),
-                    get(2),
-                    MemoryCopy {
-                        dst_mem: 0,
-                        src_mem: 0,
-                    },
-                    get(0),
-                    get(2),
-                    I32Add,
-                    I32Load8U { memarg: at(0) },
-                    End,
-                ],
-            ),
-        ],
+        [bulk_module_body_0(), bulk_module_body_1()],
         &WasmTypes::from_functions([FuncType::new(
             [ValType::I32, ValType::I32, ValType::I32],
             [ValType::I32],

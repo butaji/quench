@@ -2,13 +2,8 @@
 
 use super::*;
 
-/// A lane body whose activation holds an environment runs it natively: its own locals
-/// (`LoadEnvLocal`/`StoreEnvLocal`) and the closure over them (`MakeClosure`), which
-/// materializes the environment the body then keeps reading and writing. The values are the
-/// interpreter's, before and after the environment is made.
-#[test]
-fn lane_bodies_run_environment_activations() {
-    let source = r#"
+/// The program source of `lane_bodies_run_environment_activations`.
+const LANE_BODIES_RUN_ENVIRONMENT_ACTIVATIONS_SOURCE: &str = r#"
       function counter(start) {
         let value = start;
         const bump = () => { value = value + 1; };
@@ -20,31 +15,15 @@ fn lane_bodies_run_environment_activations() {
       for (let calls = 0; calls < 3000; calls++) total = (total + counter(calls)) | 0;
       print(total);
     "#;
-    let interpreted = printed(
-        source,
-        "lane-env-activation.js",
-        crate::ExecutionMode::Interpreted,
-        false,
-    );
-    assert_eq!(interpreted.len(), 1);
-    assert_eq!(
-        printed(
-            source,
-            "lane-env-activation.js",
-            crate::ExecutionMode::Compiled,
-            true
-        ),
-        interpreted
-    );
-    assert_eq!(
-        printed(
-            source,
-            "lane-env-activation.js",
-            crate::ExecutionMode::Compiled,
-            false
-        ),
-        interpreted
-    );
+
+/// A lane body whose activation holds an environment runs it natively: its own locals
+/// (`LoadEnvLocal`/`StoreEnvLocal`) and the closure over them (`MakeClosure`), which
+/// materializes the environment the body then keeps reading and writing. The values are the
+/// interpreter's, before and after the environment is made.
+#[test]
+fn lane_bodies_run_environment_activations() {
+    let source = LANE_BODIES_RUN_ENVIRONMENT_ACTIVATIONS_SOURCE;
+    assert_modes_agree(source, "lane-env-activation.js");
 }
 
 /// The `kept` text of `lane_bodies_read_their_arguments_binding`.
@@ -122,11 +101,7 @@ fn lane_bodies_read_their_arguments_binding() {
     );
 }
 
-/// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's
-/// length in the lane (`regexp_calls`): the interpreter's values over ASCII and non-ASCII
-/// subjects, a literal and a `$` template, a match and none.
-#[test]
-fn a_replace_read_only_for_its_length_matches_the_interpreter() {
+fn replace_length_source() -> &'static str {
     let source = r#"
       var inputs = ["abcabc", "xyz", "h\u00e9llo w\u00f6rld", "aaaa"];
       var total = 0;
@@ -137,31 +112,16 @@ fn a_replace_read_only_for_its_length_matches_the_interpreter() {
       }
       print(total);
     "#;
-    let interpreted = printed(
-        source,
-        "replace-length.js",
-        crate::ExecutionMode::Interpreted,
-        false,
-    );
-    assert_eq!(interpreted.len(), 1);
-    assert_eq!(
-        printed(
-            source,
-            "replace-length.js",
-            crate::ExecutionMode::Compiled,
-            true
-        ),
-        interpreted
-    );
-    assert_eq!(
-        printed(
-            source,
-            "replace-length.js",
-            crate::ExecutionMode::Compiled,
-            false
-        ),
-        interpreted
-    );
+    source
+}
+
+/// `String.prototype.replace(...).length` whose string nothing else reads takes the replacement's
+/// length in the lane (`regexp_calls`): the interpreter's values over ASCII and non-ASCII
+/// subjects, a literal and a `$` template, a match and none.
+#[test]
+fn a_replace_read_only_for_its_length_matches_the_interpreter() {
+    let source = replace_length_source();
+    assert_modes_agree(source, "replace-length.js");
 }
 
 /// A loop over a typed array runs as a b-jit region whose element and `length` rows read the typed view its entry
@@ -203,4 +163,19 @@ fn a_loop_over_a_typed_array_runs_as_a_base_region_that_never_leaves() {
         );
         assert!(run.outcome.answer.is_some());
     }
+}
+
+/// Requires the interpreter, the compiled run with its lane body and the compiled run without it
+/// to print the same answer, which must be one line.
+fn assert_modes_agree(source: &str, name: &str) {
+    let interpreted = printed(source, name, crate::ExecutionMode::Interpreted, false);
+    assert_eq!(interpreted.len(), 1);
+    assert_eq!(
+        printed(source, name, crate::ExecutionMode::Compiled, true),
+        interpreted
+    );
+    assert_eq!(
+        printed(source, name, crate::ExecutionMode::Compiled, false),
+        interpreted
+    );
 }

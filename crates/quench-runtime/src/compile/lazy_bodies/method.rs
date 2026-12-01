@@ -190,9 +190,7 @@ impl Compiler<'_> {
                 },
             )
         });
-        if let Some(stub) = self.functions.get_mut(id) {
-            stub.length = Self::formal_length(&method.value.params) as u16;
-        }
+        self.set_stub_length(id, &method.value.params);
         id
     }
 }

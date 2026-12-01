@@ -32,6 +32,19 @@ pub(crate) fn guessed_fields(
     if owners.is_empty() && inherited.is_empty() {
         return Vec::new();
     }
+    let sites = guessed_sites(program, unit, facts, &owners, &inherited, symbols);
+    trace_unguessed(program, unit, &owners, &inherited, &sites);
+    lane_region::flat_table(sites)
+}
+
+fn guessed_sites(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    facts: &AotFacts,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    symbols: &mut SymbolTable,
+) -> Vec<(usize, Vec<NativeFieldLoad>)> {
     let sites: Vec<(usize, Vec<NativeFieldLoad>)> = unit
         .instructions
         .iter()
@@ -41,20 +54,8 @@ pub(crate) fn guessed_fields(
             // scheduler's `queue` method) guesses both: a read of either receiver finds its arm.
             let (read, stored) = GuardAccess::of_field(facts.field_type(atom));
             let access = if store { stored } else { read };
-            let own = owners.get(&atom).map(|owners| {
-                owners
-                    .iter()
-                    .map(|&owner| guessed_load(program, owner, access, &mut *symbols))
-                    .collect::<Option<Vec<_>>>()
-            });
-            let held = inherited.get(&atom).filter(|_| !store).map(|holders| {
-                holders
-                    .iter()
-                    .map(|&(function, slot, len)| {
-                        guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)
-                    })
-                    .collect::<Option<Vec<_>>>()
-            });
+            let own = own_loads(program, owners, atom, access, &mut *symbols);
+            let held = held_loads(program, inherited, atom, store, &mut *symbols);
             let loads: Vec<NativeFieldLoad> = match (own, held) {
                 (None, None) => return None,
                 (own, held) => own
@@ -72,6 +73,16 @@ pub(crate) fn guessed_fields(
             Some((usize::from(site), loads))
         })
         .collect();
+    sites
+}
+
+fn trace_unguessed(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    sites: &[(usize, Vec<NativeFieldLoad>)],
+) {
     if quench_runtime::trace::Channel::AotLanes.on() {
         let unguessed: Vec<_> = unit
             .instructions
@@ -87,7 +98,6 @@ pub(crate) fn guessed_fields(
             inherited.len()
         );
     }
-    lane_region::flat_table(sites)
 }
 
 /// The name, field-cache site and kind (a store) of each named field access of `instruction`: a
@@ -215,6 +225,28 @@ fn guessed_holder_load(
     else {
         return None;
     };
+    let (receiver, holder) = holder_recipes(prototype, constructor, &fields, atom);
+    let symbolic = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
+    let receiver = symbols
+        .guard_shape(receiver, 0, GuardAccess::Inherited)
+        .filter(|key| *key < symbolic)?;
+    let holder = symbols
+        .guard_shape(holder, slot, GuardAccess::Holder)
+        .filter(|key| *key < symbolic)?;
+    Some(holder_field_load(
+        symbolic | receiver,
+        symbolic | holder,
+        slot,
+        len,
+    ))
+}
+
+fn holder_recipes(
+    prototype: u32,
+    constructor: u32,
+    fields: &[u32],
+    atom: u32,
+) -> (ShapeRecipe, ShapeRecipe) {
     let receiver = ShapeRecipe {
         prototype: Some(prototype),
         constructor: Some(constructor),
@@ -225,26 +257,7 @@ fn guessed_holder_load(
         constructor: None,
         fields: Box::new([(atom, 0)]),
     };
-    let symbolic = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
-    let receiver = symbols
-        .guard_shape(receiver, 0, GuardAccess::Inherited)
-        .filter(|key| *key < symbolic)?;
-    let holder = symbols
-        .guard_shape(holder, slot, GuardAccess::Holder)
-        .filter(|key| *key < symbolic)?;
-    Some(NativeFieldLoad {
-        shape: symbolic | receiver,
-        holder: Some(symbolic | holder),
-        slot,
-        storage_len: len,
-        storage: None,
-        ty: quench_runtime::typed_ir::Type::ANY,
-        inherited: None,
-        function_shape: false,
-        raw_double: false,
-        formed: None,
-        holder_id: None,
-    })
+    (receiver, holder)
 }
 
 /// The load of `slot` of the shape a construction of `function` makes, its guard named by symbol:
@@ -286,4 +299,55 @@ fn guessed_load(
         formed: None,
         holder_id: None,
     })
+}
+
+/// The loads of the own holders of field `atom` under `access`: each construction's guess, where every one has one.
+fn own_loads(
+    program: &ResidualProgram,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    atom: u32,
+    access: GuardAccess,
+    symbols: &mut SymbolTable,
+) -> Option<Option<Vec<NativeFieldLoad>>> {
+    owners.get(&atom).map(|owners| {
+        owners
+            .iter()
+            .map(|&owner| guessed_load(program, owner, access, &mut *symbols))
+            .collect::<Option<Vec<_>>>()
+    })
+}
+
+/// The loads of the prototype holders of field `atom`, for a read (not a store) of it.
+fn held_loads(
+    program: &ResidualProgram,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    atom: u32,
+    store: bool,
+    symbols: &mut SymbolTable,
+) -> Option<Option<Vec<NativeFieldLoad>>> {
+    inherited.get(&atom).filter(|_| !store).map(|holders| {
+        holders
+            .iter()
+            .map(|&(function, slot, len)| {
+                guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)
+            })
+            .collect::<Option<Vec<_>>>()
+    })
+}
+
+/// The load of a field a prototype holds: its shape and holder, the holder's own storage slot and length.
+fn holder_field_load(shape: u32, holder: u32, slot: u16, storage_len: usize) -> NativeFieldLoad {
+    NativeFieldLoad {
+        shape,
+        holder: Some(holder),
+        slot,
+        storage_len,
+        storage: None,
+        ty: quench_runtime::typed_ir::Type::ANY,
+        inherited: None,
+        function_shape: false,
+        raw_double: false,
+        formed: None,
+        holder_id: None,
+    }
 }

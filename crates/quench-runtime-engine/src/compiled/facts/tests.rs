@@ -10,15 +10,7 @@ mod native_calls;
 #[path = "tests/overflow_proofs.rs"]
 mod overflow_proofs;
 
-fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
-    let program = quench_runtime::Engine::specialize(
-        &format!("function loop(n,flag,seed){{{body}}}"),
-        "inductive.js",
-    )
-    .unwrap();
-    let function = program.function(1);
-    let instructions: Vec<_> = function.instructions().collect();
-    let leaders = super::super::lane_region::leaders(&instructions);
+fn loop_span(instructions: &[quench_runtime::bytecode::WideInstruction]) -> (usize, usize) {
     let edges: Vec<_> = instructions
         .iter()
         .enumerate()
@@ -39,14 +31,63 @@ fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
         .map(|(_, pc)| *pc)
         .max()
         .unwrap();
-    // These fixtures initialize the tested homes from their third input.
-    // Promoted locals need not retain debugger names in the bytecode.
-    let homes: Vec<_> = instructions[..header]
+    (header, back)
+}
+
+fn initializing_homes(
+    instructions: &[quench_runtime::bytecode::WideInstruction],
+    header: usize,
+    count: usize,
+) -> Vec<Register> {
+    instructions[..header]
         .iter()
         .filter(|instruction| instruction.op().is_move() && instruction.register_b() == 2)
         .map(|instruction| instruction.result_register())
-        .take(names.len())
-        .collect();
+        .take(count)
+        .collect()
+}
+
+fn candidate_homes(size: usize, homes: &[Register]) -> quench_runtime::dataflow::BitSet {
+    let mut candidates: quench_runtime::dataflow::BitSet =
+        quench_runtime::dataflow::BitSet::with_capacity(size);
+    for register in homes {
+        candidates.insert(usize::from(*register));
+    }
+    candidates
+}
+
+fn overflow_steps(instructions: &[quench_runtime::bytecode::WideInstruction]) -> Vec<usize> {
+    use quench_runtime::vm::operations::NumberArithmetic;
+    instructions
+        .iter()
+        .enumerate()
+        .filter(|(_, instruction)| {
+            instruction.op().class().eq(&Class::IncDec)
+                || (instruction.op().js_denotation()
+                    == quench_runtime::bytecode::JsDenotation::NumericBinary
+                    && NumberArithmetic::from_js_instruction(
+                        instruction.op(),
+                        instruction.binary_operator(),
+                    )
+                    .is_some())
+        })
+        .map(|(pc, _)| pc)
+        .collect()
+}
+
+fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
+    let program = quench_runtime::Engine::specialize(
+        &format!("function loop(n,flag,seed){{{body}}}"),
+        "inductive.js",
+    )
+    .unwrap();
+    let function = program.function(1);
+    let instructions: Vec<_> = function.instructions().collect();
+    let leaders = super::super::lane_region::leaders(&instructions);
+    let (header, back) = loop_span(&instructions);
+    // These fixtures initialize the tested homes from their third input.
+    // Promoted locals need not retain debugger names in the bytecode.
+    let homes = initializing_homes(&instructions, header, names.len());
     assert_eq!(
         homes.len(),
         names.len(),
@@ -54,11 +95,7 @@ fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
         program.disassemble()
     );
     let mut initial = vec![Type::ANY; usize::from(function.registers)];
-    let mut candidates: quench_runtime::dataflow::BitSet =
-        quench_runtime::dataflow::BitSet::with_capacity(initial.len());
-    for register in &homes {
-        candidates.insert(usize::from(*register));
-    }
+    let candidates = candidate_homes(initial.len(), &homes);
     inductive_int32(
         &mut initial,
         candidates,
@@ -119,7 +156,6 @@ fn overflow_proofs_entered(
     input: Type,
     entering: &[(Register, IntRange)],
 ) -> (Vec<usize>, Vec<usize>) {
-    use quench_runtime::vm::operations::NumberArithmetic;
     let program = quench_runtime::Engine::specialize(source, "ranges.js").unwrap();
     let function = program.function(1);
     let instructions: Vec<_> = function.instructions().collect();
@@ -146,26 +182,28 @@ fn overflow_proofs_entered(
             free.push(pc);
         }
     });
-    let steps = instructions
-        .iter()
-        .enumerate()
-        .filter(|(_, instruction)| {
-            instruction.op().class().eq(&Class::IncDec)
-                || (instruction.op().js_denotation()
-                    == quench_runtime::bytecode::JsDenotation::NumericBinary
-                    && NumberArithmetic::from_js_instruction(
-                        instruction.op(),
-                        instruction.binary_operator(),
-                    )
-                    .is_some())
-        })
-        .map(|(pc, _)| pc)
-        .collect();
+    let steps = overflow_steps(&instructions);
     (free, steps)
 }
 
 fn overflow_proofs(source: &str) -> (Vec<usize>, Vec<usize>) {
     overflow_proofs_entered(source, Type::ANY, &[])
+}
+
+fn get_index_reads(
+    instructions: &[quench_runtime::bytecode::WideInstruction],
+    byte: Type,
+) -> Vec<ObservedRead> {
+    instructions
+        .iter()
+        .enumerate()
+        .filter(|(_, instruction)| instruction.op().is_get_index())
+        .map(|(pc, _)| ObservedRead {
+            pc,
+            ty: byte,
+            kind: None,
+        })
+        .collect()
 }
 
 #[test]
@@ -182,16 +220,7 @@ fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
     let byte = quench_runtime::staged::typed_elements::NativeKind::new(Kind::Uint8)
         .unwrap()
         .element_type();
-    let reads: Vec<ObservedRead> = instructions
-        .iter()
-        .enumerate()
-        .filter(|(_, instruction)| instruction.op().is_get_index())
-        .map(|(pc, _)| ObservedRead {
-            pc,
-            ty: byte,
-            kind: None,
-        })
-        .collect();
+    let reads = get_index_reads(&instructions, byte);
     assert!(!reads.is_empty());
     let initial = vec![Type::ANY; usize::from(function.registers)];
     let text = Text {
@@ -214,6 +243,10 @@ fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
             loaded.push(point.types[usize::from(instructions[read.pc].result_register())]);
         }
     });
+    assert_int32_loaded(&loaded, byte);
+}
+
+fn assert_int32_loaded(loaded: &[Type], byte: Type) {
     assert!(
         !loaded.is_empty() && loaded.iter().all(|ty| *ty == byte),
         "{loaded:?}"

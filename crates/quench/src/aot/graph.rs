@@ -15,6 +15,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod builtins;
+use builtins::*;
 mod loader_bindings;
 use loader_bindings::{Base, LoaderBindings};
 
@@ -563,9 +565,7 @@ fn record_specifier(
     kind: RequestKind,
 ) -> Result<(), String> {
     if commonjs::is_builtin_specifier(&specifier) {
-        if matches!(kind, RequestKind::Load) {
-            graph.builtins.insert(specifier);
-        }
+        record_builtin(graph, specifier, kind);
         return Ok(());
     }
     let directory = path.parent().ok_or("module has no parent directory")?;

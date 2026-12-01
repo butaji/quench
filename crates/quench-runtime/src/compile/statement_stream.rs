@@ -241,13 +241,8 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn streamed_body(&mut self, body: StreamedBody) -> bool {
         let text = &self.owner.text[body.start as usize..body.end as usize];
         let allocator = oxc_allocator::Allocator::with_capacity(STREAM_ARENA);
-        let options = oxc_parser::ParseOptions {
-            inherited_strict: body.strict,
-            allow_return_outside_function: true,
-            ..Default::default()
-        };
         let mut stream = oxc_parser::Parser::new(&allocator, text, self.owner.source_type)
-            .with_options(options)
+            .with_options(body_stream_options(body.strict))
             .statement_stream();
         let mut shift = super::replay::ShiftSpans(body.start);
         let mut last_end = body.start;
@@ -278,5 +273,15 @@ impl FunctionCompiler<'_, '_> {
                 oxc_parser::StreamStep::Failed => return false,
             }
         }
+    }
+}
+
+/// The parse options of a streamed function body: its inherited strictness, and a `return`
+/// allowed at its top level.
+fn body_stream_options(strict: bool) -> oxc_parser::ParseOptions {
+    oxc_parser::ParseOptions {
+        inherited_strict: strict,
+        allow_return_outside_function: true,
+        ..Default::default()
     }
 }

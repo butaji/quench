@@ -7,10 +7,14 @@
 //! nothing to the program: each table entry the function makes already exists at the index
 //! the replay reaches, and each function nested in it already has its id and its range.
 
+#[cfg(feature = "verify-replay")]
+mod method_entries;
 mod recompile;
 mod verify_replay;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
+#[cfg(feature = "verify-replay")]
+use method_entries::method_site_entries;
 #[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
@@ -1033,23 +1037,7 @@ fn replay_entries(
         }
     }
     written(&mut entries, "constants", &compiler.constants);
-    // A replay keeps no method-site table of its own; the program's are flattened.
-    for (index, value) in compiler.method_sites.written() {
-        let loaded = program.method_sites.get(index).map_or_else(
-            || "<none>".to_owned(),
-            |site| {
-                let start = site.argument_start as usize;
-                let arguments = program.method_arguments
-                    [start..start + usize::from(site.argument_count)]
-                    .to_vec();
-                format!(
-                    "{:?}",
-                    (site.atom, site.cache, arguments, site.receiver_path.get())
-                )
-            },
-        );
-        entries.push(("method_sites", index, format!("{value:?}"), loaded));
-    }
+    method_site_entries(compiler, program, &mut entries);
     written(&mut entries, "field_sites", &compiler.field_sites);
     written(&mut entries, "object_sites", &compiler.object_sites);
     written(

@@ -86,24 +86,8 @@ fn function_rows(
 ) -> Option<WasmImageRows> {
     let function = analysis.code.function_get(index)?;
     let symbols = std::cell::RefCell::new(Vec::<Symbol>::new());
-    let name = |symbol: Symbol| -> u64 {
-        let mut symbols = symbols.borrow_mut();
-        let at = symbols
-            .iter()
-            .position(|known| *known == symbol)
-            .unwrap_or_else(|| {
-                symbols.push(symbol);
-                symbols.len() - 1
-            });
-        SYMBOL_WORDS + at as u64
-    };
     let symbolic = |value: u64| value.wrapping_sub(SYMBOL_WORDS) < SYMBOL_RANGE;
-    let callee = |callee: usize| {
-        callable
-            .get(callee)
-            .copied()?
-            .then(|| name(Symbol::EntryCell(callee as u32)))
-    };
+    let callee = |callee: usize| entry_cell_word(callable, &symbols, callee);
     let naming = wasm_world::Naming {
         constant: &|bits| !symbolic(bits),
         callee: &callee,
@@ -122,19 +106,49 @@ fn function_rows(
             &symbolic,
         )
     })?;
-    let symbols = symbols.into_inner();
-    let named = named
+    let named = named_symbols(named, symbols.into_inner())?;
+    Some(WasmImageRows {
+        code,
+        symbols: named,
+    })
+}
+
+/// The word of the entry cell of `callee` when it is `callable` here, else `None`.
+fn entry_cell_word(
+    callable: &[bool],
+    symbols: &std::cell::RefCell<Vec<Symbol>>,
+    callee: usize,
+) -> Option<u64> {
+    callable
+        .get(callee)
+        .copied()?
+        .then(|| intern_symbol(symbols, Symbol::EntryCell(callee as u32)))
+}
+
+/// The word of `symbol` in the image's symbol table `symbols`, added at the end where it is new.
+fn intern_symbol(symbols: &std::cell::RefCell<Vec<Symbol>>, symbol: Symbol) -> u64 {
+    let mut symbols = symbols.borrow_mut();
+    let at = symbols
+        .iter()
+        .position(|known| *known == symbol)
+        .unwrap_or_else(|| {
+            symbols.push(symbol);
+            symbols.len() - 1
+        });
+    SYMBOL_WORDS + at as u64
+}
+
+/// Each named offset with the symbol its word names in `symbols`, or `None` where a word names
+/// none.
+fn named_symbols(named: Vec<(usize, u64)>, symbols: Vec<Symbol>) -> Option<Vec<(usize, Symbol)>> {
+    named
         .into_iter()
         .map(|(offset, value)| {
             symbols
                 .get(usize::try_from(value - SYMBOL_WORDS).ok()?)
                 .map(|symbol| (offset, *symbol))
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some(WasmImageRows {
-        code,
-        symbols: named,
-    })
+        .collect()
 }
 
 /// Function `index`'s rows from the image of program `analysis.program`, linked for this instance's compile:

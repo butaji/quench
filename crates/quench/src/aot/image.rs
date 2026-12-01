@@ -13,6 +13,8 @@ use std::{
     process::Command,
 };
 
+mod helpers;
+use helpers::*;
 mod symbols;
 use symbols::dumped_symbol;
 
@@ -63,9 +65,7 @@ pub(super) fn stage_image(
     report: &mut Value,
 ) -> Result<(NativeImageInputs, Option<BTreeSet<u32>>, Vec<SavedWait>), String> {
     if core {
-        report["unlinked_host_operations"] = json!(0);
-        report["bootstrap"] = json!({"status": "not_required", "reason": "Variant::Core runs on the runtime's own host"});
-        return Ok((inputs, None, Vec::new()));
+        return Ok(core_stage(inputs, report));
     }
     // A program whose build-time runs wait for input before reading any resumes the run whose
     // answers hold as it starts: no entry run and no installation, so no startup snapshot.
@@ -78,10 +78,7 @@ pub(super) fn stage_image(
     // A strict image whose entry reads a process input runs it from the startup snapshot alone.
     let restored = strict && startup_held.is_some();
     // The heaps the image starts from: each saved run's, else the startup snapshot's.
-    let heaps: Vec<super::prefix::HeldOperations> = match startup_held {
-        Some(held) => vec![held],
-        None => saved.iter().map(|wait| wait.held.clone()).collect(),
-    };
+    let heaps = start_heaps(startup_held, &saved);
     let lane_opcodes = lane_opcodes_of(&heaps, !saved.is_empty());
     append_image_flags(&inputs, &saved, lane_opcodes.as_deref(), restored, graph)?;
     // An image that starts from a saved heap (a saved run's, or the startup snapshot's) starts
@@ -478,18 +475,8 @@ pub(crate) fn finish_dumps(
     let block = tls_memory.next_multiple_of(tls_align);
     let (keep_statics, keep_tls) = kept_ranges(&file, block);
     let initial = |address: u64, length: usize| initial_bytes(&file, address, length);
-    let tls_initial = |below: u64, length: usize| -> Vec<u8> {
-        let offset = block - below;
-        (0..length as u64)
-            .map(|index| {
-                let at = offset + index;
-                if at < tls_file {
-                    bytes[(tls_offset + at) as usize]
-                } else {
-                    0
-                }
-            })
-            .collect()
+    let tls_initial = |below: u64, length: usize| {
+        tls_initial_bytes(&bytes, (tls_offset, tls_file), block, below, length)
     };
     raws.iter()
         .map(|(raw, again)| {

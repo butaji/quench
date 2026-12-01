@@ -210,12 +210,14 @@ fn main() -> ExitCode {
         line_packing::report(&packed);
     }
     let violations = repeated.report() + trees.report() + settle(&oversized, &request);
+    report_violations(violations, files.len())
+}
+
+/// Prints the violation count to stderr; success when there are none.
+fn report_violations(violations: usize, files: usize) -> ExitCode {
     if violations == 0 {
         return ExitCode::SUCCESS;
     }
-    eprintln!(
-        "quench-lint: {violations} violations in {} files",
-        files.len()
-    );
+    eprintln!("quench-lint: {violations} violations in {} files", files);
     ExitCode::FAILURE
 }

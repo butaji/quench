@@ -132,27 +132,7 @@ pub(super) fn parse_debt(suite: &Suite, text: &str) -> Result<Debt, String> {
                 }
             }
             [bench, mode, metric, value] => {
-                let Some(metric) = Metric::parse(metric) else {
-                    return Err(format!(
-                        "{debt_file}: `{line}`: the metric is not score or rss"
-                    ));
-                };
-                if !MODES.contains(&mode) {
-                    return Err(format!("{debt_file}: `{line}`: unknown mode `{mode}`"));
-                }
-                let value: f64 = value
-                    .parse()
-                    .map_err(|_| format!("{debt_file}: `{line}`: the value is not a number"))?;
-                if debt
-                    .misses
-                    .insert((bench.to_owned(), mode.to_owned(), metric), value)
-                    .is_some()
-                {
-                    return Err(format!(
-                        "{debt_file}: `{bench} {mode} {}` is listed twice",
-                        metric.name()
-                    ));
-                }
+                insert_miss(&mut debt, debt_file, line, (bench, mode, metric, value))?;
             }
             _ => {
                 return Err(format!(
@@ -162,6 +142,38 @@ pub(super) fn parse_debt(suite: &Suite, text: &str) -> Result<Debt, String> {
         }
     }
     Ok(debt)
+}
+
+/// Records one `<bench> <mode> <score|rss> <value>` line of the debt list, refusing a bad metric,
+/// mode or value and a repeated entry.
+fn insert_miss(
+    debt: &mut Debt,
+    debt_file: &str,
+    line: &str,
+    (bench, mode, metric, value): (&str, &str, &str, &str),
+) -> Result<(), String> {
+    let Some(metric) = Metric::parse(metric) else {
+        return Err(format!(
+            "{debt_file}: `{line}`: the metric is not score or rss"
+        ));
+    };
+    if !MODES.contains(&mode) {
+        return Err(format!("{debt_file}: `{line}`: unknown mode `{mode}`"));
+    }
+    let value: f64 = value
+        .parse()
+        .map_err(|_| format!("{debt_file}: `{line}`: the value is not a number"))?;
+    if debt
+        .misses
+        .insert((bench.to_owned(), mode.to_owned(), metric), value)
+        .is_some()
+    {
+        return Err(format!(
+            "{debt_file}: `{bench} {mode} {}` is listed twice",
+            metric.name()
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn render_debt(header: &str, debt: &Debt) -> String {

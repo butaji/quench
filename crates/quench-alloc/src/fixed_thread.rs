@@ -98,6 +98,17 @@ fn map_stack(kept: usize, length: usize) -> bool {
         STACK.store(FREE, Ordering::Release);
         return false;
     }
+    if !make_stack_writable(length) {
+        return false;
+    }
+    KEPT_LENGTH.store(length, Ordering::Relaxed);
+    true
+}
+
+/// Makes the stack of `length` bytes read-write above its guard; on failure unmaps it and
+/// marks the fixed stack free.
+#[cfg(target_os = "linux")]
+fn make_stack_writable(length: usize) -> bool {
     let stack = (STACK_BASE + GUARD_BYTES) as *mut libc::c_void;
     // SAFETY: the range is this mapping's, above its guard.
     if unsafe {
@@ -112,7 +123,6 @@ fn map_stack(kept: usize, length: usize) -> bool {
         unmap_stack(length);
         return false;
     }
-    KEPT_LENGTH.store(length, Ordering::Relaxed);
     true
 }
 
@@ -127,6 +137,18 @@ fn unmap_stack(length: usize) {
 /// Creates a thread named `name` running `body` on `stack`, whose `length - GUARD_BYTES` bytes
 /// are the usable stack, and joins it. `Ok(false)`: `body` panicked. `Err(body)`: the thread
 /// cannot start, and the stack is released.
+/// The entry point of a fixed thread: runs the leaked `body` and returns whether it finished.
+#[cfg(target_os = "linux")]
+extern "C" fn thread_start(argument: *mut libc::c_void) -> *mut libc::c_void {
+    // SAFETY: `spawn_on_stack` passes a leaked `Box<Box<dyn FnOnce() + Send>>` and keeps
+    // nothing of it.
+    let body = unsafe { Box::from_raw(argument.cast::<Box<dyn FnOnce() + Send>>()) };
+    local_start::release();
+    // A panic must not unwind into the C library's frames.
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*body)).is_ok();
+    finished as usize as *mut libc::c_void
+}
+
 #[cfg(target_os = "linux")]
 fn spawn_on_stack(
     name: &std::ffi::CStr,
@@ -134,15 +156,6 @@ fn spawn_on_stack(
     length: usize,
     body: Box<dyn FnOnce() + Send>,
 ) -> Result<bool, Box<dyn FnOnce() + Send>> {
-    extern "C" fn start(argument: *mut libc::c_void) -> *mut libc::c_void {
-        // SAFETY: `spawn_on_stack` passes a leaked `Box<Box<dyn FnOnce() + Send>>` and keeps
-        // nothing of it.
-        let body = unsafe { Box::from_raw(argument.cast::<Box<dyn FnOnce() + Send>>()) };
-        local_start::release();
-        // A panic must not unwind into the C library's frames.
-        let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(*body)).is_ok();
-        finished as usize as *mut libc::c_void
-    }
     let argument = Box::into_raw(Box::new(body)).cast::<libc::c_void>();
     // SAFETY: the attribute lives across the create; the stack outlives the thread, which
     // is joined before the stack is unmapped.
@@ -152,7 +165,7 @@ fn spawn_on_stack(
         libc::pthread_attr_setstack(&mut attributes, stack, length - GUARD_BYTES);
         let mut thread: libc::pthread_t = 0;
         let local = local_start::hold();
-        let created = libc::pthread_create(&mut thread, &attributes, start, argument);
+        let created = libc::pthread_create(&mut thread, &attributes, thread_start, argument);
         local_start::restore(local);
         libc::pthread_attr_destroy(&mut attributes);
         if created != 0 {

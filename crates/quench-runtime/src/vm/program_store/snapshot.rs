@@ -8,6 +8,11 @@ use crate::snapshot::{
     Reader, Snap, SnapshotError, SnapshotResult, Writer, read_list, snapshot_enum,
 };
 
+/// The snapshot tag of an `eval` origin.
+const EVAL_ORIGIN_TAG: u8 = 2;
+/// The snapshot tag of a `Function` constructor origin.
+const FUNCTION_CONSTRUCTOR_ORIGIN_TAG: u8 = 3;
+
 snapshot_enum!(program_scope: ProgramScope { Own, Global, GlobalVariables, Caller, Enclosed });
 
 impl ProgramStore {
@@ -264,6 +269,7 @@ impl ProgramStore {
 }
 
 /// The module's import table: each slot with its value or its binding.
+
 fn write_module_imports(writer: &mut Writer, module_imports: &[(u16, ModuleImport)]) {
     writer.len(module_imports.len());
     for (slot, import) in module_imports {
@@ -292,14 +298,14 @@ fn write_origin(writer: &mut Writer, origin: &CompilationOrigin) {
             writer.u32(source.raw());
         }
         CompilationOrigin::Eval { caller } => {
-            writer.u8(2);
+            writer.u8(EVAL_ORIGIN_TAG);
             writer.bool(caller.is_some());
             if let Some(caller) = caller {
                 caller.write_snapshot(writer);
             }
         }
         CompilationOrigin::FunctionConstructor { caller } => {
-            writer.u8(3);
+            writer.u8(FUNCTION_CONSTRUCTOR_ORIGIN_TAG);
             caller.write_snapshot(writer);
         }
     }
@@ -329,14 +335,14 @@ fn read_origin(reader: &mut Reader<'_>) -> SnapshotResult<CompilationOrigin> {
         1 => CompilationOrigin::SharedScript {
             source: ProgramId::from_raw(reader.u32()?),
         },
-        2 => CompilationOrigin::Eval {
+        EVAL_ORIGIN_TAG => CompilationOrigin::Eval {
             caller: if reader.bool()? {
                 Some(JsString::read_snapshot(reader)?)
             } else {
                 None
             },
         },
-        3 => CompilationOrigin::FunctionConstructor {
+        FUNCTION_CONSTRUCTOR_ORIGIN_TAG => CompilationOrigin::FunctionConstructor {
             caller: JsString::read_snapshot(reader)?,
         },
         _ => return Err(SnapshotError("invalid snapshot program origin".into())),

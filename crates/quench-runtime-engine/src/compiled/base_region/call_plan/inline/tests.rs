@@ -179,6 +179,10 @@ fn a_written_parameter_is_copied_and_each_return_moves_and_jumps_past_the_rest()
             (Kind::Move, None)
         ]
     );
+    assert_copied_parameter_row(&site);
+}
+
+fn assert_copied_parameter_row(site: &InlineSite) {
     assert_eq!(
         site.rows[0].pc, None,
         "the copy of the written parameter runs before the callee"
@@ -243,6 +247,12 @@ fn the_unreachable_implicit_return_after_a_returning_instruction_makes_no_rows()
 
 #[test]
 fn size_budget_opcode_recursion_depth_and_window_are_bounded_by_the_policy() {
+    assert_size_budget_and_opcode_refusals();
+    assert_depth_and_register_refusals();
+    assert_argument_and_identity_refusals();
+}
+
+fn assert_size_budget_and_opcode_refusals() {
     let (policy, live) = (&TierRows::Measured.table().stitch, parameters_live());
     let long = vec![WideInstruction::new(Op::Move, 2, 0, 0, 0); policy.max_instructions + 1];
     let plan = |code: &[WideInstruction], context: &mut Context| {
@@ -273,6 +283,13 @@ fn size_budget_opcode_recursion_depth_and_window_are_bounded_by_the_policy() {
         ),
         Some(Refused::Recursion)
     );
+}
+
+fn assert_depth_and_register_refusals() {
+    let (policy, live) = (&TierRows::Measured.table().stitch, parameters_live());
+    let plan = |code: &[WideInstruction], context: &mut Context| {
+        InlineSite::plan(&SHAPE, &facts(), &callee(code, &HOMES, &live), context).err()
+    };
     let mut deep = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
     deep.chain
         .extend((0..policy.max_depth as u32).map(|function| function + CALLEE + 1));
@@ -280,6 +297,10 @@ fn size_budget_opcode_recursion_depth_and_window_are_bounded_by_the_policy() {
     let mut high = Context::root(CALLER, BASE, &TierRows::Measured.table().stitch);
     high.top = high.limit;
     assert_eq!(plan(&sum(), &mut high), Some(Refused::Registers));
+}
+
+fn assert_argument_and_identity_refusals() {
+    let live = parameters_live();
     let (few, code) = ([HOMES[0], (2, 2)], sum());
     let missing = Callee {
         homes: &few,

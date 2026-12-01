@@ -177,7 +177,26 @@ impl Facts {
         if replay.leaves.is_some_and(|leaves| pc > leaves) {
             return Type::ANY;
         }
-        // Extend the replay to `pc` (or the end of the code), so each instruction runs once.
+        if !self.extend_replay(replay, pc, instructions, (constants, written, native_calls)) {
+            return Type::ANY;
+        }
+        let index = usize::from(register);
+        if index >= registers {
+            return Type::ANY;
+        }
+        replay.rows[(pc.min(replay.next) - start) * registers + index]
+    }
+
+    /// Extends `replay` to `pc` (or the end of the code), running each instruction once. `false`
+    /// where an instruction leaves before `pc`, which then ends the replay at that instruction.
+    fn extend_replay(
+        &self,
+        replay: &mut Replay,
+        pc: usize,
+        instructions: &[WideInstruction],
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+    ) -> bool {
+        let registers = self.registers;
         while replay.next < pc.min(instructions.len()) {
             let at = replay.next;
             let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
@@ -194,16 +213,12 @@ impl Facts {
                 Flow::Leaves
             ) {
                 replay.leaves = Some(at);
-                return Type::ANY;
+                return false;
             }
             replay.rows.extend_from_slice(&types);
             replay.next += 1;
         }
-        let index = usize::from(register);
-        if index >= registers {
-            return Type::ANY;
-        }
-        replay.rows[(pc.min(replay.next) - start) * registers + index]
+        true
     }
 
     /// Project each definition in `body`'s post-state through the same transfer as the fixed
@@ -232,31 +247,51 @@ impl Facts {
             };
             types.clear();
             types.extend_from_slice(entry);
-            for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
-                if pc != start && leaders.contains(pc) {
-                    break;
-                }
-                let flow = transfer_observed(
-                    &mut types,
-                    instruction,
-                    constants,
-                    written,
-                    native_calls,
-                    self.observed_at(pc),
+            self.replay_block(
+                start,
+                (instructions, leaders),
+                (constants, written, native_calls),
+                (&mut types, &mut visit),
+            );
+        }
+    }
+
+    /// Replays the block that begins at `start` from its entry types, which `types` holds, visiting
+    /// each definition of its instructions in order until the block ends.
+    fn replay_block(
+        &self,
+        start: usize,
+        (instructions, leaders): (&[WideInstruction], &quench_runtime::dataflow::BitSet),
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+        (types, visit): (
+            &mut smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]>,
+            &mut impl FnMut(usize, Register, Type),
+        ),
+    ) {
+        for (pc, instruction) in instructions.iter().copied().enumerate().skip(start) {
+            if pc != start && leaders.contains(pc) {
+                break;
+            }
+            let flow = transfer_observed(
+                types,
+                instruction,
+                constants,
+                written,
+                native_calls,
+                self.observed_at(pc),
+            );
+            for register in written(instruction) {
+                visit(
+                    pc,
+                    register,
+                    types
+                        .get(usize::from(register))
+                        .copied()
+                        .unwrap_or(Type::ANY),
                 );
-                for register in written(instruction) {
-                    visit(
-                        pc,
-                        register,
-                        types
-                            .get(usize::from(register))
-                            .copied()
-                            .unwrap_or(Type::ANY),
-                    );
-                }
-                if !matches!(flow, Flow::Next) {
-                    break;
-                }
+            }
+            if !matches!(flow, Flow::Next) {
+                break;
             }
         }
     }
@@ -308,369 +343,17 @@ impl Facts {
 mod lattice;
 pub(crate) use lattice::*;
 
-/// The flow of a constant load: it types its result register with the constant's type, and falls through.
-fn constant_load_flow(
-    types: &mut [Type],
-    instruction: WideInstruction,
-    constants: &[Constant],
-) -> Flow {
-    let ty = constants
-        .get(instruction.constant_index())
-        .map_or(Type::ANY, constant_type);
-    set(types, instruction.result_register(), ty);
-    Flow::Next
-}
-
-/// Applies `instruction` to `types`; returns where control goes next. A call continues where
-/// the region makes native calls (`native_calls`), past which no object keeps its shape.
-fn transfer(
-    types: &mut [Type],
-    instruction: WideInstruction,
-    operation: Option<&Operation<u64, ()>>,
-    constants: &[Constant],
-    written: &dyn Fn(WideInstruction) -> Writes,
-    native_calls: bool,
-) -> Flow {
-    if quench_runtime::staged::loads_constant(instruction.op()) {
-        return constant_load_flow(types, instruction, constants);
-    }
-    // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
-    let compares = matches!(operation, Some(Operation::CompareJump { .. }));
-    if let Some(flow) = value_flow(types, instruction, constants, operation) {
-        return flow;
-    }
-    match operation {
-        _ if super::meaning_compiled::is_numeric_binary(instruction) => {
-            binary::numeric_binary(types, instruction, constants, written)
-        }
-        _ if compares
-            && super::nullish_comparison(constants, instruction, |register| {
-                types
-                    .get(usize::from(register))
-                    .copied()
-                    .unwrap_or(Type::ANY)
-            })
-            .is_some() =>
-        {
-            Flow::To(instruction.jump_target() as usize)
-        }
-        Some(Operation::CompareJump { .. }) => compare_jump(types, instruction, constants),
-        _ => untracked_flow(types, instruction, operation, written, native_calls),
-    }
-}
-
-/// The flow of an instruction that loads a constant, copies a register or steps an integer, or
-/// `None` for any other.
-fn value_flow(
-    types: &mut [Type],
-    instruction: WideInstruction,
-    constants: &[Constant],
-    operation: Option<&Operation<u64, ()>>,
-) -> Option<Flow> {
-    Some(match operation {
-        Some(Operation::LoadConst { .. }) => {
-            let ty = constants
-                .get(instruction.constant_index())
-                .map_or(Type::ANY, constant_type);
-            set(types, instruction.result_register(), ty);
-            Flow::Next
-        }
-        Some(Operation::Move { .. }) => {
-            let source = types
-                .get(usize::from(instruction.register_b()))
-                .copied()
-                .unwrap_or(Type::ANY);
-            set(types, instruction.result_register(), source);
-            Flow::Next
-        }
-        // A dense switch's case slot: an int32 from 0 to its count, or the operand leaves.
-        Some(Operation::Number(NumberOperation::IntCase { destination, .. })) => {
-            set(types, *destination, Type::INT32);
-            Flow::Next
-        }
-        Some(Operation::Number(NumberOperation::IncDec { .. })) => {
-            // The operand is proved int32 or the instruction leaves.
-            ranges::step(types, instruction);
-            Flow::Next
-        }
-        _ => return None,
-    })
-}
-
-/// The flow of a comparison jump, with the operands it proves Numbers when they are relations.
-fn compare_jump(types: &mut [Type], instruction: WideInstruction, constants: &[Constant]) -> Flow {
-    // An equality, loose or strict, and `instanceof` decide operands of any type
-    // (`lane_region::relation`: two objects compare by identity) and prove nothing of
-    // them; every other relation compares Numbers.
-    let operands = [instruction.operand_b(), instruction.operand_c()];
-    let operand_types = operands.map(|operand| {
-        operand_type(constants, operand, |register| {
-            types
-                .get(usize::from(register))
-                .copied()
-                .unwrap_or(Type::ANY)
-        })
-    });
-    let operator = instruction.binary_operator_field();
-    // So does a relation with an operand known to hold no Number (`numberless`), which
-    // the lane decides by the interpreter's rule (`Lowering::decided_relation`).
-    let numeric = quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some()
-        && quench_runtime::vm::operations::equality_operator(operator).is_none()
-        && !operand_types.iter().any(|ty| numberless(*ty));
-    if numeric && !operand_types.iter().all(|ty| ty.is_subtype(Type::INT32)) {
-        prove_number(types, operands);
-    }
-    Flow::To(instruction.jump_target() as usize)
-}
-
-/// The flow of an instruction the typed analysis does not model: the registers it writes are
-/// unknown, and the shapes it may change are forgotten.
-fn untracked_flow(
-    types: &mut [Type],
-    instruction: WideInstruction,
-    operation: Option<&Operation<u64, ()>>,
-    written: &dyn Fn(WideInstruction) -> Writes,
-    native_calls: bool,
-) -> Flow {
-    let op = instruction.op();
-    for register in written(instruction) {
-        set(types, register, Type::ANY);
-    }
-    match op.control_flow_layout() {
-        // Any call, a construction's included (`Lowering::construct`): its result is
-        // written above, and no object keeps its shape past it.
-        ControlFlowLayout::Call if native_calls => forget_shapes(types, true),
-        // An instruction the analysis does not model continues with the registers it
-        // writes unknown, and with no object shape kept unless it cannot change one: the
-        // code after it is typed whether the lowering runs it natively or leaves at it.
-        ControlFlowLayout::Fallthrough => forget_shapes(
-            types,
-            !(matches!(
-                operation,
-                Some(Operation::GetField { .. } | Operation::SetField { .. })
-            )) && !(Operation::<u64, ()>::is_nop(instruction)
-                // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
-                || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
-                    | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
-                    | Operation::ElementWrite { .. }))),
-        ),
-        ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
-            Flow::To(instruction.jump_target() as usize)
-        }
-        ControlFlowLayout::BranchTable => Flow::Table,
-        _ => Flow::Leaves,
-    }
-}
-
-/// Continues the analysis past an instruction that may change an object's shape (`forget`): no
-/// register keeps a shape.
-fn forget_shapes(types: &mut [Type], forget: bool) -> Flow {
-    if forget {
-        for ty in types.iter_mut() {
-            *ty = ty.without_object_shape();
-        }
-    }
-    Flow::Next
-}
-
-/// The transfer of a ToNumeric or a Number's unary operator, whose operand is a Number or whose
-/// instruction leaves (`Lowering::instruction`, `Lowering::unary`); `None` for any other.
-fn unary_transfer(
-    types: &mut [Type],
-    instruction: WideInstruction,
-    operation: Option<&Operation<u64, ()>>,
-) -> Option<Flow> {
-    let op = instruction.op();
-    match operation {
-        // A Number is its own ToNumeric; an untyped operand is taken for an int32 and tested once.
-        Some(Operation::Number(NumberOperation::ToNumeric { .. }))
-            if !instruction.returns_from_frame() =>
-        {
-            let source = types
-                .get(usize::from(instruction.register_b()))
-                .copied()
-                .unwrap_or(Type::ANY);
-            let ty = if source.is_subtype(Type::NUMBER) {
-                source
-            } else {
-                Type::INT32
-            };
-            set(types, instruction.register_b(), ty);
-            set(types, instruction.result_register(), ty);
-            Some(Flow::Next)
-        }
-        _ if super::meaning_compiled::is_unary(instruction)
-            && instruction.result_flags() == 0
-            && !instruction.writes_current_this()
-            && super::meaning_compiled::is_numeric_unary(instruction)
-            && quench_runtime::vm::operations::NumberUnary::from_js_instruction(
-                op,
-                instruction.unary_operator(),
-            )
-            .is_some() =>
-        {
-            let source = instruction.register_b();
-            if !types
-                .get(usize::from(source))
-                .is_some_and(|ty| ty.is_subtype(Type::NUMBER))
-            {
-                set(types, source, Type::NUMBER);
-            }
-            set(types, instruction.result_register(), Type::NUMBER);
-            Some(Flow::Next)
-        }
-        // A null or undefined operand leaves; the operand's type is unchanged.
-        Some(Operation::RequireObjectCoercible { .. }) => Some(Flow::Next),
-        _ => None,
-    }
-}
+#[path = "facts/flow.rs"]
+mod flow;
+use flow::*;
 
 #[path = "facts/observed.rs"]
 mod observed;
 pub(crate) use self::observed::*;
 
-/// `inductive_int32` for the header contract `required`: an int32, or a Number (an
-/// accumulator that enters as an int32 or a double and every definition keeps a Number).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn inductive(
-    initial: &mut [Type],
-    mut candidates: quench_runtime::dataflow::BitSet,
-    required: Type,
-    body: std::ops::RangeInclusive<usize>,
-    instructions: &[WideInstruction],
-    leaders: &quench_runtime::dataflow::BitSet,
-    constants: &[Constant],
-    written: &dyn Fn(WideInstruction) -> Writes,
-    own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
-    native_calls: bool,
-    raises: &[Raise],
-    observed: Observed<'_>,
-) -> Option<Facts> {
-    // Each unsuccessful iteration removes at least one candidate. Compile
-    // work is bounded by candidate count, without a semantic iteration cap.
-    while !candidates.is_empty() {
-        let mut inputs = initial.to_vec();
-        for register in candidates.iter() {
-            inputs[register] = required;
-        }
-        let facts = analyze(
-            *body.start(),
-            &inputs,
-            instructions,
-            leaders,
-            constants,
-            written,
-            own_shape,
-            native_calls,
-            raises,
-            Seeds::observing(observed),
-        );
-        let mut rejected: quench_runtime::dataflow::BitSet =
-            quench_runtime::dataflow::BitSet::with_capacity(initial.len());
-        for register in candidates.iter() {
-            if !facts
-                .backedge()
-                .get(register)
-                .is_some_and(|ty| ty.is_subtype(required))
-            {
-                rejected.insert(register);
-            }
-        }
-        facts.for_each_definition(
-            instructions,
-            leaders,
-            constants,
-            written,
-            native_calls,
-            body.clone(),
-            |pc, register, ty| {
-                let index = usize::from(register);
-                if body.contains(&pc) && candidates.contains(index) && !ty.is_subtype(required) {
-                    rejected.insert(index);
-                }
-            },
-        );
-        if rejected.is_empty() {
-            initial.copy_from_slice(&inputs);
-            return Some(facts);
-        }
-        for register in rejected.iter() {
-            candidates.remove(register);
-        }
-    }
-    None
-}
-
-/// Prove int32 header contracts of inner loops by induction: each candidate (a loop header
-/// and a register) holds an int32 there when every definition in its loop's body yields one
-/// under all the contracts. Rejecting one removes it from the next iteration's hypothesis.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn loop_int32(
-    entry: usize,
-    initial: &[Type],
-    mut candidates: Vec<(Contract, std::ops::RangeInclusive<usize>)>,
-    instructions: &[WideInstruction],
-    leaders: &quench_runtime::dataflow::BitSet,
-    constants: &[Constant],
-    written: &dyn Fn(WideInstruction) -> Writes,
-    own_shape: &dyn Fn(usize) -> Option<(Register, u32)>,
-    native_calls: bool,
-    raises: &[Raise],
-    observed: Observed<'_>,
-) -> Option<Facts> {
-    while !candidates.is_empty() {
-        let contracts: Vec<Contract> = candidates.iter().map(|(contract, _)| *contract).collect();
-        let seeds = Seeds {
-            contracts: &contracts,
-            ..Seeds::observing(observed)
-        };
-        let facts = analyze(
-            entry,
-            initial,
-            instructions,
-            leaders,
-            constants,
-            written,
-            own_shape,
-            native_calls,
-            raises,
-            seeds,
-        );
-        let mut rejected = vec![false; candidates.len()];
-        let span = candidates.iter().map(|(_, body)| body);
-        let (first, last) = (
-            span.clone()
-                .map(|body| *body.start())
-                .min()
-                .unwrap_or(entry),
-            span.map(|body| *body.end()).max().unwrap_or(entry),
-        );
-        facts.for_each_definition(
-            instructions,
-            leaders,
-            constants,
-            written,
-            native_calls,
-            first..=last,
-            |pc, register, ty| {
-                for (index, ((_, candidate, required), body)) in candidates.iter().enumerate() {
-                    if *candidate == register && body.contains(&pc) && !ty.is_subtype(*required) {
-                        rejected[index] = true;
-                    }
-                }
-            },
-        );
-        if !rejected.contains(&true) {
-            return Some(facts);
-        }
-        let mut index = 0;
-        candidates.retain(|_| {
-            index += 1;
-            !rejected[index - 1]
-        });
-    }
-    None
-}
+#[path = "facts/loops.rs"]
+mod loops;
+pub(crate) use loops::{inductive, loop_int32};
 
 #[path = "facts/binary.rs"]
 pub(crate) mod binary;

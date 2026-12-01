@@ -162,17 +162,22 @@ fn allocating(pc: usize, instruction: WideInstruction, world: &World<'_>) -> Opt
         descriptor.as_ptr() as usize as u64,
         0,
     ];
+    Some(vec![allocation_row(holes)])
+}
+
+/// The row of the GC allocation callout, with its `holes`.
+fn allocation_row(holes: [u64; 5]) -> Planned {
     let name = leak(codes::wasm_name((
         codes::GC_ALLOCATE,
         0,
         codes::W64,
         codes::REGISTER,
     )));
-    Some(vec![Planned {
+    Planned {
         stencil: name,
         holes: padded_holes(holes),
         taken: None,
-    }])
+    }
 }
 
 /// The rows of the GC operation `op` of `instruction` at `pc`, or `None` where it has none (a
@@ -188,11 +193,26 @@ pub(crate) fn gc(
     if !world.memory_stable {
         return None;
     }
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+    match (op, GcStep::of(instruction.op())) {
+        (GcOp::Field, _) => field(instruction, world),
+        (GcOp::Allocating, _) => allocating(pc, instruction, world),
+        (GcOp::ArrayLength | GcOp::Null, step) => null_callout(instruction, op, step, world),
+        (op, step) => reference_callout(instruction, op, step, world),
+    }
+}
+
+/// The callout rows of an array's length and of a null test, of `op` under `step`.
+fn null_callout(
+    instruction: WideInstruction,
+    op: GcOp,
+    step: Option<GcStep>,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
+    let (a, b) = (instruction.a(), instruction.b());
     let imm = instruction.imm();
     // A reference result is written whole (no wrap); an i32 result is wrapped by the row.
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
-    match (op, GcStep::of(instruction.op())) {
+    match (op, step) {
         (GcOp::ArrayLength, Some(GcStep::ArrayLen)) => callout(
             GcCall::ArrayLength,
             wrapped,
@@ -217,6 +237,58 @@ pub(crate) fn gc(
             imm,
             world,
         ),
+        _ => None,
+    }
+}
+
+/// The callout rows of a reference test or cast under `step`.
+fn test_callout(
+    instruction: WideInstruction,
+    step: Option<GcStep>,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
+    let (a, b) = (instruction.a(), instruction.b());
+    let imm = instruction.imm();
+    let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
+    match step {
+        Some(GcStep::Test {
+            cast: false,
+            descriptor: false,
+        }) => callout(
+            GcCall::RefTest,
+            wrapped,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        Some(GcStep::Test {
+            cast: true,
+            descriptor: false,
+        }) => callout(
+            GcCall::RefCast,
+            codes::CALLOUT_RESULT,
+            a,
+            [Some(b), None, None],
+            imm,
+            world,
+        ),
+        _ => None,
+    }
+}
+
+/// The callout rows of a reference equality and of a reference test or cast, of `op` under
+/// `step`.
+fn reference_callout(
+    instruction: WideInstruction,
+    op: GcOp,
+    step: Option<GcStep>,
+    world: &World<'_>,
+) -> Option<Vec<Planned>> {
+    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+    let imm = instruction.imm();
+    let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
+    match (op, step) {
         (GcOp::Equal, Some(GcStep::Equal)) => callout(
             GcCall::RefEq,
             wrapped,
@@ -225,36 +297,7 @@ pub(crate) fn gc(
             imm,
             world,
         ),
-        (
-            GcOp::Test,
-            Some(GcStep::Test {
-                cast: false,
-                descriptor: false,
-            }),
-        ) => callout(
-            GcCall::RefTest,
-            wrapped,
-            a,
-            [Some(b), None, None],
-            imm,
-            world,
-        ),
-        (
-            GcOp::Test,
-            Some(GcStep::Test {
-                cast: true,
-                descriptor: false,
-            }),
-        ) => callout(
-            GcCall::RefCast,
-            codes::CALLOUT_RESULT,
-            a,
-            [Some(b), None, None],
-            imm,
-            world,
-        ),
-        (GcOp::Field, _) => field(instruction, world),
-        (GcOp::Allocating, _) => allocating(pc, instruction, world),
+        (GcOp::Test, step) => test_callout(instruction, step, world),
         _ => None,
     }
 }

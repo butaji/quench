@@ -49,6 +49,16 @@ fn weak_ref_owner_clears_its_handle_before_slot_reuse() {
     assert!(heap.release_root(reference_root));
 }
 
+fn assert_entries_pruned(heap: &Heap, map: Value, weak_ref: Value) {
+    assert!(
+        matches!(heap.get(map), Some(Cell::WeakMap { entries, .. }) if entries.iter().next().is_none())
+    );
+    assert!(matches!(
+        heap.get(weak_ref),
+        Some(Cell::WeakRef { target: None, .. })
+    ));
+}
+
 #[test]
 fn weak_entries_of_aged_keys_and_targets_are_pruned_when_they_die() {
     for old_weak_cells in [true, false] {
@@ -85,12 +95,6 @@ fn weak_entries_of_aged_keys_and_targets_are_pruned_when_they_die() {
                 .iter()
                 .any(|value| heap.is_live(*value))
         );
-        assert!(
-            matches!(heap.get(map), Some(Cell::WeakMap { entries, .. }) if entries.iter().next().is_none())
-        );
-        assert!(matches!(
-            heap.get(weak_ref),
-            Some(Cell::WeakRef { target: None, .. })
-        ));
+        assert_entries_pruned(&heap, map, weak_ref);
     }
 }

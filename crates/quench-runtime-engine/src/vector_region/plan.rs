@@ -37,135 +37,9 @@ enum Admitted {
     Store,
 }
 
-/// The vector and i32 types a region step reads and writes.
-fn admitted_type(ty: quench_runtime::WasmType) -> bool {
-    matches!(
-        ty,
-        quench_runtime::WasmType::V128 | quench_runtime::WasmType::I32
-    )
-}
-
-/// The staged operation `instruction` denotes, decoded with the run's constants: its constant
-/// operands index `constants` as the lane's own do.
-pub(super) fn decode_row(instruction: WideInstruction, constants: &[Value]) -> Option<Row> {
-    let constant_at = |index: usize| {
-        constants
-            .get(index)
-            .map(|&value| staged::Constant::untyped(value))
-    };
-    let constant_at: &dyn Fn(usize) -> Option<staged::Constant> = &constant_at;
-    staged::Operation::decode(
-        instruction,
-        staged::DecodeContext {
-            constant_at: Some(constant_at),
-            ..staged::DecodeContext::EMPTY
-        },
-    )
-}
-
-/// What `instruction` is to a run, or `None` for an instruction that ends one.
-fn admit(
-    instruction: WideInstruction,
-    constants: &[Value],
-    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-    memory: Option<u16>,
-) -> Option<Admitted> {
-    let op = instruction.op();
-    if let Some(operator) = I32BinaryOperator::from_register_op(op) {
-        return Some(Admitted::I32 {
-            operator,
-            immediate: None,
-            row: decode_row(instruction, constants)?,
-        });
-    }
-    if let Some(operator) = I32BinaryOperator::from_immediate_op(op) {
-        let immediate = Some(instruction.imm() as i32);
-        return Some(Admitted::I32 {
-            operator,
-            immediate,
-            row: decode_row(instruction, constants)?,
-        });
-    }
-    if staged::wasm_simd(op) {
-        return admit_simd(instruction, constants);
-    }
-    if staged::wasm_simd_shuffle(op) {
-        // The lane indices are a v128 constant: the row reads them from the heap.
-        heap.v128(instruction_constant(instruction, constants)?)?;
-        return Some(Admitted::Shuffle {
-            row: decode_row(instruction, constants)?,
-        });
-    }
-    if staged::copies_register(op) {
-        return Some(Admitted::Move {
-            row: decode_row(instruction, constants)?,
-        });
-    }
-    if staged::loads_constant(op) {
-        return admit_constant(instruction, constants, heap);
-    }
-    admit_memory(instruction, constants, memory)
-}
-
-/// A SIMD operator the kernel of which runs on vectors and i32s alone.
-fn admit_simd(instruction: WideInstruction, constants: &[Value]) -> Option<Admitted> {
-    let (kernel, lane) = SimdKernel::of(instruction.imm())?;
-    if !(admitted_type(kernel.left)
-        && kernel.right.is_none_or(admitted_type)
-        && admitted_type(kernel.result_type(lane)))
-    {
-        return None;
-    }
-    Some(Admitted::Simd {
-        kernel,
-        lane,
-        row: decode_row(instruction, constants)?,
-    })
-}
-
-/// The constant an instruction names, when it has one in `constants`.
-fn instruction_constant(instruction: WideInstruction, constants: &[Value]) -> Option<Value> {
-    constants.get(instruction.constant_index()).copied()
-}
-
-/// A constant load: a v128 constant as its bytes, any other as the constant itself.
-fn admit_constant(
-    instruction: WideInstruction,
-    constants: &[Value],
-    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
-) -> Option<Admitted> {
-    let value = instruction_constant(instruction, constants)?;
-    match heap.v128(value) {
-        Some(bytes) => Some(Admitted::VectorConstant(u128::from_le_bytes(bytes))),
-        None => Some(Admitted::Constant(value)),
-    }
-}
-
-/// A v128 memory access on the memory register: an address, or a v128 load or store.
-fn admit_memory(
-    instruction: WideInstruction,
-    constants: &[Value],
-    memory: Option<u16>,
-) -> Option<Admitted> {
-    let op = instruction.op();
-    if staged::wasm_memory_address(op) && Some(instruction.c()) == memory {
-        Some(Admitted::Address {
-            row: decode_row(instruction, constants)?,
-        })
-    } else if staged::wasm_memory_load(op)
-        && Some(instruction.b()) == memory
-        && MemoryLoad::from_tag(instruction.imm()) == Some(MemoryLoad::V128Load)
-    {
-        Some(Admitted::Load)
-    } else if staged::wasm_memory_store(op)
-        && Some(instruction.b()) == memory
-        && MemoryStore::from_tag(instruction.imm()) == Some(MemoryStore::V128Store)
-    {
-        Some(Admitted::Store)
-    } else {
-        None
-    }
-}
+#[path = "plan/admission.rs"]
+mod admission;
+use admission::*;
 
 /// A run under construction: the registers its bank holds after the steps so far, the
 /// constants registers hold, and those whose slots still lack their constant (`pending`).
@@ -236,14 +110,7 @@ impl Builder<'_> {
     /// repeated iteration then finds each newest in the bank. Settles every pending constant,
     /// so a repeated iteration's slot reads see what the previous one loaded.
     fn closing_loop(&mut self, jump: WideInstruction, start: usize) -> Option<RegionLoop> {
-        let op = jump.op();
-        let (comparison, right) = match I32BinaryOperator::from_jump_op(op) {
-            Some(comparison) => (comparison, I32Right::Register(jump.b())),
-            None => (
-                I32BinaryOperator::from_immediate_jump_op(op)?,
-                I32Right::Immediate(i32::from(jump.b() as i16)),
-            ),
-        };
+        let (comparison, right) = loop_comparison(jump)?;
         let left = jump.a();
         let in_bank = |register: u16| {
             usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))

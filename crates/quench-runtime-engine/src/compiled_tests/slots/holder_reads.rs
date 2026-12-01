@@ -2,19 +2,23 @@
 
 use super::*;
 
+// SAFETY: this function performs integer address arithmetic only and
+// never dereferences the synthetic arena or returned address.
+fn bound_field_entry(memory: &CodeMemory) -> unsafe extern "C" fn(u64, u64, u64, u64) -> u64 {
+    unsafe {
+        std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(
+            memory.pointer(),
+        )
+    }
+}
+
 #[test]
 fn bound_field_arena_preserves_slot_bounds() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     for bound in [false, true] {
         let native = bound_field_function(&*isa, bound);
         let memory = compile_native_function(native, &*isa, usize::MAX, CodeMemory::new).unwrap();
-        // SAFETY: this function performs integer address arithmetic only and
-        // never dereferences the synthetic arena or returned address.
-        let run = unsafe {
-            std::mem::transmute::<*mut u8, unsafe extern "C" fn(u64, u64, u64, u64) -> u64>(
-                memory.pointer(),
-            )
-        };
+        let run = bound_field_entry(&memory);
         let width = quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.property_value_size as u64;
         let base = width;
         for (length, storage, slot) in [
@@ -110,20 +114,21 @@ fn native_holder_read_does_not_require_receiver_arena_storage() {
 fn activation_admits_only_authoritative_this_and_dense_function_captures() {
     let mut vm = semantic_vm("throw 7;");
     let receiver = vm.object();
+    assert_authoritative_this_slot_is_null(&mut vm, receiver);
+    assert_capture_slot_points_at_this(&mut vm);
+    assert_cleared_root_hides_captures(&mut vm);
+}
+
+fn assert_authoritative_this_slot_is_null(vm: &mut Vm, receiver: Value) {
     vm.frames[0].this = receiver;
     vm.frames[0].fixed_this = false;
-    JsStepDispatch::with(
-        &mut vm,
-        ProgramId::MAIN,
-        0,
-        0,
-        false,
-        true,
-        |activation, _| {
-            assert!(activation.fixed_this_slot.is_null());
-        },
-    )
+    JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
+        assert!(activation.fixed_this_slot.is_null());
+    })
     .unwrap();
+}
+
+fn assert_capture_slot_points_at_this(vm: &mut Vm) {
     vm.frames[0].fixed_this = true;
     let slots = quench_runtime::tier_surface::EnvironmentSlots::from(vec![Value::number(7.0)]);
     vm.frames[0].capture_cache = quench_runtime::vm::CaptureCache {
@@ -133,36 +138,23 @@ fn activation_admits_only_authoritative_this_and_dense_function_captures() {
         slots: &slots,
         root: None,
     };
-    JsStepDispatch::with(
-        &mut vm,
-        ProgramId::MAIN,
-        0,
-        0,
-        false,
-        true,
-        |activation, vm| {
-            assert_eq!(
-                activation.fixed_this_slot,
-                &vm.frames[0].this as *const Value
-            );
-            assert!(quench_bjit::shared_words::capture_values(activation.captures_word()) != 0);
-        },
-    )
+    JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, vm| {
+        assert_eq!(
+            activation.fixed_this_slot,
+            &vm.frames[0].this as *const Value
+        );
+        assert!(quench_bjit::shared_words::capture_values(activation.captures_word()) != 0);
+    })
     .unwrap();
+}
+
+fn assert_cleared_root_hides_captures(vm: &mut Vm) {
     vm.frames[0].capture_cache.root = Some(Some(ProgramId::MAIN.raw()));
-    JsStepDispatch::with(
-        &mut vm,
-        ProgramId::MAIN,
-        0,
-        0,
-        false,
-        true,
-        |activation, _| {
-            assert_eq!(
-                quench_bjit::shared_words::capture_values(activation.captures_word()),
-                0
-            );
-        },
-    )
+    JsStepDispatch::with(vm, ProgramId::MAIN, 0, 0, false, true, |activation, _| {
+        assert_eq!(
+            quench_bjit::shared_words::capture_values(activation.captures_word()),
+            0
+        );
+    })
     .unwrap();
 }

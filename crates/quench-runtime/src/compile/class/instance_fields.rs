@@ -24,6 +24,17 @@ impl FunctionCompiler<'_, '_> {
         for atom in private_methods {
             self.emit(PRIVATE_NAME_MARK, 0, this, home, *atom);
         }
+        self.emit_field_run(fields, this, home, fresh_receiver);
+    }
+
+    /// The defines of `fields` on `this`, in order, with the constant-field skip of the leading run.
+    fn emit_field_run(
+        &mut self,
+        fields: &[ClassField<'_>],
+        this: Register,
+        home: Register,
+        fresh_receiver: bool,
+    ) {
         // The leading run of fields whose defines evaluate no code (`bytecode::ConstantField`):
         // nothing before them observes the receiver, so its allocation may hold them already.
         let mut leading = true;

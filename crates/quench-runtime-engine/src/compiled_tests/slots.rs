@@ -60,6 +60,14 @@ fn assert_annotations_are_not_proofs(
     }
 }
 
+fn typed_source(source: &str, typescript: bool) -> String {
+    if typescript {
+        source.replace("(n,x)", "(n:number,x:number):number")
+    } else {
+        source.to_owned()
+    }
+}
+
 #[test]
 fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
     let integer = "function choose(n,x){n=n|0;x=x|0;if(n<0)return x|0;for(let i=0;i<n;i=(i+1)|0)x=(x+1)|0;return x|0;}";
@@ -69,11 +77,7 @@ fn numeric_result_signature_joins_typed_returns_and_preserves_float_values() {
             (integer, NativeNumberResult::Int32),
             (mixed, NativeNumberResult::Float64),
         ] {
-            let source = if typescript {
-                source.replace("(n,x)", "(n:number,x:number):number")
-            } else {
-                source.to_owned()
-            };
+            let source = typed_source(source, typescript);
             let program = if typescript {
                 quench_runtime::Engine::specialize_typescript(&source, "result-signature.ts")
             } else {
@@ -186,21 +190,18 @@ fn bound_field_function(isa: &dyn cranelift_codegen::isa::TargetIsa, bound: bool
     native
 }
 
-fn holder_read_function(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
-    cache: quench_runtime::vm::FieldCache,
-    site: u16,
-) -> ir::Function {
+fn four_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 4]);
     signature.returns.push(AbiParam::new(types::I64));
-    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
-    let mut context = FunctionBuilderContext::new();
-    let mut builder = FunctionBuilder::new(&mut native, &mut context);
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    let parameters = builder.block_params(entry).to_vec();
+    signature
+}
+
+fn field_binding(
+    builder: &mut FunctionBuilder,
+    cache: quench_runtime::vm::FieldCache,
+    parameters: &[ir::Value],
+) -> FieldSlotBinding {
     let mut binding = FieldSlotBinding {
         receiver: builder.ins().iconst(types::I32, i64::from(cache.receiver)),
         holder: builder.ins().iconst(types::I32, i64::from(cache.holder)),
@@ -213,8 +214,25 @@ fn holder_read_function(
         writes: None,
         admitted: None,
     };
-    let slot = binding.slot.read(&mut builder);
-    binding.arena = binding.arena.bind(&mut builder, slot);
+    let slot = binding.slot.read(builder);
+    binding.arena = binding.arena.bind(builder, slot);
+    binding
+}
+
+fn holder_read_function(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    cache: quench_runtime::vm::FieldCache,
+    site: u16,
+) -> ir::Function {
+    let signature = four_word_signature(isa);
+    let mut native = ir::Function::with_name_signature(UserFuncName::user(0, 0), signature);
+    let mut context = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut native, &mut context);
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    let parameters = builder.block_params(entry).to_vec();
+    let binding = field_binding(&mut builder, cache, &parameters);
     let miss = builder.create_block();
     let unused = builder.ins().iconst(types::I64, 0);
     let (address, _) = emit_js_cached_field_slot(

@@ -1,20 +1,6 @@
 use super::*;
 
-#[test]
-fn compact_observations_join_by_semantics_not_discriminant_order() {
-    for (index, &left) in SlotType::ALL.iter().enumerate() {
-        assert_eq!(left as usize, index);
-        assert_eq!(SlotType::from_type(left.ty()), left);
-        for &right in SlotType::ALL {
-            let joined = left.join(right);
-            assert_eq!(joined, SlotType::from_type(left.ty().join(right.ty())));
-            assert_eq!(joined, right.join(left));
-            assert!(left.ty().is_subtype(joined.ty()) && right.ty().is_subtype(joined.ty()));
-            for &third in SlotType::ALL {
-                assert_eq!(joined.join(third), left.join(right.join(third)));
-            }
-        }
-    }
+fn check_compact_observations_join_by_semantics_not_discriminant_order() {
     assert_eq!(
         SlotType::DirectObject.join(SlotType::Null),
         SlotType::DirectObjectOrNull
@@ -30,6 +16,24 @@ fn compact_observations_join_by_semantics_not_discriminant_order() {
     assert_eq!(SlotType::String.join(SlotType::String), SlotType::String);
     assert_eq!(SlotType::String.join(SlotType::Null), SlotType::Tagged);
     assert_eq!(SlotType::Boolean.join(SlotType::Number), SlotType::Tagged);
+}
+
+#[test]
+fn compact_observations_join_by_semantics_not_discriminant_order() {
+    for (index, &left) in SlotType::ALL.iter().enumerate() {
+        assert_eq!(left as usize, index);
+        assert_eq!(SlotType::from_type(left.ty()), left);
+        for &right in SlotType::ALL {
+            let joined = left.join(right);
+            assert_eq!(joined, SlotType::from_type(left.ty().join(right.ty())));
+            assert_eq!(joined, right.join(left));
+            assert!(left.ty().is_subtype(joined.ty()) && right.ty().is_subtype(joined.ty()));
+            for &third in SlotType::ALL {
+                assert_eq!(joined.join(third), left.join(right.join(third)));
+            }
+        }
+    }
+    check_compact_observations_join_by_semantics_not_discriminant_order();
     for value in [
         Value::direct_array(1),
         Value::direct_function(1),
@@ -40,6 +44,10 @@ fn compact_observations_join_by_semantics_not_discriminant_order() {
     }
     assert_eq!(SlotType::of(Value::TRUE), SlotType::Boolean);
     assert_eq!(SlotType::of(Value::direct_string(1)), SlotType::String);
+    assert_of_matches_immediate_type();
+}
+
+fn assert_of_matches_immediate_type() {
     for value in [
         Value::integer(3),
         Value::number(0.5),

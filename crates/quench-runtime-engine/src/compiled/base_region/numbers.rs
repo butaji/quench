@@ -92,6 +92,32 @@ pub(crate) fn proven_operands(
     ending: Ending,
     entries: &[(u32, u32)],
 ) -> Vec<bool> {
+    let state = operand_states(span, decoded, homes, webs, reads, kinds, ending, entries);
+    decoded
+        .iter()
+        .enumerate()
+        .map(|(k, row)| {
+            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
+            else {
+                return false;
+            };
+            state[k]
+                .as_ref()
+                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
+        })
+        .collect()
+}
+
+fn operand_states(
+    span: &Span,
+    decoded: &[Decoded],
+    homes: &Homes,
+    webs: &Webs,
+    reads: &EntryReads,
+    kinds: &[Option<OperandKinds>],
+    ending: Ending,
+    entries: &[(u32, u32)],
+) -> Vec<Option<Held>> {
     let state = solve(
         span,
         decoded,
@@ -107,19 +133,7 @@ pub(crate) fn proven_operands(
             )
         },
     );
-    decoded
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            let (true, Some(Source::Register(web))) = (reached.contains(k) && row.checked, row.a)
-            else {
-                return false;
-            };
-            state[k]
-                .as_ref()
-                .is_some_and(|held| held.contains(usize::from(homes.orig[usize::from(web)])))
-        })
-        .collect()
+    state
 }
 
 /// Per row, whether each operand (`a`, `b`) is an int32 on every path into it: the int32 counterpart of
@@ -405,11 +419,7 @@ pub(crate) fn entry_reads(
         for k in (0..count).rev() {
             let row = &decoded[k];
             let mut before = Held::with_capacity(capacity);
-            for next in row.successors(k, count, span) {
-                if let Next::Row(n) = next {
-                    union(&mut before, &live[n]);
-                }
-            }
+            union_successors(&mut before, row, k, count, span, &live);
             for written in [row.dst, row.also].into_iter().flatten() {
                 before.remove(slot(written));
             }
@@ -424,10 +434,21 @@ pub(crate) fn entry_reads(
             }
         }
     }
-    EntryReads {
-        numbers: slots(capacity, span.number_registers().iter().copied()),
-        kept: slots(capacity, kept.iter().copied()),
-        live,
+    finish_reads(span, kept, capacity, live)
+}
+
+fn union_successors(
+    before: &mut Held,
+    row: &Decoded,
+    k: usize,
+    count: usize,
+    span: &Span,
+    live: &[Held],
+) {
+    for next in row.successors(k, count, span) {
+        if let Next::Row(n) = next {
+            union(before, &live[n]);
+        }
     }
 }
 
@@ -438,4 +459,12 @@ fn slots(capacity: usize, registers: impl Iterator<Item = Register>) -> Held {
         held.insert(usize::from(register));
     }
     held
+}
+
+fn finish_reads(span: &Span, kept: &[Register], capacity: usize, live: Vec<Held>) -> EntryReads {
+    EntryReads {
+        numbers: slots(capacity, span.number_registers().iter().copied()),
+        kept: slots(capacity, kept.iter().copied()),
+        live,
+    }
 }

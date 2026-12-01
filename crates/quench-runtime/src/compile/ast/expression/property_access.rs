@@ -23,18 +23,7 @@ impl FunctionCompiler<'_, '_> {
             && matches!(&inner.object, Expression::ThisExpression(_))
             && self.this_override.is_none()
         {
-            let dst = self.reg();
-            let first = self.owner.atom(inner.property.name.as_str());
-            let second = self.owner.atom(key);
-            let site = self.owner.cache_site();
-            let second_site = self.owner.cache_site();
-            let access =
-                self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
-            let first_offset = self.owner.source_offset(inner.property.span.start);
-            self.owner.field_sites[access as usize].sources[0] =
-                FieldSite::source_word(Some(first_offset));
-            self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
-            return dst;
+            return self.this_nested_field_get(inner, key);
         }
         let dst = self.reg();
         let atom = self.owner.atom(key);
@@ -47,6 +36,22 @@ impl FunctionCompiler<'_, '_> {
             FieldBase::register(self.expression(object))
         };
         self.emit(Op::GetField, dst, base.0, cache, atom);
+        dst
+    }
+
+    /// `this.first.key`: one read of `key` from the object `this.first` (a nested field site
+    /// that keeps `first`'s source offset).
+    fn this_nested_field_get(&mut self, inner: &StaticMemberExpression<'_>, key: &str) -> Register {
+        let dst = self.reg();
+        let first = self.owner.atom(inner.property.name.as_str());
+        let second = self.owner.atom(key);
+        let site = self.owner.cache_site();
+        let second_site = self.owner.cache_site();
+        let access = self.field_site(FieldBase::THIS, (first, site), Some((second, second_site)));
+        let first_offset = self.owner.source_offset(inner.property.span.start);
+        self.owner.field_sites[access as usize].sources[0] =
+            FieldSite::source_word(Some(first_offset));
+        self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
         dst
     }
 

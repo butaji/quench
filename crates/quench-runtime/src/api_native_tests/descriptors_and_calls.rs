@@ -103,9 +103,9 @@ pub(super) fn host_private_symbol_host() -> TestHost {
         })
 }
 
-#[test]
-fn host_private_symbols_preserve_explicit_access_and_bypass_public_object_protocols() {
-    let source = r#"
+/// The program source of `host_private_symbols_preserve_explicit_access_and_bypass_public_object_protocols`.
+const HOST_PRIVATE_SYMBOLS_PRESERVE_EXPLICIT_ACCESS_AND_BYPASS_PUBLIC_OBJECT_PROTOCOLS_SOURCE:
+    &str = r#"
       function check(value) { if (!value) throw new Error('private-symbol check'); }
       const s = nativePrivate, publicKey = nativePublic;
       check(typeof s === 'symbol' && s !== publicKey && s.description === 'same');
@@ -179,6 +179,11 @@ fn host_private_symbols_preserve_explicit_access_and_bypass_public_object_protoc
       check(invariantThrew);
       globalThis.privateSurvivor = child;
     "#;
+
+#[test]
+fn host_private_symbols_preserve_explicit_access_and_bypass_public_object_protocols() {
+    let source =
+        HOST_PRIVATE_SYMBOLS_PRESERVE_EXPLICIT_ACCESS_AND_BYPASS_PUBLIC_OBJECT_PROTOCOLS_SOURCE;
     for program in [
         Engine::specialize_unspecialized(source, "native-private-symbol.js").unwrap(),
         Engine::specialize(source, "native-private-symbol.js").unwrap(),

@@ -42,13 +42,8 @@ pub struct Budgets {
     pub ops: BTreeMap<String, (f64, String)>,
 }
 
-pub fn parse(text: &str) -> Result<Budgets, String> {
-    let mut budgets = Budgets::default();
-    let lines = text
-        .lines()
-        .map(|line| line.split('#').next().unwrap_or_default().trim())
-        .filter(|line| !line.is_empty());
-    let (units, ops): (Vec<&str>, Vec<&str>) = lines.partition(|line| line.starts_with('@'));
+/// The unit lines (`@name count`, already split off from the op lines) into `budgets`.
+fn parse_units(units: Vec<&str>, budgets: &mut Budgets) -> Result<(), String> {
     for line in units {
         let mut fields = line[1..].split_whitespace();
         let (Some(unit), Some(count)) = (
@@ -59,6 +54,17 @@ pub fn parse(text: &str) -> Result<Budgets, String> {
         };
         budgets.units.insert(unit.to_owned(), count);
     }
+    Ok(())
+}
+
+pub fn parse(text: &str) -> Result<Budgets, String> {
+    let mut budgets = Budgets::default();
+    let lines = text
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or_default().trim())
+        .filter(|line| !line.is_empty());
+    let (units, ops): (Vec<&str>, Vec<&str>) = lines.partition(|line| line.starts_with('@'));
+    parse_units(units, &mut budgets)?;
     for line in ops {
         let mut fields = line.split_whitespace();
         let (Some(op), Some(terms)) = (fields.next(), fields.next()) else {
@@ -121,6 +127,46 @@ pub struct Judged {
     pub over: BTreeSet<String>,
 }
 
+/// One overrun's report row: the tier, the op's net count against its budget, and its largest
+/// handlers, with its ratio to the budget (the sort key).
+fn overrun_row(tier: &str, run: &Run, net: f64, budget: f64, terms: &str) -> (f64, String) {
+    let handlers: Vec<String> = run
+        .split
+        .iter()
+        .take(NAMED)
+        .map(|(handler, share)| format!("{share:.0} {handler}"))
+        .collect();
+    (
+        net / budget.max(1.0),
+        format!(
+            "{:<16}{tier:<8}{net:>9.1}{budget:>8.1}{:>7.1}x  {terms:<24} {}",
+            run.op,
+            net / budget.max(1.0),
+            handlers.join(", ")
+        ),
+    )
+}
+
+/// The column header of the overrun report.
+fn overrun_head() -> String {
+    format!(
+        "{:<16}{:<8}{:>9}{:>8}{:>8}  {:<24} {}",
+        "op", "tier", "net", "budget", "over", "composition", "handlers (Ir/iter, largest first)"
+    )
+}
+
+/// The title's note naming the tiers that were not judged (empty when all were).
+fn not_judged_note(skipped: &[&str]) -> String {
+    if skipped.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " ({} not judged: `{LOOP}` not measured)",
+            skipped.join(", ")
+        )
+    }
+}
+
 /// Each tier's verdict against the budgets (a tier whose run lacks the loop op judges nothing), and
 /// the report: each overrun with its net count and the handlers it is made of, worst ratio first.
 pub fn judge(tiers: &[(&str, &[Run])], budgets: &Budgets) -> (BTreeMap<String, Judged>, String) {
@@ -142,36 +188,12 @@ pub fn judge(tiers: &[(&str, &[Run])], budgets: &Budgets) -> (BTreeMap<String, J
             }
             verdict.over.insert(run.op.to_owned());
             overruns += 1;
-            let handlers: Vec<String> = run
-                .split
-                .iter()
-                .take(NAMED)
-                .map(|(handler, share)| format!("{share:.0} {handler}"))
-                .collect();
-            lines.push((
-                net / budget.max(1.0),
-                format!(
-                    "{:<16}{tier:<8}{net:>9.1}{budget:>8.1}{:>7.1}x  {terms:<24} {}",
-                    run.op,
-                    net / budget.max(1.0),
-                    handlers.join(", ")
-                ),
-            ));
+            lines.push(overrun_row(tier, run, net, *budget, terms));
         }
     }
     lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let head = format!(
-        "{:<16}{:<8}{:>9}{:>8}{:>8}  {:<24} {}",
-        "op", "tier", "net", "budget", "over", "composition", "handlers (Ir/iter, largest first)"
-    );
-    let note = if skipped.is_empty() {
-        String::new()
-    } else {
-        format!(
-            " ({} not judged: `{LOOP}` not measured)",
-            skipped.join(", ")
-        )
-    };
+    let head = overrun_head();
+    let note = not_judged_note(&skipped);
     let title = format!(
         "op budgets: {overruns} overruns over {} budgeted ops, net of `{LOOP}`{note}",
         budgets.ops.len()

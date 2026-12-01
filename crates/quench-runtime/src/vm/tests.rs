@@ -261,16 +261,7 @@ fn compiled_loop_diagnostics(
     expected: &[&str],
 ) -> Vec<(crate::MemoryPolicy, crate::vm::engine_types::OsrDiagnostics)> {
     let program = Engine::specialize(source, file).unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap();
+    let function_id = function_named(&program, name);
     let mut diagnostics = Vec::new();
     for policy in crate::MemoryPolicy::ALL
         .into_iter()
