@@ -443,7 +443,6 @@ complexity crates/quench/src/shared_run.rs::execute_shared_on_worker 20
 complexity crates/quench/src/shared_run.rs::finish_shared_execution 11
 complexity crates/quench/src/shared_run.rs::print_cli_help 11
 complexity crates/quench/src/shared_run.rs::run_shared_cli 67
-complexity crates/quench-regexp/src/backtrack.rs::consuming_starts 12
 complexity crates/quench-regexp/src/lib.rs::class_item_matches 16
 complexity crates/quench-regexp/src/lib.rs::decode_identifier_escapes 11
 complexity crates/quench-regexp/src/lib.rs::lower_class 11
@@ -548,7 +547,6 @@ complexity crates/quench-runtime/src/vm/json.rs::JsonSyntax::positioned_message 
 complexity crates/quench-runtime/src/vm/primitive_bench/captures.rs::dense_read 14
 complexity crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/commutative_reads.rs::alias_states 14
 complexity crates/quench-runtime/src/vm/primitive_bench/field_reads.rs::entry_reads_at 28
-complexity crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::fractional_stencil 20
 complexity crates/quench-runtime/src/vm/program_store/js_jit_entry_records.rs::ProgramStore::record_js_jit_counter_entry 15
 complexity crates/quench-runtime/src/vm/regexp.rs::escape_regexp_character 11
 complexity crates/quench-runtime/src/vm/tests/array_iterator_roots.rs::array_iterator_advance_roots_owner_and_applies_index_transition 12
@@ -617,7 +615,6 @@ complexity crates/quench-wasm-test/src/wast_json.rs::ret_core_json 15
 complexity crates/quench-wasm-test/src/wast_script.rs::directive_kind 14
 complexity crates/quench-wasm-test/src/wast_script.rs::score_directive 16
 complexity crates/quench-wasm/src/shared.rs::Module<'_>::lower_shared_definition 32
-complexity crates/quench-wasm/src/shared.rs::tests::recursive_type_equivalence_and_ancestry_match_validator_identity 11
 complexity crates/quench-wasm/src/shared/control_tests/bytecode_interpreter.rs::bytecode_interpreter_matches_model_in_both_modes::model 11
 complexity quench-bench/src/analysis.rs::analyze_diagnostic_ab_fixture 19
 complexity quench-bench/src/analysis.rs::analyze_fixture 14
@@ -751,7 +748,7 @@ dod-dense-hash crates/quench-runtime/src/vm/module_graph.rs 1
 dod-dense-hash crates/quench-runtime/src/vm/value_serializer.rs 1
 dod-dense-hash crates/quench-wasm-test/src/shared_wast.rs 1
 dod-dense-hash quench-bench/src/bin/verify-fixed-work.rs 1
-file-lines crates/quench-alloc/src/lib.rs 822
+file-lines crates/quench-alloc/src/lib.rs 774
 file-lines crates/quench-intl/src/calendar.rs 894
 file-lines crates/quench-intl/src/locale_canonicalization.rs 642
 file-lines crates/quench-node-test/src/bin/run-parallel.rs 551
@@ -931,14 +928,12 @@ file-lines crates/quench-test262/src/bin/triage.rs 513
 file-lines crates/quench-test262/src/lib.rs 738
 file-lines crates/quench-test262/src/runtime_host.rs 1199
 file-lines crates/quench-wasm-test/src/shared_wast.rs 708
-file-lines crates/quench-wasm/src/shared.rs 565
 file-lines quench-bench/src/analysis.rs 1488
 file-lines quench-bench/src/bin/conformance-compare.rs 719
 file-lines quench-bench/src/bin/task61-fixed-work-guard.rs 1236
 file-lines quench-bench/src/bin/web.rs 583
 file-lines quench-bench/src/main.rs 3370
-fn-identity crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs 2
-function-lines crates/quench-alloc/src/lib.rs::Heap::release_empty 59
+fn-identity crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs 1
 function-lines crates/quench-intl/src/calendar.rs::calendar_date_add 57
 function-lines crates/quench-intl/src/calendar.rs::calendar_date_difference 46
 function-lines crates/quench-intl/src/calendar.rs::calendar_date_to_iso_with_overflow 69
@@ -1732,10 +1727,8 @@ function-lines crates/quench/tests/aot_bootstrap/native_capabilities.rs::native_
 function-lines crates/quench/tests/aot_bootstrap/typescript_esm.rs::unscoped_typescript_type_import_does_not_force_module_goal 44
 function-lines crates/quench/tests/cli-options.rs::internal_options_match_node_without_source_in_native_js_and_ts 93
 function-lines crates/quench/tests/cli-options.rs::internal_options_matches_node_in_interpreter_and_jit 51
-function-lines crates/quench-regexp/src/backtrack.rs::consuming_starts 45
 function-lines crates/quench-regexp/src/lib.rs::Regex::unit_match 49
 function-lines crates/quench-regexp/src/lib.rs::class_item_matches 50
-function-lines crates/quench-regexp/src/lib.rs::class_item_widths 47
 function-lines crates/quench-regexp/src/lib.rs::class_match_widths 53
 function-lines crates/quench-regexp/src/lib.rs::compile_property_matcher 103
 function-lines crates/quench-regexp/src/lib.rs::decode_identifier_escapes 49
@@ -1844,7 +1837,6 @@ function-lines crates/quench-runtime/src/bytecode/binary.rs::encode_program 227
 function-lines crates/quench-runtime/src/bytecode/binary.rs::read_function 242
 function-lines crates/quench-runtime/src/bytecode/binary.rs::write_function 148
 function-lines crates/quench-runtime/src/bytecode/control_flow.rs::is_bounded 47
-function-lines crates/quench-runtime/src/bytecode/disassemble.rs::write_scalar_field 44
 function-lines crates/quench-runtime/src/bytecode/initialization.rs::initialized_before_reads 83
 function-lines crates/quench-runtime/src/bytecode/tests/encoded_records.rs::compact_encoding_names_every_atom_by_its_text 84
 function-lines crates/quench-runtime/src/bytecode/tests/decoder_rejections.rs::decoder_rejects_invalid_binding_site_metadata 43
@@ -1858,7 +1850,6 @@ function-lines crates/quench-runtime/src/bytecode/validate.rs::ResidualProgram::
 function-lines crates/quench-runtime/src/bytecode/validate.rs::field_domains_in_bounds 62
 function-lines crates/quench-runtime/src/bytecode/validate.rs::immediate_domains_in_bounds 58
 function-lines crates/quench-runtime/src/bytecode/validate.rs::promoted_local_layout_is_valid 67
-function-lines crates/quench-runtime/src/code_dependencies.rs::CodeReaders::subscribe 41
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::captured_names 42
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::captured_scope_bindings 46
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::collect_body_lexical_bindings 56
@@ -2022,9 +2013,7 @@ function-lines crates/quench-runtime/src/vm/primitive_bench/captures.rs::batch_r
 function-lines crates/quench-runtime/src/vm/primitive_bench/captures.rs::dense_read 49
 function-lines crates/quench-runtime/src/vm/primitive_bench/field_reads.rs::entry_reads_at 132
 function-lines crates/quench-runtime/src/vm/primitive_bench/fields.rs::cached_own 116
-function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::fractional_stencil 170
 function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_compositions.rs::indexed_composition 42
-function-lines crates/quench-runtime-engine/src/dispatch_fast/primitive_bench/indexed_forwarding.rs::indexed_number_forwarding_restores_every_fallback_boundary 44
 function-lines crates/quench-runtime/src/vm/program_store/reclaim_store.rs::ProgramStore::insert_shared 42
 function-lines crates/quench-runtime/src/vm/program_store/wasm_tier_slots.rs::ProgramStore::install_wasm_tier 44
 function-lines crates/quench-runtime/src/vm/program_store/js_jit_call_sites.rs::ProgramStore::js_jit_call_site_counts 41
@@ -2317,8 +2306,6 @@ function-lines crates/quench-wasm-test/src/wast_json.rs::directive_json 47
 function-lines crates/quench-wasm-test/src/wast_script.rs::score_directive 60
 function-lines crates/quench-wasm-test/src/wast_script.rs::score_valid_module 46
 function-lines crates/quench-wasm/src/shared.rs::Module<'_>::lower_shared_definition 181
-function-lines crates/quench-wasm/src/shared.rs::tests::recursive_type_equivalence_and_ancestry_match_validator_identity 109
-function-lines crates/quench-wasm/src/shared.rs::tests::type_declarations_preserve_recursive_indices_and_shared_ownership 43
 function-lines crates/quench-wasm/src/shared/control_tests/bytecode_interpreter.rs::bytecode_interpreter_matches_model_in_both_modes 157
 function-lines crates/quench-wasm/src/shared/control_tests/bytecode_interpreter.rs::bytecode_interpreter_matches_model_in_both_modes::model 47
 function-lines crates/quench-wasm/src/shared/control_tests/memory_access.rs::f64_memory_updates_match_model_in_both_modes 79
@@ -2991,7 +2978,6 @@ magic crates/quench-regexp/src/backtrack.rs::PrefixUnit::of 1
 magic crates/quench-regexp/src/backtrack.rs::Program::compile 1
 magic crates/quench-regexp/src/backtrack.rs::Program::find 2
 magic crates/quench-regexp/src/backtrack.rs::StartBytes::find 1
-magic crates/quench-regexp/src/lib.rs::class_item_widths 2
 magic crates/quench-regexp/src/lib.rs::decode_identifier_escapes 6
 magic crates/quench-regexp/src/lib.rs::escape_matches 1
 magic crates/quench-regexp/src/lib.rs::is_basic_emoji_units 1
