@@ -105,33 +105,7 @@ fn assert_named_region_runs_natively(
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_numeric_truthiness_branches() {
     crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function zero() { return 0; }
-          function whileTruthy(value) {
-            let count = zero();
-            while (value) {
-              count++;
-              if (!(value || 0)) value = 0;
-              value--;
-            }
-            return count;
-          }
-          let total = 0;
-          if (whileTruthy('x') !== 1) throw Error('non-number loop fallback');
-          for (let call = 0; call < 300; call++) {
-            total += whileTruthy(4);
-          }
-          print(total);
-          if (whileTruthy(0) !== 0 || whileTruthy(-0) !== 0 || whileTruthy(NaN) !== 0) {
-            throw Error('false numeric loop truthiness');
-          }
-          print(whileTruthy(2));
-          print('ok');
-        "#,
-        "osr-numeric-truthiness.js",
-    ))
-    .unwrap();
+    let program = numeric_truthiness_program();
     let _disassembly = program.disassemble();
     let function = program
         .functions
@@ -188,6 +162,38 @@ fn shared_osr_compiles_numeric_truthiness_branches() {
             "loop OSR code never ran"
         );
     }
+}
+
+/// The numeric truthiness program: branches over numbers and other values.
+fn numeric_truthiness_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
+          function zero() { return 0; }
+          function whileTruthy(value) {
+            let count = zero();
+            while (value) {
+              count++;
+              if (!(value || 0)) value = 0;
+              value--;
+            }
+            return count;
+          }
+          let total = 0;
+          if (whileTruthy('x') !== 1) throw Error('non-number loop fallback');
+          for (let call = 0; call < 300; call++) {
+            total += whileTruthy(4);
+          }
+          print(total);
+          if (whileTruthy(0) !== 0 || whileTruthy(-0) !== 0 || whileTruthy(NaN) !== 0) {
+            throw Error('false numeric loop truthiness');
+          }
+          print(whileTruthy(2));
+          print('ok');
+        "#,
+        "osr-numeric-truthiness.js",
+    ))
+    .unwrap();
+    program
 }
 
 #[test]
