@@ -244,8 +244,13 @@ impl<'a, 'f> Emitter<'a, 'f> {
             .flatten()
             .ok_or("a jump to an unreached instruction")?;
         // The frame's registers and locals; the analysis's own entries past them (`heap::capture_home`) hold no word.
-        let frame =
-            self.registers + usize::from(self.module.program.function(self.index as usize).locals);
+        let frame = self.registers
+            + usize::from(
+                self.module
+                    .program
+                    .function(self.module.analysis.bodies.origin(self.index))
+                    .locals,
+            );
         for (slot, (have, want)) in after.iter().zip(&target).enumerate().take(frame) {
             // A closure, or `null`, joined into a closure set takes the set's word.
             if matches!(want, Val::Closures(..)) && have != want {
@@ -614,7 +619,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.edge_call(Edge::LineEnd, &[]);
                 Ok(Held::Known)
             }
-            Val::Closure(function) => self.call_method(state, function, None, receiver, window),
+            Val::Closure(function) => {
+                let function = self.module.analysis.bodies.callee(self.index, pc, function);
+                self.call_method(state, function, None, receiver, window)
+            }
             // A bound closure passes its maker's record, the closure's word.
             Val::Bound(function) => {
                 let Held::Pointer(record) = self.read(usize::from(callee), &Val::Bound(function))

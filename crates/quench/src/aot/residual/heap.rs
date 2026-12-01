@@ -271,7 +271,7 @@ pub(super) fn capture_home(cx: &Context<'_>, instruction: WideInstruction) -> Op
     let at = captures(code).iter().position(|capture| {
         *capture == (instruction.capture_depth(), instruction.capture_slot())
     })?;
-    Some(cx.registers + usize::from(cx.program.function(cx.function as usize).locals) + at)
+    Some(cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals) + at)
 }
 
 /// The value a capture reads: what the environment of the function `depth` frames out holds in `slot`, joined
@@ -340,7 +340,8 @@ pub(super) fn store_capture(
 
 /// Forgets what this activation read of its captures (`capture_home`), as a call may write them.
 pub(super) fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
-    let start = cx.registers + usize::from(cx.program.function(cx.function as usize).locals);
+    let start =
+        cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
     for home in state.iter_mut().skip(start) {
         *home = Val::Top;
     }
@@ -363,7 +364,7 @@ pub(super) fn construct(
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
         .collect::<Result<Vec<_>, _>>()?;
-    calls.push((class, arguments, Val::Object(class)));
+    calls.push((class, arguments, Val::Object(class), None));
     Ok(Val::Object(class))
 }
 
@@ -514,7 +515,7 @@ pub(super) fn pointer_comparison(operator: u32, left: &Val, right: &Val) -> Resu
 pub(super) fn narrowed(
     cx: &Context<'_>,
     state: &[Val],
-    instruction: WideInstruction,
+    (pc, instruction): (usize, WideInstruction),
     taken: bool,
 ) -> Option<Vec<Val>> {
     // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
@@ -529,13 +530,18 @@ pub(super) fn narrowed(
                 let mut state = state.to_vec();
                 let truthy = traits.has(Traits::JUMPS_ON_TRUE) == taken;
                 let slot = usize::from(instruction.register_a());
-                state[slot] = match (kind, truthy) {
+                let narrow = match (kind, truthy) {
                     (Some(Val::Ref(_) | Val::Closures(_, true)), false) => Val::Null,
                     (Some(Val::Ref(class)), true) => Val::Object(class),
                     (Some(Val::Closures(functions, true)), true) => Val::Closures(functions, false),
                     (Some(kind), _) => kind,
                     (None, _) => return Some(state),
                 };
+                // The local or capture the register was read from holds the same value (`ops::loaded_local`).
+                if let Some(home) = super::ops::loaded_local(cx, pc, instruction.register_a()) {
+                    state[home] = narrow.clone();
+                }
+                state[slot] = narrow;
                 Some(state)
             }
         };

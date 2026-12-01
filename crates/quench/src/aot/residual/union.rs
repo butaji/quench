@@ -135,7 +135,7 @@ pub(super) fn call(
         } else {
             Val::Undefined
         };
-        calls.push((function, arguments.clone(), this));
+        calls.push((function, arguments.clone(), this, None));
         let known = cx
             .functions
             .get(function as usize)

@@ -9,3 +9,5 @@ env.js 10|0|env 225 30|aot
 harness.js 10|0|harness 135 10|aot
 continuation.js 10|0|continuation 45 45|aot
 swallow.js 10|0|swallow 30|engine
+copies.js 10|0|copies 10 10 90|aot
+runner.js 10|0|runner 55|aot
