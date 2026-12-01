@@ -3,21 +3,10 @@
 use super::*;
 
 mod sources;
+use crate::vm::tests::function_named;
 use sources::*;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -239,7 +228,7 @@ fn shared_osr_inlines_method_calls_in_a_loop() {
     // parameter bound to the caller register it was moved from.
     let source = SHARED_OSR_INLINES_METHOD_CALLS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-inline-calls.js").unwrap();
-    let function_id = function_index_named(&program, "sq");
+    let function_id = function_named(&program, "sq");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -280,7 +269,7 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
     // code leaves at the callee's instruction, whose activation the interpreter finishes.
     let source = SHARED_OSR_INLINED_CALLEE_LEAVES_THROUGH_ITS_ACTIVATION_SOURCE;
     let program = Engine::specialize(source, "osr-inline-exits.js").unwrap();
-    let function_id = function_index_named(&program, "drive");
+    let function_id = function_named(&program, "drive");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)

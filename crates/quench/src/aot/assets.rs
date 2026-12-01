@@ -34,6 +34,19 @@ pub struct ModuleAssets {
 
 impl ModuleAssets {
     pub(super) fn extend(&mut self, other: Self) -> Result<(), String> {
+        self.check_conflicts(&other)?;
+        self.absorb(other);
+        Ok(())
+    }
+
+    /// Fails when `other` disagrees with an input this set already holds.
+    fn check_conflicts(&self, other: &Self) -> Result<(), String> {
+        self.check_files(other)?;
+        self.check_links(other)?;
+        self.check_sources(other)
+    }
+
+    fn check_files(&self, other: &Self) -> Result<(), String> {
         for (path, file) in &other.files {
             if self.files.get(path).is_some_and(|old| {
                 old.bytes != file.bytes
@@ -43,6 +56,10 @@ impl ModuleAssets {
                 return Err(format!("conflicting module input: {}", path.display()));
             }
         }
+        Ok(())
+    }
+
+    fn check_links(&self, other: &Self) -> Result<(), String> {
         for (edge, target) in &other.resolutions {
             if self.resolutions.get(edge).is_some_and(|old| old != target) {
                 return Err(format!(
@@ -69,6 +86,10 @@ impl ModuleAssets {
                 ));
             }
         }
+        Ok(())
+    }
+
+    fn check_sources(&self, other: &Self) -> Result<(), String> {
         for (name, source) in &other.modules {
             if self.modules.get(name).is_some_and(|old| old != source) {
                 return Err(format!("conflicting module source: {name}"));
@@ -77,6 +98,11 @@ impl ModuleAssets {
         if self.entry.is_some() && other.entry.is_some() && self.entry != other.entry {
             return Err("conflicting application entries".into());
         }
+        Ok(())
+    }
+
+    /// Takes every input of `other`, keeping this set's prepared form of a file `other` lacks.
+    fn absorb(&mut self, other: Self) {
         for (path, mut file) in other.files {
             if file.prepared.is_none() {
                 file.prepared = self.files.get(&path).and_then(|old| old.prepared.clone());
@@ -90,7 +116,6 @@ impl ModuleAssets {
         if other.entry.is_some() {
             self.entry = other.entry;
         }
-        Ok(())
     }
 }
 

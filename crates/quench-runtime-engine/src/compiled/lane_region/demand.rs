@@ -10,6 +10,9 @@
 //! (`frame::register_tagged`), which costs a box and never reads garbage.
 
 use super::*;
+
+#[path = "demand/step.rs"]
+mod step;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::compile::liveness::transfer;
@@ -453,22 +456,9 @@ impl Lowering<'_, '_> {
             {
                 return demand.union(row[register]);
             }
-            let (uses, defs) = transfer(
-                instruction,
-                self.inputs.program,
-                &self.inputs.program.field_sites,
-                &self.inputs.program.superinstructions,
-            );
-            let after = || self.demand_from(at + 1, usize::from(instruction.result_register()));
-            demand = demand.union(reads(
-                self.inputs.unit,
-                at,
-                instruction,
-                uses.contains(register),
-                register,
-                (&|pc, register| self.is_live(pc, register), &after),
-            ));
-            if defs.contains(register) {
+            let (stepped, defines) = self.step_demand(at, instruction, register, demand);
+            demand = stepped;
+            if defines {
                 return demand;
             }
             let next = successors(at, instruction);

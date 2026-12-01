@@ -57,7 +57,7 @@ fn compile_command_preserves_filesystem_watch_delivery_and_lifecycle() {
         let oracles = collect_watch_oracles(&entry, &directory, extension);
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("{extension}.json"));
-        compile_watch_entry(&entry, &sdk, &binary, &report);
+        compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         for (mode, oracle) in oracles {
             assert_watch_native_matches(&binary, &directory, extension, mode, oracle);
@@ -123,31 +123,6 @@ fn collect_watch_oracles(
         oracles.push((mode, oracle));
     }
     oracles
-}
-
-fn compile_watch_entry(
-    entry: &std::path::PathBuf,
-    sdk: &std::path::PathBuf,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .arg("--report")
-        .arg(&report)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
 }
 
 fn assert_watch_native_matches(

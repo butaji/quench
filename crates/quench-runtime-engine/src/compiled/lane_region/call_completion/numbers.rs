@@ -41,3 +41,25 @@ impl Lowering<'_, '_> {
         numbers
     }
 }
+
+/// The operator of an instruction an int32 operand can decide: a compare-and-jump's, or a numeric
+/// binary's (`None` for any other).
+pub(super) fn int32_operator(instruction: WideInstruction) -> Option<u32> {
+    match () {
+        _ if matches!(
+            crate::compiled::decoded(instruction),
+            Some(quench_runtime::staged::Operation::CompareJump { .. })
+        ) =>
+        {
+            Some(instruction.binary_operator_field())
+        }
+        _ if quench_runtime::staged::meaning::means(
+            instruction,
+            quench_runtime::staged::meaning::Meaning::NumericBinary,
+        ) =>
+        {
+            Some(instruction.binary_operator())
+        }
+        _ => None,
+    }
+}

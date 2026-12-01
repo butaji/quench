@@ -11,7 +11,6 @@ mod private_stores;
 
 #[test]
 fn native_narrow_store_encoding_matches_shared_values() {
-    use quench_runtime::value::NarrowLayout as N;
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let mut signature = ir::Signature::new(isa.default_call_conv());
     signature.params.push(AbiParam::new(types::I64));
@@ -37,6 +36,17 @@ fn native_narrow_store_encoding_matches_shared_values() {
     let memory = compile_native_function(function, &*isa, usize::MAX, CodeMemory::new).unwrap();
     // SAFETY: the generated function accepts and returns a single u64.
     let encode: unsafe extern "C" fn(u64) -> u64 = unsafe { std::mem::transmute(memory.pointer()) };
+    let values = narrow_store_values();
+    for value in values {
+        let expected = value.to_narrow().map_or(u64::MAX, u64::from);
+        assert_eq!(unsafe { encode(value.to_bits()) }, expected, "{value:?}");
+    }
+}
+
+/// The values a narrow store encodes: the immediates, the boxed kinds and the integers at the
+/// edges of the narrow integer range.
+fn narrow_store_values() -> Vec<Value> {
+    use quench_runtime::value::NarrowLayout as N;
     let limit = 1_i32 << (N::INTEGER_BITS - 1);
     let mut values = vec![
         Value::NULL,
@@ -66,10 +76,7 @@ fn native_narrow_store_encoding_matches_shared_values() {
     values.extend(
         [0, 1, (1 << N::INDEX_BITS) - 1, 1 << N::INDEX_BITS, u32::MAX].map(Value::direct_object),
     );
-    for value in values {
-        let expected = value.to_narrow().map_or(u64::MAX, u64::from);
-        assert_eq!(unsafe { encode(value.to_bits()) }, expected, "{value:?}");
-    }
+    values
 }
 
 #[test]
@@ -107,6 +114,13 @@ fn native_narrow_decoder_matches_value_bits() {
             );
         }
     }
+    assert_narrow_integers_decode(decode);
+}
+
+/// Checks that `decode` returns the bits of the integers at the edges and in the middle of the
+/// narrow integer range.
+fn assert_narrow_integers_decode(decode: unsafe extern "C" fn(u32) -> u64) {
+    use quench_runtime::value::NarrowLayout as N;
     let half = 1_i32 << (N::INTEGER_BITS - 1);
     for integer in [
         i32::MIN,

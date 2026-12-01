@@ -11,6 +11,9 @@ struct Domain {
     immediate_overflow: u64,
 }
 
+/// The position of the `c` field among an instruction's fields.
+const FIELD_C: usize = 2;
+
 fn field_fits(op: Op, position: usize, value: u16) -> bool {
     Instr::field_fits(op, position, value)
 }
@@ -36,6 +39,14 @@ pub(crate) fn fits(program: &ResidualProgram) -> bool {
 }
 
 pub(super) fn report(program: &ResidualProgram) {
+    let domains = accumulate_domains(program);
+    eprint!(",\"instruction_word_domains\":[");
+    print_domains(&domains);
+    eprint!("]");
+}
+
+/// The instruction-word domain of each opcode over the program's recorded functions.
+fn accumulate_domains(program: &ResidualProgram) -> Vec<Domain> {
     let mut domains = vec![Domain::default(); Op::COUNT];
     for instruction in program
         .functions
@@ -52,15 +63,19 @@ pub(super) fn report(program: &ResidualProgram) {
         domain.field_overflow += u64::from(
             !field_fits(instruction.op(), 0, instruction.a())
                 || !field_fits(instruction.op(), 1, instruction.b())
-                || !field_fits(instruction.op(), 2, instruction.c()),
+                || !field_fits(instruction.op(), FIELD_C, instruction.c()),
         );
         domain.immediate_overflow +=
             u64::from(!immediate_fits(instruction.op(), instruction.imm()));
     }
-    eprint!(",\"instruction_word_domains\":[");
+    domains
+}
+
+/// Prints the domains of the opcodes that occur, comma-separated.
+fn print_domains(domains: &[Domain]) {
     let mut emitted = false;
     for (opcode, domain) in domains
-        .into_iter()
+        .iter()
         .enumerate()
         .filter(|(_, domain)| domain.count != 0)
     {
@@ -81,5 +96,4 @@ pub(super) fn report(program: &ResidualProgram) {
             domain.immediate_overflow
         );
     }
-    eprint!("]");
 }

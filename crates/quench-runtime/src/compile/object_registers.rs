@@ -154,21 +154,6 @@ fn join_successors(scratch: &mut CompileScratch, pc: usize, after: Aliases) -> b
     changed
 }
 
-/// The parameter registers that legacy arguments reflection can observe.
-fn observable_parameter_registers(function: &Function) -> RegisterSet {
-    if function.has_restricted_legacy_caller_access() {
-        RegisterSet::default()
-    } else {
-        function
-            .local_registers
-            .iter()
-            .filter(|local| local.local < function.params)
-            .fold(RegisterSet::default(), |mask, local| {
-                mask | register_bit(local.register)
-            })
-    }
-}
-
 fn replacement(
     function: &Function,
     allocation: usize,
@@ -209,7 +194,7 @@ fn replacement(
         must: RegisterSet::default(),
     });
     propagate_aliases(function, allocation, make, scratch);
-    let observable = observable_parameter_registers(function);
+    let observable = liveness::windows::parameter_mask(function);
     // An allocation a loop repeats makes a fresh object each time; the promoted registers
     // stand for the latest one. That is exact while no other register still names an
     // earlier one where the allocation runs again: the only live alias it may find is the

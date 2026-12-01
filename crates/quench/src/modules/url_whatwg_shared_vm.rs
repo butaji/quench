@@ -213,14 +213,7 @@ fn named_method(
     method(c, target, key, name, operation_name, length, true)
 }
 
-fn tag(c: &mut Context<'_>, target: RootId, value: &str) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let key = get(c, symbol, "toStringTag")?;
-    let value = c.string_rooted(value);
-    c.define_data_property_rooted(target, key, value, false, false, true)?;
-    Ok(())
-}
+use crate::modules::js::define_to_string_tag as tag;
 
 fn custom_inspect(
     c: &mut Context<'_>,

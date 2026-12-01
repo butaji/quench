@@ -1,6 +1,7 @@
 //! VM regressions: osr field receivers.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_compiles_a_guarded_numeric_field_loop`.
 const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
@@ -16,25 +17,13 @@ const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_a_guarded_numeric_field_loop() {
     let source = SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-numeric-field.js").unwrap();
-    let function_id = function_index_named(&program, "sum");
+    let function_id = function_named(&program, "sum");
 
     // Each policy compiles the loop at its own optimization level, or not at all
     // (`PolicyTiers::loop_tier`); the result is the same either way.

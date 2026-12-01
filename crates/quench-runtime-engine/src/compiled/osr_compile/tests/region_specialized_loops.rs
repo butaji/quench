@@ -20,6 +20,31 @@ fn a_simple_loop_is_planned_by_the_region_specializer() {
                 .is_some_and(|name| &program.atoms[name as usize] == "f")
         })
         .unwrap() as u32;
+    let region = loop_region_of(&program, id);
+    let pending = start_osr_region(
+        &region,
+        super::super::super::ElementViews::Dense,
+        &empty_observation(),
+        super::super::super::tier_policy::STATIC_ROWS,
+        &program,
+        id,
+        super::super::super::compiled::process_lane_helpers(),
+        &mut |_, _| Default::default(),
+        (&[], None),
+        RegionCalls::default(),
+        false,
+        crate::compiled::admission::test_unit(),
+        None,
+    )
+    .expect("the loop plans");
+    assert_eq!(
+        pending.header, region.header,
+        "the loop goes through RegionSpecializer"
+    );
+}
+
+/// The loop region of `program`'s function `id`, which must be admitted as a loop.
+fn loop_region_of(program: &quench_runtime::ResidualProgram, id: u32) -> osr_loop::LoopRegion {
     let function = program.function(id as usize);
     let decoded: Vec<_> = function.instructions().collect();
     let (header, backedge) = decoded
@@ -44,7 +69,12 @@ fn a_simple_loop_is_planned_by_the_region_specializer() {
         &|_| false,
     )
     .expect("the loop is admitted");
-    let observation = Observation {
+    region
+}
+
+/// An observation that records nothing: no loads, captures, entries or kinds.
+fn empty_observation() -> Observation<'static> {
+    Observation {
         native_field_loads: &[],
         store_loads: &[],
         number_arrays: &[],
@@ -60,27 +90,7 @@ fn a_simple_loop_is_planned_by_the_region_specializer() {
         entry_bounds: true,
         frame_captures: &[],
         construct_plans: None,
-    };
-    let pending = start_osr_region(
-        &region,
-        super::super::super::ElementViews::Dense,
-        &observation,
-        super::super::super::tier_policy::STATIC_ROWS,
-        &program,
-        id,
-        super::super::super::compiled::process_lane_helpers(),
-        &mut |_, _| Default::default(),
-        (&[], None),
-        RegionCalls::default(),
-        false,
-        crate::compiled::admission::test_unit(),
-        None,
-    )
-    .expect("the loop plans");
-    assert_eq!(
-        pending.header, region.header,
-        "the loop goes through RegionSpecializer"
-    );
+    }
 }
 
 /// The lane-ABI code the region specializer planned executes the loop correctly.

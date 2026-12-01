@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, ffi::OsString, path::PathBuf, process::ExitCode};
 
 use quench_test262::{
     AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
@@ -17,11 +17,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> ExitCode {
-    if !env::var("TEST262_TEST_TIMEOUT_MS")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|timeout_ms| timeout_ms > 0)
-    {
+    if !timeout_configured() {
         eprintln!(
             "FAIL: TEST262_TEST_TIMEOUT_MS must be set to a positive timeout in milliseconds"
         );
@@ -30,27 +26,13 @@ fn run() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>();
     let dynamic_source = take_dynamic_source(&mut args);
     let mode = take_execution_mode(&mut args);
-    let selected = if let Some(index) = args.iter().position(|arg| arg == "--variant") {
-        args.remove(index);
-        if index >= args.len() {
-            return fail("--variant requires a declared variant name".into());
-        }
-        let value = args.remove(index);
-        match value.to_str().and_then(TestVariant::from_name) {
-            Some(variant) => Some(variant),
-            None => return fail("unknown variant name".into()),
-        }
-    } else {
-        None
+    let selected = match take_variant(&mut args) {
+        Ok(selected) => selected,
+        Err(message) => return fail(message),
     };
-    if args.len() > 1 {
-        return fail("run-test requires exactly one test path".into());
-    }
-    let Some(path) = args.into_iter().next().map(PathBuf::from) else {
-        eprintln!(
-            "usage: cargo run -p quench-test262 --bin run-test -- [{NO_JIT_FLAG}|{AOT_FLAG}] [--variant NAME] <test.js>"
-        );
-        return ExitCode::from(2);
+    let path = match test_path(args) {
+        Ok(path) => path,
+        Err(code) => return code,
     };
     let root = test262_root();
     let host = match Test262RuntimeHost::new(mode).with_native_support(
@@ -74,6 +56,44 @@ fn run() -> ExitCode {
         },
         Err(error) => fail(error),
     }
+}
+
+/// Whether `TEST262_TEST_TIMEOUT_MS` is a positive timeout in milliseconds.
+fn timeout_configured() -> bool {
+    env::var("TEST262_TEST_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .is_some_and(|timeout_ms| timeout_ms > 0)
+}
+
+/// Takes the `--variant NAME` pair out of `args`, when there is one, as the variant it names.
+fn take_variant(args: &mut Vec<OsString>) -> Result<Option<TestVariant>, String> {
+    let Some(index) = args.iter().position(|arg| arg == "--variant") else {
+        return Ok(None);
+    };
+    args.remove(index);
+    if index >= args.len() {
+        return Err("--variant requires a declared variant name".into());
+    }
+    let value = args.remove(index);
+    match value.to_str().and_then(TestVariant::from_name) {
+        Some(variant) => Ok(Some(variant)),
+        None => Err("unknown variant name".into()),
+    }
+}
+
+/// The one test path left in `args`; the error is the exit code of a usage failure.
+fn test_path(args: Vec<OsString>) -> Result<PathBuf, ExitCode> {
+    if args.len() > 1 {
+        return Err(fail("run-test requires exactly one test path".into()));
+    }
+    let Some(path) = args.into_iter().next().map(PathBuf::from) else {
+        eprintln!(
+            "usage: cargo run -p quench-test262 --bin run-test -- [{NO_JIT_FLAG}|{AOT_FLAG}] [--variant NAME] <test.js>"
+        );
+        return Err(ExitCode::from(2));
+    };
+    Ok(path)
 }
 
 fn test262_root() -> PathBuf {

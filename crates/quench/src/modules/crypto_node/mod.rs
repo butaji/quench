@@ -672,19 +672,7 @@ pub(crate) fn subclass(
     Ok(constructor)
 }
 
-/// `Symbol.toStringTag` on a prototype, as WebIDL classes define it.
-pub(crate) fn to_string_tag(
-    c: &mut Context<'_>,
-    prototype: RootId,
-    tag: &str,
-) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let key = get(c, symbol, "toStringTag")?;
-    let value = c.string_rooted(tag);
-    c.define_data_property_rooted(prototype, key, value, false, false, true)?;
-    Ok(())
-}
+pub(crate) use crate::modules::js::define_to_string_tag as to_string_tag;
 
 /// The receiver as a constructor sees it: `this` under `new`, else a fresh instance (the
 /// legacy factories `Hash(...)` and friends allow calls without `new`).

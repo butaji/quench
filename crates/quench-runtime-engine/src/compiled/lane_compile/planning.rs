@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "planning/holds.rs"]
 mod holds;
+#[path = "planning/job.rs"]
+mod job;
 #[path = "planning/lowered.rs"]
 mod lowered;
 #[path = "planning/units.rs"]
@@ -217,36 +219,19 @@ impl Vm {
         )],
         construct: &dyn Fn(u32, u32) -> Option<ScalarConstructPlan>,
     ) -> LoweringJob<'p> {
-        let frame_captures: Vec<(usize, usize)> = unit
-            .frames
-            .iter()
-            .map(|frame| frame.target.identity().map_or((0, 0), captures))
-            .collect();
-        let active = self.active_program;
-        let constants = self
-            .programs
-            .residual(active)
-            .filter(|running| std::ptr::eq(*running, &*program))
-            .map_or(Vec::new(), |_| self.programs.constants(active).to_vec());
+        let frame_captures = job::frame_captures_of(unit, captures);
+        let constants = job::running_constants(self, &program);
         let tables = FactTables::of(self, function, unit, fields, &global_reads, construct);
-        let leaves: Vec<usize> = left_at
-            .iter()
-            .copied()
-            .chain(entry_left.then(|| lane_region::entry_leave(unit)))
-            .chain(self.adding_stores(unit))
-            .collect();
-        // The element reads observed, and the direct calls whose results their callees' summaries type.
-        let mut number_reads =
-            super::osr_compile::observed_reads(&program, unit, arrays, &[], left_at);
-        number_reads.extend(lane_region::call_results(&direct_sites, &unit.instructions));
-        // A typed element read the interpreter's record observed types its result by the kind (`body_views::typed_reads`).
-        let typed = super::body_views::typed_reads(self, function, unit);
-        let typed: Vec<_> = typed
-            .into_iter()
-            .filter(|read| number_reads.iter().all(|seen| seen.pc != read.pc))
-            .collect();
-        number_reads.extend(typed);
-        number_reads.sort_by_key(|read| read.pc);
+        let leaves = job::lowering_leaves(self, unit, entry_left, left_at);
+        let number_reads = job::observed_number_reads(
+            self,
+            &program,
+            function,
+            unit,
+            arrays,
+            &direct_sites,
+            left_at,
+        );
         LoweringJob {
             views: super::body_views::body_views(self, function, unit),
             function,

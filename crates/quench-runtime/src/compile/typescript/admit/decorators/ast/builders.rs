@@ -1,16 +1,6 @@
 use super::*;
 
 impl<'a> Emit<'a> {
-    pub(super) fn text(&self, text: &str) -> &'a str {
-        self.allocator.alloc_str(text)
-    }
-
-    pub(super) fn one<T>(&self, item: T) -> ArenaVec<'a, T> {
-        let mut items = ArenaVec::with_capacity_in(1, &self.allocator);
-        items.push(item);
-        items
-    }
-
     pub(super) fn many<T>(&self, items: Vec<T>) -> ArenaVec<'a, T> {
         let mut list = ArenaVec::with_capacity_in(items.len(), &self.allocator);
         for item in items {
@@ -19,11 +9,7 @@ impl<'a> Emit<'a> {
         list
     }
 
-    pub(super) fn identifier(&self, name: &str) -> Expression<'a> {
-        Expression::new_identifier(self.span, self.text(name), &self.ast)
-    }
-
-    pub(super) fn string(&self, value: &str) -> Expression<'a> {
+    pub(super) fn string_literal(&self, value: &str) -> Expression<'a> {
         Expression::new_string_literal(
             self.span,
             self.text(value),
@@ -32,7 +18,7 @@ impl<'a> Emit<'a> {
         )
     }
 
-    pub(super) fn number(&self, value: usize) -> Expression<'a> {
+    pub(super) fn number_literal(&self, value: usize) -> Expression<'a> {
         let text = self.text(&value.to_string());
         Expression::new_numeric_literal(
             self.span,
@@ -44,7 +30,7 @@ impl<'a> Emit<'a> {
     }
 
     pub(super) fn void_zero(&self) -> Expression<'a> {
-        let zero = self.number(0);
+        let zero = self.number_literal(0);
         Expression::new_unary_expression(self.span, UnaryOperator::Void, zero, &self.ast)
     }
 
@@ -103,7 +89,7 @@ impl<'a> Emit<'a> {
         )
     }
 
-    pub(super) fn assign(&self, name: &str, value: Expression<'a>) -> Expression<'a> {
+    pub(super) fn assign_named(&self, name: &str, value: Expression<'a>) -> Expression<'a> {
         let target = AssignmentTarget::new_assignment_target_identifier(
             self.span,
             self.text(name),
@@ -118,7 +104,11 @@ impl<'a> Emit<'a> {
         )
     }
 
-    pub(super) fn declarator(&self, name: &str, init: Expression<'a>) -> VariableDeclarator<'a> {
+    pub(super) fn init_declarator(
+        &self,
+        name: &str,
+        init: Expression<'a>,
+    ) -> VariableDeclarator<'a> {
         let id = BindingPattern::new_binding_identifier(self.span, self.text(name), &self.ast);
         VariableDeclarator::new(self.span, id, None, Some(init), false, &self.ast)
     }
@@ -135,9 +125,5 @@ impl<'a> Emit<'a> {
             false,
             &self.ast,
         )
-    }
-
-    pub(super) fn statement(&self, expression: Expression<'a>) -> Statement<'a> {
-        Statement::new_expression_statement(self.span, expression, &self.ast)
     }
 }

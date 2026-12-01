@@ -106,35 +106,8 @@ fn chain_dependencies_retire_at_their_own_prototypes_only() {
     let middle = object(&mut heap, holder);
     let other = object(&mut heap, Value::NULL);
     heap.mark_prototype(other);
-    let through_middle = PrototypeChain {
-        link: quench_runtime::tier_surface::ProtoLink::of(middle).bits(),
-        depth: 2,
-    };
-    let code = subscribed(&mut heap, through_middle);
-    heap.set_object_shape(other, 2);
-    assert!(heap.object(other).unwrap().was_used_as_prototype());
-    assert!(
-        code.is_published(),
-        "another prototype's layout change leaves the code"
-    );
-    heap.object_mut(middle).unwrap().set_proto(Value::NULL);
-    assert!(
-        !code.is_published(),
-        "a link's new prototype retires the code"
-    );
-    let at_holder = PrototypeChain {
-        link: quench_runtime::tier_surface::ProtoLink::of(holder).bits(),
-        depth: 1,
-    };
-    let code = subscribed(&mut heap, at_holder);
-    heap.set_object_shape(middle, 2);
-    assert!(
-        code.is_published(),
-        "a prototype no longer above the holder changes nothing it read"
-    );
-    let subject = heap.object(holder).unwrap().watched_subject().unwrap();
-    heap.dependencies_mut().release(subject);
-    assert!(!code.is_published(), "a link's death retires the code");
+    middle_link_retires_only_its_code(&mut heap, middle, other);
+    holder_chain_survives_middle_shape(&mut heap, holder, middle);
     let code = subscribed(
         &mut heap,
         PrototypeChain {
@@ -147,6 +120,47 @@ fn chain_dependencies_retire_at_their_own_prototypes_only() {
         !code.is_published(),
         "an event no prototype names retires the code"
     );
+}
+
+/// A chain through `middle` to a `holder`: its code retires when `middle`'s prototype changes, and
+/// survives the layout change of an unrelated prototype.
+fn middle_link_retires_only_its_code(heap: &mut Heap, middle: Value, other: Value) {
+    use quench_runtime::code_dependencies::PrototypeChain;
+    let through_middle = PrototypeChain {
+        link: quench_runtime::tier_surface::ProtoLink::of(middle).bits(),
+        depth: 2,
+    };
+    let code = subscribed(heap, through_middle);
+    heap.set_object_shape(other, 2);
+    assert!(heap.object(other).unwrap().was_used_as_prototype());
+    assert!(
+        code.is_published(),
+        "another prototype's layout change leaves the code"
+    );
+    heap.object_mut(middle).unwrap().set_proto(Value::NULL);
+    assert!(
+        !code.is_published(),
+        "a link's new prototype retires the code"
+    );
+}
+
+/// A chain to `holder` whose code survives a layout change of `middle`, which no longer lies above
+/// the holder, and retires when the holder's own watch is released.
+fn holder_chain_survives_middle_shape(heap: &mut Heap, holder: Value, middle: Value) {
+    use quench_runtime::code_dependencies::PrototypeChain;
+    let at_holder = PrototypeChain {
+        link: quench_runtime::tier_surface::ProtoLink::of(holder).bits(),
+        depth: 1,
+    };
+    let code = subscribed(heap, at_holder);
+    heap.set_object_shape(middle, 2);
+    assert!(
+        code.is_published(),
+        "a prototype no longer above the holder changes nothing it read"
+    );
+    let subject = heap.object(holder).unwrap().watched_subject().unwrap();
+    heap.dependencies_mut().release(subject);
+    assert!(!code.is_published(), "a link's death retires the code");
 }
 
 /// The CLIF instructions of the scalar entry's hot blocks, a loose bound on a call's cost.

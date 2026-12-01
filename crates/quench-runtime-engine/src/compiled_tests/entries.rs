@@ -1,6 +1,7 @@
 //! Compiled-tier regressions: entries.
 
 use super::*;
+use std::{sync::mpsc, thread, time::Duration};
 #[path = "entries/native_entries.rs"]
 mod native_entries;
 #[path = "entries/static_semantic_entries.rs"]
@@ -71,17 +72,7 @@ fn nested_lane_entry_restores_outer_fault_binding() {
     )
     .unwrap();
     let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    let method = vm
-        .compile_lane_method(
-            &program,
-            1,
-            &|_, _| Vec::new(),
-            &|_| (0, 0),
-            Vec::new(),
-            &[],
-        )
-        .expect("polling lane body");
-    assert!(method.fault_poll);
+    let method = polling_method(&mut vm, &program);
     let frame = frame_in_lane();
     // The real outer landing must survive an inner trampoline overwriting it.
     // This sentinel is never entered: the inner entry installs its own landing.
@@ -90,44 +81,75 @@ fn nested_lane_entry_restores_outer_fault_binding() {
         unsafe { std::mem::replace(&mut (*frame).context.entry_stack, outer_landing) };
     // These outer program inputs are never dereferenced by the nested body:
     // entry must replace them, then restore them before returning to the caller.
-    let original_program = unsafe {
-        (
-            (*frame).dispatch.program_id,
-            (*frame).dispatch.field_entries,
-        )
-    };
-    let outer_program = (
-        ProgramId::from_raw(1),
-        (&program as *const ResidualProgram).addr(),
-    );
-    unsafe {
-        (
-            (*frame).dispatch.program_id,
-            (*frame).dispatch.field_entries,
-        ) = outer_program;
-    }
+    let original_program = program_binding(frame);
+    let outer_program = outer_program_binding(&program);
+    set_program_binding(frame, outer_program);
     let before = binding_fields(frame);
     let mut registers = vec![Value::number(7.0); usize::from(method.caller_registers)];
-    let result = vm.run_nested_lane_method(
-        &method,
-        ProgramId::MAIN,
-        &program,
-        registers.as_mut_ptr(),
-        Value::DELETED,
-        std::ptr::null(),
-        std::ptr::null_mut(),
-    );
+    let result = run_polling(&mut vm, &method, &program, &mut registers);
     assert!(matches!(result, LaneExit::Returned { value, .. } if value == Value::number(7.0)));
     assert_outer_binding_kept(frame, before, outer_program);
+    set_program_binding(frame, original_program);
     unsafe {
-        (
-            (*frame).dispatch.program_id,
-            (*frame).dispatch.field_entries,
-        ) = original_program;
         (*frame).context.entry_stack = original_landing;
     }
 
     enter_nested_under_poll_page(&mut vm, &method, &program, &mut registers, frame);
+}
+
+/// A lane method for the polling loop of `program`'s function 1, which must poll for faults.
+fn polling_method(vm: &mut quench_runtime::vm::Vm, program: &ResidualProgram) -> LaneMethod {
+    let method = vm
+        .compile_lane_method(program, 1, &|_, _| Vec::new(), &|_| (0, 0), Vec::new(), &[])
+        .expect("polling lane body");
+    assert!(method.fault_poll);
+    method
+}
+
+/// Runs the nested polling `method` of `program` on `registers`, entered as a nested lane call.
+fn run_polling(
+    vm: &mut quench_runtime::vm::Vm,
+    method: &LaneMethod,
+    program: &ResidualProgram,
+    registers: &mut [Value],
+) -> LaneExit {
+    vm.run_nested_lane_method(
+        method,
+        ProgramId::MAIN,
+        program,
+        registers.as_mut_ptr(),
+        Value::DELETED,
+        std::ptr::null(),
+        std::ptr::null_mut(),
+    )
+}
+
+/// The program binding of `frame`: its program id and its field entries.
+fn program_binding(frame: *mut BodyRunContext) -> (ProgramId, usize) {
+    unsafe {
+        (
+            (*frame).dispatch.program_id,
+            (*frame).dispatch.field_entries,
+        )
+    }
+}
+
+/// Binds `frame` to the program binding `binding`.
+fn set_program_binding(frame: *mut BodyRunContext, binding: (ProgramId, usize)) {
+    unsafe {
+        (
+            (*frame).dispatch.program_id,
+            (*frame).dispatch.field_entries,
+        ) = binding;
+    }
+}
+
+/// The program binding of an outer program: program 1 at the address of `program`.
+fn outer_program_binding(program: &ResidualProgram) -> (ProgramId, usize) {
+    (
+        ProgramId::from_raw(1),
+        (program as *const ResidualProgram).addr(),
+    )
 }
 
 /// Checks that a nested entry left the outer frame's native recovery binding and program table as
@@ -187,19 +209,6 @@ const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[test]
 fn numeric_jit_shared_entry_observes_live_termination() {
-    use std::{sync::mpsc, thread, time::Duration};
-    fn started(
-        context: &mut quench_runtime::NativeContext<'_>,
-        _: quench_runtime::RootId,
-        _: &[quench_runtime::RootId],
-    ) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
-        context
-            .host_as::<quench_runtime::test_host::TestHost>()
-            .state::<mpsc::Sender<()>>()
-            .send(())
-            .unwrap();
-        Ok(context.undefined())
-    }
     let (ready, entered) = mpsc::channel::<()>();
     let (send_handle, receive_handle) = mpsc::channel();
     let (complete, finished) = mpsc::channel();
@@ -225,13 +234,7 @@ fn numeric_jit_shared_entry_observes_live_termination() {
             let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
             assert!(error.is_execution_terminated(), "{error}");
             assert_eq!(quench_runtime::stack::GuestCallGuard::remaining(), budget);
-            let Some(quench_runtime::vm::program_store::JsTierState::Compiled(native)) =
-                vm.programs.js_tier(ProgramId::MAIN, 1)
-            else {
-                panic!("numeric function must compile");
-            };
-            #[cfg(not(quench_profiled))]
-            assert!(native.native_entries() > 0);
+            assert_numeric_compiled(&vm);
             complete.send(()).unwrap();
         })
         .unwrap();
@@ -243,6 +246,31 @@ fn numeric_jit_shared_entry_observes_live_termination() {
         .recv_timeout(TIMEOUT)
         .expect("shared numeric JIT loop must observe live cancellation");
     worker.join().unwrap();
+}
+
+/// The `started` native of the numeric JIT test: it signals `ready` once the guest starts.
+fn started(
+    context: &mut quench_runtime::NativeContext<'_>,
+    _: quench_runtime::RootId,
+    _: &[quench_runtime::RootId],
+) -> Result<quench_runtime::RootId, quench_runtime::RootedError> {
+    context
+        .host_as::<quench_runtime::test_host::TestHost>()
+        .state::<mpsc::Sender<()>>()
+        .send(())
+        .unwrap();
+    Ok(context.undefined())
+}
+
+/// Checks that `vm` compiled the numeric function, and that its native code has entries.
+fn assert_numeric_compiled(vm: &quench_runtime::vm::Vm) {
+    let Some(quench_runtime::vm::program_store::JsTierState::Compiled(native)) =
+        vm.programs.js_tier(ProgramId::MAIN, 1)
+    else {
+        panic!("numeric function must compile");
+    };
+    #[cfg(not(quench_profiled))]
+    assert!(native.native_entries() > 0);
 }
 
 fn reset_realm_binding(vm: &mut Vm, other: &mut Vm, other_base: usize) {

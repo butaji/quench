@@ -99,18 +99,7 @@ fn method(
     Ok(())
 }
 
-fn to_string_tag(
-    context: &mut NativeContext<'_>,
-    prototype: RootId,
-    tag: &str,
-) -> Result<(), RootedError> {
-    let global = context.global_root()?;
-    let symbol = context.get_named_property_rooted(global, "Symbol")?;
-    let key = context.get_named_property_rooted(symbol, "toStringTag")?;
-    let value = context.string_rooted(tag);
-    context.define_data_property_rooted(prototype, key, value, false, false, true)?;
-    Ok(())
-}
+use crate::modules::js::define_to_string_tag as to_string_tag;
 
 fn argument(context: &mut NativeContext<'_>, args: &[RootId], index: usize) -> RootId {
     match args.get(index) {

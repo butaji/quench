@@ -11,6 +11,7 @@ use crate::staged::value::language as bits;
 use crate::typed_ir::language_bit;
 
 mod admit;
+mod ast_build;
 mod checked;
 mod enum_ast;
 mod enum_folding;

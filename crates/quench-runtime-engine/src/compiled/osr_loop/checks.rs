@@ -242,29 +242,10 @@ pub(crate) fn check_read_receivers(
     dynamic_field_reads: &std::collections::BTreeMap<u32, usize>,
     header: u32,
 ) -> Result<(), RegionAnalysisFailure> {
-    if let Some((field, write_offset)) =
-        admission
-            .fields
-            .iter()
-            .enumerate()
-            .find_map(|(index, field)| {
-                let FieldReceiver::Register(register) = field.receiver else {
-                    return None;
-                };
-                let write_offset = instructions
-                    .iter()
-                    .position(|instruction| instruction.defined_register() == Some(register))?;
-                let uses: Vec<u32> = field_reads
-                    .iter()
-                    .filter_map(|(offset, used)| (*used == index).then_some(*offset))
-                    .collect();
-                (!uses.is_empty()
-                    && uses
-                        .iter()
-                        .any(|offset| !dynamic_field_reads.contains_key(offset)))
-                .then_some((field, write_offset))
-            })
+    if let Some((index, write_offset)) =
+        redefined_read_receiver(admission, instructions, field_reads, dynamic_field_reads)
     {
+        let field = &admission.fields[index];
         if quench_runtime::trace::Channel::OsrReject.on() {
             eprintln!(
                 "QUENCH_JS_JIT_OSR_FIELD_REJECT header={header} reason=read_receiver_redefined atom={} receiver={:?} write_offset={write_offset}",
@@ -278,6 +259,37 @@ pub(crate) fn check_read_receivers(
         ));
     }
     Ok(())
+}
+
+/// The first field whose receiver the region writes before a read of it that the region does not
+/// keep dynamic: its index and the PC of the write.
+fn redefined_read_receiver(
+    admission: &Admission<'_>,
+    instructions: &[WideInstruction],
+    field_reads: &std::collections::BTreeMap<u32, usize>,
+    dynamic_field_reads: &std::collections::BTreeMap<u32, usize>,
+) -> Option<(usize, usize)> {
+    admission
+        .fields
+        .iter()
+        .enumerate()
+        .find_map(|(index, field)| {
+            let FieldReceiver::Register(register) = field.receiver else {
+                return None;
+            };
+            let write_offset = instructions
+                .iter()
+                .position(|instruction| instruction.defined_register() == Some(register))?;
+            let uses: Vec<u32> = field_reads
+                .iter()
+                .filter_map(|(offset, used)| (*used == index).then_some(*offset))
+                .collect();
+            (!uses.is_empty()
+                && uses
+                    .iter()
+                    .any(|offset| !dynamic_field_reads.contains_key(offset)))
+            .then_some((index, write_offset))
+        })
 }
 
 /// The role limits of the region: its registers, which must lie below `registers`, and its captures.

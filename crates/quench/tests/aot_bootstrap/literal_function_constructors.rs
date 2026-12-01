@@ -110,7 +110,7 @@ fn compile_command_selects_dynamic_function_without_eval() {
         let expected = run_expected_dynamic(&entry);
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("{extension}.json"));
-        compile_dynamic_entry(&entry, &sdk, &binary, &report);
+        compile_report_last_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         assert_dynamic_native_matches(&binary, &directory, &expected);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
@@ -175,31 +175,6 @@ fn run_expected_dynamic(entry: &std::path::PathBuf) -> std::process::Output {
         String::from_utf8_lossy(&expected.stderr)
     );
     expected
-}
-
-fn compile_dynamic_entry(
-    entry: &std::path::PathBuf,
-    sdk: &std::ffi::OsString,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .arg("--report")
-        .arg(&report)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
 }
 
 fn assert_dynamic_native_matches(

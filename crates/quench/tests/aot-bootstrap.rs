@@ -2,6 +2,10 @@ use quench::aot::SourceManifest;
 use quench_layers::engine::{emit_native_module, lower_native_js_module};
 use quench_runtime::{HostScriptOptions, NativeJsCompiler, NativeSourceKey};
 use std::path::Path;
+#[path = "aot_bootstrap/support.rs"]
+mod support;
+use support::*;
+
 #[path = "aot_bootstrap/compile_frameworks.rs"]
 mod compile_frameworks;
 #[path = "aot_bootstrap/literal_and_captured_qualifications.rs"]

@@ -234,6 +234,12 @@ pub(crate) fn result(
             .and_then(Value::as_int)
             .map(IntRange::singleton);
     }
+    bitwise_or_exact(lookup, instruction)
+}
+
+/// The int32 range of a numeric binary's result, bitwise where its operator is bitwise and exact
+/// otherwise.
+fn bitwise_or_exact(lookup: Lookup<'_>, instruction: WideInstruction) -> Option<IntRange> {
     let bitwise_operation = super::super::meaning_compiled::is_numeric_binary(instruction)
         .then(|| {
             NumberBitwise::from_js_instruction(instruction.op(), instruction.binary_operator())

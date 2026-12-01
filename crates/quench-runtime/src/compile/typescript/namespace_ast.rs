@@ -7,10 +7,11 @@
 //! the reparsed text did.
 
 use oxc_allocator::{Allocator, Vec as ArenaVec};
-use oxc_ast::{ast::*, builder::AstBuilder};
+use oxc_ast::ast::*;
 use oxc_span::Span;
 
 use super::admit::Export;
+use super::ast_build::Emit;
 
 /// The statements a namespace head holds: its declaration and the object it fills.
 const HEAD_STATEMENTS: usize = 2;
@@ -84,35 +85,7 @@ pub(super) fn body<'a>(
     inner
 }
 
-struct Emit<'a> {
-    allocator: &'a Allocator,
-    ast: AstBuilder<'a>,
-    span: Span,
-}
-
 impl<'a> Emit<'a> {
-    fn new(allocator: &'a Allocator, span: Span) -> Self {
-        Self {
-            allocator,
-            ast: AstBuilder::new(allocator),
-            span,
-        }
-    }
-
-    fn text(&self, text: &str) -> &'a str {
-        self.allocator.alloc_str(text)
-    }
-
-    fn one<T>(&self, item: T) -> ArenaVec<'a, T> {
-        let mut items = ArenaVec::with_capacity_in(1, &self.allocator);
-        items.push(item);
-        items
-    }
-
-    fn identifier(&self, name: &str) -> Expression<'a> {
-        Expression::new_identifier(self.span, self.text(name), &self.ast)
-    }
-
     fn identifier_target(&self, name: &str) -> AssignmentTarget<'a> {
         AssignmentTarget::new_assignment_target_identifier(self.span, self.text(name), &self.ast)
     }
@@ -120,13 +93,6 @@ impl<'a> Emit<'a> {
     fn static_member(&self, object: Expression<'a>, property: &str) -> Expression<'a> {
         let property = IdentifierName::new(self.span, self.text(property), &self.ast);
         Expression::new_static_member_expression(self.span, object, property, false, &self.ast)
-    }
-
-    fn static_target(&self, object: Expression<'a>, property: &str) -> AssignmentTarget<'a> {
-        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        AssignmentTarget::new_static_member_expression(
-            self.span, object, property, false, &self.ast,
-        )
     }
 
     fn empty_object(&self) -> Expression<'a> {
@@ -137,69 +103,12 @@ impl<'a> Emit<'a> {
         )
     }
 
-    fn assign(&self, left: AssignmentTarget<'a>, right: Expression<'a>) -> Expression<'a> {
-        Expression::new_assignment_expression(
-            self.span,
-            AssignmentOperator::Assign,
-            left,
-            right,
-            &self.ast,
-        )
-    }
-
     fn logical_or(&self, left: Expression<'a>, right: Expression<'a>) -> Expression<'a> {
         Expression::new_logical_expression(self.span, left, LogicalOperator::Or, right, &self.ast)
     }
 
-    fn parenthesized(&self, expression: Expression<'a>) -> Expression<'a> {
-        Expression::new_parenthesized_expression(self.span, expression, &self.ast)
-    }
-
-    fn statement(&self, expression: Expression<'a>) -> Statement<'a> {
-        Statement::new_expression_statement(self.span, expression, &self.ast)
-    }
-
     fn block(&self, statements: ArenaVec<'a, Statement<'a>>) -> Statement<'a> {
         Statement::new_block_statement(self.span, statements, &self.ast)
-    }
-
-    fn declarator(&self, name: &str, init: Option<Expression<'a>>) -> VariableDeclarator<'a> {
-        let id = BindingPattern::new_binding_identifier(self.span, self.text(name), &self.ast);
-        VariableDeclarator::new(self.span, id, None, init, false, &self.ast)
-    }
-
-    fn var_declaration(
-        &self,
-        kind: VariableDeclarationKind,
-        name: &str,
-        init: Option<Expression<'a>>,
-    ) -> Declaration<'a> {
-        Declaration::new_variable_declaration(
-            self.span,
-            kind,
-            self.one(self.declarator(name, init)),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn declare(
-        &self,
-        kind: VariableDeclarationKind,
-        name: &str,
-        init: Option<Expression<'a>>,
-    ) -> Statement<'a> {
-        Statement::new_variable_declaration(
-            self.span,
-            kind,
-            self.one(self.declarator(name, init)),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn export(&self, declaration: Declaration<'a>) -> Statement<'a> {
-        Statement::new_export_declaration(self.span, declaration, &self.ast)
     }
 
     /// `P.N || (P.N = {})`: the object `N` of parent `P`, created when absent.

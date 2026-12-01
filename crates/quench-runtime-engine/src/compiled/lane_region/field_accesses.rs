@@ -6,6 +6,9 @@ mod host_length;
 #[path = "field_accesses/dense_writes.rs"]
 mod dense_writes;
 
+#[path = "field_accesses/known.rs"]
+mod known;
+
 impl Lowering<'_, '_> {
     /// A store through a hoisted dense array view at a site that left (`left_here`): a Number in place,
     /// else appended inline (`dense_append`), else the VM's store. A reference first passes the barrier
@@ -299,14 +302,7 @@ impl Lowering<'_, '_> {
         (parts, field): (&[(Atom, u16)], Option<(Option<Register>, Atom)>),
         exit: ir::Block,
     ) -> Option<bool> {
-        let known = field.and_then(|(owner, atom)| {
-            state
-                .proofs
-                .fields
-                .iter()
-                .copied()
-                .find(|field| field.owner == owner && field.atom == atom)
-        });
+        let known = Self::chain_known_field(state, field);
         #[cfg(test)]
         if known.is_some() {
             record_field_forward(parts[0].1);

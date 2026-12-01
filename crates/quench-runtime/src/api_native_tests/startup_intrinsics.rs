@@ -426,22 +426,7 @@ function dropIterator(){state=null}
 pub(super) fn boxed_primitive_host() -> TestHost {
     TestHost::default()
         .with_state(Rc::new(Remembered::default()))
-        .with_natives(
-            crate::host_functions![global "rememberPayload" (1) => remember_boxed_payload],
-        )
-}
-
-pub(super) fn remember_boxed_payload(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let weak = context.host_weak_root(args[0])?;
-    context
-        .host_as::<TestHost>()
-        .state::<Remembered>()
-        .set(Some(weak));
-    Ok(context.undefined())
+        .with_natives(crate::host_functions![global "rememberPayload" (1) => remember_constructor])
 }
 
 #[test]

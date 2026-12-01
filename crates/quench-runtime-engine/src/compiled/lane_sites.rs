@@ -35,32 +35,12 @@ impl Vm {
                 .entry(unit.instructions[*pc].atom_index())
                 .or_insert(*slot);
         }
-        let immutable = quench_runtime::vm::builtins::immutable_globals();
-        let reads: Vec<(usize, GlobalRead)> = self
-            .global_name_loads(program, function, unit)
-            .into_iter()
-            .map(|(pc, atom, site)| {
-                let name = self.atom_name(atom);
-                let read = match immutable.iter().find(|(global, _)| *global == name) {
-                    Some((_, value)) => GlobalRead::Constant(*value),
-                    None => match stored.get(&atom) {
-                        Some(slot) => *slot,
-                        None => self.stable_global_read(program, atom, site),
-                    },
-                };
-                (pc, read)
-            })
-            .collect();
+        let reads = name_load_reads(self, program, function, unit, &stored);
         let members: Vec<(usize, GlobalRead)> = reads
             .iter()
             .filter_map(|(pc, read)| self.native_member(unit, *pc, read))
             .collect();
-        let methods: Vec<(usize, GlobalRead)> = unit
-            .instructions
-            .iter()
-            .enumerate()
-            .filter_map(|(pc, instruction)| Some((pc, self.method_native(instruction)?)))
-            .collect();
+        let methods = method_native_reads(self, unit);
         reads
             .into_iter()
             .chain(members)

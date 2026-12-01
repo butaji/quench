@@ -27,7 +27,7 @@ fn shared_osr_appends_and_fills_holes_in_place() {
     // Once a prototype holds an index, the entry declines, and the setter it defines runs.
     let source = HOLES_SOURCE;
     let program = Engine::specialize(source, "osr-append.js").unwrap();
-    let function_id = function_index_named(&program, "grow");
+    let function_id = function_named(&program, "grow");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -107,7 +107,7 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
         .execute(&program)
         .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), expected);
-    let function_id = function_index_named(&program, "sweep");
+    let function_id = function_named(&program, "sweep");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -156,7 +156,7 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
         .execute(&program)
         .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = function_index_named(&program, "fill");
+    let function_id = function_named(&program, "fill");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));

@@ -210,11 +210,20 @@ pub(crate) fn recursion_cycle(
         frontier = next;
     }
     // Those of its nodes from which `function` is reached again.
+    nodes_reaching_again(&edges, function)
+}
+
+/// The nodes of the call graph `edges` from which `function` is reached again: the fixpoint of
+/// those with a callee that is `function` or is itself such a node.
+fn nodes_reaching_again(
+    edges: &BTreeMap<u32, Vec<u32>>,
+    function: u32,
+) -> std::collections::BTreeSet<u32> {
     let mut cycle = std::collections::BTreeSet::new();
     let mut changed = true;
     while changed {
         changed = false;
-        for (caller, out) in &edges {
+        for (caller, out) in edges {
             if !cycle.contains(caller)
                 && out
                     .iter()
