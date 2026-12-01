@@ -106,11 +106,7 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
                         .call_value(&program, factory, Value::UNDEFINED, &[])
                         .unwrap();
                     let root = vm.heap.root(receiver);
-                    let factory = vm.intern_atom("pattern");
-                    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
-                    let pattern = vm
-                        .call_value(&program, factory, Value::UNDEFINED, &[])
-                        .unwrap();
+                    let pattern = pattern_factory_value(&mut vm, &program);
                     vm.heap.release_root(root);
                     let handles = [receiver, pattern].map(|v| vm.heap.weak_handle(v).unwrap());
                     let roots = vm.heap.root_count_for_test();
@@ -157,6 +153,16 @@ fn string_match_search_fallback_roots_converted_input_and_fresh_matcher() {
             }
         }
     }
+}
+
+/// Calls the `pattern` factory of the program.
+fn pattern_factory_value(vm: &mut Vm, program: &crate::ResidualProgram) -> Value {
+    let factory = vm.intern_atom("pattern");
+    let factory = vm.own_property(vm.realm.globals, factory).unwrap();
+    let pattern = vm
+        .call_value(&program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    pattern
 }
 
 #[test]
@@ -261,14 +267,7 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
                         .call_value(&program, factory, Value::UNDEFINED, &[])
                         .unwrap();
                     let root = vm.heap.root(receiver);
-                    let pattern = if kind == "object" {
-                        let atom = vm.intern_atom("pattern");
-                        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                        vm.call_value(&program, factory, Value::UNDEFINED, &[])
-                            .unwrap()
-                    } else {
-                        vm.heap.alloc_string("a".into())
-                    };
+                    let pattern = pattern_value(&mut vm, &program, kind);
                     vm.heap.release_root(root);
                     let handles = [receiver, pattern].map(|v| vm.heap.weak_handle(v).unwrap());
                     let roots = vm.heap.root_count_for_test();
@@ -318,4 +317,17 @@ fn string_match_all_fallback_roots_input_and_intrinsic_matcher() {
             }
         }
     }
+}
+
+/// The pattern of a matchAll fallback: an object built by the program, or the one-unit string `a`.
+fn pattern_value(vm: &mut Vm, program: &crate::ResidualProgram, kind: &str) -> Value {
+    let pattern = if kind == "object" {
+        let atom = vm.intern_atom("pattern");
+        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        vm.call_value(&program, factory, Value::UNDEFINED, &[])
+            .unwrap()
+    } else {
+        vm.heap.alloc_string("a".into())
+    };
+    pattern
 }
