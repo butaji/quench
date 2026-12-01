@@ -3,6 +3,27 @@
 use super::*;
 
 impl Vm {
+    /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
+    fn set_private_field_on_object(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+    ) -> Result<(), JsError> {
+        if self.own_property(object, atom).is_none() && self.host.nonextensible_applies_to_private()
+        {
+            let extensible = self.object_is_extensible(p, &[object])?;
+            if !self.truthy(extensible) {
+                return Err(self.type_error(
+                    p,
+                    "Cannot add private field to a non-extensible object".into(),
+                ));
+            }
+        }
+        self.set_shape_property(object, PropertyKey::string(atom), value)
+    }
+
     /// The store of `set_field_uncached` on a proxy base, which the proxy mediates unless the name
     /// is private.
     pub(super) fn set_field_through_proxy(
@@ -16,18 +37,7 @@ impl Vm {
         strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
-            if self.own_property(object, atom).is_none()
-                && self.host.nonextensible_applies_to_private()
-            {
-                let extensible = self.object_is_extensible(p, &[object])?;
-                if !self.truthy(extensible) {
-                    return Err(self.type_error(
-                        p,
-                        "Cannot add private field to a non-extensible object".into(),
-                    ));
-                }
-            }
-            return self.set_shape_property(object, PropertyKey::string(atom), value);
+            return self.set_private_field_on_object(p, object, atom, value);
         }
         let written = self.proxy_set_mode(
             p,

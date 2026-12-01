@@ -72,8 +72,18 @@ impl Vm {
         }
         // An eval-capable parent deliberately prevents static source captures.
         // Its lexical fallback remains authoritative after that parent returns.
-        let mut depth = 0u16;
-        let mut environment = self.caller_capture_env(caller, depth)?;
+        let depth = 0u16;
+        let environment = self.caller_capture_env(caller, depth)?;
+        self.environment_chain_binding(environment, depth, atom)
+    }
+
+    /// The binding of `atom` that the environments from `environment` on declare, `depth` environments out.
+    fn environment_chain_binding(
+        &self,
+        mut environment: Value,
+        mut depth: u16,
+        atom: Atom,
+    ) -> Option<crate::bytecode::EvalBinding> {
         while let Some(crate::heap::EnvironmentRecord {
             parent,
             function,

@@ -61,6 +61,16 @@ impl Vm {
         Ok(method)
     }
 
+    /// The `atom` property of the iterator result `result` that a delegation step reads.
+    fn delegation_result_property(
+        &mut self,
+        p: &ResidualProgram,
+        result: Value,
+        atom: Atom,
+    ) -> Result<Value, JsError> {
+        self.get_property(p, result, atom)
+    }
+
     /// The value a step of `yield*`'s delegation defines (`DelegationStep`), by the VM's own
     /// operation.
     fn delegation_step(
@@ -92,12 +102,10 @@ impl Vm {
                 &[value(input)],
             ),
             DelegationStep::Done { result } => {
-                let atom = self.runtime_atoms.done;
-                self.get_property(p, value(result), atom)
+                self.delegation_result_property(p, value(result), self.runtime_atoms.done)
             }
             DelegationStep::Value { result } => {
-                let atom = self.runtime_atoms.value;
-                self.get_property(p, value(result), atom)
+                self.delegation_result_property(p, value(result), self.runtime_atoms.value)
             }
             DelegationStep::Truthy { value: word } => Ok(Value::boolean(self.truthy(value(word)))),
         }

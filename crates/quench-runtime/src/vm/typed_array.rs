@@ -207,6 +207,22 @@ impl Vm {
         Ok(this)
     }
 
+    /// The end index of `copyWithin`'s range: its third argument, or the length when that is absent or undefined.
+    fn typed_array_copy_end(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        length: usize,
+    ) -> Result<usize, JsError> {
+        let end_arg = args
+            .get(END_ARGUMENT_INDEX)
+            .filter(|value| !value.is_undefined());
+        Ok(match end_arg {
+            Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
+            None => length,
+        })
+    }
+
     fn typed_array_copy_within(
         &mut self,
         p: &ResidualProgram,
@@ -216,13 +232,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let target = self.typed_array_relative_index(p, args.first(), length)?;
         let start = self.typed_array_relative_index(p, args.get(1), length)?;
-        let end_arg = args
-            .get(END_ARGUMENT_INDEX)
-            .filter(|value| !value.is_undefined());
-        let end = match end_arg {
-            Some(value) => self.typed_array_relative_index(p, Some(value), length)?,
-            None => length,
-        };
+        let end = self.typed_array_copy_end(p, args, length)?;
         let count = end.saturating_sub(start).min(length - target);
         if count > 0 {
             self.typed_array_validate_current_write(p, this)?;

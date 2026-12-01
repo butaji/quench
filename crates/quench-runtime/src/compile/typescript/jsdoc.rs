@@ -91,33 +91,38 @@ impl<'s> Doc<'s> {
                 .unwrap_or(rest.len());
             let (tag, after) = rest.split_at(tag_end);
             let (ty, after) = braced(after);
-            match (tag, ty) {
-                ("param" | "arg" | "argument", Some(ty)) => {
-                    if let Some((name, optional)) = param_name(after) {
-                        doc.params.push((name, ty, optional));
-                    }
-                }
-                ("returns" | "return", Some(ty)) => doc.returns = Some(ty),
-                ("type", Some(ty)) => doc.ty = Some(ty),
-                ("typedef", Some(ty)) => {
-                    if let Some(name) = word(after) {
-                        doc.typedefs.push((name, ty));
-                    }
-                }
-                ("template", None) => doc.templates.extend(
-                    after
-                        .split(['\n', '*'])
-                        .next()
-                        .unwrap_or("")
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|name| is_identifier(name)),
-                ),
-                _ => {}
-            }
+            doc.add_tag(tag, ty, after);
             rest = after;
         }
         doc
+    }
+
+    /// Records the tag `tag`, with its braced type `ty` and the text `after` it.
+    fn add_tag(&mut self, tag: &str, ty: Option<&'s str>, after: &'s str) {
+        match (tag, ty) {
+            ("param" | "arg" | "argument", Some(ty)) => {
+                if let Some((name, optional)) = param_name(after) {
+                    self.params.push((name, ty, optional));
+                }
+            }
+            ("returns" | "return", Some(ty)) => self.returns = Some(ty),
+            ("type", Some(ty)) => self.ty = Some(ty),
+            ("typedef", Some(ty)) => {
+                if let Some(name) = word(after) {
+                    self.typedefs.push((name, ty));
+                }
+            }
+            ("template", None) => self.templates.extend(
+                after
+                    .split(['\n', '*'])
+                    .next()
+                    .unwrap_or("")
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|name| is_identifier(name)),
+            ),
+            _ => {}
+        }
     }
 
     fn is_empty(&self) -> bool {

@@ -673,19 +673,7 @@ impl crate::heap::PromiseCell {
         let object = read_object(reader)?;
         let state = promise_state::read(reader)?;
         let result = reader.value()?;
-        let reactions = read_list(reader, |reader| {
-            Ok(crate::heap::PromiseReaction {
-                on_fulfilled: reader.value()?,
-                on_rejected: reader.value()?,
-                next: reader.value()?,
-                execution_context: if reader.bool()? {
-                    Some(crate::HostExecutionContext(reader.u64()?))
-                } else {
-                    None
-                }
-                .into(),
-            })
-        })?;
+        let reactions = read_list(reader, read_promise_reaction)?;
         let phase = promise_rejection::read(reader)?;
         let rejection = crate::heap::PromiseRejectionState::from_parts(
             phase,
@@ -1366,4 +1354,19 @@ impl Snap for IteratorHelper {
             _ => return Err(SnapshotError("invalid snapshot iterator helper".into())),
         })
     }
+}
+
+/// One reaction of a snapshotted promise: its two handlers, its chained promise and its host context.
+fn read_promise_reaction(reader: &mut Reader<'_>) -> SnapshotResult<crate::heap::PromiseReaction> {
+    Ok(crate::heap::PromiseReaction {
+        on_fulfilled: reader.value()?,
+        on_rejected: reader.value()?,
+        next: reader.value()?,
+        execution_context: if reader.bool()? {
+            Some(crate::HostExecutionContext(reader.u64()?))
+        } else {
+            None
+        }
+        .into(),
+    })
 }

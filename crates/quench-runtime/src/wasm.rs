@@ -1831,6 +1831,18 @@ impl Lowering<'_> {
         Ok(())
     }
 
+    /// A read or a write of a Wasm global that is held in the register `binding`.
+    fn global_register_access(&mut self, binding: Register, write: bool) -> Result<(), Diagnostic> {
+        if write {
+            let value = self.pop()?;
+            return self.emit_emission(wasm_emit::global_set(value, binding));
+        }
+        let result = self.push()?;
+        self.emit_emission(wasm_emit::global_get(result, binding))?;
+        self.produced(result);
+        Ok(())
+    }
+
     /// A read or a write of a Wasm global, through its register or its instance.
     fn global_get_or_set(&mut self, global_index: u32, write: bool) -> Result<(), Diagnostic> {
         let global = self
@@ -1847,14 +1859,7 @@ impl Lowering<'_> {
             return Ok(());
         }
         if let Some(binding) = self.global_register(global_index) {
-            if write {
-                let value = self.pop()?;
-                return self.emit_emission(wasm_emit::global_set(value, binding));
-            }
-            let result = self.push()?;
-            self.emit_emission(wasm_emit::global_get(result, binding))?;
-            self.produced(result);
-            return Ok(());
+            return self.global_register_access(binding, write);
         }
         let register = if write { self.pop()? } else { self.push()? };
         let depth = self.depth;

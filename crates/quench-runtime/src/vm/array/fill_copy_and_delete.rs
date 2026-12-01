@@ -75,6 +75,15 @@ impl Vm {
     /// default attributes and whose prototypes hold no index (`prototypes_hold_no_index`), so
     /// a present element is replaced and a hole defined in place. `false` leaves every index
     /// to the generic Set, having stored none.
+    /// Stores `value` at each of the dense `indices` of `array`, which hold elements already.
+    fn fill_dense_elements(&mut self, array: Value, indices: std::ops::Range<usize>, value: Value) {
+        let Some(array_object) = self.heap.array_store_mut(array, value) else {
+            unreachable!("matched an array above");
+        };
+        super::super::index::mutable_array_elements(array_object.elements_mut())
+            .fill(indices, value);
+    }
+
     pub(in crate::vm) fn fill_plain_array_elements(
         &mut self,
         array: Value,
@@ -96,11 +105,7 @@ impl Vm {
         }
         let in_dense = indices.start..indices.end.min(dense);
         if !in_dense.is_empty() {
-            let Some(array_object) = self.heap.array_store_mut(array, value) else {
-                unreachable!("matched an array above");
-            };
-            super::super::index::mutable_array_elements(array_object.elements_mut())
-                .fill(in_dense, value);
+            self.fill_dense_elements(array, in_dense, value);
         }
         if indices.end > dense && self.heap.fills_sparse_tail(array, &indices) {
             self.heap.fill_array_tail(array, value);

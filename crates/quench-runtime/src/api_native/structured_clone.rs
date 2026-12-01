@@ -130,12 +130,20 @@ impl<'a> NativeContext<'a> {
         &mut self,
         value: RootId,
     ) -> Result<Option<crate::owned_clone::Metadata>, RootedError> {
-        use crate::owned_clone::Metadata as M;
         let metadata = self
             .vm
             .embedding_clone_metadata(value)
             .map_err(|e| self.error(e))?;
-        Ok(metadata.map(|m| match m {
+        Ok(metadata.map(|m| self.scoped_metadata(m)))
+    }
+
+    /// `metadata` with the buffer of a view scoped to this context.
+    fn scoped_metadata(
+        &mut self,
+        metadata: crate::owned_clone::Metadata<Value>,
+    ) -> crate::owned_clone::Metadata {
+        use crate::owned_clone::Metadata as M;
+        match metadata {
             M::View {
                 kind,
                 buffer,
@@ -165,7 +173,7 @@ impl<'a> NativeContext<'a> {
                 maximum,
                 resizable,
             },
-        }))
+        }
     }
 
     pub fn clone_bigint_rooted(&mut self, text: &str) -> Result<RootId, RootedError> {

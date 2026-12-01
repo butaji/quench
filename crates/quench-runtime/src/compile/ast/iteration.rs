@@ -193,14 +193,9 @@ impl FunctionCompiler<'_, '_> {
         self.for_in_statement_labeled(item, None);
     }
 
-    pub(super) fn for_in_statement_labeled(
-        &mut self,
-        item: &ForInStatement<'_>,
-        label: Option<Atom>,
-    ) {
-        self.clear_statement_completion();
-        let scoped = self.push_iteration_scope(&item.left);
-        if let ForStatementLeft::VariableDeclaration(declaration) = &item.left
+    /// Binds the initializers of a `var` head, which a `for ... in` statement evaluates before its right side.
+    fn bind_var_head_initializers(&mut self, left: &ForStatementLeft<'_>) {
+        if let ForStatementLeft::VariableDeclaration(declaration) = left
             && declaration.kind == VariableDeclarationKind::Var
         {
             for item in &declaration.declarations {
@@ -210,6 +205,16 @@ impl FunctionCompiler<'_, '_> {
                 }
             }
         }
+    }
+
+    pub(super) fn for_in_statement_labeled(
+        &mut self,
+        item: &ForInStatement<'_>,
+        label: Option<Atom>,
+    ) {
+        self.clear_statement_completion();
+        let scoped = self.push_iteration_scope(&item.left);
+        self.bind_var_head_initializers(&item.left);
         let object = self.expression(&item.right);
         let state = self.reg();
         self.emit(Op::ForInStart, state, object, 0, 0);

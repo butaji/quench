@@ -1,6 +1,8 @@
+mod named_fields;
 use super::ResidualProgram;
 use super::instruction::WideInstruction;
 use super::{FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Operand, OperandKind};
+use named_fields::write_named_field;
 use std::fmt::{self, Write};
 
 impl ResidualProgram {
@@ -149,14 +151,6 @@ fn write_scalar_field(
         (InstructionField::B, FieldLayout::FunctionIndex) => {
             write!(output, " b=function:{}", instruction.known_function_index())
         }
-        (field, FieldLayout::SignedConstant) => {
-            write!(
-                output,
-                " {}={}",
-                field_name(field),
-                instruction.field_value(field) as i16
-            )
-        }
         (InstructionField::B, FieldLayout::ElementCount) => {
             write!(output, " elements={}", instruction.element_count())
         }
@@ -170,15 +164,7 @@ fn write_scalar_field(
                 instruction.field_value(InstructionField::C)
             )
         }
-        (field, FieldLayout::BooleanFlag) => {
-            write!(
-                output,
-                " {}={:?}",
-                field_name(field),
-                instruction.boolean_field(field)
-            )
-        }
-        _ => Ok(()),
+        _ => write_named_field(output, instruction, field, layout),
     }
 }
 

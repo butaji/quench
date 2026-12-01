@@ -400,6 +400,23 @@ fn transition_of_fields(
             constructor: Value::from_bits(value),
             new_target_is_base: flags & 1 != 0,
         },
+        transition_tag::DICTIONARY => ShapeTransition::Dictionary {
+            trigger: dictionary_trigger_of_flags(flags)?,
+        },
+        _ => transition_of_slot_fields(tag, flags, atom, slot, value, extra)?,
+    })
+}
+
+/// The transition `shape_record` wrote for a key or attribute change, from its tag, flags and operands.
+fn transition_of_slot_fields(
+    tag: u8,
+    flags: u8,
+    atom: u32,
+    slot: u32,
+    value: u64,
+    extra: u32,
+) -> SnapshotResult<ShapeTransition> {
+    Ok(match tag {
         transition_tag::ADD => ShapeTransition::Add {
             key: key_of_words(flags >> KEY_SHIFT, atom, value)?,
             slot,
@@ -418,9 +435,6 @@ fn transition_of_fields(
                 accessor: flags & ACCESSOR_FLAG != 0,
                 accessors: extra,
             },
-        },
-        transition_tag::DICTIONARY => ShapeTransition::Dictionary {
-            trigger: dictionary_trigger_of_flags(flags)?,
         },
         _ => bare_transition(tag)
             .ok_or_else(|| SnapshotError("invalid snapshot shape transition".into()))?,

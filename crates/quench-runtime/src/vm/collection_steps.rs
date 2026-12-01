@@ -173,10 +173,7 @@ impl Vm {
             return None;
         }
         let Some(element) = array.elements().get(position) else {
-            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
-                *done = true;
-                *source = Value::UNDEFINED;
-            }
+            self.finish_array_iterator(iterator);
             return Some(None);
         };
         let key = Value::number(position as f64);
@@ -184,6 +181,26 @@ impl Vm {
             self.heap.store_iterator_position(iterator, position + 1);
             return Some(Some(key));
         }
+        self.array_entry_item(iterator, source, position, key, element)
+    }
+
+    /// Marks the array iterator `iterator` done, past its array's end.
+    fn finish_array_iterator(&mut self, iterator: Value) {
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(iterator) {
+            *done = true;
+            *source = Value::UNDEFINED;
+        }
+    }
+
+    /// The `[index, element]` step of an entries iterator over `source` at `position`, advancing it.
+    fn array_entry_item(
+        &mut self,
+        iterator: Value,
+        source: Value,
+        position: usize,
+        key: Value,
+        element: Value,
+    ) -> Option<Option<Value>> {
         let element = if element.is_deleted() {
             self.absent_array_element(source, key)?
         } else {

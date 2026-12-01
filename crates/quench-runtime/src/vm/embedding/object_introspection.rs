@@ -244,25 +244,30 @@ impl Vm {
                 },
             }));
         }
-        let preview = match (self.heap.iterator(value), self.heap.get(value)) {
-            (_, Some(Cell::WeakMap { entries, .. })) => CollectionPreview {
+        let Some(preview) = self.weak_or_iterator_preview(value) else {
+            return Ok(None);
+        };
+        Ok(Some(preview))
+    }
+
+    /// The preview of a weak collection or a live iterator `value`, or `None` for any other value.
+    fn weak_or_iterator_preview(&self, value: Value) -> Option<crate::CollectionPreview<Value>> {
+        use crate::CollectionPreview;
+        match (self.heap.iterator(value), self.heap.get(value)) {
+            (_, Some(Cell::WeakMap { entries, .. })) => Some(CollectionPreview {
                 entries: entries
                     .iter()
                     .flat_map(|&(key, value)| [key, value])
                     .collect(),
                 is_key_value: true,
-            },
-            (_, Some(Cell::WeakSet { entries, .. })) => CollectionPreview {
+            }),
+            (_, Some(Cell::WeakSet { entries, .. })) => Some(CollectionPreview {
                 entries: entries.to_vec(),
                 is_key_value: false,
-            },
-            (Some(record), _) => match self.live_iterator_preview(record) {
-                Some(preview) => preview,
-                None => return Ok(None),
-            },
-            (_, _) => return Ok(None),
-        };
-        Ok(Some(preview))
+            }),
+            (Some(record), _) => self.live_iterator_preview(record),
+            (_, _) => None,
+        }
     }
 
     /// The live remaining entries of a Map or Set iterator, for `embedding_collection_preview`.

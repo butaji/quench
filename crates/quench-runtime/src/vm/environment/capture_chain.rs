@@ -132,6 +132,21 @@ impl Vm {
         }
     }
 
+    /// The program of a root environment whose slots are not all the bindings, or `None` for any other environment.
+    fn capture_root_program(
+        &self,
+        function: u32,
+        scope: &crate::heap::EnvironmentScopeRef,
+    ) -> Option<Option<u32>> {
+        (function == super::super::ROOT_FUNCTION_ID)
+            .then(|| scope.program())
+            .filter(|program| {
+                !self.programs.root_slots_are_bindings(
+                    program.map_or(self.active_program, super::super::ProgramId::from_raw),
+                )
+            })
+    }
+
     /// The slots a direct capture at `depth` reads, and a root environment's program (`owned_capture`):
     /// the walk from an activation's environment `env` (past its own once `captured`), function layers only.
     pub fn environment_capture_slots(
@@ -160,13 +175,7 @@ impl Vm {
             if remaining == 0 {
                 // A root whose every slot is the binding (an import-free module's, a strict
                 // eval's) is read as any function environment: its dense slots, no projection.
-                let root = (*function == super::super::ROOT_FUNCTION_ID)
-                    .then(|| scope.program())
-                    .filter(|program| {
-                        !self.programs.root_slots_are_bindings(
-                            program.map_or(self.active_program, super::super::ProgramId::from_raw),
-                        )
-                    });
+                let root = self.capture_root_program(*function, scope);
                 return Some((slots, root));
             }
             remaining -= 1;

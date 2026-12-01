@@ -1256,27 +1256,29 @@ fn starts(expr: &Expr, flags: Flags) -> Option<Starts> {
 
 /// A superset of the positions where a match of `expr` that consumes a unit can start, or
 /// `None` where any position may; an expression that never consumes starts nowhere.
+/// `consuming_starts` of a literal unit matched without case folding.
+fn literal_starts(value: u32, flags: Flags) -> Starts {
+    Starts::new(
+        false,
+        false,
+        UnitSet::of(
+            if value < ASCII_UNITS { 1 << value } else { 0 },
+            if value < ASCII_UNITS {
+                Beyond::Never
+            } else {
+                Beyond::Literal {
+                    value,
+                    unicode: flags.unicode,
+                }
+            },
+        ),
+    )
+}
+
 fn consuming_starts(expr: &Expr, flags: Flags) -> Option<Starts> {
     let units = |beyond| Some(Starts::new(false, false, UnitSet::new(beyond)));
     match expr {
-        Expr::Literal(value) if !flags.ignore_case => {
-            let value = *value;
-            Some(Starts::new(
-                false,
-                false,
-                UnitSet::of(
-                    if value < ASCII_UNITS { 1 << value } else { 0 },
-                    if value < ASCII_UNITS {
-                        Beyond::Never
-                    } else {
-                        Beyond::Literal {
-                            value,
-                            unicode: flags.unicode,
-                        }
-                    },
-                ),
-            ))
-        }
+        Expr::Literal(value) if !flags.ignore_case => Some(literal_starts(*value, flags)),
         Expr::Literal(value) => units(Beyond::Literal {
             value: *value,
             unicode: flags.unicode,

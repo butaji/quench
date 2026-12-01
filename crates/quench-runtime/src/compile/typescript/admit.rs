@@ -340,25 +340,36 @@ impl<'a> Admit<'a, '_> {
         }
         let mut export = export;
         if let ExportDefaultDeclarationKind::ClassDeclaration(_) = &export.declaration {
-            let ExportDefaultDeclarationKind::ClassDeclaration(class) =
-                export.declaration.take_in(&self.allocator)
-            else {
-                unreachable!()
-            };
-            match self.decorated_class(class, export.span, Export::None) {
-                Ok((name, mut produced)) => {
-                    produced.push((
-                        module_ast::export_default_name(self.allocator, &name, export.span),
-                        true,
-                    ));
-                    return produced;
-                }
-                Err(class) => {
-                    export.declaration = ExportDefaultDeclarationKind::ClassDeclaration(class)
-                }
+            if let Some(produced) = self.decorated_default_class(&mut export) {
+                return produced;
             }
         }
         vec![(Statement::ExportDefaultDeclaration(export), false)]
+    }
+
+    /// The produced statements of a decorated `export default class`, or `None` with the class put back in `export`.
+    fn decorated_default_class(
+        &mut self,
+        export: &mut ArenaBox<'a, ExportDefaultDeclaration<'a>>,
+    ) -> Option<Vec<Produced<'a>>> {
+        let ExportDefaultDeclarationKind::ClassDeclaration(class) =
+            export.declaration.take_in(&self.allocator)
+        else {
+            unreachable!()
+        };
+        match self.decorated_class(class, export.span, Export::None) {
+            Ok((name, mut produced)) => {
+                produced.push((
+                    module_ast::export_default_name(self.allocator, &name, export.span),
+                    true,
+                ));
+                Some(produced)
+            }
+            Err(class) => {
+                export.declaration = ExportDefaultDeclarationKind::ClassDeclaration(class);
+                None
+            }
+        }
     }
 
     /// `export { T }` of a name that denotes only a type exports nothing at run time.
@@ -650,6 +661,14 @@ fn declared_kind<'d>(
 fn ambient_kind<'d>(
     declaration: &'d Declaration<'_>,
 ) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    ambient_callable_or_enum_kind(declaration)
+        .or_else(|| ambient_namespace_or_alias_kind(declaration))
+}
+
+/// The kind, name and span of an ambient function, class or enum.
+fn ambient_callable_or_enum_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
     Some(match declaration {
         Declaration::FunctionDeclaration(function)
             if function.declare || function.body.is_none() =>
@@ -670,6 +689,15 @@ fn ambient_kind<'d>(
             Some(enumeration.id.name.as_str()),
             enumeration.span,
         ),
+        _ => return None,
+    })
+}
+
+/// The kind, name and span of an ambient namespace or an import-type alias.
+fn ambient_namespace_or_alias_kind<'d>(
+    declaration: &'d Declaration<'_>,
+) -> Option<(DeclaredKind, Option<&'d str>, Span)> {
+    Some(match declaration {
         Declaration::TSNamespaceDeclaration(namespace)
             if namespace.declare || !namespace_instantiated(namespace) =>
         {

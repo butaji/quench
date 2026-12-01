@@ -146,33 +146,7 @@ impl Vm {
         prototype: Value,
         realm: Value,
     ) -> Result<(), JsError> {
-        for (symbol, native, name) in [
-            (
-                WellKnownSymbol::Match,
-                Native::RegExpSymbolMatch,
-                "[Symbol.match]",
-            ),
-            (
-                WellKnownSymbol::Replace,
-                Native::RegExpSymbolReplace,
-                "[Symbol.replace]",
-            ),
-            (
-                WellKnownSymbol::Search,
-                Native::RegExpSymbolSearch,
-                "[Symbol.search]",
-            ),
-            (
-                WellKnownSymbol::Split,
-                Native::RegExpSymbolSplit,
-                "[Symbol.split]",
-            ),
-            (
-                WellKnownSymbol::MatchAll,
-                Native::RegExpSymbolMatchAll,
-                "[Symbol.matchAll]",
-            ),
-        ] {
+        for (symbol, native, name) in regexp_symbol_methods() {
             if let Some(symbol) = self.well_known_symbols.get(symbol) {
                 self.install_symbol_method(prototype, symbol, native, name, realm)?;
             }
@@ -237,4 +211,35 @@ impl Vm {
         };
         self.is_native_function(value, expected)
     }
+}
+
+/// The well-known symbols whose RegExp methods the prototype installs, with each method and its name.
+fn regexp_symbol_methods() -> [(WellKnownSymbol, Native, &'static str); 5] {
+    [
+        (
+            WellKnownSymbol::Match,
+            Native::RegExpSymbolMatch,
+            "[Symbol.match]",
+        ),
+        (
+            WellKnownSymbol::Replace,
+            Native::RegExpSymbolReplace,
+            "[Symbol.replace]",
+        ),
+        (
+            WellKnownSymbol::Search,
+            Native::RegExpSymbolSearch,
+            "[Symbol.search]",
+        ),
+        (
+            WellKnownSymbol::Split,
+            Native::RegExpSymbolSplit,
+            "[Symbol.split]",
+        ),
+        (
+            WellKnownSymbol::MatchAll,
+            Native::RegExpSymbolMatchAll,
+            "[Symbol.matchAll]",
+        ),
+    ]
 }
