@@ -203,6 +203,7 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm2 as _;
+    pub use crate::compiled::lane_compile::CompiledLanePlanningVm as _;
     pub use crate::compiled::lane_compile::PendingLaneMethodOps1 as _;
     pub use crate::compiled::lane_compile::LaneMethodOps4 as _;
     pub use crate::compiled::lane_compile::dependencies::LaneDependenciesOps1 as _;
