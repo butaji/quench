@@ -312,32 +312,7 @@ fn prepare_saved_waits(
     let mut saved = Vec::new();
     for (index, answers) in runs.iter().enumerate() {
         let rest = work.join(format!("rest-{index}.bin"));
-        let prepared = crate::shared_run::current_executable()
-            .map_err(|error| error.to_string())
-            .and_then(|compiler| {
-                let mut worker = Command::new(compiler);
-                worker
-                    .args(["compile", WAIT_WORKER_OPTION])
-                    .arg(native_entry)
-                    .arg(&rest)
-                    .args(answers.iter().map(|(question, answer)| {
-                        format!("{}={}", question.key(), u8::from(*answer))
-                    }));
-                crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
-                quench_runtime::native_link::checked_output(
-                    &mut worker,
-                    "native wait preparation",
-                )?;
-                let read = |extension: &str| {
-                    fs::read(rest.with_extension(extension)).map_err(|error| error.to_string())
-                };
-                let effects =
-                    serde_json::from_slice(&read("effects")?).map_err(|error| error.to_string())?;
-                let held = serde_json::from_slice(&read("operations")?)
-                    .map_err(|error| error.to_string())?;
-                Ok((effects, held))
-            });
-        match prepared {
+        match run_wait_worker(native_entry, &rest, answers) {
             Ok((effects, held)) => saved.push(SavedWait {
                 answers: answers.clone(),
                 effects,
@@ -357,6 +332,34 @@ fn prepare_saved_waits(
         })).collect::<Vec<_>>()});
     }
     saved
+}
+
+/// Runs the native entry's `--wait-worker` to its first wait under `answers`, saving its rest to
+/// `rest`, and reads back the effects and held operations it wrote.
+fn run_wait_worker(
+    native_entry: &Path,
+    rest: &Path,
+    answers: &super::strict::Answers,
+) -> Result<(Vec<(i32, Vec<u8>)>, super::prefix::HeldOperations), String> {
+    let compiler = crate::shared_run::current_executable().map_err(|error| error.to_string())?;
+    let mut worker = Command::new(compiler);
+    worker
+        .args(["compile", WAIT_WORKER_OPTION])
+        .arg(native_entry)
+        .arg(rest)
+        .args(
+            answers
+                .iter()
+                .map(|(question, answer)| format!("{}={}", question.key(), u8::from(*answer))),
+        );
+    crate::host::startup_snapshot::neutralize_native_bootstrap_environment(&mut worker);
+    quench_runtime::native_link::checked_output(&mut worker, "native wait preparation")?;
+    let read = |extension: &str| {
+        fs::read(rest.with_extension(extension)).map_err(|error| error.to_string())
+    };
+    let effects = serde_json::from_slice(&read("effects")?).map_err(|error| error.to_string())?;
+    let held = serde_json::from_slice(&read("operations")?).map_err(|error| error.to_string())?;
+    Ok((effects, held))
 }
 
 /// The catalog's `RESUMES_AT_REST` (`image_driver`): each saved run, which an image whose
