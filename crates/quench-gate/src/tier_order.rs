@@ -200,6 +200,36 @@ fn tabulate(
     Ok((table, found))
 }
 
+/// The listed lines this run keeps: those it found, and those of a program outside the corpus it
+/// measured, so the list shrinks by what the run saw.
+fn kept_lines<'a>(
+    recorded: &'a BTreeSet<String>,
+    found: &BTreeSet<String>,
+    table: &[String],
+) -> BTreeSet<&'a String> {
+    recorded
+        .iter()
+        .filter(|line| {
+            found.contains(*line)
+                || !table.iter().any(|row| {
+                    row.starts_with(&format!("{}:", line.split(' ').next().unwrap_or_default()))
+                })
+        })
+        .collect()
+}
+
+/// Rewrites the list at `path` with `lines` under its header.
+fn write_list(path: &Path, lines: &BTreeSet<&String>) -> Result<(), String> {
+    let text = format!(
+        "{HEADER}{}",
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    );
+    fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 pub fn run(config: &Config) -> Verdict {
     let host = config.binary(NODE)?;
     let programs = corpus(config)?;
@@ -209,30 +239,14 @@ pub fn run(config: &Config) -> Verdict {
     let recorded = listed(&fs::read_to_string(&path).unwrap_or_default());
     let new: Vec<&String> = found.difference(&recorded).collect();
     let gone = recorded.difference(&found).count();
-    // A program outside the corpus this run measured keeps its line: the list shrinks by what the run saw.
-    let kept: BTreeSet<&String> = recorded
-        .iter()
-        .filter(|line| {
-            found.contains(*line)
-                || !table.iter().any(|row| {
-                    row.starts_with(&format!("{}:", line.split(' ').next().unwrap_or_default()))
-                })
-        })
-        .collect();
+    let kept = kept_lines(&recorded, &found, &table);
     if new.is_empty() || config.record {
         let lines: BTreeSet<&String> = if config.record {
             found.iter().chain(kept.iter().copied()).collect()
         } else {
             kept
         };
-        let text = format!(
-            "{HEADER}{}",
-            lines
-                .iter()
-                .map(|line| format!("{line}\n"))
-                .collect::<String>()
-        );
-        fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()))?;
+        write_list(&path, &lines)?;
     }
     if new.is_empty() || config.record {
         Ok(format!(
