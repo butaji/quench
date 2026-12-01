@@ -190,16 +190,7 @@ fn intl_coerced_option_views_survive_fresh_conversion_callbacks() {
                                 expected,
                                 "{kind}/{phase}"
                             );
-                            let atom = vm.intern_atom("traceLog");
-                            let logger = vm.own_property(vm.realm.globals, atom).unwrap();
-                            let trace = vm
-                                .call_value(&program, logger, Value::UNDEFINED, &[])
-                                .unwrap();
-                            assert_eq!(
-                                vm.to_string(&program, trace).unwrap(),
-                                "matcher,convert,selected",
-                                "{kind}/{phase}"
-                            );
+                            assert_coerced_trace_log(&mut vm, &program, kind, phase);
                             vm.heap.release_root(owner);
                         }
                         Err(error) => {
@@ -217,4 +208,22 @@ fn intl_coerced_option_views_survive_fresh_conversion_callbacks() {
             }
         }
     }
+}
+
+fn assert_coerced_trace_log(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    kind: &str,
+    phase: &str,
+) {
+    let atom = vm.intern_atom("traceLog");
+    let logger = vm.own_property(vm.realm.globals, atom).unwrap();
+    let trace = vm
+        .call_value(&program, logger, Value::UNDEFINED, &[])
+        .unwrap();
+    assert_eq!(
+        vm.to_string(&program, trace).unwrap(),
+        "matcher,convert,selected",
+        "{kind}/{phase}"
+    );
 }
