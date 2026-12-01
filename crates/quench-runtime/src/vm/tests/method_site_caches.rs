@@ -235,6 +235,18 @@ fn method_site_serves_colliding_receiver_shapes_and_reads_a_redefined_method_liv
     assert_eq!(output.borrow().as_slice(), ["10000 19000 37000"]);
 }
 
+fn names_atom(vm: &Vm, atom: crate::bytecode::Atom) -> bool {
+    vm.method_caches
+        .iter()
+        .flatten()
+        .chain(
+            vm.megamorphic_methods
+                .iter()
+                .flat_map(|set| set.entries[..usize::from(set.len)].iter()),
+        )
+        .any(|entry| entry.atom == atom)
+}
+
 #[test]
 fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
     let mut vm = Vm::new(TestHost::default());
@@ -251,22 +263,11 @@ fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
     }
     vm.record_method_cache(4, method_entry_for_test(9, 8));
     vm.invalidate_method_caches_for_atom(7);
-    let names = |vm: &Vm, atom| {
-        vm.method_caches
-            .iter()
-            .flatten()
-            .chain(
-                vm.megamorphic_methods
-                    .iter()
-                    .flat_map(|set| set.entries[..usize::from(set.len)].iter()),
-            )
-            .any(|entry| entry.atom == atom)
-    };
     assert!(
-        !names(&vm, 7),
+        !names_atom(&vm, 7),
         "every entry for the invalidated atom is gone"
     );
-    assert!(names(&vm, 8), "entries for other atoms stay");
+    assert!(names_atom(&vm, 8), "entries for other atoms stay");
     assert_eq!(vm.method_caches[3][0].atom, 8);
     assert_eq!(
         vm.megamorphic_methods[0].len, 1,
@@ -274,10 +275,10 @@ fn atom_invalidation_drops_only_the_entries_naming_the_atom() {
     );
     // The atom caches again afterwards, and a second invalidation finds it.
     vm.record_method_cache(0, method_entry_for_test(5, 7));
-    assert!(names(&vm, 7));
+    assert!(names_atom(&vm, 7));
     vm.invalidate_method_caches_for_atom(7);
-    assert!(!names(&vm, 7));
+    assert!(!names_atom(&vm, 7));
     // An atom no entry names visits nothing.
     vm.invalidate_method_caches_for_atom(99);
-    assert!(names(&vm, 8));
+    assert!(names_atom(&vm, 8));
 }
