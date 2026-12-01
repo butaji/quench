@@ -167,10 +167,7 @@ fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environme
         vm.release_root(first.environment);
         vm.collect_now(imported.residual());
         assert!(!vm.heap.is_live(owner_env));
-        assert!(matches!(
-            vm.heap.get(memory),
-            Some(Cell::WasmMemory { header, .. }) if header.ty.maximum == Some(3)
-        ));
+        assert_wasm_memory_maximum(&vm, memory);
         let stored = vm
             .decode_wasm_value(Value::integer(23), crate::WasmType::I32)
             .unwrap();
@@ -199,6 +196,13 @@ fn memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environme
         vm.collect_now(imported.residual());
         assert!(!vm.heap.is_live(memory));
     }
+}
+
+fn assert_wasm_memory_maximum(vm: &Vm, memory: Value) {
+    assert!(matches!(
+        vm.heap.get(memory),
+        Some(Cell::WasmMemory { header, .. }) if header.ty.maximum == Some(3)
+    ));
 }
 
 #[test]
