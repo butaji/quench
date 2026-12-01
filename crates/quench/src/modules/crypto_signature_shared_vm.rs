@@ -8,6 +8,7 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::host::shared_vm::marked_operation;
+use crate::modules::js::weak_position;
 use crate::modules::js::{Context, define, functions, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -69,12 +70,8 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
         .iter()
         .map(|handle| handle.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(identity) {
-            if c.strict_equal_rooted(value, receiver)? {
-                return Ok(index);
-            }
-        }
+    if let Some(index) = weak_position(c, identities, receiver)? {
+        return Ok(index);
     }
     Err(throw_plain_coded(
         c,

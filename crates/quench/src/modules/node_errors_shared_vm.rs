@@ -205,13 +205,8 @@ pub(crate) fn throw_coded_error(
     code: &'static str,
     message: &str,
 ) -> RootedError {
-    match context.error_rooted(message) {
-        Ok(error) => match decorate_error(context, error, code) {
-            Ok(()) => context.throw(error),
-            Err(failure) => failure,
-        },
-        Err(failure) => failure,
-    }
+    let error = context.error_rooted(message);
+    throw_decorated(context, error, code, ErrorClass::Error)
 }
 
 /// A thrown `TypeError` carrying Node's `code`.
@@ -220,11 +215,22 @@ pub(crate) fn throw_coded_type_error(
     code: &'static str,
     message: &str,
 ) -> RootedError {
-    match context.type_error_rooted(message) {
-        Ok(error) => match decorate_type_error(context, error, code) {
-            Ok(()) => context.throw(error),
-            Err(failure) => failure,
-        },
+    let error = context.type_error_rooted(message);
+    throw_decorated(context, error, code, ErrorClass::TypeError)
+}
+
+/// Throws `error` once decorated with `code` as a `class`; the first failure otherwise.
+fn throw_decorated(
+    context: &mut NativeContext<'_>,
+    error: Result<RootId, RootedError>,
+    code: &'static str,
+    class: ErrorClass,
+) -> RootedError {
+    match error.and_then(|error| {
+        decorate_coded_error(context, error, code, class, &[])?;
+        Ok(error)
+    }) {
+        Ok(error) => context.throw(error),
         Err(failure) => failure,
     }
 }

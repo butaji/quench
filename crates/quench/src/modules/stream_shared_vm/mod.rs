@@ -352,20 +352,14 @@ pub(crate) fn inherit(c: &mut Context<'_>, constructor: RootId, parent: RootId) 
     Ok(prototype)
 }
 
-pub(crate) fn get_slot(c: &mut Context<'_>, object: RootId, slot: Slot) -> Outcome {
-    let key = intrinsic(c, |i| i.slot(slot))?;
-    c.get_property_rooted(object, key)
+impl crate::modules::js::SlotKey for Slot {
+    #[inline]
+    fn key(self, c: &mut Context<'_>) -> Outcome {
+        intrinsic(c, |i| i.slot(self))
+    }
 }
 
-pub(crate) fn put_slot(
-    c: &mut Context<'_>,
-    object: RootId,
-    slot: Slot,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = intrinsic(c, |i| i.slot(slot))?;
-    c.set_property_rooted(object, key, value, object).map(drop)
-}
+pub(crate) use crate::modules::js::{get_slot, put_slot};
 
 /// Whether `object[name]` is truthy.
 pub(crate) fn truthy_member(

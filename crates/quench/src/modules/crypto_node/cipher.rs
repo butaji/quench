@@ -1,7 +1,7 @@
 //! `Cipheriv` and `Decipheriv`, `getCiphers()` and `getCipherInfo()`.
 
 use super::errors::{self, CryptoError};
-use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_native};
+use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_variant};
 use crate::modules::js::{Context, Outcome, arg, get, put};
 use crate::modules::string_decoder_codec::{self as decoder, DecoderState, Layout};
 use foreign_types::ForeignTypeRef;
@@ -341,13 +341,10 @@ fn state<R>(
     this: RootId,
     f: impl FnOnce(&mut CipherState) -> R,
 ) -> Result<R, RootedError> {
-    let result = with_native(c, this, |native| match native {
+    with_variant(c, this, |native| match native {
         Native::Cipher(state) => Some(f(state)),
         _ => None,
-    })?;
-    result
-        .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    })
 }
 
 /// The output of `update`/`final`: a Buffer, or text through the shared decoder.

@@ -2,6 +2,7 @@
 use super::zlib_constants::Mode;
 use super::zlib_native_codec::{Codec as Engine, Failure, Step};
 use crate::host::NodeHost;
+use crate::modules::js::weak_position;
 use crate::modules::js::{Context, define, get, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -54,14 +55,7 @@ fn find_index(c: &mut Context<'_>, handle: RootId) -> Result<Option<usize>, Root
         .iter()
         .map(|e| e.identity)
         .collect::<Vec<_>>();
-    for (i, key) in keys.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(key) {
-            if c.strict_equal_rooted(value, handle)? {
-                return Ok(Some(i));
-            }
-        }
-    }
-    Ok(None)
+    weak_position(c, keys, handle)
 }
 fn index(c: &mut Context<'_>, handle: RootId) -> Result<usize, RootedError> {
     find_index(c, handle)?.ok_or_else(|| fail(c, "Invalid or closed compression handle"))
