@@ -38,36 +38,48 @@ pub(super) fn promote(
             && let Some(replacements) =
                 replacement(function, pc, methods, fields, supers, objects, scratch)
         {
-            let old = std::mem::take(&mut function.code);
-            let mut code = scratch.code_buffer(old.len() + 1);
-            let map = scratch.remap(old.len());
-            for (index, (instruction, replacement)) in old.iter().zip(replacements).enumerate() {
-                map[index] = code.len();
-                match replacement {
-                    Some(instructions) => code.extend(instructions),
-                    None => code.push(*instruction),
-                }
-            }
-            map[old.len()] = code.len();
-            super::rewrite::relocate(
-                &mut code,
-                &mut function.wide,
-                &*map,
-                &mut function.handlers,
-                &mut function.parameter_end_pc,
-                &mut function.binding_sites,
-                &mut function.source_positions,
-                &old,
-            );
-            let next = map[pc] + usize::from(width);
-            function.code = code;
-            scratch.recycle_code(old);
+            let next = splice_replacements(function, scratch, replacements, pc);
             function.registers += width;
-            pc = next;
+            pc = next + usize::from(width);
         } else {
             pc += 1;
         }
     }
+}
+
+/// Replaces the instruction at each position of `function`'s code by its replacement (or keeps
+/// it), relocating the function's metadata. Returns the new position of `pc`.
+fn splice_replacements(
+    function: &mut Function,
+    scratch: &mut CompileScratch,
+    replacements: Vec<Option<smallvec::SmallVec<[Instr; 2]>>>,
+    pc: usize,
+) -> usize {
+    let old = std::mem::take(&mut function.code);
+    let mut code = scratch.code_buffer(old.len() + 1);
+    let map = scratch.remap(old.len());
+    for (index, (instruction, replacement)) in old.iter().zip(replacements).enumerate() {
+        map[index] = code.len();
+        match replacement {
+            Some(instructions) => code.extend(instructions),
+            None => code.push(*instruction),
+        }
+    }
+    map[old.len()] = code.len();
+    super::rewrite::relocate(
+        &mut code,
+        &mut function.wide,
+        &*map,
+        &mut function.handlers,
+        &mut function.parameter_end_pc,
+        &mut function.binding_sites,
+        &mut function.source_positions,
+        &old,
+    );
+    let next = map[pc];
+    function.code = code;
+    scratch.recycle_code(old);
+    next
 }
 
 /// The registers a plain object literal's allocation takes its values from, in its object
