@@ -58,27 +58,7 @@ fn regexp_construction_roots_protocol_inputs_and_initialization_projections() {
                     vm.execute(&program).unwrap();
                     let construct = kind.ends_with("new");
                     let explicit_flags = matches!(kind, "raw-new" | "internal-new");
-                    let mut values = Vec::new();
-                    let mut owners = Vec::new();
-                    for name in [
-                        Some("pattern"),
-                        explicit_flags.then_some("flags"),
-                        construct.then_some("target"),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        let atom = vm.intern_atom(name);
-                        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-                        let value = vm
-                            .call_value(&program, factory, Value::UNDEFINED, &[])
-                            .unwrap();
-                        values.push(value);
-                        owners.push(vm.heap.root(value));
-                    }
-                    for owner in owners {
-                        vm.heap.release_root(owner);
-                    }
+                    let values = factory_values(&mut vm, &program, explicit_flags, construct);
                     let handles = values
                         .iter()
                         .map(|value| vm.heap.weak_handle(*value).unwrap())
@@ -135,6 +115,37 @@ fn regexp_construction_roots_protocol_inputs_and_initialization_projections() {
             }
         }
     }
+}
+
+/// Values of the pattern, flags and target factories, each rooted until released.
+fn factory_values(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    explicit_flags: bool,
+    construct: bool,
+) -> Vec<Value> {
+    let mut values = Vec::new();
+    let mut owners = Vec::new();
+    for name in [
+        Some("pattern"),
+        explicit_flags.then_some("flags"),
+        construct.then_some("target"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let atom = vm.intern_atom(name);
+        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let value = vm
+            .call_value(&program, factory, Value::UNDEFINED, &[])
+            .unwrap();
+        values.push(value);
+        owners.push(vm.heap.root(value));
+    }
+    for owner in owners {
+        vm.heap.release_root(owner);
+    }
+    values
 }
 
 #[test]
