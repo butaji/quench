@@ -4,6 +4,9 @@ use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "lifetime/parts.rs"]
+mod parts;
+use parts::*;
 
 /// The webs and analysis identities of a loop, and the instructions it is admitted on.
 struct Renaming {
@@ -373,21 +376,7 @@ fn restore_registers(region: &mut LoopRegion, original: &[Register]) {
     for branch in region.identity_branches.values_mut() {
         branch.register = vm(branch.register);
     }
-    let receivers = region
-        .fields
-        .iter_mut()
-        .map(|field| &mut field.receiver)
-        .chain(
-            region
-                .field_store_sites
-                .iter_mut()
-                .map(|store| &mut store.receiver),
-        );
-    for receiver in receivers {
-        if let FieldReceiver::Register(register) = receiver {
-            *register = vm(*register);
-        }
-    }
+    restore_receivers(region, original);
     region.held = std::mem::take(&mut region.held)
         .into_iter()
         .map(|(register, (mut path, index))| {
@@ -443,25 +432,7 @@ fn pinned_registers(
             ImmediateLayout::RegisterPair | ImmediateLayout::ConstructCountAndFlags => return None,
             ImmediateLayout::Scalar | ImmediateLayout::CaptureDepthAndSlot => {}
         }
-        for (field, raw) in [
-            (InstructionField::A, instruction.a()),
-            (InstructionField::B, instruction.b()),
-            (InstructionField::C, instruction.c()),
-        ] {
-            match instruction.op().field_layout(field) {
-                FieldLayout::WriteRegister
-                | FieldLayout::ReadWriteRegister
-                | FieldLayout::OptionalRegister
-                | FieldLayout::OptionalReadRegister => {
-                    pinned.insert(raw);
-                }
-                FieldLayout::RegisterWindowBase => {
-                    let registers = instruction.register_window();
-                    window(&mut pinned, registers.base, registers.count);
-                }
-                _ => {}
-            }
-        }
+        pin_field_registers(*instruction, &mut pinned);
         if number_definition(*instruction).is_none() {
             pinned.extend(instruction.defined_register());
         }

@@ -10,6 +10,42 @@ use cranelift_codegen::ir::{self, InstBuilder, InstructionData, Opcode};
 const U64_BITS: u32 = 64;
 
 /// The integer constant `value` names, at its type's width: (zero-extended, sign-extended).
+/// Folds an integer comparison of known operands into its constant result.
+fn fold_compare(
+    function: &mut ir::Function,
+    inst: ir::Inst,
+    cond: ir::condcodes::IntCC,
+    args: [ir::Value; 2],
+) {
+    let (Some(a), Some(b)) = (known(function, args[0]), known(function, args[1])) else {
+        return;
+    };
+    let holds = compare_holds(cond, a, b);
+    let result_ty = function.dfg.value_type(function.dfg.first_result(inst));
+    function.replace(inst).iconst(result_ty, i64::from(holds));
+}
+
+/// Folds an integer binary operation of known operands into its constant result, where its type is
+/// an integer of at most `U64_BITS` bits.
+fn fold_binary_inst(
+    function: &mut ir::Function,
+    inst: ir::Inst,
+    opcode: Opcode,
+    args: [ir::Value; 2],
+) {
+    let (Some((a, _)), Some((b, _))) = (known(function, args[0]), known(function, args[1])) else {
+        return;
+    };
+    let ty = function.dfg.value_type(function.dfg.first_result(inst));
+    if !ty.is_int() || ty.bits() > U64_BITS {
+        return;
+    }
+    let Some(value) = fold_binary(opcode, a, b, ty.bits()) else {
+        return;
+    };
+    function.replace(inst).iconst(ty, fit(ty, value));
+}
+
 fn known(function: &ir::Function, value: ir::Value) -> Option<(u64, i64)> {
     let value = function.dfg.resolve_aliases(value);
     let InstructionData::UnaryImm {
@@ -60,29 +96,9 @@ pub(crate) fn decide(function: &mut ir::Function) -> usize {
                     opcode: Opcode::Icmp,
                     cond,
                     args,
-                } => {
-                    let (Some(a), Some(b)) = (known(function, args[0]), known(function, args[1]))
-                    else {
-                        continue;
-                    };
-                    let holds = compare_holds(cond, a, b);
-                    let result_ty = function.dfg.value_type(function.dfg.first_result(inst));
-                    function.replace(inst).iconst(result_ty, i64::from(holds));
-                }
+                } => fold_compare(function, inst, cond, args),
                 InstructionData::Binary { opcode, args } => {
-                    let (Some((a, _)), Some((b, _))) =
-                        (known(function, args[0]), known(function, args[1]))
-                    else {
-                        continue;
-                    };
-                    let ty = function.dfg.value_type(function.dfg.first_result(inst));
-                    if !ty.is_int() || ty.bits() > U64_BITS {
-                        continue;
-                    }
-                    let Some(value) = fold_binary(opcode, a, b, ty.bits()) else {
-                        continue;
-                    };
-                    function.replace(inst).iconst(ty, fit(ty, value));
+                    fold_binary_inst(function, inst, opcode, args)
                 }
                 InstructionData::Unary {
                     opcode: opcode @ (Opcode::Ireduce | Opcode::Uextend | Opcode::Sextend),

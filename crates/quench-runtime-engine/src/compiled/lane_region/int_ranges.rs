@@ -14,6 +14,8 @@ use super::loop_versions::{Bound, Decision, Hoist, Induction, Nest, Resolved, Sh
 use super::*;
 #[path = "int_ranges/bounds.rs"]
 mod bounds;
+#[path = "int_ranges/index.rs"]
+mod index;
 
 #[allow(unused_imports)]
 use crate::ext_traits::*;
@@ -395,17 +397,7 @@ impl Lowering<'_, '_> {
                 .extend(self.shape(instructions, pc, point, proof)),
         }
         self.prove_string_bounds(proved, (pc, instruction), point);
-        let range = point.index_range(
-            &self.inputs.program.constants,
-            instruction,
-            signless.binary_search(&pc).is_ok(),
-        );
-        if let Some(range) = range {
-            proved.index_ranges.push((pc, range));
-            if self.hoistable(pc, instruction, point) {
-                seen.hoistable.push(pc);
-            }
-        }
+        self.prove_index_range((proved, seen), signless, (pc, instruction), point);
         if point.numeric_store(instruction) {
             proved.numeric_stores.insert(pc);
         } else {

@@ -335,8 +335,25 @@ pub(crate) fn array_uses(
             Role::Scalar(_) | Role::Array { .. } => None,
         })
         .collect();
+    push_field_arrays(admission, instructions, held, &mut arrays);
+    if arrays.len() > MAX_REGION_ARRAYS {
+        return Err(RegionAnalysisFailure {
+            reason: RegionRejection::ArrayLimit,
+            pc: backedge,
+        });
+    }
+    Ok(arrays)
+}
+
+/// The held array registers a field's value is read from, as field arrays: a held register that only field
+/// reads read as an object indexes nothing, so it is none.
+fn push_field_arrays(
+    admission: &Admission<'_>,
+    instructions: &[WideInstruction],
+    held: &std::collections::BTreeMap<Register, (FieldPath, usize)>,
+    arrays: &mut Vec<ArrayUse>,
+) {
     for (register, written) in &admission.field_arrays {
-        // A held register read as an object only by field reads indexes nothing.
         if !instructions.iter().any(|instruction| {
             quench_runtime::staged::indexes_receiver(instruction.op())
                 && object_reads(*instruction) == Some(*register)
@@ -349,11 +366,4 @@ pub(crate) fn array_uses(
             field: Some(held[register].1),
         });
     }
-    if arrays.len() > MAX_REGION_ARRAYS {
-        return Err(RegionAnalysisFailure {
-            reason: RegionRejection::ArrayLimit,
-            pc: backedge,
-        });
-    }
-    Ok(arrays)
 }

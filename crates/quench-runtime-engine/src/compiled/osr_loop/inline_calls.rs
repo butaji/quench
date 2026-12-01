@@ -2,6 +2,8 @@
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
+#[path = "inline_calls/rewrite.rs"]
+mod rewrite;
 
 /// The state of one scan of a loop's calls: the frames admitted so far and the PCs they change.
 struct InlineScan<'a, 'r> {
@@ -368,18 +370,7 @@ impl<'a, 'r> InlineScan<'a, 'r> {
             ))
         .then_some(())?;
         let fresh = Register::try_from(self.total).ok()?;
-        self.total += 1;
-        self.rewritten.insert(
-            header + own as u32,
-            super::super::meaning_compiled::field_read_record(
-                fresh,
-                caller[own].b(),
-                caller[own].c(),
-                caller[own].imm(),
-            ),
-        );
-        callee_path.root = receiver_path.root;
-        callee_path.steps.splice(0..0, receiver_path.steps);
+        self.rewrite_receiver_read(fresh, own, receiver_path, callee_path);
         Some((fresh, own))
     }
 
