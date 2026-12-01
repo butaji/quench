@@ -238,17 +238,7 @@ fn set_iteration_copies_only_while_the_intrinsics_iterate() {
     }
 }
 
-#[test]
-fn lane_array_iterations_keep_callback_method_semantics() {
-    // An array callback method over a dense array runs its callbacks as activations of the
-    // calling lane (`begin_array_iteration_in_lane`), each return stepping the loop: the
-    // arguments and thisArg, holes, the length read once and the array mutated under the
-    // loop, throws, collections inside callbacks, map and filter results and species, the
-    // early answers, nesting and recursion, generator, async and bound callbacks, a redefined
-    // forEach, and callbacks whose activations become frames mid-iteration behave as Node's;
-    // so do array literals made at once (the `MakeArray` row and its `DefineElement` rows). Expected value is
-    // Node's (`node --expose-gc`).
-    let source = r#"var gc = typeof $262 !== "undefined" ? $262.gc : typeof globalThis.gc === "function" ? globalThis.gc : function () {};
+const LANE_ARRAY_ITERATIONS_SOURCE: &str = r#"var gc = typeof $262 !== "undefined" ? $262.gc : typeof globalThis.gc === "function" ? globalThis.gc : function () {};
 var out = [];
 function each(a, f, t) { return a.forEach(f, t); }
 function map(a, f, t) { return a.map(f, t); }
@@ -360,6 +350,18 @@ function run(round) {
 for (var round = 0; round < 3; round++) run(round);
 var result = out.join("|");
 "#;
+
+#[test]
+fn lane_array_iterations_keep_callback_method_semantics() {
+    // An array callback method over a dense array runs its callbacks as activations of the
+    // calling lane (`begin_array_iteration_in_lane`), each return stepping the loop: the
+    // arguments and thisArg, holes, the length read once and the array mutated under the
+    // loop, throws, collections inside callbacks, map and filter results and species, the
+    // early answers, nesting and recursion, generator, async and bound callbacks, a redefined
+    // forEach, and callbacks whose activations become frames mid-iteration behave as Node's;
+    // so do array literals made at once (the `MakeArray` row and its `DefineElement` rows). Expected value is
+    // Node's (`node --expose-gc`).
+    let source = LANE_ARRAY_ITERATIONS_SOURCE;
     let run = move || {
         check_lane_array_iterations(source);
     };
