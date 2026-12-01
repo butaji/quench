@@ -2162,46 +2162,62 @@ impl<'a> Compiler<'a> {
         // A named function expression binds its name in its own scope; a body that cannot
         // observe the binding needs none, and runs without a frame where nothing else needs
         // one (`CallPlan::registers_only`).
-        let name_binding = if context.expression {
-            function
-                .id
-                .as_ref()
-                .filter(|id| {
-                    early::function_may_reference(&function.params, body, id.name.as_str())
-                })
-                .map(|id| self.atom(id.name.as_str()))
-        } else {
-            None
-        };
-        let strict = context.inherited_strict
-            || function.body.as_ref().is_some_and(|body| {
-                body.directives
-                    .iter()
-                    .any(|directive| directive.directive == "use strict")
-            });
+        let name_binding = self.expression_name_binding(function, context.expression);
         let id = self.compile_function(
             name,
             &params,
             FunctionBody::Statements(body),
             &context.scopes,
             Some(context.parent),
-            FunctionOptions {
-                source_span: self.source_span(function.span),
-                defaults: Some(&function.params),
-                name_binding,
-                async_function: function.r#async,
-                generator: function.generator,
-                with_depth: context.with_depth,
-                strict,
-                prototype_unobservable: context.prototype_unobservable,
-                ..FunctionOptions::default()
-            },
+            self.plain_function_options(function, &context, name_binding),
         );
         #[cfg(feature = "verify-replay")]
         self.verify_predicted_captures(id, function.span.start, &context.scopes);
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(id, entry, private_names, replay::ReplayCall::Plain(context));
         id
+    }
+
+    /// The name a named function expression binds in its own scope, when its body can observe
+    /// the binding. A body that cannot observe it needs none, and runs without a frame where
+    /// nothing else needs one (`CallPlan::registers_only`).
+    fn expression_name_binding(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        expression: bool,
+    ) -> Option<Atom> {
+        let body = function
+            .body
+            .as_ref()
+            .map_or(&[][..], |body| body.statements.as_slice());
+        if !expression {
+            return None;
+        }
+        function
+            .id
+            .as_ref()
+            .filter(|id| early::function_may_reference(&function.params, body, id.name.as_str()))
+            .map(|id| self.atom(id.name.as_str()))
+    }
+
+    /// The compilation options of a plain function declaration or expression.
+    fn plain_function_options<'f>(
+        &self,
+        function: &'f oxc_ast::ast::Function<'_>,
+        context: &replay::PlainFunctionContext,
+        name_binding: Option<Atom>,
+    ) -> FunctionOptions<'f> {
+        FunctionOptions {
+            source_span: self.source_span(function.span),
+            defaults: Some(&function.params),
+            name_binding,
+            async_function: function.r#async,
+            generator: function.generator,
+            with_depth: context.with_depth,
+            strict: Self::function_is_strict(context.inherited_strict, function),
+            prototype_unobservable: context.prototype_unobservable,
+            ..FunctionOptions::default()
+        }
     }
 
     /// A function whose body was parsed lazily, compiled from its source parsed again alone
