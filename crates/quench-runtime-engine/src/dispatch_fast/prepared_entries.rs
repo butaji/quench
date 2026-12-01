@@ -27,9 +27,7 @@ pub(super) fn push_prepared_in_lane(
     args: &[Value],
 ) -> Option<Ip> {
     let window = match &shape.header {
-        Some(header) => {
-            admit_callback_header(cx, header, shape.room, LaneStack::push_callback_header)?
-        }
+        Some(header) => admit_callback_header(cx, header, shape.room)?,
         None => admit_prepared_in_lane(cx, &shape.activation, shape.room)?,
     };
     // SAFETY: the admission pushed the activation over the window; `args` holds
@@ -71,14 +69,12 @@ pub(super) fn admit_prepared_in_lane(
     Some(at)
 }
 
-/// `admit_prepared_in_lane` of a callback's or an array step's plain header, pushed by `push`
-/// (`LaneStack::push_callback_header` or `LaneStack::push_step_header`).
+/// `admit_prepared_in_lane` of a callback's plain header (`LaneStack::push_callback_header`).
 #[inline(always)]
 pub(super) fn admit_callback_header(
     cx: *mut LaneContext,
     header: &CallbackHeader,
     room: usize,
-    push: unsafe fn(&mut LaneStack, &CallbackHeader, *mut Value),
 ) -> Option<*mut Value> {
     let stack = &mut unsafe { vm(cx) }.lane_stack;
     if !admits_callback(stack, room) {
@@ -86,7 +82,7 @@ pub(super) fn admit_callback_header(
     }
     // SAFETY: admitted above; the window starts at the values' top.
     let at = stack.values.top();
-    unsafe { push(stack, header, at) };
+    unsafe { stack.push_callback_header(header, at) };
     Some(at)
 }
 

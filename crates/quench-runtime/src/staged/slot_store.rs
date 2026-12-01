@@ -106,7 +106,12 @@ pub(crate) fn gate_open<S: Stage>(
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {
-    gate_open_by::<false, S>(stage, record_id, (value, fact), miss)
+    if fact.is_subtype(Type::IMMEDIATE) {
+        let open = stage.immediate_store_open();
+        return stage.guard(open, miss);
+    }
+    let open = stage.store_gate(super::StagedRecordSpace::Object, record_id, value);
+    stage.guard(open, miss)
 }
 
 /// `gate_open` of a store whose value the slot's type holds (`Stage::held_store_gate`): the
@@ -118,27 +123,11 @@ pub(crate) fn held_gate_open<S: Stage>(
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {
-    gate_open_by::<true, S>(stage, record_id, (value, fact), miss)
-}
-
-/// The shared body of `gate_open` (`HELD` false: `Stage::store_gate`) and `held_gate_open`
-/// (`HELD` true: `Stage::held_store_gate`).
-#[inline(always)]
-fn gate_open_by<const HELD: bool, S: Stage>(
-    stage: &mut S,
-    record_id: S::Word,
-    (value, fact): (S::Word, Type),
-    miss: S::Miss,
-) -> Option<()> {
     if fact.is_subtype(Type::IMMEDIATE) {
         let open = stage.immediate_store_open();
         return stage.guard(open, miss);
     }
-    let open = if HELD {
-        stage.held_store_gate(super::StagedRecordSpace::Object, record_id, value)
-    } else {
-        stage.store_gate(super::StagedRecordSpace::Object, record_id, value)
-    };
+    let open = stage.held_store_gate(super::StagedRecordSpace::Object, record_id, value);
     stage.guard(open, miss)
 }
 

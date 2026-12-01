@@ -1048,10 +1048,12 @@ impl RecordPlan {
         }
     }
 
-    /// The hint record of one held operation `held` (`IcOp::HeldString` or `IcOp::HeldNumber`), read from the
-    /// receiver's word.
+    /// The read of a string receiver through a `String.prototype` hint whose operands are
+    /// `watch` and `value` (`IcOp::HeldString`), from the receiver's word.
     #[inline(always)]
-    fn held_hint(held: quench_runtime::staged::ic::IcOp<'static>) -> Self {
+    pub(crate) fn held_string(watch: u64, value: u64) -> Self {
+        use quench_runtime::staged::ic::IcOp;
+        let held = IcOp::HeldString { watch, value };
         Self {
             ops: [held, held],
             len: 1,
@@ -1067,20 +1069,25 @@ impl RecordPlan {
         }
     }
 
-    /// The read of a string receiver through a `String.prototype` hint whose operands are
-    /// `watch` and `value` (`IcOp::HeldString`), from the receiver's word.
-    #[inline(always)]
-    pub(crate) fn held_string(watch: u64, value: u64) -> Self {
-        use quench_runtime::staged::ic::IcOp;
-        Self::held_hint(IcOp::HeldString { watch, value })
-    }
-
     /// The read of a number receiver through a `Number.prototype` hint whose operands are `watch`
     /// and `value` (`IcOp::HeldNumber`), from the receiver's word.
     #[inline(always)]
     pub(crate) fn held_number(watch: u64, value: u64) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        Self::held_hint(IcOp::HeldNumber { watch, value })
+        let held = IcOp::HeldNumber { watch, value };
+        Self {
+            ops: [held, held],
+            len: 1,
+            records: 0,
+            other: None,
+            word: true,
+            store: None,
+            functions: false,
+            nested: None,
+            host: None,
+            entry: None,
+            own: None,
+        }
     }
 
     /// The own field a getter's hint returns (`IcOp::GetterOwn`), over the object records the lane
@@ -4138,7 +4145,24 @@ pub(crate) fn register_operands(i: &LaneInstruction) -> bool {
 
 /// Opcode `OP`'s row at `FLAG_REGISTERS` for `handler`, its plain row (`FLAG_UNREAD`) at any accumulator field.
 pub(crate) fn registers_row<const OP: u16>(handler: *const ()) -> Option<Handler> {
-    kept_row_at::<OP, FLAG_REGISTERS>(handler)
+    let plain: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_UNREAD),
+        generated_row!(OP, ACC_A, FLAG_UNREAD),
+        generated_row!(OP, ACC_B, FLAG_UNREAD),
+        generated_row!(OP, ACC_C, FLAG_UNREAD),
+        generated_row!(OP, ACC_PAIR, FLAG_UNREAD),
+    ];
+    let registers: [Handler; ACC_POSITIONS] = [
+        generated_row!(OP, ACC_NONE, FLAG_REGISTERS),
+        generated_row!(OP, ACC_A, FLAG_REGISTERS),
+        generated_row!(OP, ACC_B, FLAG_REGISTERS),
+        generated_row!(OP, ACC_C, FLAG_REGISTERS),
+        generated_row!(OP, ACC_PAIR, FLAG_REGISTERS),
+    ];
+    plain
+        .iter()
+        .position(|row| *row as *const () == handler)
+        .map(|at| registers[at])
 }
 
 /// Whether `handler` is opcode `OP`'s generated row handler (`generated_row`), at any accumulator field:
@@ -4181,7 +4205,6 @@ fn kept_row_of<const OP: u16>(handler: *const (), object: bool) -> Option<Handle
 }
 
 /// `kept_row_of` at one kept `FLAG`: opcode `OP`'s row at `FLAG` for the accumulator field its unread row carries.
-#[inline(always)]
 fn kept_row_at<const OP: u16, const FLAG: u8>(handler: *const ()) -> Option<Handler> {
     let unread: [Handler; ACC_POSITIONS] = [
         generated_row!(OP, ACC_NONE, FLAG_UNREAD),
