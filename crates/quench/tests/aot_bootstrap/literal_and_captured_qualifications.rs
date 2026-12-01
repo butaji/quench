@@ -86,7 +86,7 @@ main().catch(error => { console.error(error); process.exitCode = 1; });
 }
 
 pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<String>) {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench literal native, {profile}-{}",
         std::process::id()
@@ -99,53 +99,13 @@ pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<Strin
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let sources = directory.join(format!("{extension}-sources"));
         let entry = write_literal_import_fixture(&sources, extension);
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
-            .output()
-            .unwrap();
-        assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
-        );
+        let oracle = run_literal_import_oracle(&entry);
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
-        let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
-        compiler
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", profile])
-            .arg("--report")
-            .arg(&report);
-        if support.is_some() {
-            compiler.arg("--sdk-report").arg(&sdk);
-        }
-        let compiled = compiler.output().unwrap();
-        assert!(
-            compiled.status.success(),
-            "{extension}: {}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
+        compile_literal_import_entry(&entry, &sdk, &binary, &report, &support, profile);
         fs::remove_dir_all(&sources).unwrap();
-        let native = Command::new(&binary)
-            .env_clear()
-            .current_dir(&directory)
-            .output()
-            .unwrap();
-        assert_eq!(
-            native.status.code(),
-            oracle.status.code(),
-            "{extension}: {}",
-            String::from_utf8_lossy(&native.stderr)
-        );
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&native.stdout).unwrap(),
-            serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(),
-            "{extension}"
-        );
-        assert_eq!(native.stderr, oracle.stderr);
+        let native = run_literal_import_native(&binary, &directory);
+        assert_literal_import_matches(&native, &oracle, extension);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_reduced_payload(&report, &binary);
         assert_eq!(report["requested_support_profile"], profile);
@@ -156,6 +116,81 @@ pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<Strin
             binary.display()
         );
     }
+}
+
+fn run_literal_import_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn run_literal_import_native(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    native
+}
+
+fn compile_literal_import_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+    support: &Option<String>,
+    profile: &str,
+) {
+    use std::process::Command;
+    let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
+    compiler
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", profile])
+        .arg("--report")
+        .arg(&report);
+    if support.is_some() {
+        compiler.arg("--sdk-report").arg(&sdk);
+    }
+    let compiled = compiler.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "{extension}: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn assert_literal_import_matches(
+    native: &std::process::Output,
+    oracle: &std::process::Output,
+    extension: &str,
+) {
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "{extension}: {}",
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&native.stdout).unwrap(),
+        serde_json::from_slice::<serde_json::Value>(&oracle.stdout).unwrap(),
+        "{extension}"
+    );
+    assert_eq!(native.stderr, oracle.stderr);
 }
 
 pub(super) fn write_captured_reference_fixture(
