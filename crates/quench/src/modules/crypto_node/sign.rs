@@ -3,7 +3,7 @@
 
 use super::errors::{self, CryptoError};
 use super::keys::{Key, KeyUse, asymmetric_key, key_error};
-use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_native};
+use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_variant};
 use crate::modules::crypto_asymmetric::{KeyError, OwnedKey};
 use crate::modules::crypto_asymmetric_operations::{
     self as operations, RsaOperation, RsaOptions, SignatureOptions,
@@ -64,13 +64,10 @@ fn signer<R>(
     this: RootId,
     f: impl FnOnce(&mut Signer) -> R,
 ) -> Result<R, RootedError> {
-    let result = with_native(c, this, |native| match native {
+    with_variant(c, this, |native| match native {
         Native::Signer(signer) => Some(f(signer)),
         _ => None,
-    })?;
-    result
-        .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    })
 }
 
 fn not_initialised(c: &mut Context<'_>) -> RootedError {

@@ -436,6 +436,18 @@ fn integer_separators(text: &str) -> String {
     result
 }
 
+/// `validateInteger(value, name, minimum, maximum)` with a numeric maximum.
+pub(crate) fn validate_integer_in(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+    minimum: f64,
+    maximum: f64,
+) -> Result<f64, RootedError> {
+    let maximum = context.number(maximum);
+    validate_integer(context, value, name, minimum, maximum)
+}
+
 /// Node integer validators reject coercion of the value, then compare original bounds.
 pub(crate) fn validate_integer(
     context: &mut NativeContext<'_>,

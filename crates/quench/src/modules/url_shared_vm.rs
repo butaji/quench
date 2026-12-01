@@ -176,15 +176,7 @@ pub(crate) fn to_path_if_file_url(
     file_url_to_path(c, this, &[value])
 }
 
-fn coded_type_error(
-    c: &mut Context<'_>,
-    message: &str,
-    code: &'static str,
-) -> Result<RootedError, RootedError> {
-    let error = c.type_error_rooted(message)?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, code)?;
-    Ok(c.throw(error))
-}
+use super::url_whatwg_shared_vm::coded_type_error;
 
 /// `options.windows`, or the host platform's convention.
 fn windows_option(c: &mut Context<'_>, options: RootId) -> Result<bool, RootedError> {

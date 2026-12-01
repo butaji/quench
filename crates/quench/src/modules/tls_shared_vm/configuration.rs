@@ -25,6 +25,7 @@ pub(crate) const METHODS: &[&str] = &[
     "setMaxProto",
     "getCertificate",
 ];
+use crate::modules::js::call_method;
 
 // Immutable trust material is Node product data, not test or host path policy.
 fn bundled_roots() -> Result<&'static [openssl::x509::X509], openssl::error::ErrorStack> {
@@ -69,16 +70,6 @@ pub(crate) fn configure(
 const TICKET_KEYS_LENGTH: usize = 48;
 /// The TLS 1.3 cipher suites' common name prefix (`processCiphers`).
 const TLS13_SUITE_PREFIX: &str = "TLS_";
-
-fn method_call(
-    context: &mut NativeContext<'_>,
-    receiver: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let function = get(context, receiver, name)?;
-    context.call_rooted(function, receiver, args)
-}
 
 /// `validateKeyOrCertOption(name, value)`.
 fn validate_material(
@@ -135,16 +126,16 @@ fn configure_secure_context(
     if context.truthy_rooted(ca)? {
         for certificate in list(context, ca)? {
             validate_material(context, "options.ca", certificate)?;
-            method_call(context, inner, "addCACert", &[certificate])?;
+            call_method(context, inner, "addCACert", &[certificate])?;
         }
     } else {
-        method_call(context, inner, "addRootCerts", &[])?;
+        call_method(context, inner, "addRootCerts", &[])?;
     }
     let cert = option(context, "cert")?;
     if context.truthy_rooted(cert)? {
         for certificate in list(context, cert)? {
             validate_material(context, "options.cert", certificate)?;
-            method_call(context, inner, "setCert", &[certificate])?;
+            call_method(context, inner, "setCert", &[certificate])?;
         }
     }
     let key = option(context, "key")?;
@@ -183,7 +174,7 @@ fn configure_secure_context(
             if !absent(context, pass) {
                 validate_string(context, pass, "options.passphrase")?;
             }
-            method_call(context, inner, "setKey", &[pem, pass])?;
+            call_method(context, inner, "setKey", &[pem, pass])?;
         }
     }
     let sigalgs = option(context, "sigalgs")?;
@@ -197,7 +188,7 @@ fn configure_secure_context(
                 "is invalid",
             )?);
         }
-        method_call(context, inner, "setSigalgs", &[sigalgs])?;
+        call_method(context, inner, "setSigalgs", &[sigalgs])?;
     }
     let ciphers = option(context, "ciphers")?;
     if !absent(context, ciphers) {
@@ -235,20 +226,20 @@ fn configure_secure_context(
     }
     if !suites.is_empty() {
         let suites = context.string_rooted(&suites);
-        method_call(context, inner, "setCipherSuites", &[suites])?;
+        call_method(context, inner, "setCipherSuites", &[suites])?;
     }
     let list_root = context.string_rooted(&cipher_list);
-    method_call(context, inner, "setCiphers", &[list_root])?;
+    call_method(context, inner, "setCiphers", &[list_root])?;
     if cipher_list.is_empty() {
-        let minimum = method_call(context, inner, "getMinProto", &[])?;
-        let maximum = method_call(context, inner, "getMaxProto", &[])?;
+        let minimum = call_method(context, inner, "getMinProto", &[])?;
+        let maximum = call_method(context, inner, "getMaxProto", &[])?;
         let minimum = context.to_number(minimum)?;
         let maximum = context.to_number(maximum)?;
         if minimum < f64::from(openssl_sys::TLS1_3_VERSION)
             && maximum > f64::from(openssl_sys::TLS1_2_VERSION)
         {
             let version = context.number(f64::from(openssl_sys::TLS1_3_VERSION));
-            method_call(context, inner, "setMinProto", &[version])?;
+            call_method(context, inner, "setMinProto", &[version])?;
         }
     }
     let curve = option(context, "ecdhCurve")?;
@@ -261,7 +252,7 @@ fn configure_secure_context(
         curve
     };
     validate_string(context, curve, "options.ecdhCurve")?;
-    method_call(context, inner, "setECDHCurve", &[curve])?;
+    call_method(context, inner, "setECDHCurve", &[curve])?;
     let dhparam = option(context, "dhparam")?;
     if !absent(context, dhparam) {
         validate_material(context, "options.dhparam", dhparam)?;
@@ -270,25 +261,25 @@ fn configure_secure_context(
         } else {
             dhparam
         };
-        let warning = method_call(context, inner, "setDHParam", &[value])?;
+        let warning = call_method(context, inner, "setDHParam", &[value])?;
         if context.truthy_rooted(warning)? {
             let process = context.global_root()?;
             let process = get(context, process, "process")?;
             let kind = context.string_rooted("SecurityWarning");
-            method_call(context, process, "emitWarning", &[warning, kind])?;
+            call_method(context, process, "emitWarning", &[warning, kind])?;
         }
     }
     let crl = option(context, "crl")?;
     if !absent(context, crl) {
         for value in list(context, crl)? {
             validate_material(context, "options.crl", value)?;
-            method_call(context, inner, "addCRL", &[value])?;
+            call_method(context, inner, "addCRL", &[value])?;
         }
     }
     let session_id_context = option(context, "sessionIdContext")?;
     if !absent(context, session_id_context) {
         validate_string(context, session_id_context, "options.sessionIdContext")?;
-        method_call(context, inner, "setSessionIdContext", &[session_id_context])?;
+        call_method(context, inner, "setSessionIdContext", &[session_id_context])?;
     }
     let pfx = option(context, "pfx")?;
     if !absent(context, pfx) {
@@ -312,16 +303,16 @@ fn configure_secure_context(
                 (value, passphrase)
             };
             if absent(context, pass) || (!array && !context.truthy_rooted(pass)?) {
-                method_call(context, inner, "loadPKCS12", &[raw])?;
+                call_method(context, inner, "loadPKCS12", &[raw])?;
             } else {
-                method_call(context, inner, "loadPKCS12", &[raw, pass])?;
+                call_method(context, inner, "loadPKCS12", &[raw, pass])?;
             }
         }
     }
     let engine = option(context, "clientCertEngine")?;
     if context.string_text(engine)?.is_some() {
         if super::super::crypto_engine_shared_vm::SUPPORTED {
-            method_call(context, inner, "setClientCertEngine", &[engine])?;
+            call_method(context, inner, "setClientCertEngine", &[engine])?;
         }
     } else if !absent(context, engine) {
         return Err(
@@ -354,7 +345,7 @@ fn configure_secure_context(
                 "must be exactly 48 bytes",
             )?);
         }
-        method_call(context, inner, "setTicketKeys", &[ticket_keys])?;
+        call_method(context, inner, "setTicketKeys", &[ticket_keys])?;
     }
     let timeout = option(context, "sessionTimeout")?;
     if !absent(context, timeout) {
@@ -366,7 +357,7 @@ fn configure_secure_context(
             0.0,
             maximum,
         )?;
-        method_call(context, inner, "setSessionTimeout", &[timeout])?;
+        call_method(context, inner, "setSessionTimeout", &[timeout])?;
     }
     Ok(())
 }
