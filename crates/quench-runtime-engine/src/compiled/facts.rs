@@ -177,7 +177,26 @@ impl Facts {
         if replay.leaves.is_some_and(|leaves| pc > leaves) {
             return Type::ANY;
         }
-        // Extend the replay to `pc` (or the end of the code), so each instruction runs once.
+        if !self.extend_replay(replay, pc, instructions, (constants, written, native_calls)) {
+            return Type::ANY;
+        }
+        let index = usize::from(register);
+        if index >= registers {
+            return Type::ANY;
+        }
+        replay.rows[(pc.min(replay.next) - start) * registers + index]
+    }
+
+    /// Extends `replay` to `pc` (or the end of the code), running each instruction once. `false`
+    /// where an instruction leaves before `pc`, which then ends the replay at that instruction.
+    fn extend_replay(
+        &self,
+        replay: &mut Replay,
+        pc: usize,
+        instructions: &[WideInstruction],
+        (constants, written, native_calls): (&[Constant], &dyn Fn(WideInstruction) -> Writes, bool),
+    ) -> bool {
+        let registers = self.registers;
         while replay.next < pc.min(instructions.len()) {
             let at = replay.next;
             let mut types: smallvec::SmallVec<[Type; INLINE_ANALYSIS_ITEMS]> =
@@ -194,16 +213,12 @@ impl Facts {
                 Flow::Leaves
             ) {
                 replay.leaves = Some(at);
-                return Type::ANY;
+                return false;
             }
             replay.rows.extend_from_slice(&types);
             replay.next += 1;
         }
-        let index = usize::from(register);
-        if index >= registers {
-            return Type::ANY;
-        }
-        replay.rows[(pc.min(replay.next) - start) * registers + index]
+        true
     }
 
     /// Project each definition in `body`'s post-state through the same transfer as the fixed
