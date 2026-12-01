@@ -33,6 +33,7 @@ mod fixed_thread;
 pub use dump::{DUMP_BASE, align_dump_phase, begin_dump, end_dump, freed_granules, owns_dump};
 pub use fixed_thread::{STACK_BASE as FIXED_STACK_BASE, run_fixed as run_on_fixed_stack};
 mod large;
+mod release;
 mod scratch;
 pub use fixed_space::{
     fixed_layout_held, fixed_space_next, fixed_space_range, map_anonymous, resume_fixed_space,
@@ -560,78 +561,6 @@ impl Heap {
         let page = self.chunk_next as *mut Page;
         self.chunk_next += PAGE_BYTES;
         page
-    }
-
-    /// Returns the empty pool's pages past those the last two intervals took to the kernel,
-    /// recording them in `decommitted`, unless this heap returned pages less than
-    /// `PURGE_DELAY` before `now`. Two intervals, as a full collection's boundaries release
-    /// back to back: the second interval took almost nothing, and the cycle's own pages would
-    /// leave with the burst's. Adjacent pages leave in one call.
-    unsafe fn release_empty(&mut self, now: Instant) {
-        if self
-            .released_at
-            .is_some_and(|last| now.duration_since(last) < PURGE_DELAY)
-        {
-            return;
-        }
-        self.released_at = Some(now);
-        let keep = self.taken.max(self.taken_before);
-        self.taken_before = self.taken;
-        self.taken = 0;
-        if self.decommitted.is_null() {
-            // SAFETY: a fresh anonymous mapping for the address stack, faulted as it grows.
-            let mapped = unsafe {
-                libc::mmap(
-                    ptr::null_mut(),
-                    DECOMMITTED_CAPACITY * std::mem::size_of::<usize>(),
-                    libc::PROT_READ | libc::PROT_WRITE,
-                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
-                    -1,
-                    0,
-                )
-            };
-            if mapped == libc::MAP_FAILED {
-                return;
-            }
-            self.decommitted = mapped.cast();
-        }
-        let first_returned = self.decommitted_len;
-        let mut kept = 0;
-        let mut link: *mut *mut Page = &mut self.empty;
-        // SAFETY: empty pages are linked through `next` and none is in use.
-        unsafe {
-            while !(*link).is_null() {
-                let page = *link;
-                if kept < keep || self.decommitted_len == DECOMMITTED_CAPACITY {
-                    kept += 1;
-                    link = &mut (*page).next;
-                    continue;
-                }
-                *link = (*page).next;
-                *self.decommitted.add(self.decommitted_len) = page as usize;
-                self.decommitted_len += 1;
-            }
-        }
-        // SAFETY: the entries from `first_returned` were written above.
-        let returned = unsafe {
-            std::slice::from_raw_parts_mut(
-                self.decommitted.add(first_returned),
-                self.decommitted_len - first_returned,
-            )
-        };
-        returned.sort_unstable();
-        // An empty pool's page has no block in use, so the kernel may take its contents; it
-        // comes back zeroed, and `init_page` writes its header before any block is used.
-        for run in returned.chunk_by(|page, next| page + PAGE_BYTES == *next) {
-            // SAFETY: a run of whole, adjacent empty pages of this heap.
-            unsafe {
-                libc::madvise(
-                    run[0] as *mut libc::c_void,
-                    run.len() * PAGE_BYTES,
-                    libc::MADV_DONTNEED,
-                )
-            };
-        }
     }
 }
 
