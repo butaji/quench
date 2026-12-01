@@ -364,7 +364,6 @@ fn regression_linking_leaves_deferred_and_source_requests_unevaluated() {
 
 #[test]
 fn regression_integrity_namespace_records_preserve_live_exports() {
-    const DEPENDENCY: &str = "export let answer = 42; export let method = function() {return answer;}; export function change() {answer = 43; method = function() {return answer + 1;};}";
     const SOURCE: &str = r#"
             import * as ns from './integrity-dependency.mjs';
             var poison = Object.create(null);
@@ -392,17 +391,6 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
             print(Object.getOwnPropertyDescriptor(ns, 'answer').writable);
             print(Object.getOwnPropertyDescriptor(ns, Symbol.toStringTag).writable);
         "#;
-    let modules = |host: TestHost| {
-        host.without_globals().with_modules(
-            |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
-                assert_eq!(specifier, "./integrity-dependency.mjs");
-                Ok(Some(crate::host::ModuleSource::text(
-                    "integrity-dependency.mjs",
-                    DEPENDENCY,
-                )))
-            },
-        )
-    };
     for compile in [
         Engine::specialize_module as fn(&str, &str) -> _,
         Engine::specialize_module_unspecialized,
@@ -421,7 +409,20 @@ fn regression_integrity_namespace_records_preserve_live_exports() {
     }
 }
 
+fn modules(host: TestHost) -> TestHost {
+    host.without_globals().with_modules(
+        |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
+            assert_eq!(specifier, "./integrity-dependency.mjs");
+            Ok(Some(crate::host::ModuleSource::text(
+                "integrity-dependency.mjs",
+                DEPENDENCY,
+            )))
+        },
+    )
+}
+
 /// The module graph of `regression_namespace_keys_sort_utf16_names_without_array_index_priority`.
+const DEPENDENCY: &str = "export let answer = 42; export let method = function() {return answer;}; export function change() {answer = 43; method = function() {return answer + 1;};}";
 const NAMESPACE_KEYS_DEPENDENCY: &str = "const value=1; export {value as z,value as '2',value as '10',value as a,value as '\\u{1F600}',value as '\\uE000'};";
 const NAMESPACE_KEYS_SOURCE: &str = r#"
             import * as ns from './ordered-namespace.mjs';
