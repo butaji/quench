@@ -203,9 +203,6 @@ fn return_defined(
     }
 }
 
-/// Native code running `operation` on operands of the representations `kinds`, passed as words
-/// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
-/// representation with the word stored at `result`. A relation defines its predicate as an int32.
 fn three_word_signature(isa: &dyn cranelift_codegen::isa::TargetIsa) -> Signature {
     let mut signature = Signature::new(isa.default_call_conv());
     signature.params.extend([AbiParam::new(types::I64); 3]);
@@ -246,6 +243,9 @@ fn mismatch_line(
     )
 }
 
+/// Native code running `operation` on operands of the representations `kinds`, passed as words
+/// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
+/// representation with the word stored at `result`. A relation defines its predicate as an int32.
 fn compiled_row(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     operation: NumberOperation,
