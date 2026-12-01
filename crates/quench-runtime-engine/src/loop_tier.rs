@@ -7,6 +7,14 @@ use crate::ext_traits::*;
 use super::*;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 
+#[path = "loop_tier/arrays.rs"]
+mod arrays;
+pub(crate) use arrays::*;
+
+#[path = "loop_tier/compile_policy.rs"]
+mod compile_policy;
+pub(crate) use compile_policy::*;
+
 pub(crate) use quench_runtime::vm::engine_types::LoopTier;
 
 #[quench_macros::ext(LoopTierOps1)]
@@ -257,165 +265,6 @@ impl LoopTier {
     }
 }
 
-/// Counts a compilation of `site`'s region, in the tier and, with diagnostics, at the site.
-fn count_compilation(tier: &mut LoopTier, site: &LoopSite) {
-    tier.compilations += 1;
-    crate::compiled::base_region::count(crate::compiled::base_region::Event::Compiled);
-    if site.diagnostics { site.compile_attempts.set(site.compile_attempts.get().saturating_add(1)); }
-}
-
-/// The type each of the region's entry registers holds in the running activation's registers `r`, by
-/// register: `Type::INT32` for an int32, `Type::NUMBER` for another Number, `Type::ANY` otherwise.
-fn entry_types(region: &crate::compiled::LoopRegion, r: Registers) -> Vec<quench_runtime::typed_ir::Type> {
-    let entries: Vec<(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)> = region.entry_registers().map(|register| {
-        let value = r.get(register);
-        let ty = if value.as_int().is_some() {
-            quench_runtime::typed_ir::Type::INT32
-        } else if value.as_number().is_some() {
-            quench_runtime::typed_ir::Type::NUMBER
-        } else {
-            quench_runtime::typed_ir::Type::ANY
-        };
-        (register, ty)
-    }).collect();
-    let len = entries.iter().map(|(register, _)| usize::from(*register) + 1).max().unwrap_or(0);
-    let mut types = vec![quench_runtime::typed_ir::Type::ANY; len];
-    for (register, ty) in entries {
-        types[usize::from(register)] = ty;
-    }
-    types
-}
-
-/// Starts compiling `site`'s region over the tier's element views from the running activation,
-/// and looks for its code at once: a code generator without its own thread has it ready.
-pub(crate) fn loop_compile_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    tier: &mut LoopTier,
-    number_arrays: &[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)],
-    int_entries: &[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::IntRange)],
-    typed_captures: &[u16],
-    int_captures: &[u16],
-) {
-    if !cfg!(feature = "jit") {
-        return; // no run-time compile without the JIT: the loop stays on its image body or the lane
-    }
-    count_compilation(tier, site);
-    // SAFETY: the lane's VM is live, and nothing borrows it across the call.
-    let machine = unsafe { vm(cx) };
-    // The tier of this compile: b-jit first, u-jit once the loop's native iterations repay it (`base_region`).
-    // A loop whose iterations leave natively takes the stencil tier alone (`LoopRegion::stencil_only`), never promoted.
-    let base = compiles_base(machine.programs.tiers(), site, region, tier);
-    tier.base = base && !crate::compiled::admission::stencil_regions();
-    let _mark = quench_runtime::trace::CompileMark::begin(if base { "b-jit" } else { "u-jit" }, "region", site.function(), u32::from(region.header), || site.span() as usize);
-    tier.promote_at = promotion_at(machine.programs.tiers(), site, region, tier);
-    let program = machine.programs.get(machine.active_program);
-    let function = site.function();
-    let helpers = crate::compiled::process_lane_helpers();
-    machine.host.before_native_compilation();
-    // SAFETY: the program's views outlive the lane run.
-    let own = unsafe { &*(*cx).views }.get(function as usize).and_then(quench_runtime::vm::program_store::derived_lane_view);
-    let (native_field_loads, store_loads) = (native_field_loads(machine, own.filter(|_| !base), region), native_store_loads(machine, region, r));
-    let types = entry_types(region, r);
-    // A loop array's base, or a field read's, is no entry register of the region: its string is sampled here too.
-    let field_bases = region.field_reads().keys().filter_map(|offset| match region.instructions()[*offset as usize].field_lookup() {
-        Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
-        _ => None,
-    });
-    let strings: Vec<quench_runtime::bytecode::Register> = region.entry_registers()
-        .chain(region.arrays.iter().filter(|array| array.field.is_none()).map(|array| array.register)).chain(field_bases)
-        .filter(|register| machine.heap_reads().is_string(r.get(*register))).collect();
-    // The kind each loop array holds at entry: a typed array's accesses then keep one arm
-    // (`ElementViews::Typed`), where a region of mixed kinds would walk every kind per access.
-    let typed_kinds: Vec<(quench_runtime::bytecode::Register, quench_runtime::tier_surface::TypedArrayKind)> = region.arrays.iter()
-        .filter(|array| array.field.is_none())
-        .filter_map(|array| machine.typed_array_kind(r.get(array.register)).map(|kind| (array.register, kind))).collect();
-    let operand_kinds = machine.region_operand_kinds(machine.active_program, function, region.header as usize..=region.backedge as usize);
-    let typed_rows: Vec<_> = (region.header as usize..=region.backedge as usize)
-        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc))).collect();
-    let frame_captures: Vec<(usize, usize)> = region.inlining.as_deref()
-        .map(|inlining| inlining.frames.iter().map(|frame| machine.callee_capture_slots(frame.callee)).collect()).unwrap_or_default();
-    // A construction site's plan, where the region may keep its receiver as its field values.
-    let construct_plans = |function: u32, pc: u32| super::unit_targets_in_lane(cx, function, pc).first().and_then(|target| target.identity())
-        .and_then(|callee| super::scalar_construct_plan(unsafe { vm(cx) }, callee));
-    let observation = crate::compiled::Observation { native_field_loads: &native_field_loads, store_loads: &store_loads, number_arrays, abandoned: &tier.abandoned, int_entries, typed_captures, int_captures, typed_kinds: &typed_kinds, typed_rows: &typed_rows,
-        entry_types: &types, string_entries: &strings, operand_kinds: &operand_kinds, entry_bounds: !tier.unbounded, frame_captures: &frame_captures,
-        construct_plans: Some(&construct_plans) };
-    let policy = machine.heap_reads().memory_policy();
-    // A BaseJIT region inlines the calls its sites recorded.
-    // A Cranelift region calls the callees its sites reached by their entries.
-    let calls = program.as_deref().map(|program| if base { region_calls(cx, machine, program, function) }
-        else { unit_region_calls(cx, machine, program, function) }).unwrap_or_default();
-    // Stores run in place for the atoms no method cache names, while the VM and the program run specialized.
-    let stores = program.as_deref().filter(|program| machine.specialized && program.specialized).map(|_| machine.method_cache_atoms.bits().clone());
-    let admitted = crate::compiled::admission::specialize(crate::compiled::admission::UnitRequest { kind: crate::compiled::admission::UnitKind::Region(policy), facts: Default::default() }).compiled();
-    let started = program.as_deref().zip(admitted).and_then(|(program, admitted)| crate::compiled::start_osr_region(region, tier.views,
-        &observation, machine.programs.tiers(), program, function, helpers,
-        &mut |unit, table| machine.global_table(program, function, unit, table), (&tier.widened, stores.as_ref()), calls, base, admitted,
-        // A Cranelift region folds Stable facts under its code's dependencies, as a lane body does (`Division::Online`).
-        if base { None } else { Some(crate::compiled::OsrOnline { atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
-            constants: unsafe { vm(cx) }.programs.constants(unsafe { vm(cx) }.active_program).to_vec(),
-            // SAFETY: the lane run owns the VM, as for the global reads above.
-            tables: Box::new(move |unit, fields, reads| crate::compiled::FactTables::of(unsafe { vm(cx) }, function, unit, fields, reads, &|_, _| None)) }) }));
-    if let Some(pending) = &started {
-        let (watch, callees) = pending.native_calls();
-        machine.programs.note_pending_native_calls(&watch, callees);
-    }
-    machine.host.after_native_compilation();
-    // BaseJIT declined the default mode's b-jit region: the site compiles again at once as a u-jit region, from the
-    // u-jit region's own inputs (its online facts, its direct callees), never the b-jit region's.
-    if recompiles_ultra(region, tier, [base, started.is_none(), admitted.is_some()]) {
-        drop(_mark);
-        return ultra_compile_when_due(cx, r, site, region, tier, (number_arrays, int_entries), (typed_captures, int_captures));
-    }
-    tier.start(started, machine, site);
-}
-
-/// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
-/// or one not yet repaid at u-jit (`loop_model::base_region`); a site BaseJIT declined in the default mode compiles as a
-/// u-jit region (`LoopTier::stencil_declined`).
-fn compiles_base(tiers: &quench_runtime::vm::tier_policy::Tiers, site: &LoopSite, region: &crate::compiled::LoopRegion, tier: &LoopTier) -> bool {
-    region.stencil_only || (!tier.stencil_declined && (tier.demoted || crate::compiled::loop_model::base_region(tiers, site.span(), tier.iterations)))
-}
-
-/// The iterations at which the site's b-jit region moves to u-jit (`loop_model::promotion_taken`): never for the stencil
-/// tier's own loop, nor for a demoted site, which keeps its b-jit region (`LoopTier::demotes`).
-fn promotion_at(tiers: &quench_runtime::vm::tier_policy::Tiers, site: &LoopSite, region: &crate::compiled::LoopRegion, tier: &LoopTier) -> Option<u64> {
-    crate::compiled::loop_model::promotion_taken(tiers, site.span()).filter(|_| !region.stencil_only && !tier.demoted)
-}
-
-/// Whether a site whose b-jit region BaseJIT declined compiles again as a u-jit region: in the default mode, once
-/// (`LoopTier::stencil_declined`, which it sets), where the loop is not the stencil tier's alone.
-fn recompiles_ultra(region: &crate::compiled::LoopRegion, tier: &mut LoopTier, [base, unstarted, admitted]: [bool; 3]) -> bool {
-    use crate::compiled::admission::{stencil_regions, tier_runs, Tier};
-    let recompiles = base && unstarted && admitted && !region.stencil_only && !tier.stencil_declined && !stencil_regions() && tier_runs(&[Tier::Ultra]);
-    tier.stencil_declined |= recompiles;
-    recompiles
-}
-
-/// Compiles the u-jit region of a site whose b-jit region BaseJIT declined, once it has run long enough to repay the
-/// compile (`loop_model::ultra_region_taken`). One not repaid yet interprets on until it is (`LoopSite::interprets`),
-/// and its next attempt compiles the u-jit region (`compiles_base`, the site being `stencil_declined`).
-#[allow(clippy::type_complexity)]
-fn ultra_compile_when_due(
-    cx: *mut LaneContext,
-    r: Registers,
-    site: &LoopSite,
-    region: &crate::compiled::LoopRegion,
-    tier: &mut LoopTier,
-    (number_arrays, int_entries): (&[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)], &[(quench_runtime::bytecode::Register, quench_runtime::typed_ir::IntRange)]),
-    (typed_captures, int_captures): (&[u16], &[u16]),
-) {
-    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-    let due = crate::compiled::loop_model::ultra_region_taken(unsafe { vm(cx) }.programs.tiers(), site.span());
-    if u64::from(site.taken.get()) >= due {
-        return loop_compile_in_lane(cx, r, site, region, tier, number_arrays, int_entries, typed_captures, int_captures);
-    }
-    site.needed.set(u32::try_from(due).unwrap_or(u32::MAX));
-}
-
 /// The calls of `function` that a BaseJIT region of it may inline: the callees its call sites
 /// reached, which the lane would activate in place (`direct_callees_in_lane`).
 fn region_calls(cx: *mut LaneContext, machine: &mut Vm, program: &ResidualProgram, function: u32) -> crate::compiled::RegionCalls {
@@ -495,96 +344,6 @@ fn store_loads_or_entry(machine: &Vm, region: &crate::compiled::LoopRegion, site
     machine.native_field_load_of(r.get(receiver), store.atom_index()).into_iter().collect()
 }
 
-/// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:
-/// every one a record array, each written one a dense array whose elements a store replaces
-/// in place (`Vm::try_replace_record_element`), no prototype claiming an index of it; or every
-/// one a typed array a register holds whose elements the loop may address in place
-/// (`Vm::typed_array_elements_in_lane`), which its code views at the loop's header. A mix, or
-/// any other value, declines the entry; a string the loop only reads holds an empty slot.
-pub(crate) fn loop_arrays_in_lane(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &mut LoopEntry)
-    -> Option<ElementViews> {
-    let value_of = |(register, field): (quench_runtime::bytecode::Register, Option<usize>), entry: &LoopEntry| match field {
-        None => r.get(register),
-        Some(index) => entry.field_value(region, index),
-    };
-    let doubles = !region.arrays.is_empty() && region.arrays.iter().all(|array| {
-        vm.heap_reads().record_array(value_of((array.register, array.field), &*entry)).is_some_and(|object| object.elements().packed_double_values().is_some())
-    });
-    // The view is per region: a `Dense` view reads and writes `Value`s, which a double
-    // backing's words are not. A region with one double array and one that is no double
-    // declines the entry rather than widen the double one for good (a `Dense` view widens
-    // its encoded arrays at entry); a region of double arrays alone takes `Double`.
-    if !doubles && region.arrays.iter().any(|array| {
-        vm.heap_reads().record_array(value_of((array.register, array.field), &*entry))
-            .is_some_and(|object| object.elements().is_double())
-    }) {
-        return None;
-    }
-    let mut views = None;
-    for array in &region.arrays {
-        let value = value_of((array.register, array.field), &*entry);
-        // A string the loop only reads is no array: its element reads take the string row
-        // (`Lowering::string_or_row`), and its slot holds no view, so the others keep their places.
-        if !array.written && vm.heap_reads().is_string(value) {
-            entry.push_array(std::ptr::null_mut::<u64>(), 0, 0)?;
-            continue;
-        }
-        let found = if vm.heap_reads().record_array(value).is_some() && doubles {
-            push_double_array(vm, value, array.written, entry)?;
-            ElementViews::Double
-        } else if vm.heap_reads().record_array(value).is_some() {
-            push_dense_array(vm, value, array.written, entry)?;
-            ElementViews::Dense
-        } else {
-            // A typed array read through a field the region never stores holds its view for the run, as a
-            // record array's does (`field_value` answers the entry's read).
-            let (elements, length, kind) = vm.typed_array_elements_in_lane(value, array.written)?;
-            entry.push_array(elements, length, length)?;
-            ElementViews::Typed(Some(kind))
-        };
-        views = Some(views.map_or(Some(found), |seen: ElementViews| seen.common(found))?);
-    }
-    Some(views.unwrap_or_default())
-}
-
-/// Pushes the raw doubles of the record array `value`, whose backing is double
-/// (`ElementViews::Double`), read in place; a `written` one must be dense, its backing owned
-/// alone, and no prototype may claim an index of it, as `push_dense_array` requires.
-fn push_double_array(vm: &mut Vm, value: Value, written: bool, entry: &mut LoopEntry) -> Option<()> {
-    if written && (vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value)) {
-        return None;
-    }
-    let elements = vm.heap_reads().record_array(value)?.elements();
-    if written && elements.owner_count() != 1 {
-        return None;
-    }
-    let words = elements.packed_double_values()?;
-    entry.push_array(words.as_ptr().cast_mut(), words.len(), words.len())
-}
-
-/// Pushes the record array `value`'s elements; a `written` one must be dense, its backing
-/// owned alone, and no prototype may claim an index of it: a store below the length or an
-/// append at it then defines or replaces an own data element and nothing else
-/// (`append_dense_element`, `fill_dense_hole`).
-fn push_dense_array(vm: &mut Vm, value: Value, written: bool, entry: &mut LoopEntry) -> Option<()> {
-    if !written {
-        // A region reads the values in place: a narrow backing widens first.
-        vm.widen_array_elements(value);
-        let elements = vm.heap_reads().record_array(value)?.elements().wide_values()?;
-        return entry.push_array(elements.as_ptr().cast_mut(), elements.len(), elements.len());
-    }
-    if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
-        return None;
-    }
-    // A Number store logs nothing.
-    let elements = vm.record_array_store_mut_unlogged(value, Value::integer(0))?.elements_mut();
-    if elements.owner_count() != 1 {
-        return None;
-    }
-    let elements = quench_runtime::vm::index::mutable_array_elements(elements);
-    entry.push_array(elements.as_mut_ptr(), elements.len(), elements.capacity())
-}
-
 /// The running activation's function in `code`, the context's program: its index, body and
 /// decoded code, and the program's constants, from which a loop site's region is analyzed.
 pub(crate) fn loop_function_in_lane(cx: *mut LaneContext, code: &ResidualProgram)
@@ -658,49 +417,6 @@ fn is_capture_load(instruction: &quench_runtime::bytecode::WideInstruction) -> b
         crate::compiled::decoded_completed(instruction),
         Some(quench_runtime::staged::Operation::LoadCapture { .. })
     )
-}
-
-/// How many elements of an entry array are sampled for Numbers.
-const SAMPLED_ELEMENTS: usize = 64;
-
-/// The registers of `region`'s arrays whose first elements, sampled on entry, are all int32s or all
-/// Numbers (int32 or double, no hole), with that type: an observation (a guess the code checks at
-/// every read), not a proof.
-pub(crate) fn number_arrays(vm: &Vm, r: Registers, region: &LoopRegion) -> Vec<(Register, quench_runtime::typed_ir::Type)> {
-    region.arrays.iter().filter(|array| array.field.is_none())
-        .filter_map(|array| sample_array(vm, r.get(array.register)).map(|ty| (array.register, ty))).collect()
-}
-
-/// The type the first elements of the array `value` all have, int32 or Number (no hole), sampled:
-/// an observation (a guess the code checks at every read), not a proof.
-/// The array-typed values among `values` (register order), sampled: what a lane body's loops read typed.
-pub(crate) fn sampled_arrays(vm: &Vm, values: impl Iterator<Item = Value>) -> Vec<(quench_runtime::bytecode::Register, quench_runtime::typed_ir::Type)> {
-    values.enumerate().filter_map(|(register, value)| sample_array(vm, value).map(|ty| (register as quench_runtime::bytecode::Register, ty))).collect()
-}
-
-pub(crate) fn sample_array(vm: &Vm, value: Value) -> Option<quench_runtime::typed_ir::Type> {
-    use quench_runtime::typed_ir::Type;
-    // A float typed array's kind fixes its elements as Numbers, as a C array's element type does.
-    if let Some(kind) = vm.typed_array_kind(value) {
-        use quench_runtime::tier_surface::TypedArrayKind as Kind;
-        return matches!(kind, Kind::Float16 | Kind::Float32 | Kind::Float64).then_some(Type::NUMBER);
-    }
-    let elements = vm.heap_reads().record_array(value)?.elements();
-    if elements.len() == 0 { return None; }
-    // A double backing's form is its element kind: Numbers where it holds no hole, read off
-    // its header with no element touched (decoding it whole would cost a copy per entry).
-    if elements.is_double() { return elements.packed_double_values().map(|_| Type::NUMBER); }
-    let sample = || (0..elements.len().min(SAMPLED_ELEMENTS)).map(|index| elements.get(index).unwrap_or(Value::DELETED));
-    if sample().all(|value| value.as_int().is_some()) { Some(Type::INT32) }
-    else { sample().all(|value| value.as_number().is_some()).then_some(Type::NUMBER) }
-}
-
-/// The registers of the running activation that hold int32s at entry and that the loop writes,
-/// each with the range its value gives the entry (`IntRange::entering`): an observation the
-/// compiled code's entry contract checks, as `number_arrays`'.
-pub(crate) fn int_entries(r: Registers, region: &LoopRegion) -> Vec<(Register, quench_runtime::typed_ir::IntRange)> {
-    region.entry_registers().filter_map(|register| r.get(register).as_int()
-        .map(|value| (register, quench_runtime::typed_ir::IntRange::entering(value)))).collect()
 }
 
 /// Whether `site`, inside an admitted loop (`LoopSite::inside_admitted_loop`), leaves the region to it: while
