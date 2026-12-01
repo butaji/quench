@@ -564,7 +564,6 @@ complexity crates/quench-runtime/src/vm/tests/proxy_introspection_roots.rs::prox
 complexity crates/quench-runtime/src/vm/tests/proxy_mutation_roots.rs::proxy_invocations_root_fresh_operands_and_restore_scopes 15
 complexity crates/quench-runtime/src/vm/tests/proxy_mutation_roots.rs::proxy_mutations_root_fresh_operands_and_restore_scopes 20
 complexity crates/quench-runtime/src/vm/tests/proxy_presence_and_revocation.rs::proxy_presence_and_delete_root_fresh_operands_and_restore_scopes 17
-complexity crates/quench-runtime/src/vm/tests/proxy_introspection_roots.rs::proxy_reads_root_operands_and_results_through_nested_callbacks 18
 complexity crates/quench-runtime/src/vm/tests/proxy_presence_and_revocation.rs::proxy_revocation_consumes_captured_ownership_and_preserves_kind 16
 complexity crates/quench-runtime/src/vm/tests/regexp_construction_roots.rs::regexp_construction_roots_protocol_inputs_and_initialization_projections 13
 complexity crates/quench-runtime/src/vm/tests/regexp_construction_roots.rs::regexp_entrypoints_root_receivers_and_arguments_through_callbacks 20
@@ -1968,7 +1967,7 @@ function-lines crates/quench-runtime/src/profile/dispatch_pairs.rs::tests::parti
 function-lines crates/quench-runtime/src/profile/instruction_words.rs::report 43
 function-lines crates/quench-runtime/src/profile/root_maps.rs::report 45
 function-lines crates/quench-runtime/src/shared_backing.rs::SharedBacking::wait_inner 61
-function-lines crates/quench-runtime/src/subset_tests/object_slots.rs::forwarding_constructors_keep_their_initializers_constant_fields 58
+function-lines crates/quench-runtime/src/subset_tests/object_slots.rs::forwarding_constructors_keep_their_initializers_constant_fields 46
 function-lines crates/quench-runtime/src/subset_tests/numeric_dispatch.rs::numeric_dispatch_class_is_data_derived_and_semantics_neutral 62
 function-lines crates/quench-runtime/src/subset_tests/numeric_dispatch.rs::string_switches_select_the_first_strictly_equal_case 43
 function-lines crates/quench-runtime/src/subset_tests/regexp_matching.rs::unicode_regexp_last_index_inside_a_surrogate_pair_starts_at_its_lead 151
@@ -2061,7 +2060,6 @@ function-lines crates/quench-runtime/src/vm/tests/json_and_error_roots.rs::error
 function-lines crates/quench-runtime/src/vm/tests/default_osr_and_loops.rs::fallback_descriptor_edges_follow_their_owner_lifetime 48
 function-lines crates/quench-runtime/src/vm/tests/weak_and_host_roots.rs::finalization_unregister_does_not_match_a_reused_dead_token_slot 49
 function-lines crates/quench-runtime/src/vm/tests/array_reduction_roots.rs::flattening_roots_release_after_success_and_abrupt_completion 67
-function-lines crates/quench-runtime/src/vm/tests/array_callback_iterations.rs::for_each_of_one_element_with_a_dead_result_keeps_callback_semantics 81
 function-lines crates/quench-runtime/src/vm/tests/enumeration_roots.rs::for_in_roots_release_after_prototype_and_key_callbacks 126
 function-lines crates/quench-runtime/src/vm/tests/integrity_and_builder_roots.rs::from_entries_roots_release_after_iterator_and_entry_completion 64
 function-lines crates/quench-runtime/src/vm/tests/integrity_and_builder_roots.rs::group_by_roots_release_after_iterator_and_callback_completion 60
@@ -2082,13 +2080,10 @@ function-lines crates/quench-runtime/src/vm/tests/js_jit_compilation.rs::js_jit_
 function-lines crates/quench-runtime/src/vm/tests/cell_entered_and_streamed.rs::js_jit_compiles_straight_line_plain_local_temporaries 45
 function-lines crates/quench-runtime/src/vm/tests/register_frame_roots.rs::js_jit_enters_compiled_callees_from_frameless_lane_activations 65
 function-lines crates/quench-runtime/src/vm/tests/js_jit_promotion.rs::js_jit_profile_gate_uses_prespecified_exact_binomial_looks 45
-function-lines crates/quench-runtime/src/vm/tests/numbers_and_wrapping.rs::json_parse_values_follow_layouts_strings_numbers_and_depth 47
 function-lines crates/quench-runtime/src/vm/tests/json_and_error_roots.rs::json_revival_roots_release_after_each_completion 87
 function-lines crates/quench-runtime/src/vm/tests/array_callback_iterations.rs::lane_array_iterations_keep_callback_method_semantics 144
-function-lines crates/quench-runtime/src/vm/tests/array_method_sites.rs::lane_array_push_pop_sites_keep_array_semantics 83
 function-lines crates/quench-runtime/src/vm/tests/lane_body_calls.rs::lane_bodies_call_natively_and_match_the_interpreter_across_callee_exits 57
 function-lines crates/quench-runtime/src/vm/tests/lane_body_calls.rs::lane_bodies_inline_storing_callees_and_leave_inside_them_exactly 104
-function-lines crates/quench-runtime/src/vm/tests/lane_body_calls.rs::lane_bodies_match_the_interpreter_across_exits_and_accumulator_resumes 50
 function-lines crates/quench-runtime/src/vm/tests/lane_closure_bindings.rs::lane_capture_leaf_calls_keep_binding_semantics 111
 function-lines crates/quench-runtime/src/vm/tests/lane_construction_plans.rs::lane_parser_node_constructions_build_like_the_interpreter 44
 function-lines crates/quench-runtime/src/vm/tests/lane_equality_decisions.rs::lane_strict_equality_decides_like_the_interpreter 47
@@ -2112,7 +2107,7 @@ function-lines crates/quench-runtime/src/vm/tests/proxy_mutation_roots.rs::proxy
 function-lines crates/quench-runtime/src/vm/tests/proxy_set_and_own_key_roots.rs::proxy_own_key_roots_release_after_invariant_completion 98
 function-lines crates/quench-runtime/src/vm/tests/proxy_set_and_own_key_roots.rs::proxy_own_keys_keeps_captured_target_after_revoking_getter 96
 function-lines crates/quench-runtime/src/vm/tests/proxy_presence_and_revocation.rs::proxy_presence_and_delete_root_fresh_operands_and_restore_scopes 169
-function-lines crates/quench-runtime/src/vm/tests/proxy_introspection_roots.rs::proxy_reads_root_operands_and_results_through_nested_callbacks 197
+function-lines crates/quench-runtime/src/vm/tests/proxy_introspection_roots.rs::proxy_reads_root_operands_and_results_through_nested_callbacks 45
 function-lines crates/quench-runtime/src/vm/tests/proxy_presence_and_revocation.rs::proxy_revocation_consumes_captured_ownership_and_preserves_kind 135
 function-lines crates/quench-runtime/src/vm/tests/proxy_set_and_own_key_roots.rs::proxy_set_roots_release_after_collecting_completion 118
 function-lines crates/quench-runtime/src/vm/tests/weak_and_host_roots.rs::published_native_calls_retire_weak_callees_at_lifecycle_edges 66
@@ -2141,7 +2136,7 @@ function-lines crates/quench-runtime/src/vm/tests/osr_equality_branches.rs::shar
 function-lines crates/quench-runtime/src/vm/tests/osr_exit_states.rs::shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw 48
 function-lines crates/quench-runtime/src/vm/tests/osr_array_reads.rs::shared_osr_guards_replaced_nested_array_receivers 49
 function-lines crates/quench-runtime/src/vm/tests/osr_call_inlining.rs::shared_osr_inlined_callee_leaves_through_its_activation 46
-function-lines crates/quench-runtime/src/vm/tests/osr_call_inlining.rs::shared_osr_inlines_calls_on_a_receiver_a_field_read_gives 81
+function-lines crates/quench-runtime/src/vm/tests/osr_call_inlining.rs::shared_osr_inlines_calls_on_a_receiver_a_field_read_gives 59
 function-lines crates/quench-runtime/src/vm/tests/osr_call_inlining.rs::shared_osr_inlines_plain_captured_callee_with_identity_guard 55
 function-lines crates/quench-runtime/src/vm/tests/osr_loop_state.rs::shared_osr_inner_loops_park_outer_registers_through_exits 41
 function-lines crates/quench-runtime/src/vm/tests/osr_array_reads.rs::shared_osr_moves_tagged_array_values_before_effectful_calls 54
@@ -2210,7 +2205,6 @@ function-lines crates/quench-runtime/src/vm/wasm/tests/jit_entry.rs::memory_firs
 function-lines crates/quench-runtime/src/vm/wasm/tests/import_roots.rs::memory_import_roots_transfer_bytes_owner_without_retaining_exporter_environment 93
 function-lines crates/quench-runtime/src/vm/wasm/tests.rs::root_first_hot_fallback_fixture 51
 function-lines crates/quench-runtime/src/vm/wasm/tests/serialized_bindings.rs::serialized_bulk_bindings_share_immutable_facts_and_drop_only_the_instance_owner 113
-function-lines crates/quench-runtime/src/vm/wasm/tests/function_import_identity.rs::serialized_function_imports_preserve_identity_capture_and_index_domains_through_gc 276
 function-lines crates/quench-runtime/src/vm/wasm/tests/serialized_bindings.rs::serialized_memory_bindings_trace_independent_instances_and_raw_bits 141
 function-lines crates/quench-runtime/src/vm/wasm/tests/serialized_bindings.rs::serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effects 92
 function-lines crates/quench-runtime/src/vm/wasm/tests/import_roots.rs::tag_import_roots_transfer_identity_without_retaining_exporter_environment 93
@@ -2222,7 +2216,6 @@ function-lines crates/quench-runtime/src/vm/wasm/tests/instance_bindings.rs::was
 function-lines crates/quench-runtime/src/vm/wasm_exception.rs::tests::exception_transport_keeps_identity_classification_and_owned_payload_through_gc 48
 function-lines crates/quench-runtime/src/vm/wasm_host/tests/emscripten_memcpy.rs::compiled_emscripten_memcpy_import_reads_current_view_and_honors_method_replacement 209
 function-lines crates/quench-runtime/src/vm/wasm_host/tests.rs::compiled_emscripten_memcpy_memory_module 63
-function-lines crates/quench-runtime/src/vm/wasm_host/tests/emscripten_memcpy.rs::compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within 237
 function-lines crates/quench-runtime/src/vm/wasm_host/tests/js_imports.rs::compiled_js_import_converts_inline_arguments_and_result 74
 function-lines crates/quench-runtime/src/vm/wasm_host/tests/js_imports.rs::compiled_js_import_throw_after_collection_restores_roots_and_vm_state 51
 function-lines crates/quench-runtime/src/vm/wasm_host/tests/js_imports.rs::typed_host_imports_lease_roots_restore_native_guards_and_release_signature_owner 176
@@ -2238,7 +2231,6 @@ function-lines crates/quench-runtime/src/wasm/atomic.rs::super::Lowering<'_>::at
 function-lines crates/quench-runtime/src/wasm/atomic.rs::tests::atomic_accesses_preserve_critical_sections_and_cross_memory_order 94
 function-lines crates/quench-runtime/src/wasm/constant.rs::Engine::lower_wasm_constant_expression 119
 function-lines crates/quench-runtime/src/wasm/constant.rs::WasmConstantExpression::evaluate 139
-function-lines crates/quench-runtime/src/wasm/constant/tests.rs::initializer_facts_fold_once_and_unresolved_dependencies_remain_instance_owned 198
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::begin 66
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::control_operator 121
 function-lines crates/quench-runtime/src/wasm/control.rs::Lowering<'_>::end 56
