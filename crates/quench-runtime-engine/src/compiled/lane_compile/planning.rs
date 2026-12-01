@@ -6,7 +6,10 @@ use super::*;
 mod holds;
 #[path = "planning/lowered.rs"]
 mod lowered;
+#[path = "planning/units.rs"]
+mod units;
 use holds::*;
+use units::*;
 
 #[quench_macros::ext(CompiledLanePlanningVm)]
 impl Vm {
@@ -84,22 +87,7 @@ impl Vm {
             refuse(self, Refusal::InvalidBindings);
             return None;
         }
-        unit.frames
-            .iter()
-            .all(|frame| match frame.target.callee {
-                CalleeBinding::Identity(callee) | CalleeBinding::Forwarded { callee, .. } => {
-                    self.inlined_target_admitted_in_lane(program, callee, frame.target.function)
-                }
-                CalleeBinding::Function => {
-                    frame.recovery == lane_unit::CallRecovery::RestartCall
-                        && numeric_restartable(program, frame.target.function)
-                }
-            })
-            .then_some(unit)
-            .or_else(|| {
-                refuse(self, Refusal::FrameNotAdmitted);
-                None
-            })
+        admit_frames(self, program, unit)
     }
     /// Plans `function`'s lane body at `budget`: its unit, proofs and lowering, and the
     /// function the code generator compiles. `None` where it does not lower or runs nothing
