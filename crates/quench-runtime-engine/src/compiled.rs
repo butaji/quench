@@ -731,16 +731,21 @@ fn specialize_ahead_region(
         typed_captures: &[],
         int_captures: &[],
         typed_kinds: &[],
-        plan: lane_region::RegionPlan {
-            entry_bounds: true,
-            coverage: lane_region::Coverage::Prefix,
-            completion: lane_region::Completion::Body,
-            views: lane_region::ElementViews::Dense,
-        },
+        plan: ahead_region_plan(),
     }
     .specialize(program)
     .ok()
     .filter(|region| region.native != 0)
+}
+
+/// The plan an image body's region specializes under: entry bounds, a prefix of the body, run to its end, dense views.
+fn ahead_region_plan() -> lane_region::RegionPlan {
+    lane_region::RegionPlan {
+        entry_bounds: true,
+        coverage: lane_region::Coverage::Prefix,
+        completion: lane_region::Completion::Body,
+        views: lane_region::ElementViews::Dense,
+    }
 }
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
