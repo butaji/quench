@@ -194,6 +194,24 @@ impl Lowering<'_, '_> {
         }))
     }
 
+    /// The plain `LoadConst` of the constant its instruction names, which leaves when the program has no such constant.
+    fn load_constant_step(
+        &mut self,
+        state: &mut State,
+        pc: usize,
+        instruction: WideInstruction,
+    ) -> Step {
+        let Some(constant) = self
+            .inputs
+            .program
+            .constants
+            .get(instruction.constant_index())
+        else {
+            return Step::Leave(false);
+        };
+        Step::Ran(self.load_constant(state, pc, instruction, constant))
+    }
+
     /// The constant loads, the numeric return, and the root constant and capture reads.
     pub(super) fn dispatch_constants(
         &mut self,
@@ -209,15 +227,7 @@ impl Lowering<'_, '_> {
                     quench_runtime::staged::meaning::Meaning::LoadConst,
                 ) =>
             {
-                let Some(constant) = self
-                    .inputs
-                    .program
-                    .constants
-                    .get(instruction.constant_index())
-                else {
-                    return Some(Step::Leave(false));
-                };
-                Step::Ran(self.load_constant(state, pc, instruction, constant))
+                self.load_constant_step(state, pc, instruction)
             }
             _ if matches!(
                 crate::compiled::decoded(instruction),
