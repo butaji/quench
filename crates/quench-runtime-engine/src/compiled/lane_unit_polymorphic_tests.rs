@@ -7,49 +7,12 @@ use quench_runtime::bytecode::Class;
 
 #[test]
 fn a_polymorphic_site_with_an_unbodied_target_keeps_its_call_after_the_last_alternative() {
-    let big = "this.n=this.n+1;".repeat(MAX_UNIT_INLINED_INSTRUCTIONS);
-    let source = format!(
-        "class A{{probe(x){{return x+1;}}}} class B{{probe(x){{return x+2;}}}} class C{{probe(x){{return x+3;}}}} \
-        class D{{probe(x){{{big}return x;}}}} function caller(o,x){{let r=o.probe(x);return r+1;}}"
-    );
+    let source = polymorphic_source();
     let program = quench_runtime::Engine::specialize(&source, "polymorphic-miss.js").unwrap();
-    let named = |name: &str| {
-        program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap()
-    };
-    let caller = named("caller");
-    let probes: Vec<u32> = program
-        .functions
-        .iter()
-        .enumerate()
-        .filter(|(_, body)| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "probe")
-        })
-        .map(|(id, _)| id as u32)
-        .collect();
+    let caller = named_function(&program, "caller");
+    let probes = probe_functions(&program);
     assert_eq!(probes.len(), 4);
-    let call_pc = program
-        .function(caller)
-        .code
-        .iter()
-        .position(|packed| {
-            program
-                .function(caller)
-                .widened(*packed)
-                .op()
-                .class()
-                .eq(Class::Call)
-        })
-        .unwrap() as u32;
+    let call_pc = first_call_pc(&program, caller);
     let targets = |function: u32, pc: u32| {
         if function == caller as u32 && pc == call_pc {
             probes
@@ -76,25 +39,61 @@ fn a_polymorphic_site_with_an_unbodied_target_keeps_its_call_after_the_last_alte
         3,
         "the three small targets inline, the fourth has no body in the unit"
     );
-    let call = planned
-        .instructions
+    assert_alternatives_precede_call(&program, caller, call_pc, &planned);
+    keep_call_with_few_targets(&program, caller, &targets);
+}
+
+/// The id of the function named `name` in `program`.
+fn named_function(program: &quench_runtime::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
         .iter()
-        .zip(&planned.origins)
-        .position(|(instruction, origin)| {
-            instruction.op().class().eq(Class::Call) && *origin == Origin::Caller(call_pc)
+        .position(|body| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .expect("the original call follows the alternatives");
-    assert_eq!(
-        planned.frames.last().unwrap().alternative,
-        Some(call),
-        "the last alternative's miss is the call"
-    );
-    assert!(
-        planned.frames[..2]
-            .iter()
-            .all(|frame| frame.alternative.is_some())
-    );
-    assert!(planned.register_masks(&program, caller as u32).is_some());
+        .unwrap()
+}
+
+/// The ids of the functions named `probe` in `program`.
+fn probe_functions(program: &quench_runtime::ResidualProgram) -> Vec<u32> {
+    program
+        .functions
+        .iter()
+        .enumerate()
+        .filter(|(_, body)| {
+            body.header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == "probe")
+        })
+        .map(|(id, _)| id as u32)
+        .collect()
+}
+
+/// The program counter of the first call instruction of the function `caller`.
+fn first_call_pc(program: &quench_runtime::ResidualProgram, caller: usize) -> u32 {
+    program
+        .function(caller)
+        .code
+        .iter()
+        .position(|packed| {
+            program
+                .function(caller)
+                .widened(*packed)
+                .op()
+                .class()
+                .eq(Class::Call)
+        })
+        .unwrap() as u32
+}
+
+/// Several linked targets keep the call even when every one of them inlines.
+fn keep_call_with_few_targets(
+    program: &quench_runtime::ResidualProgram,
+    caller: usize,
+    targets: &dyn Fn(u32, u32) -> Vec<CallTarget>,
+) {
     // Several linked targets keep the call even when every one of them inlines.
     let few = |function: u32, pc: u32| {
         targets(function, pc)
@@ -258,4 +257,41 @@ fn trip_planned<'p>(
         body,
     )
     .unwrap()
+}
+
+/// The source of the polymorphic site with four probes, the last of which has a body too large to inline.
+fn polymorphic_source() -> String {
+    let big = "this.n=this.n+1;".repeat(MAX_UNIT_INLINED_INSTRUCTIONS);
+    format!(
+        "class A{{probe(x){{return x+1;}}}} class B{{probe(x){{return x+2;}}}} class C{{probe(x){{return x+3;}}}} \
+        class D{{probe(x){{{big}return x;}}}} function caller(o,x){{let r=o.probe(x);return r+1;}}"
+    )
+}
+
+/// The planned alternatives of `caller`s polymorphic call at `call_pc`: each alternative precedes the call.
+fn assert_alternatives_precede_call(
+    program: &quench_runtime::ResidualProgram,
+    caller: usize,
+    call_pc: u32,
+    planned: &crate::compiled::lane_unit::Unit,
+) {
+    let call = planned
+        .instructions
+        .iter()
+        .zip(&planned.origins)
+        .position(|(instruction, origin)| {
+            instruction.op().class().eq(Class::Call) && *origin == Origin::Caller(call_pc)
+        })
+        .expect("the original call follows the alternatives");
+    assert_eq!(
+        planned.frames.last().unwrap().alternative,
+        Some(call),
+        "the last alternative's miss is the call"
+    );
+    assert!(
+        planned.frames[..2]
+            .iter()
+            .all(|frame| frame.alternative.is_some())
+    );
+    assert!(planned.register_masks(program, caller as u32).is_some());
 }
