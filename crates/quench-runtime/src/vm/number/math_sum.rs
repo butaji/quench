@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Stored width of an f64 fraction field, and the mask of its exponent field.
+const MANTISSA_BITS: u32 = 52;
+const EXPONENT_MASK: u64 = 0x7ff;
+
 impl Vm {
     pub(in crate::vm) fn math_hypot(
         &mut self,
@@ -75,12 +79,12 @@ impl PreciseSumState {
         } else {
             self.nonzero = true;
             let bits = value.to_bits();
-            let fraction = bits & ((1_u64 << 52) - 1);
-            let exponent = ((bits >> 52) & 0x7ff) as usize;
+            let fraction = bits & ((1_u64 << MANTISSA_BITS) - 1);
+            let exponent = ((bits >> MANTISSA_BITS) & EXPONENT_MASK) as usize;
             let significand = if exponent == 0 {
                 fraction
             } else {
-                fraction | (1_u64 << 52)
+                fraction | (1_u64 << MANTISSA_BITS)
             };
             let units = BigInt::from(significand) << exponent.saturating_sub(1);
             *sum += if value.is_sign_negative() {

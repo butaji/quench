@@ -2537,7 +2537,7 @@ impl Vm {
         if hint.receiver == receiver.hint_shape() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe { self.heap.property_get_flat(receiver, usize::from(hint.slot)) };
-            self.profile.field_cache_hit(2, 0);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
             return Some((value, PolymorphicHit::Hint));
         }
         let shape = receiver.exact_shape();
@@ -2561,7 +2561,7 @@ impl Vm {
             {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
+                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
                 return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
             }
             let holder = self.heap.record_prototype(receiver)?;
@@ -2569,7 +2569,7 @@ impl Vm {
             debug_assert!(cached_holder_matches(holder, entry.holder));
             // SAFETY: as for the inline holder entries below.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
             return Some((value, PolymorphicHit::Holder(entry)));
         }
         for entry in set.recorded() {
@@ -2579,7 +2579,7 @@ impl Vm {
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe { self.heap.property_get_flat(receiver, usize::from(entry.slot)) };
-                self.profile.field_cache_hit(2, 0);
+                self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 0);
                 return Some((value, PolymorphicHit::Own(FieldCache::own(shape, entry.slot))));
             }
             // A prototype outside the records takes the slow path.
@@ -2590,7 +2590,7 @@ impl Vm {
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe { self.heap.holder_property_get_flat(holder, usize::from(entry.slot)) };
-            self.profile.field_cache_hit(2, 1);
+            self.profile.field_cache_hit(POLYMORPHIC_HIT_TIER, 1);
             return Some((value, PolymorphicHit::Holder(*entry)));
         }
         None
