@@ -107,3 +107,47 @@ impl quench_runtime::dataflow::Dataflow for ConstantFlow<'_> {
         }
     }
 }
+
+/// Whether the loop from `header` to `latch` (`(header, latch)`) has the shape a static
+/// specialization takes: its exit lies past the latch, its body is scalar, no marker sits
+/// inside it and no jump from outside enters it.
+pub(super) fn loop_shape_admitted(
+    program: &ResidualProgram,
+    unit: &Unit,
+    instructions: &[WideInstruction],
+    (header, latch): (usize, usize),
+    exit: usize,
+) -> bool {
+    if exit <= latch
+        || !instructions[header + 1..latch]
+            .iter()
+            .copied()
+            .all(|instruction| scalar_body(program, instruction))
+        || unit.markers.iter().any(|pc| *pc > header && *pc < latch)
+    {
+        return false;
+    }
+    !instructions.iter().enumerate().any(|(pc, instruction)| {
+        !(header..=latch).contains(&pc)
+            && instruction.op().control_flow_layout().jumps()
+            && (header + 1..=latch).contains(&(instruction.jump_target() as usize))
+    })
+}
+
+/// Whether the loop's `condition` is decided by the constant rows at its header and latch:
+/// true at the header and false at the latch.
+pub(super) fn loop_test_decided(
+    program: &ResidualProgram,
+    known: &Constants,
+    condition: WideInstruction,
+    (header, latch): (usize, usize),
+) -> bool {
+    known
+        .at(header)
+        .and_then(|values| test(program, values, condition))
+        == Some(true)
+        && known
+            .at(latch)
+            .and_then(|values| test(program, values, condition))
+            == Some(false)
+}

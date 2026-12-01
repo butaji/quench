@@ -419,32 +419,11 @@ pub(crate) fn specialize(
             continue;
         }
         let exit = condition.jump_target() as usize;
-        if exit <= latch
-            || !instructions[header + 1..latch]
-                .iter()
-                .copied()
-                .all(|instruction| scalar_body(program, instruction))
-            || unit.markers.iter().any(|pc| *pc > header && *pc < latch)
-        {
-            continue;
-        }
-        if instructions.iter().enumerate().any(|(pc, instruction)| {
-            !(header..=latch).contains(&pc)
-                && instruction.op().control_flow_layout().jumps()
-                && (header + 1..=latch).contains(&(instruction.jump_target() as usize))
-        }) {
+        if !loop_shape_admitted(program, unit, instructions, (header, latch), exit) {
             continue;
         }
         let (known, _) = constants(program, unit, instructions, entry, latch, exit);
-        if known
-            .at(header)
-            .and_then(|values| test(program, values, condition))
-            != Some(true)
-            || known
-                .at(latch)
-                .and_then(|values| test(program, values, condition))
-                != Some(false)
-        {
+        if !loop_test_decided(program, &known, condition, (header, latch)) {
             continue;
         }
         let residual = residual.get_or_insert_with(|| unit.instructions.clone());

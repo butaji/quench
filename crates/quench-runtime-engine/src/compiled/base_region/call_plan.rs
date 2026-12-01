@@ -457,6 +457,43 @@ fn chosen_choice(plan: &CallPlan, choices: &[(Choice, &DirectFacts)]) -> Choice 
         })
 }
 
+/// The direct rows of a plan, one per choice that is direct, each with the record it owns.
+fn direct_parts(
+    plan: &CallPlan,
+    choices: Vec<(Choice, &DirectFacts)>,
+    arguments: [u8; PLACED_ARGUMENTS],
+) -> Result<Vec<(CallPart, Box<CallRecord>)>, String> {
+    let mut directs = Vec::new();
+    for (_, facts) in choices
+        .into_iter()
+        .filter(|(choice, _)| *choice == Choice::Direct)
+    {
+        directs.push(direct_part(
+            &plan.shape,
+            facts,
+            arguments,
+            plan.proven_args,
+        )?);
+    }
+    Ok(directs)
+}
+
+/// Appends the direct rows to `parts`, each refusing to the row past every direct row and the helper
+/// row behind them (`past`: the first reload, or the next instruction), and returns the records they own.
+fn push_direct_rows(
+    parts: &mut Vec<CallPart>,
+    directs: Vec<(CallPart, Box<CallRecord>)>,
+) -> Vec<Box<CallRecord>> {
+    let past = parts.len() + directs.len() + 1;
+    let mut records = Vec::new();
+    for (mut row, owned) in directs {
+        row.taken = Some(past);
+        parts.push(row);
+        records.push(owned);
+    }
+    records
+}
+
 /// The spills of the call, then its read of the method's entry when a direct row stands (`direct_count` rows). A miss
 /// takes the helper row behind the direct rows, as a refused direct call does: the spills ran, so the frame is canonical.
 fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, String> {
@@ -494,18 +531,7 @@ pub(crate) fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
     trace_declined_direct(plan, &choices);
     let choice = chosen_choice(plan, &choices);
     let arguments = argument_places(plan);
-    let mut directs = Vec::new();
-    for (_, facts) in choices
-        .into_iter()
-        .filter(|(choice, _)| *choice == Choice::Direct)
-    {
-        directs.push(direct_part(
-            &plan.shape,
-            facts,
-            arguments,
-            plan.proven_args,
-        )?);
-    }
+    let directs = direct_parts(plan, choices, arguments)?;
     // A builtin callee where no direct row stands declines the region (`decline_builtin`).
     if directs.is_empty() {
         decline_builtin(&plan.shape, plan.builtin)?;
@@ -516,14 +542,7 @@ pub(crate) fn plan_call(plan: &CallPlan) -> Result<CallChain, String> {
     // "Row index out of range": `check(j)` in a nested loop got a pointer's low bits whenever its callee's cell
     // held the stub). The direct row still reads the argument from its pin (`argument_places`).
     let mut parts = leading_parts(plan, directs.len())?;
-    // Past every direct row and the helper row that follows them: the first reload, or the next instruction.
-    let past = parts.len() + directs.len() + 1;
-    let mut records = Vec::new();
-    for (mut row, owned) in directs {
-        row.taken = Some(past);
-        parts.push(row);
-        records.push(owned);
-    }
+    let records = push_direct_rows(&mut parts, directs);
     parts.push(helper_part(plan.shape.call_pc, plan.helper, None)?);
     for &(place, register) in plan.reloads {
         parts.push(reload_part(place, register)?);

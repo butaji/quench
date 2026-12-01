@@ -21,27 +21,7 @@ impl Lowering<'_, '_> {
         writes: &dyn Fn(WideInstruction) -> super::super::facts::Writes,
     ) -> bool {
         let instructions = &self.inputs.unit.instructions;
-        let number = |pc: usize, register: Register| {
-            self.analysis
-                .facts
-                .before(
-                    pc,
-                    register,
-                    instructions,
-                    leaders,
-                    &self.inputs.program.constants,
-                    writes,
-                    self.analysis.native_calls,
-                )
-                .is_subtype(Type::NUMBER)
-        };
-        let untyped: Vec<Constant> = self
-            .inputs
-            .program
-            .constants
-            .iter()
-            .map(|_| Constant::untyped(Value::UNDEFINED))
-            .collect();
+        let untyped = self.untyped_constants();
         let context = quench_runtime::staged::DecodeContext {
             constants: &untyped,
             ..quench_runtime::staged::DecodeContext::of(self.inputs.program)
@@ -61,7 +41,7 @@ impl Lowering<'_, '_> {
                 ) => [left, right].into_iter().all(|operand| {
                     operand
                         .register_index()
-                        .is_some_and(|register| number(pc, register))
+                        .is_some_and(|register| self.number_before(pc, register, leaders, writes))
                 }),
                 // Undecoded until now, so the unit has always taken it as a may-move instruction: kept as it was.
                 // merge: theirs decodes RequireIteratorResult; HEAD's conservative no-move arm is kept so it stays a may-move instruction.
@@ -70,5 +50,37 @@ impl Lowering<'_, '_> {
                 None => false,
             }
         })
+    }
+
+    /// Whether the facts prove `register` holds a Number before the instruction at `pc`.
+    fn number_before(
+        &self,
+        pc: usize,
+        register: Register,
+        leaders: &quench_runtime::dataflow::BitSet,
+        writes: &dyn Fn(WideInstruction) -> super::super::facts::Writes,
+    ) -> bool {
+        self.analysis
+            .facts
+            .before(
+                pc,
+                register,
+                &self.inputs.unit.instructions,
+                leaders,
+                &self.inputs.program.constants,
+                writes,
+                self.analysis.native_calls,
+            )
+            .is_subtype(Type::NUMBER)
+    }
+
+    /// The program's constants, each untyped: a constant operand's decode reads no type.
+    fn untyped_constants(&self) -> Vec<Constant> {
+        self.inputs
+            .program
+            .constants
+            .iter()
+            .map(|_| Constant::untyped(Value::UNDEFINED))
+            .collect()
     }
 }
