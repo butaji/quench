@@ -88,7 +88,8 @@ fn dynamic_import_jobs_evaluate_in_the_requesting_realm() {
 
 #[test]
 fn dynamic_import_waiters_are_rooted_while_queued_and_during_batch_evaluation() {
-    use super::super::promise::{DynamicImportJob, PromiseState};
+    use super::super::module_graph::DynamicImportJob;
+    use super::super::promise::PromiseState;
     for collect_while_queued in [false, true] {
         let mut vm = Vm::new(TestHost::default().with_test262());
         let program = Engine::specialize("", "dynamic-import-owner.js").unwrap();

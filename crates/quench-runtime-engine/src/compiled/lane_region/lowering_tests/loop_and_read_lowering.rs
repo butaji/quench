@@ -86,7 +86,7 @@ fn own_field_loads(
             .function(id)
             .instructions()
             .filter_map(|instruction| {
-                if instruction.op().class().eq(&Class::GetField)
+                if instruction.op().class() == Class::GetField
                     && let Some(FieldLookup::Atom {
                         atom, cache_site, ..
                     }) = instruction.field_lookup()
@@ -125,7 +125,7 @@ fn lower_prefix_native(
     fields: Vec<Option<Vec<NativeFieldLoad>>>,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> ir::Function {
-    let region = lower(
+    let region = lower_request(
         &program,
         id as u32,
         &unit,
@@ -231,7 +231,7 @@ fn lower_number_loop(
     unit: &super::super::lane_unit::Unit,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> LoweredRegion {
-    let region = lower(
+    let region = lower_request(
         &program,
         id as u32,
         &unit,
@@ -363,7 +363,7 @@ fn lower_without_poll(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> LoweredRegion {
     let helpers = LaneHelpers::Process(LaneHelper::addresses());
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,

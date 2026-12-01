@@ -1,4 +1,6 @@
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
 
 #[test]
 fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
@@ -6,7 +8,7 @@ fn compiled_emscripten_memcpy_same_memory_direct_copy_matches_copy_within() {
         compiled_emscripten_memcpy_memory_module("compiled-emscripten-memcpy-same-memory", vec![]);
     let interrupt = crate::ExecutionInterrupt::default();
     let (mut vm, memory) = same_memory_vm(interrupt.clone());
-    let helper = same_memory_helper(&mut vm, memory);
+    let helper = same_memory_helper(&mut vm);
     let signature = WasmSignature {
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: vec![],
@@ -51,7 +53,8 @@ fn same_memory_vm(interrupt: crate::ExecutionInterrupt) -> (Vm, Value) {
     (vm, memory)
 }
 
-fn same_memory_helper(vm: &mut Vm, memory: Value) -> Value {
+/// The page's `memcpy` helper over the global `memory`'s bytes.
+fn same_memory_helper(vm: &mut Vm) -> Value {
     let helper_script = vm
         .compile_embedding_host_script(
             "(() => { let HEAPU8 = new Uint8Array(memory.buffer); return (dest, src, num) => HEAPU8.copyWithin(dest, src, src + num); })()",
@@ -152,11 +155,6 @@ fn same_memory_cases(
         (i32::MAX, i32::MIN, i32::MIN),
     ];
     same_memory_invoke_cases(vm, instance, memory, &cases);
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("diagnostic Wasm program");
     let compiled = vm
         .programs
         .compiled(program)

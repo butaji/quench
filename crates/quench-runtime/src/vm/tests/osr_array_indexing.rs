@@ -175,7 +175,7 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
             usize::from(analyzes),
             "field-array loop admission under {policy:?}"
         );
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),

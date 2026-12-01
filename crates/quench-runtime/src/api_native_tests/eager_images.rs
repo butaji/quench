@@ -1,6 +1,7 @@
 //! Eager native images: the publisher's lane bodies and the frozen whole-program facts it folds
 //! (method atoms, globals, prototype values, heap-string constants) with their retirement.
 use super::*;
+use crate::ext_traits::*;
 
 impl<H: crate::Host> crate::Runtime<H> {
     /// Records a method-cache name on the runtime's VM.

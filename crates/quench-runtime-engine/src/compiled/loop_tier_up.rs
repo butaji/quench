@@ -47,7 +47,7 @@ pub(crate) fn left_for_tier_up(cx: *mut LaneContext, site: &LoopSite, pc: u32) -
 /// Where a body that left at `pc` resumes when a tier-up is pending: the header of the loop
 /// whose backward jump `pc` is, which dispatches the ready body, once that header runs the
 /// dispatch (`held`); otherwise the leave's own PC, whose jump record dispatches it.
-const fn tier_up_resume(
+pub(crate) const fn tier_up_resume(
     header: u32,
     backedge: u32,
     pc: u32,

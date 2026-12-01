@@ -41,7 +41,7 @@ fn lowered_store(
     coverage: Coverage,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> ir::Function {
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,
@@ -161,7 +161,7 @@ fn lower_loop(
     backedge: usize,
 ) -> ir::Function {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let native = lower(
+    let native = lower_request(
         &program,
         1,
         &unit,
@@ -234,7 +234,7 @@ fn left_right_loads(
     function: &quench_runtime::bytecode::Function,
 ) -> Vec<Option<Vec<NativeFieldLoad>>> {
     flat_table(function.instructions().filter_map(|instruction| {
-        if instruction.op().class().eq(&Class::GetField)
+        if instruction.op().class() == Class::GetField
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
             }) = instruction.field_lookup()

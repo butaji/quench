@@ -1,4 +1,5 @@
 use super::*;
+use crate::native_program::NativeJsProgramOps1 as _;
 use crate::test_host::TestHost;
 
 #[test]

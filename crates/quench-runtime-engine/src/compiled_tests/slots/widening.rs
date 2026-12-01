@@ -153,7 +153,7 @@ fn native_widening_edges_retire_readers_before_guest_store() {
 fn jit_loop_slots_preserve_widening_and_reentry() {
     let source = concat!(
         "run({count:4096,value:0},1);\n",
-        include_str!("../../quench-runtime/tests/fixtures/loop-slot-lifetime.js"),
+        include_str!("../../../../quench-runtime/tests/fixtures/loop-slot-lifetime.js"),
         "\nthrow 42;"
     );
     for typescript in [false, true] {

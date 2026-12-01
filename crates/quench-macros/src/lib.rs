@@ -430,8 +430,9 @@ fn trait_arguments(
 }
 
 /// Makes a crate-private item public under the `test-support` feature of the crate it is in, and
-/// leaves it as written otherwise: what a dependent crate's own tests reach of this crate's
-/// internals (quench-runtime-engine's tests of quench-runtime), without widening the item for any
+/// in that crate's own tests, and leaves it as written otherwise: what a dependent crate's own
+/// tests reach of this crate's internals (quench-runtime-engine's tests of quench-runtime, and the
+/// engine's sources quench-runtime's library tests mount), without widening the item for any
 /// production build. On a struct, its fields become public too. Works on items and impl items.
 #[proc_macro_attribute]
 pub fn test_visible(_attribute: TokenStream, input: TokenStream) -> TokenStream {
@@ -444,9 +445,9 @@ pub fn test_visible(_attribute: TokenStream, input: TokenStream) -> TokenStream 
     };
     match widened {
         Ok(widened) => quote! {
-            #[cfg(feature = "test-support")]
+            #[cfg(any(test, feature = "test-support"))]
             #widened
-            #[cfg(not(feature = "test-support"))]
+            #[cfg(not(any(test, feature = "test-support")))]
             #original
         }
         .into(),

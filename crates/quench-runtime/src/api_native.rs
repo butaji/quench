@@ -1,4 +1,4 @@
-use crate::vm::EngineVm;
+use crate::vm::engine_calls::EngineVm;
 use {super::Runtime, crate::{Host, JsError, RootId, RootedError, Value, vm::Vm}};
 
 #[path = "api_native/scope_roots.rs"]

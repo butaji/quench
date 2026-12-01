@@ -1,6 +1,9 @@
 //! Wasm runtime tests: indirect target tiering.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
+use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
 
 #[test]
 fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
@@ -61,7 +64,7 @@ fn compiled_wasm_hot_indirect_target_is_tiered_and_table_stays_dynamic() {
     .unwrap();
     // With `unreachable` rejected from the eager artifact, the target is the uncompiled
     // function this test promotes.
-    super::super::super::compiled::with_eager_unreachable_rejected_for_test(|| {
+    crate::compiled::with_eager_unreachable_rejected_for_test(|| {
         let mut vm = Vm::new(crate::SystemHost);
         vm.programs.compile_wasm_modules_at_first_entry();
         vm.set_execution_mode(crate::ExecutionMode::Compiled);

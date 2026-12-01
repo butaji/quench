@@ -175,7 +175,7 @@ mod tests {
             _stage: &mut Concrete,
             _operand: Operand,
             _miss: (),
-        ) -> Option<u64> {
+        ) -> Option<crate::staged::Int32<u64>> {
             unreachable!("no Number operand")
         }
         fn number_operand(
@@ -183,7 +183,7 @@ mod tests {
             _stage: &mut Concrete,
             _operand: Operand,
             _miss: (),
-        ) -> Option<u64> {
+        ) -> Option<crate::staged::Float64<u64>> {
             unreachable!("no Number operand")
         }
         fn prove_number(

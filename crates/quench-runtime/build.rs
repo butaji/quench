@@ -91,11 +91,16 @@ fn main() {
     for path in &sources {
         println!("cargo::rerun-if-changed={}", path.display());
     }
-    println!(
-        "cargo::rustc-env=QUENCH_BUILD_ID={:016x}",
-        build_id(&sources)
-    );
+    let id = build_id(&sources);
+    println!("cargo::rustc-env=QUENCH_BUILD_ID={id:016x}");
+    // The engine's ahead-image build ID, which the engine sources the library tests mount read
+    // (`quench-runtime-engine/build.rs` names it in the engine's own builds).
+    println!("cargo::rustc-env=QUENCH_ENGINE_BUILD_ID={id:016x}");
     println!("cargo::rustc-check-cfg=cfg(quench_lane_tail_calls)");
+    println!("cargo::rustc-check-cfg=cfg(quench_runtime_core)");
+    // Names this compilation as the core's: its library tests mount the layer crates' sources as
+    // modules (`src/lib.rs`), which read this cfg where a crate root and a module must differ.
+    println!("cargo::rustc-cfg=quench_runtime_core");
     println!("cargo::rustc-check-cfg=cfg(quench_profiled)");
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");
     println!("cargo::rustc-check-cfg=cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))");

@@ -43,7 +43,7 @@ fn slot_field_loads(
     ty: Type,
 ) -> Vec<Option<Vec<NativeFieldLoad>>> {
     flat_table(function.instructions().filter_map(|instruction| {
-        if instruction.op().class().eq(&Class::GetField)
+        if instruction.op().class() == Class::GetField
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
             }) = instruction.field_lookup()
@@ -81,7 +81,7 @@ fn lowered_slot_region(
     facts: VmFacts<'_>,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> ir::Function {
-    lower(
+    lower_request(
         &program,
         1,
         &unit,

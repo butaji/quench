@@ -503,7 +503,7 @@ pub(crate) fn loop_attempt(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) 
 
 #[cfg(test)]
 mod tests {
-    use super::tier_up_resume;
+    use crate::compiled::loop_tier_up::tier_up_resume;
 
     #[test]
     fn a_leave_at_a_held_loops_backedge_resumes_at_its_header() {

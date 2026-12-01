@@ -1,6 +1,7 @@
 //! Embedding API regressions, by domain.
 
 use super::*;
+use crate::ext_traits::*;
 
 use crate::test_host::TestHost;
 

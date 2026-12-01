@@ -355,10 +355,11 @@ fn published_native_calls_retire_weak_callees_at_lifecycle_edges() {
             )
             .unwrap();
         assert_eq!(method.inlined.len(), 1);
-        let published = vm
-            .programs
-            .publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers())
-            .unwrap();
+        let published = {
+            let (mut facts, programs) = vm.fact_watch();
+            programs.publish_lane_method(method, &mut facts)
+        }
+        .unwrap();
         vm.collect_now(&program);
         assert!(
             published.lease().is_some(),
@@ -396,10 +397,11 @@ fn published_native_calls_retire_weak_callees_at_lifecycle_edges() {
                         &[],
                     )
                     .unwrap();
-                let rooted = vm
-                    .programs
-                    .publish_lane_method(method, &mut vm.heap, vm.method_cache_atoms.readers())
-                    .unwrap();
+                let rooted = {
+                    let (mut facts, programs) = vm.fact_watch();
+                    programs.publish_lane_method(method, &mut facts)
+                }
+                .unwrap();
                 vm.collect_now(&program);
                 assert!(
                     vm.heap.is_live(orphan),

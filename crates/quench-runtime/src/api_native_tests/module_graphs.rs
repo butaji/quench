@@ -1,6 +1,7 @@
 //! Native API tests: module graphs.
 
 use super::*;
+use crate::ext_traits::*;
 
 pub(super) fn prepared_script_host(state: Rc<RefCell<PreparedScriptState>>) -> TestHost {
     TestHost::default()
@@ -356,16 +357,20 @@ fn native_regions_preserve_cross_region_calls_backedges_exceptions_jobs_and_owne
         "native-regions.js",
     )
     .unwrap();
-    let module = crate::lower_native_js_module(&program, "native_regions").unwrap();
+    let module = crate::native_object::lower_native_js_module(&program, "native_regions").unwrap();
     assert!(
         module
             .functions
             .iter()
-            .filter(|function| matches!(function, crate::NativeFunction::Definition { .. }))
+            .filter(|function| matches!(
+                function,
+                crate::native_object::NativeFunction::Definition { .. }
+            ))
             .count()
             > program.function_count()
     );
-    crate::emit_native_module("native_regions", module.functions, module.data).unwrap();
+    crate::native_object::emit_native_module("native_regions", module.functions, module.data)
+        .unwrap();
     let native = crate::NativeJsProgram::compile_eager(program.clone()).unwrap();
     let mut runtime = Runtime::new(TestHost::default());
     runtime.set_execution_mode(crate::ExecutionMode::NativeOnly);

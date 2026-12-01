@@ -176,11 +176,11 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let diagnostics = views
         .get(id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(
@@ -235,7 +235,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(*output.borrow(), expected, "{policy:?}");
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);

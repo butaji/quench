@@ -1,12 +1,10 @@
 /// The numbers the stencil rows are compiled with (`quench-bjit/stencils/layout.rs`) are
 /// the runtime's own.
 use super::super::CallContext;
+use crate::compiled::stencil_layout;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::wtf16::native_string as form;
-#[allow(dead_code)]
-#[path = "../../../../quench-bjit/stencils/layout.rs"]
-pub(crate) mod stencil_layout;
 mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }

@@ -1,6 +1,7 @@
 //! Branch select lowering tests: diamond branches.
 
 use super::*;
+use crate::ext_traits::*;
 
 #[test]
 fn diamonds_require_total_integer_operations_and_preserve_verified_ssa() {

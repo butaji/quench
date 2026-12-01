@@ -30,7 +30,7 @@ fn strict_inequality_program() -> crate::ResidualProgram {
         "#,
         "osr-strict-inequality-nullish.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 /// The index of the function named `name` in `program`.

@@ -10,7 +10,8 @@ mod encoding_bench;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;
-#[quench_macros::test_visible]
+// Widened as its source is: under the feature only.
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
 pub(crate) use number_conversion::{exact_int32, exact_uint32};

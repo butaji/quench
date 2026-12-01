@@ -27,7 +27,7 @@ fn lowered_native(
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
         .unwrap();
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,
@@ -99,7 +99,7 @@ fn shape_tests(source: &str, names: &[&str]) -> usize {
     let program = quench_runtime::Engine::specialize(source, "shape-tests.js").unwrap();
     let function = program.function(1);
     let fields = flat_table(function.instructions().filter_map(|instruction| {
-        if instruction.op().class().eq(&Class::GetField)
+        if instruction.op().class() == Class::GetField
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
             }) = instruction.field_lookup()

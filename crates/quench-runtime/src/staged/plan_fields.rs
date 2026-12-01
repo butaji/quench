@@ -67,6 +67,7 @@ mod tests {
     use super::*;
     use crate::Value;
     use crate::staged::Concrete;
+    use crate::staged::stage::Stage;
 
     fn run(class: FieldClass, passed: Value) -> Option<Value> {
         let mut stage = Concrete::new(std::ptr::null());

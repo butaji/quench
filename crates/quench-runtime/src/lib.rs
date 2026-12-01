@@ -248,13 +248,14 @@ pub mod native_link;
 // layer crates into every other build).
 #[cfg(test)]
 extern crate self as quench_runtime;
+// The layers' modules are public here as in their own crates, so their preludes re-export them.
 #[cfg(test)]
 #[path = "../../quench-runtime-intl/src/lib.rs"]
-mod intl_layer;
+pub mod intl_layer;
 #[cfg(test)]
-use intl_layer::*;
+pub use intl_layer::*;
 #[cfg(test)]
 #[path = "../../quench-runtime-engine/src/lib.rs"]
-mod engine_layer;
+pub mod engine_layer;
 #[cfg(test)]
-use engine_layer::*;
+pub use engine_layer::*;

@@ -203,7 +203,12 @@ impl<'p> PropertyFrame<Concrete> for Host<'p> {
 impl ElementFrame<Concrete> for Host<'_> {}
 
 impl NumericFrame<Concrete> for Host<'_> {
-    fn int_operand(&mut self, _stage: &mut Concrete, _operand: Operand, _miss: ()) -> Option<u64> {
+    fn int_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        _operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         unreachable!("no numbers")
     }
     fn number_operand(
@@ -211,7 +216,7 @@ impl NumericFrame<Concrete> for Host<'_> {
         _stage: &mut Concrete,
         _operand: Operand,
         _miss: (),
-    ) -> Option<u64> {
+    ) -> Option<crate::staged::Float64<u64>> {
         unreachable!("no numbers")
     }
     fn prove_number(

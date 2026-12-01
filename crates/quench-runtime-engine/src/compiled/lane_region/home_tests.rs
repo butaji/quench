@@ -38,7 +38,7 @@ pub(crate) fn lower_loop(source: &str, file: &str) -> ir::Function {
     let (unit, header) = loop_unit_and_header(&program, caller);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    let region = lower(
+    let region = lower_request(
         &program,
         caller as u32,
         &unit,

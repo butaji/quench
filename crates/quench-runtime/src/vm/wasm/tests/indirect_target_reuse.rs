@@ -1,6 +1,9 @@
 //! Wasm runtime tests: indirect target reuse.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
+use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
 
 #[test]
 fn compiled_wasm_indirect_call_reuses_artifact_local_native_target() {

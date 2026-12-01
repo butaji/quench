@@ -5,6 +5,7 @@ use crate::engine_prelude::operations::{
     ADDITION, immediate_number_pair, number_operator, number_value_operator,
 };
 use quench_runtime::heap::{ArrayObject, ArrayStorageProofs, Heap, LaneProofScope, Object};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 #[repr(u16)]
@@ -171,7 +172,7 @@ fn sweep_index_pairs(
     values: &Vec<Value>,
     reached: &mut BTreeSet<Stop>,
 ) {
-    for &accumulator in &values {
+    for &accumulator in values {
         for first_index in 0..values.len() {
             for second_index in 0..values.len() {
                 let mut state = initial(first, second, accumulator);
