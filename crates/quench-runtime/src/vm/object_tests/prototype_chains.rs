@@ -261,24 +261,7 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
 fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() {
     // `Object.assign` copies with [[Set]]: the target adopts a source's shape only when no
     // prototype of the target has a source key as an accessor or a read-only data property.
-    let cases = [
-        ("", "{ a: 1, b: 2 }", true),
-        (
-            "Object.defineProperty(Object.prototype, 'a', { set(v) {}, configurable: true });",
-            "{ a: 1, b: 2 }",
-            false,
-        ),
-        (
-            "Object.defineProperty(Object.prototype, 'b', { value: 0, writable: false, configurable: true });",
-            "{ a: 1, b: 2 }",
-            false,
-        ),
-        (
-            "",
-            "Object.defineProperty({}, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })",
-            false,
-        ),
-    ];
+    let cases = adoption_cases();
     for (setup, source_expr, expected) in cases {
         let program_source = format!("{setup}\nvar src = {source_expr}; var target = {{}};");
         let program = Engine::specialize(&program_source, "assign-shape-set.js").unwrap();
@@ -304,4 +287,26 @@ fn assign_shape_adoption_yields_to_prototype_setters_read_only_keys_and_proto() 
             );
         }
     }
+}
+
+fn adoption_cases() -> impl IntoIterator<Item = (&'static str, &'static str, bool)> {
+    let cases = [
+        ("", "{ a: 1, b: 2 }", true),
+        (
+            "Object.defineProperty(Object.prototype, 'a', { set(v) {}, configurable: true });",
+            "{ a: 1, b: 2 }",
+            false,
+        ),
+        (
+            "Object.defineProperty(Object.prototype, 'b', { value: 0, writable: false, configurable: true });",
+            "{ a: 1, b: 2 }",
+            false,
+        ),
+        (
+            "",
+            "Object.defineProperty({}, '__proto__', { value: 1, writable: true, enumerable: true, configurable: true })",
+            false,
+        ),
+    ];
+    cases
 }
