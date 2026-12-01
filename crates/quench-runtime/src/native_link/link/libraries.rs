@@ -85,6 +85,27 @@ pub(super) fn exact_dependency(
     // Cargo reports the hashed metadata sibling of a top-level library. Use
     // that identity, which survives another feature build replacing the alias.
     let prefix = format!("lib{name}-");
+    if let Some(library) = reported_rlib(reported_files, name, &prefix)? {
+        return Ok(library);
+    }
+    // Cargo's top-level copy can be replaced by the producer build. Resolve it
+    // immediately to the exact dependency artifact, comparing bytes, not hashes.
+    let bytes = fs::read(file).map_err(|error| error.to_string())?;
+    let mut matches = identical_rlibs(parent, &prefix, &bytes)?;
+    if matches.len() != 1 {
+        return Err(format!(
+            "cannot identify one exact {name} dependency artifact"
+        ));
+    }
+    Ok(matches.remove(0))
+}
+
+/// The rlib beside the one metadata file Cargo reported for `name` in `deps`, if it reported one.
+fn reported_rlib(
+    reported_files: &[Value],
+    name: &str,
+    prefix: &str,
+) -> Result<Option<PathBuf>, String> {
     let mut reported = reported_files
         .iter()
         .filter_map(Value::as_str)
@@ -94,28 +115,30 @@ pub(super) fn exact_dependency(
                 .is_some_and(|parent| parent.file_name().is_some_and(|part| part == "deps"))
                 && path
                     .file_name()
-                    .is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
+                    .is_some_and(|file| file.to_string_lossy().starts_with(prefix))
                 && path
                     .extension()
                     .is_some_and(|extension| extension == "rmeta")
         });
-    if let Some(metadata) = reported.next() {
-        if reported.next().is_some() {
-            return Err(format!("ambiguous {name} dependency metadata"));
-        }
-        let library = metadata.with_extension("rlib");
-        fs::metadata(&library).map_err(|error| format!("{}: {error}", library.display()))?;
-        return Ok(library);
+    let Some(metadata) = reported.next() else {
+        return Ok(None);
+    };
+    if reported.next().is_some() {
+        return Err(format!("ambiguous {name} dependency metadata"));
     }
-    // Cargo's top-level copy can be replaced by the producer build. Resolve it
-    // immediately to the exact dependency artifact, comparing bytes, not hashes.
-    let bytes = fs::read(file).map_err(|error| error.to_string())?;
+    let library = metadata.with_extension("rlib");
+    fs::metadata(&library).map_err(|error| format!("{}: {error}", library.display()))?;
+    Ok(Some(library))
+}
+
+/// The `prefix` rlibs in `parent/deps` whose bytes are exactly `bytes`.
+fn identical_rlibs(parent: &Path, prefix: &str, bytes: &[u8]) -> Result<Vec<PathBuf>, String> {
     let mut matches = Vec::new();
     for entry in fs::read_dir(parent.join("deps")).map_err(|error| error.to_string())? {
         let path = entry.map_err(|error| error.to_string())?.path();
         if path
             .file_name()
-            .is_some_and(|file| file.to_string_lossy().starts_with(&prefix))
+            .is_some_and(|file| file.to_string_lossy().starts_with(prefix))
             && path
                 .extension()
                 .is_some_and(|extension| extension == "rlib")
@@ -128,10 +151,5 @@ pub(super) fn exact_dependency(
             matches.push(path);
         }
     }
-    if matches.len() != 1 {
-        return Err(format!(
-            "cannot identify one exact {name} dependency artifact"
-        ));
-    }
-    Ok(matches.remove(0))
+    Ok(matches)
 }
