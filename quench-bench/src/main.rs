@@ -1,11 +1,14 @@
 mod analysis;
 mod contention;
+#[path = "main/fixed_work.rs"]
+mod fixed_work;
 mod jetstream;
 mod residuals;
 mod sub_scores;
 mod subcommand;
 mod tier_differential;
 mod tier_invariant;
+use fixed_work::*;
 
 use serde::{Deserialize, Serialize};
 use std::{
@@ -605,6 +608,36 @@ struct Options {
     resume: Option<PathBuf>,
 }
 
+/// Runs the fixed-work measurement, writing its report to the output or printing it, and exits 1
+/// when the measurement is incomplete.
+fn run_fixed_work_main(
+    options: &Options,
+    files: &[PathBuf],
+    engines: &[EngineSpec],
+    engine_records: Vec<EngineRecord>,
+    source_revision: String,
+    source_dirty: bool,
+) {
+    let report = run_fixed_work_report(
+        options,
+        files,
+        engines,
+        engine_records,
+        source_revision,
+        source_dirty,
+    );
+    let bytes = serde_json::to_vec_pretty(&report).unwrap();
+    if let Some(path) = &options.output {
+        write_new_report(path, &bytes);
+        println!("wrote {}", path.display());
+    } else {
+        println!("{}", String::from_utf8(bytes).unwrap());
+    }
+    if !report.complete {
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if let Some(status) = subcommand::run(&args) {
@@ -626,7 +659,7 @@ fn main() {
     let files = selected_fixtures(&options);
     let (source_revision, source_dirty) = source_identity();
     if options.fixed_work {
-        let report = run_fixed_work_report(
+        run_fixed_work_main(
             &options,
             &files,
             &engines,
@@ -634,16 +667,6 @@ fn main() {
             source_revision,
             source_dirty,
         );
-        let bytes = serde_json::to_vec_pretty(&report).unwrap();
-        if let Some(path) = options.output {
-            write_new_report(&path, &bytes);
-            println!("wrote {}", path.display());
-        } else {
-            println!("{}", String::from_utf8(bytes).unwrap());
-        }
-        if !report.complete {
-            std::process::exit(1);
-        }
         return;
     }
 
@@ -1626,469 +1649,6 @@ fn selected_fixtures(options: &Options) -> Vec<PathBuf> {
         return options.suite.fixtures();
     }
     vec![options.suite.fixture(options.fixture.as_deref().unwrap())]
-}
-
-fn fixed_work_plan(file: &Path) -> FixedWorkPlan {
-    let Some(plan) = file
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(|name| FIXED_WORK_PLANS.iter().find(|plan| plan.fixture == name))
-        .copied()
-    else {
-        fail(&format!("no fixed-work plan for {}", file.display()));
-    };
-    let expected = Path::new(SUITE_DIR).join(plan.fixture);
-    let selected_path = file.canonicalize().unwrap_or_else(|error| {
-        fail(&format!(
-            "cannot resolve fixed-work fixture {}: {error}",
-            file.display()
-        ))
-    });
-    let expected_path = expected.canonicalize().unwrap_or_else(|error| {
-        fail(&format!(
-            "cannot resolve fixed-work corpus input {}: {error}",
-            expected.display()
-        ))
-    });
-    if selected_path != expected_path {
-        fail("fixed-work plans are restricted to the pinned V8-v7 fixtures");
-    }
-    plan
-}
-
-fn fixed_work_runner(plan: FixedWorkPlan, iterations: usize) -> String {
-    format!(
-        r#"
-var __quenchFixedSuites = BenchmarkSuite.suites;
-var __quenchFixedPrint = typeof console !== "undefined" && typeof console.log === "function"
-  ? console.log.bind(console)
-  : print;
-if (__quenchFixedSuites.length !== {suite_count}) throw new Error("fixed-work suite count mismatch");
-var __quenchFixedSuite = __quenchFixedSuites[0];
-if (__quenchFixedSuite.name !== "{suite}") throw new Error("fixed-work suite name mismatch");
-if (__quenchFixedSuite.benchmarks.length !== {benchmark_count}) throw new Error("fixed-work benchmark count mismatch");
-for (var __quenchFixedIndex = 0; __quenchFixedIndex < __quenchFixedSuite.benchmarks.length; __quenchFixedIndex++) {{
-  var __quenchFixedBenchmark = __quenchFixedSuite.benchmarks[__quenchFixedIndex];
-  __quenchFixedBenchmark.Setup();
-  try {{
-    for (var __quenchFixedRun = 0; __quenchFixedRun < {iterations}; __quenchFixedRun++) {{
-      __quenchFixedBenchmark.run();
-    }}
-  }} finally {{
-    __quenchFixedBenchmark.TearDown();
-  }}
-}}
-__quenchFixedPrint("{marker_prefix}{suite}:{benchmark_count}:{iterations}");
-"#,
-        suite = plan.suite,
-        suite_count = FIXED_WORK_SUITE_COUNT,
-        marker_prefix = FIXED_WORK_MARKER_PREFIX,
-        benchmark_count = plan.benchmark_count,
-        iterations = iterations,
-    )
-}
-
-fn fixed_work_marker(plan: FixedWorkPlan, iterations: usize) -> String {
-    format!(
-        "{}{}:{}:{}",
-        FIXED_WORK_MARKER_PREFIX, plan.suite, plan.benchmark_count, iterations
-    )
-}
-
-fn run_fixed_work_report(
-    options: &Options,
-    files: &[PathBuf],
-    engines: &[EngineSpec],
-    engine_records: Vec<EngineRecord>,
-    source_revision: String,
-    source_dirty: bool,
-) -> FixedWorkReport {
-    let host = host_identity();
-    let mut fixtures = BTreeMap::new();
-    for file in files {
-        let key = file.display().to_string();
-        let plan = fixed_work_plan(file);
-        let record = run_fixed_work_fixture(
-            file,
-            plan,
-            engines,
-            options.rounds,
-            options.timeout_ms,
-            &host,
-        );
-        eprintln!(
-            "{}: fixed work {} ({}/{} valid rounds, {}/{} clean rounds, {} iterations per benchmark)",
-            file.display(),
-            if record.valid && record.output_equal {
-                "valid"
-            } else {
-                "invalid"
-            },
-            record
-                .rounds
-                .iter()
-                .filter(|round| { fixed_work_round_is_valid(round, plan) })
-                .count(),
-            options.rounds,
-            record.clean_rounds,
-            options.rounds,
-            plan.iterations_per_benchmark,
-        );
-        fixtures.insert(key, record);
-    }
-    let complete = !fixtures.is_empty()
-        && fixtures
-            .values()
-            .all(|fixture| fixture.valid && fixture.output_equal);
-    FixedWorkReport {
-        schema: FIXED_WORK_REPORT_SCHEMA,
-        measurement_mode: FIXED_WORK_MEASUREMENT_MODE.into(),
-        created_unix_ns: now_ns(),
-        rounds_requested: options.rounds,
-        timeout_ms: options.timeout_ms,
-        source_revision,
-        source_dirty,
-        corpus: corpus_record(Suite::V8V7, files),
-        host,
-        contention_policy: contention::POLICY,
-        measurement_runner: artifact(&env::current_exe().expect("current benchmark executable")),
-        engines: engine_records,
-        suite_inputs: Suite::V8V7.inputs(),
-        fixtures,
-        complete,
-        qualification_ready: false,
-    }
-}
-
-fn run_fixed_work_fixture(
-    file: &Path,
-    plan: FixedWorkPlan,
-    engines: &[EngineSpec],
-    rounds: usize,
-    timeout_ms: u64,
-    host: &HostRecord,
-) -> FixedWorkFixtureRecord {
-    let runner = fixed_work_runner(plan, plan.iterations_per_benchmark);
-    let setup_only_runner = fixed_work_runner(plan, 0);
-    let temporary = materialize_with_runner(file, runner.as_bytes());
-    let setup_only_temporary = materialize_with_runner(file, setup_only_runner.as_bytes());
-    let materialized_source = artifact(&temporary);
-    let setup_only_source = artifact(&setup_only_temporary);
-    let mut results = Vec::with_capacity(rounds);
-    for round in 0..rounds {
-        let attempt = run_fixed_work_attempt(
-            &temporary,
-            &setup_only_temporary,
-            engines,
-            round,
-            0,
-            timeout_ms,
-        );
-        results.push(FixedWorkRound {
-            round,
-            execution_order: attempt.execution_order,
-            rejected_attempts: Vec::new(),
-            selected_attempt: 0,
-            samples: attempt.samples,
-            setup_only_samples: attempt.setup_only_samples,
-        });
-        if !fixed_work_round_is_valid(results.last().unwrap(), plan) {
-            break;
-        }
-    }
-    let references = contention::assess_rounds(&mut results, engines, plan, host);
-    retry_contended_rounds(
-        &mut results,
-        &temporary,
-        &setup_only_temporary,
-        engines,
-        plan,
-        timeout_ms,
-        host,
-        &references,
-    );
-    let _ = fs::remove_file(temporary);
-    let _ = fs::remove_file(setup_only_temporary);
-    let valid = results.len() == rounds
-        && results
-            .iter()
-            .all(|round| fixed_work_round_is_valid(round, plan));
-    let output_equal = fixed_work_outputs_equal(&results, engines);
-    let clean_rounds = results
-        .iter()
-        .filter(|round| contention::round_is_clean(round))
-        .count();
-    let summaries = engines
-        .iter()
-        .map(|engine| {
-            (
-                engine.name.to_string(),
-                fixed_work_summary(&results, engine.name, plan),
-            )
-        })
-        .collect();
-    FixedWorkFixtureRecord {
-        source: artifact(file),
-        materialized_source,
-        setup_only_source,
-        plan,
-        valid,
-        output_equal,
-        clean_rounds,
-        summaries,
-        rounds: results,
-    }
-}
-
-fn fixed_work_outputs_equal(rounds: &[FixedWorkRound], engines: &[EngineSpec]) -> bool {
-    rounds.iter().all(|round| {
-        fixed_work_sample_outputs_equal(&round.samples, engines)
-            && fixed_work_sample_outputs_equal(&round.setup_only_samples, engines)
-    })
-}
-
-fn fixed_work_round_is_valid(round: &FixedWorkRound, plan: FixedWorkPlan) -> bool {
-    !round.samples.is_empty()
-        && round.samples.len() == round.setup_only_samples.len()
-        && round
-            .samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        && round
-            .setup_only_samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, 0))
-}
-
-fn run_fixed_work_attempt(
-    work_source: &Path,
-    setup_only_source: &Path,
-    engines: &[EngineSpec],
-    round: usize,
-    attempt: usize,
-    timeout_ms: u64,
-) -> FixedWorkRoundAttempt {
-    let order = rotated_order(engines, round + attempt);
-    let mut samples = BTreeMap::new();
-    let mut setup_only_samples = BTreeMap::new();
-    let mut execution_order = Vec::with_capacity(engines.len() * 2);
-    for engine in &order {
-        let work_first = (round + attempt).is_multiple_of(FIXED_WORK_SAMPLE_ORDER_PERIOD);
-        let sample_order = if work_first {
-            [FixedWorkSampleKind::Work, FixedWorkSampleKind::SetupOnly]
-        } else {
-            [FixedWorkSampleKind::SetupOnly, FixedWorkSampleKind::Work]
-        };
-        for kind in sample_order {
-            let source = match kind {
-                FixedWorkSampleKind::Work => work_source,
-                FixedWorkSampleKind::SetupOnly => setup_only_source,
-            };
-            let mut sample = run(engine, &[source.as_os_str().to_owned()], timeout_ms);
-            sample.score = v8_v7_score(&sample.stdout);
-            execution_order.push(FixedWorkExecution {
-                engine: engine.name.to_string(),
-                sample: kind,
-            });
-            match kind {
-                FixedWorkSampleKind::Work => {
-                    samples.insert(engine.name.to_string(), sample);
-                }
-                FixedWorkSampleKind::SetupOnly => {
-                    setup_only_samples.insert(engine.name.to_string(), sample);
-                }
-            }
-        }
-    }
-    FixedWorkRoundAttempt {
-        attempt,
-        execution_order,
-        samples,
-        setup_only_samples,
-    }
-}
-
-fn retry_contended_rounds(
-    rounds: &mut [FixedWorkRound],
-    work_source: &Path,
-    setup_only_source: &Path,
-    engines: &[EngineSpec],
-    plan: FixedWorkPlan,
-    timeout_ms: u64,
-    host: &HostRecord,
-    references: &contention::References,
-) {
-    for round in rounds {
-        for attempt_index in 1..=contention::MAX_RETRIES {
-            if !contention::round_needs_retry(round) {
-                break;
-            }
-            let mut attempt = run_fixed_work_attempt(
-                work_source,
-                setup_only_source,
-                engines,
-                round.round,
-                attempt_index,
-                timeout_ms,
-            );
-            contention::assess_attempt(&mut attempt, engines, references, host);
-            if !fixed_work_attempt_is_valid(&attempt, engines, plan) {
-                round.rejected_attempts.push(attempt);
-                continue;
-            }
-            if contention::attempt_is_clean(&attempt) {
-                if round.selected_attempt == 0 {
-                    round.rejected_attempts.push(FixedWorkRoundAttempt {
-                        attempt: 0,
-                        execution_order: round.execution_order.clone(),
-                        samples: round.samples.clone(),
-                        setup_only_samples: round.setup_only_samples.clone(),
-                    });
-                }
-                round.selected_attempt = attempt_index;
-                round.execution_order = attempt.execution_order.clone();
-                round.samples = attempt.samples;
-                round.setup_only_samples = attempt.setup_only_samples;
-                break;
-            }
-            round.rejected_attempts.push(attempt);
-        }
-        round
-            .rejected_attempts
-            .sort_by_key(|attempt| attempt.attempt);
-    }
-}
-
-fn fixed_work_attempt_is_valid(
-    attempt: &FixedWorkRoundAttempt,
-    engines: &[EngineSpec],
-    plan: FixedWorkPlan,
-) -> bool {
-    !attempt.samples.is_empty()
-        && attempt.samples.len() == attempt.setup_only_samples.len()
-        && attempt
-            .samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        && attempt
-            .setup_only_samples
-            .values()
-            .all(|sample| sample.valid_fixed_work(plan, 0))
-        && fixed_work_sample_outputs_equal(&attempt.samples, engines)
-        && fixed_work_sample_outputs_equal(&attempt.setup_only_samples, engines)
-}
-
-fn fixed_work_sample_outputs_equal(
-    samples: &BTreeMap<String, Sample>,
-    engines: &[EngineSpec],
-) -> bool {
-    let Some(first) = engines.first().and_then(|engine| samples.get(engine.name)) else {
-        return false;
-    };
-    engines.iter().all(|engine| {
-        samples.get(engine.name).is_some_and(|sample| {
-            sample.status == first.status
-                && semantic_output(&sample.stdout) == semantic_output(&first.stdout)
-        })
-    })
-}
-
-fn fixed_work_summary(
-    rounds: &[FixedWorkRound],
-    engine: &str,
-    plan: FixedWorkPlan,
-) -> FixedWorkSummary {
-    let work_samples = rounds
-        .iter()
-        .filter_map(|round| round.samples.get(engine))
-        .filter(|sample| sample.valid_fixed_work(plan, plan.iterations_per_benchmark))
-        .collect::<Vec<_>>();
-    let setup_only_samples = rounds
-        .iter()
-        .filter_map(|round| round.setup_only_samples.get(engine))
-        .filter(|sample| sample.valid_fixed_work(plan, 0))
-        .collect::<Vec<_>>();
-    let marginal_per_run = fixed_work_marginal_summary(rounds, engine, plan);
-    FixedWorkSummary {
-        work: fixed_work_process_summary(&work_samples),
-        setup_only: fixed_work_process_summary(&setup_only_samples),
-        marginal_per_run,
-    }
-}
-
-fn fixed_work_process_summary(samples: &[&Sample]) -> FixedWorkProcessSummary {
-    let clean_samples = samples
-        .iter()
-        .copied()
-        .filter(|sample| contention::sample_is_clean(sample))
-        .collect::<Vec<_>>();
-    FixedWorkProcessSummary {
-        median_wall_ns: median_u128(clean_samples.iter().map(|sample| sample.wall_ns).collect()),
-        median_cycles: median_u64(
-            clean_samples
-                .iter()
-                .filter_map(|sample| sample.cycles)
-                .collect(),
-        ),
-        median_instructions: median_u64(
-            clean_samples
-                .iter()
-                .filter_map(|sample| sample.instructions)
-                .collect(),
-        ),
-        median_max_rss_bytes: median_u64(
-            samples
-                .iter()
-                .filter_map(|sample| sample.peak_rss_bytes)
-                .collect(),
-        ),
-        valid_samples: samples.len(),
-        clean_samples: clean_samples.len(),
-    }
-}
-
-fn fixed_work_marginal_summary(
-    rounds: &[FixedWorkRound],
-    engine: &str,
-    plan: FixedWorkPlan,
-) -> FixedWorkPerRunSummary {
-    let work_calls = plan.total_run_calls() as f64;
-    let mut wall_deltas = Vec::new();
-    let mut cycle_deltas = Vec::new();
-    let mut instruction_deltas = Vec::new();
-    let mut paired_samples = 0;
-    for round in rounds {
-        let (Some(work), Some(setup_only)) = (
-            round.samples.get(engine),
-            round.setup_only_samples.get(engine),
-        ) else {
-            continue;
-        };
-        if !work.valid_fixed_work(plan, plan.iterations_per_benchmark)
-            || !setup_only.valid_fixed_work(plan, 0)
-        {
-            continue;
-        }
-        paired_samples += 1;
-        if !contention::sample_is_clean(work) || !contention::sample_is_clean(setup_only) {
-            continue;
-        }
-        wall_deltas.push((work.wall_ns as f64 - setup_only.wall_ns as f64) / work_calls);
-        if let (Some(work), Some(setup)) = (work.cycles, setup_only.cycles) {
-            cycle_deltas.push((work as f64 - setup as f64) / work_calls);
-        }
-        if let (Some(work), Some(setup)) = (work.instructions, setup_only.instructions) {
-            instruction_deltas.push((work as f64 - setup as f64) / work_calls);
-        }
-    }
-    let clean_paired_samples = wall_deltas.len();
-    FixedWorkPerRunSummary {
-        median_wall_ns: median_f64(wall_deltas),
-        median_cycles: median_f64(cycle_deltas),
-        median_instructions: median_f64(instruction_deltas),
-        paired_samples,
-        clean_paired_samples,
-    }
 }
 
 fn run_fixture(
