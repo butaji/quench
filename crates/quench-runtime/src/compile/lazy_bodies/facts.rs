@@ -5,6 +5,16 @@ use oxc_span::SourceType;
 use rustc_hash::FxHashSet;
 use std::cell::RefCell;
 
+mod check;
+mod parse;
+mod released;
+mod verify;
+
+use parse::deep_or_misplaced_target;
+pub(in crate::compile) use parse::{parse_collecting, parse_free_names};
+use released::{Released, ReleasedInside};
+use verify::verify_early;
+
 /// What the whole program's analysis would have found inside its lazily parsed bodies, with
 /// every position an offset into the program's text.
 #[derive(Default)]
@@ -81,146 +91,6 @@ impl BodyFacts {
         !self.checks_every_body && !verify_early()
     }
 
-    /// Checks one function the parser hands over before releasing its body
-    /// (`ParseOptions::lazy_body_check`), alone with the strictness it inherits and the
-    /// bodies inside it whole, and adds its facts. The facts are gathered before code
-    /// generation: an analysis per function between the records code generation keeps left
-    /// the heap their holes (JetStream +2-3% max RSS).
-    /// False where `stub` and the check needs the body's tree (`LazyBody::stub`).
-    /// A TypeScript body is checked as its source is, before admission (which runs where it compiles,
-    /// `lazy_bodies::parse`): where admission would rewrite or reject a construct in it, the body
-    /// fails the check (`needs_admission`), and the program compiles eagerly, which reports the errors
-    /// at load. Its declarations are collected where it compiles, with the program's type names
-    /// (`reparse`), since the program's names are not known until its whole tree is parsed; a stub has
-    /// no tree to check, so it is parsed whole.
-    pub(in crate::compile) fn check(
-        &mut self,
-        oxc_parser::LazyBody {
-            program,
-            call_assignment_targets,
-            in_function,
-            early,
-            stub,
-            functions_inside,
-        }: oxc_parser::LazyBody<'_, '_>,
-        global_script_calls: &[(String, String)],
-    ) -> bool {
-        if self.failed {
-            return true;
-        }
-        let typescript = program.source_type.is_typescript();
-        if stub {
-            return !typescript
-                && early.is_some_and(|early| {
-                    self.takes_parse_verdict()
-                        && self.checked_by_parse(
-                            program,
-                            call_assignment_targets,
-                            in_function,
-                            early,
-                            functions_inside,
-                        )
-                });
-        }
-        if typescript {
-            if crate::compile::typescript::needs_admission(program) {
-                self.failed = true;
-                return true;
-            }
-        } else {
-            self.streamed
-                .extend(crate::compile::statement_stream::streamable_start(program));
-        }
-        self.trace_early_stat(program, early.is_some());
-        if let Some(early) = early
-            && self.takes_parse_verdict()
-            && self.checked_by_parse(program, call_assignment_targets, in_function, early, true)
-        {
-            return true;
-        }
-        // Its early errors are OXC's alone: the program carries the strictness the body
-        // inherits as a directive, which `early::program_early_errors` exists to supply where
-        // OXC cannot see it (a whole program in inherited strict code).
-        if crate::compile::stack::validate(program).is_err()
-            || call_assignment_targets
-                && crate::compile::annex_b_targets::invalid_target(program).is_some()
-        {
-            self.failed = true;
-            return true;
-        }
-        let built = crate::compile::semantic_stats::builder(program)
-            .with_check_syntax_error(true)
-            .build(program);
-        if verify_early() && early.is_some() && !built.diagnostics.is_empty() {
-            eprintln!(
-                "early-verify: parse sure but semantic reports at {}: {:?}",
-                program.span.start,
-                built
-                    .diagnostics
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-            );
-        }
-        if !built.diagnostics.is_empty() {
-            self.failed = true;
-            return true;
-        }
-        self.checked.push(program.span.start);
-        let inner = self.compose_released(program, built.semantic.scoping());
-        if verify_early()
-            && let Some(early) = early
-        {
-            self.verify_free_names(program, early, built.semantic.scoping(), &inner);
-        }
-        self.record_native_requests(program, built.semantic.scoping(), global_script_calls);
-        self.add_facts(&built.semantic, program, in_function, &inner);
-        true
-    }
-
-    /// The `stat` trace of a body the parse checked: whether its parse is sure, and what its
-    /// compile-time facts say.
-    fn trace_early_stat(&self, program: &Program<'_>, sure: bool) {
-        if verify_early() && crate::trace::Dev::EarlyVerify.value() == Some("stat") {
-            eprintln!(
-                "early-stat: {} {} {} deferred={} at_load={}",
-                if sure { "sure" } else { "unsure" },
-                program.span.start,
-                program.span.end - program.span.start,
-                self.call_only_deferred,
-                crate::compile::call_only::compiles_at_load(program, false, false)
-            );
-        }
-    }
-
-    /// Under `verify_early`, reports where the free names the parse tracked differ from the
-    /// semantic ones.
-    fn verify_free_names(
-        &self,
-        program: &Program<'_>,
-        early: &[&str],
-        scoping: &oxc_semantic::Scoping,
-        inner: &Released,
-    ) {
-        let semantic = inner
-            .bounded
-            .then(|| {
-                crate::compile::first_call::free_names(program, scoping, &inner.free, &|start| {
-                    self.bounds_names(start)
-                })
-            })
-            .flatten();
-        let tracked = parse_free_names(program, early, &|start| self.bounds_names(start));
-        if semantic.as_ref().map(|names| &names.1) != tracked.as_ref().map(|names| &names.1) {
-            eprintln!(
-                "early-verify: free names differ at {}: semantic {:?} parse {:?}",
-                program.span.start,
-                semantic.map(|names| names.1),
-                tracked.map(|names| names.1)
-            );
-        }
-    }
-
     /// Records the native source requests of a body whose scoping is `scoping`, when the
     /// program collects them.
     fn record_native_requests(
@@ -255,20 +125,29 @@ impl BodyFacts {
             return false;
         }
         let names = crate::compile::first_call::skimmed_free_names(&body);
-        if self.failed
-            || body.arrow && !self.arrows
-            || body.in_function && names.is_none()
-            || self.streams
-                && body.end.wrapping_sub(body.start)
-                    >= crate::compile::statement_stream::STREAM_MIN_BODY
-            || crate::compile::call_only::invoked_where_made(text, body.end)
-        {
+        if self.declines_skim(&body, names.is_none(), text) {
             return false;
         }
         if let Some(names) = names {
             self.free_names.insert(body.start, names, Some(body.end));
         }
         true
+    }
+
+    /// Whether the skim declines `body`, whose free names are unknown where `names_unknown`.
+    fn declines_skim(
+        &self,
+        body: &oxc_parser::SkimmedBody<'_>,
+        names_unknown: bool,
+        text: &str,
+    ) -> bool {
+        self.failed
+            || body.arrow && !self.arrows
+            || body.in_function && names_unknown
+            || self.streams
+                && body.end.wrapping_sub(body.start)
+                    >= crate::compile::statement_stream::STREAM_MIN_BODY
+            || crate::compile::call_only::invoked_where_made(text, body.end)
     }
 
     /// Whether the body of the function at `start`, released and checked alone, bounds what it
@@ -290,11 +169,8 @@ impl BodyFacts {
         early: &[&str],
         functions_inside: bool,
     ) -> bool {
-        if self.native_source_requests.is_some() {
-            return false;
-        }
         // A private name makes the parse unsure: its facts need the analysis.
-        if !self.call_only_deferred && functions_inside {
+        if !self.parse_can_settle(functions_inside) {
             return false;
         }
         let free_names = parse_free_names(program, early, &|start| self.bounds_names(start));
@@ -310,26 +186,45 @@ impl BodyFacts {
         // No walk over the body runs here but the call assignment target check, so only that
         // needs the depth bound; the compilation that parses it again validates its depth
         // (`reparse`), as V8 reports a body too deep where it compiles it.
-        if call_assignment_targets
-            && (crate::compile::stack::validate(program).is_err()
-                || crate::compile::annex_b_targets::invalid_target(program).is_some())
-        {
+        if call_assignment_targets && deep_or_misplaced_target(program) {
             self.failed = true;
             return true;
         }
         if !functions_inside {
-            // No function inside: no call-only facts to find, at load or where it compiles.
-            self.call_only_found
-                .push((program.span.start, program.span.end));
-            // A typed body does not stream: its compilation parses it again with the program's names
-            // (`reparse`), which the stream's own compilation does not.
-            if !program.source_type.is_typescript() {
-                self.stream_candidates.extend(
-                    crate::compile::statement_stream::streaming_function(program)
-                        .map(|function| function.span.start),
-                );
-            }
+            self.record_function_free_body(program);
         }
+        self.record_parsed_free_names(program, free_names);
+        true
+    }
+
+    /// Whether the parse's verdict may settle a body: no native source request is pending, and no
+    /// function lies inside it unless its call-only facts wait for a compilation.
+    fn parse_can_settle(&self, functions_inside: bool) -> bool {
+        self.native_source_requests.is_none() && (self.call_only_deferred || !functions_inside)
+    }
+
+    /// The facts of a body with no function inside it, found where it is parsed: its call-only
+    /// facts, and the functions it may stream.
+    fn record_function_free_body(&mut self, program: &Program<'_>) {
+        // No function inside: no call-only facts to find, at load or where it compiles.
+        self.call_only_found
+            .push((program.span.start, program.span.end));
+        // A typed body does not stream: its compilation parses it again with the program's names
+        // (`reparse`), which the stream's own compilation does not.
+        if !program.source_type.is_typescript() {
+            self.stream_candidates.extend(
+                crate::compile::statement_stream::streaming_function(program)
+                    .map(|function| function.span.start),
+            );
+        }
+    }
+
+    /// Records a parsed body's free names, or that its own names leave it unbounded.
+    fn record_parsed_free_names(
+        &mut self,
+        program: &Program<'_>,
+        free_names: Option<(u32, Box<[Box<str>]>)>,
+    ) {
         match free_names {
             Some((start, names)) => {
                 self.free_names.insert(
@@ -344,7 +239,6 @@ impl BodyFacts {
                 }
             }
         }
-        true
     }
 
     /// What the bodies released inside `program` (`ParseOptions::lazy_nested_bodies`), each
@@ -397,47 +291,22 @@ impl BodyFacts {
         inner: &Released,
     ) {
         let first_id = self.next_private_id;
-        for (span, id) in crate::compile::private_name_ids(semantic) {
-            self.private_name_ids.insert(span, first_id + id);
-            self.next_private_id = self.next_private_id.max(first_id + id + 1);
-        }
-        self.private_name_labels
-            .extend(crate::compile::private_name_labels(semantic));
-        let free_names = inner
-            .bounded
-            .then(|| {
-                crate::compile::first_call::free_names(
-                    program,
-                    semantic.scoping(),
-                    &inner.free,
-                    &|start| self.bounds_names(start),
-                )
-            })
-            .flatten();
+        self.record_private_names(semantic);
+        let free_names = self.checked_free_names(semantic, program, inner);
         if free_names.is_none()
             && let Some(start) = crate::compile::first_call::alone_start(program)
         {
             self.unbounded.insert(start);
         }
+        let private_added = self.next_private_id != first_id;
         if !self.call_only_deferred
             || crate::compile::call_only::compiles_at_load(
                 program,
                 in_function && free_names.is_none(),
-                self.next_private_id != first_id,
+                private_added,
             )
         {
-            // A binding a released body reaches may be used there in any way.
-            if inner.bounded {
-                self.prototype_unobservable.extend(
-                    crate::compile::call_only::prototype_unobservable_functions(
-                        semantic,
-                        program,
-                        &inner.reached,
-                    ),
-                );
-            }
-            self.call_only_found
-                .push((program.span.start, program.span.end));
+            self.record_call_only(semantic, program, inner);
         }
         if let Some((start, names)) = free_names {
             self.free_names.insert(
@@ -447,120 +316,57 @@ impl BodyFacts {
             );
         }
     }
-}
 
-/// Whether each checked body is checked both ways and the parse's verdict compared with the
-/// semantic analysis' (`QUENCH_DEV=early-verify`), instead of taking the parse's where it is sure.
-fn verify_early() -> bool {
-    static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *VERIFY.get_or_init(|| crate::trace::Dev::EarlyVerify.on())
-}
-
-/// A body's free names from the parse's (`LazyBody::early`), as `first_call::free_names`
-/// gives them: with a declaration's own name, None where the body may reach its scopes by
-/// name.
-pub(in crate::compile) fn parse_free_names(
-    program: &Program<'_>,
-    early: &[&str],
-    bounded: &dyn Fn(u32) -> bool,
-) -> Option<(u32, Box<[Box<str>]>)> {
-    if crate::compile::first_call::reaches_scopes_by_name(program, bounded) {
-        return None;
+    /// A checked body's free names, where the bodies released inside it bound what they reach.
+    fn checked_free_names(
+        &self,
+        semantic: &oxc_semantic::Semantic<'_>,
+        program: &oxc_ast::ast::Program<'_>,
+        inner: &Released,
+    ) -> Option<(u32, Box<[Box<str>]>)> {
+        inner
+            .bounded
+            .then(|| {
+                crate::compile::first_call::free_names(
+                    program,
+                    semantic.scoping(),
+                    &inner.free,
+                    &|start| self.bounds_names(start),
+                )
+            })
+            .flatten()
     }
-    let (start, own) = match program.body.first()? {
-        Statement::FunctionDeclaration(function) => (
-            function.span.start,
-            function.id.as_ref().map(|id| id.name.as_str()),
-        ),
-        _ => (crate::compile::first_call::alone_start(program)?, None),
-    };
-    let mut names: Vec<Box<str>> = early.iter().copied().chain(own).map(Box::from).collect();
-    names.sort_unstable();
-    names.dedup();
-    Some((start, names.into_boxed_slice()))
-}
 
-/// What the bodies released inside a checked body reach outside themselves
-/// (`BodyFacts::compose_released`).
-struct Released {
-    /// Every released body's free names bound what it reaches by name.
-    bounded: bool,
-    /// Every free name of a released body.
-    reached: FxHashSet<Box<str>>,
-    /// Those the checked body does not bind where the released body lies: its own free names.
-    free: Vec<Box<str>>,
-}
-
-/// The functions of a checked body whose bodies were released and checked inside it, by
-/// start, with their scopes.
-struct ReleasedInside<'f> {
-    facts: &'f BodyFacts,
-    inside: Vec<(u32, Option<oxc_syntax::scope::ScopeId>)>,
-}
-
-impl<'a> oxc_ast_visit::Visit<'a> for ReleasedInside<'_> {
-    fn visit_function(
-        &mut self,
-        function: &oxc_ast::ast::Function<'a>,
-        flags: oxc_syntax::scope::ScopeFlags,
-    ) {
-        let start = function.span.start;
-        let released = function
-            .body
-            .as_ref()
-            .is_some_and(|body| body.statements.is_empty())
-            && (self.facts.free_names.contains_key(&start)
-                || self.facts.unbounded.contains(&start));
-        if released {
-            self.inside.push((start, function.scope_id.get()));
-        } else {
-            oxc_ast_visit::walk::walk_function(self, function, flags);
+    /// Records a checked body's private names, numbered on from the ones already recorded.
+    fn record_private_names(&mut self, semantic: &oxc_semantic::Semantic<'_>) {
+        let first_id = self.next_private_id;
+        for (span, id) in crate::compile::private_name_ids(semantic) {
+            self.private_name_ids.insert(span, first_id + id);
+            self.next_private_id = self.next_private_id.max(first_id + id + 1);
         }
+        self.private_name_labels
+            .extend(crate::compile::private_name_labels(semantic));
     }
-}
 
-/// `source` parsed as a compilation parses it, the bodies of its functions starting at or
-/// after `lazy` released when set. Where the functions compile on first call (`skim`), each
-/// body is skimmed into `facts` where the skim takes it. A body the skim declines parses whole,
-/// and is checked and recognized without its tree where it can be (`recognize`), unless the
-/// arrows compile on first call too (`arrows`: a direct eval's, whose declined bodies stay
-/// unchecked, as its chunks check them).
-pub(in crate::compile) fn parse_collecting<'a>(
-    allocator: &'a Allocator,
-    source: &'a str,
-    source_type: SourceType,
-    declared: &mut crate::bytecode::DeclaredTypes,
-    lazy: Option<u32>,
-    facts: &RefCell<BodyFacts>,
-    inherited_strict: bool,
-    recognize: crate::compile::annex_b_targets::Recognize,
-    global_script_calls: &[(String, String)],
-) -> oxc_parser::ParserReturn<'a> {
-    let (direct, skimming) = {
-        let facts = facts.borrow();
-        (lazy.is_some() && facts.arrows, lazy.is_some() && facts.skim)
-    };
-    let mut check =
-        |body: oxc_parser::LazyBody<'_, '_>| facts.borrow_mut().check(body, global_script_calls);
-    let mut skim = |body: oxc_parser::SkimmedBody<'_>| facts.borrow_mut().skim(body, source);
-    // SAFETY: `check` and `skim` live through the parse, which alone calls them.
-    let (check, skim) = unsafe {
-        (
-            (lazy.is_some() && !direct).then(|| oxc_parser::LazyBodyCheck::new(&mut check)),
-            skimming.then(|| oxc_parser::LazyBodySkim::new(&mut skim)),
-        )
-    };
-    super::parse(
-        allocator,
-        source,
-        source_type,
-        lazy,
-        check,
-        skim,
-        inherited_strict,
-        true,
-        recognize,
-        None,
-        Some(declared),
-    )
+    /// Records a checked body's call-only facts: the functions its released bodies do not observe
+    /// the prototype of, and the body itself.
+    fn record_call_only(
+        &mut self,
+        semantic: &oxc_semantic::Semantic<'_>,
+        program: &oxc_ast::ast::Program<'_>,
+        inner: &Released,
+    ) {
+        // A binding a released body reaches may be used there in any way.
+        if inner.bounded {
+            self.prototype_unobservable.extend(
+                crate::compile::call_only::prototype_unobservable_functions(
+                    semantic,
+                    program,
+                    &inner.reached,
+                ),
+            );
+        }
+        self.call_only_found
+            .push((program.span.start, program.span.end));
+    }
 }
