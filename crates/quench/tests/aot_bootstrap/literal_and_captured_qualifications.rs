@@ -102,7 +102,7 @@ pub(super) fn qualify_literal_import_graphs(profile: &str, support: Option<Strin
         let oracle = run_literal_import_oracle(&entry);
         let binary = directory.join(extension);
         let report = directory.join(format!("{extension}.json"));
-        compile_literal_import_entry(&entry, &sdk, &binary, &report, &support, profile);
+        compile_literal_import_entry(&entry, &sdk, &binary, &report, &support, profile, extension);
         fs::remove_dir_all(&sources).unwrap();
         let native = run_literal_import_native(&binary, &directory);
         assert_literal_import_matches(&native, &oracle, extension);
@@ -152,6 +152,7 @@ fn compile_literal_import_entry(
     report: &std::path::PathBuf,
     support: &Option<String>,
     profile: &str,
+    extension: &str,
 ) {
     use std::process::Command;
     let mut compiler = Command::new(env!("CARGO_BIN_EXE_quench"));
