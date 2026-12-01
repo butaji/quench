@@ -214,13 +214,19 @@ fn parse(mut arguments: impl Iterator<Item = String>) -> Result<Options, String>
     })
 }
 
-fn run(options: &Options) -> Result<(), String> {
+/// The output directory must not exist yet: a run never reuses another's results.
+fn ensure_new_out(options: &Options) -> Result<(), String> {
     if options.out.exists() {
         return Err(format!(
             "{} exists; use a new output directory",
             options.out.display()
         ));
     }
+    Ok(())
+}
+
+fn run(options: &Options) -> Result<(), String> {
+    ensure_new_out(options)?;
     fs::create_dir_all(options.out.join("scratch")).map_err(|error| error.to_string())?;
     let (cases, excluded) = match options.suite {
         Suite::Test262 => test262_cases(options)?,
