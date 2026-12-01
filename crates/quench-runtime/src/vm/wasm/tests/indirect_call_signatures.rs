@@ -1,6 +1,7 @@
 //! Wasm runtime tests: indirect call signatures.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[test]
 fn compiled_wasm_indirect_call_spills_large_signature_arguments() {

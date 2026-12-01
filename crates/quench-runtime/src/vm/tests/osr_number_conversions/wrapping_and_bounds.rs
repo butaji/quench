@@ -91,16 +91,16 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let views = compiled
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .expect("main program lane views");
         let osr = views
             .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .expect("hot sum loop lane view")
             .osr_diagnostics();
         // The lane path reads the field dynamically, so a double needs no entry widening;
@@ -145,12 +145,12 @@ fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
         vm.programs.enable_js_jit_diagnostics();
         vm.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["200"], "{policy:?}");
-        if super::super::compiled::loop_tier_compiles(policy) {
+        if crate::compiled::loop_tier_compiles(policy) {
             let views = vm
                 .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
                 .unwrap();
-            let diagnostics = super::super::program_store::derived_lane_view(&views[function_id])
+            let diagnostics = crate::vm::program_store::derived_lane_view(&views[function_id])
                 .unwrap()
                 .osr_diagnostics();
             assert!(

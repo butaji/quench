@@ -1200,6 +1200,7 @@ impl LaneViews {
 // Profiled builds deliberately disable JS function tiers (`Vm::tier_may_run`).
 #[cfg(all(test, not(quench_profiled)))]
 mod lane_diagnostic_tests {
+    use crate::ext_traits::*;
     #[test]
     fn plain_lane_calls_remain_visible_after_numeric_tier_rejection() {
         let program = crate::Engine::compile(crate::ExecutionRequest::script(

@@ -52,11 +52,11 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
         if compiled {
             let views = vm
                 .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
                 .unwrap();
             let diagnostics = views
                 .get(function_id)
-                .and_then(super::super::program_store::derived_lane_view)
+                .and_then(crate::vm::program_store::derived_lane_view)
                 .unwrap()
                 .osr_diagnostics();
             assert!(
@@ -155,11 +155,11 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
     let function_id = function_named(&program, "countNegative");
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .expect("main program lane views");
     let view = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("hot countNegative loop lane view");
     assert_eq!(view.osr_diagnostics().currently_compiled_sites, 1);
 }
@@ -216,11 +216,11 @@ fn assert_unary_loop_compiled(vm: &Vm, function_id: usize) {
 fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let diagnostics = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(

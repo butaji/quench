@@ -1,6 +1,10 @@
 //! VM regressions: intl collator roots.
 
 use super::*;
+use crate::intl_collator::IntlCollatorVm;
+use crate::intl_number::IntlNumberVm;
+use crate::intl_plural_rules::IntlPluralRulesVm;
+use crate::intl_relative::IntlRelativeVm;
 
 #[test]
 fn collator_construction_roots_boxed_locale_and_option_views() {

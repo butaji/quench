@@ -228,6 +228,7 @@ pub(super) enum StaticKey {
 mod tests {
     use crate::Engine;
     use crate::bytecode::Op;
+    use crate::ext_traits::*;
     use crate::test_host::TestHost;
     use crate::vm::Vm;
     use std::{cell::RefCell, rc::Rc};

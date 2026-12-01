@@ -1,6 +1,7 @@
 //! Wasm runtime tests: jit entry.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[cfg(not(quench_profiled))]
 #[test]

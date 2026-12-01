@@ -41,7 +41,7 @@ fn shared_osr_appends_and_fills_holes_in_place() {
             ["6003994 2000 2000 | 6003934 2000 2000 22"],
             "{policy:?}"
         );
-        if !super::super::super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
@@ -116,7 +116,7 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
-        if !super::super::super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
@@ -165,7 +165,7 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(*output.borrow(), expected, "{policy:?}");
-        if !super::super::super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);
