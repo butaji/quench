@@ -365,11 +365,7 @@ impl Lowering<'_, '_> {
             self.builder
                 .ins()
                 .trapz(built, ir::TrapCode::unwrap_user(1));
-            state.proofs.layouts.clear();
-            state.proofs.global = None;
-            self.reload_property_arena_if_entered();
-            // The allocation may make a collection due: a later construction tests again.
-            self.unready_constructions();
+            self.forget_after_allocation(state);
             // The register's tagged view and fact alone: a leave's state holds no other proofs.
             let index = usize::from(kept.register);
             self.flow.written.insert(index);
@@ -399,15 +395,7 @@ impl Lowering<'_, '_> {
         let callees = self.construct_callees(header, end);
         for callee in callees {
             // One variable per callee: an inner loop's entry and an outer one's define the same.
-            let variable = match self
-                .hoists
-                .construct_ready
-                .iter()
-                .find(|ready| ready.callee == callee)
-            {
-                Some(ready) => ready.variable,
-                None => self.builder.declare_var(types::I64),
-            };
+            let variable = self.ready_variable(callee);
             let expected = self.plan_callee_word(callee);
             let payload = self.values.payload;
             let holds = self.helper_call(LaneHelper::ConstructPlanHolds, &[payload, expected]);

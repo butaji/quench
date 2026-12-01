@@ -40,6 +40,29 @@ impl Lowering<'_, '_> {
                 })
             })
     }
+
+    /// The variable a loop's construction readiness of `callee` is held in: the one an enclosing loop
+    /// already declared, else a new one.
+    pub(super) fn ready_variable(&mut self, callee: PlanCallee) -> Variable {
+        match self
+            .hoists
+            .construct_ready
+            .iter()
+            .find(|ready| ready.callee == callee)
+        {
+            Some(ready) => ready.variable,
+            None => self.builder.declare_var(types::I64),
+        }
+    }
+
+    /// The state an allocation leaves: its proofs of layouts and globals are gone, the property arena may
+    /// have moved, and no construction is ready, since the allocation may make a collection due.
+    pub(super) fn forget_after_allocation(&mut self, state: &mut State) {
+        state.proofs.layouts.clear();
+        state.proofs.global = None;
+        self.reload_property_arena_if_entered();
+        self.unready_constructions();
+    }
 }
 
 /// Whether an instruction only moves, loads, does nothing or jumps, and so keeps every construction ready.
