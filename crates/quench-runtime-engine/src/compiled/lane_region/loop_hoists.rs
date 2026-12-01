@@ -761,20 +761,25 @@ impl Lowering<'_, '_> {
             // A grown backing may count its values again; stores through the view keep none. An int32
             // loop's count stays exact (`hoist_arrays`), so its view marks nothing.
             if array.writable && !self.int32_loop(array) {
-                super::super::emit_dense_array_uncounted(
-                    &mut self.builder,
-                    super::super::DenseArrayView {
-                        values,
-                        length,
-                        writable: true,
-                        uncounted: false,
-                        double: None,
-                    },
-                );
+                self.mark_uncounted_view(values, length);
             }
             self.builder.def_var(variables.values, values);
             self.builder.def_var(variables.length, length);
         }
+    }
+
+    /// Marks the dense view of a writable array's reload as uncounted: a store through it keeps no count.
+    fn mark_uncounted_view(&mut self, values: ir::Value, length: ir::Value) {
+        super::super::emit_dense_array_uncounted(
+            &mut self.builder,
+            super::super::DenseArrayView {
+                values,
+                length,
+                writable: true,
+                uncounted: false,
+                double: None,
+            },
+        );
     }
 
     /// The hoisted view's elements' address and count.
