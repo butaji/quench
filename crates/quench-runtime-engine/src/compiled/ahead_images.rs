@@ -331,6 +331,32 @@ fn lower_closed_lane(
     })
 }
 
+/// Pushes the unbound call site of `function`'s record `record` to `callee`, unless `calls` or `sites` holds it.
+#[cfg(feature = "jit")]
+fn push_unbound_call_site(
+    sites: &mut Vec<aot_image::CallSite>,
+    calls: &[aot_image::CallSite],
+    function: u32,
+    record: u32,
+    callee: u32,
+) {
+    let named = |site: &aot_image::CallSite| {
+        site.function == function && site.pc == record && site.callee == callee
+    };
+    if calls.iter().any(named) || sites.iter().any(named) {
+        return;
+    }
+    sites.push(aot_image::CallSite {
+        function,
+        pc: record,
+        callee,
+        record: quench_bjit::call_record::CallRecord {
+            callee: aot_image::unbound_callee(),
+            ..Default::default()
+        },
+    });
+}
+
 /// The call sites of `function`'s `unit` that `facts` prove a callee for and no record of `calls` names: each a record
 /// the image's loader keeps (`AotImage::calls`), unbound until the VM's call of the site binds it (`rebind_ahead_call`),
 /// from which the lane's direct call reads its callee's words (`ProvenCall`). A call the unit inlines takes none.
@@ -355,21 +381,7 @@ fn lane_call_sites(
         };
         // One record per function the call may reach: its one target, or each of a method read's closed set.
         for callee in facts.call_targets(record) {
-            let named = |site: &aot_image::CallSite| {
-                site.function == function && site.pc == record && site.callee == callee
-            };
-            if calls.iter().any(named) || sites.iter().any(named) {
-                continue;
-            }
-            sites.push(aot_image::CallSite {
-                function,
-                pc: record,
-                callee,
-                record: quench_bjit::call_record::CallRecord {
-                    callee: aot_image::unbound_callee(),
-                    ..Default::default()
-                },
-            });
+            push_unbound_call_site(&mut sites, calls, function, record, callee);
         }
     }
     sites

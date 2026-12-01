@@ -579,6 +579,24 @@ impl Lowering<'_, '_> {
         true
     }
 
+    /// Whether `instruction` at `pc` may store into a loop array's backing: an element write, a resize, or a call or
+    /// construction. A call or construction may run code that stores into the backing in place, which no reload
+    /// follows: its loop keeps the per-read test.
+    fn may_store_backing(&self, instruction: WideInstruction, pc: usize) -> bool {
+        matches!(
+            crate::compiled::performed(instruction),
+            Some(quench_runtime::staged::Operation::ElementWrite { .. })
+        ) || native_calls::resizes(&self.hoists.intrinsics, pc)
+            || quench_runtime::staged::meaning::means(
+                &instruction,
+                quench_runtime::staged::meaning::Meaning::Call,
+            )
+            || quench_runtime::staged::meaning::means(
+                &instruction,
+                quench_runtime::staged::meaning::Meaning::Construct,
+            )
+    }
+
     /// Whether the loop array `array` is read only as int32s over a backing no store of its loop can
     /// change, so its entering edge can prove every element an int32 once (`hoist_arrays`). Such an
     /// array is read-only (a writable one's stores uncount its backing), its loop holds no element
@@ -593,21 +611,7 @@ impl Lowering<'_, '_> {
         let mut reads = false;
         for pc in array.header..=array.back {
             let instruction = self.inputs.unit.instructions[pc];
-            // A call or construction may run code that stores into the backing in place, which no
-            // reload follows: its loop keeps the per-read test.
-            let stores = matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::ElementWrite { .. })
-            ) || native_calls::resizes(&self.hoists.intrinsics, pc)
-                || quench_runtime::staged::meaning::means(
-                    &instruction,
-                    quench_runtime::staged::meaning::Meaning::Call,
-                )
-                || quench_runtime::staged::meaning::means(
-                    &instruction,
-                    quench_runtime::staged::meaning::Meaning::Construct,
-                );
-            if stores {
+            if self.may_store_backing(instruction, pc) {
                 return false;
             }
             if matches!(

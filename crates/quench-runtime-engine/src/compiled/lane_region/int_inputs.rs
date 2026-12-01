@@ -11,6 +11,24 @@ use quench_runtime::staged::number_machine;
 use quench_runtime::vm::operations::NumberRelation;
 
 impl Lowering<'_, '_> {
+    /// Whether `register` is an index input of the loop at `header`: below the caller's registers, never written in
+    /// the loop, observed int32 on entry, and live there.
+    fn is_index_input(
+        &self,
+        register: &Register,
+        written: &BTreeSet<Register>,
+        header: usize,
+    ) -> bool {
+        *register < self.inputs.unit.caller_registers
+            && !written.contains(register)
+            && self
+                .inputs
+                .int_entries
+                .iter()
+                .any(|(entry, _)| entry == register)
+            && self.is_live(header, *register)
+    }
+
     /// The registers the loop entered at the region's header reads as operands of index
     /// arithmetic (an add, subtraction or product only an index reads), never writes, and the
     /// entry observed to hold an int32.
@@ -39,16 +57,7 @@ impl Lowering<'_, '_> {
             })
             .flat_map(|(_, instruction)| [instruction.operand_b(), instruction.operand_c()])
             .filter_map(Operand::register_index)
-            .filter(|register| {
-                *register < self.inputs.unit.caller_registers
-                    && !written.contains(register)
-                    && self
-                        .inputs
-                        .int_entries
-                        .iter()
-                        .any(|(entry, _)| entry == register)
-                    && self.is_live(header, *register)
-            })
+            .filter(|register| self.is_index_input(register, &written, header))
             .collect();
         inputs.sort_unstable();
         inputs.dedup();

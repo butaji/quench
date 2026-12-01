@@ -411,6 +411,15 @@ fn unit_region_calls(
     crate::compiled::RegionCalls::direct(candidates)
 }
 
+/// The PC of each dynamic field read of `region`, by its field index.
+fn field_read_pcs(region: &crate::compiled::LoopRegion) -> std::collections::HashMap<usize, usize> {
+    region
+        .field_reads()
+        .iter()
+        .map(|(offset, index)| (*index, region.header as usize + *offset as usize))
+        .collect()
+}
+
 /// The descriptors of the dynamic field reads of `region` native code makes itself.
 fn native_field_loads(
     machine: &Vm,
@@ -424,11 +433,7 @@ fn native_field_loads(
     // Each read's lane record hint names the storage form its receivers had (`own_field_hint`),
     // which code that embeds its shapes guards whole. Base regions read the live cache instead,
     // whose entries name no form (the caller passes no view for one).
-    let reads: std::collections::HashMap<usize, usize> = region
-        .field_reads()
-        .iter()
-        .map(|(offset, index)| (*index, region.header as usize + *offset as usize))
-        .collect();
+    let reads = field_read_pcs(region);
     region
         .fields
         .iter()

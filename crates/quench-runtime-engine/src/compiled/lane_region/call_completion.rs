@@ -439,6 +439,20 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// Whether every input `(pc, register)` holds a direct object family type, or a supertype of it, at its PC.
+    fn inputs_are_direct_objects(&self, inputs: &[(usize, Register)]) -> bool {
+        inputs.iter().all(|&(pc, register)| {
+            self.analysis
+                .facts
+                .at(pc)
+                .and_then(|types| types.get(usize::from(register)))
+                .is_some_and(|ty| {
+                    ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
+                        || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty)
+                })
+        })
+    }
+
     /// The register of each input of the loop `(header, back)` whose nullish test's direct-object proof its latches carry
     /// to the field receiver, where the loop has that shape and every input is a direct object family type or a
     /// supertype of it.
@@ -468,19 +482,7 @@ impl Lowering<'_, '_> {
         if !inputs.iter().any(|&(leader, _)| leader == pc + 1) {
             inputs.push((pc + 1, required));
         }
-        inputs
-            .iter()
-            .all(|&(pc, register)| {
-                self.analysis
-                    .facts
-                    .at(pc)
-                    .and_then(|types| types.get(usize::from(register)))
-                    .is_some_and(|ty| {
-                        ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
-                            || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty)
-                    })
-            })
-            .then_some(inputs)
+        self.inputs_are_direct_objects(&inputs).then_some(inputs)
     }
 
     /// The receiver register of the first read of the loop `(header, back)`, where it closes by a jump over no call
