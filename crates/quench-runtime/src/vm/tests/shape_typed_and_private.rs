@@ -151,11 +151,8 @@ fn lane_private_sites_read_by_shape_while_homes_are_unique() {
     assert!(!private_name_unique(&vm, "p"));
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
-    use crate::bytecode::Op;
-    let source = r#"
+/// The `source` text of `typed_shape_edges_preserve_joins_reassignment_and_layout_fallback`.
+const TYPED_SHAPE_EDGES_PRESERVE_JOINS_REASSIGNMENT_AND_LAYOUT_FALLBACK_SOURCE: &str = r#"
         var packed={left:3,right:5}, arena={left:3.5,right:5.5};
         var other={right:11,padding:99,left:4}, root={left:3,right:5,next:null};
         root.next=root;
@@ -169,6 +166,12 @@ fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
         reload(root,false); reload(root,true);
         update(packed,false,6); update(packed,true,6);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn typed_shape_edges_preserve_joins_reassignment_and_layout_fallback() {
+    use crate::bytecode::Op;
+    let source = TYPED_SHAPE_EDGES_PRESERVE_JOINS_REASSIGNMENT_AND_LAYOUT_FALLBACK_SOURCE;
     let typescript = source.replace(
         "function read(o, flag)",
         "function read(o: {left:number,right:number}, flag:boolean): number",

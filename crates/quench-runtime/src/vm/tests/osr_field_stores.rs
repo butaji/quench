@@ -2,11 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The program source of `shared_osr_stores_guarded_numeric_own_fields_in_a_loop`.
+const SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE: &str = r#"
       function fill(item, limit) {
         for (let index = 0; index < limit; index++) {
           item.value = (index + 1) * 0.5;
@@ -42,6 +39,26 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
       print(answer + " " + setterCalls + " " + proxyCalls + " " +
         (referenceTarget.reference === reference) + " " + item.other + " " + proxyTarget.other + " " + frozen.other);
     "#;
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
+    crate::vm::tier_policy::force_admission();
+    let source = SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-field-store-numeric.js").unwrap();
     let function_id = function_named(&program, "fill");
 
@@ -86,10 +103,8 @@ fn shared_osr_stores_guarded_numeric_own_fields_in_a_loop() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
-    let source = r#"
+/// The program source of `shared_osr_keeps_a_mutated_numeric_field_in_ssa`.
+const SHARED_OSR_KEEPS_A_MUTATED_NUMERIC_FIELD_IN_SSA_SOURCE: &str = r#"
       function update(item, limit, delta) {
         let total = 0;
         for (let index = 0; index < limit; index++) {
@@ -144,6 +159,11 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
       if (replaced.value !== reference) throw 'field cell tagged store fallback';
       print(total + ' ' + reads + ' ' + writes + ' ' + value + ' ' + aliased.value);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
+    let source = SHARED_OSR_KEEPS_A_MUTATED_NUMERIC_FIELD_IN_SSA_SOURCE;
     let program = Engine::specialize(source, "osr-field-cell.js").unwrap();
     let id = program
         .functions
@@ -180,14 +200,8 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
-    // A loop walks a list, storing a field of each node it reaches and reading the same name
-    // through the node it moved to (V8-v7 Splay's `splay_` rotations): each store goes through
-    // the cached store at its instruction and each read sees the current slot; a node of
-    // another shape leaves at the store with nothing written.
-    let source = r#"
+/// The program source of `shared_osr_stores_fields_of_receivers_the_loop_redefines`.
+const SHARED_OSR_STORES_FIELDS_OF_RECEIVERS_THE_LOOP_REDEFINES_SOURCE: &str = r#"
       function Node(v) { this.v = v; this.next = null; this.seen = 0; }
       function walk(head) {
         var node = head, total = 0;
@@ -208,22 +222,22 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
       }
       print(sum + " " + head.seen + " " + odd.seen);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
+    // A loop walks a list, storing a field of each node it reaches and reading the same name
+    // through the node it moved to (V8-v7 Splay's `splay_` rotations): each store goes through
+    // the cached store at its instruction and each read sees the current slot; a node of
+    // another shape leaves at the store with nothing written.
+    let source = SHARED_OSR_STORES_FIELDS_OF_RECEIVERS_THE_LOOP_REDEFINES_SOURCE;
     let program = Engine::specialize(source, "osr-dynamic-store.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)
         .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "walk")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "walk");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));

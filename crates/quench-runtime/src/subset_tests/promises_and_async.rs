@@ -61,13 +61,8 @@ function chain(n) { let p = Promise.resolve(0); for (let i = 0; i < n; i++) p = 
     );
 }
 
-#[test]
-fn generators_resumed_in_place_keep_iteration_semantics() {
-    // A generator's `next()` from a frame or a lane iteration step resumes over its record or
-    // as the native `next` (`Vm::resume_generator_step`), its `yield` and return completing the call: for-of,
-    // explicit steps, nesting, delegation, throws, `finally` on an early exit, a re-entrant
-    // step, closures over its locals, `arguments`, `with` and a resumed value.
-    let source = r#"
+/// The `source` text of `generators_resumed_in_place_keep_iteration_semantics`.
+const GENERATORS_RESUMED_IN_PLACE_KEEP_ITERATION_SEMANTICS_SOURCE: &str = r#"
 const out = [];
 function* range(n) { for (let i = 0; i < n; i++) yield i; }
 let s = 0; for (const v of range(1000)) s += v; out.push(s);
@@ -94,6 +89,14 @@ let deep = 0; function* rec(n) { if (n > 0) yield* rec(n - 1); yield n; } for (c
 const objGen = { *[Symbol.iterator]() { yield* [5, 6]; } }; out.push([...objGen].join());
 print(out.join(" "));
 "#;
+
+#[test]
+fn generators_resumed_in_place_keep_iteration_semantics() {
+    // A generator's `next()` from a frame or a lane iteration step resumes over its record or
+    // as the native `next` (`Vm::resume_generator_step`), its `yield` and return completing the call: for-of,
+    // explicit steps, nesting, delegation, throws, `finally` on an early exit, a re-entrant
+    // step, closures over its locals, `arguments`, `with` and a resumed value.
+    let source = GENERATORS_RESUMED_IN_PLACE_KEEP_ITERATION_SEMANTICS_SOURCE;
     assert_eq!(
         output(source),
         [

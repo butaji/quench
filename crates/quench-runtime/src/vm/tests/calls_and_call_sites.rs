@@ -76,12 +76,8 @@ fn lane_forwarded_calls_run_callees_of_other_programs_in_their_program() {
     assert_eq!(output.borrow().as_slice(), [expected]);
 }
 
-#[test]
-fn call_apply_and_reflect_apply_push_callees_of_other_programs() {
-    // `call`, `apply` and `Reflect.apply` of user functions compiled as other programs run
-    // as in-loop frames in their program; receivers, argument lists, holes, getters on the
-    // list, throws, bound targets and forwarded `arguments` keep the natives' results.
-    let source = r#"
+/// The `source` text of `call_apply_and_reflect_apply_push_callees_of_other_programs`.
+const CALL_APPLY_AND_REFLECT_APPLY_PUSH_CALLEES_OF_OTHER_PROGRAMS_SOURCE: &str = r#"
 const out = [];
 const other = new Function('a', 'b', '"use strict"; return [this === undefined ? "u" : typeof this, a, b, arguments.length].join(":");');
 const sloppy = new Function('a', 'return [typeof this, a, arguments.length].join(":");');
@@ -110,6 +106,13 @@ const seen = []; for (let i = 0; i < 3; i++) emit(function (a, b) { seen.push(th
 out.push(seen.join());
 print(JSON.stringify(out));
 "#;
+
+#[test]
+fn call_apply_and_reflect_apply_push_callees_of_other_programs() {
+    // `call`, `apply` and `Reflect.apply` of user functions compiled as other programs run
+    // as in-loop frames in their program; receivers, argument lists, holes, getters on the
+    // list, throws, bound targets and forwarded `arguments` keep the natives' results.
+    let source = CALL_APPLY_AND_REFLECT_APPLY_PUSH_CALLEES_OF_OTHER_PROGRAMS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "cross-program-applies.js").unwrap())
@@ -254,12 +257,8 @@ fn inlined_recovery_keeps_parameters_observable_through_legacy_arguments() {
     }
 }
 
-#[test]
-fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
-    // The first closure a site names records the edge (its shape before and after, the name
-    // slot); the later ones run `staged::naming`'s row, and a function that no longer holds the
-    // empty name (a class with a static `name`) takes the general path and keeps its own.
-    let source = r#"
+/// The `source` text of `set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded`.
+const SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE: &str = r#"
      (function () {
       let out = [];
       for (let i = 0; i < 40; i++) {
@@ -271,6 +270,13 @@ fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
       globalThis.answer = out.join() + '|' + g.name + '|' + Object.getOwnPropertyDescriptor(g, 'name').writable;
      })();
     "#;
+
+#[test]
+fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
+    // The first closure a site names records the edge (its shape before and after, the name
+    // slot); the later ones run `staged::naming`'s row, and a function that no longer holds the
+    // empty name (a class with a static `name`) takes the general path and keeps its own.
+    let source = SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE;
     let program = Engine::specialize(source, "function-name-row.js").unwrap();
     let mut answers = Vec::new();
     for mode in [

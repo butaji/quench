@@ -2,12 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
-    // The loop reads `src.n`, `src.scale` and a named property of the very array it stores
-    // into: in-bounds element stores leave every named property as it was.
-    let source = r#"
+/// The program source of `shared_osr_reads_fields_in_a_loop_that_stores_elements`.
+const SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE: &str = r#"
       function fill(src, dst) {
         for (let index = 0; index < src.n; index++) dst[index] = index * src.scale + dst.bias;
         return dst[0] + dst[src.n - 1];
@@ -19,17 +15,29 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
       for (let call = 0; call < 100; call++) answer += fill(src, dst);
       print(answer);
     "#;
-    let program = Engine::specialize(source, "osr-field-store.js").unwrap();
-    let function_id = program
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "fill")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
+    // The loop reads `src.n`, `src.scale` and a named property of the very array it stores
+    // into: in-bounds element stores leave every named property as it was.
+    let source = SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE;
+    let program = Engine::specialize(source, "osr-field-store.js").unwrap();
+    let function_id = function_index_named(&program, "fill");
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -59,10 +67,8 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
-    let source = r#"
+/// The program source of `shared_osr_nested_array_reads_reload_receivers_and_preserve_effects`.
+const SHARED_OSR_NESTED_ARRAY_READS_RELOAD_RECEIVERS_AND_PRESERVE_EFFECTS_SOURCE: &str = r#"
       function nestedGrow(rows, target, count, key) {
         let sum = 0;
         for (let i = 1; i < count; i++) {
@@ -105,17 +111,13 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
       globalThis.nestedSeed = [3];
       globalThis.nestedRows = [nestedSeed, [7]];
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
+    let source = SHARED_OSR_NESTED_ARRAY_READS_RELOAD_RECEIVERS_AND_PRESERVE_EFFECTS_SOURCE;
     let program = Engine::specialize(source, "osr-nested-array-read.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "nestedGrow")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "nestedGrow");
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
@@ -191,12 +193,8 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
-    // Copying the array into a callback argument is a tagged Move; its call is an exact-PC
-    // boundary, so the callback may mutate the array before the next native entry reloads it.
-    let source = r#"
+/// The program source of `shared_osr_moves_tagged_array_values_before_effectful_calls`.
+const SHARED_OSR_MOVES_TAGGED_ARRAY_VALUES_BEFORE_EFFECTFUL_CALLS_SOURCE: &str = r#"
       let calls = 0;
       function effect(array) {
         calls++;
@@ -214,17 +212,15 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
       for (let repeat = 0; repeat < 25; repeat++) result = run(values, effect);
       print(result + " " + calls);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
+    // Copying the array into a callback argument is a tagged Move; its call is an exact-PC
+    // boundary, so the callback may mutate the array before the next native entry reloads it.
+    let source = SHARED_OSR_MOVES_TAGGED_ARRAY_VALUES_BEFORE_EFFECTFUL_CALLS_SOURCE;
     let program = Engine::specialize(source, "osr-tagged-array-move-call-boundary.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
@@ -272,12 +268,8 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
-    // A dense indexed read may produce any JS value. Native code can carry that boxed word
-    // through a Move; a hole's prototype lookup is the interpreter's GetIndex step, made in place.
-    let source = r#"
+/// The program source of `shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes`.
+const SHARED_OSR_READS_TAGGED_DENSE_VALUES_AND_FALLS_BACK_ON_ARRAY_HOLES_SOURCE: &str = r#"
       let calls = 0;
       let sawHole = false;
       const values = [{ kind: "present" }];
@@ -295,18 +287,16 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
       for (let repeat = 0; repeat < 25; repeat++) run(values, effect);
       print(sawHole + " " + calls);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
+    // A dense indexed read may produce any JS value. Native code can carry that boxed word
+    // through a Move; a hole's prototype lookup is the interpreter's GetIndex step, made in place.
+    let source = SHARED_OSR_READS_TAGGED_DENSE_VALUES_AND_FALLS_BACK_ON_ARRAY_HOLES_SOURCE;
     let program =
         Engine::specialize(source, "osr-tagged-array-read-hole-call-boundary.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))

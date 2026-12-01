@@ -3,96 +3,12 @@ use super::*;
 use crate::ext_traits::*;
 use quench_runtime::bytecode::Class;
 use quench_runtime::typed_ir::IntRange;
-
-#[test]
-fn native_call_retires_conditional_shapes_in_cfg_facts() {
-    let program = quench_runtime::Engine::specialize(
-        "function caller(f, value) { f(value); return value; }",
-        "shape-call.js",
-    )
-    .unwrap();
-    let function = program.function(1);
-    let call = function
-        .instructions()
-        .find(|instruction| instruction.op().is_call())
-        .unwrap();
-    let null = Type::language(quench_runtime::ValueType::Null);
-    for ty in [
-        Type::direct_object(7),
-        Type::direct_object(7).join(null),
-        Type::direct_object(7).join(
-            Type::language(quench_runtime::ValueType::Null)
-                .join(Type::language(quench_runtime::ValueType::Undefined)),
-        ),
-        Type::INT32,
-        Type::ANY,
-    ] {
-        let mut types = vec![ty; usize::from(function.registers)];
-        assert!(matches!(
-            transfer(
-                &mut types,
-                call,
-                Operation::<u64, ()>::of(call).as_ref(),
-                &program.constants,
-                &super::super::lane_region::writes,
-                true
-            ),
-            Flow::Next
-        ));
-        for (register, actual) in types.into_iter().enumerate() {
-            let expected = if register == usize::from(call.result_register()) {
-                Type::ANY
-            } else {
-                ty.without_object_shape()
-            };
-            assert_eq!(actual, expected, "{ty:?}, register {register}");
-        }
-    }
-}
-
-/// A construction continues where the region calls natively, as the lowering's does
-/// (`Lowering::construct`): a loop that constructs carries its backedge's facts to its
-/// header, instead of the analysis stopping at the construction.
-#[test]
-fn native_construction_continues_like_a_call() {
-    let program =
-        quench_runtime::Engine::specialize("function make(C) { return new C(1); }", "construct.js")
-            .unwrap();
-    let function = program.function(1);
-    let construct = function
-        .instructions()
-        .find(|instruction| instruction.op().is_construct())
-        .unwrap();
-    let mut types = vec![Type::direct_object(7); usize::from(function.registers)];
-    assert!(matches!(
-        transfer(
-            &mut types,
-            construct,
-            Operation::<u64, ()>::of(construct).as_ref(),
-            &program.constants,
-            &super::super::lane_region::writes,
-            true
-        ),
-        Flow::Next
-    ));
-    assert_eq!(types[usize::from(construct.result_register())], Type::ANY);
-    assert!(
-        types
-            .iter()
-            .all(|ty| *ty == Type::ANY || *ty == Type::direct_object(7).without_object_shape())
-    );
-    assert!(matches!(
-        transfer(
-            &mut types,
-            construct,
-            Operation::<u64, ()>::of(construct).as_ref(),
-            &program.constants,
-            &super::super::lane_region::writes,
-            false
-        ),
-        Flow::Leaves
-    ));
-}
+#[path = "tests/inductive_integers.rs"]
+mod inductive_integers;
+#[path = "tests/native_calls.rs"]
+mod native_calls;
+#[path = "tests/overflow_proofs.rs"]
+mod overflow_proofs;
 
 fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
     let program = quench_runtime::Engine::specialize(
@@ -157,54 +73,6 @@ fn infer_inductive(body: &str, names: &[&str]) -> (Vec<Type>, Vec<Register>) {
         Observed::NONE,
     );
     (initial, homes)
-}
-
-#[test]
-fn inductive_integer_definitions_preserve_unchanged_arms_and_all_latches() {
-    for body in [
-        "let acc=seed,i=0;while(i<n){i=(i+1)|0;if(flag)acc=(acc+1)|0;}return acc;",
-        "let acc=seed,i=0;while(i<n){i=(i+1)|0;if(flag)continue;acc=(acc+1)|0;}return acc;",
-        "let acc=seed,i=0;while(i<n){i=(i+1)|0;if(flag)acc=(acc+1)|0;else acc=(acc-1)|0;}return acc;",
-    ] {
-        let (initial, homes) = infer_inductive(body, &["acc"]);
-        assert_eq!(initial[usize::from(homes[0])], Type::INT32, "{body}");
-    }
-}
-
-#[test]
-fn inductive_integer_definitions_reject_wide_and_unproved_writes() {
-    for update in [
-        "acc=0.5",
-        "acc=2147483648",
-        "acc='text'",
-        "acc=1n",
-        "acc=true",
-        "acc=seed",
-    ] {
-        let body = format!(
-            "let acc=seed,i=0;while(i<n){{i=(i+1)|0;if(flag)acc=(acc+1)|0;else {update};}}return acc;"
-        );
-        let (initial, homes) = infer_inductive(&body, &["acc"]);
-        assert_eq!(initial[usize::from(homes[0])], Type::ANY, "{update}");
-    }
-}
-
-#[test]
-fn inductive_integer_definitions_remove_failed_dependencies() {
-    let body =
-        "let x=seed,y=seed,i=0;while(i<n){i=(i+1)|0;if(flag){x=0;y=0;}else{x=y;y=0.5;}}return x;";
-    let (initial, homes) = infer_inductive(body, &["x", "y"]);
-    assert!(
-        homes
-            .iter()
-            .all(|home| initial[usize::from(*home)] == Type::ANY)
-    );
-    // A home without its own candidate proof cannot supply an I32 fact.
-    let (initial, homes) = infer_inductive(
-        "let x=seed,y=seed,i=0;while(i<n){i=(i+1)|0;if(flag)x=0;else x=y;}return x;",
-        &["x"],
-    );
-    assert_eq!(initial[usize::from(homes[0])], Type::ANY);
 }
 
 #[test]
@@ -301,55 +169,6 @@ fn overflow_proofs(source: &str) -> (Vec<usize>, Vec<usize>) {
 }
 
 #[test]
-fn a_counted_loops_induction_variable_and_sum_are_overflow_free() {
-    let (free, steps) =
-        overflow_proofs("function run(){let s=0;for(let i=0;i<100;i++){s=i+1;}return s;}");
-    assert!(steps.len() >= 2, "the step and the sum");
-    assert!(
-        steps.iter().all(|pc| free.contains(pc)),
-        "{free:?} of {steps:?}"
-    );
-}
-
-#[test]
-fn an_unbounded_counter_widens_to_a_fixpoint_and_keeps_its_overflow_exit() {
-    let (free, steps) = overflow_proofs("function run(n){let i=0;while(n){i=i+1;}return i;}");
-    assert!(!steps.is_empty());
-    assert!(
-        steps.iter().all(|pc| !free.contains(pc)),
-        "{free:?} of {steps:?}"
-    );
-}
-
-#[test]
-fn a_counter_below_a_proved_int32_bound_never_overflows_and_one_below_a_number_may() {
-    let (free, steps) =
-        overflow_proofs("function run(n){n=n|0;let s=0;for(let i=0;i<n;i++){s=i;}return s;}");
-    assert!(
-        !steps.is_empty() && steps.iter().all(|pc| free.contains(pc)),
-        "{free:?} of {steps:?}"
-    );
-    let (free, steps) =
-        overflow_proofs("function run(n){let s=0;for(let i=0;i<n;i++){s=i;}return s;}");
-    assert!(
-        !steps.is_empty() && steps.iter().all(|pc| !free.contains(pc)),
-        "{free:?} of {steps:?}"
-    );
-}
-
-#[test]
-fn an_entry_guarded_range_seeds_its_input_and_an_unguarded_int32_proves_nothing() {
-    let source = "function run(k){const r=k-1;return r;}";
-    let (free, steps) = overflow_proofs_entered(source, Type::INT32, &[(0, IntRange::entering(0))]);
-    assert!(
-        !steps.is_empty() && steps.iter().all(|pc| free.contains(pc)),
-        "{free:?} of {steps:?}"
-    );
-    let (free, _) = overflow_proofs_entered(source, Type::INT32, &[]);
-    assert!(free.is_empty(), "{free:?}");
-}
-
-#[test]
 fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
     use quench_runtime::tier_surface::TypedArrayKind as Kind;
     let program = quench_runtime::Engine::specialize(
@@ -407,67 +226,6 @@ fn a_seeded_typed_array_load_types_its_register_with_the_kinds_range() {
 }
 
 #[test]
-fn a_midpoint_of_a_bounded_sum_is_below_the_bound_and_at_most_the_length_the_bound_is() {
-    use super::lengths::Relations;
-    use quench_runtime::vm::operations::NumberRelation;
-    let (lo, hi, sum, mid, array) = (0, 1, 2, 3, 4);
-    let mut at_length = vec![None; 5];
-    at_length[usize::from(hi)] = Some(array);
-    let fresh = || {
-        Relations::of_rows(
-            at_length.clone(),
-            vec![None; 5],
-            vec![None; 5],
-            at_length.clone(),
-            vec![None; 5],
-        )
-    };
-    let mut relations = fresh();
-    relations.bound(
-        NumberRelation::LessThan,
-        [Operand::register(lo), Operand::register(hi)],
-    );
-    assert_eq!(relations.atmost[usize::from(hi)], Some(array));
-    let non_negative = |_: Operand| Some(quench_runtime::typed_ir::IntRange::entering(0));
-    relations.relate_sum_of(sum, lo, hi, &non_negative);
-    assert_eq!(
-        relations.twice[usize::from(sum)],
-        Some(hi),
-        "lo + hi is below twice hi"
-    );
-    relations.relate_shift_of(mid, sum);
-    assert_eq!(
-        relations.under[usize::from(mid)],
-        Some(hi),
-        "half of a sum below twice hi is below hi"
-    );
-    assert_eq!(
-        relations.atmost[usize::from(mid)],
-        Some(array),
-        "and at most the length hi is at most"
-    );
-    relations.kill(hi);
-    assert_eq!(
-        relations.twice[usize::from(sum)],
-        None,
-        "a write of the bound retires the sum"
-    );
-    let mut signed = fresh();
-    signed.bound(
-        NumberRelation::LessThan,
-        [Operand::register(lo), Operand::register(hi)],
-    );
-    signed.relate_sum_of(sum, lo, hi, &|_| {
-        Some(quench_runtime::typed_ir::IntRange::FULL)
-    });
-    assert_eq!(
-        signed.twice[usize::from(sum)],
-        None,
-        "a sum of a negative operand is no half of a bound"
-    );
-}
-
-#[test]
 fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_survives_a_call() {
     use super::lengths::Relations;
     use quench_runtime::vm::operations::NumberRelation;
@@ -506,63 +264,4 @@ fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_surviv
     );
     relations.kill(index);
     assert!(relations.under[usize::from(index)].is_none());
-}
-
-/// A direct call whose callee's summary types its result (`lane_region::call_results`) types the
-/// register the call defines after it, where the lowering checks the result at the completion. Without
-/// the observed read the result is `ANY`, as every call's result was before.
-#[test]
-fn a_direct_call_result_takes_the_type_its_callee_summary_observed() {
-    let program = quench_runtime::Engine::specialize(
-        "function caller(f, value) { let r = f(value); return r; }",
-        "summary-call.js",
-    )
-    .unwrap();
-    let function = program.function(1);
-    let instructions: Vec<_> = function.instructions().collect();
-    let call_pc = instructions
-        .iter()
-        .position(|instruction| instruction.op().is_call())
-        .unwrap();
-    let result = instructions[call_pc].result_register();
-    let leaders = super::super::lane_region::leaders(&instructions);
-    let initial = vec![Type::ANY; usize::from(function.registers)];
-    let text = Text {
-        entry: 0,
-        instructions: &instructions,
-        leaders: &leaders,
-        constants: &program.constants,
-        written: &super::super::lane_region::writes,
-        own_shape: &|_| None,
-        native_calls: true,
-        raises: &[],
-    };
-    let typed_after = |reads: &[ObservedRead]| {
-        let seeds = Seeds {
-            observed: Observed(reads),
-            ..Seeds::observing(Observed::NONE)
-        };
-        let mut after = None;
-        analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-            if pc == call_pc + 1 {
-                after = Some(point.types[usize::from(result)]);
-            }
-        });
-        after
-    };
-    assert_eq!(
-        typed_after(&[]),
-        Some(Type::ANY),
-        "an untyped call's result is ANY"
-    );
-    let reads = [ObservedRead {
-        pc: call_pc,
-        ty: Type::NUMBER,
-        kind: None,
-    }];
-    assert_eq!(
-        typed_after(&reads),
-        Some(Type::NUMBER),
-        "the summary's result types the call's result after it"
-    );
 }

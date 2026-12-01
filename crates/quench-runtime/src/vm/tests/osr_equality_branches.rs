@@ -32,6 +32,20 @@ fn strict_inequality_program() -> crate::ResidualProgram {
     .unwrap();
 }
 
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
@@ -192,16 +206,7 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
         "osr-tagged-number-equality.js",
     ))
     .unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "classify")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "classify");
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)

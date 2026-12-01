@@ -107,13 +107,8 @@ fn strict_global_assignment_keeps_enclosing_locals_in_registers() {
     );
 }
 
-#[test]
-fn own_name_reads_load_the_callee() {
-    // A function expression reads its own name as `LoadCallee`; with no closure, eval or
-    // `with` able to reach the name's slot, the slot goes (`drop_unread_self_binding`) and
-    // the body runs as a registers-only activation. A captured, eval-visible, assigned or
-    // generator name keeps its slot and reads it as before.
-    let source = r#"
+/// The `source` text of `own_name_reads_load_the_callee`.
+const OWN_NAME_READS_LOAD_THE_CALLEE_SOURCE: &str = r#"
 const out = [];
 const api = {
   from: function from(value, depth) { if (depth > 0) return from(value + 1, depth - 1); return { value, same: from === api.from }; },
@@ -135,6 +130,14 @@ out.push(JSON.stringify(bound(7, 1)));
 out.push([1, 2].map(function m(x) { return m.length + x; }).join());
 print(out.join("|"));
 "#;
+
+#[test]
+fn own_name_reads_load_the_callee() {
+    // A function expression reads its own name as `LoadCallee`; with no closure, eval or
+    // `with` able to reach the name's slot, the slot goes (`drop_unread_self_binding`) and
+    // the body runs as a registers-only activation. A captured, eval-visible, assigned or
+    // generator name keeps its slot and reads it as before.
+    let source = OWN_NAME_READS_LOAD_THE_CALLEE_SOURCE;
     let program = Engine::specialize(source, "own-name.js").unwrap();
     program.compile_released();
     let from = program

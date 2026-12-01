@@ -2,13 +2,8 @@
 
 use super::*;
 
-#[test]
-fn lane_super_forwarding_constructions_keep_construct_semantics() {
-    // `new Derived(...)` of a class whose constructor only forwards to an initializer parent
-    // makes the parent's stores on a receiver of the derived prototype, named as the general
-    // path names it; a changed parent, a setter, a returned object and constant stores keep
-    // their semantics.
-    let source = r#"
+/// The `source` text of `lane_super_forwarding_constructions_keep_construct_semantics`.
+const LANE_SUPER_FORWARDING_CONSTRUCTIONS_KEEP_CONSTRUCT_SEMANTICS_SOURCE: &str = r#"
       const out = [];
       class Node { constructor(k, p, e) { this.pos = p; this.end = e; this.kind = k; this.id = 0; this.parent = void 0; } width() { return this.end - this.pos; } }
       class Tok extends Node { constructor(k, p, e) { super(k, p, e); } get text() { return "t" + this.kind; } }
@@ -36,6 +31,14 @@ fn lane_super_forwarding_constructions_keep_construct_semantics() {
       out.push(JSON.stringify(c), "c" in c);
       print(out.join(" "));
     "#;
+
+#[test]
+fn lane_super_forwarding_constructions_keep_construct_semantics() {
+    // `new Derived(...)` of a class whose constructor only forwards to an initializer parent
+    // makes the parent's stores on a receiver of the derived prototype, named as the general
+    // path names it; a changed parent, a setter, a returned object and constant stores keep
+    // their semantics.
+    let source = LANE_SUPER_FORWARDING_CONSTRUCTIONS_KEEP_CONSTRUCT_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "lane-super-forwarding.js").unwrap();
@@ -48,11 +51,8 @@ fn lane_super_forwarding_constructions_keep_construct_semantics() {
     );
 }
 
-#[test]
-fn hot_bodies_construct_forwarding_classes_from_nested_calls() {
-    // A hot function builds vectors through a forwarding constructor while its own callers
-    // are native: the construction resolves its target and keeps the forwarded fields.
-    let source = r#"
+/// The `source` text of `hot_bodies_construct_forwarding_classes_from_nested_calls`.
+const HOT_BODIES_CONSTRUCT_FORWARDING_CLASSES_FROM_NESTED_CALLS_SOURCE: &str = r#"
       var Class = { create: function () { return function () { this.initialize.apply(this, arguments); }; } };
       var V = Class.create();
       V.prototype = {
@@ -70,6 +70,12 @@ fn hot_bodies_construct_forwarding_classes_from_nested_calls() {
       for (var k = 0; k < 40; k++) { r += trace(200); }
       print(r);
     "#;
+
+#[test]
+fn hot_bodies_construct_forwarding_classes_from_nested_calls() {
+    // A hot function builds vectors through a forwarding constructor while its own callers
+    // are native: the construction resolves its target and keeps the forwarded fields.
+    let source = HOT_BODIES_CONSTRUCT_FORWARDING_CLASSES_FROM_NESTED_CALLS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "hot-forwarding-construct.js").unwrap();

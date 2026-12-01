@@ -139,9 +139,8 @@ fn call_spread_sources_stay_rooted_through_the_loop() {
     }
 }
 
-#[test]
-fn static_three_field_object_literals_share_the_shape_site() {
-    let source = r#"
+/// The `source` text of `static_three_field_object_literals_share_the_shape_site`.
+const STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE: &str = r#"
       var order = "";
       function value(item) { order += item; return item * 3; }
       function make() { return { first: value(1), second: value(2), third: value(3) }; }
@@ -151,6 +150,10 @@ fn static_three_field_object_literals_share_the_shape_site() {
       print(result.first + "," + result.second + "," + result.third);
       print(Object.getOwnPropertyDescriptor(result, "second").enumerable);
     "#;
+
+#[test]
+fn static_three_field_object_literals_share_the_shape_site() {
+    let source = STATIC_THREE_FIELD_OBJECT_LITERALS_SHARE_THE_SHAPE_SITE_SOURCE;
     let expected = ["123", "first,second,third", "3,6,9", "true"];
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),

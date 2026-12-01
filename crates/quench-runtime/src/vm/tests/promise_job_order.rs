@@ -2,14 +2,8 @@
 
 use super::*;
 
-#[test]
-fn promise_jobs_run_short_handlers_in_the_lane_as_frames_would() {
-    // Reaction handlers a job calls run their bodies in the lane from their first
-    // instruction (`Vm::run_frame_from_lane`, `LaneView::returns_from_entry`) once their
-    // deferred runs complete: returns, throws, a returned call's completion, `this` and
-    // `arguments`, collections, thenables, async, generator and class handlers, and job order
-    // stay as Node runs them (expected output from Node 22).
-    let source = r#"
+/// The `source` text of `promise_jobs_run_short_handlers_in_the_lane_as_frames_would`.
+const PROMISE_JOBS_RUN_SHORT_HANDLERS_IN_THE_LANE_AS_FRAMES_WOULD_SOURCE: &str = r#"
       const gc = $262.gc;
       const out = [];
       let c = 0;
@@ -50,6 +44,15 @@ fn promise_jobs_run_short_handlers_in_the_lane_as_frames_would() {
         print(c + "|" + out.length + "|" + hash + "|" + out.slice(0, 16).join(",") + "|" + out.slice(-6).join(","));
       });
     "#;
+
+#[test]
+fn promise_jobs_run_short_handlers_in_the_lane_as_frames_would() {
+    // Reaction handlers a job calls run their bodies in the lane from their first
+    // instruction (`Vm::run_frame_from_lane`, `LaneView::returns_from_entry`) once their
+    // deferred runs complete: returns, throws, a returned call's completion, `this` and
+    // `arguments`, collections, thenables, async, generator and class handlers, and job order
+    // stay as Node runs them (expected output from Node 22).
+    let source = PROMISE_JOBS_RUN_SHORT_HANDLERS_IN_THE_LANE_AS_FRAMES_WOULD_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.execute(&Engine::specialize(source, "lane-promise-jobs.js").unwrap())
@@ -62,14 +65,8 @@ fn promise_jobs_run_short_handlers_in_the_lane_as_frames_would() {
     );
 }
 
-#[test]
-fn promise_jobs_keep_order_errors_and_species_across_redefinitions() {
-    // Reaction jobs and `then` registrations after their species proof holds: job order across
-    // `then` and `await`, thrown handlers, collections inside jobs, and redefinitions of
-    // `Promise[@@species]`, `Promise.prototype.constructor`, an own `constructor` and
-    // `Promise.prototype.then` after warm-up, each retiring the proof (expected output from
-    // Node 22).
-    let source = r#"
+/// The `source` text of `promise_jobs_keep_order_errors_and_species_across_redefinitions`.
+const PROMISE_JOBS_KEEP_ORDER_ERRORS_AND_SPECIES_ACROSS_REDEFINITIONS_SOURCE: &str = r#"
       const gc = $262.gc;
       const out = [];
       let count = 0;
@@ -123,6 +120,15 @@ fn promise_jobs_keep_order_errors_and_species_across_redefinitions() {
         print(out.length + "|" + hash + "|" + out.slice(0, 6).join(",") + "|" + out.filter((x) => !/^[vt]\d/.test(x)).join(","));
       });
     "#;
+
+#[test]
+fn promise_jobs_keep_order_errors_and_species_across_redefinitions() {
+    // Reaction jobs and `then` registrations after their species proof holds: job order across
+    // `then` and `await`, thrown handlers, collections inside jobs, and redefinitions of
+    // `Promise[@@species]`, `Promise.prototype.constructor`, an own `constructor` and
+    // `Promise.prototype.then` after warm-up, each retiring the proof (expected output from
+    // Node 22).
+    let source = PROMISE_JOBS_KEEP_ORDER_ERRORS_AND_SPECIES_ACROSS_REDEFINITIONS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     vm.execute(&Engine::specialize(source, "promise-job-redefinitions.js").unwrap())
@@ -176,13 +182,8 @@ fn lane_settled_async_calls_keep_their_promises_and_job_order() {
     );
 }
 
-#[test]
-fn lane_awaited_settled_calls_resume_as_their_promises_would() {
-    // A settling call whose result only the `await` after it reads makes its promise only
-    // where something could observe it: primitive, object, thenable and promise returns,
-    // throws, nested awaits and a kept promise resume in the order Node's do (expected
-    // output from Node 22).
-    let source = r#"
+/// The `source` text of `lane_awaited_settled_calls_resume_as_their_promises_would`.
+const LANE_AWAITED_SETTLED_CALLS_RESUME_AS_THEIR_PROMISES_WOULD_SOURCE: &str = r#"
       const out = [];
       async function prim(x) { return x; }
       async function none() { }
@@ -215,6 +216,14 @@ fn lane_awaited_settled_calls_resume_as_their_promises_would() {
       done.push(ticks("t"));
       Promise.all(done).then((values) => { const text = out.join(","); let hash = 0; for (let k = 0; k < text.length; k++) hash = (hash * 31 + text.charCodeAt(k)) | 0; print(values.length + "|" + out.length + ":" + hash + "|" + out.slice(40, 52).join(",") + "|" + out.slice(-3).join(",")); });
     "#;
+
+#[test]
+fn lane_awaited_settled_calls_resume_as_their_promises_would() {
+    // A settling call whose result only the `await` after it reads makes its promise only
+    // where something could observe it: primitive, object, thenable and promise returns,
+    // throws, nested awaits and a kept promise resume in the order Node's do (expected
+    // output from Node 22).
+    let source = LANE_AWAITED_SETTLED_CALLS_RESUME_AS_THEIR_PROMISES_WOULD_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "lane-awaited-settled.js").unwrap())
@@ -227,12 +236,8 @@ fn lane_awaited_settled_calls_resume_as_their_promises_would() {
     );
 }
 
-#[test]
-fn promise_resolution_reads_then_as_get_would() {
-    // Resolving with an object reads its `then` once: plain data through its shape proof,
-    // getters, proxies, throwing getters, own and inherited `then`s and subclass promises
-    // through [[Get]], in the order Node's jobs run (expected output from Node 22).
-    let source = r#"
+/// The `source` text of `promise_resolution_reads_then_as_get_would`.
+const PROMISE_RESOLUTION_READS_THEN_AS_GET_WOULD_SOURCE: &str = r#"
       const log = [];
       const L = (s) => log.push(String(s));
       let reads = 0;
@@ -260,6 +265,13 @@ fn promise_resolution_reads_then_as_get_would() {
       Promise.resolve().then(() => L("tick1")).then(() => L("tick2")).then(() => L("tick3")).then(() => L("tick4"));
       Promise.resolve().then(() => 0).then(() => 0).then(() => 0).then(() => 0).then(() => 0).then(() => 0).then(() => print(log.join("|")));
     "#;
+
+#[test]
+fn promise_resolution_reads_then_as_get_would() {
+    // Resolving with an object reads its `then` once: plain data through its shape proof,
+    // getters, proxies, throwing getters, own and inherited `then`s and subclass promises
+    // through [[Get]], in the order Node's jobs run (expected output from Node 22).
+    let source = PROMISE_RESOLUTION_READS_THEN_AS_GET_WOULD_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "then-reads.js").unwrap())

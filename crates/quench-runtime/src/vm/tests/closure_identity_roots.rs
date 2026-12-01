@@ -78,12 +78,8 @@ fn closure_names_keep_their_shapes_across_collections() {
     );
 }
 
-/// A call-only closure makes no `prototype` until a callee's legacy `caller` reaches it, and
-/// then has the one its creation would have made (Node v22 oracle). Closures whose value
-/// escapes, is named by `arguments` or by a direct `eval` keep theirs from creation.
-#[test]
-fn call_only_closures_make_their_prototype_when_caller_reaches_them() {
-    let source = r#"
+/// The `source` text of `call_only_closures_make_their_prototype_when_caller_reaches_them`.
+const CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE: &str = r#"
       var seen = [];
       function probe() {
         var f = probe.caller;
@@ -116,6 +112,13 @@ fn call_only_closures_make_their_prototype_when_caller_reaches_them() {
       function returned() { var r; r = function () { return 3; }; return r; }
       print(JSON.stringify([callOnly(5), escapes(), typeof returned().prototype, seen]));
     "#;
+
+/// A call-only closure makes no `prototype` until a callee's legacy `caller` reaches it, and
+/// then has the one its creation would have made (Node v22 oracle). Closures whose value
+/// escapes, is named by `arguments` or by a direct `eval` keep theirs from creation.
+#[test]
+fn call_only_closures_make_their_prototype_when_caller_reaches_them() {
+    let source = CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "call-only-prototype.js").unwrap();

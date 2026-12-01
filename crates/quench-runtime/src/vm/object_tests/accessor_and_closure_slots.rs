@@ -2,9 +2,8 @@
 
 use super::*;
 
-#[test]
-fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
-    let source = r#"
+/// The `source` text of `getter_only_accessors_keep_their_getters_in_slots_and_share_shapes`.
+const GETTER_ONLY_ACCESSORS_KEEP_THEIR_GETTERS_IN_SLOTS_AND_SHARE_SHAPES_SOURCE: &str = r#"
       function say() { print(Array.prototype.join.call(arguments, " ")); }
       function bind(target, source, key) {
         Object.defineProperty(target, key, {
@@ -55,6 +54,10 @@ fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
       Object.defineProperty(symbolic, symbol, { get: function () { return "sym"; }, configurable: true });
       say(symbolic[symbol]);
     "#;
+
+#[test]
+fn getter_only_accessors_keep_their_getters_in_slots_and_share_shapes() {
+    let source = GETTER_ONLY_ACCESSORS_KEEP_THEIR_GETTERS_IN_SLOTS_AND_SHARE_SHAPES_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),

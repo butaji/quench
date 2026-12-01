@@ -32,14 +32,8 @@ fn forwarded_construct_plans_retire_when_their_prototype_or_method_changes() {
     assert_eq!(output.borrow().as_slice(), ["65,470,-25,1045"]);
 }
 
-#[test]
-fn polymorphic_method_reads_follow_their_holder_hint() {
-    // A polymorphic read a prototype answered keeps that read, with its value, as its record's
-    // hint (`Vm::holder_hint_hit`): receivers of two shapes sharing a prototype, a method
-    // replaced on it, another prototype, an own method shadowing it, a receiver moved to
-    // another prototype, and a method deleted and added again each read the method the
-    // receiver in hand inherits. Expected value is Node's (v26).
-    let source = r#"
+/// The `source` text of `polymorphic_method_reads_follow_their_holder_hint`.
+const POLYMORPHIC_METHOD_READS_FOLLOW_THEIR_HOLDER_HINT_SOURCE: &str = r#"
       function P(late) { this.pos = 1; if (late) this.inTemplate = true; }
       P.prototype.step = function () { return 1; };
       function Q() { this.pos = 1; }
@@ -62,6 +56,15 @@ fn polymorphic_method_reads_follow_their_holder_hint() {
       for (i = 0; i < 300; i++) s += read(i & 1 ? early : late);
       print(String(s));
     "#;
+
+#[test]
+fn polymorphic_method_reads_follow_their_holder_hint() {
+    // A polymorphic read a prototype answered keeps that read, with its value, as its record's
+    // hint (`Vm::holder_hint_hit`): receivers of two shapes sharing a prototype, a method
+    // replaced on it, another prototype, an own method shadowing it, a receiver moved to
+    // another prototype, and a method deleted and added again each read the method the
+    // receiver in hand inherits. Expected value is Node's (v26).
+    let source = POLYMORPHIC_METHOD_READS_FOLLOW_THEIR_HOLDER_HINT_SOURCE;
     // A store site that cached the prototype's layout before any read marked it writes the
     // method the hint holds, which moves the epoch the hint holds under.
     let stores = r#"
@@ -147,12 +150,8 @@ fn name_shared_sites_keep_loads_apart_from_stores() {
     );
 }
 
-#[test]
-fn record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells() {
-    // Objects built by `new` live in record spaces. Their `size`/`length` reads and fields
-    // inherited two prototypes up must reach the same cache tiers as legacy ordinary cells,
-    // while exotic receivers sharing a site keep their own `length`.
-    let source = r#"
+/// The `source` text of `record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells`.
+const RECORD_RECEIVERS_CACHE_VIRTUAL_NAMES_AND_INHERITED_FIELDS_LIKE_ORDINARY_CELLS_SOURCE: &str = r#"
       function Collection() { this.elms = [1, 2, 3]; }
       Collection.prototype.size = function () { return this.elms.length; };
       function Base() {}
@@ -179,6 +178,14 @@ fn record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells
       Base.prototype.kind = "changed";
       print(readKind(leaf));
     "#;
+
+#[test]
+fn record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells() {
+    // Objects built by `new` live in record spaces. Their `size`/`length` reads and fields
+    // inherited two prototypes up must reach the same cache tiers as legacy ordinary cells,
+    // while exotic receivers sharing a site keep their own `length`.
+    let source =
+        RECORD_RECEIVERS_CACHE_VIRTUAL_NAMES_AND_INHERITED_FIELDS_LIKE_ORDINARY_CELLS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "record-virtual-names.js").unwrap();

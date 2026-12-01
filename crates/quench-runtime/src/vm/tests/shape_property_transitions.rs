@@ -244,9 +244,8 @@ fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
     }
 }
 
-#[test]
-fn accessor_descriptors_share_get_and_set_property_semantics() {
-    let source = r#"
+/// The `source` text of `accessor_descriptors_share_get_and_set_property_semantics`.
+const ACCESSOR_DESCRIPTORS_SHARE_GET_AND_SET_PROPERTY_SEMANTICS_SOURCE: &str = r#"
       var object = {};
       Object.defineProperty(object, "value", {
         get: function() { return 3; },
@@ -284,6 +283,10 @@ fn accessor_descriptors_share_get_and_set_property_semantics() {
       print(instance.value);
       print(Accessor.kind);
     "#;
+
+#[test]
+fn accessor_descriptors_share_get_and_set_property_semantics() {
+    let source = ACCESSOR_DESCRIPTORS_SHARE_GET_AND_SET_PROPERTY_SEMANTICS_SOURCE;
     for strict in [false, true] {
         let source = if strict {
             format!("'use strict';\n{source}")

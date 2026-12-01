@@ -61,9 +61,8 @@ fn inherited_field_cache_reads_live_object_prototype_data() {
     assert!(vm.profile.field_cache_depths[1] > 0);
 }
 
-#[test]
-fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
-    let source = r#"
+/// The `source` text of `direct_object_field_cache_probes_nonordinary_prototype_holder`.
+const DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE: &str = r#"
       function holder() {}
       holder.inherited = 41;
       var receiver = Object.create(holder);
@@ -72,6 +71,10 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
       print(readValue(receiver));
       print(readValue(receiver));
     "#;
+
+#[test]
+fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
+    let source = DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),
@@ -105,9 +108,8 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
     }
 }
 
-#[test]
-fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
-    let source = r#"
+/// The `source` text of `direct_object_field_cache_probes_megamorphic_prototype_holders`.
+const DIRECT_OBJECT_FIELD_CACHE_PROBES_MEGAMORPHIC_PROTOTYPE_HOLDERS_SOURCE: &str = r#"
       function firstHolder() {}
       firstHolder.inherited = 41;
       firstHolder.first = 1;
@@ -127,6 +129,10 @@ fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
       print(readValue(second));
       print(readValue(third));
     "#;
+
+#[test]
+fn direct_object_field_cache_probes_megamorphic_prototype_holders() {
+    let source = DIRECT_OBJECT_FIELD_CACHE_PROBES_MEGAMORPHIC_PROTOTYPE_HOLDERS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(source, "direct-object-megamorphic-holder-cache.js").unwrap();
@@ -196,9 +202,8 @@ fn custom_prototype_fallback_reads_live_data_and_keeps_accessor_fallback() {
     }
 }
 
-#[test]
-fn inherited_builtin_fields_cache_array_and_object_prototypes() {
-    let source = r#"
+/// The `source` text of `inherited_builtin_fields_cache_array_and_object_prototypes`.
+const INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE: &str = r#"
       var array = [];
       var object = { own: 1 };
       function readPush(value) { return value.push; }
@@ -219,6 +224,10 @@ fn inherited_builtin_fields_cache_array_and_object_prototypes() {
       print(array[0]);
       print(object.hasOwnProperty(1));
     "#;
+
+#[test]
+fn inherited_builtin_fields_cache_array_and_object_prototypes() {
+    let source = INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE;
     for (mode, compile) in [
         ("specialized", Engine::specialize as fn(&str, &str) -> _),
         ("unspecialized", Engine::specialize_unspecialized),

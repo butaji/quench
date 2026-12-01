@@ -114,11 +114,8 @@ fn constant_field_initializers_evaluate_in_the_constructor() {
     );
 }
 
-#[test]
-fn function_field_initializers_keep_their_scope_and_activation() {
-    // Arrow and function initializers evaluate inline unless the constructor binds a name
-    // they read (their own parameters aside), or they read `new.target` or call `eval`.
-    let source = r#"
+/// The `source` text of `function_field_initializers_keep_their_scope_and_activation`.
+const FUNCTION_FIELD_INITIALIZERS_KEEP_THEIR_SCOPE_AND_ACTIVATION_SOURCE: &str = r#"
       const out = [];
       const tag = "outer";
       class Base { hello() { return "base-hello"; } }
@@ -150,6 +147,12 @@ fn function_field_initializers_keep_their_scope_and_activation() {
       }
       print(out.join("|"));
     "#;
+
+#[test]
+fn function_field_initializers_keep_their_scope_and_activation() {
+    // Arrow and function initializers evaluate inline unless the constructor binds a name
+    // they read (their own parameters aside), or they read `new.target` or call `eval`.
+    let source = FUNCTION_FIELD_INITIALIZERS_KEEP_THEIR_SCOPE_AND_ACTIVATION_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.execute(&Engine::specialize(source, "class-field-functions.js").unwrap())

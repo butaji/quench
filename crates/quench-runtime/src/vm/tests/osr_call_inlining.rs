@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once() {
@@ -77,11 +91,8 @@ fn shared_osr_captured_and_parameter_callees_preserve_gc_throw_and_coercion_once
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
-    for strict in [false, true] {
-        let source = r#"
+/// The `source` text of `shared_osr_inlines_plain_captured_callee_with_identity_guard`.
+const SHARED_OSR_INLINES_PLAIN_CAPTURED_CALLEE_WITH_IDENTITY_GUARD_SOURCE: &str = r#"
           (function scope() {
             let identity = function identity(x) { 'use strict'; return x; };
             function callShape(n, value) {
@@ -113,6 +124,12 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
             print(callShape(20, 2));
           })();
         "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
+    for strict in [false, true] {
+        let source = SHARED_OSR_INLINES_PLAIN_CAPTURED_CALLEE_WITH_IDENTITY_GUARD_SOURCE;
         let source = source.replace("'use strict';", if strict { "'use strict';" } else { "" });
         let program = Engine::specialize(&source, "captured-inline-identity.js").unwrap();
         let function = program
@@ -240,13 +257,8 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_inlines_method_calls_in_a_loop() {
-    crate::vm::tier_policy::force_admission();
-    // Each iteration calls `x.am` twice: the region runs am3 in place, its object
-    // parameter bound to the caller register it was moved from.
-    let source = r#"
+/// The program source of `shared_osr_inlines_method_calls_in_a_loop`.
+const SHARED_OSR_INLINES_METHOD_CALLS_IN_A_LOOP_SOURCE: &str = r#"
 function am3(i,x,w,j,c,n) {
   var this_array = this.array;
   var w_array    = w.array;
@@ -276,17 +288,16 @@ for (var q = 0; q < 3000; q++) t = (t + sq(a, w)) | 0;
 print(t + " " + w.array[5] + " " + w.array[77]);
 
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_inlines_method_calls_in_a_loop() {
+    crate::vm::tier_policy::force_admission();
+    // Each iteration calls `x.am` twice: the region runs am3 in place, its object
+    // parameter bound to the caller register it was moved from.
+    let source = SHARED_OSR_INLINES_METHOD_CALLS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-inline-calls.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sq")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "sq");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -319,13 +330,8 @@ print(t + " " + w.array[5] + " " + w.array[77]);
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_inlined_callee_leaves_through_its_activation() {
-    crate::vm::tier_policy::force_admission();
-    // An element the inlined callee reads leaves the subset partway through its loop: native
-    // code leaves at the callee's instruction, whose activation the interpreter finishes.
-    let source = r#"
+/// The program source of `shared_osr_inlined_callee_leaves_through_its_activation`.
+const SHARED_OSR_INLINED_CALLEE_LEAVES_THROUGH_ITS_ACTIVATION_SOURCE: &str = r#"
 function addRun(src, w, j, n, c) {
   var w_array = w.arr, s_array = src.arr;
   var s = c;
@@ -354,17 +360,16 @@ for (var q = 0; q < 20; q++) total = (total + drive(x, src, w, 200)) | 0;
 print(total + " " + w.arr.slice(35, 50).join(","));
 
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_inlined_callee_leaves_through_its_activation() {
+    crate::vm::tier_policy::force_admission();
+    // An element the inlined callee reads leaves the subset partway through its loop: native
+    // code leaves at the callee's instruction, whose activation the interpreter finishes.
+    let source = SHARED_OSR_INLINED_CALLEE_LEAVES_THROUGH_ITS_ACTIVATION_SOURCE;
     let program = Engine::specialize(source, "osr-inline-exits.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "drive")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "drive");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)

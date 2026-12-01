@@ -2,17 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-#[ignore = "explicit source-independent filesystem-watch oracle qualification"]
-fn compile_command_preserves_filesystem_watch_delivery_and_lifecycle() {
-    use std::{fs, process::Command};
-    let directory =
-        std::env::temp_dir().join(format!("quench native watcher, {}", std::process::id()));
-    fs::create_dir(&directory).unwrap();
-    let sdk = directory.join("support.jsonl");
-    fs::write(&sdk, pinned_support_report()).unwrap();
-    let guest = r#"
+/// The `guest` text of `compile_command_preserves_filesystem_watch_delivery_and_lifecycle`.
+const COMPILE_COMMAND_PRESERVES_FILESYSTEM_WATCH_DELIVERY_AND_LIFECYCLE_GUEST: &str = r#"
 const fs = require('node:fs');
 const mode = process.argv[2], root = process.argv[3], file = root + '/watched.txt';
 const WATCH_DELIVERY_DEADLINE_MS = 5000, WATCH_MUTATION_DELAY_MS = 100;
@@ -45,6 +36,18 @@ if (mode === 'missing') {
     else fs.writeFileSync(file,'created'); }, WATCH_MUTATION_DELAY_MS);
 }
 "#;
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[ignore = "explicit source-independent filesystem-watch oracle qualification"]
+fn compile_command_preserves_filesystem_watch_delivery_and_lifecycle() {
+    use std::{fs, process::Command};
+    let directory =
+        std::env::temp_dir().join(format!("quench native watcher, {}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let sdk = directory.join("support.jsonl");
+    fs::write(&sdk, pinned_support_report()).unwrap();
+    let guest = COMPILE_COMMAND_PRESERVES_FILESYSTEM_WATCH_DELIVERY_AND_LIFECYCLE_GUEST;
     for extension in ["cjs", "cts"] {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();

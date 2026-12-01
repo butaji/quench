@@ -2,11 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The alias-lifetime program: array expansion under coercions, throws and collections.
+const ALIAS_LIFETIMES_SOURCE: &str = r#"
       function expandWords(seed, count) {
         const words = seed.slice();
         const width = seed.length;
@@ -35,23 +32,31 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
       print(same);
       globalThis.lifetimeSeed = [1, 3, 7, 15];
       print(expandWords(lifetimeSeed, 65));
-    "#;
-    let program = Engine::specialize(source, "osr-array-alias-lifetimes.js").unwrap();
-    let function_id = function_named(&program, "expandWords");
-    let expected = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
-    interpreter.execute(&program).unwrap();
-    assert_eq!(
-        expected.borrow().as_slice(),
-        ["2080387084", "3850", "3", "1", "true", "16777231"]
-    );
+      "#;
 
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(*output.borrow(), *expected.borrow());
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
+    crate::vm::tier_policy::force_admission();
+    let program =
+        Engine::specialize(ALIAS_LIFETIMES_SOURCE, "osr-array-alias-lifetimes.js").unwrap();
+    let function_id = function_named(&program, "expandWords");
+    let expected = interpreted_alias_outputs(&program);
+    let mut vm = compiled_alias_outputs(&program, &expected);
     let native_runs = |vm: &Vm| {
         vm.programs
             .views_in_lane(super::super::program_store::ProgramId::MAIN)
@@ -68,18 +73,8 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
         "array/numeric lifetime loop must execute a native body"
     );
     vm.collect_now(&program);
-    let function_atom = vm.intern_atom("expandWords");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
-    let seed_atom = vm.intern_atom("lifetimeSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
-    let result = vm
-        .call_value(
-            &program,
-            function,
-            Value::UNDEFINED,
-            &[seed, Value::number(65.0)],
-        )
-        .unwrap();
+    let (function, seed) = globals_after_collection(&mut vm);
+    let result = first_expansion_call(&mut vm, &program, function, seed);
     assert_eq!(
         result,
         Value::number(expected.borrow().last().unwrap().parse().unwrap())
@@ -90,10 +85,74 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
     );
     // Check native recovery before growth exits exhaust the unchanged tier budget,
     // then exercise that budget and its interpreter continuation without resetting it.
+    assert_repeated_calls(&mut vm, &program, function, seed, result);
+}
+
+/// Runs the program in the interpreter and checks its recorded outputs.
+fn interpreted_alias_outputs(
+    program: &crate::bytecode::ResidualProgram,
+) -> Rc<RefCell<Vec<String>>> {
+    let expected = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
+    interpreter.execute(program).unwrap();
+    assert_eq!(
+        expected.borrow().as_slice(),
+        ["2080387084", "3850", "3", "1", "true", "16777231"]
+    );
+    expected
+}
+
+/// Runs the program compiled and checks it against the interpreter's outputs.
+fn compiled_alias_outputs(
+    program: &crate::bytecode::ResidualProgram,
+    expected: &Rc<RefCell<Vec<String>>>,
+) -> Vm {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(program).unwrap();
+    assert_eq!(*output.borrow(), *expected.borrow());
+    vm
+}
+
+/// The `expandWords` function and the lifetime seed, after a collection.
+fn globals_after_collection(vm: &mut Vm) -> (Value, Value) {
+    let function_atom = vm.intern_atom("expandWords");
+    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
+    let seed_atom = vm.intern_atom("lifetimeSeed");
+    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    (function, seed)
+}
+
+/// One call of `function` on the lifetime seed, which the compiled entry must answer.
+fn first_expansion_call(
+    vm: &mut Vm,
+    program: &crate::bytecode::ResidualProgram,
+    function: Value,
+    seed: Value,
+) -> Value {
+    vm.call_value(
+        program,
+        function,
+        Value::UNDEFINED,
+        &[seed, Value::number(65.0)],
+    )
+    .unwrap()
+}
+
+/// Repeats the call past the tier budget: every answer is the first one.
+fn assert_repeated_calls(
+    vm: &mut Vm,
+    program: &crate::bytecode::ResidualProgram,
+    function: Value,
+    seed: Value,
+    result: Value,
+) {
     for _ in 0..200 {
         assert_eq!(
             vm.call_value(
-                &program,
+                program,
                 function,
                 Value::UNDEFINED,
                 &[seed, Value::number(65.0)]
@@ -106,8 +165,8 @@ fn shared_osr_array_alias_lifetimes_preserve_coercion_throw_and_collection() {
 
 #[test]
 #[cfg(not(quench_profiled))]
-fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
-    let source = r#"
+/// The growth program: an append loop whose receiver aliases its arguments.
+const GROWTH_ALIASES_SOURCE: &str = r#"
       function growAliases(a, b, reader, count) {
         let sum = 0;
         for (let i = a.length; i < count; i++) {
@@ -126,26 +185,12 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
       print(checksum);
       globalThis.growthSeed = [1, 2, 3, 4];
     "#;
+
+fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
+    let source = GROWTH_ALIASES_SOURCE;
     let program = Engine::specialize(source, "osr-append-alias-gc.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "growAliases")
-        })
-        .unwrap();
-    let expected = Rc::new(RefCell::new(Vec::new()));
-    let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()));
-    interpreter.execute(&program).unwrap();
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(*output.borrow(), *expected.borrow());
+    let function_id = function_index_named(&program, "growAliases");
+    let (mut vm, expected) = run_interpreted_and_compiled(&program);
     let native_runs = |vm: &Vm| {
         vm.programs
             .views_in_lane(super::super::program_store::ProgramId::MAIN)
@@ -159,20 +204,9 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     let before_runs = native_runs(&vm);
     assert!(before_runs > 0, "aliasing growth must execute natively");
     vm.collect_now(&program);
-    let function_atom = vm.intern_atom("growAliases");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
-    let seed_atom = vm.intern_atom("growthSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let (function, seed) = growth_seed_values(&mut vm);
     let epoch = vm.heap.collection_epoch();
-    vm.heap.make_collection_due_after_growth_for_test();
-    let result = vm
-        .call_value(
-            &program,
-            function,
-            Value::UNDEFINED,
-            &[seed, seed, seed, Value::integer(6000)],
-        )
-        .unwrap();
+    let result = grow_past_collection_debt(&mut vm, &program, function, seed);
     let expected_sum: i32 = (4..6000)
         .map(|i| i * 3 + i + if i & 1 == 1 { 3 } else { 7 })
         .sum();
@@ -191,10 +225,49 @@ fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     assert_eq!(elements[5999], Value::integer(6002));
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
-    let source = r#"
+fn run_interpreted_and_compiled(
+    program: &crate::bytecode::ResidualProgram,
+) -> (Vm, Rc<RefCell<Vec<String>>>) {
+    let expected = Rc::new(RefCell::new(Vec::new()));
+    let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()));
+    interpreter.execute(&program).unwrap();
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(&program).unwrap();
+    assert_eq!(*output.borrow(), *expected.borrow());
+    (vm, expected)
+}
+
+fn growth_seed_values(vm: &mut Vm) -> (Value, Value) {
+    let function_atom = vm.intern_atom("growAliases");
+    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
+    let seed_atom = vm.intern_atom("growthSeed");
+    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    (function, seed)
+}
+
+fn grow_past_collection_debt(
+    vm: &mut Vm,
+    program: &crate::bytecode::ResidualProgram,
+    function: Value,
+    seed: Value,
+) -> Value {
+    vm.heap.make_collection_due_after_growth_for_test();
+    let result = vm
+        .call_value(
+            &program,
+            function,
+            Value::UNDEFINED,
+            &[seed, seed, seed, Value::integer(6000)],
+        )
+        .unwrap();
+    result
+}
+
+/// The program of the key-effects append growth test.
+const KEY_EFFECTS_SOURCE: &str = r#"
       function writeAt(a, key) {
         'use strict';
         let count = 0;
@@ -230,6 +303,11 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
       writeAt(copy, 2);
       print(original.length + ',' + copy.length + ',' + copy[2]);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
+    let source = KEY_EFFECTS_SOURCE;
     let program = Engine::specialize(source, "osr-append-key-effects.js").unwrap();
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
@@ -258,12 +336,8 @@ fn shared_osr_append_growth_preserves_key_effects_and_rejected_receivers() {
     assert_eq!(*output.borrow(), *expected.borrow());
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_appends_and_fills_holes_in_place() {
-    // The loops append at the length while the backing has room and fill holes below it.
-    // Once a prototype holds an index, the entry declines, and the setter it defines runs.
-    let source = r#"
+/// The program of the hole-filling append test.
+const HOLES_SOURCE: &str = r#"
       function grow(n) {
         var a = [];
         for (var i = 0; i < n; i++) a[i] = i * 3;
@@ -282,17 +356,15 @@ fn shared_osr_appends_and_fills_holes_in_place() {
       delete Array.prototype[5];
       print(out + " | " + late + " " + seen);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_appends_and_fills_holes_in_place() {
+    // The loops append at the length while the backing has room and fill holes below it.
+    // Once a prototype holds an index, the entry declines, and the setter it defines runs.
+    let source = HOLES_SOURCE;
     let program = Engine::specialize(source, "osr-append.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "grow")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "grow");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -322,14 +394,8 @@ fn shared_osr_appends_and_fills_holes_in_place() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
-    // A Gauss-Seidel sweep's row loop runs natively: each case reads what program order
-    // reads, bit for bit: an odd last row, integral results,
-    // signed zeros and NaN, an element whose `valueOf` runs (which restores the pair and
-    // leaves for the general path), and an array read and written as one (not entered).
-    let source = r#"
+/// The program of the stencil wavefront test.
+const WAVEFRONT_SOURCE: &str = r#"
       function bump(x) { x[0] = x[0] + 1; }
       function sweep(x, x0, a, c, width, height, rowSize, sweeps) {
         var invC = 1 / c;
@@ -362,6 +428,15 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
       run(8, 6, 0.5, 2.5, function (i) { return (i % 7) * 0.25 + 0.5; }, null, true, false);
       print(out.join(" ") + " " + log.length);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
+    // A Gauss-Seidel sweep's row loop runs natively: each case reads what program order
+    // reads, bit for bit: an odd last row, integral results,
+    // signed zeros and NaN, an element whose `valueOf` runs (which restores the pair and
+    // leaves for the general path), and an array read and written as one (not entered).
+    let source = WAVEFRONT_SOURCE;
     let expected = ["2081041934 -575006534 -311107584 -869203481 2081041934 -1370797326 2"];
     let program = Engine::specialize(source, "osr-wavefront.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
@@ -369,16 +444,7 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
         .execute(&program)
         .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), expected);
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sweep")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "sweep");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -398,14 +464,8 @@ fn shared_osr_wavefront_pairs_keep_stencil_sweep_results() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
-    // Each call appends to a fresh array past its backing's capacity (V8-v7 Crypto's
-    // `bnpMultiplyTo` into a new `BigInteger`): the general path grows the backing and the
-    // region keeps running natively, through more such exits than a region may take of
-    // values leaving the subset.
-    let source = r#"
+/// The program of the full-backing append test.
+const FULL_BACKING_SOURCE: &str = r#"
       function fill(n) {
         var a = [];
         for (var i = 0; i < n; i++) a[i] = (i * 7 + 3) & 255;
@@ -418,22 +478,22 @@ fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
       }
       print(sum);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_appends_past_a_full_backing_keep_the_region_native() {
+    // Each call appends to a fresh array past its backing's capacity (V8-v7 Crypto's
+    // `bnpMultiplyTo` into a new `BigInteger`): the general path grows the backing and the
+    // region keeps running natively, through more such exits than a region may take of
+    // values leaving the subset.
+    let source = FULL_BACKING_SOURCE;
     let program = Engine::specialize(source, "osr-append-grow.js").unwrap();
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)
         .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "fill")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "fill");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));

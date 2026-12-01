@@ -1,179 +1,15 @@
 #[allow(unused_imports)]
 use crate::ext_traits::*;
-#[test]
-fn call_effect_retires_nullable_shapes_without_losing_null_alternatives() {
-    use super::*;
-    let null = Type::language(quench_runtime::ValueType::Null);
-    let mut state = State::canonical(1);
-    state.values[0] =
-        RegisterFact::definition(Type::direct_object(3).join(null), Representation::Tagged);
-    state.call_effect();
-    assert_eq!(
-        state.values[0].value.ty,
-        Type::DIRECT_OBJECT_FAMILY.join(null)
-    );
-    assert_eq!(
-        state.values[0].value.ty.direct_object_part(),
-        Some(Type::DIRECT_OBJECT_FAMILY)
-    );
-}
 
 use super::*;
 use cranelift_codegen::ir::condcodes::FloatCC;
 use quench_runtime::value::EXACT_I64_TRUNCATION_LIMIT;
-
-#[test]
-fn callback_edges_retire_only_reachable_interrupt_ownership_proofs() {
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    for callback_returns_to_loop in [false, true] {
-        let mut function = ir::Function::new();
-        let mut context = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut function, &mut context);
-        let blocks = [(); 4].map(|_| builder.create_block());
-        let mut polls = smallvec::SmallVec::<[ir::Inst; INLINE_EFFECT_EDGES]>::new();
-        for (index, block) in blocks.into_iter().enumerate() {
-            builder.switch_to_block(block);
-            let value = builder.ins().iconst(types::I8, 1);
-            let ir::ValueDef::Result(inst, _) = builder.func.dfg.value_def(value) else {
-                unreachable!()
-            };
-            polls.push(inst);
-            match index {
-                0 => {
-                    builder.ins().jump(blocks[1], &[]);
-                }
-                1 => {
-                    builder.ins().brif(value, blocks[1], &[], blocks[2], &[]);
-                }
-                2 if callback_returns_to_loop => {
-                    builder.ins().brif(value, blocks[1], &[], blocks[3], &[]);
-                }
-                2 => {
-                    builder.ins().jump(blocks[3], &[]);
-                }
-                _ => {
-                    builder.ins().return_(&[]);
-                }
-            }
-        }
-        builder.seal_all_blocks();
-        builder.finalize(isa.frontend_config());
-        for (edge, kept) in [
-            (blocks[0], 0),
-            (blocks[2], if callback_returns_to_loop { 1 } else { 2 }),
-            (blocks[3], 3),
-        ] {
-            let mut selected = polls.clone();
-            retain_closed_polls(&function, &[edge], &mut selected);
-            assert_eq!(selected.as_slice(), &polls[..kept]);
-        }
-    }
-}
-
-#[test]
-fn inlined_capture_reads_require_an_admitted_invariant_callee() {
-    let source = "let held=4,suspended=2;let prototype={};prototype.test=function(){return (this.state&held)!==0||this.state===suspended;};function other(){return this.state===held;}function run(task,count){const owner=task;let n=count|0,result=0;while(n>0){n=(n-1)|0;owner.state=(owner.state+1)|0;if(owner.test())result=(result+1)|0;}return result;}";
-    let program = quench_runtime::Engine::specialize(source, "capture-entry.js").unwrap();
-    let named = |name: &str| {
-        program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap()
-    };
-    let caller = named("run");
-    let other = named("other") as u32;
-    let targets = static_call_targets(&program);
-    let unit_for = |polymorphic| {
-        super::super::lane_unit::unit(
-            &program,
-            caller as u32,
-            program.function(caller),
-            &|function, pc| {
-                let mut found: Vec<_> = targets[function as usize]
-                    .get(pc as usize)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .next()
-                    .map(|function| super::super::lane_unit::CallTarget {
-                        function,
-                        callee: CalleeBinding::Function,
-                    })
-                    .into_iter()
-                    .collect();
-                if polymorphic && !found.is_empty() {
-                    found.push(super::super::lane_unit::CallTarget {
-                        function: other,
-                        callee: CalleeBinding::Function,
-                    });
-                }
-                found
-            },
-            &|id| program.function_get(id as usize),
-        )
-        .unwrap()
-    };
-    for polymorphic in [false, true] {
-        let unit = unit_for(polymorphic);
-        assert_eq!(unit.frames.len(), if polymorphic { 2 } else { 1 });
-        let header = unit
-            .instructions
-            .iter()
-            .enumerate()
-            .filter_map(|(pc, instruction)| {
-                instruction
-                    .op()
-                    .control_flow_layout()
-                    .jumps()
-                    .then(|| instruction.jump_target() as usize)
-                    .filter(|target| *target <= pc)
-            })
-            .min()
-            .unwrap();
-        let loops = local_loops(
-            &unit,
-            &program.constants,
-            header,
-            &vec![None; unit.instructions.len()],
-            &Default::default(),
-        );
-        let reads = invariant_reads(
-            &program,
-            &unit,
-            &loops,
-            &vec![None; unit.instructions.len()],
-            &|_| false,
-            &Default::default(),
-        );
-        let captures: Vec<_> = reads
-            .values()
-            .flatten()
-            .map(|read| read.pc)
-            .filter(|&pc| {
-                unit.instructions[pc].op().is_load_capture()
-                    && matches!(
-                        unit.origins[pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    )
-            })
-            .collect();
-        assert_eq!(
-            captures.len(),
-            if polymorphic { 0 } else { 2 },
-            "{source}\n{}",
-            program.disassemble()
-        );
-        if polymorphic {
-            continue;
-        }
-        assert_entry_projection_admitted(source, &program, caller, &unit, header, captures.len());
-    }
-}
+#[path = "tests/calls_and_callbacks.rs"]
+mod calls_and_callbacks;
+#[path = "tests/capture_entries.rs"]
+mod capture_entries;
+#[path = "tests/comparisons_and_numbers.rs"]
+mod comparisons_and_numbers;
 
 fn assert_entry_projection_admitted(
     source: &str,
@@ -183,6 +19,21 @@ fn assert_entry_projection_admitted(
     header: usize,
     captures: usize,
 ) {
+    let (function, addresses) = lower_capture_loop(&program, caller, &unit, header);
+    let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
+    let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
+    let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
+    loops.compute(&function, &cfg, &dom);
+    assert_capture_projection_count(&function, &loops, addresses, captures);
+    assert_loop_body_admits_capture(&function, &cfg, &loops);
+}
+
+fn lower_capture_loop(
+    program: &ResidualProgram,
+    caller: usize,
+    unit: &super::super::lane_unit::Unit,
+    header: usize,
+) -> (ir::Function, &'static [*const (); LaneHelper::COUNT]) {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     let region = lower(
@@ -208,11 +59,15 @@ fn assert_entry_projection_admitted(
         true,
     )
     .expect("capture loop region");
-    let function = region.function;
-    let cfg = cranelift_codegen::flowgraph::ControlFlowGraph::with_function(&function);
-    let dom = cranelift_codegen::dominator_tree::DominatorTree::with_function(&function, &cfg);
-    let mut loops = cranelift_codegen::loop_analysis::LoopAnalysis::new();
-    loops.compute(&function, &cfg, &dom);
+    (region.function, addresses)
+}
+
+fn assert_capture_projection_count(
+    function: &ir::Function,
+    loops: &cranelift_codegen::loop_analysis::LoopAnalysis,
+    addresses: &[*const (); LaneHelper::COUNT],
+    captures: usize,
+) {
     let calls = capture_calls(
         &function,
         addresses[LaneHelper::FunctionCapture as usize] as usize,
@@ -228,6 +83,13 @@ fn assert_entry_projection_admitted(
             "capture admission must precede the loop"
         );
     }
+}
+
+fn assert_loop_body_admits_capture(
+    function: &ir::Function,
+    cfg: &cranelift_codegen::flowgraph::ControlFlowGraph,
+    loops: &cranelift_codegen::loop_analysis::LoopAnalysis,
+) {
     let body: Vec<_> = function
         .layout
         .blocks()
@@ -408,101 +270,6 @@ fn assert_relation_capture_throws(source: &str, operator: &str, reversed: bool) 
     }
 }
 
-#[test]
-fn relation_capture_entry_preserves_noninteger_values_and_effects() {
-    for (operator, strict) in [("==", false), ("===", true)] {
-        for reversed in [false, true] {
-            let comparison = if reversed {
-                format!("limit{operator}this.bits")
-            } else {
-                format!("this.bits{operator}limit")
-            };
-            let source = relation_capture_source(&comparison, operator, strict);
-            assert_relation_capture_throws(&source, operator, reversed);
-        }
-    }
-}
-
-#[test]
-fn capture_entry_does_not_follow_a_copy_across_a_diamond() {
-    let source = r#"
-        let held=4;const prototype={};prototype.test=function(){return held|0;};
-        function fieldChoice(a,b,flag,count){const first=a,second=b;let n=count|0,result=0;
-            while(n>0){n=(n-1)|0;let selected=first;if(flag)selected=second;
-                if(selected.test())result=(result+1)|0;}return result;}
-        function calleeChoice(a,b,flag,count){const first=a,second=b;let n=count|0,result=0;
-            while(n>0){n=(n-1)|0;let selected=first.test;if(flag)selected=second.test;
-                if(selected())result=(result+1)|0;}return result;}
-    "#;
-    let program = quench_runtime::Engine::specialize(source, "capture-diamond.js").unwrap();
-    let targets = static_call_targets(&program);
-    for name in ["fieldChoice", "calleeChoice"] {
-        let caller = program
-            .functions
-            .iter()
-            .position(|body| {
-                body.header()
-                    .name
-                    .is_some_and(|atom| &program.atoms[atom as usize] == name)
-            })
-            .unwrap();
-        let unit = super::super::lane_unit::unit(
-            &program,
-            caller as u32,
-            program.function(caller),
-            &|function, pc| {
-                targets[function as usize]
-                    .get(pc as usize)
-                    .into_iter()
-                    .flatten()
-                    .copied()
-                    .next()
-                    .map(|function| super::super::lane_unit::CallTarget {
-                        function,
-                        callee: CalleeBinding::Function,
-                    })
-                    .into_iter()
-                    .collect()
-            },
-            &|id| program.function_get(id as usize),
-        )
-        .unwrap();
-        assert_eq!(
-            unit.frames.len(),
-            1,
-            "exercise an actual inline marker: {name}"
-        );
-        let loops = local_loops(
-            &unit,
-            &program.constants,
-            0,
-            &vec![None; unit.instructions.len()],
-            &Default::default(),
-        );
-        assert!(!loops.is_empty(), "exercise an eligible loop: {name}");
-        let reads = invariant_reads(
-            &program,
-            &unit,
-            &loops,
-            &vec![None; unit.instructions.len()],
-            &|_| false,
-            &Default::default(),
-        );
-        assert!(
-            !reads
-                .values()
-                .flatten()
-                .any(|read| unit.instructions[read.pc].op().is_load_capture()
-                    && matches!(
-                        unit.origins[read.pc],
-                        super::super::lane_unit::Origin::Inlined { .. }
-                    )),
-            "a skipped copy cannot prove the closure environment: {name}\n{}",
-            program.disassemble()
-        );
-    }
-}
-
 /// The capture-entry program of `capture_entry_preserves_distinct_environments_and_mutations`, as CommonJS admits it.
 fn capture_entry_source() -> String {
     let source = r#"
@@ -535,54 +302,6 @@ fn capture_entry_source() -> String {
     source
 }
 
-#[test]
-fn capture_entry_preserves_distinct_environments_and_mutations() {
-    let source = capture_entry_source();
-    for typescript in [false, true] {
-        let program = if typescript {
-            quench_runtime::Engine::specialize_typescript(&source, "capture-entry.cts")
-        } else {
-            quench_runtime::Engine::specialize(&source, "capture-entry.cjs")
-        }
-        .unwrap();
-        {
-            // Exercise the linked unit/inliner path too: execution through
-            // the dynamic VM alone need not select the same region entries.
-            let module = crate::api::lower_native_js_module(&program, "capture_entry").unwrap();
-            let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-            for function in module.functions {
-                if let crate::native_object::NativeFunction::Definition { function, .. } = function
-                {
-                    quench_runtime::vm::jit_backend::compile_function(
-                        function,
-                        &*isa,
-                        None,
-                        |_, _| Ok(()),
-                    )
-                    .unwrap();
-                }
-            }
-        }
-        for mode in [
-            quench_runtime::ExecutionMode::Interpreted,
-            quench_runtime::ExecutionMode::Compiled,
-        ] {
-            let mut vm =
-                quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-            vm.set_execution_mode(mode);
-            #[cfg(not(quench_profiled))]
-            vm.programs.enable_js_jit_diagnostics();
-            vm.programs.enable_js_lane_methods();
-            let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-            assert_eq!(
-                error.thrown_value(),
-                Some(Value::integer(42)),
-                "{mode:?}: {error}"
-            );
-        }
-    }
-}
-
 /// The register-file base a comparison test's window starts at.
 const COMPARISON_FRAME: usize = quench_runtime::vm::register_file::FRAME_CONTEXT;
 // A window with its header (the receiver `UNDEFINED`, no captures) below register 0, as a body's entry reads it.
@@ -603,83 +322,6 @@ fn comparison_framed(registers: usize) -> Vec<Value> {
         );
     }
     words
-}
-
-#[test]
-fn comparison_boolean_proofs_survive_branch_joins() {
-    let program = quench_runtime::Engine::specialize(
-        "function predicate(x){let result;if(x<0)result=x===-1;else result=x===1;if(result)return 7;return 9;}",
-        "boolean-join.js").unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        1,
-        program.function(1),
-        &|_, _| Vec::new(),
-        &|_| None,
-    )
-    .unwrap();
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-        &[],
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Full,
-        Completion::Body,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    let code =
-        compile_native_function(region.function, &*isa, usize::MAX, CodeMemory::new).unwrap();
-    // SAFETY: the lowered function uses the shared lane-entry ABI and only live frame/register storage.
-    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
-    let mut frame = super::super::BodyRunContext::new();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    frame.dispatch.refresh_object_bases(&vm);
-    frame.dispatch.bind_native_storage(&mut vm);
-    frame.context.adapter_payload = (&mut frame.dispatch as *mut JsStepDispatch).cast();
-    for input in [-2.0, -1.0, 0.0, 1.0, 2.0] {
-        let mut registers = comparison_framed(usize::from(unit.caller_registers));
-        registers[COMPARISON_FRAME] = Value::number(input);
-        let window = unsafe { registers.as_mut_ptr().add(COMPARISON_FRAME) };
-        let BodyReturn {
-            status,
-            value: word,
-        } = unsafe {
-            entry(
-                &mut frame.context,
-                Value::UNDEFINED.to_bits(),
-                0,
-                window.cast(),
-            )
-        };
-        assert_eq!(
-            status, LANE_BODY_RETURNED,
-            "comparison result must continue natively: {input}, stopped at {word}"
-        );
-        assert_eq!(
-            Value::from_bits(word),
-            Value::number(if input == -1.0 || input == 1.0 {
-                7.0
-            } else {
-                9.0
-            })
-        );
-    }
-    assert_recovering_numbers_leave(entry, &mut frame, usize::from(unit.caller_registers));
 }
 
 /// Runs the numbers an int32 entry does not take (`-0`, infinities and NaN) through `entry`: each recovers before any guest
@@ -717,90 +359,6 @@ fn assert_recovering_numbers_leave(
     }
 }
 
-#[test]
-fn native_to_int32_keeps_number_inputs_unboxed_and_misses_exactly() {
-    let program = quench_runtime::Engine::specialize(
-        "function words(x){x=x|0;return x|0;}",
-        "unboxed-word-input.js",
-    )
-    .unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        1,
-        program.function(1),
-        &|_, _| Vec::new(),
-        &|_| None,
-    )
-    .unwrap();
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-        &[],
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Full,
-        Completion::Number,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    assert_eq!(region.number_result, Some(NativeNumberResult::Int32));
-    for instruction in region
-        .function
-        .layout
-        .blocks()
-        .flat_map(|block| region.function.layout.block_insts(block))
-    {
-        if region.function.dfg.insts[instruction].opcode() == ir::Opcode::Bitcast {
-            let result = region.function.dfg.first_result(instruction);
-            assert_ne!(
-                region.function.dfg.value_type(result),
-                types::I64,
-                "int32 result must not round trip through f64"
-            );
-        }
-    }
-    let code =
-        compile_native_function(region.function, &*isa, usize::MAX, CodeMemory::new).unwrap();
-    // SAFETY: the region has the lane body ABI and borrows one tagged Number.
-    let entry = unsafe { std::mem::transmute::<*mut u8, super::super::BodyEntry>(code.pointer()) };
-    let interrupt = quench_runtime::ExecutionInterrupt::default();
-    let mut context = CallContext::interrupt_only(&interrupt);
-    for number in int32_samples() {
-        let input = [Value::number(number).to_bits()];
-        let BodyReturn { status, value: out } =
-            unsafe { entry(&mut context, 0, 0, input.as_ptr()) };
-        if number.abs() < EXACT_I64_TRUNCATION_LIMIT {
-            assert_eq!(status, 0, "{number:?}");
-            assert_eq!(
-                out,
-                u64::from(quench_runtime::value::number_to_u32(number)),
-                "{number:?}"
-            );
-        } else {
-            assert_eq!(i64::from(status), NUMBER_ENTRY_MISS, "{number:?}");
-            assert_eq!(out, 0, "miss may not publish a result");
-        }
-        assert_eq!(
-            input[0],
-            Value::number(number).to_bits(),
-            "borrowed Number is never canonicalized in place"
-        );
-    }
-}
-
 /// The Numbers the native-to-int32 check runs: the boundary values, then 256 pseudo-random bit patterns.
 fn int32_samples() -> impl Iterator<Item = f64> {
     let boundary = [
@@ -834,42 +392,4 @@ fn int32_samples() -> impl Iterator<Item = f64> {
         random ^= random << 17;
         f64::from_bits(random)
     }))
-}
-
-#[test]
-fn a_masked_index_reads_the_element_it_names_whatever_the_array_length() {
-    // `i & 255` is at most 255: a 256-element array proves every access at the loop's entry, and a
-    // 16-element one fails that entry compare on every entry. Its loop runs interpreted, not wrong.
-    let source = r#"
-        function sum(arr, n) { let a = 0; for (let i = 0; i < n; i++) { a = (a + arr[i & 255].v) | 0; } return a; }
-        const big = []; for (let i = 0; i < 256; i++) big.push({ v: i });
-        const small = []; for (let i = 0; i < 16; i++) small.push({ v: i });
-        for (let warm = 0; warm < 96; warm++) { sum(big, 256); sum(small, 10); }
-        if (sum(big, 256) !== 32640) throw 'big';
-        if (sum(big, 300) !== 33586) throw 'wrapped';
-        if (sum(small, 10) !== 45) throw 'small';
-        if (sum(small, 0) !== 0) throw 'empty';
-        throw 42;
-    "#;
-    let source = format!(
-        "(function(exports,require,module,__filename,__dirname){{{source}}})(undefined,undefined,undefined,undefined,undefined);"
-    );
-    let program = quench_runtime::Engine::specialize(&source, "masked-index.cjs").unwrap();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm =
-            quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-        vm.set_execution_mode(mode);
-        #[cfg(not(quench_profiled))]
-        vm.programs.enable_js_jit_diagnostics();
-        vm.programs.enable_js_lane_methods();
-        let error = quench_runtime::test_support::execute(&mut vm, &program).unwrap_err();
-        assert_eq!(
-            error.thrown_value(),
-            Some(Value::integer(42)),
-            "{mode:?}: {error}"
-        );
-    }
 }

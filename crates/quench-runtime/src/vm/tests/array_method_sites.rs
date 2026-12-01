@@ -2,14 +2,8 @@
 
 use super::*;
 
-#[test]
-fn lane_array_and_function_method_reads_follow_their_holder_hint() {
-    // An array's or function's method read its prototype answered keeps that read as its record's
-    // hint (`Vm::holder_hint_hit`): an array moved to another prototype, the method replaced,
-    // deleted (Object.prototype's then answers) and restored, an own method shadowing it, and
-    // Function.prototype.call replaced and shadowed each read what the receiver in hand inherits.
-    // Expected value is Node's.
-    let source = r#"
+/// The `source` text of `lane_array_and_function_method_reads_follow_their_holder_hint`.
+const LANE_ARRAY_AND_FUNCTION_METHOD_READS_FOLLOW_THEIR_HOLDER_HINT_SOURCE: &str = r#"
       var out = [];
       function put() { for (var k = 0; k < arguments.length; k++) out[out.length] = arguments[k]; }
       function readPush(a) { return a.push; }
@@ -43,6 +37,15 @@ fn lane_array_and_function_method_reads_follow_their_holder_hint() {
       put(readCall(ownCall), readCall(id) === savedCall);
       print(out.join("|"));
     "#;
+
+#[test]
+fn lane_array_and_function_method_reads_follow_their_holder_hint() {
+    // An array's or function's method read its prototype answered keeps that read as its record's
+    // hint (`Vm::holder_hint_hit`): an array moved to another prototype, the method replaced,
+    // deleted (Object.prototype's then answers) and restored, an own method shadowing it, and
+    // Function.prototype.call replaced and shadowed each read what the receiver in hand inherits.
+    // Expected value is Node's.
+    let source = LANE_ARRAY_AND_FUNCTION_METHOD_READS_FOLLOW_THEIR_HOLDER_HINT_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program = Engine::specialize(

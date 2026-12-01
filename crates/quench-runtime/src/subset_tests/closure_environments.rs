@@ -53,15 +53,8 @@ print(out.join("|"));
     assert_eq!(output(source), ["t01,t02,t03|3|t03|true|x|t11,t12,t13|3|t13|true|x|t21,t22,t23|3|t23|true|x|4|10|4|from getter".to_string()]);
 }
 
-#[test]
-fn try_finally_bodies_keep_registers_only_activations() {
-    // A `try`/`finally` whose protected blocks never return emits no return path through
-    // the finalizer (`finally_return_path`); one that returns keeps the path but names it in
-    // no handler outside a generator, so its completion slot moves into a register. Either
-    // body reaches no local and runs as a registers-only activation; returns, nested
-    // finalizers, `catch`, loop exits and a generator's `return()` still run each finalizer
-    // once.
-    let source = r#"
+/// The `source` text of `try_finally_bodies_keep_registers_only_activations`.
+const TRY_FINALLY_BODIES_KEEP_REGISTERS_ONLY_ACTIVATIONS_SOURCE: &str = r#"
 const out = [];
 const desc = { value: undefined, configurable: true };
 function install(target, v) {
@@ -87,6 +80,16 @@ function loop(n) { let s = 0; for (let i = 0; i < n; i++) { try { if (i === 2) c
 out.push(loop(6));
 print(out.join(","));
 "#;
+
+#[test]
+fn try_finally_bodies_keep_registers_only_activations() {
+    // A `try`/`finally` whose protected blocks never return emits no return path through
+    // the finalizer (`finally_return_path`); one that returns keeps the path but names it in
+    // no handler outside a generator, so its completion slot moves into a register. Either
+    // body reaches no local and runs as a registers-only activation; returns, nested
+    // finalizers, `catch`, loop exits and a generator's `return()` still run each finalizer
+    // once.
+    let source = TRY_FINALLY_BODIES_KEEP_REGISTERS_ONLY_ACTIVATIONS_SOURCE;
     let program = Engine::specialize(source, "finally-paths.js").unwrap();
     program.compile_released();
     // `install` never returns from its `try`; `early` does, through the finalizer's return
@@ -104,13 +107,8 @@ print(out.join(","));
     );
 }
 
-#[test]
-fn iteration_copies_run_in_environment_activations() {
-    // A loop whose block bindings a closure captures copies its environment each iteration
-    // (`CloneEnv`); an arrow making such closures still runs as an environment activation
-    // (`clone_environment_of`), each closure keeping its iteration's bindings while all
-    // share the function-level ones, as a frame's copies do.
-    let source = r#"
+/// The `source` text of `iteration_copies_run_in_environment_activations`.
+const ITERATION_COPIES_RUN_IN_ENVIRONMENT_ACTIVATIONS_SOURCE: &str = r#"
 const out = [];
 // Each iteration's closure keeps its own block bindings; all share the function-level one.
 const collect = (items) => {
@@ -156,6 +154,14 @@ const nested = (rows) => {
 for (let round = 0; round < 3; round++) out.push(nested([[1, 2], [3]]), nested([[1, 2, 3, 4]]));
 print(out.join("|"));
 "#;
+
+#[test]
+fn iteration_copies_run_in_environment_activations() {
+    // A loop whose block bindings a closure captures copies its environment each iteration
+    // (`CloneEnv`); an arrow making such closures still runs as an environment activation
+    // (`clone_environment_of`), each closure keeping its iteration's bindings while all
+    // share the function-level ones, as a frame's copies do.
+    let source = ITERATION_COPIES_RUN_IN_ENVIRONMENT_ACTIVATIONS_SOURCE;
     let program = Engine::specialize(source, "iteration-copies.js").unwrap();
     program.compile_released();
     let collect = &program.functions[1];
@@ -174,16 +180,8 @@ print(out.join("|"));
     );
 }
 
-#[test]
-fn closure_making_functions_with_parameters_in_registers_run_as_environment_activations() {
-    // A function that makes closures and loops keeps the parameters none of its closures
-    // names in registers (`Compiler::promoted_local_plan`'s `parameters_only`), parameter `k`
-    // in register `k` (`Function::parameters_promoted_in_place`). It still runs as an
-    // environment activation (`CallPlan::environment_activation`, one-frame-one-call.md F6),
-    // its call filling those registers: missing arguments are `undefined`, a parameter
-    // written in the loop keeps its register, a throw leaves through the caller, and legacy
-    // reflection sees the values passed.
-    let source = r#"
+/// The `source` text of `closure_making_functions_with_parameters_in_registers_run_as_environment_activations`.
+const CLOSURE_MAKING_FUNCTIONS_WITH_PARAMETERS_IN_REGISTERS_RUN_AS_ENVIRONMENT_ACTIVATIONS_SOURCE: &str = r#"
 "use strict";
 const out = [];
 function scan(list, key) {
@@ -202,6 +200,18 @@ for (let round = 0; round < 3; round++) {
 }
 print(out.join("|"));
 "#;
+
+#[test]
+fn closure_making_functions_with_parameters_in_registers_run_as_environment_activations() {
+    // A function that makes closures and loops keeps the parameters none of its closures
+    // names in registers (`Compiler::promoted_local_plan`'s `parameters_only`), parameter `k`
+    // in register `k` (`Function::parameters_promoted_in_place`). It still runs as an
+    // environment activation (`CallPlan::environment_activation`, one-frame-one-call.md F6),
+    // its call filling those registers: missing arguments are `undefined`, a parameter
+    // written in the loop keeps its register, a throw leaves through the caller, and legacy
+    // reflection sees the values passed.
+    let source =
+        CLOSURE_MAKING_FUNCTIONS_WITH_PARAMETERS_IN_REGISTERS_RUN_AS_ENVIRONMENT_ACTIVATIONS_SOURCE;
     let program = Engine::specialize(source, "parameters-in-registers.js").unwrap();
     program.compile_released();
     let scan = &program.functions[1];
@@ -221,15 +231,8 @@ print(out.join("|"));
     assert_eq!(output(sloppy), ["2550,2600"]);
 }
 
-#[test]
-fn arguments_passed_last_inside_try_statements_keep_their_values() {
-    // A body that passes its `arguments` object on inside a `try` (mobx's action wrappers:
-    // `try { return run(this, arguments) } finally { … }`) keeps its passed values and makes the
-    // object at the pass (`KeptArguments::Passes`), since `arguments_passed_last` traces handler
-    // edges (one-frame-one-call.md F6 (d)). A read of the binding a handler may run after the
-    // pass (`late`) still declines; one before any pass (`early`, whose pass is in its `catch`)
-    // keeps. The expected output is Node's.
-    let source = r#"
+/// The `source` text of `arguments_passed_last_inside_try_statements_keep_their_values`.
+const ARGUMENTS_PASSED_LAST_INSIDE_TRY_STATEMENTS_KEEP_THEIR_VALUES_SOURCE: &str = r#"
 var depth = 0, out = [];
 function wrap() { depth++; try { return run(this, arguments); } finally { depth--; } }
 function late() { try { return run(this, arguments); } catch (e) { return "late:" + arguments.length; } }
@@ -242,6 +245,16 @@ out.push(total, depth, early(1), late(1, 2), late("boom", 2));
 try { wrap("boom"); } catch (e) { out.push(e.message, depth); }
 print(out.join("|"));
 "#;
+
+#[test]
+fn arguments_passed_last_inside_try_statements_keep_their_values() {
+    // A body that passes its `arguments` object on inside a `try` (mobx's action wrappers:
+    // `try { return run(this, arguments) } finally { … }`) keeps its passed values and makes the
+    // object at the pass (`KeptArguments::Passes`), since `arguments_passed_last` traces handler
+    // edges (one-frame-one-call.md F6 (d)). A read of the binding a handler may run after the
+    // pass (`late`) still declines; one before any pass (`early`, whose pass is in its `catch`)
+    // keeps. The expected output is Node's.
+    let source = ARGUMENTS_PASSED_LAST_INSIDE_TRY_STATEMENTS_KEEP_THEIR_VALUES_SOURCE;
     let program = Engine::specialize(source, "arguments-passed-in-try.js").unwrap();
     program.compile_released();
     let named = |name: &str| {
@@ -272,13 +285,8 @@ print(out.join("|"));
     assert_eq!(output(source), ["90900|0|ok|3|late:2|boom|0"]);
 }
 
-#[test]
-fn closure_making_arrows_run_as_environment_activations_with_their_lexical_this() {
-    // An arrow that makes closures runs as an environment activation
-    // (`CallPlan::environment_activation`) whose `this` is its environment's; its
-    // closures find that `this`, its captured parameters and locals as a frame's would,
-    // and a throw or a recursive call leaves the activation as the frame it would be.
-    let source = r#"
+/// The `source` text of `closure_making_arrows_run_as_environment_activations_with_their_lexical_this`.
+const CLOSURE_MAKING_ARROWS_RUN_AS_ENVIRONMENT_ACTIVATIONS_WITH_THEIR_LEXICAL_THIS_SOURCE: &str = r#"
 const out = [];
 const obj = {
   v: 3,
@@ -321,6 +329,15 @@ const tdz = (x) => { let y = x; const r = () => y; y += 1; return r(); };
 let t = 0; for (let i = 0; i < 5000; i++) t += tdz(i); out.push(t);
 print(out.join(" "));
 "#;
+
+#[test]
+fn closure_making_arrows_run_as_environment_activations_with_their_lexical_this() {
+    // An arrow that makes closures runs as an environment activation
+    // (`CallPlan::environment_activation`) whose `this` is its environment's; its
+    // closures find that `this`, its captured parameters and locals as a frame's would,
+    // and a throw or a recursive call leaves the activation as the frame it would be.
+    let source =
+        CLOSURE_MAKING_ARROWS_RUN_AS_ENVIRONMENT_ACTIVATIONS_WITH_THEIR_LEXICAL_THIS_SOURCE;
     assert_eq!(
         output(source),
         ["3,4,5,6 14 12 e7 610 1500500 2 object 3 12502500"]

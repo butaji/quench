@@ -2,14 +2,8 @@
 
 use super::*;
 
-#[test]
-fn capture_update_calls_keep_closure_semantics() {
-    // A capture's int32 update by a constant runs its generated rows, and a plain call of a capture
-    // leaf whose body is that update and its return runs the call: the int32 wrap both ways, extra
-    // values and a receiver, a returned call, shared captures, recreated closures, captures holding
-    // other values, a call in the binding's TDZ, a const binding and an arrow keep closure semantics.
-    // Expected value is Node's (v22).
-    let source = r#"
+/// The `source` text of `capture_update_calls_keep_closure_semantics`.
+const CAPTURE_UPDATE_CALLS_KEEP_CLOSURE_SEMANTICS_SOURCE: &str = r#"
       var out = [];
       function counter(start) { var c = start; return function () { c = (c + 1) | 0; return c; }; }
       function down(start) { var c = start; return function () { c = (c - 3) | 0; return c; }; }
@@ -64,6 +58,15 @@ fn capture_update_calls_keep_closure_semantics() {
       out.push(n, quiet());
       print(out.join("|"));
     "#;
+
+#[test]
+fn capture_update_calls_keep_closure_semantics() {
+    // A capture's int32 update by a constant runs its generated rows, and a plain call of a capture
+    // leaf whose body is that update and its return runs the call: the int32 wrap both ways, extra
+    // values and a receiver, a returned call, shared captures, recreated closures, captures holding
+    // other values, a call in the binding's TDZ, a const binding and an arrow keep closure semantics.
+    // Expected value is Node's (v22).
+    let source = CAPTURE_UPDATE_CALLS_KEEP_CLOSURE_SEMANTICS_SOURCE;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     let program =

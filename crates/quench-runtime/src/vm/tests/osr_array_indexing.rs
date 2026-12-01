@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 fn shared_osr_int32_element_scans_keep_nested_loop_results() {
     // A nested loop reads arrays entry scanned to hold only `i32`s, without a tag guard
@@ -40,13 +54,8 @@ print(h + " " + out.slice(-6).join(","));
     }
 }
 
-#[test]
-fn shared_osr_indexes_arrays_the_loop_loads() {
-    // `row` is an array the loop reads from `m` each iteration: each access reads it from
-    // its record (`LoopRegion::dynamic_arrays`). A hole, a frozen row, a copied row, a row
-    // that is a plain object and one with an indexed descriptor each leave for the lane at
-    // the access; results match Node.
-    let source = r#"
+/// The program source of `shared_osr_indexes_arrays_the_loop_loads`.
+const SHARED_OSR_INDEXES_ARRAYS_THE_LOOP_LOADS_SOURCE: &str = r#"
 function run(m, n) {
   var s = 0;
   for (var k = 0; k < n; k++) {
@@ -73,6 +82,14 @@ for (var r = 0; r < 300; r++) {
 }
 print(out.slice(-3).join(" ") + " | " + out[100] + " " + out[200] + " " + out[210] + " " + out[220] + " " + out[230] + " " + out[240]);
     "#;
+
+#[test]
+fn shared_osr_indexes_arrays_the_loop_loads() {
+    // `row` is an array the loop reads from `m` each iteration: each access reads it from
+    // its record (`LoopRegion::dynamic_arrays`). A hole, a frozen row, a copied row, a row
+    // that is a plain object and one with an indexed descriptor each leave for the lane at
+    // the access; results match Node.
+    let source = SHARED_OSR_INDEXES_ARRAYS_THE_LOOP_LOADS_SOURCE;
     let expected = [
         "550356:5,290,546,248 550356:5,290,546,248 550356:5,290,546,248 | 550356:5,290,546,248 550356:5,290,546,248 417687:5,290,2,248 552156:5,290,546,254 550656:5,290,546,248 495609:5,773,546,248",
     ];
@@ -123,12 +140,8 @@ fn shared_osr_indexes_the_row_a_loop_reads_each_iteration() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_indexes_arrays_that_field_reads_give() {
-    // Each iteration reads the arrays from fields of `this` and of an argument, then reads
-    // and stores their elements: the arrays are those the fields held at entry.
-    let source = r#"
+/// The program source of `shared_osr_indexes_arrays_that_field_reads_give`.
+const SHARED_OSR_INDEXES_ARRAYS_THAT_FIELD_READS_GIVE_SOURCE: &str = r#"
       function B(n) { this.arr = []; for (var k = 0; k < n; k++) this.arr.push(k & 255); }
       B.prototype.mix = function mix(w, n) {
         var s = 0;
@@ -144,17 +157,15 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
       for (var r = 0; r < 300; r++) t = (t + x.mix(y, 3000)) | 0;
       print(t + " " + y.arr[17] + " " + y.arr[2999]);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_indexes_arrays_that_field_reads_give() {
+    // Each iteration reads the arrays from fields of `this` and of an argument, then reads
+    // and stores their elements: the arrays are those the fields held at entry.
+    let source = SHARED_OSR_INDEXES_ARRAYS_THAT_FIELD_READS_GIVE_SOURCE;
     let program = Engine::specialize(source, "osr-field-arrays.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "mix")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "mix");
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
