@@ -119,7 +119,37 @@ impl FunctionCompiler<'_, '_> {
         for case in &item.cases {
             self.emit_hoisted(&case.consequent);
         }
+        let (case_edges, dense_edges, no_match) =
+            self.switch_case_edges(item, typeof_operand, discriminant_binding);
+        self.push_control(ControlKind::Switch, None);
+        let mut targets = Vec::with_capacity(item.cases.len());
+        for case in &item.cases {
+            targets.push(self.code.len() as u32);
+            self.statements(&case.consequent);
+        }
+        let control = self.controls.pop().unwrap();
+        let end = self.code.len() as u32;
+        for (edge, target) in case_edges.into_iter().zip(&targets) {
+            if let Some(edge) = edge {
+                self.patch_to(edge, *target);
+            }
+        }
+        self.patch_switch_fallbacks(item, &targets, no_match, dense_edges, end);
+        self.patch_edges(&control.breaks, end);
+        self.resolve_control_destinations(&control, end, None);
+        self.pop_lexical_scope();
+    }
+
+    /// The case edges of a switch's tests: its string cases, its dense integer labels, or its
+    /// comparisons, with the dense edges and the edge taken when no case matches.
+    fn switch_case_edges(
+        &mut self,
+        item: &SwitchStatement<'_>,
+        typeof_operand: Option<&Expression<'_>>,
+        discriminant_binding: Atom,
+    ) -> (Vec<Option<usize>>, Vec<(usize, Option<usize>)>, usize) {
         let mut case_edges = Vec::with_capacity(item.cases.len());
+        let mut dense_edges = Vec::new();
         let string_cases = typeof_operand
             .is_none()
             .then(|| Self::string_switch_cases(item))
@@ -128,7 +158,6 @@ impl FunctionCompiler<'_, '_> {
             .is_none()
             .then(|| Self::dense_int_switch_labels(item))
             .flatten();
-        let mut dense_edges = Vec::new();
         let no_match = if let Some(strings) = string_cases {
             let (edges, no_match) = self.string_case_edges(item, strings, discriminant_binding);
             case_edges = edges;
@@ -147,19 +176,19 @@ impl FunctionCompiler<'_, '_> {
             case_edges = edges;
             no_match
         };
-        self.push_control(ControlKind::Switch, None);
-        let mut targets = Vec::with_capacity(item.cases.len());
-        for case in &item.cases {
-            targets.push(self.code.len() as u32);
-            self.statements(&case.consequent);
-        }
-        let control = self.controls.pop().unwrap();
-        let end = self.code.len() as u32;
-        for (edge, target) in case_edges.into_iter().zip(&targets) {
-            if let Some(edge) = edge {
-                self.patch_to(edge, *target);
-            }
-        }
+        (case_edges, dense_edges, no_match)
+    }
+
+    /// Patches the edge taken when no case matches and the dense edges to their cases: the
+    /// `default` case when there is one, else the switch's end.
+    fn patch_switch_fallbacks(
+        &mut self,
+        item: &SwitchStatement<'_>,
+        targets: &[u32],
+        no_match: usize,
+        dense_edges: Vec<(usize, Option<usize>)>,
+        end: u32,
+    ) {
         let fallback = item
             .cases
             .iter()
@@ -169,9 +198,6 @@ impl FunctionCompiler<'_, '_> {
         for (edge, case) in dense_edges {
             self.patch_to(edge, case.map_or(fallback, |case| targets[case]));
         }
-        self.patch_edges(&control.breaks, end);
-        self.resolve_control_destinations(&control, end, None);
-        self.pop_lexical_scope();
     }
 
     /// The case edges of a switch whose every test is a string literal: one selector finds the

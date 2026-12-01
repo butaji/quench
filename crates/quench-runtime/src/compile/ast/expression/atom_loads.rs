@@ -116,12 +116,7 @@ impl FunctionCompiler<'_, '_> {
             && let Some(slot) = self.local_slots.get(&atom).copied()
         {
             if let Some(register) = self.local_register(atom) {
-                if last_operand || !self.local_is_clobbered(atom) {
-                    return Some(register);
-                }
-                let copy = self.reg();
-                self.emit(Op::Move, copy, register, 0, 0);
-                return Some(copy);
+                return Some(self.copy_unless_clobbered(atom, register, last_operand));
             }
             let dst = self.reg();
             if self.reads_own_callee(atom) {
@@ -137,6 +132,22 @@ impl FunctionCompiler<'_, '_> {
         } else {
             None
         }
+    }
+
+    /// The register a read of the local `atom` in `register` takes its value from: `register`
+    /// itself when the read is the last operand or `atom` is not clobbered, else a copy of it.
+    fn copy_unless_clobbered(
+        &mut self,
+        atom: Atom,
+        register: Register,
+        last_operand: bool,
+    ) -> Register {
+        if last_operand || !self.local_is_clobbered(atom) {
+            return register;
+        }
+        let copy = self.reg();
+        self.emit(Op::Move, copy, register, 0, 0);
+        copy
     }
 
     /// Whether a read of `atom` is a read of the function's own name binding

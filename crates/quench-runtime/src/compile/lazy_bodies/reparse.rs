@@ -151,13 +151,7 @@ pub(in crate::compile) fn reparse<'a>(
     // The bodies inside whose free names and ends a parse before found are skipped unread: a
     // body nested deep is otherwise read again by each function around it that compiles.
     let mut known = rustc_hash::FxHashMap::default();
-    let (names, recorded) = match nesting {
-        Nesting::Parse(found, direct) => {
-            extend_known(&mut known, found, text, offset, delta);
-            (Some(FreeNameCheck::new(found, delta, direct)), None)
-        }
-        Nesting::Recorded(starts) => (None, Some(starts)),
-    };
+    let (names, recorded) = nesting_parts(nesting, text, offset, delta, &mut known);
     let skip = |start: u32| known.get(&start).copied();
     let lazy_from = names.is_some().then_some(offset + 1);
     let names = std::cell::RefCell::new(names);
@@ -189,11 +183,60 @@ pub(in crate::compile) fn reparse<'a>(
     let skim = lazy_from
         .filter(|_| !checks)
         .map(|_| unsafe { oxc_parser::LazyBodySkim::new(&mut skim) });
+    let (mut parsed, declared) = parse_reparsed(
+        allocator,
+        text,
+        source_type,
+        lazy_from,
+        check,
+        skim,
+        skips,
+        saved_names,
+    );
+    stand_in_if_recorded(
+        allocator,
+        &mut parsed.program,
+        recorded,
+        (offset, delta),
+        text.len(),
+    );
+    finish_reparse(parsed, declared, delta)
+}
+
+/// The free names a parse checks against (`FreeNameCheck`), or the starts a replay released
+/// (`Nesting::Recorded`), with the bodies `found` holds inside `text` joining `known`.
+fn nesting_parts<'s>(
+    nesting: Nesting<'s>,
+    text: &str,
+    offset: u32,
+    delta: u32,
+    known: &mut rustc_hash::FxHashMap<u32, u32>,
+) -> (Option<FreeNameCheck<'s>>, Option<&'s FxHashSet<u32>>) {
+    match nesting {
+        Nesting::Parse(found, direct) => {
+            extend_known(known, found, text, offset, delta);
+            (Some(FreeNameCheck::new(found, delta, direct)), None)
+        }
+        Nesting::Recorded(starts) => (None, Some(starts)),
+    }
+}
+
+/// The parse of a function's text again with its lazy-body hooks, and the types it declares.
+fn parse_reparsed<'a>(
+    allocator: &'a Allocator,
+    text: &'a str,
+    source_type: SourceType,
+    lazy_from: Option<u32>,
+    check: Option<oxc_parser::LazyBodyCheck>,
+    skim: Option<oxc_parser::LazyBodySkim>,
+    skip: Option<oxc_parser::LazyBodySkip>,
+    saved_names: Option<std::rc::Rc<[crate::bytecode::SavedTypeName]>>,
+) -> (oxc_parser::ParserReturn<'a>, crate::bytecode::DeclaredTypes) {
     let mut declared = crate::bytecode::DeclaredTypes {
         type_names: saved_names,
         ..Default::default()
     };
-    let mut parsed = parse(
+    let parsed = parse(
         allocator,
         text,
         source_type,
@@ -203,19 +246,29 @@ pub(in crate::compile) fn reparse<'a>(
         false,
         false,
         crate::compile::annex_b_targets::Recognize::All,
-        skips,
+        skip,
         Some(&mut declared),
     );
+    (parsed, declared)
+}
+
+/// `stand_in_recorded` for the starts a replay released, when the parse was given them.
+fn stand_in_if_recorded<'a>(
+    allocator: &'a Allocator,
+    program: &mut Program<'a>,
+    recorded: Option<&FxHashSet<u32>>,
+    (offset, delta): (u32, u32),
+    len: usize,
+) {
     if let Some(starts) = recorded {
         stand_in_recorded(
             allocator,
-            &mut parsed.program,
+            program,
             starts.iter().copied(),
             (offset, delta),
-            text.len(),
+            len,
         );
     }
-    finish_reparse(parsed, declared, delta)
 }
 
 /// The bodies of `found` that lie in `text` (a function at `offset`, `delta` past its place in the

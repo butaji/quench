@@ -64,17 +64,7 @@ impl FunctionCompiler<'_, '_> {
         let after_next_error = self.emit(Op::Jump, 0, 0, 0, 0);
         let next_error_target = self.code.len() as u32;
         let error_atom = self.hidden_local("\0quench:iterator-next-error");
-        self.handlers.push(crate::bytecode::Handler {
-            start: next_start,
-            end: next_end,
-            target: next_error_target,
-            slot: self
-                .local_slot(error_atom)
-                .map(crate::bytecode::ThrownValueSlot::Local),
-            return_target: None,
-            return_slot: None,
-            with_depth: self.with_depth,
-        });
+        self.push_local_handler(next_start, next_end, next_error_target, error_atom);
         let original_error = self.load_atom(error_atom);
         let done = self.literal(Constant::Boolean(true));
         self.emit(Op::Move, iterator.done, done, 0, 0);
@@ -153,6 +143,22 @@ impl FunctionCompiler<'_, '_> {
         (Some(return_target), self.local_slot(return_atom))
     }
 
+    /// Pushes a handler over `start..end` that enters `target` with the thrown value in the
+    /// local `error_atom`, with no return path.
+    fn push_local_handler(&mut self, start: u32, end: u32, target: u32, error_atom: Atom) {
+        self.handlers.push(crate::bytecode::Handler {
+            start,
+            end,
+            target,
+            slot: self
+                .local_slot(error_atom)
+                .map(crate::bytecode::ThrownValueSlot::Local),
+            return_target: None,
+            return_slot: None,
+            with_depth: self.with_depth,
+        });
+    }
+
     pub(super) fn end_binding_iterator_protection(
         &mut self,
         iterator: BindingIterator,
@@ -184,17 +190,7 @@ impl FunctionCompiler<'_, '_> {
         let close_normal = self.emit(Op::Jump, 0, 0, 0, 0);
         let ignored_atom = self.hidden_local("\0quench:binding-iterator-close-error");
         let ignored_target = self.code.len() as u32;
-        self.handlers.push(crate::bytecode::Handler {
-            start: close_start,
-            end: close_end,
-            target: ignored_target,
-            slot: self
-                .local_slot(ignored_atom)
-                .map(crate::bytecode::ThrownValueSlot::Local),
-            return_target: None,
-            return_slot: None,
-            with_depth: self.with_depth,
-        });
+        self.push_local_handler(close_start, close_end, ignored_target, ignored_atom);
         let rethrow_target = self.code.len() as u32;
         let original_error = self.load_atom(error_atom);
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);

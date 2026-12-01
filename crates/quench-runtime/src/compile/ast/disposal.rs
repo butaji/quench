@@ -51,6 +51,17 @@ impl FunctionCompiler<'_, '_> {
             .is_some_and(|scope| scope.stack.is_some())
     }
 
+    /// The return path of a finally context: disposes the scopes, returns the context's value,
+    /// and is entered by the context's return edges. Yields its position.
+    fn emit_disposal_return_path(&mut self, context: &FinallyContext) -> u32 {
+        let target = self.code.len() as u32;
+        self.emit_disposal();
+        let value = self.load_atom(context.return_atom);
+        self.emit_return(value);
+        self.patch_edges(&context.return_edges, target);
+        target
+    }
+
     pub(super) fn emit_disposal_scope_exit(
         &mut self,
         start: u32,
@@ -72,14 +83,9 @@ impl FunctionCompiler<'_, '_> {
         self.emit_disposal_with_completion(stack, original_error, asynchronous);
         self.patch(skip_uninitialized_stack);
         self.emit(Op::Throw, original_error, 0, 0, 0);
-        let return_target = context.as_ref().map(|context| {
-            let target = self.code.len() as u32;
-            self.emit_disposal();
-            let value = self.load_atom(context.return_atom);
-            self.emit_return(value);
-            self.patch_edges(&context.return_edges, target);
-            target
-        });
+        let return_target = context
+            .as_ref()
+            .map(|context| self.emit_disposal_return_path(context));
         if let Some(context) = &context {
             self.emit_abrupt_paths(context, Span::default(), |this| this.emit_disposal());
         }

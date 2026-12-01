@@ -2,10 +2,16 @@ use super::CompilerAtoms;
 
 use crate::bytecode::{Function, Op, Traits, WITH_ENTER_BINDING, may_repeat, the_op};
 
+mod dynamic_scopes;
+mod facts;
 mod rewrite;
 use rewrite::{
     remove_unobservable_clones, rewrite_all_locals_to_environment, rewrite_local_ownership,
 };
+
+use dynamic_scopes::*;
+pub(in crate::compile) use dynamic_scopes::{dynamic_name_resolution, dynamic_name_scopes};
+use facts::*;
 
 const ENV_LOCAL_LOAD_OP: Op = the_op(Traits::ENV_LOCAL_LOAD);
 const ENV_LOCAL_STORE_OP: Op = the_op(Traits::ENV_LOCAL_STORE);
@@ -76,93 +82,6 @@ impl FunctionFacts {
             stores: stores.into(),
         }
     }
-}
-
-/// The captures a function's instructions address, as (depth, slot) with the depth counted from
-/// the function itself, each once and in order.
-fn captured_addresses(function: &Function) -> Vec<(u32, u16)> {
-    let mut captures: Vec<(u32, u16)> = function
-        .code
-        .iter()
-        .filter(|instruction| instruction.op().addresses_capture())
-        .map(|instruction| (instruction.capture_depth(), instruction.capture_slot()))
-        .chain(
-            function
-                .wide
-                .iter()
-                .filter(|instruction| instruction.op().addresses_capture())
-                .map(|instruction| (instruction.capture_depth(), instruction.capture_slot())),
-        )
-        .map(|(depth, slot)| (u32::from(depth) + 1, slot))
-        .collect();
-    captures.sort_unstable();
-    captures.dedup();
-    captures
-}
-
-/// The stores of a function's code to a local slot (depth 0) or a capture, as (depth, slot).
-fn local_and_capture_stores(function: &Function) -> Vec<(u32, u16)> {
-    // `code` is the function's instructions (`Function::instructions` widens each); `wide` is an expansion of it.
-    function
-        .code
-        .iter()
-        .filter_map(|instruction| {
-            if writes_local(instruction.op()) {
-                Some((0, u16::try_from(instruction.local_slot()).ok()?))
-            } else if instruction.op() == Op::StoreCapture {
-                Some((
-                    u32::from(instruction.capture_depth()) + 1,
-                    instruction.capture_slot(),
-                ))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// Whether `op` stores to a local slot: an op whose immediate names one and that does not load it.
-fn writes_local(op: Op) -> bool {
-    op.immediate_role() == crate::bytecode::ImmediateRole::LocalSlot
-        && !matches!(op, Op::LoadLocal | Op::LoadLocalPlain | Op::LoadEnvLocal)
-}
-
-/// The slots of `function`'s compiler bindings, which the runtime finds by name in its
-/// environment, so they live there whether or not a closure captures them.
-fn named_environment_slots<'f>(
-    function: &'f Function,
-    atoms: &'f CompilerAtoms<'_>,
-) -> impl Iterator<Item = u16> + 'f {
-    function
-        .local_atoms
-        .iter()
-        .enumerate()
-        .filter(|(_, atom)| {
-            atoms
-                .get(**atom as usize)
-                .is_some_and(crate::bytecode::local_name_requires_environment)
-        })
-        .filter_map(|(slot, _)| u16::try_from(slot).ok())
-}
-
-/// The slots of `function`'s bindings that the runtime finds by name from outside its
-/// activation (`local_name_read_by_name`).
-fn slots_read_by_name<'f>(
-    function: &'f Function,
-    atoms: &'f CompilerAtoms<'_>,
-) -> impl Iterator<Item = u16> + 'f {
-    function
-        .local_atoms
-        .iter()
-        .enumerate()
-        .filter(|(_, atom)| {
-            atoms.get(**atom as usize).is_some_and(|name| {
-                crate::bytecode::local_name_read_by_name(name, || {
-                    function.environment_atoms.contains(*atom)
-                })
-            })
-        })
-        .filter_map(|(slot, _)| u16::try_from(slot).ok())
 }
 
 /// A function's instance initializer (`Function::instance_initializer`), as the program's
@@ -452,75 +371,4 @@ fn has_closure(function: &Function) -> bool {
             .wide
             .iter()
             .any(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
-}
-
-fn ancestor(functions: &[FunctionFacts], mut function: usize, distance: usize) -> Option<usize> {
-    for _ in 0..distance {
-        function = functions.get(function)?.parent? as usize;
-    }
-    Some(function)
-}
-
-/// Functions whose name bindings a dynamic name lookup may consult: those enclosing dynamic
-/// name resolution (`dynamic_scope_ancestors`), whose environments such a lookup walks, and
-/// those it encloses, whose by-name loads no longer resolve statically.
-/// `dynamic` is `dynamic_name_resolution` of `functions`.
-pub(in crate::compile) fn dynamic_name_scopes(
-    functions: &[FunctionFacts],
-    dynamic: &[bool],
-) -> Vec<bool> {
-    let mut reachable = dynamic_scope_ancestors(functions, dynamic);
-    for (id, consults_dynamic) in reachable.iter_mut().enumerate() {
-        let mut current = Some(id);
-        while let Some(function) = current {
-            if dynamic[function] {
-                *consults_dynamic = true;
-                break;
-            }
-            current = functions[function].parent.map(|parent| parent as usize);
-        }
-    }
-    reachable
-}
-
-/// Functions resolving names dynamically themselves: direct eval, by-name resolution, a
-/// `with` statement, or an enclosing function's binding sites.
-pub(in crate::compile) fn dynamic_name_resolution(functions: &[FunctionFacts]) -> Vec<bool> {
-    let inherited_dynamic_scope = inherited_dynamic_scope(functions);
-    functions
-        .iter()
-        .enumerate()
-        .map(|(id, function)| {
-            function.dynamic_access || inherited_dynamic_scope[id] || function.contains_with
-        })
-        .collect()
-}
-
-/// Functions enclosing dynamic name resolution, including a `with` body's by-name
-/// loads, which may denote any ancestor's binding and so need every ancestor's
-/// locals in its environment.
-fn dynamic_scope_ancestors(functions: &[FunctionFacts], dynamic: &[bool]) -> Vec<bool> {
-    let mut unsafe_layout = vec![false; functions.len()];
-    for (id, &is_dynamic) in dynamic.iter().enumerate().take(functions.len()) {
-        if !is_dynamic {
-            continue;
-        }
-        let mut current = Some(id);
-        while let Some(owner) = current {
-            unsafe_layout[owner] = true;
-            current = functions[owner].parent.map(|parent| parent as usize);
-        }
-    }
-    unsafe_layout
-}
-
-fn inherited_dynamic_scope(functions: &[FunctionFacts]) -> Vec<bool> {
-    let mut inherited = vec![false; functions.len()];
-    for (id, function) in functions.iter().enumerate() {
-        let Some(parent) = function.parent.map(|parent| parent as usize) else {
-            continue;
-        };
-        inherited[id] = inherited[parent] || functions[parent].binding_sites;
-    }
-    inherited
 }

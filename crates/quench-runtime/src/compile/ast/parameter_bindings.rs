@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// The binary operator code of `===` (`Binary`'s operand selects it).
+const STRICT_EQUALITY_OPERATOR: u32 = 2;
+
 impl<'a, 'b> FunctionCompiler<'a, 'b> {
     pub(in crate::compile) fn params_from_formals<'c>(
         params: &'c oxc_ast::ast::FormalParameters<'c>,
@@ -177,6 +180,35 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         }
     }
 
+    /// The default of a parameter that its argument left `undefined`: the initializer's value,
+    /// named for an anonymous function bound to an identifier, is stored into `current`.
+    fn emit_parameter_default(
+        &mut self,
+        current: Register,
+        initializer: &oxc_ast::ast::Expression<'_>,
+        pattern: &BindingPattern<'_>,
+    ) {
+        let undefined = self.literal(Constant::Undefined);
+        let missing = self.emit_binary(
+            STRICT_EQUALITY_OPERATOR,
+            Operand::register(current),
+            Operand::register(undefined),
+        );
+        let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
+        let previous = self.parameter_context;
+        self.parameter_context = true;
+        let value = self.expression(initializer);
+        self.parameter_context = previous;
+        if let BindingPattern::BindingIdentifier(identifier) = pattern
+            && Self::anonymous_function_definition(initializer)
+        {
+            let name = self.owner.atom(identifier.name.as_str());
+            self.emit_function_name(value, name);
+        }
+        self.emit(Op::Move, current, value, 0, 0);
+        self.patch(skip);
+    }
+
     pub(in crate::compile) fn emit_parameter_bindings(
         &mut self,
         params: &oxc_ast::ast::FormalParameters<'_>,
@@ -197,22 +229,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             let atom = self.owner.atom(&parameter_names[index]);
             let current = self.load_atom(atom);
             if let Some(initializer) = &item.initializer {
-                let undefined = self.literal(Constant::Undefined);
-                let missing =
-                    self.emit_binary(2, Operand::register(current), Operand::register(undefined));
-                let skip = self.emit(Op::JumpFalse, missing, 0, 0, 0);
-                let previous = self.parameter_context;
-                self.parameter_context = true;
-                let value = self.expression(initializer);
-                self.parameter_context = previous;
-                if let BindingPattern::BindingIdentifier(identifier) = &item.pattern
-                    && Self::anonymous_function_definition(initializer)
-                {
-                    let name = self.owner.atom(identifier.name.as_str());
-                    self.emit_function_name(value, name);
-                }
-                self.emit(Op::Move, current, value, 0, 0);
-                self.patch(skip);
+                self.emit_parameter_default(current, initializer, &item.pattern);
             }
             if matches!(&item.pattern, BindingPattern::BindingIdentifier(_)) {
                 let BindingPattern::BindingIdentifier(identifier) = &item.pattern else {

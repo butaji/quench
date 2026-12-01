@@ -1,0 +1,78 @@
+use super::*;
+
+/// The names a lazily parsed function's subtree reads from outside it, by the function's
+/// start, and where its body ends.
+#[derive(Default, Debug)]
+pub(in crate::compile) struct FreeNames {
+    names: FxHashMap<u32, Box<[Box<str>]>>,
+    /// Each body's end, by its function's start, where it is known.
+    ends: std::collections::BTreeMap<u32, u32>,
+}
+
+impl FreeNames {
+    /// Notes the free names of the function at `start`, whose body ends at `end`.
+    pub(in crate::compile) fn insert(
+        &mut self,
+        start: u32,
+        names: Box<[Box<str>]>,
+        end: Option<u32>,
+    ) {
+        self.names.insert(start, names);
+        match end {
+            Some(end) => self.ends.insert(start, end),
+            None => self.ends.remove(&start),
+        };
+    }
+
+    pub(in crate::compile) fn get(&self, start: &u32) -> Option<&Box<[Box<str>]>> {
+        self.names.get(start)
+    }
+
+    pub(in crate::compile) fn contains_key(&self, start: &u32) -> bool {
+        self.names.contains_key(start)
+    }
+
+    #[cfg(test)]
+    pub(in crate::compile) fn iter(&self) -> impl Iterator<Item = (&u32, &Box<[Box<str>]>)> {
+        self.names.iter()
+    }
+
+    /// The names with every position `delta` further on: a chunk's, found in its text alone.
+    pub(in crate::compile) fn shifted(self, delta: u32) -> Self {
+        Self {
+            names: self
+                .names
+                .into_iter()
+                .map(|(start, names)| (start + delta, names))
+                .collect(),
+            ends: self
+                .ends
+                .into_iter()
+                .map(|(start, end)| (start + delta, end + delta))
+                .collect(),
+        }
+    }
+
+    /// The functions starting in `range` whose free names are known, with their bodies' ends.
+    pub(in crate::compile) fn ends_in(
+        &self,
+        range: std::ops::Range<u32>,
+    ) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.ends.range(range).map(|(start, end)| (*start, *end))
+    }
+}
+
+/// Where the body of the function `program` holds alone (`alone_start`) ends.
+pub(in crate::compile) fn alone_body_end(program: &Program<'_>) -> Option<u32> {
+    let function = match program.body.first()? {
+        Statement::FunctionDeclaration(function) => function,
+        Statement::ExpressionStatement(statement) => {
+            match statement.expression.without_parentheses() {
+                Expression::FunctionExpression(function) => function,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    function.body.as_ref().map(|body| body.span.end)
+}

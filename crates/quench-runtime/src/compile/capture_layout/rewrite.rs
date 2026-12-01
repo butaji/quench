@@ -42,7 +42,21 @@ pub(super) fn remove_unobservable_clones(function: &mut Function, captured: &[u1
     let backward = function.backward_transfers();
     // A site that runs once runs after every instruction before it in code order: only
     // forward transfers reach it.
-    let first_closure = function
+    let first_closure = first_closure_position(function);
+    for (pc, instruction) in function.code.iter_mut().enumerate() {
+        if instruction.op().traits().has(Traits::ENVIRONMENT_CLONE)
+            && (!observable(&function.environment_clones[instruction.environment_clone_index()])
+                || (!may_repeat(&backward, pc) && first_closure > pc))
+        {
+            *instruction = crate::bytecode::Instr::new(NOP_OP, 0, 0, 0, 0);
+        }
+    }
+}
+
+/// The position of the function's first closure-making instruction in code order (a wide one
+/// comes first), or `usize::MAX` when it makes none.
+fn first_closure_position(function: &Function) -> usize {
+    function
         .code
         .iter()
         .position(|instruction| instruction.op().traits().has(Traits::MAKES_CLOSURE))
@@ -57,15 +71,7 @@ pub(super) fn remove_unobservable_clones(function: &mut Function, captured: &[u1
             } else {
                 usize::MAX
             },
-        );
-    for (pc, instruction) in function.code.iter_mut().enumerate() {
-        if instruction.op().traits().has(Traits::ENVIRONMENT_CLONE)
-            && (!observable(&function.environment_clones[instruction.environment_clone_index()])
-                || (!may_repeat(&backward, pc) && first_closure > pc))
-        {
-            *instruction = crate::bytecode::Instr::new(NOP_OP, 0, 0, 0, 0);
-        }
-    }
+        )
 }
 
 fn rewrite_if_captured(instruction: &mut crate::bytecode::Instr, captured: &[u16]) {

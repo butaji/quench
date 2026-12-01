@@ -52,12 +52,6 @@ impl FunctionCompiler<'_, '_> {
             BinaryOperator::StrictInequality | BinaryOperator::Inequality => true,
             _ => return None,
         };
-        fn unparenthesized<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
-            while let Expression::ParenthesizedExpression(parenthesized) = expression {
-                expression = &parenthesized.expression;
-            }
-            expression
-        }
         // `typeof a === typeof b`: each name is one kind's (`TYPEOF_NAMES`), so the names are
         // equal exactly when the kinds' indices are, compared as integers.
         if let (Expression::UnaryExpression(left), Expression::UnaryExpression(right)) =
@@ -65,18 +59,7 @@ impl FunctionCompiler<'_, '_> {
             && left.operator == UnaryOperator::Typeof
             && right.operator == UnaryOperator::Typeof
         {
-            let left = self.typeof_index(&left.argument);
-            let right = self.typeof_index(&right.argument);
-            let operator = if negated {
-                BinaryOperator::StrictInequality
-            } else {
-                BinaryOperator::StrictEquality
-            };
-            return Some(self.emit_binary(
-                operator as u32,
-                Operand::register(left),
-                Operand::register(right),
-            ));
+            return Some(self.typeof_pair_test(left, right, negated));
         }
         let (typeof_argument, operator) =
             match (unparenthesized(&value.left), unparenthesized(&value.right)) {
@@ -95,6 +78,28 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         self.emit(Op::Unary, dst, input, 0, operator);
         Some(dst)
+    }
+
+    /// The boolean of `typeof left === typeof right` (or `!==` when `negated`): the two kinds'
+    /// indices compared as integers.
+    fn typeof_pair_test(
+        &mut self,
+        left: &oxc_ast::ast::UnaryExpression<'_>,
+        right: &oxc_ast::ast::UnaryExpression<'_>,
+        negated: bool,
+    ) -> Register {
+        let left = self.typeof_index(&left.argument);
+        let right = self.typeof_index(&right.argument);
+        let operator = if negated {
+            BinaryOperator::StrictInequality
+        } else {
+            BinaryOperator::StrictEquality
+        };
+        self.emit_binary(
+            operator as u32,
+            Operand::register(left),
+            Operand::register(right),
+        )
     }
 
     /// The index in `TYPEOF_NAMES` of `typeof argument`'s name (`UNARY_TYPEOF_INDEX`).
@@ -170,4 +175,12 @@ impl FunctionCompiler<'_, '_> {
         self.emit(Op::Throw, error, 0, 0, 0);
         self.literal(Constant::Undefined)
     }
+}
+
+/// `expression` without its enclosing parentheses.
+fn unparenthesized<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
+    while let Expression::ParenthesizedExpression(parenthesized) = expression {
+        expression = &parenthesized.expression;
+    }
+    expression
 }

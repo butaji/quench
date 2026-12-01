@@ -306,8 +306,28 @@ impl FunctionCompiler<'_, '_> {
                 }
             }
         }
-        // Eval may mention private names only in its string. Its class home
-        // still needs the same lexical capture that compiled super access uses.
+        self.push_super_home_binding(&mut direct);
+        crate::bytecode::EvalBinding::sort_by_atom(&mut direct);
+        // The captured and hidden names are consulted only by lookups through dynamic name
+        // resolution, which the whole program decides; `Compiler::finish` resolves them for
+        // the functions that may see such a lookup (`capture_layout::dynamic_name_scopes`).
+        self.owner.deferred_name_bindings.insert(
+            self.function_id,
+            super::super::DeferredNameBindings {
+                names_private_members: self.owner.private_name_references
+                    != self.private_name_references,
+                direct: direct.clone(),
+                scopes: self.scopes.clone(),
+                function_scope: self.function_scope.iter().copied().collect(),
+            },
+        );
+        crate::bytecode::NameBindings::new(direct, Vec::new(), None)
+    }
+
+    /// The class home of a direct eval's `super` access, as a direct binding when it resolves:
+    /// eval may mention private names only in its string, so its class home still needs the
+    /// same lexical capture that compiled super access uses.
+    fn push_super_home_binding(&mut self, direct: &mut Vec<crate::bytecode::EvalBinding>) {
         if self.dynamic_eval
             && let Some(atom) = self.super_home_atom
         {
@@ -333,21 +353,6 @@ impl FunctionCompiler<'_, '_> {
                 });
             }
         }
-        crate::bytecode::EvalBinding::sort_by_atom(&mut direct);
-        // The captured and hidden names are consulted only by lookups through dynamic name
-        // resolution, which the whole program decides; `Compiler::finish` resolves them for
-        // the functions that may see such a lookup (`capture_layout::dynamic_name_scopes`).
-        self.owner.deferred_name_bindings.insert(
-            self.function_id,
-            super::super::DeferredNameBindings {
-                names_private_members: self.owner.private_name_references
-                    != self.private_name_references,
-                direct: direct.clone(),
-                scopes: self.scopes.clone(),
-                function_scope: self.function_scope.iter().copied().collect(),
-            },
-        );
-        crate::bytecode::NameBindings::new(direct, Vec::new(), None)
     }
 
     fn after_super_call(&mut self, result: Register) {
