@@ -210,16 +210,7 @@ fn measure(config: &Config, mode: &str, ops: &[String]) -> Result<Vec<Measured>,
                 loop {
                     let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(name) = names.get(index) else { break };
-                    let scratch = config
-                        .target
-                        .join("ir-budget")
-                        .join(format!("{}-{name}", mode.trim_start_matches('-')));
-                    let one = measure_in(config, mode, std::slice::from_ref(name), &scratch)
-                        .and_then(|mut measured| {
-                            measured
-                                .pop()
-                                .ok_or_else(|| format!("{name}: not measured"))
-                        });
+                    let one = measure_named(config, mode, name);
                     results.lock().unwrap()[index] = Some(one);
                 }
             });
@@ -231,6 +222,19 @@ fn measure(config: &Config, mode: &str, ops: &[String]) -> Result<Vec<Measured>,
         .into_iter()
         .map(|one| one.unwrap_or_else(|| Err("op not run".to_owned())))
         .collect()
+}
+
+/// Measures one op in its own scratch directory under the target dir.
+fn measure_named(config: &Config, mode: &str, name: &String) -> Result<Measured, String> {
+    let scratch = config
+        .target
+        .join("ir-budget")
+        .join(format!("{}-{name}", mode.trim_start_matches('-')));
+    measure_in(config, mode, std::slice::from_ref(name), &scratch).and_then(|mut measured| {
+        measured
+            .pop()
+            .ok_or_else(|| format!("{name}: not measured"))
+    })
 }
 
 /// Every op of ops.js, in its order (the runner's `--list`).
@@ -360,29 +364,7 @@ fn table(measured: &[Measured], rows: &BTreeMap<String, Row>) -> String {
         .iter()
         .filter_map(|(name, count, split, _)| {
             let row = rows.get(name)?;
-            let ceiling = row
-                .ceiling
-                .map_or_else(|| "-".to_owned(), |ceiling| format!("{ceiling:.1}"));
-            let state = if *count <= row.budget + SAME_COUNT {
-                "ok  "
-            } else {
-                "over"
-            };
-            let top: Vec<String> = split
-                .iter()
-                .take(TOP_HANDLERS)
-                .map(|(handler, share)| format!("{share:.0} {handler}"))
-                .collect();
-            Some((
-                count / row.budget,
-                format!(
-                    "{name:<16}{count:>10.1}{:>8.1}{ceiling:>9}{:>7.1}{:>7.1}x  {state}  {}",
-                    row.budget,
-                    row.c,
-                    count / row.c.max(1.0),
-                    top.join(", ")
-                ),
-            ))
+            Some(table_line(name, *count, split, row))
         })
         .collect();
     lines.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -394,6 +376,33 @@ fn table(measured: &[Measured], rows: &BTreeMap<String, Row>) -> String {
         .chain(lines.into_iter().map(|(_, line)| line))
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// One op's row of the report, with its ratio to its budget (the sort key) and its top handlers.
+fn table_line(name: &str, count: f64, split: &[(String, f64)], row: &Row) -> (f64, String) {
+    let ceiling = row
+        .ceiling
+        .map_or_else(|| "-".to_owned(), |ceiling| format!("{ceiling:.1}"));
+    let state = if count <= row.budget + SAME_COUNT {
+        "ok  "
+    } else {
+        "over"
+    };
+    let top: Vec<String> = split
+        .iter()
+        .take(TOP_HANDLERS)
+        .map(|(handler, share)| format!("{share:.0} {handler}"))
+        .collect();
+    (
+        count / row.budget,
+        format!(
+            "{name:<16}{count:>10.1}{:>8.1}{ceiling:>9}{:>7.1}{:>7.1}x  {state}  {}",
+            row.budget,
+            row.c,
+            count / row.c.max(1.0),
+            top.join(", ")
+        ),
+    )
 }
 
 /// The handlers ranked by their instructions per iteration summed over every measured op: what
@@ -606,19 +615,8 @@ fn c_floor(
 ) {
     let (before, mut floors) = ir_floor::read(config);
     let c = c_counts(rows);
-    let budgets: BTreeMap<String, f64> = rows
-        .iter()
-        .map(|(name, row)| (name.clone(), row.budget))
-        .collect();
-    let interpreted: Vec<ir_floor::Op> = measured
-        .iter()
-        .map(|(name, count, split, records)| ir_floor::Op {
-            name,
-            count: *count,
-            split,
-            records: *records,
-        })
-        .collect();
+    let budgets = budgets_of(rows);
+    let interpreted = interpreted_ops(measured);
     let (mut report, mut grown) =
         ir_floor::interpreter(&interpreted, &c, &mut floors, ops.is_empty());
     if let Some(jit) =
@@ -636,6 +634,26 @@ fn c_floor(
         }
     }
     (report, grown, before, floors)
+}
+
+/// Each row's budget by its name.
+fn budgets_of(rows: &BTreeMap<String, Row>) -> BTreeMap<String, f64> {
+    rows.iter()
+        .map(|(name, row)| (name.clone(), row.budget))
+        .collect()
+}
+
+/// The measured ops as the floor's interpreter rows, borrowing them.
+fn interpreted_ops(measured: &[Measured]) -> Vec<ir_floor::Op<'_>> {
+    measured
+        .iter()
+        .map(|(name, count, split, records)| ir_floor::Op {
+            name,
+            count: *count,
+            split,
+            records: *records,
+        })
+        .collect()
 }
 
 /// The report of a run: every measured op's budget row, the handler ranking, the slow paths.
@@ -658,23 +676,7 @@ fn op_budgets(
     let path = config.root.join(op_budget::BUDGETS);
     let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let budgets = op_budget::parse(&text)?;
-    let tier_runs: Vec<(&str, Vec<op_budget::Run>)> = op_budget::OVER
-        .iter()
-        .zip(runs)
-        .filter(|(_, run)| !run.is_empty())
-        .map(|((tier, _), run)| {
-            (
-                *tier,
-                run.iter()
-                    .map(|(op, count, split, _)| op_budget::Run {
-                        op,
-                        count: *count,
-                        split,
-                    })
-                    .collect(),
-            )
-        })
-        .collect();
+    let tier_runs = tiered_runs(runs);
     let tiers: Vec<(&str, &[op_budget::Run])> = tier_runs
         .iter()
         .map(|(tier, runs)| (*tier, runs.as_slice()))
@@ -694,6 +696,27 @@ fn op_budgets(
         )?);
     }
     Ok((failures, report))
+}
+
+/// The tiers that ran, each with its measured ops as the budget judge's runs.
+fn tiered_runs<'a>(runs: [&'a [Measured]; 3]) -> Vec<(&'static str, Vec<op_budget::Run<'a>>)> {
+    op_budget::OVER
+        .iter()
+        .zip(runs)
+        .filter(|(_, run)| !run.is_empty())
+        .map(|((tier, _), run)| {
+            (
+                *tier,
+                run.iter()
+                    .map(|(op, count, split, _)| op_budget::Run {
+                        op,
+                        count: *count,
+                        split,
+                    })
+                    .collect(),
+            )
+        })
+        .collect()
 }
 
 /// The verdict of a full run (`tiered`: all three tiers, else the interpreter alone), with nothing
@@ -818,6 +841,71 @@ fn single_mode(
     ))
 }
 
+/// The ops `QUENCH_IR_BUDGET_OPS` names, comma-separated (empty ones skipped).
+fn ops_from_env() -> Vec<String> {
+    env::var(OPS_VARIABLE)
+        .unwrap_or_default()
+        .split(',')
+        .filter(|op| !op.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The verdict of a mode other than the tiered run (`no-jit` and `tiers` return `None`), or
+/// the error for a mode the step does not know.
+fn other_mode(
+    config: &Config,
+    mode: &str,
+    ops: &[String],
+    rows: &BTreeMap<String, Row>,
+) -> Option<Verdict> {
+    match mode {
+        TIERS | "no-jit" => None,
+        "b-jit" | "u-jit" | DEFAULT => Some(single_mode(config, mode, ops, rows)),
+        other => Some(Err(format!(
+            "{MODE_VARIABLE}={other}: expected tiers (the default), no-jit, b-jit, default or u-jit"
+        ))),
+    }
+}
+
+/// Rewrites the budget file with `rows` when they differ from its text `before`.
+fn write_budget_file(
+    path: &std::path::Path,
+    before: &str,
+    rows: &BTreeMap<String, Row>,
+) -> Result<(), String> {
+    let after = render(&header(before), rows);
+    if after != before {
+        fs::write(path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// The report of a run over a subset of ops (their ceilings and split are not recorded).
+fn subset_summary(count: usize, over: usize, report: &str) -> String {
+    format!(
+        "{} ops within their Ir ceilings; {over} over budget (a subset: ceilings and the split are recorded by a run of every op)\n{report}",
+        count
+    )
+}
+
+/// Records each measured op's handler split and rewrites the handlers file when it changed.
+fn record_handlers(
+    path: &std::path::Path,
+    before: &str,
+    recorded: &mut BTreeMap<String, BTreeMap<String, f64>>,
+    measured: &[Measured],
+) -> Result<(), String> {
+    for (name, _, split, _) in measured {
+        recorded.insert(name.clone(), split.iter().cloned().collect());
+    }
+    let after = render_splits(recorded);
+    if after != before {
+        fs::write(path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
 /// The step. The default (`tiers`) measures every op under all three tiers and fails on a tier
 /// inversion or a default-mode count past its budget or Node JIT that its debt list does not hold, as well as on the
 /// interpreter's ceilings, floor and budget debt. `no-jit` runs the interpreter alone; `b-jit`, `default`
@@ -830,21 +918,10 @@ pub fn run(config: &Config) -> Verdict {
     let handlers_path = config.root.join(HANDLERS);
     let handlers_before = fs::read_to_string(&handlers_path).unwrap_or_default();
     let mut recorded = parse_splits(&handlers_before);
-    let ops: Vec<String> = env::var(OPS_VARIABLE)
-        .unwrap_or_default()
-        .split(',')
-        .filter(|op| !op.is_empty())
-        .map(str::to_owned)
-        .collect();
+    let ops = ops_from_env();
     let mode = env::var(MODE_VARIABLE).unwrap_or_else(|_| TIERS.to_owned());
-    match mode.as_str() {
-        TIERS | "no-jit" => {}
-        "b-jit" | "u-jit" | DEFAULT => return single_mode(config, &mode, &ops, &rows),
-        other => {
-            return Err(format!(
-                "{MODE_VARIABLE}={other}: expected tiers (the default), no-jit, b-jit, default or u-jit"
-            ));
-        }
+    if let Some(verdict) = other_mode(config, &mode, &ops, &rows) {
+        return verdict;
     }
     let Judged {
         measured,
@@ -859,24 +936,11 @@ pub fn run(config: &Config) -> Verdict {
         return Err(format!("{}\n\n{report}", grown.join("\n")));
     }
     ir_floor::write(config, &floors_before, &floors)?;
-    let after = render(&header(&before), &rows);
-    if after != before {
-        fs::write(&path, &after).map_err(|error| format!("{}: {error}", path.display()))?;
-    }
+    write_budget_file(&path, &before, &rows)?;
     if !ops.is_empty() {
-        return Ok(format!(
-            "{} ops within their Ir ceilings; {over} over budget (a subset: ceilings and the split are recorded by a run of every op)\n{report}",
-            measured.len()
-        ));
+        return Ok(subset_summary(measured.len(), over, &report));
     }
-    for (name, _, split, _) in &measured {
-        recorded.insert(name.clone(), split.iter().cloned().collect());
-    }
-    let handlers_after = render_splits(&recorded);
-    if handlers_after != handlers_before {
-        fs::write(&handlers_path, &handlers_after)
-            .map_err(|error| format!("{}: {error}", handlers_path.display()))?;
-    }
+    record_handlers(&handlers_path, &handlers_before, &mut recorded, &measured)?;
     Ok(format!(
         "{} ops within their Ir ceilings; {over} over budget\n{report}",
         measured.len()
