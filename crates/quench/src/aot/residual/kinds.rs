@@ -361,8 +361,9 @@ impl FunctionKinds {
     }
 }
 
-/// A call the analysis saw: the callee, its arguments and its `this`.
-pub(super) type Call = (u32, Vec<Val>, Val);
+/// A call the analysis saw: the callee, its arguments and its `this`, and the site (caller, pc) of a plain call of
+/// one closure, which a copy of the callee could take (`bodies::Specialized`).
+pub(super) type Call = (u32, Vec<Val>, Val, Option<(u32, u32)>);
 
 /// What a round of the analysis gathers beside each function's kinds: its calls, and the facts
 /// it joins into the heap's (`heap::Facts`).
@@ -442,7 +443,13 @@ fn caught(
         }
     }
     for (index, known) in functions.iter().enumerate() {
-        if known.is_some() && raises[index] && !program.function(index).handlers.is_empty() {
+        if known.is_some()
+            && raises[index]
+            && !program
+                .function(bodies.origin(index as u32))
+                .handlers
+                .is_empty()
+        {
             return Err(format!("function {index} catches what it may raise"));
         }
     }
@@ -526,6 +533,9 @@ fn closure_tags(
     Ok(tags)
 }
 
+/// The most specialized copies of callees (`bodies::Specialized`) a program takes.
+const MOST_COPIES: usize = 16;
+
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
 
@@ -533,9 +543,25 @@ const MOST_ROUNDS: usize = 64;
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
 pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
-    let first = analyze_bodies(program, super::bodies::Bodies::of(program))?;
+    // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
+    // solved again: each round adds copies, so it ends within `MOST_COPIES`.
+    let mut clones: Vec<super::bodies::Specialized> = Vec::new();
+    let first = loop {
+        let mut splits = Vec::new();
+        let bodies = super::bodies::Bodies::of(program, &clones);
+        match analyze_bodies(program, bodies, &mut splits) {
+            Ok(analysis) => break analysis,
+            Err(reason) => {
+                splits.retain(|split| !clones.contains(split));
+                if splits.is_empty() || clones.len() + splits.len() > MOST_COPIES {
+                    return Err(reason);
+                }
+                clones.extend(splits);
+            }
+        }
+    };
     match super::bodies::Bodies::unfolded(program, &first) {
-        Some(bodies) => Ok(analyze_bodies(program, bodies).unwrap_or(first)),
+        Some(bodies) => Ok(analyze_bodies(program, bodies, &mut Vec::new()).unwrap_or(first)),
         None => Ok(first),
     }
 }
@@ -544,13 +570,14 @@ pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
 fn analyze_bodies(
     program: &ResidualProgram,
     bodies: super::bodies::Bodies,
+    splits: &mut Vec<super::bodies::Specialized>,
 ) -> Result<Analysis, String> {
     let entry = module_body(program)?;
-    let mut functions: Vec<Option<FunctionKinds>> = vec![None; program.function_count()];
+    let mut functions: Vec<Option<FunctionKinds>> = vec![None; bodies.count()];
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = super::heap::Facts::new(program.function_count(), bodies.classes(), entry);
+    let mut facts = super::heap::Facts::new(bodies.count(), bodies.classes(), entry);
     for _ in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
@@ -573,7 +600,7 @@ fn analyze_bodies(
             functions[index] = Some(solved);
         }
         for call in out.calls {
-            changed |= enter(&mut functions, call)?;
+            changed |= enter(&mut functions, call, (program, &bodies), splits)?;
         }
         changed |= out.facts != facts;
         facts = out.facts;
@@ -606,7 +633,9 @@ pub(super) fn unhomed(function: &quench_runtime::bytecode::Function) -> Vec<u16>
 /// Joins `call`'s arguments and `this` into its callee's: whether they changed.
 fn enter(
     functions: &mut [Option<FunctionKinds>],
-    (callee, arguments, this): Call,
+    (callee, arguments, this, site): Call,
+    (program, bodies): (&ResidualProgram, &super::bodies::Bodies),
+    splits: &mut Vec<super::bodies::Specialized>,
 ) -> Result<bool, String> {
     let slot = functions
         .get_mut(callee as usize)
@@ -621,6 +650,22 @@ fn enter(
                 .join(arguments.get(at).unwrap_or(&Val::Undefined))
         })
         .collect();
+    // An argument that joins the parameter to no kind, where both are kinds: the site could take a copy.
+    let clashes = params.iter().enumerate().any(|(at, joined)| {
+        *joined == Val::Top
+            && !matches!(known.params.get(at), None | Some(Val::Unset | Val::Top))
+            && !matches!(arguments.get(at), None | Some(Val::Unset | Val::Top))
+    });
+    if let (true, Some((caller, pc))) = (clashes, site) {
+        let split = super::bodies::Specialized { caller, pc, callee };
+        if caller != callee
+            && (callee as usize) < program.function_count()
+            && bodies.specializable(program, callee)
+            && !splits.contains(&split)
+        {
+            splits.push(split);
+        }
+    }
     let this = known.this.join(&this);
     let changed = params != known.params || this != known.this;
     (known.params, known.this) = (params, this);
@@ -709,7 +754,7 @@ fn solve(
     out: &mut Out,
 ) -> Result<FunctionKinds, String> {
     let params = &current.params;
-    let function = program.function(index);
+    let function = program.function(bodies.origin(index as u32));
     // A `catch` is solved unreachable here, and `caught` proves it once every kind is known: no instruction its
     // function reaches can raise (`raising`), so none leaves for the handler. A `finally` runs on the normal exit
     // too, through its return routing, which no row states, so it declines.
@@ -785,7 +830,8 @@ fn propagate(
         targets.push(next)
     });
     for next in targets {
-        let Some(state) = &super::heap::narrowed(cx, state, instruction, next != pc + 1) else {
+        let Some(state) = &super::heap::narrowed(cx, state, (pc, instruction), next != pc + 1)
+        else {
             continue;
         };
         let state = &super::ops::bounded(cx, state, (pc, instruction), next != pc + 1);

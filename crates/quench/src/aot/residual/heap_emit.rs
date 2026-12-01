@@ -48,7 +48,10 @@ impl Emitter<'_, '_> {
             self.write(slot, kind, held);
         }
         // A parameter no register homes is its local slot's (`kinds::unhomed`).
-        let function = self.module.program.function(self.index as usize);
+        let function = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index));
         for argument in kinds::unhomed(function) {
             let argument = usize::from(argument);
             let Some(kind) = self.kinds.params.get(argument).cloned() else {
@@ -180,7 +183,10 @@ impl Emitter<'_, '_> {
         let var = self.vars.get(self.b, Key::Record);
         self.b.def_var(var, record);
         // A parameter its closures capture starts in the record (`kinds::unhomed`).
-        let function = self.module.program.function(self.index as usize);
+        let function = self
+            .module
+            .program
+            .function(self.module.analysis.bodies.origin(self.index));
         for argument in kinds::unhomed(function) {
             let argument = usize::from(argument);
             let facts = &self.module.analysis.facts;

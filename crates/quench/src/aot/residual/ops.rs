@@ -440,7 +440,7 @@ pub(super) fn bounded(
 /// The home past the registers of the local that the instruction before `pc` in its block loaded into `register`,
 /// where nothing between rewrote the register or the local and no jump lands between: the comparison at `pc` reads
 /// the local's value, so what it proves of the register it proves of the local.
-fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
+pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option<usize> {
     let code = cx.bodies.code(cx.function);
     let lands = |at: usize| {
         code.iter().enumerate().any(|(from, instruction)| {
@@ -640,14 +640,17 @@ pub(super) fn call(
             }
             Ok(Val::Undefined)
         }
-        Val::Closure(function) | Val::Bound(function) => {
+        callee @ (Val::Closure(function) | Val::Bound(function)) => {
+            let function = cx.bodies.callee(cx.function, pc, function);
+            // A plain closure's call site can take a copy of it; a bound one's passes its maker's record.
+            let site = matches!(callee, Val::Closure(_)).then_some((cx.function, pc as u32));
             // Its `this`: the receiver register (`undefined` for a plain call), as the engine reads it.
             let this = if reads_this(cx, function) {
                 register(state, instruction.register_c())?
             } else {
                 Val::Undefined
             };
-            out.calls.push((function, arguments, this));
+            out.calls.push((function, arguments, this, site));
             Ok(cx
                 .functions
                 .get(function as usize)
@@ -663,7 +666,7 @@ pub(super) fn call(
                 } else {
                     Val::Undefined
                 };
-                out.calls.push((function, arguments.clone(), this));
+                out.calls.push((function, arguments.clone(), this, None));
                 returns = returns.join(
                     &cx.functions
                         .get(function as usize)
@@ -702,7 +705,7 @@ pub(super) fn call(
 pub(super) fn reads_this(cx: &Context<'_>, function: u32) -> bool {
     quench_runtime::bytecode::activation_reads_this(
         cx.program,
-        cx.program.function(function as usize),
+        cx.program.function(cx.bodies.origin(function)),
     )
 }
 
