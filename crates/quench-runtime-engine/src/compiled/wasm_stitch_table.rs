@@ -78,15 +78,20 @@ pub(crate) fn table(
         pack(value, length),
         request,
     ];
+    Some(vec![table_callout_row(flags, holes)])
+}
+
+/// The row of the table callout with `flags`, with its `holes`.
+fn table_callout_row(flags: u32, holes: [u64; 5]) -> Planned {
     let name = leak(codes::wasm_name((
         codes::CALLOUT,
         flags,
         codes::W64,
         codes::REGISTER,
     )));
-    Some(vec![Planned {
+    Planned {
         stencil: name,
         holes: padded_holes(holes),
         taken: None,
-    }])
+    }
 }
