@@ -374,6 +374,13 @@ fn assert_constant_field_skips(program: &crate::ResidualProgram) {
     // the run's last define; a run of one, a derived class's initializer and every function
     // without a run have none.
     program.compile_released();
+    let skips = count_constant_field_skips(program);
+    // A, T, M, PB, the made class and L.
+    assert_eq!(skips, 6);
+}
+
+/// The number of constant field defines whose run skips the test and jump.
+fn count_constant_field_skips(program: &crate::ResidualProgram) -> usize {
     let mut skips = 0;
     for function in (0..program.function_count()).filter_map(|index| program.function_get(index)) {
         let code = function.instructions().collect::<Vec<_>>();
@@ -410,6 +417,5 @@ fn assert_constant_field_skips(program: &crate::ResidualProgram) {
         assert_eq!(code[end - 1].op(), crate::bytecode::Op::DefineField);
         skips += 1;
     }
-    // A, T, M, PB, the made class and L.
-    assert_eq!(skips, 6);
+    skips
 }

@@ -49,21 +49,7 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize("print(0);", "continuation.js").unwrap();
     vm.initialize(&program).unwrap();
-    let live = vm
-        .heap
-        .alloc_environment(
-            Value::NULL,
-            u32::MAX,
-            Vec::<Value>::new().into_boxed_slice().into(),
-            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: None,
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: vec![].into(),
-                with_objects: Box::default(),
-            }),
-        )
-        .0;
+    let live = empty_environment(&mut vm);
     let held = vm
         .heap
         .alloc(crate::heap::Cell::Error("suspended binding".into()));
@@ -117,6 +103,26 @@ fn await_state_traces_its_continuation_until_a_reaction_takes_it() {
     assert!(!vm.heap.is_live(scope));
     assert!(vm.heap.is_live(state));
     assert!(vm.heap.release_root(root));
+}
+
+/// An environment record with no slots, no scope bindings and no parent.
+fn empty_environment(vm: &mut Vm) -> Value {
+    let live = vm
+        .heap
+        .alloc_environment(
+            Value::NULL,
+            u32::MAX,
+            Vec::<Value>::new().into_boxed_slice().into(),
+            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                program: None,
+                root_eval_scope: false,
+                binding_site_pc: None,
+                dynamic_bindings: vec![].into(),
+                with_objects: Box::default(),
+            }),
+        )
+        .0;
+    live
 }
 
 /// A suspended async activation is traced by the registers live at its await alone
@@ -204,38 +210,7 @@ fn suspended_owners_trace_complete_frame_and_request_state() {
                 .map(|v| vm.heap.weak_handle(*v).unwrap())
                 .collect::<Vec<_>>();
             let atom = vm.intern_atom("binding");
-            let frame = super::super::Frame {
-                context: CallContext::Internal,
-                reflected_parameters: 0,
-                original_arguments: vec![],
-                program: super::super::program_store::ProgramId::MAIN,
-                function: 0,
-                pc: 0,
-                pc_is_resume: true,
-                js_jit_skip_entry_once: false,
-                source_field: None,
-                binding_site_pc: None,
-                env,
-                this: receiver,
-                locals: vec![local],
-                dynamic_bindings: vec![(atom, binding)],
-                captured: true,
-                registers: super::super::register_file::RegisterFile::from_registers(&[
-                    register,
-                    iterator,
-                    Value::FALSE,
-                ]),
-                initialized_registers: 0,
-                capture_cache: super::super::CaptureCache::default(),
-                active_iterators: vec![super::super::ActiveIterator {
-                    iterator: 1,
-                    done: 2,
-                }],
-                with_objects: Vec::new(),
-                with_base: 0,
-                js_jit_interpreter_started: None,
-                fixed_this: false,
-            };
+            let frame = suspended_frame(atom, env, receiver, local, binding, register, iterator);
             let continuation = Continuation::suspend(
                 Box::new(frame),
                 completion(completion_value),
@@ -318,6 +293,51 @@ fn suspended_owners_trace_complete_frame_and_request_state() {
             }
         }
     }
+}
+
+/// The suspended frame of the owner test: its environment, receiver, locals, binding and registers.
+fn suspended_frame(
+    atom: crate::bytecode::Atom,
+    env: Value,
+    receiver: Value,
+    local: Value,
+    binding: Value,
+    register: Value,
+    iterator: Value,
+) -> super::super::Frame {
+    let frame = super::super::Frame {
+        context: CallContext::Internal,
+        reflected_parameters: 0,
+        original_arguments: vec![],
+        program: super::super::program_store::ProgramId::MAIN,
+        function: 0,
+        pc: 0,
+        pc_is_resume: true,
+        js_jit_skip_entry_once: false,
+        source_field: None,
+        binding_site_pc: None,
+        env,
+        this: receiver,
+        locals: vec![local],
+        dynamic_bindings: vec![(atom, binding)],
+        captured: true,
+        registers: super::super::register_file::RegisterFile::from_registers(&[
+            register,
+            iterator,
+            Value::FALSE,
+        ]),
+        initialized_registers: 0,
+        capture_cache: super::super::CaptureCache::default(),
+        active_iterators: vec![super::super::ActiveIterator {
+            iterator: 1,
+            done: 2,
+        }],
+        with_objects: Vec::new(),
+        with_base: 0,
+        js_jit_interpreter_started: None,
+        fixed_this: false,
+    };
+    frame
 }
 
 #[test]

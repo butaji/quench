@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// A scope with no program, eval root, binding site, dynamic bindings or `with` objects.
+fn plain_scope() -> crate::heap::EnvironmentScopeRef {
+    crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+        program: None,
+        root_eval_scope: false,
+        binding_site_pc: None,
+        dynamic_bindings: Vec::new().into(),
+        with_objects: Box::default(),
+    })
+}
+
 #[test]
 fn scope_slot_owners_survive_collection_and_release() {
     let mut heap = Heap::new();
@@ -10,13 +21,7 @@ fn scope_slot_owners_survive_collection_and_release() {
         parent: Value::NULL,
         function: 0,
         slots: vec![Value::number(1.0), kept].into_boxed_slice().into(),
-        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: Vec::new().into(),
-            with_objects: Box::default(),
-        }),
+        scope: plain_scope(),
     });
     let slots = heap
         .clone_environment_slots(owner, &[0], crate::bytecode::Resets::listed(&[]))
@@ -25,13 +30,7 @@ fn scope_slot_owners_survive_collection_and_release() {
         parent: Value::NULL,
         function: 0,
         slots,
-        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: Vec::new().into(),
-            with_objects: Box::default(),
-        }),
+        scope: plain_scope(),
     });
     *heap.environment_slot_mut(view, 0).unwrap() = Value::number(2.0);
     let reference = heap.alloc(Cell::BindingReference {
@@ -62,13 +61,7 @@ fn resolved_binding_reference_keeps_its_slot_owner_alive() {
         parent: Value::NULL,
         function: 0,
         slots: vec![value].into_boxed_slice().into(),
-        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: Vec::new().into(),
-            with_objects: Box::default(),
-        }),
+        scope: plain_scope(),
     });
     let reference = heap.alloc(Cell::BindingReference {
         environment,
@@ -89,20 +82,6 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
     let mut heap = Heap::new();
     let width = crate::heap::SPARSE_CLONE_MIN_SLOTS + 8;
     let kept = heap.alloc(Cell::Error("kept".into()));
-    let environment = |heap: &mut Heap, slots: EnvironmentSlots| {
-        heap.alloc_environment_record(crate::heap::EnvironmentRecord {
-            parent: Value::NULL,
-            function: 0,
-            slots,
-            scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-                program: Some(0),
-                root_eval_scope: false,
-                binding_site_pc: None,
-                dynamic_bindings: Vec::new().into(),
-                with_objects: Box::default(),
-            }),
-        })
-    };
     let mut values = (0..width)
         .map(|slot| Value::number(slot as f64))
         .collect::<Vec<_>>();
@@ -146,6 +125,21 @@ fn wide_environment_clones_store_only_the_slots_they_do_not_share() {
             .len(),
         2
     );
+}
+
+fn environment(heap: &mut Heap, slots: EnvironmentSlots) -> Value {
+    heap.alloc_environment_record(crate::heap::EnvironmentRecord {
+        parent: Value::NULL,
+        function: 0,
+        slots,
+        scope: crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+            program: Some(0),
+            root_eval_scope: false,
+            binding_site_pc: None,
+            dynamic_bindings: Vec::new().into(),
+            with_objects: Box::default(),
+        }),
+    })
 }
 
 #[test]

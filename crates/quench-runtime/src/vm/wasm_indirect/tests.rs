@@ -277,30 +277,6 @@ fn the_tier_calls_through_a_row_and_traps_in_the_rules_order() {
 
 #[test]
 fn a_write_to_a_table_changes_the_target_of_the_next_call_in_the_tier() {
-    let run = |compiled: bool| {
-        let mut vm = vm_running(compiled);
-        let (own, foreign) = (module(), module_returning(SEVEN + 2));
-        let instance = vm.instantiate_wasm_module(&own).unwrap();
-        let other = vm.instantiate_wasm_module(&foreign).unwrap();
-        let table = vm.wasm_table(&instance, 0).unwrap();
-        let (same_module, same_type, other_type) = (
-            vm.wasm_function(&instance, 0).unwrap(),
-            vm.wasm_function(&other, 0).unwrap(),
-            vm.wasm_function(&other, 1).unwrap(),
-        );
-        let mut results = calls(&mut vm, &instance, &[0, 1]);
-        // Another module's function of the same type, then of another type, then back.
-        for (index, replacement) in [
-            (0, same_type),
-            (1, other_type),
-            (0, same_module),
-            (1, same_type),
-        ] {
-            vm.wasm_table_fill(table, index, replacement, 1).unwrap();
-            results.extend(calls(&mut vm, &instance, &[0, 1]));
-        }
-        results
-    };
     let expected = vec![
         Ok(SEVEN),
         Ok(SEVEN),
@@ -315,6 +291,31 @@ fn a_write_to_a_table_changes_the_target_of_the_next_call_in_the_tier() {
     ];
     assert_eq!(run(false), expected);
     assert_eq!(run(true), expected);
+}
+
+fn run(compiled: bool) -> Vec<Result<i32, WasmTrap>> {
+    let mut vm = vm_running(compiled);
+    let (own, foreign) = (module(), module_returning(SEVEN + 2));
+    let instance = vm.instantiate_wasm_module(&own).unwrap();
+    let other = vm.instantiate_wasm_module(&foreign).unwrap();
+    let table = vm.wasm_table(&instance, 0).unwrap();
+    let (same_module, same_type, other_type) = (
+        vm.wasm_function(&instance, 0).unwrap(),
+        vm.wasm_function(&other, 0).unwrap(),
+        vm.wasm_function(&other, 1).unwrap(),
+    );
+    let mut results = calls(&mut vm, &instance, &[0, 1]);
+    // Another module's function of the same type, then of another type, then back.
+    for (index, replacement) in [
+        (0, same_type),
+        (1, other_type),
+        (0, same_module),
+        (1, same_type),
+    ] {
+        vm.wasm_table_fill(table, index, replacement, 1).unwrap();
+        results.extend(calls(&mut vm, &instance, &[0, 1]));
+    }
+    results
 }
 
 #[test]

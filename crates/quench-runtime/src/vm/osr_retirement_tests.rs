@@ -182,11 +182,7 @@ fn repatch_leaves(changes: i32) -> Vec<(u64, u64)> {
 }
 
 fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        REPATCH_SOURCE,
-        "bjit-repatch.js",
-    ))
-    .unwrap();
+    let program = repatch_program();
     let function_id = function_named(&program, "sum");
     let mut vm = test_vm();
     vm.execute(&program).unwrap();
@@ -222,4 +218,14 @@ fn repatch_leaves_in_mode(changes: i32) -> Vec<(u64, u64)> {
         last = now;
     }
     leaves
+}
+
+/// The program whose `sum` is repatched in place.
+fn repatch_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        REPATCH_SOURCE,
+        "bjit-repatch.js",
+    ))
+    .unwrap();
+    program
 }

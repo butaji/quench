@@ -147,23 +147,7 @@ fn regexp_iterator_advance_roots_fresh_exec_result_and_restores_scopes() {
                 } else {
                     &[97]
                 }));
-                let iterator = vm.heap.alloc_iterator(crate::heap::IteratorRecord {
-                    object: Vm::empty_object(vm.regexp_string_iterator_proto),
-                    source: matcher,
-                    kind: super::super::IteratorKind::RegExpStringMatchAll,
-                    index: 0,
-                    done: false,
-                    ext: crate::heap::IteratorExt {
-                        helper: Some(Box::new(
-                            crate::heap::IteratorHelper::RegExpStringMatchAll {
-                                input,
-                                global: true,
-                                unicode: true,
-                            },
-                        )),
-                        ..Default::default()
-                    },
-                });
+                let iterator = match_all_iterator(&mut vm, matcher, input);
                 let handles = [matcher, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
                 let roots = vm.heap.root_count_for_test();
                 let calls = vm.active_call_roots.len();
@@ -219,6 +203,28 @@ fn regexp_iterator_advance_roots_fresh_exec_result_and_restores_scopes() {
             }
         }
     }
+}
+
+/// A RegExp string iterator over `matcher` and `input`, global and unicode.
+fn match_all_iterator(vm: &mut Vm, matcher: Value, input: Value) -> Value {
+    let iterator = vm.heap.alloc_iterator(crate::heap::IteratorRecord {
+        object: Vm::empty_object(vm.regexp_string_iterator_proto),
+        source: matcher,
+        kind: super::super::IteratorKind::RegExpStringMatchAll,
+        index: 0,
+        done: false,
+        ext: crate::heap::IteratorExt {
+            helper: Some(Box::new(
+                crate::heap::IteratorHelper::RegExpStringMatchAll {
+                    input,
+                    global: true,
+                    unicode: true,
+                },
+            )),
+            ..Default::default()
+        },
+    });
+    iterator
 }
 
 #[test]

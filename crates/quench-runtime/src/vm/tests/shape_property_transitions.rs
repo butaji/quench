@@ -2,6 +2,8 @@
 
 use super::*;
 
+use super::super::property_key::PropertyKey;
+
 // Profiled builds count interpreted work exactly and hold no hints to clear.
 #[cfg(not(quench_profiled))]
 #[test]
@@ -71,8 +73,6 @@ fn shape_compaction_clears_own_field_hints() {
 
 #[test]
 fn added_property_shapes_preserve_every_attribute_combination_after_table_growth() {
-    use super::super::property_key::PropertyKey;
-
     const PROPERTY_COUNT: usize = 128;
     let program = Engine::specialize("", "data-attribute-transitions.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
@@ -193,8 +193,6 @@ fn new_accessor_properties_reach_the_two_step_shape_in_one_add() {
 
 #[test]
 fn accessor_descriptor_transitions_do_not_root_values_in_the_cache() {
-    use super::super::property_key::PropertyKey;
-
     let program = Engine::specialize("", "accessor-transition.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.initialize(&program).unwrap();

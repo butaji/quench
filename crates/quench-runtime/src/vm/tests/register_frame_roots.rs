@@ -37,6 +37,20 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
     let mut registers =
         super::super::register_file::RegisterFile::from_registers(&[Value::UNDEFINED; 65]);
     registers[64] = live;
+    push_frame(&mut vm, registers, original);
+
+    vm.collect_now(&program);
+    assert!(vm.heap.is_live(live));
+    assert!(vm.heap.is_live(original));
+
+    vm.frames.pop();
+    vm.collect_now(&program);
+    assert!(!vm.heap.is_live(live));
+    assert!(!vm.heap.is_live(original));
+}
+
+/// Pushes a frame that owns `registers` and whose original argument is `original`.
+fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile, original: Value) {
     vm.frames.push(Box::new(super::super::Frame {
         context: super::super::activation::CallContext::Internal,
         reflected_parameters: 0,
@@ -62,15 +76,6 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
         js_jit_interpreter_started: None,
         fixed_this: false,
     }));
-
-    vm.collect_now(&program);
-    assert!(vm.heap.is_live(live));
-    assert!(vm.heap.is_live(original));
-
-    vm.frames.pop();
-    vm.collect_now(&program);
-    assert!(!vm.heap.is_live(live));
-    assert!(!vm.heap.is_live(original));
 }
 
 #[test]
