@@ -175,9 +175,10 @@
 ../../quench-runtime-engine/src/compiled/js_semantic_callouts.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/compiled/js_semantic_callouts.rs Operation:SetField 1
 ../../quench-runtime-engine/src/compiled/lane_allocations.rs fn:lane_* 1
-../../quench-runtime-engine/src/compiled/lane_compile.rs Meaning:Construct 2
-../../quench-runtime-engine/src/compiled/lane_compile.rs Meaning:SetFunctionName 1
-../../quench-runtime-engine/src/compiled/lane_compile.rs Operation:LoadCapture 1
+../../quench-runtime-engine/src/compiled/lane_compile.rs Meaning:Construct 1
+../../quench-runtime-engine/src/compiled/lane_compile/fact_tables.rs Meaning:Construct 1
+../../quench-runtime-engine/src/compiled/lane_compile/fact_tables.rs Meaning:SetFunctionName 1
+../../quench-runtime-engine/src/compiled/lane_compile/fact_tables.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/compiled/lane_facts.rs Meaning:Call 2
 ../../quench-runtime-engine/src/compiled/lane_facts.rs Meaning:Construct 2
 ../../quench-runtime-engine/src/compiled/lane_helpers.rs fn:lane_* 1
