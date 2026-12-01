@@ -262,6 +262,27 @@ impl Lowering<'_, '_> {
         read_invalidation_word(&mut self.builder, self.inputs.helpers, live, state, exit);
     }
 
+    /// Holds the kept views of `state` (`StableHold::hold_views`): the kept views go where the hold fails, and
+    /// whether the hold holds is returned.
+    fn hold_kept_views(&mut self, state: &mut State, exit: ir::Block) -> bool {
+        let mut hold = StableHold {
+            holders: &mut self.effects.stable.holders,
+            shapes: &mut self.effects.stable.shapes,
+            views: &mut self.effects.stable.views,
+            loops: &self.effects.stable.stable_loops,
+            online: self.inputs.vm.online,
+            at: self.flow.at,
+        };
+        let held = hold
+            .hold_views((&mut self.builder, self.inputs.helpers), state, exit)
+            .is_some();
+        state.proofs.typed.retain_mut(|view| {
+            view.kept &= !held;
+            !view.kept
+        });
+        held
+    }
+
     /// The view of the typed array in `register` of kind `kind` (for stores where `writable`) an earlier access proved
     /// (`Proofs::typed`). A view kept past an instruction that may change one (`keep_typed_views`) is the same view
     /// where the code holds views (`StableHold::hold_views`): one invalidation read answers for every kept view, else
@@ -283,21 +304,7 @@ impl Lowering<'_, '_> {
         if !proof.kept {
             return Some(proof);
         }
-        let mut hold = StableHold {
-            holders: &mut self.effects.stable.holders,
-            shapes: &mut self.effects.stable.shapes,
-            views: &mut self.effects.stable.views,
-            loops: &self.effects.stable.stable_loops,
-            online: self.inputs.vm.online,
-            at: self.flow.at,
-        };
-        let held = hold
-            .hold_views((&mut self.builder, self.inputs.helpers), state, exit)
-            .is_some();
-        state.proofs.typed.retain_mut(|view| {
-            view.kept &= !held;
-            !view.kept
-        });
+        let held = self.hold_kept_views(state, exit);
         held.then_some(TypedProof {
             kept: false,
             ..proof

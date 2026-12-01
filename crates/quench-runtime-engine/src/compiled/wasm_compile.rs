@@ -167,6 +167,13 @@ fn compile_body_and_entry(
     Some((code, calls, compile_entry(isa, entry)?))
 }
 
+/// The workers `count` functions compile on: one per available CPU, and never more than there are functions.
+fn worker_count(count: usize) -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(count)
+}
+
 /// Each of `count` functions' compiled body, by index, from the built functions `build`
 /// yields in any order: the building stays on this thread, which owns the VM, and the
 /// compiling, which needs only the function and the target, runs on one worker per
@@ -178,9 +185,7 @@ pub(super) fn compile_built_functions(
     policy: quench_runtime::MemoryPolicy,
     build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
 ) -> Option<Vec<Option<CompiledBody>>> {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(count);
+    let workers = worker_count(count);
     let mut bodies: Vec<Option<CompiledBody>> =
         std::iter::repeat_with(|| None).take(count).collect();
     if workers <= 1 {

@@ -564,6 +564,11 @@ impl Lowering<'_, '_> {
         self.builder.def_var(variables.length, view.length);
         let unproved = self.raw_const(Lane::I32, 0);
         self.builder.def_var(variables.room, unproved);
+        self.clear_searched_prototypes(array, variables);
+    }
+
+    /// Clears the prototypes of `array` where its loop searches: a search may find an index on a prototype.
+    fn clear_searched_prototypes(&mut self, array: LoopArray, variables: ArrayVariables) {
         if (array.header..=array.back).any(|pc| native_calls::searches(&self.hoists.intrinsics, pc))
         {
             self.hoist_prototype_clear(array, variables);

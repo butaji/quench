@@ -109,15 +109,10 @@ impl<'a, 'f> Lowering<'a, 'f> {
         self.leave_at(state, pc);
     }
 
-    /// Leave at `pc` with the interpreter's state: every written register back in the lane's file, but those it already holds.
-    pub(super) fn leave_at(&mut self, state: &mut State, pc: u32) {
-        if self.analysis.completion.numeric() {
-            self.return_at(0);
-            return;
-        }
-        // A pure callee miss restarts its call. A nested marker names the
-        // parent's call PC, so recovery keeps any already-performed parent effects.
-        let mut pc = pc as usize;
+    /// The PC a leave at `pc` resumes from. A pure callee miss restarts its call. A nested marker names the
+    /// parent's call PC, so recovery keeps any already-performed parent effects.
+    fn recovery_pc(&self, pc: usize) -> usize {
+        let mut pc = pc;
         while let Some(super::super::lane_unit::Origin::Inlined { frame, .. }) =
             self.inputs.unit.origins.get(pc).copied()
         {
@@ -128,6 +123,16 @@ impl<'a, 'f> Lowering<'a, 'f> {
             }
             pc = self.inputs.unit.markers[frame];
         }
+        pc
+    }
+
+    /// Leave at `pc` with the interpreter's state: every written register back in the lane's file, but those it already holds.
+    pub(super) fn leave_at(&mut self, state: &mut State, pc: u32) {
+        if self.analysis.completion.numeric() {
+            self.return_at(0);
+            return;
+        }
+        let pc = self.recovery_pc(pc as usize);
         // A kept receiver the interpreter reads is an object again (`virtual_objects`).
         if !state.virtuals.is_empty() {
             self.materialize_virtuals(state, pc);
@@ -225,6 +230,34 @@ impl<'a, 'f> Lowering<'a, 'f> {
         }
     }
 
+    /// Whether no PC from `pc` to `last` retires a view in `kept`, which then drops the views its writes name.
+    fn keep_views_through(
+        &self,
+        kept: &mut smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>,
+        pc: usize,
+        last: usize,
+    ) -> bool {
+        for at in pc..=last.min(self.inputs.unit.instructions.len() - 1) {
+            let instruction = self.inputs.unit.instructions[at];
+            let typed_write = matches!(
+                crate::compiled::performed(instruction),
+                Some(quench_runtime::staged::Operation::ElementWrite { .. })
+            );
+            if self.inputs.unit.markers.contains(&at)
+                || !retains_array_views(&self.inputs.program.constants, instruction)
+                || (typed_write && !self.typed_only_at(at))
+            {
+                return false;
+            }
+            kept.retain(|view| {
+                instruction
+                    .written_registers()
+                    .all(|register| register != view.register)
+            });
+        }
+        true
+    }
+
     /// The typed views every forward edge into the loop block `pc` arrived with (`loop_carry`), kept where no PC of the
     /// loop (`pc` to its last entering PC) retires one: each is a typed-only access, keeps array views, and writes no
     /// register a view names. The views were proved before the loop, in blocks over all its forward edges.
@@ -246,25 +279,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
         if kept.is_empty() {
             return;
         }
-        for at in pc..=last.min(self.inputs.unit.instructions.len() - 1) {
-            let instruction = self.inputs.unit.instructions[at];
-            let typed_write = matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::ElementWrite { .. })
-            );
-            if self.inputs.unit.markers.contains(&at)
-                || !retains_array_views(&self.inputs.program.constants, instruction)
-                || (typed_write && !self.typed_only_at(at))
-            {
-                return;
-            }
-            kept.retain(|view| {
-                instruction
-                    .written_registers()
-                    .all(|register| register != view.register)
-            });
+        if self.keep_views_through(&mut kept, pc, last) {
+            state.proofs.typed = kept;
         }
-        state.proofs.typed = kept;
     }
 
     /// The local proofs every forward edge into `pc` arrived with, as the same values, for

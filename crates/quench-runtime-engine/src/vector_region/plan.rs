@@ -449,23 +449,28 @@ impl Builder<'_> {
             let leave = self.leave(pc);
             self.row(pc, row, leave);
         } else {
-            let place = |register, ty| {
-                if is_vector(ty) {
-                    Place::Bank(register)
-                } else {
-                    Place::I32(register)
-                }
-            };
-            let c = kernel.right.map(|ty| place(c, ty));
-            self.steps.push(Step::Lanes {
-                kernel,
-                lane,
-                a,
-                b: place(b, kernel.left),
-                c,
-            });
+            self.push_lanes_step(a, b, c, kernel, lane);
         }
         self.write(a, is_vector(result), None);
+    }
+
+    /// The lane step of a SIMD operator with a scalar result: its operands are read from the bank or the file.
+    fn push_lanes_step(&mut self, a: u16, b: u16, c: u16, kernel: &'static SimdKernel, lane: u8) {
+        let place = |register, ty| {
+            if is_vector(ty) {
+                Place::Bank(register)
+            } else {
+                Place::I32(register)
+            }
+        };
+        let c = kernel.right.map(|ty| place(c, ty));
+        self.steps.push(Step::Lanes {
+            kernel,
+            lane,
+            a,
+            b: place(b, kernel.left),
+            c,
+        });
     }
 
     /// A copy: a bank register copies as a vector move, a pending constant as the constant, and

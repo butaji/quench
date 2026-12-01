@@ -305,6 +305,19 @@ impl Lowering<'_, '_> {
         true
     }
 
+    /// Keeps `read` as the proof of its slot, replacing an earlier proof of the same owner and atom.
+    fn retain_field_proof(state: &mut State, read: FieldValue) {
+        match state
+            .proofs
+            .fields
+            .iter_mut()
+            .find(|field| field.owner == read.owner && field.atom == read.atom)
+        {
+            Some(field) => *field = read,
+            None => state.proofs.fields.push(read),
+        }
+    }
+
     /// Defines `instruction`'s register as the `value` it read, typed as the slots it reads
     /// have held where that is proved (`prove_held_slot`): `field` names the slot a one-read
     /// lookup (`single`) reads, whose proof `known` held before.
@@ -334,15 +347,7 @@ impl Lowering<'_, '_> {
                 value,
                 ty,
             };
-            match state
-                .proofs
-                .fields
-                .iter_mut()
-                .find(|field| field.owner == owner && field.atom == atom)
-            {
-                Some(field) => *field = read,
-                None => state.proofs.fields.push(read),
-            }
+            Self::retain_field_proof(state, read);
         }
         self.define_read_value(state, (pc, instruction), (value, ty), exit);
     }

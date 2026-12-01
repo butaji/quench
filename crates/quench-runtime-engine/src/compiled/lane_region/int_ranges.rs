@@ -199,11 +199,9 @@ impl Lowering<'_, '_> {
             .collect()
     }
 
-    /// The element reads the entry observed to yield Numbers (`observed`), and the reads of a
-    /// hoisted typed array of a fixed kind, each of which yields a Number of the kind's element
-    /// type: an integer kind's range, a typed-array load being its elements' own integers.
-    fn element_reads(&self, instructions: &[WideInstruction]) -> Vec<ObservedRead> {
-        let typed: Vec<ObservedRead> = instructions
+    /// The reads of hoisted typed arrays of a fixed kind in `instructions`, each typed as its element type.
+    fn typed_element_reads(&self, instructions: &[WideInstruction]) -> Vec<ObservedRead> {
+        instructions
             .iter()
             .enumerate()
             .filter(|(_, instruction)| {
@@ -224,7 +222,14 @@ impl Lowering<'_, '_> {
                     kind: None,
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    /// The element reads the entry observed to yield Numbers (`observed`), and the reads of a
+    /// hoisted typed array of a fixed kind, each of which yields a Number of the kind's element
+    /// type: an integer kind's range, a typed-array load being its elements' own integers.
+    fn element_reads(&self, instructions: &[WideInstruction]) -> Vec<ObservedRead> {
+        let typed = self.typed_element_reads(instructions);
         let mut reads: Vec<ObservedRead> = self
             .inputs
             .observed
