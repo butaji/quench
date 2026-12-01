@@ -389,40 +389,46 @@ pub(super) fn passed_frame_call_in_lane(
     }
     let Some(target) = vm.in_loop_call_target(code, callee) else {
         #[cfg(feature = "profile-lane-exits")]
-        quench_runtime::vm::lane_exits::record_detail(format!(
-            "passed frame call declined kind={:?} realm_matches={} name={:?}",
-            vm.function_record(callee).map(|record| match record.kind {
-                FunctionKind::Native(Native::HostFunction) => vm
-                    .host_function_name(callee)
-                    .unwrap_or_default()
-                    .to_string(),
-                FunctionKind::Native(native) => format!("{native:?}"),
-                FunctionKind::User(..) => "user".to_string(),
-            }),
-            vm.function_record(callee)
-                .is_some_and(|record| vm.record_realm(record) == vm.realm.globals),
-            vm.function_record(callee)
-                .and_then(|record| match record.kind {
-                    FunctionKind::User(program, function) =>
-                        vm.programs.residual(program).and_then(|code| {
-                            let body = code.function_get(function as usize)?;
-                            Some(format!(
-                                "{} @{:?} async={} generator={} in_loop={}",
-                                body.name
-                                    .map(|atom| code.atoms[atom as usize].to_string())
-                                    .unwrap_or_default(),
-                                body.source_span.map(|span| span.start),
-                                body.is_async,
-                                body.is_generator,
-                                body.call_plan(code).in_loop
-                            ))
-                        }),
-                    _ => None,
-                }),
-        ));
+        record_declined_frame_call(vm, callee);
         return Resumed::Exit(exit(ip));
     };
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
+}
+
+/// Records the frame call of `callee` that the loop declined, for the lane exit profile.
+#[cfg(feature = "profile-lane-exits")]
+fn record_declined_frame_call(vm: &Vm, callee: Value) {
+    quench_runtime::vm::lane_exits::record_detail(format!(
+        "passed frame call declined kind={:?} realm_matches={} name={:?}",
+        vm.function_record(callee).map(|record| match record.kind {
+            FunctionKind::Native(Native::HostFunction) => vm
+                .host_function_name(callee)
+                .unwrap_or_default()
+                .to_string(),
+            FunctionKind::Native(native) => format!("{native:?}"),
+            FunctionKind::User(..) => "user".to_string(),
+        }),
+        vm.function_record(callee)
+            .is_some_and(|record| vm.record_realm(record) == vm.realm.globals),
+        vm.function_record(callee)
+            .and_then(|record| match record.kind {
+                FunctionKind::User(program, function) =>
+                    vm.programs.residual(program).and_then(|code| {
+                        let body = code.function_get(function as usize)?;
+                        Some(format!(
+                            "{} @{:?} async={} generator={} in_loop={}",
+                            body.name
+                                .map(|atom| code.atoms[atom as usize].to_string())
+                                .unwrap_or_default(),
+                            body.source_span.map(|span| span.start),
+                            body.is_async,
+                            body.is_generator,
+                            body.call_plan(code).in_loop
+                        ))
+                    }),
+                _ => None,
+            }),
+    ));
 }
 
 /// The native call `native_call_miss` makes in place (`native_value_in_lane`), completed in its

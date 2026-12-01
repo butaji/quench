@@ -322,24 +322,12 @@ impl Builder<'_> {
     /// Add the instruction at `pc`; `None` ends the run before it, having added nothing.
     fn add(&mut self, pc: usize, instruction: WideInstruction, admitted: Admitted) -> Option<()> {
         let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-        if [a, b, c]
-            .into_iter()
-            .any(|register| usize::from(register) >= BANK_REGISTERS)
-        {
-            return None;
-        }
-        if self.reads_boxed_scalar(admitted, b, c) {
+        if !self.admits(admitted, a, b, c) {
             return None;
         }
         match admitted {
             Admitted::Simd { kernel, lane, row } => self.add_simd(pc, a, b, c, kernel, lane, row),
-            Admitted::Shuffle { row } => {
-                self.vector(pc, b);
-                self.vector(pc, c);
-                let leave = self.leave(pc);
-                self.row(pc, row, leave);
-                self.write(a, true, None);
-            }
+            Admitted::Shuffle { row } => self.add_shuffle(pc, a, b, c, row),
             Admitted::Move { row } => self.add_move(pc, a, b, row),
             Admitted::Constant(value) => {
                 self.write(a, false, Some(value));
@@ -354,36 +342,62 @@ impl Builder<'_> {
                 immediate,
                 row,
             } => self.add_i32(pc, a, b, c, operator, immediate, row),
-            Admitted::Address { row } => {
-                self.scalar(b);
-                let leave = self.leave(pc);
-                self.row(pc, row, leave);
-                self.write(a, false, None);
-            }
-            Admitted::Load => {
-                self.scalar(c);
-                let leave = self.leave(pc);
-                self.steps.push(Step::Load {
-                    a,
-                    address: c,
-                    at: self.at(pc),
-                    leave,
-                });
-                self.write(a, true, None);
-            }
-            Admitted::Store => {
-                self.scalar(c);
-                self.vector(pc, a);
-                let leave = self.leave(pc);
-                self.steps.push(Step::Store {
-                    value: a,
-                    address: c,
-                    at: self.at(pc),
-                    leave,
-                });
-            }
+            Admitted::Address { row } => self.add_address(pc, b, a, row),
+            Admitted::Load => self.add_load(pc, a, c),
+            Admitted::Store => self.add_store(pc, a, c),
         }
         Some(())
+    }
+
+    /// Whether the registers `a`, `b` and `c` lie in the bank and `admitted` reads no boxed scalar.
+    fn admits(&self, admitted: Admitted, a: u16, b: u16, c: u16) -> bool {
+        let in_bank = [a, b, c]
+            .into_iter()
+            .all(|register| usize::from(register) < BANK_REGISTERS);
+        in_bank && !self.reads_boxed_scalar(admitted, b, c)
+    }
+
+    /// Add the shuffle at `pc`, which reads the vectors `b` and `c` and writes `a`.
+    fn add_shuffle(&mut self, pc: usize, a: u16, b: u16, c: u16, row: Row) {
+        self.vector(pc, b);
+        self.vector(pc, c);
+        let leave = self.leave(pc);
+        self.row(pc, row, leave);
+        self.write(a, true, None);
+    }
+
+    /// Add the address computation at `pc`, which reads the scalar `b` and writes `a`.
+    fn add_address(&mut self, pc: usize, b: u16, a: u16, row: Row) {
+        self.scalar(b);
+        let leave = self.leave(pc);
+        self.row(pc, row, leave);
+        self.write(a, false, None);
+    }
+
+    /// Add the load at `pc`, which reads the scalar address `c` and writes the vector `a`.
+    fn add_load(&mut self, pc: usize, a: u16, c: u16) {
+        self.scalar(c);
+        let leave = self.leave(pc);
+        self.steps.push(Step::Load {
+            a,
+            address: c,
+            at: self.at(pc),
+            leave,
+        });
+        self.write(a, true, None);
+    }
+
+    /// Add the store at `pc`, which writes the vector `a` to the scalar address `c`.
+    fn add_store(&mut self, pc: usize, a: u16, c: u16) {
+        self.scalar(c);
+        self.vector(pc, a);
+        let leave = self.leave(pc);
+        self.steps.push(Step::Store {
+            value: a,
+            address: c,
+            at: self.at(pc),
+            leave,
+        });
     }
 
     /// Whether `admitted` reads a scalar register of `b` or `c` that the bank holds, which would

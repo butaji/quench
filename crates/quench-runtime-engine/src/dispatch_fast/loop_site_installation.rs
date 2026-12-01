@@ -80,18 +80,6 @@ pub(super) fn install_loop_sites<'live>(
 ) {
     let backward = jump_row::<JUMP>(true) as *const ();
     let table_entries = branch_table_entry_records(decoded);
-    // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
-    // record: a site there would replace the offset those records read with the site (the eslint
-    // npm scenario under --jit jumped to a site address read as an offset). The sites are backward
-    // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
-    // chain can sit ahead of one.
-    let fused_into = |pc: usize| {
-        let pair = pc >= MOVE_PAIR_SPAN
-            && records[pc - MOVE_PAIR_SPAN].handler == move_pair_jump_handler() as *const ();
-        // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
-        // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
-        pair || table_entries.contains(pc)
-    };
     // The masks are derived for the first loop site only: a body without a backward jump
     // needs none, and every view under a loop tier had derived them (npm scenarios under
     // --jit: axios -3.6%, playwright -2.5% instructions).
@@ -118,7 +106,7 @@ pub(super) fn install_loop_sites<'live>(
                     ),
                     Some(quench_runtime::staged::Operation::Jump)
                 )
-                && !fused_into(*pc)
+                && !fused_into(records, &table_entries, *pc)
         })
         .map(|pc| (pc, site_record(&ctx, &live, pc, &mut rejections)))
         .collect();
@@ -135,6 +123,19 @@ pub(super) fn install_loop_sites<'live>(
     });
     let sites = finish_sites(records, sites);
     (sites, rejections)
+}
+
+fn fused_into(records: &[LaneInstruction], table_entries: &InstructionSet, pc: usize) -> bool {
+    // A fused record ahead of a jump runs that jump itself, reading its offset from the jump's
+    // record: a site there would replace the offset those records read with the site (the eslint
+    // npm scenario under --jit jumped to a site address read as an offset). The sites are backward
+    // jumps, and a move or add never fuses into a hot OSR latch (`then_fuses`), so only a move
+    // chain can sit ahead of one.
+    let pair = pc >= MOVE_PAIR_SPAN
+        && records[pc - MOVE_PAIR_SPAN].handler == move_pair_jump_handler() as *const ();
+    // A branch table takes its entry's jump offset the same way (`row_jump`, `Edge::Entry`):
+    // babel-minify-wtb's generator `switch` under --jit jumped to a site read as an offset.
+    pair || table_entries.contains(pc)
 }
 
 /// Settles the sites' hookable flags, encloses each in the admitted loops around it and places

@@ -262,22 +262,7 @@ impl LaneView {
         stuck: LaneLeaves,
         looks: u8,
     ) -> LaneBody {
-        {
-            use crate::compiled::{
-                LaneBodyOutcome as O,
-                base_region::{Event, count},
-            };
-            count(match &outcome {
-                O::Published(_) => Event::BodyPublished,
-                O::Compiling(_) => Event::BodyCompiling,
-                O::Unpaid => Event::BodyUnpaid,
-                O::Short => Event::BodyShort,
-                O::Declined => Event::BodyDeclined,
-                O::Stale => Event::BodyStale,
-                O::Deferred => Event::BodyDeferred,
-                O::Base => Event::BodyBase,
-            });
-        }
+        count_body_outcome(&outcome);
         match outcome {
             crate::compiled::LaneBodyOutcome::Compiling(pending) => {
                 self.tier().history.set(LaneBodyHistory {
@@ -322,23 +307,7 @@ impl LaneView {
             },
             // Its entries decide when it looks again (`attempts_at`), no hot loop's skip.
             crate::compiled::LaneBodyOutcome::Unpaid => {
-                self.tier().history.set(LaneBodyHistory {
-                    unpaid: true,
-                    ..self.tier().history.get()
-                });
-                let next = entries.saturating_add(1);
-                // The attempts double with each warm-up; past the last one the counter can
-                // name, the model has priced every entry this function can give and refused.
-                // The lane would keep running it through its records for nothing, slower than
-                // the general interpreter, so decline it there (`release_from_tier`).
-                if self.last_attempt(next) {
-                    return LaneBody::Declined;
-                }
-                LaneBody::Unspecialized {
-                    entries: next,
-                    recompiles,
-                    stuck,
-                }
+                self.unpaid_body(entries, recompiles, stuck)
             }
             crate::compiled::LaneBodyOutcome::Short => {
                 self.tier().history.set(LaneBodyHistory {
@@ -357,6 +326,27 @@ impl LaneView {
                     .set(crate::dispatch_fast::lane_body_stats::take_decline());
                 LaneBody::Declined
             }
+        }
+    }
+
+    /// The body an unpaid compile leaves (`LaneBodyOutcome::Unpaid`).
+    fn unpaid_body(&self, entries: u32, recompiles: u8, stuck: LaneLeaves) -> LaneBody {
+        self.tier().history.set(LaneBodyHistory {
+            unpaid: true,
+            ..self.tier().history.get()
+        });
+        let next = entries.saturating_add(1);
+        // The attempts double with each warm-up; past the last one the counter can
+        // name, the model has priced every entry this function can give and refused.
+        // The lane would keep running it through its records for nothing, slower than
+        // the general interpreter, so decline it there (`release_from_tier`).
+        if self.last_attempt(next) {
+            return LaneBody::Declined;
+        }
+        LaneBody::Unspecialized {
+            entries: next,
+            recompiles,
+            stuck,
         }
     }
 
@@ -392,4 +382,22 @@ impl LaneView {
             *entries = u32::from(self.tiers.lane_body.warmup()) - 1;
         }
     }
+}
+
+/// Counts the outcome of a lane body's compile work (`base_region::count`).
+fn count_body_outcome(outcome: &crate::compiled::LaneBodyOutcome) {
+    use crate::compiled::{
+        LaneBodyOutcome as O,
+        base_region::{Event, count},
+    };
+    count(match outcome {
+        O::Published(_) => Event::BodyPublished,
+        O::Compiling(_) => Event::BodyCompiling,
+        O::Unpaid => Event::BodyUnpaid,
+        O::Short => Event::BodyShort,
+        O::Declined => Event::BodyDeclined,
+        O::Stale => Event::BodyStale,
+        O::Deferred => Event::BodyDeferred,
+        O::Base => Event::BodyBase,
+    });
 }

@@ -791,37 +791,93 @@ fn body_run_in_lane(
         return leave(start, Value::UNDEFINED);
     };
     let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
-    // The callee's capture word keeps its stores tag (`Vm::target_capture` took the barrier at the push): its body's
-    // capture stores run as rows (`capture_set_row`), not a general step per store. The run collects nothing.
-    let captures = unsafe { (*cx).registers.capture() };
-    let exit = vm.run_nested_lane_method(
+    let exit = run_callee_body(
+        cx,
+        vm,
         &method,
-        program,
-        code,
-        registers.0,
+        (program, code),
+        registers,
         body_this_in_lane(target, this),
-        captures,
-        cx.cast(),
     );
     // The common end: the body returned and left no native frame, so there is nothing to
     // resume, link or feed back (`body_left_in_lane` of a return), only the completion to count.
     if let crate::compiled::LaneExit::Returned { value, .. } = exit
         && !native_frames::left_native_frames(cx)
     {
-        record_end_in_lane(cx, own, &method, exit);
-        drop(method);
-        super::note_body_end_in_lane(cx, own, exit, |_| {});
-        return body_returned_in_lane(cx, call, Some(value), constructs);
+        return finish_returned_body(cx, call, own, method, exit, value, constructs);
     }
+    let resumed = left_callee_body(cx, registers, own, method, exit, target.function);
+    resumed_call(cx, call, constructs, resumed, &leave)
+}
+
+/// The lane's leave of callee body `method` of `function` with `exit`: the body is dropped and its
+/// leave noted, and the resumption it takes (`body_run_in_lane`).
+fn left_callee_body(
+    cx: *mut LaneContext,
+    registers: Registers,
+    own: &LaneView,
+    method: std::rc::Rc<crate::compiled::LaneMethod>,
+    exit: crate::compiled::LaneExit,
+    function: u32,
+) -> LaneBodyLeft {
     if quench_runtime::trace::Channel::BodyLeave.on() {
-        eprintln!(
-            "QUENCH_CALLEE_EXIT callee={} exit={exit:?}",
-            target.function
-        );
+        eprintln!("QUENCH_CALLEE_EXIT callee={} exit={exit:?}", function);
     }
     let (resumed, feedback) = body_left_in_lane(cx, registers, own, &method, exit);
     drop(method);
-    note_body_left(cx, own, exit, feedback, target.function);
+    note_body_left(cx, own, exit, feedback, function);
+    resumed
+}
+
+/// The run of callee `method` over `registers` with `this`, from the lane's captures.
+fn run_callee_body(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    method: &crate::compiled::LaneMethod,
+    (program, code): (ProgramId, &ResidualProgram),
+    registers: Registers,
+    this: Value,
+) -> crate::compiled::LaneExit {
+    // The callee's capture word keeps its stores tag (`Vm::target_capture` took the barrier at the push): its body's
+    // capture stores run as rows (`capture_set_row`), not a general step per store. The run collects nothing.
+    let captures = unsafe { (*cx).registers.capture() };
+    vm.run_nested_lane_method(
+        method,
+        program,
+        code,
+        registers.0,
+        this,
+        captures,
+        cx.cast(),
+    )
+}
+
+/// The completion of a callee body that returned and left no native frame: its end is noted and the
+/// call returns `value` (`body_run_in_lane`).
+fn finish_returned_body(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    own: &LaneView,
+    method: std::rc::Rc<crate::compiled::LaneMethod>,
+    exit: crate::compiled::LaneExit,
+    value: Value,
+    constructs: bool,
+) -> u64 {
+    record_end_in_lane(cx, own, &method, exit);
+    drop(method);
+    super::note_body_end_in_lane(cx, own, exit, |_| {});
+    body_returned_in_lane(cx, call, Some(value), constructs)
+}
+
+/// The call's result once its callee body left the lane (`body_run_in_lane`): the lane's own leave
+/// resumes at a record, or the call completes.
+fn resumed_call(
+    cx: *mut LaneContext,
+    call: &BodyCall,
+    constructs: bool,
+    resumed: LaneBodyLeft,
+    leave: &dyn Fn(Ip, Value) -> u64,
+) -> u64 {
     match resumed {
         LaneBodyLeft::Terminated => LANE_CALL_TERMINATED,
         LaneBodyLeft::Resume(_, resume, carried) => leave(resume, unsafe { carried.acc.get() }),
@@ -930,15 +986,7 @@ pub(crate) fn enter_published_body(
         .get(function as usize)
         .and_then(quench_runtime::vm::program_store::derived_lane_view)
         .expect("a published body's entry runs in its view");
-    // A function of a program with a loaded AOT image takes the image's body at its first entry, no warm-up.
-    // One the image holds no lane body for gives its prologue back, once: its entries run its records,
-    // not this path and the image lookup again (as `tier_enter_in_lane` releases a declined body).
-    if !own.entry_published()
-        && own.body_view_in_lane().is_none()
-        && !own.declined_in_lane()
-        && vm.programs.ahead_images(program, code).is_some()
-        && !specialize_in_lane(cx, own, function, true, &[], None)
-    {
+    if image_body_declined(cx, vm, own, function, program, code) {
         own.release_from_tier();
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
@@ -970,7 +1018,42 @@ pub(crate) fn enter_published_body(
     // SAFETY: the activation just set the context to its own captures.
     let captures = unsafe { (*cx).registers }.capture();
     // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
-    let left = if crate::compiled::body_running_in_lane() {
+    let left = run_entry_body(cx, vm, method, (program, code), r, receiver, captures);
+    body_concluded_in_lane(cx, r, ip, own, method, left, function)
+}
+
+/// Whether `own`'s entry finds no body and the AOT image's body for `function` declines to be specialized
+/// from it (`enter_published_body`).
+fn image_body_declined(
+    cx: *mut LaneContext,
+    vm: &Vm,
+    own: &LaneView,
+    function: u32,
+    program: ProgramId,
+    code: &ResidualProgram,
+) -> bool {
+    // A function of a program with a loaded AOT image takes the image's body at its first entry, no warm-up.
+    // One the image holds no lane body for gives its prologue back, once: its entries run its records,
+    // not this path and the image lookup again (as `tier_enter_in_lane` releases a declined body).
+    !own.entry_published()
+        && own.body_view_in_lane().is_none()
+        && !own.declined_in_lane()
+        && vm.programs.ahead_images(program, code).is_some()
+        && !specialize_in_lane(cx, own, function, true, &[], None)
+}
+
+/// Runs the entry body `method` of the entered frame over `registers`: nested under a body that is
+/// running, else as the lane's own run (`enter_published_body`).
+fn run_entry_body(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    method: &crate::compiled::LaneMethod,
+    (program, code): (ProgramId, &ResidualProgram),
+    r: Registers,
+    receiver: Value,
+    captures: *const usize,
+) -> crate::compiled::LaneExit {
+    if crate::compiled::body_running_in_lane() {
         vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast())
     } else {
         vm.run_lane_method(
@@ -983,8 +1066,7 @@ pub(crate) fn enter_published_body(
             captures,
             cx.cast(),
         )
-    };
-    body_concluded_in_lane(cx, r, ip, own, method, left, function)
+    }
 }
 
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit

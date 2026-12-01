@@ -81,11 +81,7 @@ fn specialize_operator_record(
     kinds: Option<&int_kinds::IntKinds>,
     speculating: &mut Vec<(u32, *const (), *const ())>,
 ) {
-    use lane_frame::{
-        OPERANDS_ANY, OPERANDS_GUARDED, OPERANDS_INT32, OPERANDS_PROVEN, OPERANDS_PROVEN_INT32,
-        OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32, OPERANDS_REGISTERS,
-    };
-    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    use lane_frame::OPERANDS_REGISTER_INT32;
     macro_rules! row_at {
         ($acc:expr) => {
             generated_row!(quench_runtime::staged::BINARY_ROW, $acc, FLAG_UNREAD) as Handler
@@ -102,20 +98,8 @@ fn specialize_operator_record(
     if instruction.result_flags() != 0 || instruction.numeric_local_target().is_some() {
         return;
     }
-    let int32_constant = |operand: quench_runtime::bytecode::Operand| {
-        operand.kind() == Some(Constant)
-            && constants
-                .get(usize::from(operand.payload()))
-                .is_some_and(|constant| constant.as_int().is_some())
-    };
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    let form = match (left.kind(), right.kind()) {
-        (Some(Register), Some(Register)) => OPERANDS_REGISTERS,
-        (Some(Register), Some(Constant)) if int32_constant(right) => OPERANDS_REGISTER_INT32,
-        (Some(Register), Some(Constant)) => OPERANDS_REGISTER_CONSTANT,
-        _ if int32_constant(left) || int32_constant(right) => OPERANDS_INT32,
-        _ => OPERANDS_ANY,
-    };
+    let form = operand_form(constants, left, right);
     // The int32 form's constant, folded into the record (`operator_row` reads it from `mode`, which
     // no fused record has here: fusion runs after this pass and assigns `mode` with its handler).
     if form == OPERANDS_REGISTER_INT32
@@ -125,6 +109,51 @@ fn specialize_operator_record(
     {
         record.mode = u64::from(constant as u32);
     }
+    if let Some(handler) = arithmetic_row(acc, form, instruction.binary_operator()) {
+        record.handler = handler as *const ();
+        specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
+    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictEquality as u32 {
+        record.handler = strict_equality_row::<false> as Handler as *const ();
+    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictInequality as u32
+    {
+        record.handler = strict_equality_row::<true> as Handler as *const ();
+    }
+}
+
+/// The operand form of a binary operator's `left` and `right` operands: the int32 forms name a
+/// constant among the operands (`operand_form`'s register or constant arms).
+fn operand_form(
+    constants: &[Value],
+    left: quench_runtime::bytecode::Operand,
+    right: quench_runtime::bytecode::Operand,
+) -> u8 {
+    use lane_frame::{
+        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
+        OPERANDS_REGISTERS,
+    };
+    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    let int32_constant = |operand: quench_runtime::bytecode::Operand| {
+        operand.kind() == Some(Constant)
+            && constants
+                .get(usize::from(operand.payload()))
+                .is_some_and(|constant| constant.as_int().is_some())
+    };
+    match (left.kind(), right.kind()) {
+        (Some(Register), Some(Register)) => OPERANDS_REGISTERS,
+        (Some(Register), Some(Constant)) if int32_constant(right) => OPERANDS_REGISTER_INT32,
+        (Some(Register), Some(Constant)) => OPERANDS_REGISTER_CONSTANT,
+        _ if int32_constant(left) || int32_constant(right) => OPERANDS_INT32,
+        _ => OPERANDS_ANY,
+    }
+}
+
+/// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
+/// (`specialize_operator_record`).
+fn arithmetic_row(acc: usize, form: u8, operator: u32) -> Option<Handler> {
+    use lane_frame::{
+        OPERANDS_ANY, OPERANDS_INT32, OPERANDS_REGISTER_CONSTANT, OPERANDS_REGISTER_INT32,
+        OPERANDS_REGISTERS,
+    };
     macro_rules! at_form {
         ($acc:expr, $op:expr) => {
             match form {
@@ -180,15 +209,7 @@ fn specialize_operator_record(
             }
         };
     }
-    if let Some(handler) = arithmetic_operators!(instruction.binary_operator(), pick) {
-        record.handler = handler as *const ();
-        specialize_proven_operator(pc, instruction, record, (form, acc), kinds, speculating);
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictEquality as u32 {
-        record.handler = strict_equality_row::<false> as Handler as *const ();
-    } else if instruction.binary_operator() == oxc_ast::ast::BinaryOperator::StrictInequality as u32
-    {
-        record.handler = strict_equality_row::<true> as Handler as *const ();
-    }
+    arithmetic_operators!(operator, pick)
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
@@ -390,7 +411,24 @@ pub(super) fn specialize_proved_arrays(
     if cfg!(feature = "profile-aggregate") {
         return;
     }
-    let loops: Vec<std::ops::RangeInclusive<usize>> = decoded
+    let loops = loop_ranges(decoded);
+    let candidates = proved_candidates(decoded, records, &loops);
+    for &(pc, proved, base, index) in &candidates {
+        let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
+        let shared = candidates.iter().any(|&(_, _, other, other_index)| {
+            other_index == index
+                && other != base
+                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
+        });
+        if !shared {
+            records[pc].handler = proved as *const ();
+        }
+    }
+}
+
+/// The loop bodies of `decoded`: the ranges from a backward jump's target to the jump.
+fn loop_ranges(decoded: &[WideInstruction]) -> Vec<std::ops::RangeInclusive<usize>> {
+    decoded
         .iter()
         .enumerate()
         .filter(|(pc, instruction)| {
@@ -398,9 +436,18 @@ pub(super) fn specialize_proved_arrays(
                 && instruction.imm() as usize <= *pc
         })
         .map(|(pc, instruction)| instruction.imm() as usize..=pc)
-        .collect();
+        .collect()
+}
+
+/// The candidates of `specialize_proved_arrays`: where no instruction of a record's innermost loop defines its
+/// base register.
+fn proved_candidates(
+    decoded: &[WideInstruction],
+    records: &[LaneInstruction],
+    loops: &[std::ops::RangeInclusive<usize>],
+) -> Vec<(usize, Handler, u16, usize)> {
     // Each candidate: its record, proved row, base register and innermost loop.
-    let candidates: Vec<(usize, Handler, u16, usize)> = (0..records.len())
+    (0..records.len())
         .filter_map(|pc| {
             let proved = proved_row(records[pc].handler)?;
             let base = records[pc].b;
@@ -414,16 +461,5 @@ pub(super) fn specialize_proved_arrays(
                 .all(|instruction| instruction.defined_register() != Some(base))
                 .then_some((pc, proved, base, index))
         })
-        .collect();
-    for &(pc, proved, base, index) in &candidates {
-        let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
-        let shared = candidates.iter().any(|&(_, _, other, other_index)| {
-            other_index == index
-                && other != base
-                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
-        });
-        if !shared {
-            records[pc].handler = proved as *const ();
-        }
-    }
+        .collect()
 }

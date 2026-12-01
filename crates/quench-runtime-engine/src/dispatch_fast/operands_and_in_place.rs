@@ -190,30 +190,7 @@ pub(super) unsafe fn clone_environment_of(
     let vm = unsafe { vm(cx) };
     let env_set = !unsafe { (*cx).registers }.env().is_deleted();
     if window == 0 || !env_set {
-        // A frame's own clone; an activation's environment is its window's, so none is cloned here.
-        if vm.lane_stack.has_frames() {
-            return false;
-        }
-        let frame = unsafe { (*cx).frame() };
-        if vm.frames[frame].captured {
-            // SAFETY: the context's program outlives the lane run.
-            let code = unsafe { &*(*cx).code };
-            let body = code.function(vm.frames[frame].function as usize);
-            let Some(clone) = body.environment_clones.get(plan as usize) else {
-                return false;
-            };
-            // It checks the environment before it allocates the copy, so an error leaves the frame
-            // for the general path to raise it from.
-            if vm
-                .clone_frame_environment(frame, &clone.fresh, body.environment_clones.resets(clone))
-                .is_err()
-            {
-                return false;
-            }
-            note_allocation(vm);
-            handler_edges::drop_environment_caches(cx);
-        }
-        return true;
+        return unsafe { clone_frame_environment_of(cx, vm, plan) };
     }
     // An environment activation's window, which starts `window` registers into the file.
     // SAFETY: the running environment activation's window starts at `r + window`.
@@ -222,6 +199,53 @@ pub(super) unsafe fn clone_environment_of(
     if source.is_deleted() {
         return true;
     }
+    unsafe { clone_window_environment(cx, vm, entries, source, plan) }
+}
+
+/// The frame clone of `clone_environment_of`: the frame's captured environment is copied, or
+/// nothing is when it is not captured.
+///
+/// # Safety
+/// `cx` is the running lane's context.
+unsafe fn clone_frame_environment_of(cx: *mut LaneContext, vm: &mut Vm, plan: u32) -> bool {
+    // A frame's own clone; an activation's environment is its window's, so none is cloned here.
+    if vm.lane_stack.has_frames() {
+        return false;
+    }
+    let frame = unsafe { (*cx).frame() };
+    if vm.frames[frame].captured {
+        // SAFETY: the context's program outlives the lane run.
+        let code = unsafe { &*(*cx).code };
+        let body = code.function(vm.frames[frame].function as usize);
+        let Some(clone) = body.environment_clones.get(plan as usize) else {
+            return false;
+        };
+        // It checks the environment before it allocates the copy, so an error leaves the frame
+        // for the general path to raise it from.
+        if vm
+            .clone_frame_environment(frame, &clone.fresh, body.environment_clones.resets(clone))
+            .is_err()
+        {
+            return false;
+        }
+        note_allocation(vm);
+        handler_edges::drop_environment_caches(cx);
+    }
+    return true;
+}
+
+/// The iteration copy of `clone_environment_of`, written into the window at `entries`: the
+/// window's environment `source` is replaced by its copy and the copy's slots are its storage.
+///
+/// # Safety
+/// `cx` is the running lane's context and `entries` the window's first register.
+unsafe fn clone_window_environment(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    entries: *mut Value,
+    source: Value,
+    plan: u32,
+) -> bool {
     let Some(function) = vm
         .lane_stack
         .top_frame()

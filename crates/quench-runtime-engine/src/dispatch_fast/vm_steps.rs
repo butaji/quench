@@ -425,6 +425,13 @@ unsafe fn activation_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
     }
 }
 
+/// Publishes the receiver of frame `frame` after a step that bound it, as `super()` does.
+fn publish_bound_this(vm: &mut Vm, frame: usize) {
+    // The step bound the frame's `this` (`super()`): the rows that read the receiver take the payload's.
+    let this = vm.current_this(frame).unwrap_or(Value::DELETED);
+    vm.publish_body_receiver(this);
+}
+
 /// `body_general_step` with the context of the running body, which a native callee's frame made the
 /// innermost (`native_frames::in_innermost_frame`). Where the body runs as lane activations (a native
 /// callee, a lane callee) the steps that have no frame to run in take the value step's form, which
@@ -472,9 +479,7 @@ unsafe fn body_general_step_in(cx: *mut LaneContext, call_pc: u64) -> u64 {
             })
     });
     if branched.is_some() && (instruction.op().binds_this() || instruction.writes_current_this()) {
-        // The step bound the frame's `this` (`super()`): the rows that read the receiver take the payload's.
-        let this = vm.current_this(frame).unwrap_or(Value::DELETED);
-        vm.publish_body_receiver(this);
+        publish_bound_this(vm, frame);
     }
     // The dropped caches are derived again where the lane next needs them.
     handler_edges::drop_environment_caches(cx);
