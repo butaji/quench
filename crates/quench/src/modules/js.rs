@@ -100,6 +100,23 @@ pub(crate) fn emit(c: &mut Context<'_>, target: RootId, event: &str, args: &[Roo
     call_method(c, target, "emit", &arguments).map(drop)
 }
 
+/// `holder[Symbol.toStringTag] = tag`, configurable only, as Node's classes define it. The key is
+/// the realm's own `Symbol.toStringTag` (startup data first, as a primordial).
+pub(crate) fn define_to_string_tag(c: &mut Context<'_>, holder: RootId, tag: &str) -> Done {
+    let global = c.global_root()?;
+    let symbol = match c.startup_data_property_rooted(global, "Symbol") {
+        Some(symbol) => symbol,
+        None => get(c, global, "Symbol")?,
+    };
+    let key = match c.startup_data_property_rooted(symbol, "toStringTag") {
+        Some(key) => key,
+        None => get(c, symbol, "toStringTag")?,
+    };
+    let tag = c.string_rooted(tag);
+    c.define_data_property_rooted(holder, key, tag, false, false, true)?;
+    Ok(())
+}
+
 /// The index of the entry whose weak identity resolves to `target` (`===`): how a binding finds
 /// a handle's native entry. `identities` is read out of the shared state first, so no borrow is
 /// held across the engine calls.

@@ -171,14 +171,7 @@ pub(crate) fn class<M: Members>(
     Ok(constructor)
 }
 
-fn tag(c: &mut Context<'_>, target: RootId, name: &str) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let key = get(c, symbol, "toStringTag")?;
-    let value = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, value, false, false, true)?;
-    Ok(())
-}
+use crate::modules::js::define_to_string_tag as tag;
 
 /// An iterator prototype tagged `tag` over `%IteratorPrototype%`, whose `next` is `next`.
 pub(crate) fn iterator_class<M: Members>(c: &mut Context<'_>, next: M, tag_name: &str) -> Outcome {

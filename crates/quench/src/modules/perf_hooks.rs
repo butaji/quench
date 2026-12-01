@@ -356,19 +356,7 @@ pub(super) fn define_getter(
     Ok(())
 }
 
-/// `[Symbol.toStringTag]`: `tag`, configurable only.
-pub(super) fn define_tag(
-    c: &mut Context<'_>,
-    holder: RootId,
-    tag: &str,
-) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = intrinsic(c, global, "Symbol")?;
-    let key = intrinsic(c, symbol, "toStringTag")?;
-    let tag = c.string_rooted(tag);
-    c.define_data_property_rooted(holder, key, tag, false, false, true)?;
-    Ok(())
-}
+pub(super) use crate::modules::js::define_to_string_tag as define_tag;
 
 /// `[util.inspect.custom]`: operation `op` with the class's data.
 pub(super) fn define_inspect(
