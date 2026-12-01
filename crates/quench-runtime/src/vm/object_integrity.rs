@@ -203,14 +203,28 @@ impl Vm {
         if handler.is_null() {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
+        self.with_proxy_roots(proxy, target, handler, |vm, target, handler| {
+            vm.proxy_extensibility_rooted(p, target, handler)
+        })
+    }
+
+    /// Runs `outcome` with the proxy's `proxy`, `target` and `handler` rooted, then releases the
+    /// three roots in that order.
+    fn with_proxy_roots<R>(
+        &mut self,
+        proxy: Value,
+        target: Value,
+        handler: Value,
+        outcome: impl FnOnce(&mut Self, crate::heap::RootId, crate::heap::RootId) -> R,
+    ) -> R {
         let proxy = self.heap.root(proxy);
         let target = self.heap.root(target);
         let handler = self.heap.root(handler);
-        let outcome = self.proxy_extensibility_rooted(p, target, handler);
+        let result = outcome(self, target, handler);
         for root in [proxy, target, handler] {
             self.heap.release_root(root);
         }
-        outcome
+        result
     }
 
     /// `proxy_is_extensible` with the target and handler rooted.
