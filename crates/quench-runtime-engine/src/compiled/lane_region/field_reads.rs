@@ -3,6 +3,9 @@
 //! that has only held int32 values proves: by the code's dependency on the slot's observation
 //! (an online body), else by a tag test.
 use super::*;
+#[path = "field_reads/frozen.rs"]
+mod frozen;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::global_facts::{ReceiverLink, StableCell};
@@ -266,43 +269,17 @@ impl Lowering<'_, '_> {
         }
     }
 
-    pub(crate) fn fold_frozen_field(
-        &mut self,
-        state: &mut State,
-        read: (quench_runtime::bytecode::FieldBase, FieldLookup),
-        first: (Atom, u16),
-        destination: Register,
-        exit: ir::Block,
-    ) -> bool {
-        if !self
-            .division()
-            .folds(quench_runtime::staged::division::FROZEN_FIELD)
+    /// Keeps `read` as the proof of its slot, replacing an earlier proof of the same owner and atom.
+    fn retain_field_proof(state: &mut State, read: FieldValue) {
+        match state
+            .proofs
+            .fields
+            .iter_mut()
+            .find(|field| field.owner == read.owner && field.atom == read.atom)
         {
-            return false;
+            Some(field) => *field = read,
+            None => state.proofs.fields.push(read),
         }
-        let Some(expected) = self
-            .inputs
-            .vm
-            .frozen_fields
-            .and_then(|fields| fields.get(&first.0))
-            .copied()
-        else {
-            return false;
-        };
-        let Some(actual) = self.field_value(state, read, &[first], HeldRead::default(), exit)
-        else {
-            return false;
-        };
-        let same = self.is_identity(actual, expected);
-        emit_js_guard(&mut self.builder, same, exit);
-        let value = self.identity_constant(expected);
-        self.define(
-            state,
-            destination,
-            value,
-            RegisterFact::definition(Type::immediate(expected), Representation::Tagged),
-        );
-        true
     }
 
     /// Defines `instruction`'s register as the `value` it read, typed as the slots it reads
@@ -334,15 +311,7 @@ impl Lowering<'_, '_> {
                 value,
                 ty,
             };
-            match state
-                .proofs
-                .fields
-                .iter_mut()
-                .find(|field| field.owner == owner && field.atom == atom)
-            {
-                Some(field) => *field = read,
-                None => state.proofs.fields.push(read),
-            }
+            Self::retain_field_proof(state, read);
         }
         self.define_read_value(state, (pc, instruction), (value, ty), exit);
     }

@@ -108,6 +108,17 @@ pub(super) fn name_facts(vm: &Vm, unit: &lane_unit::Unit, tables: &mut FactTable
 }
 
 impl FactTables {
+    /// Records the stable shapes among the field loads' shapes and holders, as `vm` keeps them.
+    fn record_stable_shapes(&mut self, vm: &Vm, fields: &[Option<Vec<NativeFieldLoad>>]) {
+        for load in fields.iter().flatten().flatten() {
+            for shape in std::iter::once(load.shape).chain(load.holder) {
+                if vm.shape_is_stable(shape) {
+                    self.stable_shapes.insert(shape);
+                }
+            }
+        }
+    }
+
     /// What `vm` answers now to the questions `function`'s lowering of `unit` may ask;
     /// `construct` names a construction's scalar plan.
     pub(crate) fn of(
@@ -137,13 +148,7 @@ impl FactTables {
                 tables.instanceofs.insert(value.to_bits(), fact);
             }
         }
-        for load in fields.iter().flatten().flatten() {
-            for shape in std::iter::once(load.shape).chain(load.holder) {
-                if vm.shape_is_stable(shape) {
-                    tables.stable_shapes.insert(shape);
-                }
-            }
-        }
+        tables.record_stable_shapes(vm, fields);
         name_facts(vm, unit, &mut tables);
         tables.own_constants = vm.own_constants();
         tables.construct_plans = construction_plans(unit, function, construct);

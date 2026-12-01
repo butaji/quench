@@ -297,6 +297,19 @@ pub(crate) fn callee_read_by_field(
         .is_some_and(|definition| quench_runtime::staged::reads_named_field(definition.op()))
 }
 
+/// The register a move defining `value` before `offset` copies, where the latest such definition is a move.
+fn move_source(
+    instructions: &[WideInstruction],
+    offset: usize,
+    value: Register,
+) -> Option<Register> {
+    let definition = instructions[..offset]
+        .iter()
+        .rev()
+        .find(|candidate| candidate.defined_register() == Some(value))?;
+    is_move_row(*definition).then(|| definition.register_b())
+}
+
 /// Whether `argument` of the call at `offset` is the end of a chain of moves none of whose registers a
 /// number use reads, or an alias of one a number use reads.
 pub(crate) fn moved_without_numeric_use(
@@ -323,18 +336,11 @@ pub(crate) fn moved_without_numeric_use(
         if numeric_move_alias {
             return false;
         }
-        let Some(definition) = instructions[..offset]
-            .iter()
-            .rev()
-            .find(|candidate| candidate.defined_register() == Some(value))
-        else {
+        let Some(source) = move_source(instructions, offset, value) else {
             break;
         };
-        if !is_move_row(*definition) {
-            break;
-        }
         moved_argument = true;
-        value = definition.register_b();
+        value = source;
     }
     moved_argument
 }

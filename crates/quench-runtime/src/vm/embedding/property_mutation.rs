@@ -3,6 +3,29 @@
 use super::*;
 
 impl Vm {
+    /// The checks of `ToPropertyDescriptor` that a descriptor object would have passed, for a descriptor `record` given as fields.
+    fn check_descriptor_fields(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        record: &super::super::object_descriptors::PropertyDescriptorRecord,
+    ) -> Result<(), JsError> {
+        // ToPropertyDescriptor's checks, which a descriptor object would have passed.
+        if [record.getter, record.setter]
+            .into_iter()
+            .flatten()
+            .any(|accessor| !accessor.is_undefined() && !self.is_function(accessor))
+        {
+            return Err(self.type_error(program, "Accessor descriptor must be callable".into()));
+        }
+        if record.has_accessor_fields() && record.has_data_fields() {
+            return Err(self.type_error(
+                program,
+                "Property descriptor cannot mix accessor and data fields".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// `Reflect.defineProperty(object, key, descriptor)` for a descriptor given as its fields:
     /// whether [[DefineOwnProperty]] succeeded. The fields' values stay rooted by the caller.
     pub(crate) fn embedding_define_property_fields(
@@ -27,20 +50,7 @@ impl Vm {
             getter: fields.get,
             setter: fields.set,
         };
-        // ToPropertyDescriptor's checks, which a descriptor object would have passed.
-        if [record.getter, record.setter]
-            .into_iter()
-            .flatten()
-            .any(|accessor| !accessor.is_undefined() && !self.is_function(accessor))
-        {
-            return Err(self.type_error(&program, "Accessor descriptor must be callable".into()));
-        }
-        if record.has_accessor_fields() && record.has_data_fields() {
-            return Err(self.type_error(
-                &program,
-                "Property descriptor cannot mix accessor and data fields".into(),
-            ));
-        }
+        self.check_descriptor_fields(&program, &record)?;
         let key = self.embedding_value(key)?;
         let key = self.to_property_key(&program, key)?;
         self.define_own_property_record(&program, target, key, record)

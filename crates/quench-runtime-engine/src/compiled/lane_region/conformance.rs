@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "conformance/cover_reg.rs"]
+mod cover_reg;
+
 impl<'a, 'f> Lowering<'a, 'f> {
     pub(super) fn set_tagged(&mut self, state: &mut State, register: Register, bits: ir::Value) {
         self.define(
@@ -109,15 +112,10 @@ impl<'a, 'f> Lowering<'a, 'f> {
         self.leave_at(state, pc);
     }
 
-    /// Leave at `pc` with the interpreter's state: every written register back in the lane's file, but those it already holds.
-    pub(super) fn leave_at(&mut self, state: &mut State, pc: u32) {
-        if self.analysis.completion.numeric() {
-            self.return_at(0);
-            return;
-        }
-        // A pure callee miss restarts its call. A nested marker names the
-        // parent's call PC, so recovery keeps any already-performed parent effects.
-        let mut pc = pc as usize;
+    /// The PC a leave at `pc` resumes from. A pure callee miss restarts its call. A nested marker names the
+    /// parent's call PC, so recovery keeps any already-performed parent effects.
+    fn recovery_pc(&self, pc: usize) -> usize {
+        let mut pc = pc;
         while let Some(super::super::lane_unit::Origin::Inlined { frame, .. }) =
             self.inputs.unit.origins.get(pc).copied()
         {
@@ -128,6 +126,16 @@ impl<'a, 'f> Lowering<'a, 'f> {
             }
             pc = self.inputs.unit.markers[frame];
         }
+        pc
+    }
+
+    /// Leave at `pc` with the interpreter's state: every written register back in the lane's file, but those it already holds.
+    pub(super) fn leave_at(&mut self, state: &mut State, pc: u32) {
+        if self.analysis.completion.numeric() {
+            self.return_at(0);
+            return;
+        }
+        let pc = self.recovery_pc(pc as usize);
         // A kept receiver the interpreter reads is an object again (`virtual_objects`).
         if !state.virtuals.is_empty() {
             self.materialize_virtuals(state, pc);
@@ -225,6 +233,34 @@ impl<'a, 'f> Lowering<'a, 'f> {
         }
     }
 
+    /// Whether no PC from `pc` to `last` retires a view in `kept`, which then drops the views its writes name.
+    fn keep_views_through(
+        &self,
+        kept: &mut smallvec::SmallVec<[TypedProof; INLINE_ARRAY_VIEWS]>,
+        pc: usize,
+        last: usize,
+    ) -> bool {
+        for at in pc..=last.min(self.inputs.unit.instructions.len() - 1) {
+            let instruction = self.inputs.unit.instructions[at];
+            let typed_write = matches!(
+                crate::compiled::performed(instruction),
+                Some(quench_runtime::staged::Operation::ElementWrite { .. })
+            );
+            if self.inputs.unit.markers.contains(&at)
+                || !retains_array_views(&self.inputs.program.constants, instruction)
+                || (typed_write && !self.typed_only_at(at))
+            {
+                return false;
+            }
+            kept.retain(|view| {
+                instruction
+                    .written_registers()
+                    .all(|register| register != view.register)
+            });
+        }
+        true
+    }
+
     /// The typed views every forward edge into the loop block `pc` arrived with (`loop_carry`), kept where no PC of the
     /// loop (`pc` to its last entering PC) retires one: each is a typed-only access, keeps array views, and writes no
     /// register a view names. The views were proved before the loop, in blocks over all its forward edges.
@@ -246,25 +282,9 @@ impl<'a, 'f> Lowering<'a, 'f> {
         if kept.is_empty() {
             return;
         }
-        for at in pc..=last.min(self.inputs.unit.instructions.len() - 1) {
-            let instruction = self.inputs.unit.instructions[at];
-            let typed_write = matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::ElementWrite { .. })
-            );
-            if self.inputs.unit.markers.contains(&at)
-                || !retains_array_views(&self.inputs.program.constants, instruction)
-                || (typed_write && !self.typed_only_at(at))
-            {
-                return;
-            }
-            kept.retain(|view| {
-                instruction
-                    .written_registers()
-                    .all(|register| register != view.register)
-            });
+        if self.keep_views_through(&mut kept, pc, last) {
+            state.proofs.typed = kept;
         }
-        state.proofs.typed = kept;
     }
 
     /// The local proofs every forward edge into `pc` arrived with, as the same values, for
@@ -404,46 +424,6 @@ impl<'a, 'f> Lowering<'a, 'f> {
         }
     }
 
-    /// One live register conformed to `target`'s fact `ty`; whether the edge still reaches it.
-    pub(super) fn conform_register(
-        &mut self,
-        state: &mut State,
-        target: usize,
-        register: Register,
-        ty: Type,
-    ) -> bool {
-        let index = usize::from(register);
-        let held = state.values[index].value.representation;
-        match number_domains::target_representation(ty) {
-            Representation::Int32 if held != Representation::Int32 => {
-                let exit = self.guard_exit(state, target as u32);
-                self.int(state, register, exit);
-            }
-            Representation::Float64 if held != Representation::Float64 => {
-                let exit = self.guard_exit(state, target as u32);
-                let number = self.number(state, register, exit);
-                let variable = self.float_var(index);
-                self.builder.def_var(variable, number);
-            }
-            Representation::Tagged => {
-                self.tagged(state, register);
-            }
-            Representation::Int32 | Representation::Int64 | Representation::Float64 => {}
-        }
-        self.conform_object(state, target, register, ty);
-        self.conform_language(state, target, register, ty);
-        // A fact this edge does not prove and cannot guard leaves at the target, exactly:
-        // the edge loses native code, never the body (AGENTS.md, check once).
-        if self.proves(state, register, ty, target) {
-            return true;
-        }
-        let exit = self.guard_exit(state, target as u32);
-        self.goto(exit, &[]);
-        let unreached = self.builder.create_block();
-        self.builder.switch_to_block(unreached);
-        false
-    }
-
     /// An object fact of the target the edge has not proved: the direct-object family by one
     /// guard, an exact shape guarded on this edge with the owner's header read once, so the
     /// edge keeps native code.
@@ -467,6 +447,19 @@ impl<'a, 'f> Lowering<'a, 'f> {
             emit_js_guard(&mut self.builder, object, exit);
             self.refine_object_family(state, bits);
         }
+        self.conform_object_shape(state, target, register, ty);
+    }
+
+    /// Proves the exact shape of `ty` for the object in `register` on the edge to `target`, where the register's
+    /// fact is not already a subtype of it. The owner's header is read once, under the edge's guard.
+    fn conform_object_shape(
+        &mut self,
+        state: &mut State,
+        target: usize,
+        register: Register,
+        ty: Type,
+    ) {
+        let index = usize::from(register);
         if let Some(shape) = ty.object_shape()
             && !state.values[index].value.ty.is_subtype(ty)
         {

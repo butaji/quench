@@ -342,6 +342,15 @@ impl Heap {
         (decrements, logged)
     }
 
+    /// Prefetches the records of a cascade `batch`, before the first of them is read.
+    fn prefetch_cascade_batch(&mut self, batch: &[Value]) {
+        for &value in batch {
+            if let Some((family, id)) = locate(value) {
+                with_space!(self, family, |space| space.prefetch(id));
+            }
+        }
+    }
+
     /// The cascade of `rc_pre_mark`: frees the records of `zero` whose counts reach 0, and each
     /// candidate it finds, decrementing its children in turn. Returns the records it carries to
     /// the next epoch and the candidates.
@@ -361,11 +370,7 @@ impl Heap {
             if batch.is_empty() {
                 break;
             }
-            for &value in &batch {
-                if let Some((family, id)) = locate(value) {
-                    with_space!(self, family, |space| space.prefetch(id));
-                }
-            }
+            self.prefetch_cascade_batch(&batch);
             for index in 0..batch.len() {
                 if candidates.len() >= RC_FREE_BUDGET {
                     carried.extend_from_slice(&batch[index..]);
@@ -440,17 +445,7 @@ impl Heap {
                 GcTraceKind::Collection,
                 &mut last_proto,
             );
-            match cell {
-                Cell::WeakMap { entries, .. } => {
-                    held.extend(entries.iter().flat_map(|(key, value)| [key, value]))
-                }
-                Cell::WeakSet { entries, .. } => held.extend(entries.iter()),
-                Cell::WeakRef {
-                    target: Some(target),
-                    ..
-                } => held.push(target.value),
-                _ => {}
-            }
+            push_weak_references(cell, &mut held);
             work.extend(held.drain(..).filter(unmarked));
         }
         if let Some(arrays) = &self.sparse_arrays {
@@ -541,3 +536,18 @@ impl Heap {
 
 mod full;
 mod verify;
+
+/// Pushes the references a weak `cell` holds, which a collection does not count, into `held`.
+fn push_weak_references(cell: &Cell, held: &mut Vec<Value>) {
+    match cell {
+        Cell::WeakMap { entries, .. } => {
+            held.extend(entries.iter().flat_map(|(key, value)| [key, value]))
+        }
+        Cell::WeakSet { entries, .. } => held.extend(entries.iter()),
+        Cell::WeakRef {
+            target: Some(target),
+            ..
+        } => held.push(target.value),
+        _ => {}
+    }
+}

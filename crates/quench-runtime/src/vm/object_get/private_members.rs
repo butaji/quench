@@ -44,6 +44,16 @@ impl Vm {
                 name: atom,
             });
         }
+        self.captured_private_brand(body, environment, atom)
+    }
+
+    /// The brand of the private name `atom` that `body` binds as a capture from `environment`, when it does.
+    fn captured_private_brand(
+        &self,
+        body: &crate::bytecode::Function,
+        environment: Value,
+        atom: Atom,
+    ) -> Option<PrivateBrand> {
         let binding = body
             .name_bindings
             .get(atom)

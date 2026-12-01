@@ -107,13 +107,9 @@ fn trait_roles(
         && (rewritten || constant_neutral(instruction.constant_index()))
     {
         Some(Roles::Neutral)
-    } else if traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten {
-        Some(Roles::Wide {
-            uses: vec![a],
-            definitions: vec![],
-            neutral_uses: vec![],
-        })
-    } else if traits.has(Traits::RETURN_FAMILY) && traits.has(Traits::RAW_FORM) {
+    } else if (traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten)
+        || (traits.has(Traits::RETURN_FAMILY) && traits.has(Traits::RAW_FORM))
+    {
         Some(Roles::Wide {
             uses: vec![a],
             definitions: vec![],

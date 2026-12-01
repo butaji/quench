@@ -345,6 +345,17 @@ impl Vm {
             |start| searcher.find(start),
             Range::clone,
         )?;
+        self.regexp_global_match_array(receiver, input, matcher, ranges)
+    }
+
+    /// The array of the matched substrings of `ranges`, with the legacy statics holding the last of them.
+    fn regexp_global_match_array(
+        &mut self,
+        receiver: Value,
+        input: &JsString,
+        matcher: &Rc<quench_regexp::Regex>,
+        ranges: Vec<Range<usize>>,
+    ) -> Result<Value, JsError> {
         let Some(last) = ranges.last() else {
             return Ok(Value::NULL);
         };

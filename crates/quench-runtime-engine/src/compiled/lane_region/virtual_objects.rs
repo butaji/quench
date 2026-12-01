@@ -12,6 +12,9 @@
 
 use super::super::{PlanCallee, ScalarConstructPlan, ScalarField};
 use super::*;
+#[path = "virtual_objects/virtual_fields.rs"]
+mod virtual_fields;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -236,40 +239,6 @@ impl Lowering<'_, '_> {
             types.push(state.values[usize::from(register)].value.ty);
         }
         (arguments, types)
-    }
-
-    /// A plain read of a field of a kept receiver: the field's kept value.
-    pub(crate) fn virtual_field(
-        &mut self,
-        state: &mut State,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> Option<bool> {
-        if instruction.result_flags() != 0 || instruction.writes_current_this() {
-            return None;
-        }
-        let base = self.field_base(pc, instruction)?.register_index()?;
-        let kept = state.virtuals.iter().find(|kept| kept.register == base)?;
-        let (parts, sink) = self.field_chain(instruction)?;
-        let [(atom, _)] = parts[..] else { return None };
-        if sink.is_some() {
-            return None;
-        }
-        let (_, variable, constant, ty) = *kept.fields.iter().find(|(name, ..)| *name == atom)?;
-        let value = match variable {
-            Some(variable) => self.builder.use_var(variable),
-            None => self.raw_const(Lane::I64, constant.to_bits() as i64),
-        };
-        let result = instruction.result_register();
-        self.define(
-            state,
-            result,
-            value,
-            RegisterFact::definition(ty, Representation::Tagged),
-        );
-        // A read into the receiver's own register, as `p = p.y`, ends the receiver there.
-        state.virtuals.retain(|kept| kept.register != result);
-        Some(true)
     }
 
     /// Drops each kept receiver whose register the instruction, which reads none of them as an
@@ -549,15 +518,28 @@ impl Lowering<'_, '_> {
         } else {
             return None;
         };
+        if self.binary_operands_unproven(state, instruction, compare_jump) {
+            return None;
+        }
+        Some(operands)
+    }
+
+    /// Whether a binary step's operands are not all proved Numbers. Its operands may also be constants, fields or
+    /// locals: a string constant would concatenate, a field read run a getter.
+    fn binary_operands_unproven(
+        &self,
+        state: &State,
+        instruction: WideInstruction,
+        compare_jump: bool,
+    ) -> bool {
+        use quench_runtime::staged::meaning::{Meaning, means};
         let typed = |register: Register| {
             state
                 .values
                 .get(usize::from(register))
                 .map_or(Type::ANY, |fact| fact.value.ty)
         };
-        // A binary step's operands may also be constants, fields or locals: a string constant
-        // would concatenate, a field read run a getter.
-        if (compare_jump || means(instruction, Meaning::NumericBinary))
+        (compare_jump || means(instruction, Meaning::NumericBinary))
             && ![instruction.operand_b(), instruction.operand_c()]
                 .into_iter()
                 .all(|operand| {
@@ -568,10 +550,6 @@ impl Lowering<'_, '_> {
                     )
                     .is_subtype(Type::NUMBER)
                 })
-        {
-            return None;
-        }
-        Some(operands)
     }
 
     /// Forgets every construction readiness from here (`ConstructReady`).

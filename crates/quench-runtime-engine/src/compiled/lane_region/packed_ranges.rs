@@ -263,15 +263,21 @@ pub(crate) fn analyze(
             (field.header, back),
         );
     }
-    // One inductive packed-field invariant authorizes all of its store proofs.
-    // An unproven write cannot make a later read look safe by assumption.
+    settle_packed_stores(&mut stores);
+    stores
+}
+
+/// One inductive packed-field invariant authorizes all of its store proofs.
+/// An unproven write cannot make a later read look safe by assumption.
+fn settle_packed_stores(
+    stores: &mut smallvec::SmallVec<[Option<IntRange>; INLINE_FIELD_BINDINGS]>,
+) {
     if stores
         .iter()
         .any(|range| !range.is_some_and(|range| IntRange::packed().contains(range)))
     {
         stores.fill(None);
     }
-    stores
 }
 
 #[cfg(test)]

@@ -6,6 +6,25 @@ use super::operands::{
 use super::*;
 
 impl Vm {
+    /// The timeout argument of `Atomics.wait` or `Atomics.waitAsync`, or `None` when it is absent.
+    fn atomic_wait_timeout_argument(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+    ) -> Result<Option<f64>, JsError> {
+        let timeout = self.to_number(
+            p,
+            args.get(ATOMIC_TIMEOUT_ARGUMENT)
+                .copied()
+                .unwrap_or(Value::UNDEFINED),
+        )?;
+        Ok(if args.len() > ATOMIC_TIMEOUT_ARGUMENT {
+            Some(timeout)
+        } else {
+            None
+        })
+    }
+
     pub(super) fn atomic_wait(
         &mut self,
         p: &ResidualProgram,
@@ -16,17 +35,7 @@ impl Vm {
         let (kind, index) = self.atomic_wait_target(p, view, args)?;
         let expected = self.atomic_wait_expected(p, kind, args)?;
         let equal = self.atomic_wait_equal(p, kind, view, index, expected)?;
-        let timeout = self.to_number(
-            p,
-            args.get(ATOMIC_TIMEOUT_ARGUMENT)
-                .copied()
-                .unwrap_or(Value::UNDEFINED),
-        )?;
-        let timeout = if args.len() > ATOMIC_TIMEOUT_ARGUMENT {
-            Some(timeout)
-        } else {
-            None
-        };
+        let timeout = self.atomic_wait_timeout_argument(p, args)?;
         let state = if equal { "timed-out" } else { "not-equal" };
         if native == Native::AtomicsWait {
             return self.atomic_wait_sync(p, view, index, equal, timeout, state);

@@ -235,10 +235,7 @@ impl FunctionCompiler<'_, '_> {
                 if array.elements.is_empty()
                     && self.declares_number_elements(identifier.name.as_str()) =>
             {
-                // `MakeArray`'s flag: the array starts with a double backing (`Vm::make_array`).
-                let dst = self.reg();
-                self.emit(Op::MakeArray, dst, 1, 0, 0);
-                dst
+                self.make_number_array()
             }
             _ => {
                 let debug_name = if !Self::anonymous_function_definition(initializer) {
@@ -253,13 +250,31 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_with_debug_name(initializer, debug_name)
             }
         };
+        self.name_anonymous_function(initializer, binding, value);
+        value
+    }
+
+    /// An empty array whose elements are numbers: its `MakeArray` starts with a double backing.
+    fn make_number_array(&mut self) -> Register {
+        // `MakeArray`'s flag: the array starts with a double backing (`Vm::make_array`).
+        let dst = self.reg();
+        self.emit(Op::MakeArray, dst, 1, 0, 0);
+        dst
+    }
+
+    /// Names `value`, the anonymous function `initializer` evaluates to, after the `binding` it initializes.
+    fn name_anonymous_function(
+        &mut self,
+        initializer: &Expression<'_>,
+        binding: &BindingPattern<'_>,
+        value: Register,
+    ) {
         if Self::anonymous_function_definition(initializer)
             && let BindingPattern::BindingIdentifier(identifier) = binding
         {
             let name = self.owner.atom(identifier.name.as_str());
             self.emit_function_name(value, name);
         }
-        value
     }
 
     fn if_statement(&mut self, item: &IfStatement<'_>) {

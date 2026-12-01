@@ -240,15 +240,7 @@ pub(super) fn coalesce_promoted_moves(
         &mut liveness,
         scratch,
     );
-    forward_move_sources(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut liveness,
-        scratch,
-    );
-    remove_dead_moves(
+    remove_superseded_moves(
         function,
         methods,
         field_sites,
@@ -259,6 +251,33 @@ pub(super) fn coalesce_promoted_moves(
     if let Some(facts) = liveness {
         facts.recycle(scratch);
     }
+}
+
+/// The copy forwarding and dead-move removal that follow the producer coalescing, sharing its liveness.
+fn remove_superseded_moves(
+    function: &mut BcFunction,
+    methods: &(impl liveness::MethodArguments + ?Sized),
+    field_sites: &[FieldSite],
+    superinstructions: &[Superinstruction],
+    liveness: &mut Option<CodeFacts>,
+    scratch: &mut CompileScratch,
+) {
+    forward_move_sources(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        liveness,
+        scratch,
+    );
+    remove_dead_moves(
+        function,
+        methods,
+        field_sites,
+        superinstructions,
+        liveness,
+        scratch,
+    );
 }
 
 /// Removes each `Move` or `LoadConst` whose destination no path reads before writing it again:
@@ -1088,6 +1107,17 @@ fn relocate_source_positions(
 /// The table `source_positions` becomes once the code is relocated through `map`. Surviving
 /// entries stream in pc order, one ahead of the cursor, so no list of them is built.
 fn relocated_source_positions(
+    code_len: usize,
+    source_positions: &crate::bytecode::SourcePositions,
+    old_code: &[Instr],
+    wide: &[WideInstruction],
+    map: &[usize],
+) -> crate::bytecode::SourcePositionsBuilder {
+    push_relocated_positions(code_len, source_positions, old_code, wide, map)
+}
+
+/// Streams the surviving entries of `source_positions` into the relocated table, in pc order.
+fn push_relocated_positions(
     code_len: usize,
     source_positions: &crate::bytecode::SourcePositions,
     old_code: &[Instr],

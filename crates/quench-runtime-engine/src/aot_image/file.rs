@@ -64,16 +64,11 @@ pub(crate) fn from_bytes(bytes: &[u8]) -> Result<AotImage, String> {
     let world = quench_runtime::compile::aot_facts::World::from_byte(words.byte()?)
         .ok_or("an AOT image's world is unknown")?;
     let (shapes, heap_values, atoms) = read_recipes(&mut words)?;
-    let labels = (0..words.half()?)
-        .map(|_| Ok((words.half()?, words.half()?)))
-        .collect::<Result<_, String>>()?;
+    let labels = read_labels(&mut words)?;
     let calls = (0..words.half()?)
         .map(|_| read_call(&mut words))
         .collect::<Result<_, String>>()?;
-    let count = words.half()?;
-    let functions = (0..count)
-        .map(|_| read_function(&mut words))
-        .collect::<Result<_, String>>()?;
+    let functions = read_functions(&mut words)?;
     let wasm = read_wasm(&mut words)?;
     let regexps = read_regexps(&mut words)?;
     Ok(AotImage {
@@ -90,6 +85,10 @@ pub(crate) fn from_bytes(bytes: &[u8]) -> Result<AotImage, String> {
         regexps,
     })
 }
+
+#[path = "file/read.rs"]
+mod read;
+use self::read::*;
 
 fn put_count(out: &mut Vec<u8>, count: usize) {
     out.extend((count as u32).to_le_bytes());
@@ -143,37 +142,6 @@ fn put_call(out: &mut Vec<u8>, call: &CallSite) {
     .iter()
     .for_each(|register| out.extend(register.to_le_bytes()));
     out.extend(record.argument_places);
-}
-
-/// The call site `put_call` wrote, its record bound to no closure (`super::unbound_callee`).
-fn read_call(words: &mut Words<'_>) -> Result<CallSite, String> {
-    let (function, pc, callee) = (words.half()?, words.half()?, words.half()?);
-    let packed = words.quad()?;
-    let proven_args = words.quad()?;
-    let [
-        callee_register,
-        this_register,
-        args_register,
-        result_register,
-    ] = [words.pair()?, words.pair()?, words.pair()?, words.pair()?];
-    let argument_places = words.take()?;
-    let record = quench_bjit::call_record::CallRecord {
-        callee: super::unbound_callee(),
-        packed,
-        proven_args,
-        callee_register,
-        this_register,
-        args_register,
-        result_register,
-        argument_places,
-        ..Default::default()
-    };
-    Ok(CallSite {
-        function,
-        pc,
-        callee,
-        record,
-    })
 }
 
 fn put_shape(out: &mut Vec<u8>, shape: &ShapeRecipe) {
@@ -237,61 +205,6 @@ fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
     }
 }
 
-fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
-    const KINDS: [ExitKind; 4] = [
-        ExitKind::At,
-        ExitKind::Inlined,
-        ExitKind::Callee,
-        ExitKind::Entry,
-    ];
-    const FACTS: [ExitFact; 6] = [
-        ExitFact::NumberKind,
-        ExitFact::Shape,
-        ExitFact::Callee,
-        ExitFact::Element,
-        ExitFact::Global,
-        ExitFact::Unclassified,
-    ];
-    let sigs = (0..words.half()?)
-        .map(|_| {
-            let kind = *KINDS
-                .get(usize::from(words.byte()?))
-                .ok_or("an exit kind the image cannot name")?;
-            let live = (0..words.half()?)
-                .map(|_| {
-                    Ok(LiveValue {
-                        slot: words.pair()?,
-                        source: Source::Scratch(words.pair()?),
-                    })
-                })
-                .collect::<Result<_, String>>()?;
-            Ok(ExitSig { kind, live })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let sites = (0..words.half()?)
-        .map(|_| {
-            let word = words.quad()?;
-            let (sig, id, unit_pc) = (words.half()?, words.half()?, words.half()?);
-            let fact = *FACTS
-                .get(usize::from(words.byte()?))
-                .ok_or("an exit fact the image cannot name")?;
-            Ok(ExitSite {
-                word,
-                sig,
-                id,
-                unit_pc,
-                fact,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    let crossings = (0..sites.len()).map(|_| std::cell::Cell::new(0)).collect();
-    Ok(ExitTable {
-        sigs,
-        sites,
-        crossings,
-    })
-}
-
 fn put_base(out: &mut Vec<u8>, base: &BaseImage) {
     put_code(out, &base.code);
     put_halves(out, &base.pc_offsets);
@@ -336,70 +249,6 @@ fn reloc_of(tag: u8) -> Result<Reloc, String> {
 
 type Recipes = (Vec<ShapeRecipe>, Vec<HeapValueRecipe>, Vec<Box<str>>);
 
-fn read_recipes(words: &mut Words<'_>) -> Result<Recipes, String> {
-    let shapes = (0..words.half()?)
-        .map(|_| read_shape(words))
-        .collect::<Result<_, String>>()?;
-    let heap_values = (0..words.half()?)
-        .map(|_| read_heap_value(words))
-        .collect::<Result<_, String>>()?;
-    let atoms = (0..words.half()?)
-        .map(|_| read_atom(words))
-        .collect::<Result<_, String>>()?;
-    Ok((shapes, heap_values, atoms))
-}
-
-fn read_shape(words: &mut Words<'_>) -> Result<ShapeRecipe, String> {
-    let prototype = words.half()?;
-    let constructor = words.half()?;
-    let fields = (0..words.half()?)
-        .map(|_| Ok((words.half()?, words.byte()?)))
-        .collect::<Result<_, String>>()?;
-    Ok(ShapeRecipe {
-        prototype: (prototype != NO_PROTOTYPE).then_some(prototype),
-        constructor: (constructor != NO_PROTOTYPE).then_some(constructor),
-        fields,
-    })
-}
-
-fn read_heap_value(words: &mut Words<'_>) -> Result<HeapValueRecipe, String> {
-    let tag = words.byte()?;
-    let key = words.half()?;
-    Ok(match tag {
-        RECIPE_INTRINSIC => HeapValueRecipe::Intrinsic(key),
-        RECIPE_GLOBAL => HeapValueRecipe::Global(key),
-        RECIPE_STRING => HeapValueRecipe::String(key),
-        RECIPE_PROTOTYPE_OF => HeapValueRecipe::PrototypeOf(key),
-        RECIPE_CLOSURE_OF => HeapValueRecipe::ClosureOf(key),
-        _ => return Err("an AOT image heap value recipe has an unknown kind".into()),
-    })
-}
-
-fn read_atom(words: &mut Words<'_>) -> Result<Box<str>, String> {
-    let length = words.half()? as usize;
-    let text =
-        std::str::from_utf8(words.bytes(length)?).map_err(|_| "an AOT image atom is not text")?;
-    Ok(text.into())
-}
-
-fn read_function(words: &mut Words<'_>) -> Result<AotFunction, String> {
-    let id = words.half()?;
-    let base = read_base(words)?;
-    let lane = match words.byte()? {
-        0 => None,
-        _ => {
-            let fault_poll = words.byte()? != 0;
-            let code = read_code(words)?;
-            Some(LaneImage {
-                code,
-                fault_poll,
-                exits: read_exits(words)?,
-            })
-        }
-    };
-    Ok(AotFunction { id, base, lane })
-}
-
 /// The Wasm rows, behind a byte that says whether there are any: the memory slot (`NO_SLOT` for none),
 /// then per function a byte for whether it has rows, and its rows.
 fn put_wasm(out: &mut Vec<u8>, wasm: Option<&WasmRows>) {
@@ -429,77 +278,6 @@ fn put_regexps(out: &mut Vec<u8>, regexps: &[quench_runtime::vm::engine_types::A
         put_count(out, regexp.code.len());
         out.extend(&regexp.code);
     }
-}
-
-fn read_regexps(
-    words: &mut Words<'_>,
-) -> Result<Vec<quench_runtime::vm::engine_types::AotRegexp>, String> {
-    (0..words.half()?)
-        .map(|_| {
-            let source = read_atom(words)?;
-            let (flags, bounds) = (words.byte()?, words.byte()? != 0);
-            let length = words.half()? as usize;
-            Ok(quench_runtime::vm::engine_types::AotRegexp {
-                key: (source, flags, bounds),
-                code: words.bytes(length)?.into(),
-            })
-        })
-        .collect()
-}
-
-fn read_wasm(words: &mut Words<'_>) -> Result<Option<WasmRows>, String> {
-    if words.byte()? == 0 {
-        return Ok(None);
-    }
-    let slot = words.half()?;
-    let functions = (0..words.half()?)
-        .map(|_| match words.byte()? {
-            0 => Ok(None),
-            _ => read_code(words).map(Some),
-        })
-        .collect::<Result<_, String>>()?;
-    Ok(Some(WasmRows {
-        memory_slot: (slot != NO_SLOT).then_some(slot),
-        functions,
-    }))
-}
-
-fn read_base(words: &mut Words<'_>) -> Result<BaseImage, String> {
-    let code = read_code(words)?;
-    let pc_offsets = read_halves(words)?;
-    let generic = read_halves(words)?;
-    let scratch = words.half()?;
-    Ok(BaseImage {
-        code,
-        pc_offsets,
-        generic,
-        scratch,
-    })
-}
-
-fn read_halves(words: &mut Words<'_>) -> Result<Box<[u32]>, String> {
-    (0..words.half()?).map(|_| words.half()).collect()
-}
-
-fn read_code(words: &mut Words<'_>) -> Result<RelocatableCode, String> {
-    let length = words.half()? as usize;
-    let code: Box<[u8]> = words.bytes(length)?.into();
-    let relocations = (0..words.half()?)
-        .map(|_| read_relocation(words))
-        .collect::<Result<_, String>>()?;
-    Ok(RelocatableCode { code, relocations })
-}
-
-fn read_relocation(words: &mut Words<'_>) -> Result<Relocation, String> {
-    let offset = words.half()? as usize;
-    let kind = reloc_of(words.byte()?)?;
-    Ok(Relocation {
-        offset,
-        kind,
-        namespace: words.half()?,
-        key: words.half()?,
-        addend: words.quad()? as i64,
-    })
 }
 
 /// A reader of the file's numbers.

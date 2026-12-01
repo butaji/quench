@@ -47,6 +47,15 @@ impl Vm {
         for root in [Some(iterator_root), next].into_iter().flatten() {
             self.heap.release_root(root);
         }
+        self.rooted_values_or_release(values, outcome)
+    }
+
+    /// The rooted `values` when the walk `outcome` succeeded, else their roots released and the error.
+    fn rooted_values_or_release(
+        &mut self,
+        values: Vec<RootId>,
+        outcome: Result<(), JsError>,
+    ) -> Result<Vec<RootId>, JsError> {
         match outcome {
             Ok(()) => Ok(values),
             Err(error) => {

@@ -101,6 +101,20 @@ impl StringCaseFilter {
     }
 }
 
+/// The filter of the string-case selector `instruction` over its constant range in `constants`. The range is the one
+/// `operand_in_lane` validated before installing the selector.
+fn selector_filter(
+    heap: quench_runtime::vm::tier_queries::HeapReads<'_>,
+    constants: &[Value],
+    instruction: &WideInstruction,
+) -> Option<StringCaseFilter> {
+    let start = instruction.imm() as usize;
+    start
+        .checked_add(usize::from(instruction.b()))
+        .and_then(|end| constants.get(start..end))
+        .and_then(|cases| StringCaseFilter::new(heap, cases))
+}
+
 /// Replaces each string-case selector of `records` (decoded as `decoded`) whose constants
 /// admit a filter with the filtered selector, and returns the filters the records point into.
 pub(crate) fn specialize(
@@ -118,13 +132,7 @@ pub(crate) fn specialize(
         ) {
             continue;
         }
-        // The range `operand_in_lane` validated before installing the selector.
-        let start = instruction.imm() as usize;
-        let Some(filter) = start
-            .checked_add(usize::from(instruction.b()))
-            .and_then(|end| constants.get(start..end))
-            .and_then(|cases| StringCaseFilter::new(heap, cases))
-        else {
+        let Some(filter) = selector_filter(heap, constants, instruction) else {
             continue;
         };
         filters.push(filter);

@@ -65,6 +65,37 @@ impl Vm {
 
     /// The matches a literal replacement walks, and the last one for the legacy statics: a
     /// global replace finds every range, a non-global one only the first.
+    /// Every range a global literal replacement walks, and the last match for the legacy statics.
+    fn global_literal_matches(
+        &mut self,
+        p: &ResidualProgram,
+        receiver: Value,
+        input: &JsString,
+        subject: &quench_regexp::Subject,
+        matcher: &Rc<quench_regexp::Regex>,
+        flags: RegExpFlags,
+    ) -> Result<
+        (
+            Vec<Range<usize>>,
+            Option<Result<quench_regexp::Match, usize>>,
+        ),
+        JsError,
+    > {
+        let searcher = matcher.range_searcher(subject);
+        let ranges = self.regexp_global_matches(
+            p,
+            receiver,
+            input,
+            flags,
+            |start| searcher.find(start),
+            Range::clone,
+        )?;
+        // Only the last match's captures are observable, through the legacy statics,
+        // which find it again from its start if they are read.
+        let last = ranges.last().map(|range| Err(range.start));
+        Ok((ranges, last))
+    }
+
     fn literal_replacement_matches(
         &mut self,
         p: &ResidualProgram,
@@ -81,19 +112,7 @@ impl Vm {
         JsError,
     > {
         if flags.contains(RegExpFlags::GLOBAL) {
-            let searcher = matcher.range_searcher(subject);
-            let ranges = self.regexp_global_matches(
-                p,
-                receiver,
-                input,
-                flags,
-                |start| searcher.find(start),
-                Range::clone,
-            )?;
-            // Only the last match's captures are observable, through the legacy statics,
-            // which find it again from its start if they are read.
-            let last = ranges.last().map(|range| Err(range.start));
-            Ok((ranges, last))
+            self.global_literal_matches(p, receiver, input, subject, matcher, flags)
         } else {
             // A literal replacement reads no capture, and the legacy statics re-find the match
             // only if a program reads them: the range searcher collects none.

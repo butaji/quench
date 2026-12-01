@@ -180,13 +180,7 @@ impl Vm {
             Some(second) => self.read(f, second),
             None => super::Value::UNDEFINED,
         };
-        // `memory.init` writes the memory in register `a` from the segment its binding names
-        // (`b`): the operation takes them as (memory, segment), as the callout passes them.
-        let (first, source) = if op == TableOp::MemoryInit {
-            (self.read(f, i.a()), first)
-        } else {
-            (first, source)
-        };
+        let (first, source) = self.table_source_operands(f, i, op, first, source);
         let [w0, w1, w2] = op.words(i).map(|word| word.map(|word| self.read(f, word)));
         let value = op
             .value(i)
@@ -194,6 +188,35 @@ impl Vm {
         let words = self.table_op_words(op, first, source, [w0, w1, w2])?;
         let word = self.wasm_table_op(op, [first, source], words, value)?;
         self.write_table_result(f, i, op, first, word)
+    }
+
+    /// The operands of `op` as the callout takes them. `memory.init` writes the memory in register `a` from the
+    /// segment its binding names (`b`): the operation takes them as (memory, segment).
+    fn table_source_operands(
+        &mut self,
+        f: usize,
+        i: WideInstruction,
+        op: TableOp,
+        first: super::Value,
+        source: super::Value,
+    ) -> (super::Value, super::Value) {
+        if op == TableOp::MemoryInit {
+            (self.read(f, i.a()), first)
+        } else {
+            (first, source)
+        }
+    }
+
+    /// The input and length words of an `init` operation: both are i32 operands, after the output.
+    fn init_input_and_length(
+        &mut self,
+        first: super::Value,
+        w1: Option<super::Value>,
+        w2: Option<super::Value>,
+    ) -> Result<(u64, u64), super::JsError> {
+        let input = self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
+        let length = self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
+        Ok((input, length))
     }
 
     /// The operands `wasm_table_op` takes after the first and source values: indexes and lengths,
@@ -221,18 +244,12 @@ impl Vm {
             TableOp::Copy => self.table_copy_words(first, source, [w0, w1, w2])?,
             TableOp::Init => {
                 let output = self.wasm_table_index(first, w0.unwrap_or(first))?;
-                let input =
-                    self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
-                let length =
-                    self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let (input, length) = self.init_input_and_length(first, w1, w2)?;
                 [output, input, length]
             }
             TableOp::MemoryInit => {
                 let output = self.wasm_memory_index(first, w0.unwrap_or(first))?;
-                let input =
-                    self.wasm_index_operand(w1.unwrap_or(first), quench_runtime::WasmType::I32)?;
-                let length =
-                    self.wasm_index_operand(w2.unwrap_or(first), quench_runtime::WasmType::I32)?;
+                let (input, length) = self.init_input_and_length(first, w1, w2)?;
                 [output, input, length]
             }
         })

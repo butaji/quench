@@ -206,6 +206,30 @@ impl Vm {
         }
     }
 
+    /// Installs the host formatter of the new realm `global_root` and allocates the ShadowRealm object over it.
+    fn finish_shadow_realm(
+        &mut self,
+        global_root: crate::heap::RootId,
+        prototype_root: crate::heap::RootId,
+        caller_root: crate::heap::RootId,
+    ) -> Result<Value, JsError> {
+        let formatter = self.initialize_host_shadow_realm(global_root)?;
+        let global = self.heap.root_value(global_root).unwrap();
+        self.realm
+            .intrinsics
+            .error_intrinsics
+            .get_mut(&global)
+            .expect("new realm Error intrinsics")
+            .host_formatter = formatter;
+        let prototype = self.heap.root_value(prototype_root).unwrap();
+        let caller_global = self.heap.root_value(caller_root).unwrap();
+        Ok(self.heap.alloc(Cell::ShadowRealm {
+            object: Box::new(Self::empty_object(prototype)),
+            caller_global,
+            realm_global: global,
+        }))
+    }
+
     pub(super) fn construct_shadow_realm(
         &mut self,
         p: &ResidualProgram,
@@ -223,23 +247,7 @@ impl Vm {
             let global = self.get_property(p, realm_record, global_atom);
             self.heap.release_root(record_root);
             let global_root = self.heap.root(global?);
-            let result = (|| {
-                let formatter = self.initialize_host_shadow_realm(global_root)?;
-                let global = self.heap.root_value(global_root).unwrap();
-                self.realm
-                    .intrinsics
-                    .error_intrinsics
-                    .get_mut(&global)
-                    .expect("new realm Error intrinsics")
-                    .host_formatter = formatter;
-                let prototype = self.heap.root_value(prototype_root).unwrap();
-                let caller_global = self.heap.root_value(caller_root).unwrap();
-                Ok(self.heap.alloc(Cell::ShadowRealm {
-                    object: Box::new(Self::empty_object(prototype)),
-                    caller_global,
-                    realm_global: global,
-                }))
-            })();
+            let result = self.finish_shadow_realm(global_root, prototype_root, caller_root);
             self.heap.release_root(global_root);
             result
         })();

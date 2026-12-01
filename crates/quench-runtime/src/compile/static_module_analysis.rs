@@ -422,6 +422,27 @@ impl Engine {
         })
     }
 
+    /// The thrown error of `throw new Error(...)` and its standard siblings, when the name and message are static.
+    fn static_error_throw(
+        expression: &oxc_ast::ast::NewExpression<'_>,
+    ) -> Option<StaticModuleThrow> {
+        let Expression::Identifier(identifier) = &expression.callee else {
+            return None;
+        };
+        let name = match identifier.name.as_str() {
+            "Error" | "EvalError" | "RangeError" | "ReferenceError" | "SyntaxError"
+            | "TypeError" | "URIError" => identifier.name.to_string(),
+            _ => return None,
+        };
+        let message = match expression.arguments.as_slice() {
+            [] => None,
+            [oxc_ast::ast::Argument::SpreadElement(_)] => return None,
+            [argument] => Some(binding_time::expression(argument.as_expression()?)?),
+            _ => return None,
+        };
+        Some(StaticModuleThrow::Error { name, message })
+    }
+
     /// The value a static module's program throws, when its only statement besides empty ones is
     /// a throw (`static_module_outcome`).
     fn static_module_throw_of(program: &Program<'_>) -> Option<StaticModuleThrow> {
@@ -432,25 +453,7 @@ impl Engine {
                 Statement::ThrowStatement(statement) if thrown.is_none() => {
                     let value = match &statement.argument {
                         Expression::NewExpression(expression) => {
-                            let Expression::Identifier(identifier) = &expression.callee else {
-                                return None;
-                            };
-                            let name = match identifier.name.as_str() {
-                                "Error" | "EvalError" | "RangeError" | "ReferenceError"
-                                | "SyntaxError" | "TypeError" | "URIError" => {
-                                    identifier.name.to_string()
-                                }
-                                _ => return None,
-                            };
-                            let message = match expression.arguments.as_slice() {
-                                [] => None,
-                                [oxc_ast::ast::Argument::SpreadElement(_)] => return None,
-                                [argument] => {
-                                    Some(binding_time::expression(argument.as_expression()?)?)
-                                }
-                                _ => return None,
-                            };
-                            StaticModuleThrow::Error { name, message }
+                            Self::static_error_throw(expression)?
                         }
                         expression => {
                             StaticModuleThrow::Value(binding_time::expression(expression)?)
@@ -505,6 +508,21 @@ impl Engine {
         Some(resolved)
     }
 
+    /// Records the default export of a static module, whose value is `expression` as its bindings give it.
+    fn static_module_default_export(
+        expression: &Expression<'_>,
+        bindings: &mut FxHashMap<String, Constant>,
+        exports: &mut Vec<(String, String)>,
+    ) -> Option<()> {
+        let value = match expression {
+            Expression::Identifier(identifier) => bindings.get(identifier.name.as_str())?.clone(),
+            expression => binding_time::expression(expression)?,
+        };
+        exports.push(("\0quench:module-default".into(), "default".into()));
+        bindings.insert("\0quench:module-default".into(), value);
+        Some(())
+    }
+
     /// Records the bindings and the exports (local name, exported name) of one top-level statement.
     fn static_module_export_statement(
         statement: &Statement<'_>,
@@ -534,14 +552,7 @@ impl Engine {
             }
             Statement::ExportDefaultDeclaration(export) => {
                 let expression = export.declaration.as_expression()?;
-                let value = match expression {
-                    Expression::Identifier(identifier) => {
-                        bindings.get(identifier.name.as_str())?.clone()
-                    }
-                    expression => binding_time::expression(expression)?,
-                };
-                exports.push(("\0quench:module-default".into(), "default".into()));
-                bindings.insert("\0quench:module-default".into(), value);
+                Self::static_module_default_export(expression, bindings, exports)?;
             }
             _ => return None,
         }

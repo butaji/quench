@@ -228,14 +228,23 @@ impl Vm {
             }
             self.iterator_result(value, false)
         } else {
-            if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
-                *done = true;
-                if kind.is_array_iterator() {
-                    *source = Value::UNDEFINED;
-                }
-            }
-            self.iterator_result(Value::UNDEFINED, true)
+            self.finish_iterator_record(this, kind)
         }
+    }
+
+    /// Marks the iterator `this` done, and its step is the done result without a value.
+    fn finish_iterator_record(
+        &mut self,
+        this: Value,
+        kind: IteratorKind,
+    ) -> Result<Value, JsError> {
+        if let Some(IteratorRecord { done, source, .. }) = self.heap.iterator_mut(this) {
+            *done = true;
+            if kind.is_array_iterator() {
+                *source = Value::UNDEFINED;
+            }
+        }
+        self.iterator_result(Value::UNDEFINED, true)
     }
 
     /// The step of a RegExp string iterator `this` over `source`: the next match, or done.

@@ -158,6 +158,18 @@ impl FunctionCompiler<'_, '_> {
         scope
     }
 
+    /// Hides in `layer` every capture marker that `source` has, so the markers outside shadow nothing.
+    fn hide_source_markers(&self, layer: &mut CaptureLayer, source: Atom) {
+        for marker in LexicalBindingKind::ALL
+            .map(Some)
+            .into_iter()
+            .chain([None])
+            .filter_map(|kind| self.owner.capture_markers.get(&(kind, source)).copied())
+        {
+            layer.insert(marker, None);
+        }
+    }
+
     /// The bindings lexical scope `index` puts over `outer`, the scopes around it: each
     /// source at its target's slot with its kind's capture marker, hiding the markers of the
     /// same source outside. Cached unless a private name's identity reads `outer`.
@@ -179,14 +191,7 @@ impl FunctionCompiler<'_, '_> {
                 .copied()
                 .unwrap_or(LexicalBindingKind::Mutable);
             // Markers exist only as `capture_marker` made them, which records each.
-            for marker in LexicalBindingKind::ALL
-                .map(Some)
-                .into_iter()
-                .chain([None])
-                .filter_map(|kind| self.owner.capture_markers.get(&(kind, *source)).copied())
-            {
-                layer.insert(marker, None);
-            }
+            self.hide_source_markers(&mut layer, *source);
             layer.insert(self.owner.capture_marker(Some(kind), *source), Some(slot));
             if lexical.catch_parameter {
                 layer.insert(self.owner.capture_marker(None, *source), Some(slot));

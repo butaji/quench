@@ -72,6 +72,16 @@ impl SetRecord {
 }
 
 impl Vm {
+    /// A new Set holding the `values` a set relation found, in order.
+    fn alloc_relation_set(&mut self, values: Vec<Value>) -> Value {
+        let entries = values
+            .into_iter()
+            .map(|value| (value, self.same_value_zero_hash(value)));
+        let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
+        self.heap
+            .alloc_set(Self::empty_object(self.set_proto), entries)
+    }
+
     pub(super) fn set_relation(
         &mut self,
         p: &ResidualProgram,
@@ -93,16 +103,7 @@ impl Vm {
                 Ok(SetRelationResult::Boolean(value)) => {
                     Ok(if value { Value::TRUE } else { Value::FALSE })
                 }
-                Ok(SetRelationResult::Set) => {
-                    let entries = values
-                        .into_iter()
-                        .map(|value| (value, self.same_value_zero_hash(value)));
-                    let entries = crate::heap::CollectionEntries::from_hashed(entries).into();
-                    let set = self
-                        .heap
-                        .alloc_set(Self::empty_object(self.set_proto), entries);
-                    Ok(set)
-                }
+                Ok(SetRelationResult::Set) => Ok(self.alloc_relation_set(values)),
                 Err(error) => Err(error),
             };
             for root in value_roots {

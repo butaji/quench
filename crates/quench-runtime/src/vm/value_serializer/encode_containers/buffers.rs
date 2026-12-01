@@ -113,26 +113,23 @@ impl Vm {
             length_tracking,
             buffer,
         } = shape;
-        let backed_by_resizable = self.array_buffer_resizable(buffer)
-            && !matches!(
-                self.heap.get(buffer),
-                Some(Cell::ArrayBuffer { shared: true, .. })
-            );
+        let backed_by_resizable = self.view_buffer_resizable(buffer);
         put_tag(output, tag::ARRAY_BUFFER_VIEW);
         put_varint(output, u64::from(subtag));
         put_varint(output, offset as u64);
         put_varint(output, byte_length as u64);
-        let flags = (if length_tracking {
-            VIEW_LENGTH_TRACKING
-        } else {
-            0
-        }) | (if backed_by_resizable {
-            VIEW_BACKED_BY_RESIZABLE
-        } else {
-            0
-        });
+        let flags = view_flags(length_tracking, backed_by_resizable);
         put_varint(output, u64::from(flags));
         Ok(())
+    }
+
+    /// Whether the buffer a view is over is resizable and not shared.
+    fn view_buffer_resizable(&self, buffer: Value) -> bool {
+        self.array_buffer_resizable(buffer)
+            && !matches!(
+                self.heap.get(buffer),
+                Some(Cell::ArrayBuffer { shared: true, .. })
+            )
     }
 
     /// The shape of a typed array view; a view out of bounds on a live resizable buffer
@@ -211,4 +208,17 @@ impl Vm {
             buffer,
         })
     }
+}
+
+/// The wire flags of a view: whether its length tracks its resizable buffer, and whether the buffer is resizable.
+fn view_flags(length_tracking: bool, backed_by_resizable: bool) -> u32 {
+    (if length_tracking {
+        VIEW_LENGTH_TRACKING
+    } else {
+        0
+    }) | (if backed_by_resizable {
+        VIEW_BACKED_BY_RESIZABLE
+    } else {
+        0
+    })
 }

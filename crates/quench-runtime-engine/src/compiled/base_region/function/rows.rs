@@ -221,6 +221,13 @@ pub(crate) fn decode_facts(
     }
 }
 
+/// The row of `instruction` at `pc` where a fold of its type or branch decides it.
+fn folded_row(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
+    super::declared::typeof_fold(sites.function, instruction).or_else(|| {
+        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
+    })
+}
+
 /// The row of the instruction at `pc` that is no planned call: in a body, what it lowers to
 /// (`lowered`), where an instruction that carries the return flag (`return a + b`, `return o.p`)
 /// lowers as the one without it, followed by the completion with its result
@@ -233,12 +240,7 @@ pub(crate) fn cover(
     instruction: WideInstruction,
     (facts, helpers): (Facts, LaneHelpers),
 ) -> What {
-    if let Some(folded) = super::declared::typeof_fold(sites.function, instruction) {
-        return What::Row(folded);
-    }
-    if let Some(folded) =
-        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
-    {
+    if let Some(folded) = folded_row(sites, pc, instruction) {
         return What::Row(folded);
     }
     if sites.ending == Ending::Region {

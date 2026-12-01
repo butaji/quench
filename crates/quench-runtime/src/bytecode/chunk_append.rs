@@ -104,6 +104,22 @@ impl ResidualProgram {
         }
     }
 
+    /// The spare room of each table a first-call chunk appends to, in the order `KeptChunkRoom` lists them.
+    fn kept_chunk_spares(&self) -> [u32; 9] {
+        let spare = |spare: usize| u32::try_from(spare).unwrap_or(u32::MAX);
+        [
+            spare(self.functions.spare()),
+            spare(self.constants.spare()),
+            spare(self.method_sites.spare()),
+            spare(self.method_arguments.spare()),
+            spare(self.field_sites.spare()),
+            spare(self.object_sites.spare()),
+            spare(self.regexp_literal_sites.spare()),
+            spare(self.literal_templates.spare()),
+            spare(self.superinstructions.spare()),
+        ]
+    }
+
     /// The room this program's first-call chunks append in, as its kept form records it: the
     /// headroom of each table, the cache sites it may grow to, and what its chunks read of
     /// its replay. `None` for a program without stubs or replay.
@@ -113,7 +129,6 @@ impl ResidualProgram {
             .as_deref()
             .filter(|_| !self.first_call_scopes.is_empty())?;
         let (direct_stubs, next_site) = replay.chunk_state();
-        let spare = |spare: usize| u32::try_from(spare).unwrap_or(u32::MAX);
         let lengths = self.table_lengths();
         let len = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
         Some(KeptChunkRoom {
@@ -128,17 +143,7 @@ impl ResidualProgram {
                 len(lengths.literal_templates),
                 len(lengths.superinstructions),
             ],
-            spares: [
-                spare(self.functions.spare()),
-                spare(self.constants.spare()),
-                spare(self.method_sites.spare()),
-                spare(self.method_arguments.spare()),
-                spare(self.field_sites.spare()),
-                spare(self.object_sites.spare()),
-                spare(self.regexp_literal_sites.spare()),
-                spare(self.literal_templates.spare()),
-                spare(self.superinstructions.spare()),
-            ],
+            spares: self.kept_chunk_spares(),
             site_capacity: self.cache_sites.capacity(),
             direct_stubs,
             next_site,

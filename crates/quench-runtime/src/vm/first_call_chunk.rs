@@ -51,17 +51,30 @@ impl Vm {
                 record.kind = chunk;
             }
         }
-        let value = if context.is_constructor() {
+        let value = self.invoke_first_chunk_callee(p, (f, i), context, callee, this, &args)?;
+        self.write(f, i.result_register(), value);
+        Ok(())
+    }
+
+    /// Calls or constructs the stub's `callee` with `args`, as the stub's call context says.
+    fn invoke_first_chunk_callee(
+        &mut self,
+        p: &ResidualProgram,
+        (f, i): (usize, WideInstruction),
+        context: CallContext,
+        callee: Value,
+        this: Value,
+        args: &[Value],
+    ) -> Result<Value, JsError> {
+        if context.is_constructor() {
             // A `super()` call constructs the stub with its derived class as `new.target`.
             let new_target = Some(self.read(f, i.register_c()))
                 .filter(|value| !value.is_undefined())
                 .unwrap_or(callee);
-            self.construct_value_with_new_target(p, callee, new_target, &args)?
+            self.construct_value_with_new_target(p, callee, new_target, args)
         } else {
-            self.call_value(p, callee, this, &args)?
-        };
-        self.write(f, i.result_register(), value);
-        Ok(())
+            self.call_value(p, callee, this, args)
+        }
     }
 
     /// The arguments array of frame `f`'s stub body, whose `CallFirstChunk` is `i`: its rest

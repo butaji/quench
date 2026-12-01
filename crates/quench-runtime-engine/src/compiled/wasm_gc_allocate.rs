@@ -50,6 +50,12 @@ const META_COUNT_MASK: u64 = 0xff;
 /// The bit at which an operand entry stores its value.
 const ENTRY_VALUE_SHIFT: u32 = 16;
 
+/// The registers of `instruction`'s register window, which a window-taking allocating step reads.
+fn window_reads(instruction: WideInstruction) -> Vec<u16> {
+    let window = instruction.register_window();
+    (window.base..window.base + window.count).collect()
+}
+
 /// The operand registers an allocating step reads, as `Vm::wasm_gc_value_step` reads them: a
 /// window's registers, a pair's, and the fixed operands. `None` for an operation that is not an
 /// allocating step.
@@ -75,10 +81,7 @@ pub(crate) fn allocating_reads(instruction: WideInstruction) -> Option<Vec<u16>>
         GcStep::ArrayNew {
             construction: ArrayConstruction::Fixed,
         }
-        | GcStep::StructNew { .. } => {
-            let window = instruction.register_window();
-            (window.base..window.base + window.count).collect()
-        }
+        | GcStep::StructNew { .. } => window_reads(instruction),
         GcStep::ArraySegment { init: false, .. } => (b..b + ArraySegmentInput::COUNT).collect(),
         GcStep::ArrayFill => {
             let (output, _) = instruction.register_pair();

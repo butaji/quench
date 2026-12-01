@@ -316,6 +316,27 @@ impl Vm {
         Ok(f64::NAN)
     }
 
+    /// The string of a heap value that has its own string form, or `None` for the values that need `ToPrimitive`.
+    fn heap_value_to_string(
+        &mut self,
+        program: &ResidualProgram,
+        value: Value,
+    ) -> Option<Result<String, JsError>> {
+        match self.heap.get(value) {
+            _ if self.heap.is_function_value(value) => {
+                Some(Ok("function () { [native code] }".into()))
+            }
+            _ if let Some(value) = self.heap.string(value) => Some(Ok(value.to_host_owned())),
+            Some(Cell::Error(value)) => Some(Ok(value.clone())),
+            Some(Cell::BigInt(value)) => Some(Ok(value.to_string())),
+            _ if self.heap.is_symbol(value) => Some(Err(
+                self.type_error(program, "Cannot convert a Symbol value to a string".into())
+            )),
+            Some(Cell::Date { milliseconds, .. }) => Some(Ok(milliseconds.to_string())),
+            _ => None,
+        }
+    }
+
     #[expect(clippy::wrong_self_convention)]
     pub fn to_string(
         &mut self,
@@ -329,20 +350,8 @@ impl Vm {
             let primitive = self.to_primitive(program, value, "string")?;
             return self.to_string(program, primitive);
         }
-        match self.heap.get(value) {
-            _ if self.heap.is_function_value(value) => {
-                return Ok("function () { [native code] }".into());
-            }
-            _ if let Some(value) = self.heap.string(value) => return Ok(value.to_host_owned()),
-            Some(Cell::Error(value)) => return Ok(value.clone()),
-            Some(Cell::BigInt(value)) => return Ok(value.to_string()),
-            _ if self.heap.is_symbol(value) => {
-                return Err(
-                    self.type_error(program, "Cannot convert a Symbol value to a string".into())
-                );
-            }
-            Some(Cell::Date { milliseconds, .. }) => return Ok(milliseconds.to_string()),
-            _ => {}
+        if let Some(result) = self.heap_value_to_string(program, value) {
+            return result;
         }
         let function = self.get_property(program, value, self.runtime_atoms.to_string)?;
         if self.is_function(function) {

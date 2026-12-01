@@ -452,6 +452,15 @@ pub(crate) fn f16_round(value: f64) -> f64 {
 
 /// The binary16 bits of `value`, rounded to nearest with ties to even; the conversion that
 /// Float16Array and DataView share with `Math.f16round`.
+/// The binary16 magnitude bits of an `absolute` below the smallest normal: rounded to a subnormal, or to the smallest normal.
+#[cfg(not(stencil_build))]
+fn half_subnormal_bits(absolute: f64) -> u16 {
+    let half = BINARY16;
+    // Rounding up past the subnormals gives the smallest normal.
+    let rounded = round_half(absolute * power_of_two(-half.subnormal_exponent()));
+    rounded.min(half.implicit_bit() as u16)
+}
+
 #[cfg(not(stencil_build))]
 pub(crate) fn f64_to_half(value: f64) -> u16 {
     let (wide, half) = (BINARY64, BINARY16);
@@ -472,9 +481,7 @@ pub(crate) fn f64_to_half(value: f64) -> u16 {
     }
     let absolute = value.abs();
     if absolute < power_of_two(half.min_normal_exponent()) {
-        // Rounding up past the subnormals gives the smallest normal.
-        let rounded = round_half(absolute * power_of_two(-half.subnormal_exponent()));
-        return sign | rounded.min(half.implicit_bit() as u16);
+        return sign | half_subnormal_bits(absolute);
     }
     let unbiased = exponent as i32 - wide.bias();
     if unbiased > half.bias() {

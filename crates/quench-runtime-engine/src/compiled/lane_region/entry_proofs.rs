@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "entry_proofs/field_uses.rs"]
+mod field_uses;
+
 impl Lowering<'_, '_> {
     /// Whether this run is a lane body, whose callers pass its receiver and captures as the
     /// entry's words; a loop region reads the payload's.
@@ -312,43 +315,28 @@ impl Lowering<'_, '_> {
         fields
     }
 
-    /// Each field cache site the instructions use, whether a loop repeats its use, and the types the run stores through it.
-    pub(super) fn entry_field_uses(
+    /// Pushes the cache sites of the field read `instruction` makes: its lookup's site, and a field chain's further sites.
+    fn push_get_field_sites(
         &self,
-        instructions: &[WideInstruction],
-        loops: &[(usize, usize)],
-        leaders: &BitSet,
-    ) -> smallvec::SmallVec<[(u16, bool, Type); INLINE_FIELD_BINDINGS]> {
-        let mut uses: smallvec::SmallVec<[(u16, bool, Type); INLINE_FIELD_BINDINGS]> =
-            smallvec::SmallVec::new();
-        for (pc, instruction) in instructions.iter().enumerate() {
-            // An inlined call's later alternatives are entered by its switch, an edge
-            // the bytecode facts do not see: their sites bind too, or they would read
-            // through the VM's caches for the whole run.
-            if !self.analysis.facts.reached(pc)
-                && !matches!(
-                    self.inputs.unit.origins[pc],
-                    super::super::lane_unit::Origin::Inlined { .. }
-                )
-            {
-                continue;
-            }
-            let repeated = loops
-                .iter()
-                .any(|&(header, back)| (header..=back).contains(&pc));
-            for site in self.field_use_sites(instruction) {
-                let writes = self.site_write_domain(pc, instruction, site, instructions, leaders);
-                if let Some((_, reused, domain)) =
-                    uses.iter_mut().find(|(known, _, _)| *known == site)
+        instruction: &WideInstruction,
+        sites: &mut smallvec::SmallVec<[u16; 3]>,
+    ) {
+        match instruction.field_lookup() {
+            Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
+            Some(FieldLookup::Site(site)) => {
+                let site = self.inputs.program.field_sites[site];
+                sites.push(site.first.1);
+                if let Some((_, cache)) = site.second {
+                    sites.push(cache);
+                }
+                if instruction.writes_current_this()
+                    && let Some((_, cache)) = site.sink
                 {
-                    *reused |= repeated;
-                    *domain = domain.join(writes);
-                } else {
-                    uses.push((site, repeated, writes));
+                    sites.push(cache);
                 }
             }
+            _ => {}
         }
-        uses
     }
 
     /// The field cache sites `instruction` accesses. A field chain names sequential sites, not alternatives for
@@ -364,22 +352,7 @@ impl Lowering<'_, '_> {
                 Some(quench_runtime::staged::Operation::GetField { .. })
             ) =>
             {
-                match instruction.field_lookup() {
-                    Some(FieldLookup::Atom { cache_site, .. }) => sites.push(cache_site),
-                    Some(FieldLookup::Site(site)) => {
-                        let site = self.inputs.program.field_sites[site];
-                        sites.push(site.first.1);
-                        if let Some((_, cache)) = site.second {
-                            sites.push(cache);
-                        }
-                        if instruction.writes_current_this()
-                            && let Some((_, cache)) = site.sink
-                        {
-                            sites.push(cache);
-                        }
-                    }
-                    _ => {}
-                }
+                self.push_get_field_sites(instruction, &mut sites);
             }
             _ if matches!(
                 crate::compiled::decoded(instruction),

@@ -113,6 +113,22 @@ impl Vm {
         }
     }
 
+    /// Refuses a raw pointer to the synchronized shared backing of `buffer`, which a naked pointer cannot guard.
+    fn reject_synchronized_raw_access(
+        &mut self,
+        program: &Rc<ResidualProgram>,
+        buffer: Value,
+    ) -> Result<(), JsError> {
+        // A naked pointer cannot carry the synchronized shared store's guard.
+        // Reject this host boundary explicitly rather than copy or expose bytes
+        // while other runtimes may access them concurrently.
+        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
+        {
+            return Err(self.type_error(program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
+        }
+        Ok(())
+    }
+
     /// Pin and describe the bytes an ArrayBuffer or view names (see
     /// [`crate::NativeContext::buffer_storage_rooted`]); `None` for other values.
     pub(crate) fn embedding_buffer_storage(
@@ -129,13 +145,7 @@ impl Vm {
         else {
             return Ok(None);
         };
-        // A naked pointer cannot carry the synchronized shared store's guard.
-        // Reject this host boundary explicitly rather than copy or expose bytes
-        // while other runtimes may access them concurrently.
-        if matches!(self.heap.get(buffer),Some(Cell::ArrayBuffer{bytes,shared:true,..}) if bytes.shared_backing().is_some())
-        {
-            return Err(self.type_error(&program,"Raw pointer access to synchronized shared backing requires a native lifetime protocol".into()));
-        }
+        self.reject_synchronized_raw_access(&program, buffer)?;
         let base = self.storage_base_pointer(buffer);
         let data = if base.is_null() {
             base

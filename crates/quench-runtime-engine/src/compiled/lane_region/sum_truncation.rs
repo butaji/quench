@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "sum_truncation/int32_sums.rs"]
+mod int32_sums;
+
 /// The Jones trace of the static rows and trips the u-jit's residual names, when its channel is on (`lower`).
 pub(super) fn trace_jones(
     program: &ResidualProgram,
@@ -206,6 +209,22 @@ pub(super) fn pairs_register(
         || (second.register_index() == Some(register) && other(first))
 }
 
+/// Whether `instruction` is a move that sets no result flags.
+fn is_plain_move(instruction: WideInstruction) -> bool {
+    matches!(
+        super::super::decoded(instruction),
+        Some(quench_runtime::staged::Operation::Move { .. })
+    ) && instruction.result_flags() == 0
+}
+
+/// Whether `instruction` is a no-op.
+fn is_nop(instruction: WideInstruction) -> bool {
+    matches!(
+        super::super::decoded(instruction),
+        Some(quench_runtime::staged::Operation::Nop)
+    )
+}
+
 /// The walk back from the loop `(header, back)`'s latch over its moves: the register its receiver is required in, the
 /// leaders' inputs it passes through, and the PC of the first instruction that is neither a move nor a no-op.
 pub(super) fn latch_chain(
@@ -225,19 +244,12 @@ pub(super) fn latch_chain(
     for pc in (header + 1..back).rev() {
         let instruction = instructions[pc];
         match () {
-            _ if matches!(
-                super::super::decoded(instruction),
-                Some(quench_runtime::staged::Operation::Move { .. })
-            ) && instruction.result_flags() == 0 =>
-            {
+            _ if is_plain_move(instruction) => {
                 if instruction.register_a() == required {
                     required = instruction.register_b();
                 }
             }
-            _ if matches!(
-                super::super::decoded(instruction),
-                Some(quench_runtime::staged::Operation::Nop)
-            ) => {}
+            _ if is_nop(instruction) => {}
             _ => {
                 predicate = Some(pc);
                 break;
@@ -421,44 +433,6 @@ impl Lowering<'_, '_> {
         false
     }
 
-    /// Whether the int32 product written to `register` at `pc` is read only through its ToInt32, by
-    /// a sum or difference as its next instruction whose other operand is another int32 register
-    /// (`state`, the facts before `pc`, prove it int32 and the product does not write it), and then
-    /// through `truncated_through_sums`. Each added int32 keeps the chain's sums exact in binary64
-    /// as an int32 constant does, so the wrapping product and sum give the low 32 bits of the
-    /// exact sum: its ToInt32, as `(a * 3 + i) | 0` (`int_mul`).
-    pub(crate) fn truncated_through_int32_sum(
-        &self,
-        state: &State,
-        pc: usize,
-        register: Register,
-    ) -> bool {
-        let Some(next) = self.wrapping_sum_after(pc, register) else {
-            return false;
-        };
-        let at = pc + 1;
-        let int32_register = |operand: Operand| {
-            operand
-                .register_index()
-                .filter(|other| *other != register)
-                .is_some_and(|other| {
-                    state.values[usize::from(other)]
-                        .value
-                        .ty
-                        .is_subtype(Type::INT32)
-                })
-        };
-        if !pairs_register(
-            register,
-            (next.operand_b(), next.operand_c()),
-            int32_register,
-        ) || !(next.result_register() == register || self.dead_after(at, register))
-        {
-            return false;
-        }
-        self.truncated_through_sums(at, next.result_register())
-    }
-
     /// The sum or difference that is the next instruction after `pc` and reads `register`, which no other instruction
     /// reads first, where its int32 projection is wrapping.
     pub(super) fn wrapping_sum_after(
@@ -596,6 +570,28 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The tagged view a join of `current` and `incoming` keeps: the same view, else a variable where both views are
+    /// current and the join is tagged or a later use reads the tagged view, else none.
+    fn joined_tagged_view(
+        &mut self,
+        current: RegisterFact,
+        incoming: RegisterFact,
+        representation: Representation,
+        (index, pc): (usize, usize),
+    ) -> TaggedView {
+        if current.tagged == incoming.tagged {
+            current.tagged
+        } else if current.tagged.current()
+            && incoming.tagged.current()
+            && (representation == Representation::Tagged
+                || self.demand_from(pc + 1, index).tagged())
+        {
+            TaggedView::Variable
+        } else {
+            TaggedView::Unavailable
+        }
+    }
+
     /// The fact of register `index` past a join of `state`'s with the `incoming` one that differs. Whether a fact
     /// describes the join; where none does, the region is invalid.
     pub(super) fn join_register(
@@ -624,17 +620,7 @@ impl Lowering<'_, '_> {
             return false;
         };
         // A tagged view no later use reads is dropped (`demand`): a leave rebuilds it from the unboxed view.
-        fact.tagged = if current.tagged == incoming.tagged {
-            current.tagged
-        } else if current.tagged.current()
-            && incoming.tagged.current()
-            && (representation == Representation::Tagged
-                || self.demand_from(pc + 1, index).tagged())
-        {
-            TaggedView::Variable
-        } else {
-            TaggedView::Unavailable
-        };
+        fact.tagged = self.joined_tagged_view(current, incoming, representation, (index, pc));
         state.values[index] = fact;
         true
     }

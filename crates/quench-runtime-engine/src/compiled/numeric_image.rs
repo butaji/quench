@@ -151,18 +151,7 @@ impl NumericImage {
             },
         )
         .ok()?;
-        if let (Some(directory), Some(clif)) = (native_dump_directory(), dump) {
-            dump_native_bytes(
-                directory,
-                DumpSite::Body {
-                    function: function_id,
-                    scalar: None,
-                },
-                &code.code,
-                None,
-                &clif,
-            );
-        }
+        dump_native_body(function_id, dump, &code);
         Some(Self {
             code,
             params,
@@ -250,6 +239,27 @@ mod tests {
         assert!(
             direct_call(&linked, &[Value::integer(1_000_000)], &interrupt).is_none(),
             "the linked poll sees the interrupt"
+        );
+    }
+}
+
+/// Dumps the native bytes of `code`, the body of `function_id`, where a native dump directory is set, with its
+/// clif text `dump`.
+fn dump_native_body(
+    function_id: u32,
+    dump: Option<String>,
+    code: &quench_runtime::vm::jit_backend::relocatable_code::RelocatableCode,
+) {
+    if let (Some(directory), Some(clif)) = (native_dump_directory(), dump) {
+        dump_native_bytes(
+            directory,
+            DumpSite::Body {
+                function: function_id,
+                scalar: None,
+            },
+            &code.code,
+            None,
+            &clif,
         );
     }
 }

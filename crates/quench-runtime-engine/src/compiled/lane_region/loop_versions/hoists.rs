@@ -202,6 +202,18 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The decision word of `instruction`'s operand pair `sources` in `state`, from the full step (`LaneHelper::Decide`).
+    fn decision_word(
+        &mut self,
+        state: &mut State,
+        instruction: WideInstruction,
+        sources: [Register; 2],
+    ) -> ir::Value {
+        let [left, right] = sources.map(|register| self.tagged(state, register));
+        let operator = self.raw_const(Lane::I64, i64::from(instruction.binary_operator_field()));
+        self.helper_call(LaneHelper::Decide, &[left, right, operator])
+    }
+
     /// The relations the VM decides (`Comparison::Decided`) whose loop is the one at `header`,
     /// decided once on its entering edge from `state` by the pure `Decide` helper: their operands
     /// are values the loop does not write (a string the loop compares with a constant, say), so
@@ -223,10 +235,7 @@ impl Lowering<'_, '_> {
         let exit = self.guard_exit_for(state, header as u32, ExitFact::Element);
         for Decision { pc, sources, .. } in decisions {
             let instruction = self.inputs.unit.instructions[pc];
-            let [left, right] = sources.map(|register| self.tagged(state, register));
-            let operator =
-                self.raw_const(Lane::I64, i64::from(instruction.binary_operator_field()));
-            let word = self.helper_call(LaneHelper::Decide, &[left, right, operator]);
+            let word = self.decision_word(state, instruction, sources);
             let decided =
                 self.raw_compare_imm(Relation::NotEqual, word, Value::DELETED.to_bits() as i64);
             emit_js_guard(&mut self.builder, decided, exit);

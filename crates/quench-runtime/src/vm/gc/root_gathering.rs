@@ -111,6 +111,12 @@ impl Vm {
                 .map(|((realm, _), constructor)| (realm, constructor)),
         );
         push_pair_roots(roots, self.realm.intrinsics.promise_constructors.iter());
+        self.append_error_intrinsic_roots(roots);
+        self.append_regexp_intrinsic_roots(roots);
+    }
+
+    /// The roots of each realm's Error intrinsics.
+    fn append_error_intrinsic_roots(&self, roots: &mut Vec<Value>) {
         roots.extend(self.realm.intrinsics.error_intrinsics.iter().flat_map(
             |(realm, intrinsics)| {
                 [
@@ -125,6 +131,10 @@ impl Vm {
                 .chain(intrinsics.host_formatter)
             },
         ));
+    }
+
+    /// The roots of each realm's RegExp intrinsics.
+    fn append_regexp_intrinsic_roots(&self, roots: &mut Vec<Value>) {
         roots.extend(self.realm.intrinsics.regexp_intrinsics.iter().flat_map(
             |(realm, intrinsics)| {
                 [*realm, intrinsics.constructor, intrinsics.prototype]

@@ -280,16 +280,7 @@ impl Lowering<'_, '_> {
         let induction = shape.scale.zip(scale).and_then(|((_, multiply), scale)| {
             self.induction(nest, ranges, shape.counter, (multiply, scale))
         });
-        let reach = match (shape.ceiling, shape.bound) {
-            (Some(ceiling), _) => Reach::Ranged { ceiling },
-            (None, Some(bound)) => Reach::Counted {
-                bound,
-                low: shape.low,
-                base,
-                scale,
-            },
-            (None, None) => return None,
-        };
+        let reach = reach_of(shape, base, scale)?;
         Some(Resolved {
             version: Version {
                 pc: shape.pc,
@@ -355,6 +346,18 @@ impl Lowering<'_, '_> {
             .map(|(header, _)| header)
     }
 
+    /// Whether every write of `counter` in the span `span` of `nest` steps it by one.
+    fn span_steps_by_one(&self, nest: Nest<'_>, span: (usize, usize), counter: Register) -> bool {
+        nest.instructions[span.0..=span.1]
+            .iter()
+            .filter(|instruction| {
+                instruction
+                    .written_registers()
+                    .any(|written| written == counter)
+            })
+            .all(|instruction| self.steps_by_one(*instruction, counter))
+    }
+
     /// The induction of the product at `multiply` of `counter` and `scale`, where `counter` only steps by
     /// one in the innermost loop that writes it and the product is an index word no hoist already holds.
     fn induction(
@@ -377,14 +380,7 @@ impl Lowering<'_, '_> {
             .into_iter()
             .rev()
             .find(|&span| !nest.unwritten(span, &[counter]))?;
-        let steps = nest.instructions[span.0..=span.1]
-            .iter()
-            .filter(|instruction| {
-                instruction
-                    .written_registers()
-                    .any(|written| written == counter)
-            })
-            .all(|instruction| self.steps_by_one(*instruction, counter));
+        let steps = self.span_steps_by_one(nest, span, counter);
         (indexed
             && steps
             && self.int32_at(span.0, counter)
@@ -422,5 +418,19 @@ impl Lowering<'_, '_> {
         let value =
             super::super::super::facts::constant_number(&self.inputs.program.constants, operand)?;
         (value == f64::from(value as i32)).then_some(value as i32)
+    }
+}
+
+/// The reach of a version of `shape`: its ceiling where it has one, else its bound counted over `base` and `scale`.
+fn reach_of(shape: &Shape, base: Option<Term>, scale: Option<Term>) -> Option<Reach> {
+    match (shape.ceiling, shape.bound) {
+        (Some(ceiling), _) => Some(Reach::Ranged { ceiling }),
+        (None, Some(bound)) => Some(Reach::Counted {
+            bound,
+            low: shape.low,
+            base,
+            scale,
+        }),
+        (None, None) => None,
     }
 }

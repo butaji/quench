@@ -5,6 +5,9 @@ use quench_runtime::compile::liveness::{RegisterMasks, register_in};
 use quench_runtime::vm::engine_types::RegionLoop;
 use quench_runtime::wasm::simd::SimdKernel;
 
+#[path = "plan/lanes.rs"]
+mod lanes;
+
 #[derive(Clone, Copy)]
 enum Admitted {
     /// A SIMD operator: its row where it yields a vector; the kernel plans the bank and the
@@ -319,36 +322,6 @@ impl Builder<'_> {
         });
     }
 
-    /// Add the instruction at `pc`; `None` ends the run before it, having added nothing.
-    fn add(&mut self, pc: usize, instruction: WideInstruction, admitted: Admitted) -> Option<()> {
-        let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-        if !self.admits(admitted, a, b, c) {
-            return None;
-        }
-        match admitted {
-            Admitted::Simd { kernel, lane, row } => self.add_simd(pc, a, b, c, kernel, lane, row),
-            Admitted::Shuffle { row } => self.add_shuffle(pc, a, b, c, row),
-            Admitted::Move { row } => self.add_move(pc, a, b, row),
-            Admitted::Constant(value) => {
-                self.write(a, false, Some(value));
-                self.pending |= RegisterSet::bit(usize::from(a));
-            }
-            Admitted::VectorConstant(bits) => {
-                self.steps.push(Step::VectorConstant { a, bits });
-                self.write(a, true, None);
-            }
-            Admitted::I32 {
-                operator,
-                immediate,
-                row,
-            } => self.add_i32(pc, a, b, c, operator, immediate, row),
-            Admitted::Address { row } => self.add_address(pc, b, a, row),
-            Admitted::Load => self.add_load(pc, a, c),
-            Admitted::Store => self.add_store(pc, a, c),
-        }
-        Some(())
-    }
-
     /// Whether the registers `a`, `b` and `c` lie in the bank and `admitted` reads no boxed scalar.
     fn admits(&self, admitted: Admitted, a: u16, b: u16, c: u16) -> bool {
         let in_bank = [a, b, c]
@@ -449,23 +422,28 @@ impl Builder<'_> {
             let leave = self.leave(pc);
             self.row(pc, row, leave);
         } else {
-            let place = |register, ty| {
-                if is_vector(ty) {
-                    Place::Bank(register)
-                } else {
-                    Place::I32(register)
-                }
-            };
-            let c = kernel.right.map(|ty| place(c, ty));
-            self.steps.push(Step::Lanes {
-                kernel,
-                lane,
-                a,
-                b: place(b, kernel.left),
-                c,
-            });
+            self.push_lanes_step(a, b, c, kernel, lane);
         }
         self.write(a, is_vector(result), None);
+    }
+
+    /// The lane step of a SIMD operator with a scalar result: its operands are read from the bank or the file.
+    fn push_lanes_step(&mut self, a: u16, b: u16, c: u16, kernel: &'static SimdKernel, lane: u8) {
+        let place = |register, ty| {
+            if is_vector(ty) {
+                Place::Bank(register)
+            } else {
+                Place::I32(register)
+            }
+        };
+        let c = kernel.right.map(|ty| place(c, ty));
+        self.steps.push(Step::Lanes {
+            kernel,
+            lane,
+            a,
+            b: place(b, kernel.left),
+            c,
+        });
     }
 
     /// A copy: a bank register copies as a vector move, a pending constant as the constant, and

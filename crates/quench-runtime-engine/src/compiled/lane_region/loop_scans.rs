@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "loop_scans/scans.rs"]
+mod scans;
+
 /// A string element read whose unit its next instruction compares with a one-unit constant
 /// (`Lowering::unit_compare`): the register the read would define, the unit it read, and the
 /// constant unit and sense of the comparison.
@@ -128,6 +131,17 @@ pub(super) fn reads_only(
     })
 }
 
+/// Whether the constant `instruction` loads is an immediate.
+fn loaded_immediate(
+    constants: &[quench_runtime::bytecode::Constant],
+    instruction: WideInstruction,
+) -> bool {
+    constants
+        .get(instruction.constant_index())
+        .and_then(super::super::facts::immediate)
+        .is_some()
+}
+
 /// Whether `instruction` reads only a frame slot, a constant, a capture or a field, where it is
 /// one; `None` for the other instructions.
 pub(super) fn reads_slot(
@@ -141,10 +155,7 @@ pub(super) fn reads_slot(
             quench_runtime::staged::meaning::Meaning::LoadConst,
         ) =>
         {
-            constants
-                .get(instruction.constant_index())
-                .and_then(super::super::facts::immediate)
-                .is_some()
+            loaded_immediate(constants, instruction)
         }
         _ if quench_runtime::staged::meaning::means(
             instruction,
@@ -304,6 +315,23 @@ pub(super) fn loop_stays_native(
         })
 }
 
+/// The invariant reads of the inlined captures in a loop's `body`, which start at `header`. An inlined capture
+/// belongs to the actual closure admitted at its marker, not merely to a function body or an observed environment.
+/// Its invariant callee read must run first on the entry edge.
+fn capture_reads(
+    scan: &LoopScan<'_>,
+    header: usize,
+    body: &[WideInstruction],
+    reads: &[InvariantRead],
+) -> Vec<InvariantRead> {
+    body.iter()
+        .enumerate()
+        .filter_map(|(offset, instruction)| {
+            scan.capture_at(header + offset, instruction, body, reads)
+        })
+        .collect()
+}
+
 pub(super) fn invariant_reads(
     program: &ResidualProgram,
     unit: &super::super::lane_unit::Unit,
@@ -328,16 +356,7 @@ pub(super) fn invariant_reads(
             .enumerate()
             .filter_map(|(offset, candidate)| scan.read_at(header + offset, candidate))
             .collect();
-        // An inlined capture belongs to the actual closure admitted at its
-        // marker, not merely to a function body or an observed environment.
-        // Its invariant callee read must run first on the entry edge.
-        let captures: Vec<_> = body
-            .iter()
-            .enumerate()
-            .filter_map(|(offset, instruction)| {
-                scan.capture_at(header + offset, instruction, body, &reads)
-            })
-            .collect();
+        let captures = capture_reads(&scan, header, body, &reads);
         reads.extend(captures);
         if !reads.is_empty() {
             hoists.insert(header, reads);
@@ -360,46 +379,6 @@ pub(super) struct LoopScan<'a> {
 }
 
 impl<'a> LoopScan<'a> {
-    /// The scan of the loop at `header` over `body`: `quiet_store` proves a store through a typed view changes no length.
-    pub(super) fn of(
-        (program, unit, global_reads): (
-            &'a ResidualProgram,
-            &'a super::super::lane_unit::Unit,
-            &'a quench_runtime::vm::global_facts::GlobalReads,
-        ),
-        header: usize,
-        body: &[WideInstruction],
-        (intrinsics, quiet_store): (&native_calls::Intrinsics, &dyn Fn(usize) -> bool),
-        boundaries: &'a BitSet,
-    ) -> Self {
-        let written = body
-            .iter()
-            .flat_map(|candidate| writes(*candidate))
-            .collect();
-        let stored = body
-            .iter()
-            .filter(|candidate| stores_own(**candidate))
-            .map(|candidate| candidate.atom_index())
-            .collect();
-        // An element store, an append or a pop may change its array's `length`; a store
-        // `quiet_store` proves through a typed view changes none.
-        let resizes = body.iter().enumerate().any(|(offset, candidate)| {
-            let pc = header + offset;
-            (stores_element(*candidate) && !quiet_store(pc))
-                || native_calls::resizes(intrinsics, pc)
-        });
-        Self {
-            program,
-            unit,
-            global_reads,
-            header,
-            boundaries,
-            written,
-            stored,
-            resizes,
-        }
-    }
-
     /// The invariant read the loop's instruction `candidate` at `pc` makes: a caller's capture read, or a field read
     /// of a receiver the loop neither writes nor stores through.
     pub(super) fn read_at(&self, pc: usize, candidate: &WideInstruction) -> Option<InvariantRead> {

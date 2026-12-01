@@ -278,6 +278,18 @@ impl Vm {
             }
             return Ok(());
         }
+        self.fill_listed_or_array_like(p, source_root, target_root, length, initialization)
+    }
+
+    /// Sets each of the first `length` elements of the new view `target_root` from its list, or from its array-like source.
+    fn fill_listed_or_array_like(
+        &mut self,
+        p: &ResidualProgram,
+        source_root: RootId,
+        target_root: RootId,
+        length: usize,
+        initialization: &Option<TypedArrayInitialization>,
+    ) -> Result<(), JsError> {
         for index in 0..length {
             let value = match initialization.as_ref().unwrap() {
                 TypedArrayInitialization::Length(_) => break,
