@@ -140,121 +140,176 @@ fn inlined_recovery_keeps_parameters_observable_through_legacy_arguments() {
         crate::ExecutionMode::Interpreted,
         crate::ExecutionMode::Compiled,
     ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let atom = vm.intern_atom("answer");
-        assert_eq!(
-            vm.own_property(vm.realm.globals, atom),
-            Some(Value::number(28000.0))
-        );
-        let atom = vm.intern_atom("receiver");
-        let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
-        let atom = vm.intern_atom("entry");
-        let caller = vm.own_property(vm.realm.globals, atom).unwrap();
-        let atom = vm.intern_atom("add");
-        let callee = vm.own_property(receiver, atom).unwrap();
-        let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind
-        else {
-            panic!("script caller")
-        };
-        let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind
-        else {
-            panic!("script callee")
-        };
-        let body = program.function(caller_id as usize);
-        let callee_body = program.function(callee_id as usize);
-        let call = body
-            .instructions()
-            .position(|instruction| instruction.op() == crate::bytecode::Op::Call)
-            .unwrap();
-        let mut targets = vec![None; body.code.len()];
-        targets[call] = Some(crate::vm::engine_types::CallTarget {
-            callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
-            function: callee_id,
-        });
-        let callee_captures = vm.callee_capture_slots(callee);
-        let method = vm
-            .compile_lane_method(
-                &program,
-                caller_id,
-                &|function, pc| {
-                    if function == caller_id {
-                        targets
-                            .get(pc as usize)
-                            .copied()
-                            .flatten()
-                            .into_iter()
-                            .collect()
-                    } else {
-                        Vec::new()
-                    }
-                },
-                &|_| callee_captures,
-                Vec::new(),
-                &[],
-            )
-            .expect("legacy-observable inlined unit");
-        let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
-        let parameter = body
-            .parameter_registers
-            .or_else(|| body.promoted_register(0))
-            .unwrap();
-        registers[usize::from(parameter)] = Value::number(5.0);
-        let env = vm.heap.function(caller).unwrap().env;
-        let (slots, _) = vm.environment_capture_slots(env, false, 0).unwrap();
-        let slots = slots.dense_storage().unwrap();
-        let exit = vm.run_lane_method(
-            &method,
-            false,
-            super::super::program_store::ProgramId::MAIN,
-            &program,
-            registers.as_mut_ptr(),
-            receiver,
-            slots,
-            std::ptr::null_mut(),
-        );
-        assert_eq!(
-            registers[usize::from(parameter)],
-            Value::number(6.0),
-            "suspended caller retains its reflected parameter"
-        );
-        let crate::vm::engine_types::LaneExit::Inlined { frame, pc } = exit else {
-            panic!("expected exact callee exit, got {exit:?}")
-        };
-        assert_eq!(frame, 0);
-        assert_eq!(
-            callee_body.instructions().nth(pc as usize).unwrap().op(),
-            crate::bytecode::Op::GetField
-        );
-        let parameter = callee_body
-            .parameter_registers
-            .or_else(|| callee_body.promoted_register(0))
-            .unwrap();
-        let mut recovered = Value::UNDEFINED;
-        let scratch = usize::from(method.inlined[frame].base - method.caller_registers());
-        Vm::scratch_in_lane(
-            scratch,
-            usize::from(callee_body.registers),
-            |register, value| {
-                if register == parameter {
-                    recovered = value;
-                }
-            },
-        );
-        assert_eq!(
-            recovered,
-            Value::number(7.0),
-            "recovery retains the changed reflected parameter"
-        );
-        let atom = vm.intern_atom("calls");
-        assert_eq!(
-            vm.own_property(receiver, atom),
-            Some(Value::number(2001.0)),
-            "store runs exactly once before recovery"
-        );
+        check_legacy_recovery_in_mode(&program, mode);
     }
+}
+
+/// The inlined recovery of `step`'s call to `add`, run under `mode`.
+fn check_legacy_recovery_in_mode(program: &crate::ResidualProgram, mode: crate::ExecutionMode) {
+    let mut vm = Vm::new(TestHost::default());
+    vm.programs.enable_js_lane_methods();
+    vm.set_execution_mode(mode);
+    vm.execute(program).unwrap();
+    let atom = vm.intern_atom("answer");
+    assert_eq!(
+        vm.own_property(vm.realm.globals, atom),
+        Some(Value::number(28000.0))
+    );
+    let atom = vm.intern_atom("receiver");
+    let receiver = vm.own_property(vm.realm.globals, atom).unwrap();
+    let atom = vm.intern_atom("entry");
+    let caller = vm.own_property(vm.realm.globals, atom).unwrap();
+    let atom = vm.intern_atom("add");
+    let callee = vm.own_property(receiver, atom).unwrap();
+    let crate::heap::FunctionKind::User(_, caller_id) = vm.heap.function(caller).unwrap().kind
+    else {
+        panic!("script caller")
+    };
+    let crate::heap::FunctionKind::User(_, callee_id) = vm.heap.function(callee).unwrap().kind
+    else {
+        panic!("script callee")
+    };
+    let method = compile_legacy_caller(&mut vm, program, caller_id, callee, callee_id);
+    check_legacy_exit(
+        &mut vm,
+        program,
+        &method,
+        (receiver, caller, caller_id, callee_id),
+    );
+}
+
+/// Compiles `caller_id` with its one `Call` site forwarding to `callee` as an identity target.
+fn compile_legacy_caller(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    caller_id: u32,
+    callee: Value,
+    callee_id: u32,
+) -> crate::vm::engine_types::LaneMethod {
+    let body = program.function(caller_id as usize);
+    let call = body
+        .instructions()
+        .position(|instruction| instruction.op() == crate::bytecode::Op::Call)
+        .unwrap();
+    let mut targets = vec![None; body.code.len()];
+    targets[call] = Some(crate::vm::engine_types::CallTarget {
+        callee: crate::vm::engine_types::CalleeBinding::Identity(callee),
+        function: callee_id,
+    });
+    let callee_captures = vm.callee_capture_slots(callee);
+    vm.compile_lane_method(
+        program,
+        caller_id,
+        &|function, pc| {
+            if function == caller_id {
+                targets
+                    .get(pc as usize)
+                    .copied()
+                    .flatten()
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        },
+        &|_| callee_captures,
+        Vec::new(),
+        &[],
+    )
+    .expect("legacy-observable inlined unit")
+}
+
+/// Checks the inlined exit into `add` and the parameter the callee recovers from the suspended
+/// caller.
+fn check_legacy_exit(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    method: &crate::vm::engine_types::LaneMethod,
+    (receiver, caller, caller_id, callee_id): (Value, Value, u32, u32),
+) {
+    let callee_body = program.function(callee_id as usize);
+    let (exit, registers, parameter) =
+        run_legacy_caller(vm, program, method, (receiver, caller, caller_id));
+    assert_eq!(
+        registers[parameter],
+        Value::number(6.0),
+        "suspended caller retains its reflected parameter"
+    );
+    let crate::vm::engine_types::LaneExit::Inlined { frame, pc } = exit else {
+        panic!("expected exact callee exit, got {exit:?}")
+    };
+    assert_eq!(frame, 0);
+    assert_eq!(
+        callee_body.instructions().nth(pc as usize).unwrap().op(),
+        crate::bytecode::Op::GetField
+    );
+    let recovered = recover_callee_parameter(method, frame, callee_body);
+    assert_eq!(
+        recovered,
+        Value::number(7.0),
+        "recovery retains the changed reflected parameter"
+    );
+    let atom = vm.intern_atom("calls");
+    assert_eq!(
+        vm.own_property(receiver, atom),
+        Some(Value::number(2001.0)),
+        "store runs exactly once before recovery"
+    );
+}
+
+/// Runs the compiled caller with its reflected parameter set to 5, and returns the exit, the
+/// final registers and the index of the parameter register.
+fn run_legacy_caller(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    method: &crate::vm::engine_types::LaneMethod,
+    (receiver, caller, caller_id): (Value, Value, u32),
+) -> (crate::vm::engine_types::LaneExit, Vec<Value>, usize) {
+    let body = program.function(caller_id as usize);
+    let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
+    let parameter = body
+        .parameter_registers
+        .or_else(|| body.promoted_register(0))
+        .unwrap();
+    registers[usize::from(parameter)] = Value::number(5.0);
+    let env = vm.heap.function(caller).unwrap().env;
+    let (slots, _) = vm.environment_capture_slots(env, false, 0).unwrap();
+    let slots = slots.dense_storage().unwrap();
+    let exit = vm.run_lane_method(
+        method,
+        false,
+        super::super::program_store::ProgramId::MAIN,
+        program,
+        registers.as_mut_ptr(),
+        receiver,
+        slots,
+        std::ptr::null_mut(),
+    );
+    (exit, registers, usize::from(parameter))
+}
+
+/// The value of the callee's parameter register, read from the inlined frame `frame` of `method`.
+fn recover_callee_parameter(
+    method: &crate::vm::engine_types::LaneMethod,
+    frame: usize,
+    callee_body: &crate::bytecode::Function,
+) -> Value {
+    let parameter = callee_body
+        .parameter_registers
+        .or_else(|| callee_body.promoted_register(0))
+        .unwrap();
+    let mut recovered = Value::UNDEFINED;
+    let scratch = usize::from(method.inlined[frame].base - method.caller_registers());
+    Vm::scratch_in_lane(
+        scratch,
+        usize::from(callee_body.registers),
+        |register, value| {
+            if register == parameter {
+                recovered = value;
+            }
+        },
+    );
+    recovered
 }
 
 /// The `source` text of `set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded`.
