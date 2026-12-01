@@ -493,6 +493,27 @@ fn argv_name(arguments: &[CString]) -> String {
     arguments[0].to_string_lossy().into_owned()
 }
 
+/// The thread that kills each registered child past its deadline, until `done` is set.
+fn spawn_watchdog(
+    watchdog: &Arc<Mutex<HashMap<i32, Instant>>>,
+    done: &Arc<AtomicUsize>,
+) -> thread::JoinHandle<()> {
+    let watchdog = watchdog.clone();
+    let done = done.clone();
+    thread::spawn(move || {
+        while done.load(Ordering::Relaxed) == 0 {
+            thread::sleep(WATCHDOG_INTERVAL);
+            let now = Instant::now();
+            for (pid, deadline) in watchdog.lock().unwrap().iter() {
+                if now > *deadline {
+                    // SAFETY: the pid is unreaped while registered (`wait_measured`).
+                    unsafe { libc::kill(*pid, libc::SIGKILL) };
+                }
+            }
+        }
+    })
+}
+
 fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, String> {
     let next = AtomicUsize::new(0);
     let per_round = cases.len() * ENGINES.len();
@@ -500,22 +521,7 @@ fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, String> {
     let samples = Mutex::new(Vec::with_capacity(total));
     let watchdog = Arc::new(Mutex::new(HashMap::<i32, Instant>::new()));
     let done = Arc::new(AtomicUsize::new(0));
-    let watch = {
-        let watchdog = watchdog.clone();
-        let done = done.clone();
-        thread::spawn(move || {
-            while done.load(Ordering::Relaxed) == 0 {
-                thread::sleep(WATCHDOG_INTERVAL);
-                let now = Instant::now();
-                for (pid, deadline) in watchdog.lock().unwrap().iter() {
-                    if now > *deadline {
-                        // SAFETY: the pid is unreaped while registered (`wait_measured`).
-                        unsafe { libc::kill(*pid, libc::SIGKILL) };
-                    }
-                }
-            }
-        })
-    };
+    let watch = spawn_watchdog(&watchdog, &done);
     thread::scope(|scope| {
         for _ in 0..options.jobs {
             scope.spawn(|| {
@@ -542,6 +548,22 @@ fn measure(options: &Options, cases: &[Case]) -> Result<Vec<Sample>, String> {
     let mut samples = samples.into_inner().unwrap();
     samples.sort_by_key(|sample| (sample.case, sample.engine, sample.round));
     Ok(samples)
+}
+
+/// The maximum resident size the measuring wrapper reported in `stderr`, else `fallback`.
+fn reported_maxrss(stderr: &Path, fallback: i64) -> i64 {
+    fs::read_to_string(stderr)
+        .ok()
+        .and_then(|text| {
+            text.lines().rev().find_map(|line| {
+                line.strip_prefix(RSS_EXEC_PREFIX)?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<i64>()
+                    .ok()
+            })
+        })
+        .unwrap_or(fallback)
 }
 
 fn run_one(
@@ -571,18 +593,7 @@ fn run_one(
     let timed_out = wall_ms >= options.timeout.as_secs_f64() * MICROS_PER_MILLI;
     let status = if timed_out { TIMEOUT_STATUS } else { status };
     let passed = status == 0 && outcome_passed(options, case, engine);
-    let maxrss_kib = fs::read_to_string(&stderr)
-        .ok()
-        .and_then(|text| {
-            text.lines().rev().find_map(|line| {
-                line.strip_prefix(RSS_EXEC_PREFIX)?
-                    .split_whitespace()
-                    .next()?
-                    .parse::<i64>()
-                    .ok()
-            })
-        })
-        .unwrap_or(usage.ru_maxrss);
+    let maxrss_kib = reported_maxrss(&stderr, usage.ru_maxrss);
     let _ = fs::remove_file(&stderr);
     Sample {
         round: 0,
@@ -726,6 +737,35 @@ fn medians(samples: &[Sample]) -> Vec<Sample> {
         .collect()
 }
 
+/// One group's totals as JSON: each engine's values, the quench ratio of each metric against the
+/// other engines, and the metrics where a ratio misses the win margin.
+fn compare_totals(totals: &[Totals]) -> Value {
+    let values = totals.iter().map(Totals::json).collect::<Vec<_>>();
+    let mut ratios = serde_json::Map::new();
+    let mut losses = Vec::new();
+    for metric in METRICS {
+        let quench = values[0][metric].as_f64().unwrap_or(0.0);
+        for (engine, other) in values.iter().enumerate().skip(1) {
+            let other = other[metric].as_f64().unwrap_or(0.0);
+            let ratio = if other > 0.0 {
+                quench / other
+            } else {
+                f64::INFINITY
+            };
+            ratios.insert(format!("{metric}/{}", ENGINES[engine]), json!(ratio));
+            if ratio > 1.0 - WIN_MARGIN {
+                losses.push(format!("{metric} vs {} {:.2}x", ENGINES[engine], ratio));
+            }
+        }
+    }
+    json!({
+        "engines": ENGINES.iter().zip(&values).map(|(name, value)| (name.to_string(), value.clone()))
+            .collect::<serde_json::Map<_, _>>(),
+        "quench_ratio": ratios,
+        "below_margin": losses,
+    })
+}
+
 fn summarize(
     options: &Options,
     cases: &[Case],
@@ -743,32 +783,6 @@ fn summarize(
             .or_insert_with(|| vec![Totals::default(); ENGINES.len()])[sample.engine]
             .add(sample);
     }
-    let compare = |totals: &[Totals]| {
-        let values = totals.iter().map(Totals::json).collect::<Vec<_>>();
-        let mut ratios = serde_json::Map::new();
-        let mut losses = Vec::new();
-        for metric in METRICS {
-            let quench = values[0][metric].as_f64().unwrap_or(0.0);
-            for (engine, other) in values.iter().enumerate().skip(1) {
-                let other = other[metric].as_f64().unwrap_or(0.0);
-                let ratio = if other > 0.0 {
-                    quench / other
-                } else {
-                    f64::INFINITY
-                };
-                ratios.insert(format!("{metric}/{}", ENGINES[engine]), json!(ratio));
-                if ratio > 1.0 - WIN_MARGIN {
-                    losses.push(format!("{metric} vs {} {:.2}x", ENGINES[engine], ratio));
-                }
-            }
-        }
-        json!({
-            "engines": ENGINES.iter().zip(&values).map(|(name, value)| (name.to_string(), value.clone()))
-                .collect::<serde_json::Map<_, _>>(),
-            "quench_ratio": ratios,
-            "below_margin": losses,
-        })
-    };
     let host = json!({
         "cpus": thread::available_parallelism().map_or(0, |jobs| jobs.get()),
         "cpu_model": fs::read_to_string("/proc/cpuinfo").ok().and_then(|info| info.lines()
@@ -790,8 +804,8 @@ fn summarize(
             "node": version(&options.node), "bun": version(&options.bun),
         },
         "win_margin": WIN_MARGIN,
-        "overall": compare(&overall),
-        "areas": areas.iter().map(|(area, totals)| (area.to_string(), compare(totals))).collect::<serde_json::Map<_, _>>(),
+        "overall": compare_totals(&overall),
+        "areas": areas.iter().map(|(area, totals)| (area.to_string(), compare_totals(totals))).collect::<serde_json::Map<_, _>>(),
     })
 }
 
