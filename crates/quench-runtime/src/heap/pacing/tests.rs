@@ -118,20 +118,7 @@ fn throughput_ages_from_its_first_collection_until_aged_survivors_outlive_their_
         },
     );
     assert_eq!(state.promotion_age(&pacing), PromotionAge::OLDEST);
-    let mut state = PacingState::default();
-    pacing.plan(&mut state, minor(live + promoted, live, promoted));
-    let outliving = AgedFates {
-        died: 1,
-        promoted: 9,
-    };
-    pacing.plan(
-        &mut state,
-        CollectionOutcome {
-            aged: outliving,
-            ..minor(live, live, promoted)
-        },
-    );
-    assert_eq!(state.promotion_age(&pacing), pacing.promotion_age);
+    assert_outliving_survivors_end_aging(pacing, live, promoted);
     let memory_first = MemoryPolicy::MemoryFirst.table();
     assert_eq!(
         PacingState::default().promotion_age(&memory_first),
@@ -458,4 +445,22 @@ fn promotions_dying_old_widen_a_surviving_young_generation() {
         pacing.young_budget(live + promoted) * pacing.surviving_young_factor
     );
     assert!(wide > narrow / 2);
+}
+
+/// Aged survivors that outlive their second minor promote at the table's age.
+fn assert_outliving_survivors_end_aging(pacing: GenerationalPacing, live: usize, promoted: usize) {
+    let mut state = PacingState::default();
+    pacing.plan(&mut state, minor(live + promoted, live, promoted));
+    let outliving = AgedFates {
+        died: 1,
+        promoted: 9,
+    };
+    pacing.plan(
+        &mut state,
+        CollectionOutcome {
+            aged: outliving,
+            ..minor(live, live, promoted)
+        },
+    );
+    assert_eq!(state.promotion_age(&pacing), pacing.promotion_age);
 }
