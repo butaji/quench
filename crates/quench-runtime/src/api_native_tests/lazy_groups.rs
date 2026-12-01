@@ -1,0 +1,262 @@
+//! Native API tests: lazy groups.
+
+use super::*;
+
+pub(super) const LAZY_GROUP_SCRIPT: &str = "globalThis.inits = (globalThis.inits || 0) + 1; \
+    globalThis.A = 'a'; globalThis.B = 'b'; \
+    Object.defineProperty(globalThis, 'C', { value: 'c', writable: true, configurable: true });";
+
+pub(super) fn lazy_host() -> TestHost {
+    TestHost::default()
+        .with_natives(crate::host_functions![
+            method "initializeGroup" (0) => initialize_lazy_group,
+            method "initializeSingle" (0) => initialize_lazy_single,
+            method "initializeIntegrity" (0) => initialize_lazy_integrity,
+        ])
+        .with_install(|context: &mut NativeContext<'_>| {
+            let global = context.global_root()?;
+            let marker = context.string_rooted("before");
+            let key = context.string_rooted("before");
+            assert!(context.set_property_rooted(global, key, marker, global)?);
+            for (operation, names) in [(0, &["A", "B", "C"][..]), (1, &["D"][..])] {
+                let initializer = context.host_function(HostFunctionId(operation))?;
+                context.define_lazy_data_properties_rooted(global, names, false, initializer)?;
+            }
+            let key = context.string_rooted("after");
+            assert!(context.set_property_rooted(global, key, marker, global)?);
+            for (name, property, indexed) in [
+                ("lazyIntegrity", "value", false),
+                ("lazyArrayIntegrity", "0", true),
+            ] {
+                let holder = if indexed {
+                    context.array_rooted(&[])?
+                } else {
+                    context.object_rooted()?
+                };
+                let key = context.string_rooted(property);
+                let data = context.array_rooted(&[holder, key])?;
+                let initializer = context.host_function_with_data(HostFunctionId(2), data)?;
+                context.define_lazy_data_properties_rooted(
+                    holder,
+                    &[property],
+                    true,
+                    initializer,
+                )?;
+                let key = context.string_rooted(name);
+                assert!(context.set_property_rooted(global, key, holder, global)?);
+            }
+            context.seal_startup_intrinsics();
+            Ok(())
+        })
+}
+
+pub(super) fn initialize_lazy_group(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    context.evaluate_script_rooted(LAZY_GROUP_SCRIPT, "lazy-group.js")
+}
+
+pub(super) fn initialize_lazy_single(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    context.evaluate_script_rooted("globalThis.D = 'd';", "lazy-single.js")
+}
+
+pub(super) fn initialize_lazy_integrity(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    context.evaluate_script_rooted(
+        "globalThis.integrityInits=(globalThis.integrityInits||0)+1",
+        "lazy-integrity.js",
+    )?;
+    let data = context.host_function_data()?;
+    let key = context.string_rooted("0");
+    let holder = context.get_property_rooted(data, key)?;
+    let key = context.string_rooted("1");
+    let key = context.get_property_rooted(data, key)?;
+    let value = context.number(42.0);
+    context.define_data_property_rooted(holder, key, value, true, true, true)?;
+    Ok(context.undefined())
+}
+
+#[test]
+fn lazy_data_properties_materialize_before_integrity_descriptor_changes() {
+    for (holder, key) in [("lazyIntegrity", "value"), ("lazyArrayIntegrity", "0")] {
+        for (operation, writable, configurable) in [
+            ("Object.freeze(target)", false, false),
+            ("Object.seal(target)", true, false),
+            (
+                "Object.preventExtensions(target); if(Object.isFrozen(target))throw Error('frozen')",
+                true,
+                true,
+            ),
+            (
+                "Object.preventExtensions(target); if(Object.isSealed(target))throw Error('sealed')",
+                true,
+                true,
+            ),
+        ] {
+            let source = format!(
+                r#"
+          const target=globalThis[{holder:?}],key={key:?};
+          {operation};
+          if(integrityInits!==1)throw Error('integrity query did not observe the descriptor');
+          const descriptor=Object.getOwnPropertyDescriptor(target,key);
+          if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.configurable!=={configurable}||!descriptor.enumerable)throw Error('integrity descriptor');
+          if(target[key]!==42||integrityInits!==1)throw Error('repeated initialization');
+        "#
+            );
+            for program in [
+                Engine::compile(crate::ExecutionRequest {
+                    source: &source,
+                    name: "lazy-integrity.js",
+                    kind: crate::SourceKind::Script,
+                })
+                .unwrap(),
+                Engine::specialize(&source, "lazy-integrity.js").unwrap(),
+            ] {
+                Runtime::new(lazy_host())
+                    .execute(&program)
+                    .unwrap_or_else(|error| panic!("{holder}: {operation}: {error:?}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn lazy_data_properties_materialize_once_as_data_in_place() {
+    let mut runtime = Runtime::new(lazy_host());
+    let program = Engine::specialize(
+        r#"
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+const names = Object.getOwnPropertyNames(globalThis);
+const at = names.indexOf("before");
+check(names.slice(at, at + 6).join() === "before,A,B,C,D,after", "definition order");
+check(!Object.keys(globalThis).includes("A"), "non-enumerable");
+check(globalThis.inits === undefined, "lazy until observed");
+globalThis.B = 5;
+delete globalThis.C;
+check(globalThis.inits === undefined, "assignment and delete need no value");
+const a = Object.getOwnPropertyDescriptor(globalThis, "A");
+check(globalThis.inits === 1, "one initialization");
+check(a.value === "a" && a.writable && !a.enumerable && a.configurable, "data descriptor");
+check(B === 5 && !("C" in globalThis), "script changes survive initialization");
+check(A === "a" && globalThis.inits === 1, "initialized once");
+Object.defineProperty(globalThis, "D", { enumerable: true });
+const d = Object.getOwnPropertyDescriptor(globalThis, "D");
+check(d.value === "d" && d.writable && d.enumerable, "partial definition keeps the value");
+const after = Object.getOwnPropertyNames(globalThis);
+check(after.slice(after.indexOf("before"), after.indexOf("before") + 5).join() === "before,A,B,D,after", "order kept");
+var result = "ok";
+"#,
+        "lazy-data.js",
+    )
+    .unwrap();
+    runtime.execute(&program).unwrap();
+    let global = runtime.global_root().unwrap();
+    let key = runtime.string_rooted("result");
+    let result = runtime.get_property_rooted(global, key).unwrap();
+    assert!(
+        runtime
+            .rooted_value(result)
+            .is_some_and(|value| !value.is_undefined())
+    );
+}
+
+pub(super) const INITIALIZE_CHAINED_PROPERTY: HostFunctionId = HostFunctionId(0);
+
+pub(super) const LAZY_CHAIN_LAYERS: u32 = 3;
+
+pub(super) fn initialize_chained_property(
+    context: &mut NativeContext<'_>,
+    _: RootId,
+    _: &[RootId],
+) -> Result<RootId, RootedError> {
+    let state = context.host_function_data()?;
+    let holder = context.get_named_property_rooted(state, "0")?;
+    let remaining = context.get_named_property_rooted(state, "1")?;
+    let remaining = context
+        .rooted_value(remaining)
+        .and_then(Value::as_number)
+        .unwrap();
+    let next = context.number(remaining - 1.0);
+    let key = context.string_rooted("1");
+    context.set_property_rooted(state, key, next, state)?;
+    if remaining > 1.0 {
+        let initializer = context.host_function_with_data(INITIALIZE_CHAINED_PROPERTY, state)?;
+        context.define_lazy_data_properties_rooted(holder, &["value"], true, initializer)?;
+    } else {
+        let key = context.string_rooted("value");
+        let value = context.number(42.0);
+        context.define_data_property_rooted(holder, key, value, true, true, true)?;
+    }
+    Ok(context.undefined())
+}
+
+#[test]
+fn reflection_finishes_replacement_lazy_groups_before_exposing_data_descriptors() {
+    for (operation, writable, enumerable, configurable) in [
+        (
+            "Object.getOwnPropertyDescriptor(chain,'value')",
+            true,
+            true,
+            true,
+        ),
+        (
+            "Reflect.getOwnPropertyDescriptor(chain,'value')",
+            true,
+            true,
+            true,
+        ),
+        (
+            "Object.getOwnPropertyDescriptors(chain).value",
+            true,
+            true,
+            true,
+        ),
+        (
+            "(Object.freeze(chain),Object.getOwnPropertyDescriptor(chain,'value'))",
+            false,
+            true,
+            false,
+        ),
+        (
+            "(Object.defineProperty(chain,'value',{enumerable:false}),Object.getOwnPropertyDescriptor(chain,'value'))",
+            true,
+            false,
+            true,
+        ),
+    ] {
+        let source = format!(
+            "const descriptor={operation}; if(descriptor.value!==42||descriptor.writable!=={writable}||descriptor.enumerable!=={enumerable}||descriptor.configurable!=={configurable}||'get' in descriptor||chainState[1]!==0)throw Error('incomplete lazy chain'); if(chain.value!==42||chainState[1]!==0)throw Error('reinitialized chain');"
+        );
+        for program in [
+            Engine::compile(crate::ExecutionRequest {
+                source: &source,
+                name: "lazy-chain.js",
+                kind: crate::SourceKind::Script,
+            })
+            .unwrap(),
+            Engine::specialize(&source, "lazy-chain.js").unwrap(),
+        ] {
+            let host=TestHost::default().with_natives(crate::host_functions![method "initializeChain" (0) => initialize_chained_property,])
+                .with_install(|context: &mut NativeContext<'_>| {
+                    let holder=context.object_rooted()?; let count=context.number(f64::from(LAZY_CHAIN_LAYERS)); let state=context.array_rooted(&[holder,count])?;
+                    let initializer=context.host_function_with_data(INITIALIZE_CHAINED_PROPERTY,state)?;
+                    context.define_lazy_data_properties_rooted(holder,&["value"],true,initializer)?;
+                    let global=context.global_root()?;
+                    for (name,value) in [("chain",holder),("chainState",state)] { let key=context.string_rooted(name); context.set_property_rooted(global,key,value,global)?; }
+                    context.seal_startup_intrinsics(); Ok(())
+                });
+            Runtime::new(host)
+                .execute(&program)
+                .unwrap_or_else(|error| panic!("{operation}: {error:?}"));
+        }
+    }
+}
