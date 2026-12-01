@@ -50,11 +50,7 @@ fn regexp_match_all_creation_roots_fresh_species_matcher_and_inputs() {
             );
             let program = compile(&source, "match-all-creation-roots.js").unwrap();
             vm.execute(&program).unwrap();
-            let atom = vm.intern_atom("source");
-            let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-            let receiver = vm
-                .call_value(&program, factory, Value::UNDEFINED, &[])
-                .unwrap();
+            let receiver = match_all_receiver(&mut vm, &program);
             let input = vm.heap.alloc_string("a".into());
             let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
             let roots = vm.heap.root_count_for_test();
@@ -101,6 +97,15 @@ fn regexp_match_all_creation_roots_fresh_species_matcher_and_inputs() {
             }
         }
     }
+}
+
+fn match_all_receiver(vm: &mut Vm, program: &crate::ResidualProgram) -> Value {
+    let atom = vm.intern_atom("source");
+    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let receiver = vm
+        .call_value(&program, factory, Value::UNDEFINED, &[])
+        .unwrap();
+    receiver
 }
 
 #[test]
