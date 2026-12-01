@@ -182,11 +182,7 @@ fn computed_dynamic_imports_keep_explicit_compile_requirements() {
 #[test]
 #[ignore = "explicit source-deleted native image with interpreter/JIT dynamic-source qualification"]
 fn compile_command_preserves_dynamic_source_scope_coercion_and_jobs() {
-    use std::{
-        fs,
-        io::Write,
-        process::{Command, Stdio},
-    };
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench dynamic sources, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
@@ -198,20 +194,78 @@ fn compile_command_preserves_dynamic_source_scope_coercion_and_jobs() {
         let sources = directory.join(extension);
         fs::create_dir(&sources).unwrap();
         let entry = sources.join(format!("entry.{extension}"));
-        let module = matches!(extension, "mjs" | "mts");
-        let typed = matches!(extension, "cts" | "mts");
-        let prefix = if module {
-            "import * as fs from 'node:fs';"
-        } else {
-            "const fs = require('node:fs');"
-        };
-        let call = if typed {
-            "(fn as (x: string) => string)(40 as unknown as string)"
-        } else {
-            "fn(40)"
-        };
-        let source = format!(
-            r#"
+        let (prefix, call) = scope_prefix_and_call(extension);
+        let source = dynamic_scope_source(prefix, call);
+        fs::write(&entry, source).unwrap();
+        let oracle = run_dynamic_scope_oracles(&entry, [input.as_slice(), syntax.as_slice()]);
+        let binary = directory.join(format!("native-{extension}"));
+        let report = directory.join(format!("{extension}.json"));
+        compile_dynamic_scope_entry(&entry, &sdk, &binary, &report);
+        fs::remove_dir_all(&sources).unwrap();
+        for (input, expected) in [input.as_slice(), syntax.as_slice()]
+            .into_iter()
+            .zip(oracle)
+        {
+            assert_dynamic_scope_native(&binary, &directory, extension, input, expected);
+        }
+        assert_dynamic_scope_report(report, &binary);
+        eprintln!(
+            "dynamic sources ({extension}) matched Node after source removal: {}",
+            binary.display()
+        );
+    }
+}
+
+fn scope_prefix_and_call(extension: &str) -> (&'static str, &'static str) {
+    let module = matches!(extension, "mjs" | "mts");
+    let typed = matches!(extension, "cts" | "mts");
+    let prefix = if module {
+        "import * as fs from 'node:fs';"
+    } else {
+        "const fs = require('node:fs');"
+    };
+    let call = if typed {
+        "(fn as (x: string) => string)(40 as unknown as string)"
+    } else {
+        "fn(40)"
+    };
+    (prefix, call)
+}
+
+fn run_dynamic_scope(command: &mut std::process::Command, input: &[u8]) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn run_dynamic_scope_oracles(
+    entry: &std::path::PathBuf,
+    inputs: [&[u8]; 2],
+) -> [std::process::Output; 2] {
+    use std::process::Command;
+    inputs.map(|input| {
+        let mut command =
+            Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
+        command.arg(&entry);
+        let output = run_dynamic_scope(&mut command, input);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    })
+}
+
+fn dynamic_scope_source(prefix: &str, call: &str) -> String {
+    format!(
+        r#"
             {prefix}
             const input = JSON.parse(fs.readFileSync(0, 'utf8'));
             const local = 40;
@@ -238,84 +292,70 @@ fn compile_command_preserves_dynamic_source_scope_coercion_and_jobs() {
                     asyncGenerator:await AsyncGenerator(input.parameters, input.generator)(40).next()}}));
             }});
         "#
-        );
-        fs::write(&entry, source).unwrap();
-        let run = |command: &mut Command, input: &[u8]| {
-            let mut child = command
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child.stdin.take().unwrap().write_all(input).unwrap();
-            child.wait_with_output().unwrap()
-        };
-        let oracle = [input.as_slice(), syntax.as_slice()].map(|input| {
-            let mut command =
-                Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()));
-            command.arg(&entry);
-            let output = run(&mut command, input);
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-            output
-        });
-        let binary = directory.join(format!("native-{extension}"));
-        let report = directory.join(format!("{extension}.json"));
-        let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", "iteration"])
-            .arg("--sdk-report")
-            .arg(&sdk)
-            .arg("--report")
-            .arg(&report)
-            .output()
-            .unwrap();
-        assert!(
-            compiled.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compiled.stderr)
-        );
-        fs::remove_dir_all(&sources).unwrap();
-        for (input, expected) in [input.as_slice(), syntax.as_slice()]
-            .into_iter()
-            .zip(oracle)
-        {
-            let actual = run(
-                Command::new(&binary).env_clear().current_dir(&directory),
-                input,
-            );
-            assert_eq!(
-                actual.status.code(),
-                expected.status.code(),
-                "{}",
-                String::from_utf8_lossy(&actual.stderr)
-            );
-            assert_eq!(actual.stdout, expected.stdout, "{extension}");
-            assert_eq!(actual.stderr, expected.stderr, "{extension}");
-        }
-        let report: serde_json::Value =
-            serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
-        assert_eq!(report["execution_mode"], "native_with_dynamic_source");
-        assert!(!report["dynamic_eval_sites"].as_array().unwrap().is_empty());
-        for capability in [
-            "source_compilation",
-            "js_source_frontend",
-            "bytecode_interpreter",
-            "jit",
-        ] {
-            assert_eq!(report[capability], true, "{capability}");
-        }
-        assert_eq!(report["support_artifacts"]["dynamic_source"], true);
-        assert_reduced_payload(&report, &binary);
-        eprintln!(
-            "dynamic sources ({extension}) matched Node after source removal: {}",
-            binary.display()
-        );
+    )
+}
+
+fn compile_dynamic_scope_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::ffi::OsString,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "iteration"])
+        .arg("--sdk-report")
+        .arg(&sdk)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
+
+fn assert_dynamic_scope_native(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    extension: &str,
+    input: &[u8],
+    expected: std::process::Output,
+) {
+    use std::process::Command;
+    let actual = run_dynamic_scope(
+        Command::new(&binary).env_clear().current_dir(&directory),
+        input,
+    );
+    assert_eq!(
+        actual.status.code(),
+        expected.status.code(),
+        "{}",
+        String::from_utf8_lossy(&actual.stderr)
+    );
+    assert_eq!(actual.stdout, expected.stdout, "{extension}");
+    assert_eq!(actual.stderr, expected.stderr, "{extension}");
+}
+
+fn assert_dynamic_scope_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
+    use std::fs;
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(&report).unwrap()).unwrap();
+    assert_eq!(report["execution_mode"], "native_with_dynamic_source");
+    assert!(!report["dynamic_eval_sites"].as_array().unwrap().is_empty());
+    for capability in [
+        "source_compilation",
+        "js_source_frontend",
+        "bytecode_interpreter",
+        "jit",
+    ] {
+        assert_eq!(report[capability], true, "{capability}");
     }
+    assert_eq!(report["support_artifacts"]["dynamic_source"], true);
+    assert_reduced_payload(&report, &binary);
 }
