@@ -14,6 +14,8 @@ use super::super::{PlanCallee, ScalarConstructPlan, ScalarField};
 use super::*;
 #[path = "virtual_objects/arguments.rs"]
 mod arguments;
+#[path = "virtual_objects/constructions.rs"]
+mod constructions;
 #[path = "virtual_objects/helpers.rs"]
 mod helpers;
 
@@ -382,16 +384,7 @@ impl Lowering<'_, '_> {
         else {
             return;
         };
-        let mut callees = smallvec::SmallVec::<[PlanCallee; 2]>::new();
-        for pc in header..=end {
-            let Some(plan) = self.virtual_construct_plan(pc, self.inputs.unit.instructions[pc])
-            else {
-                continue;
-            };
-            if !callees.contains(&plan.callee) {
-                callees.push(plan.callee);
-            }
-        }
+        let callees = self.construct_callees(header, end);
         for callee in callees {
             // One variable per callee: an inner loop's entry and an outer one's define the same.
             let variable = match self
