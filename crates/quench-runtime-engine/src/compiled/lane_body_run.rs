@@ -124,7 +124,7 @@ impl Vm {
     }
 
     /// The lane run that `run` binds, from this VM's state.
-    fn lane_run_of(&self, run: &BodyRun) -> LaneRun {
+    fn run_record_of(&self, run: &BodyRun) -> LaneRun {
         LaneRun {
             vm: std::ptr::from_ref(self).addr(),
             program_id: run.program,
@@ -171,7 +171,7 @@ impl Vm {
                 "a body's publication sized the scratch window"
             );
             let dispatch = &raw mut (*frame).dispatch;
-            let bound = self.lane_run_of(run);
+            let bound = self.run_record_of(run);
             // A run's field cache entries and lane stack storage are bound once per run (`bind_run`), not per entry;
             // the frame's word follows a moved field table from then on (`Vm::rebind_lane_field_entries`).
             self.bind_frame_run(frame, bound, run);
