@@ -2211,6 +2211,52 @@ fn has_plain_result(record: &WideInstruction) -> bool {
     record.result_flags() == 0
 }
 
+/// The records a parameter-forwarding constructor's head holds before its parameter loads.
+const PARAMETER_FORWARDING_HEAD_RECORDS: usize = 5;
+
+/// The `super(...)` of a rest-forwarding constructor: a construct of the call's result spreading
+/// the rest list, with no flags.
+fn rest_super_construct(
+    construct: &WideInstruction,
+    list: &WideInstruction,
+    call: &WideInstruction,
+) -> bool {
+    construct.op() == Op::Construct
+        && construct.is_super_construct()
+        && construct.result_flags() == 0
+        && construct.b() == call.result_register()
+        && matches!(
+            construct.construct_arguments(),
+            crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
+        )
+}
+
+/// Whether `load` loads `undefined` from the constant pool, with no result flags.
+fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool {
+    load.op() == Op::LoadConst
+        && load.result_flags() == 0
+        && matches!(
+            constants.get(load.constant_index()),
+            Some(Constant::Undefined)
+        )
+}
+
+/// Whether `loads` are exactly `count` plain local loads of the parameter slots, in order, into
+/// the registers of `window`.
+fn parameter_loads_forward(
+    loads: &[WideInstruction],
+    window: crate::bytecode::RegisterWindow,
+    count: usize,
+) -> bool {
+    usize::from(window.count) == count
+        && loads.iter().enumerate().all(|(index, load)| {
+            load.op() == Op::LoadLocalPlain
+                && load.result_flags() == 0
+                && load.local_slot() == index
+                && usize::from(load.result_register()) == usize::from(window.base) + index
+        })
+}
+
 /// Whether the records `method`, `apply`, `this`, `arguments` and `call` read `this.<method>`,
 /// read `apply` from it, and make the forwarding call with `this` and the forwarded `arguments`
 /// (the binding in `arguments_slot`) loaded into its window.
@@ -3622,14 +3668,7 @@ impl Function {
             && list.op() == Op::LoadLocalPlain
             && list.local_slot() == 0
             && parent_of(active, base, receiver, call)
-            && construct.op() == Op::Construct
-            && construct.is_super_construct()
-            && construct.result_flags() == 0
-            && construct.b() == call.result_register()
-            && matches!(
-                construct.construct_arguments(),
-                crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
-            )
+            && rest_super_construct(construct, list, call)
             && binds.op() == Op::InitializeThis
             && binds.a() == construct.result_register()
             && completion.op() == Op::Return
@@ -3651,7 +3690,7 @@ impl Function {
         ) -> bool,
     ) -> bool {
         let count = usize::from(self.params);
-        let Some((head, tail)) = records.split_at_checked(5) else {
+        let Some((head, tail)) = records.split_at_checked(PARAMETER_FORWARDING_HEAD_RECORDS) else {
             return false;
         };
         let Some((loads, tail)) = tail.split_at_checked(count) else {
@@ -3664,14 +3703,6 @@ impl Function {
         else {
             return false;
         };
-        let undefined_load = |load: &WideInstruction| {
-            load.op() == Op::LoadConst
-                && load.result_flags() == 0
-                && matches!(
-                    constants.get(load.constant_index()),
-                    Some(Constant::Undefined)
-                )
-        };
         if construct.op() != Op::Construct {
             return false;
         }
@@ -3680,15 +3711,9 @@ impl Function {
         else {
             return false;
         };
-        let forwards_parameters = usize::from(window.count) == count
-            && loads.iter().enumerate().all(|(index, load)| {
-                load.op() == Op::LoadLocalPlain
-                    && load.result_flags() == 0
-                    && load.local_slot() == index
-                    && usize::from(load.result_register()) == usize::from(window.base) + index
-            });
+        let forwards_parameters = parameter_loads_forward(loads, window, count);
         let shaped = parent_of(active, base, receiver, parent)
-            && undefined_load(spare)
+            && undefined_const_load(spare, constants)
             && construct.is_super_construct()
             && construct.result_flags() == 0
             && construct.b() == parent.result_register()
@@ -3696,7 +3721,7 @@ impl Function {
             && check.op() == Op::SuperCallCheck
             && binds.op() == Op::InitializeThis
             && binds.a() == construct.result_register()
-            && undefined_load(undefined)
+            && undefined_const_load(undefined, constants)
             && completion.op() == Op::Return
             && completion.register_a() == undefined.result_register();
         shaped
