@@ -134,6 +134,8 @@ pub(crate) mod engine_prelude {
     pub use crate::compiled::CompiledVm2;
     pub use crate::compiled::CompiledVm3;
     pub use crate::compiled::CompiledVm4;
+    pub use crate::compiled::CompiledJsTierVm;
+    pub use crate::compiled::CompiledJsTierInline;
     pub use crate::compiled::CompiledVm5;
     pub use crate::compiled::{WasmCompileVm, WasmDriverVm, WasmOffersVm};
     pub use crate::compiled::lane_sites::CompiledLaneSitesVm;
@@ -141,6 +143,7 @@ pub(crate) mod engine_prelude {
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm2;
     pub use crate::compiled::ahead_images::CompiledAheadImagesVm;
+    pub use crate::compiled::ahead_images::CompiledAheadLanesVm;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm;
     pub use crate::compiled::instance_context::CompiledInstanceContextVm;
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm;
@@ -165,13 +168,18 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::CompiledVm2 as _;
     pub use crate::compiled::CompiledVm3 as _;
     pub use crate::compiled::JsStepDispatchOps1 as _;
+    pub use crate::compiled::JsStepDispatchOps2 as _;
+    pub use crate::compiled::JsStepDispatchInline as _;
     pub use crate::compiled::CompiledJsFunctionOps1 as _;
     pub use crate::compiled::CompiledVm4 as _;
+    pub use crate::compiled::CompiledJsTierVm as _;
+    pub use crate::compiled::CompiledJsTierInline as _;
     pub use crate::compiled::CompiledVm5 as _;
     pub use crate::compiled::{WasmCompileVm as _, WasmDriverVm as _, WasmOffersVm as _};
     pub use crate::compiled::DirectTierEntryOps1 as _;
     pub use crate::compiled::ahead_images::AheadImagesOps1 as _;
     pub use crate::compiled::ahead_images::CompiledAheadImagesVm as _;
+    pub use crate::compiled::ahead_images::CompiledAheadLanesVm as _;
     pub use crate::compiled::base_body::LaneMethodOps2 as _;
     pub use crate::compiled::base_body::LaneMethodOps3 as _;
     pub use crate::compiled::base_body::CompiledBaseBodyVm as _;
@@ -203,6 +211,7 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm as _;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm2 as _;
+    pub use crate::compiled::lane_compile::CompiledLanePlanningVm as _;
     pub use crate::compiled::lane_compile::PendingLaneMethodOps1 as _;
     pub use crate::compiled::lane_compile::LaneMethodOps4 as _;
     pub use crate::compiled::lane_compile::dependencies::LaneDependenciesOps1 as _;
