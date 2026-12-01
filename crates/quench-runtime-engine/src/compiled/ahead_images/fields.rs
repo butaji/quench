@@ -54,20 +54,8 @@ fn guessed_sites(
             // scheduler's `queue` method) guesses both: a read of either receiver finds its arm.
             let (read, stored) = GuardAccess::of_field(facts.field_type(atom));
             let access = if store { stored } else { read };
-            let own = owners.get(&atom).map(|owners| {
-                owners
-                    .iter()
-                    .map(|&owner| guessed_load(program, owner, access, &mut *symbols))
-                    .collect::<Option<Vec<_>>>()
-            });
-            let held = inherited.get(&atom).filter(|_| !store).map(|holders| {
-                holders
-                    .iter()
-                    .map(|&(function, slot, len)| {
-                        guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)
-                    })
-                    .collect::<Option<Vec<_>>>()
-            });
+            let own = own_loads(program, owners, atom, access, &mut *symbols);
+            let held = held_loads(program, inherited, atom, store, &mut *symbols);
             let loads: Vec<NativeFieldLoad> = match (own, held) {
                 (None, None) => return None,
                 (own, held) => own
@@ -317,5 +305,39 @@ fn guessed_load(
         raw_double: false,
         formed: None,
         holder_id: None,
+    })
+}
+
+/// The loads of the own holders of field `atom` under `access`: each construction's guess, where every one has one.
+fn own_loads(
+    program: &ResidualProgram,
+    owners: &BTreeMap<u32, Vec<(u32, u16)>>,
+    atom: u32,
+    access: GuardAccess,
+    symbols: &mut SymbolTable,
+) -> Option<Option<Vec<NativeFieldLoad>>> {
+    owners.get(&atom).map(|owners| {
+        owners
+            .iter()
+            .map(|&owner| guessed_load(program, owner, access, &mut *symbols))
+            .collect::<Option<Vec<_>>>()
+    })
+}
+
+/// The loads of the prototype holders of field `atom`, for a read (not a store) of it.
+fn held_loads(
+    program: &ResidualProgram,
+    inherited: &BTreeMap<u32, Vec<(u32, u16, usize)>>,
+    atom: u32,
+    store: bool,
+    symbols: &mut SymbolTable,
+) -> Option<Option<Vec<NativeFieldLoad>>> {
+    inherited.get(&atom).filter(|_| !store).map(|holders| {
+        holders
+            .iter()
+            .map(|&(function, slot, len)| {
+                guessed_holder_load(program, (function, slot, len), atom, &mut *symbols)
+            })
+            .collect::<Option<Vec<_>>>()
     })
 }
