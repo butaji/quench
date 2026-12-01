@@ -245,10 +245,7 @@ fn group_by_roots_release_after_iterator_and_callback_completion() {
                 );
                 let program = compile(&source, "group-by-roots.js").unwrap();
                 vm.execute(&program).unwrap();
-                let source_atom = vm.intern_atom("source");
-                let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-                let callback_atom = vm.intern_atom("callback");
-                let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
+                let (source, callback) = group_by_source_and_callback(&mut vm);
                 let roots = vm.heap.root_count_for_test();
                 let calls = vm.active_call_roots.len();
                 let result = vm.group_by(&program, &[source, callback], kind);
@@ -270,4 +267,12 @@ fn group_by_roots_release_after_iterator_and_callback_completion() {
             }
         }
     }
+}
+
+fn group_by_source_and_callback(vm: &mut Vm) -> (Value, Value) {
+    let source_atom = vm.intern_atom("source");
+    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
+    let callback_atom = vm.intern_atom("callback");
+    let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
+    (source, callback)
 }
