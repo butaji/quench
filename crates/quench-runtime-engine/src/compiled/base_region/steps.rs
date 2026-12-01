@@ -451,20 +451,8 @@ fn plan_fast(
     if written != Place::Mem {
         return slow.map_or_else(|| leave(pc), Ok);
     }
-    if let Some(word) = number_typeof(fast, decoded.hole).filter(|_| holds_number(read)) {
-        return plan(
-            &Decoded::number(
-                Kind::Move,
-                decoded.dst,
-                Some(Source::Value(word)),
-                None,
-                None,
-            ),
-            layout,
-            pc,
-            (true, Variant::Generic),
-            helpers,
-        );
+    if let Some(planned) = number_typeof_plan(decoded, fast, layout, pc, read, helpers) {
+        return planned;
     }
     if (read != Place::Mem || second != Place::Mem) && fast.reads_frame_word() {
         return slow.map_or_else(|| leave(pc), Ok);
@@ -483,6 +471,42 @@ fn plan_fast(
         false,
         [written_hole, read_hole, second_hole],
     );
+    fast_heap_run(decoded, row, holes, pc, slow)
+}
+
+/// The `typeof` arm of a fast heap run: a number's `typeof` is a move of its name word.
+fn number_typeof_plan(
+    decoded: &Decoded,
+    fast: Heap,
+    layout: &Layout,
+    pc: u32,
+    read: Place,
+    helpers: LaneHelpers,
+) -> Option<Result<Planned, String>> {
+    let word = number_typeof(fast, decoded.hole).filter(|_| holds_number(read))?;
+    Some(plan(
+        &Decoded::number(
+            Kind::Move,
+            decoded.dst,
+            Some(Source::Value(word)),
+            None,
+            None,
+        ),
+        layout,
+        pc,
+        (true, Variant::Generic),
+        helpers,
+    ))
+}
+
+/// The run of a fast heap row, with the slow arm laid out behind it when there is one.
+fn fast_heap_run(
+    decoded: &Decoded,
+    row: HeapRow,
+    holes: [u64; HOLES],
+    pc: u32,
+    slow: Option<Planned>,
+) -> Result<Planned, String> {
     let behind_parts = slow
         .as_ref()
         .map_or(0, |slow| 1 + slow.pre.len() + slow.post.len());
