@@ -962,6 +962,9 @@ pub(super) fn transfer(
                 false => Val::Closure(instruction.imm()),
             }
         }
+        _ if super::heap::object_literal(instruction).is_some() => {
+            super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
+        }
         _ => super::ops::value(cx, pc, instruction, state)?,
     };
     // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.

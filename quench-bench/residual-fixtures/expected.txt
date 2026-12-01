@@ -11,3 +11,4 @@ continuation.js 10|0|continuation 45 45|aot
 swallow.js 10|0|swallow 30|engine
 copies.js 10|0|copies 10 10 90|aot
 runner.js 10|0|runner 55|aot
+object_literal.js 10|0|object_literal 1 1|aot

@@ -65,7 +65,7 @@ impl Emitter<'_, '_> {
 
     /// The byte offset and kind of field `atom` of an object of kind `object` (one class, or a union whose classes
     /// keep it at one place).
-    fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
+    pub(super) fn field_of(&self, object: &Val, atom: u32) -> Result<(usize, Val), String> {
         let classes: Vec<u32> = match object {
             Val::Union(classes) => classes.to_vec(),
             object => vec![object.class().ok_or("a field of no object")?],
@@ -335,7 +335,7 @@ impl Emitter<'_, '_> {
             }
             // A name's value is a host object or `undefined` the build holds whole (`ops::load_name`): no row reads it.
             Some(Decoder::Names) if instruction.op().loads_name() => {
-                return Ok(ClosedPlans::default())
+                return Ok(ClosedPlans::default());
             }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(

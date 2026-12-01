@@ -87,7 +87,7 @@ fn manifest_retains_full_source_identity_and_compiles_without_guest_execution() 
 
 #[test]
 fn commonjs_hashbang_and_bom_sources_match_node() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench source admission, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
@@ -113,30 +113,8 @@ console.log(JSON.stringify({{
   loaded: sources.map((source,index) => outcome(() => require('./input'+index+'.cjs')))
 }}));
 "#, sources = serde_json::to_string(&sources).unwrap())).unwrap();
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    for jit in [false, true] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-        if !jit {
-            command.arg("--no-jit");
-        }
-        let actual = command.arg(&entry).output().unwrap();
-        assert_eq!(
-            actual.status.code(),
-            oracle.status.code(),
-            "{}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, oracle.stdout);
-        assert_eq!(actual.stderr, oracle.stderr);
-    }
+    let oracle = run_commonjs_oracle(&entry);
+    assert_jit_modes_match(&entry, &oracle);
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -164,7 +142,7 @@ fn graph_rechecks_a_dependency_created_after_a_failed_resolution() {
 
 #[test]
 fn builtin_esm_facades_bypass_commonjs_cache_poisoning_and_share_alias_identity() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench-builtin-facade-{}", std::process::id()));
     fs::create_dir_all(&directory).unwrap();
@@ -178,6 +156,13 @@ const prefixed = await import('node:fs');
 console.log(JSON.stringify({ identity:bare === prefixed, actual:bare.default === require('node:fs'),
   reader:typeof bare.readFile, poisoned:bare.default.injected === true, cache:require('fs').injected === true }));
 "#).unwrap();
+    let oracle = run_commonjs_oracle(&entry);
+    assert_jit_modes_match(&entry, &oracle);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn run_commonjs_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg(&entry)
         .output()
@@ -187,6 +172,11 @@ console.log(JSON.stringify({ identity:bare === prefixed, actual:bare.default ===
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
+    oracle
+}
+
+fn assert_jit_modes_match(entry: &std::path::PathBuf, oracle: &std::process::Output) {
+    use std::process::Command;
     for jit in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
         if !jit {
@@ -202,5 +192,4 @@ console.log(JSON.stringify({ identity:bare === prefixed, actual:bare.default ===
         assert_eq!(actual.stdout, oracle.stdout);
         assert_eq!(actual.stderr, oracle.stderr);
     }
-    fs::remove_dir_all(directory).unwrap();
 }

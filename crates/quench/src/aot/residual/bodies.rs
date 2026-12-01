@@ -314,8 +314,12 @@ fn literals(code: &[Vec<WideInstruction>]) -> Vec<(u32, u32)> {
                 .enumerate()
                 .filter_map(move |(pc, instruction)| {
                     let (_, allocation) = Allocation::decode(*instruction, &[])?;
-                    (allocation.inline_empty() == Some(InlineEmpty::Object))
-                        .then_some((function as u32, pc as u32))
+                    let object = allocation.inline_empty() == Some(InlineEmpty::Object)
+                        || matches!(
+                            allocation,
+                            Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. }
+                        );
+                    object.then_some((function as u32, pc as u32))
                 })
         })
         .collect()

@@ -365,40 +365,49 @@ fn vector_region_traps_leave_earlier_effects_and_boxed_vectors() {
         (i32::MIN, 1, None),
         (-7, 2, None),
     ] {
-        let mut fixture = fixture(quench_runtime::ExecutionMode::Interpreted);
-        fixture.write(TARGET, lanes(LEFT));
-        fixture.write(TARGET + 16, 0);
-        let result = fixture.call(DIVIDE, &[TARGET, dividend, divisor]);
-        assert_eq!(
-            fixture.read(TARGET),
-            doubled,
-            "the store before the division"
-        );
-        match trap {
-            Some(trap) => {
-                assert_eq!(
-                    result.unwrap_err().wasm_trap(),
-                    Some(trap),
-                    "{dividend} / {divisor}"
-                );
-                assert_eq!(fixture.read(TARGET + 16), 0, "nothing after the trap");
-            }
-            None => {
-                result.unwrap();
-                assert_eq!(
-                    fixture.read(TARGET + 16),
-                    quadrupled,
-                    "the vector live across the division"
-                );
-                let Some(WasmValue::I32(quotient)) = fixture.call(LOAD, &[TARGET + 32]).unwrap()
-                else {
-                    unreachable!("an i32 load")
-                };
-                assert_eq!(quotient, dividend.wrapping_div(divisor));
-            }
-        }
+        assert_divide_case(dividend, divisor, trap, doubled, quadrupled);
     }
     assert!(fixture(quench_runtime::ExecutionMode::Interpreted).regions(DIVIDE) > 0);
+}
+
+fn assert_divide_case(
+    dividend: i32,
+    divisor: i32,
+    trap: Option<WasmTrap>,
+    doubled: u128,
+    quadrupled: u128,
+) {
+    let mut fixture = fixture(quench_runtime::ExecutionMode::Interpreted);
+    fixture.write(TARGET, lanes(LEFT));
+    fixture.write(TARGET + 16, 0);
+    let result = fixture.call(DIVIDE, &[TARGET, dividend, divisor]);
+    assert_eq!(
+        fixture.read(TARGET),
+        doubled,
+        "the store before the division"
+    );
+    match trap {
+        Some(trap) => {
+            assert_eq!(
+                result.unwrap_err().wasm_trap(),
+                Some(trap),
+                "{dividend} / {divisor}"
+            );
+            assert_eq!(fixture.read(TARGET + 16), 0, "nothing after the trap");
+        }
+        None => {
+            result.unwrap();
+            assert_eq!(
+                fixture.read(TARGET + 16),
+                quadrupled,
+                "the vector live across the division"
+            );
+            let Some(WasmValue::I32(quotient)) = fixture.call(LOAD, &[TARGET + 32]).unwrap() else {
+                unreachable!("an i32 load")
+            };
+            assert_eq!(quotient, dividend.wrapping_div(divisor));
+        }
+    }
 }
 
 #[test]

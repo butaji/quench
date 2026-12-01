@@ -3,16 +3,7 @@ use quench_runtime::{ExecutionMode, ExecutionRequest, Host, ResidualProgram, Run
 fn main() {
     assert!(quench_runtime::NATIVE_SUPPORT_IS_EXECUTION_ONLY);
     let mut host = quench::NodeHost::new(vec!["quench".into()]);
-    for specifier in ["node:fs", "./unlinked.mjs"] {
-        let error = host
-            .resolve_dynamic_import("/unlinked/entry.mjs", specifier)
-            .err()
-            .expect("execution-only host admitted module source resolution");
-        assert_eq!(
-            error.message,
-            "native guest code required: module source resolution is unavailable"
-        );
-    }
+    assert_unlinked_resolutions_rejected(&mut host);
     let program = ResidualProgram::read_binary(std::path::Path::new(
         &std::env::args().nth(1).expect("archived program path"),
     ))
@@ -42,4 +33,17 @@ fn main() {
         );
     }
     println!("execution-only support rejects source and unlinked code in every mode");
+}
+
+fn assert_unlinked_resolutions_rejected(host: &mut quench::NodeHost) {
+    for specifier in ["node:fs", "./unlinked.mjs"] {
+        let error = host
+            .resolve_dynamic_import("/unlinked/entry.mjs", specifier)
+            .err()
+            .expect("execution-only host admitted module source resolution");
+        assert_eq!(
+            error.message,
+            "native guest code required: module source resolution is unavailable"
+        );
+    }
 }
