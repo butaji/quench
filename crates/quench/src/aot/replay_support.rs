@@ -35,6 +35,11 @@ mod edges;
 #[path = "replay_support/number_text.rs"]
 mod number_text;
 
+/// The engine's Math bodies, which the edge rows run as they are (one definition of each).
+#[path = "../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
+#[allow(dead_code)]
+mod fdlibm_exponential;
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}

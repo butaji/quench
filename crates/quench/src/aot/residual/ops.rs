@@ -129,6 +129,7 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
     if left.is_pointer() || right.is_pointer() {
         return super::heap::pointer_comparison(operator, left, right);
     }
+    let (left, right) = (&numeric(operator, left), &numeric(operator, right));
     let rank = left
         .rank()
         .zip(right.rank())
@@ -149,6 +150,23 @@ pub(super) fn comparison(operator: u32, left: &Val, right: &Val) -> Result<u8, S
         .any(|op| *op as u32 == operator)
         .then_some(rank)
         .ok_or_else(|| format!("comparison operator {operator}"))
+}
+
+/// The kind binary operator `operator` reads an operand of kind `kind` as: a Date's time value, a Number, where the
+/// operator converts it with hint number (ToPrimitive calls the Date's `valueOf`): every operator but `+` (whose
+/// hint is default: a Date's string) and the equalities (which compare a Date as the object it is).
+pub(super) fn numeric(operator: u32, kind: &Val) -> Val {
+    let by_identity = [
+        B::Addition,
+        B::StrictEquality,
+        B::StrictInequality,
+        B::Equality,
+        B::Inequality,
+    ];
+    match kind {
+        Val::Date if !by_identity.iter().any(|op| *op as u32 == operator) => Val::Number,
+        kind => kind.clone(),
+    }
 }
 
 /// The constant number `operand` names, if it is one.
@@ -249,12 +267,86 @@ fn host_value(
     }
 }
 
+/// The functions of the intrinsic `Math` a residual image calls as edge rows, by name: the row, and how many
+/// Numbers it reads (a missing one is NaN, as ToNumber makes `undefined`).
+pub(super) const MATH_FUNCTIONS: [(&str, super::lower::Edge, usize); 2] = [
+    ("log", super::lower::Edge::MathLog, 1),
+    ("pow", super::lower::Edge::MathPow, 2),
+];
+
+/// The value properties of the intrinsic `Math` (non-writable, non-configurable): Numbers the build holds.
+pub(super) const MATH_CONSTANTS: [(&str, f64); 8] = [
+    ("E", std::f64::consts::E),
+    ("LN10", std::f64::consts::LN_10),
+    ("LN2", std::f64::consts::LN_2),
+    ("LOG10E", std::f64::consts::LOG10_E),
+    ("LOG2E", std::f64::consts::LOG2_E),
+    ("PI", std::f64::consts::PI),
+    ("SQRT1_2", std::f64::consts::FRAC_1_SQRT_2),
+    ("SQRT2", std::f64::consts::SQRT_2),
+];
+
+/// The value of intrinsic property `name` of `Math`, where no store replaced it: a constant's Number, or a
+/// function the image calls as an edge row.
+pub(super) fn math_intrinsic(name: &str) -> Option<Val> {
+    if MATH_CONSTANTS.iter().any(|(constant, _)| *constant == name) {
+        return Some(Val::Number);
+    }
+    MATH_FUNCTIONS
+        .iter()
+        .position(|(function, ..)| *function == name)
+        .map(|index| Val::MathFunction(index as u8))
+}
+
+/// The `valueOf` an object of `class` reads: its prototype's method (a Static closure of the closed program) where no
+/// own field shadows it; `None` where the class has none of its own (`Object.prototype`'s answers the object itself).
+pub(super) fn value_of(
+    program: &quench_runtime::ResidualProgram,
+    facts: &super::heap::Facts,
+    class: u32,
+) -> Option<u32> {
+    let atom = program.atoms.iter().position(|atom| atom == "valueOf")? as u32;
+    match (facts.method(class, atom), facts.field(class, atom)) {
+        (Some(Val::Closure(function)), None) => Some(*function),
+        _ => None,
+    }
+}
+
+/// ToNumber of a value of `kind` a Math function reads: a Number's own; a Date's time value; an object's by
+/// ToPrimitive with hint number, its class's `valueOf` (`value_of`) called with it as `this`, which must answer a
+/// Number (one answering an object goes on to `toString`, outside the forms). No class here defines
+/// `Symbol.toPrimitive`: a symbol-keyed store is outside the residual's forms.
+pub(super) fn to_number(
+    cx: &Context<'_>,
+    kind: &Val,
+    calls: &mut Vec<super::kinds::Call>,
+) -> Result<Val, String> {
+    match kind {
+        kind if kind.held_rank().is_some() => Ok(Val::Number),
+        Val::Unset => Ok(Val::Unset),
+        Val::Object(class) => {
+            let function = value_of(cx.program, cx.facts, *class)
+                .ok_or_else(|| format!("ToNumber of an object of class {class} with no valueOf"))?;
+            calls.push((function, Vec::new(), kind.clone(), None));
+            match cx.functions.get(function as usize).and_then(Option::as_ref) {
+                Some(known) if known.returns.rank().is_some() || known.returns == Val::Unset => {
+                    Ok(known.returns.clone())
+                }
+                Some(known) => Err(format!("a valueOf that answers {:?}", known.returns)),
+                None => Ok(Val::Unset),
+            }
+        }
+        other => Err(format!("ToNumber of {other:?}")),
+    }
+}
+
 /// The host object a global name reads.
 fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, String> {
     match cx.program.atoms.get(instruction.atom_index() as usize) {
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
         Some("Math") => Ok(Val::Math),
+        Some("Date") => Ok(Val::DateClass),
         // `typeof` of a global object's name only a web host binds reads it unresolved: `undefined`.
         Some(name)
             if instruction.op().loads_name_for_typeof()
@@ -297,11 +389,14 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
             .map_or(Val::Unset, |(_, kind)| kind.clone()),
         // A field the program stored on `Math`, nothing before its store is joined; an intrinsic no store writes
         // (`Math.floor`) has no place, so its read declines where it is emitted (`Emitter::static_place`).
-        (Val::Math, _) => cx
+        (Val::Math, name) => match cx
             .facts
             .record(&Val::Math)
             .and_then(|record| cx.facts.static_field(record, atom))
-            .map_or(Val::Unset, |(_, kind)| kind.clone()),
+        {
+            Some((_, kind)) => kind.clone(),
+            None => name.and_then(math_intrinsic).unwrap_or(Val::Unset),
+        },
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
         (Val::Process, Some("argv")) => Val::Argv,
@@ -346,7 +441,7 @@ fn element(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> Res
             }
         }
         (Val::Array(..), Val::Unset) => Ok(Val::Unset),
-        (base, _) => Err(format!("an element of {base:?}")),
+        (base, index) => Err(format!("an element of {base:?} at {index:?}")),
     }
 }
 
@@ -549,9 +644,13 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         Val::Undefined => "undefined",
         Val::Boolean | Val::Bool(_) => "boolean",
         Val::Text(_) | Val::Concat(_) | Val::Argument => "string",
-        Val::Closure(_) | Val::Bound(_) | Val::Closures(_, false) | Val::Push(_) | Val::Log => {
-            "function"
-        }
+        Val::Closure(_)
+        | Val::Bound(_)
+        | Val::Closures(_, false)
+        | Val::Push(_)
+        | Val::Log
+        | Val::MathFunction(_)
+        | Val::DateClass => "function",
         kind if kind.rank().is_some() => "number",
         kind if kind.class().is_some() || kind.objects().is_some() => "object",
         Val::Null
@@ -559,6 +658,7 @@ fn typeof_name(kind: &Val) -> Option<&'static str> {
         | Val::Prototype(_)
         | Val::Process
         | Val::Math
+        | Val::Date
         | Val::Console => "object",
         _ => return None,
     })
@@ -580,6 +680,7 @@ fn binary(
     if left == Val::Unset || right == Val::Unset {
         return Ok(Val::Unset);
     }
+    let (left, right) = (numeric(operator, &left), numeric(operator, &right));
     if left.rank().is_some() && right.rank().is_some() {
         if comparison(operator, &left, &right).is_ok() {
             return Ok(Val::Boolean);
@@ -678,6 +779,13 @@ pub(super) fn call(
         }
         Val::Method(atom) => {
             super::union::call(cx, state, pc, instruction, atom, arguments, &mut out.calls)
+        }
+        // A function of `Math` reads the Numbers of its arguments (`to_number`) and answers one.
+        Val::MathFunction(_) => {
+            for argument in &arguments {
+                to_number(cx, argument, &mut out.calls)?;
+            }
+            Ok(Val::Number)
         }
         // A push appends one value the array's words hold (a number or a pointer) to an array literal of no
         // elements, and answers its new length.

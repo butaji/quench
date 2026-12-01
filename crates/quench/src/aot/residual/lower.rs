@@ -27,7 +27,7 @@ pub(super) enum T {
 }
 
 /// The support object's edge rows the lowering may call, in declaration order (`Edge`).
-pub(super) const EDGES: [(&str, &[T], &[T]); 13] = [
+pub(super) const EDGES: [(&str, &[T], &[T]); 16] = [
     ("quench_ignore_sigpipe", &[], &[]),
     ("quench_argument_count", &[], &[T::I32]),
     ("quench_argument", &[T::F64, T::P, T::P, T::P], &[T::P]),
@@ -41,6 +41,9 @@ pub(super) const EDGES: [(&str, &[T], &[T]); 13] = [
     ("quench_arena_release", &[T::P], &[]),
     ("quench_array_push", &[T::P, T::I64], &[T::I32]),
     ("quench_array_push_number", &[T::P, T::F64], &[T::I32]),
+    ("quench_time_value", &[], &[T::F64]),
+    ("quench_math_log", &[T::F64], &[T::F64]),
+    ("quench_math_pow", &[T::F64, T::F64], &[T::F64]),
 ];
 
 /// An edge row by its index in `EDGES`.
@@ -59,6 +62,9 @@ pub(super) enum Edge {
     ArenaRelease,
     ArrayPush,
     ArrayPushNumber,
+    TimeValue,
+    MathLog,
+    MathPow,
 }
 
 /// The ABI type of numeric rank `rank` (`Val::rank`).
@@ -133,7 +139,7 @@ impl Module<'_> {
                 value if value.is_pointer() => Ok(Some(T::P)),
                 Val::Boolean => Ok(Some(T::I8)),
                 value => Ok(value
-                    .rank()
+                    .held_rank()
                     .map(|rank| [T::I32, T::I64, T::F64][usize::from(rank)])),
             }
         };

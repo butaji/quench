@@ -12,6 +12,7 @@ mod call {
     pub(super) const IOCTL: usize = 16;
     pub(super) const RT_SIGACTION: usize = 13;
     pub(super) const EXIT_GROUP: usize = 231;
+    pub(super) const CLOCK_GETTIME: usize = 228;
 }
 #[cfg(target_arch = "aarch64")]
 mod call {
@@ -21,6 +22,7 @@ mod call {
     pub(super) const IOCTL: usize = 29;
     pub(super) const RT_SIGACTION: usize = 134;
     pub(super) const EXIT_GROUP: usize = 94;
+    pub(super) const CLOCK_GETTIME: usize = 113;
 }
 
 /// The kernel's call `number` with three arguments.
@@ -144,6 +146,27 @@ pub(super) fn executable_path(buffer: &mut [u8]) -> usize {
 pub(super) const CONTIGUOUS: bool = true;
 
 /// Ends the process with `status`.
+/// The wall clock (`CLOCK_REALTIME`).
+const CLOCK_REALTIME: usize = 0;
+const MILLISECONDS_PER_SECOND: f64 = 1000.0;
+const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
+
+/// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
+pub(super) fn time_value() -> f64 {
+    let mut time = [0i64; 2];
+    // SAFETY: the call writes a `timespec` (two words) at `time`.
+    unsafe {
+        syscall(
+            call::CLOCK_GETTIME,
+            CLOCK_REALTIME,
+            time.as_mut_ptr() as usize,
+            0,
+            0,
+        );
+    }
+    time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
+}
+
 pub(super) fn exit(status: i32) -> ! {
     // SAFETY: `exit_group` reads only the status and does not return.
     unsafe { syscall(call::EXIT_GROUP, status as usize, 0, 0, 0) };

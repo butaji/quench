@@ -5,6 +5,9 @@
 mod arena;
 #[path = "../replay_support/edges.rs"]
 mod edges;
+#[path = "../../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
+#[allow(dead_code)]
+mod fdlibm_exponential;
 #[path = "../replay_support/number_text.rs"]
 mod number_text;
 
@@ -25,7 +28,7 @@ pub(super) fn set_arguments(arguments: &[String]) {
 
 /// The address of the edge row `name` (`lower::EDGES`).
 pub(super) fn edge(name: &str) -> Option<usize> {
-    let rows: [(&str, usize); 13] = [
+    let rows: [(&str, usize); 16] = [
         (
             "quench_ignore_sigpipe",
             quench_ignore_sigpipe as *const () as usize,
@@ -77,6 +80,18 @@ pub(super) fn edge(name: &str) -> Option<usize> {
         (
             "quench_array_push_number",
             arena::quench_array_push_number as *const () as usize,
+        ),
+        (
+            "quench_time_value",
+            edges::quench_time_value as *const () as usize,
+        ),
+        (
+            "quench_math_log",
+            edges::quench_math_log as *const () as usize,
+        ),
+        (
+            "quench_math_pow",
+            edges::quench_math_pow as *const () as usize,
         ),
     ];
     rows.iter()
@@ -185,6 +200,13 @@ mod system {
         let length = path.len().min(buffer.len());
         buffer[..length].copy_from_slice(&path[..length]);
         length
+    }
+
+    /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
+    pub(super) fn time_value() -> f64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |since| since.as_millis() as f64)
     }
 
     /// The arena grows within one reservation, so memory past a mark stays next to it.

@@ -425,7 +425,7 @@ const fn math_libm_hyperbolic_call(native: Native) -> Option<MathCall> {
     Some(match native {
         Native::MathLog10 => Libm(f64::log10),
         Native::MathLog1p => Libm(f64::ln_1p),
-        Native::MathLog => Libm(f64::ln),
+        Native::MathLog => Libm(crate::staged::math::log),
         Native::MathLog2 => Libm(f64::log2),
         Native::MathSinh => Libm(f64::sinh),
         Native::MathTanh => Libm(f64::tanh),

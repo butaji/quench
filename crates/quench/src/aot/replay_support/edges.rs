@@ -129,6 +129,24 @@ pub extern "C" fn quench_line_integer(value: i64) {
     line_append(digits.get(at..).unwrap_or_default());
 }
 
+/// The time value `new Date()` holds: the time now in whole milliseconds since the epoch.
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_time_value() -> f64 {
+    super::system::time_value()
+}
+
+/// `Math.log` of a Number: the engine's own body (`staged::fdlibm_exponential::log`).
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_math_log(x: f64) -> f64 {
+    super::fdlibm_exponential::log(x)
+}
+
+/// `Math.pow` of two Numbers (`Number::exponentiate`): the engine's own body (`staged::fdlibm_exponential::power`).
+#[unsafe(no_mangle)]
+pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
+    super::fdlibm_exponential::power(base, exponent)
+}
+
 /// Appends the space `console.log` writes between its arguments.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_line_space() {
