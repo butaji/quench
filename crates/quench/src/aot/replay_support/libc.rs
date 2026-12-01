@@ -1,6 +1,8 @@
 //! The strict image support's system calls through the C library, which the image links and
 //! which starts the process.
 
+use crate::{MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND, TIMESPEC_WORDS};
+
 unsafe extern "C" {
     #[link_name = "write"]
     fn c_write(fd: i32, buf: *const u8, n: usize) -> isize;
@@ -108,10 +110,10 @@ pub(super) fn argument(_: usize) -> Option<&'static [u8]> {
 
 /// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
 pub(super) fn time_value() -> f64 {
-    let mut time = [0i64; 2];
+    let mut time = [0i64; TIMESPEC_WORDS];
     // SAFETY: `clock_gettime` writes a `timespec` (two words) at `time`.
     unsafe { clock_gettime(CLOCK_REALTIME, time.as_mut_ptr()) };
-    time[0] as f64 * 1000.0 + (time[1] / 1_000_000) as f64
+    time[0] as f64 * MILLISECONDS_PER_SECOND + (time[1] / NANOSECONDS_PER_MILLISECOND) as f64
 }
 
 /// The wall clock (`CLOCK_REALTIME`).

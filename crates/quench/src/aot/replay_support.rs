@@ -44,6 +44,13 @@ mod fdlibm_exponential;
 #[allow(dead_code)]
 mod number_format;
 
+/// The wall clock's `timespec`, in words: whole seconds, then nanoseconds.
+const TIMESPEC_WORDS: usize = 2;
+/// Milliseconds in a second, as the `Date.now` clock counts them.
+const MILLISECONDS_PER_SECOND: f64 = 1000.0;
+/// Nanoseconds in a millisecond, as the `timespec` counts them.
+const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
