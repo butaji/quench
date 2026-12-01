@@ -267,31 +267,23 @@ impl Query<'_> {
 
 /// The language of a type that is not a union or intersection, from its flags.
 fn primitive_language(flags: F) -> u16 {
-    let mut set = 0;
-    if flags.intersects(F::NumberLike) {
-        set |= LANGUAGE_NUMBER;
-    }
-    if flags.intersects(F::StringLike) {
-        set |= LANGUAGE_STRING;
-    }
-    if flags.intersects(F::BooleanLike) {
-        set |= LANGUAGE_BOOLEAN;
-    }
-    if flags.intersects(F::BigIntLike) {
-        set |= LANGUAGE_BIGINT;
-    }
-    if flags.intersects(F::ESSymbolLike) {
-        set |= LANGUAGE_SYMBOL;
-    }
-    if flags.intersects(F::VoidLike) {
-        set |= LANGUAGE_UNDEFINED;
-    }
-    if flags.intersects(F::Null) {
-        set |= LANGUAGE_NULL;
-    }
-    if flags.intersects(F::Object | F::NonPrimitive) {
-        set |= LANGUAGE_OBJECT | LANGUAGE_FUNCTION;
-    }
+    let languages = [
+        (F::NumberLike, LANGUAGE_NUMBER),
+        (F::StringLike, LANGUAGE_STRING),
+        (F::BooleanLike, LANGUAGE_BOOLEAN),
+        (F::BigIntLike, LANGUAGE_BIGINT),
+        (F::ESSymbolLike, LANGUAGE_SYMBOL),
+        (F::VoidLike, LANGUAGE_UNDEFINED),
+        (F::Null, LANGUAGE_NULL),
+        (
+            F::Object | F::NonPrimitive,
+            LANGUAGE_OBJECT | LANGUAGE_FUNCTION,
+        ),
+    ];
+    let set = languages
+        .iter()
+        .filter(|(flag, _)| flags.intersects(*flag))
+        .fold(0, |set, (_, language)| set | *language);
     if set == 0
         || flags.intersects(
             F::AnyOrUnknown
