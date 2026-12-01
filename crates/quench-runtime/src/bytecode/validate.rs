@@ -338,41 +338,27 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
     InstructionField::ALL.iter().copied().all(|field| {
         let value = instruction.field_value(field);
         match instruction.op().field_layout(field) {
-            FieldLayout::ResultRegister => {
-                if let Some(local) = instruction.numeric_local_target() {
-                    local < bounds.locals
-                } else {
-                    register_in_bounds(instruction.result_register(), bounds.registers, 0)
-                }
-            }
+            FieldLayout::ResultRegister => result_register_in_bounds(instruction, bounds),
             FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
                 register_in_bounds(value, bounds.registers, 0)
             }
             FieldLayout::RegisterWindowBase => {
                 register_window_base_in_bounds(instruction, value, bounds)
             }
-            FieldLayout::RegisterCount => true, // The associated window base owns the bounds check.
+            // The associated window base owns the bounds check of a register count.
+            FieldLayout::RegisterCount => true,
             FieldLayout::SignedConstant | FieldLayout::StaticOffset => true,
             FieldLayout::WasmPayloadType => {
                 crate::staged::wasm_exception::PayloadType::of_code(value).is_some()
             }
-            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => instruction
-                .optional_register_b()
-                .is_none_or(|register| register_in_bounds(register, bounds.registers, 0)),
+            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => {
+                optional_register_in_bounds(instruction, bounds)
+            }
             FieldLayout::CacheSiteIndex => cache_in_bounds(value, bounds.cache_sites),
             FieldLayout::FieldLookupCacheSiteIndex => true,
             FieldLayout::BooleanFlag => instruction.boolean_field(field).is_some(),
             FieldLayout::FunctionIndex => usize::from(value) < bounds.functions,
-            // A constant window (`MakeConstArray`, `StringCaseIndex`): its count reaches that many
-            // pool entries from the instruction's own index. A dense int switch's count is a case
-            // count with no constant behind it (`IntCaseIndex`, whose immediate is the minimum).
-            FieldLayout::ElementCount => match instruction.op().immediate_role() {
-                super::ImmediateRole::ConstantIndex => instruction
-                    .constant_index()
-                    .checked_add(usize::from(value))
-                    .is_some_and(|end| end <= bounds.constants),
-                _ => true,
-            },
+            FieldLayout::ElementCount => element_count_in_bounds(instruction, value, bounds),
             FieldLayout::Operand => operand_in_bounds(
                 value,
                 bounds.registers,
@@ -385,20 +371,62 @@ fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: Validati
                 u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
             }
             FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
-            FieldLayout::NumericLocalTarget => {
-                instruction.numeric_local_store_fields_valid()
-                    && instruction
-                        .numeric_local_store_target()
-                        .is_none_or(|target| {
-                            register_in_bounds(target.register, bounds.registers, 0)
-                        })
-            }
+            FieldLayout::NumericLocalTarget => numeric_local_target_in_bounds(instruction, bounds),
             FieldLayout::Unused
             | FieldLayout::NumericLocalStoreMarker
             | FieldLayout::ConstructArguments
             | FieldLayout::WideIndexChunk => true,
         }
     })
+}
+
+/// The result register's bound: a numeric local target bounds the local count, any other result
+/// the register count.
+fn result_register_in_bounds(
+    instruction: super::WideInstruction,
+    bounds: ValidationBounds,
+) -> bool {
+    if let Some(local) = instruction.numeric_local_target() {
+        local < bounds.locals
+    } else {
+        register_in_bounds(instruction.result_register(), bounds.registers, 0)
+    }
+}
+
+fn optional_register_in_bounds(
+    instruction: super::WideInstruction,
+    bounds: ValidationBounds,
+) -> bool {
+    instruction
+        .optional_register_b()
+        .is_none_or(|register| register_in_bounds(register, bounds.registers, 0))
+}
+
+/// A constant window (`MakeConstArray`, `StringCaseIndex`): its count reaches that many
+/// pool entries from the instruction's own index. A dense int switch's count is a case
+/// count with no constant behind it (`IntCaseIndex`, whose immediate is the minimum).
+fn element_count_in_bounds(
+    instruction: super::WideInstruction,
+    value: u16,
+    bounds: ValidationBounds,
+) -> bool {
+    match instruction.op().immediate_role() {
+        super::ImmediateRole::ConstantIndex => instruction
+            .constant_index()
+            .checked_add(usize::from(value))
+            .is_some_and(|end| end <= bounds.constants),
+        _ => true,
+    }
+}
+
+fn numeric_local_target_in_bounds(
+    instruction: super::WideInstruction,
+    bounds: ValidationBounds,
+) -> bool {
+    instruction.numeric_local_store_fields_valid()
+        && instruction
+            .numeric_local_store_target()
+            .is_none_or(|target| register_in_bounds(target.register, bounds.registers, 0))
 }
 
 /// The integer and memory operators of a WebAssembly immediate, else the float ones, which
@@ -645,68 +673,53 @@ fn immediate_domains_in_bounds(
     instruction: super::WideInstruction,
     bounds: ValidationBounds,
 ) -> bool {
+    use super::ImmediateRole as R;
     match instruction.op().immediate_role() {
-        super::ImmediateRole::ConstantIndex => instruction.constant_index() < bounds.constants,
-        super::ImmediateRole::EnvironmentCloneIndex => {
+        R::ConstantIndex => instruction.constant_index() < bounds.constants,
+        R::EnvironmentCloneIndex => {
             instruction.environment_clone_index() < bounds.environment_clones
         }
-        super::ImmediateRole::ClosureFunctionIndex => {
+        R::ClosureFunctionIndex => {
             (instruction.closure_function_index() as usize) < bounds.functions
         }
-        super::ImmediateRole::LocalSlot => instruction.local_slot() < usize::from(bounds.locals),
-        super::ImmediateRole::GlobalLexicalIndex => {
-            (instruction.imm() as usize) < bounds.global_lexical
-        }
-        super::ImmediateRole::AtomIndex => atom_in_bounds(instruction.atom_index(), bounds.atoms),
-        super::ImmediateRole::BooleanFlag => instruction.boolean_flag().is_some(),
-        super::ImmediateRole::ArrayIndex => {
-            instruction.array_index() != super::ARRAY_INDEX_SENTINEL
-        }
-        super::ImmediateRole::BinaryOperator => {
+        R::LocalSlot => instruction.local_slot() < usize::from(bounds.locals),
+        R::GlobalLexicalIndex => (instruction.imm() as usize) < bounds.global_lexical,
+        R::AtomIndex => atom_in_bounds(instruction.atom_index(), bounds.atoms),
+        R::BooleanFlag => instruction.boolean_flag().is_some(),
+        R::ArrayIndex => instruction.array_index() != super::ARRAY_INDEX_SENTINEL,
+        R::BinaryOperator => {
             instruction.binary_operator() <= oxc_ast::ast::BinaryOperator::Instanceof as u32
         }
-        super::ImmediateRole::AdditionOperator => {
+        R::AdditionOperator => {
             instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
         }
-        super::ImmediateRole::MultiplicationOperator => {
+        R::MultiplicationOperator => {
             instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
         }
-        super::ImmediateRole::UnaryOperator => {
-            unary_operator_in_bounds(instruction.unary_operator())
-        }
-        super::ImmediateRole::FunctionNamePrefix => {
+        R::UnaryOperator => unary_operator_in_bounds(instruction.unary_operator()),
+        R::FunctionNamePrefix => {
             instruction.function_name_prefix() <= super::FUNCTION_NAME_PREFIX_SETTER
         }
-        super::ImmediateRole::PropertyDefinitionMode => {
-            instruction.property_definition_mode().is_some()
-        }
-        super::ImmediateRole::ArrayLength => instruction.array_length() <= super::MAX_ARRAY_LENGTH,
-        super::ImmediateRole::IntCaseMinimum => true,
-        super::ImmediateRole::MethodSiteIndex => {
-            instruction.method_site_index() < bounds.method_sites
-        }
-        super::ImmediateRole::ObjectSiteIndex => {
-            instruction.object_site_index() < bounds.object_sites
-        }
-        super::ImmediateRole::RegExpLiteralSiteIndex => {
+        R::PropertyDefinitionMode => instruction.property_definition_mode().is_some(),
+        R::ArrayLength => instruction.array_length() <= super::MAX_ARRAY_LENGTH,
+        R::IntCaseMinimum => true,
+        R::MethodSiteIndex => instruction.method_site_index() < bounds.method_sites,
+        R::ObjectSiteIndex => instruction.object_site_index() < bounds.object_sites,
+        R::RegExpLiteralSiteIndex => {
             instruction.regexp_literal_site_index() < bounds.regexp_literal_sites
         }
-        super::ImmediateRole::LiteralTemplateIndex => {
-            instruction.literal_template_index() < bounds.literal_templates
-        }
-        super::ImmediateRole::SuperinstructionIndex => {
-            instruction.superinstruction_index() < bounds.superinstructions
-        }
-        super::ImmediateRole::JumpTarget => instruction.jump_target() < bounds.code_len,
+        R::LiteralTemplateIndex => instruction.literal_template_index() < bounds.literal_templates,
+        R::SuperinstructionIndex => instruction.superinstruction_index() < bounds.superinstructions,
+        R::JumpTarget => instruction.jump_target() < bounds.code_len,
         // Control-flow validation bounds the entries and checks that each is a jump.
-        super::ImmediateRole::BranchTableCases => true,
-        super::ImmediateRole::FieldLookup
-        | super::ImmediateRole::WasmSignatureIndex
-        | super::ImmediateRole::WasmFunctionIndex
-        | super::ImmediateRole::LayoutEncoded
-        | super::ImmediateRole::TemplateSiteIndex
-        | super::ImmediateRole::Unused
-        | super::ImmediateRole::WideInstructionIndex => true,
+        R::BranchTableCases => true,
+        R::FieldLookup
+        | R::WasmSignatureIndex
+        | R::WasmFunctionIndex
+        | R::LayoutEncoded
+        | R::TemplateSiteIndex
+        | R::Unused
+        | R::WideInstructionIndex => true,
         // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
         // validated them, and this build runs the image's code, not its module bytes.
         #[cfg(feature = "wasm")]
@@ -807,6 +820,18 @@ impl ResidualProgram {
         if !lazy_wasm {
             self.compile_released();
         }
+        self.validate_each_function(lazy_wasm, source_end)?;
+        self.validate_selective_capture_owners()?;
+        self.validate_sites(source_end)
+    }
+
+    /// Validates each function's records, lazily lowered Wasm functions only once they are
+    /// lowered.
+    fn validate_each_function(
+        &self,
+        lazy_wasm: bool,
+        source_end: Option<usize>,
+    ) -> Result<(), String> {
         let selective_capture_scope_unsafe = if lazy_wasm {
             vec![false; self.functions.len()]
         } else {
@@ -827,8 +852,7 @@ impl ResidualProgram {
                 &mut checked_captured_names,
             )?;
         }
-        self.validate_selective_capture_owners()?;
-        self.validate_sites(source_end)
+        Ok(())
     }
 
     fn validate_function(
@@ -872,13 +896,24 @@ impl ResidualProgram {
         self.validate_binding_sites(index, function, code_len)?;
         let bounds = self.validation_bounds(function, code_len);
         self.validate_argument_metadata(index, function, code_len)?;
+        self.validate_instructions(index, function, &plain_local_slots, bounds)?;
+        self.validate_handlers(index, function, code_len)?;
+        Ok(())
+    }
+
+    fn validate_instructions(
+        &self,
+        index: usize,
+        function: &super::FunctionSlot,
+        plain_local_slots: &crate::bitset::BitSet,
+        bounds: ValidationBounds,
+    ) -> Result<(), String> {
         for packed in &function.code {
             let Some(instruction) = instruction_at(function, *packed) else {
                 return Err(format!("function {index} wide instruction is invalid"));
             };
-            self.validate_instruction(index, function, instruction, &plain_local_slots, bounds)?;
+            self.validate_instruction(index, function, instruction, plain_local_slots, bounds)?;
         }
-        self.validate_handlers(index, function, code_len)?;
         Ok(())
     }
 
