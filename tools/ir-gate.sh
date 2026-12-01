@@ -8,6 +8,12 @@
 # IR_GATE_SAVE=FILE keeps this run's measurement there.
 set -e
 Q=$1; MODE=$2; ROOT=$(cd "$(dirname "$0")/.." && pwd); BASE=${IR_GATE_AGAINST:-$ROOT/tools/ir-gate.baseline}
+# Canonical inputs only (2026-12-01, a census run without the V8 sources recorded checks 142 instead of ~12,000):
+# the binary is an experiment-profile build (target/experiment/quench from `cargo quench`), and the V8 v7 sources the
+# Jones/checks census reads are present. Either missing makes the measurement incomparable, so refuse.
+case "$Q" in */experiment/quench) ;; *) echo "NOT CANONICAL: $Q is not <target>/experiment/quench (build with cargo quench)"; exit 7;; esac
+for b in base richards deltablue crypto raytrace earley-boyer regexp splay navier-stokes; do
+  [ -s "$ROOT/quench-bench/js-engine-benchmark/v8-v7/$b.js" ] || { echo "MISSING V8 SOURCE v8-v7/$b.js: git submodule update --init quench-bench/js-engine-benchmark"; exit 6; }; done
 P=$ROOT/quench-bench/primitives; RN=${RN_JS:-$P/../richards-ir.js}
 FIXTURES="richards:$RN p3_mono_call:$P/p3_mono_call.js p4_poly_dispatch:$P/p4_poly_dispatch.js p5_fixed_array:$P/p5_fixed_array.js p1_int_loop:$P/p1_int_loop.js p2_struct_fields:$P/p2_struct_fields.js"
 OUT=$(mktemp)
