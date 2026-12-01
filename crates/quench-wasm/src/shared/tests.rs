@@ -1,5 +1,6 @@
 use super::*;
 use quench_runtime::{ExecutionRequest, Host, Runtime};
+use wasmparser::validator::types::{CoreTypeId, TypesRef};
 
 /// The one host these tests run under: each host type compiles the VM again.
 #[derive(Default)]
@@ -64,21 +65,9 @@ fn shared_boundary_rejects_wrong_typed_entry_and_missing_export() {
     assert!(module.lower_shared_i32("missing").is_err());
 }
 
-#[test]
-fn type_declarations_preserve_recursive_indices_and_shared_ownership() {
-    let module = crate::Engine::new()
-        .compile_wat(
-            "(module
-                  (rec
-                    (type $a (sub (struct (field (ref null $b)))))
-                    (type $b (sub (struct (field (ref null $a))))))
-                  (type $derived (sub $a (struct (field (ref null $b)))))
-                  (type $plain (func (result i32)))
-                  (func (type $plain) (i32.const 7)))",
-        )
-        .unwrap();
-    let lowered = module.lower_shared_module().unwrap();
-    let types = lowered.types();
+/// Asserts the two-member recursive group, its subtype and the shared field types of the
+/// declarations of `types`, in the order the shared lowering lays them out.
+fn assert_recursive_declarations(types: &WasmTypes) {
     assert_eq!(types.groups().len(), 3);
     assert_eq!(types.groups()[0].len(), 2);
     assert!(!types.get(0).unwrap().is_final);
@@ -102,111 +91,170 @@ fn type_declarations_preserve_recursive_indices_and_shared_ownership() {
         &[ValType::I32]
     );
     assert!(types.get(4).is_none());
+}
+
+#[test]
+fn type_declarations_preserve_recursive_indices_and_shared_ownership() {
+    let module = crate::Engine::new()
+        .compile_wat(
+            "(module
+                  (rec
+                    (type $a (sub (struct (field (ref null $b)))))
+                    (type $b (sub (struct (field (ref null $a))))))
+                  (type $derived (sub $a (struct (field (ref null $b)))))
+                  (type $plain (func (result i32)))
+                  (func (type $plain) (i32.const 7)))",
+        )
+        .unwrap();
+    let lowered = module.lower_shared_module().unwrap();
+    let types = lowered.types();
+    assert_recursive_declarations(types);
     let cloned = lowered.clone();
     assert!(std::ptr::eq(types.groups(), cloned.types().groups()));
     let entry = lowered.function(0).unwrap();
     assert_eq!(entry.signature().results, vec![WasmType::I32]);
 }
 
+/// One sampled module: its declarations, the validator's id of each declared type, and each
+/// id's chain of supertypes starting with the type itself.
+type Sample = (WasmTypes, Vec<CoreTypeId>, Vec<Vec<CoreTypeId>>);
+
+/// Modules whose type declarations the recursive equivalence test samples.
+const TYPE_SAMPLE_SOURCES: &[&str] = &[
+    "(module (type (struct (field (ref null 0)))))",
+    "(module (type (func)) (type (struct (field (ref null 1)))))",
+    "(module (type (struct (field (ref null 0)))) (type (struct (field (ref null 0)))))",
+    "(module (rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1))))))",
+    "(module (rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0))))))",
+    "(module (rec (type (struct (field (ref null 1)))) (type (struct (field i32)))))",
+    "(module (type (struct (field (ref 0)))))",
+    "(module (type (struct (field (mut (ref null 0))))))",
+    "(module (type (array (mut i8))))",
+    "(module (type (array (mut i16))))",
+    "(module (type (array i8)))",
+    "(module (type (sub (struct))) (type (sub 0 (struct))))",
+    "(module (type (func)) (type (sub (struct))) (type (sub 1 (struct))))",
+    "(module (type (sub (struct))) (type (sub final 0 (struct))))",
+    "(module (type (struct)))",
+    "(module (type (sub (func (param i32) (result i32)))))",
+    "(module (type (func (param i32) (result i32))))",
+    "(module (type (func (param i64) (result i32))))",
+    "(module (type (struct)) (type (func (param (ref null 0)))))",
+    "(module (type (func)) (type (struct)) (type (func (param (ref null 1)))))",
+];
+
+const TYPE_CHAIN_DEPTH: usize = 1024;
+
+/// The type declarations of `module`, rebuilt from its type section.
+fn declarations_of(module: &Module<'_>) -> WasmTypes {
+    let mut groups = Vec::new();
+    for payload in Parser::new(0).parse_all(module.bytes()) {
+        if let Payload::TypeSection(reader) = payload.unwrap() {
+            groups.extend(reader.into_iter().map(Result::unwrap));
+        }
+    }
+    WasmTypes::from_groups(groups)
+}
+
+/// The chain of supertypes of each id in `ids`, each chain starting with the id itself.
+fn ancestor_chains(validated: TypesRef<'_>, ids: &[CoreTypeId]) -> Vec<Vec<CoreTypeId>> {
+    ids.iter()
+        .map(|&id| {
+            let mut chain = vec![id];
+            let mut next = validated.supertype_of(id);
+            while let Some(parent) = next {
+                chain.push(parent);
+                next = validated.supertype_of(parent);
+            }
+            chain
+        })
+        .collect()
+}
+
+fn sample_of(source: &str, validator: &mut wasmparser::Validator) -> Sample {
+    let module = crate::Engine::new().compile_wat(source).unwrap();
+    let declarations = declarations_of(&module);
+    validator.reset();
+    let validated = validator.validate_all(module.bytes()).unwrap();
+    let validated = validated.as_ref();
+    let count = declarations.groups().iter().map(Vec::len).sum::<usize>();
+    let ids: Vec<_> = (0..count)
+        .map(|index| validated.core_type_at_in_module(index as u32))
+        .collect();
+    let ancestors = ancestor_chains(validated, &ids);
+    (declarations, ids, ancestors)
+}
+
+/// Checks every declared pair of `left` and `right` against the validator's identity and
+/// declared ancestry.
+fn assert_pairs_match(left: &Sample, right: &Sample) {
+    let (left_types, left_ids, ancestors) = left;
+    let (right_types, right_ids, _) = right;
+    for (left_index, left_id) in left_ids.iter().enumerate() {
+        for (right_index, right_id) in right_ids.iter().enumerate() {
+            assert_eq!(
+                left_types.equivalent(left_index, right_types, right_index),
+                left_id == right_id,
+                "canonical group/member identity: {left_index}, {right_index}"
+            );
+            assert_eq!(
+                left_types.is_subtype(left_index, right_types, right_index),
+                ancestors[left_index].contains(right_id),
+                "declared ancestry: {left_index}, {right_index}"
+            );
+        }
+    }
+}
+
+/// Indices past the declared types are never equivalent to or subtypes of anything in `left`.
+fn assert_out_of_range(left: &Sample) {
+    let (types, ids, _) = left;
+    assert!(!types.equivalent(ids.len(), types, 0));
+    assert!(!types.is_subtype(0, types, ids.len()));
+}
+
+/// The declarations, last index and validator id of a chain of `TYPE_CHAIN_DEPTH` structs, each
+/// referring to its parent, with indices offset by `shift` after `prefix`.
+fn deep_chain(
+    validator: &mut wasmparser::Validator,
+    prefix: &str,
+    shift: usize,
+) -> (WasmTypes, usize, CoreTypeId) {
+    let mut source = format!("(module {prefix} (type (struct (field i32)))");
+    for index in 1..TYPE_CHAIN_DEPTH {
+        let parent = index - 1 + shift;
+        source.push_str(&format!(
+            "(type (struct (field (ref null {parent})) (field (ref null {parent}))))"
+        ));
+    }
+    source.push(')');
+    let module = crate::Engine::new().compile_wat(&source).unwrap();
+    validator.reset();
+    let validated = validator.validate_all(module.bytes()).unwrap();
+    let index = TYPE_CHAIN_DEPTH - 1 + shift;
+    (
+        declarations_of(&module),
+        index,
+        validated.as_ref().core_type_at_in_module(index as u32),
+    )
+}
+
 #[test]
 fn recursive_type_equivalence_and_ancestry_match_validator_identity() {
-    let declarations = |module: &Module<'_>| {
-        let mut groups = Vec::new();
-        for payload in Parser::new(0).parse_all(module.bytes()) {
-            if let Payload::TypeSection(reader) = payload.unwrap() {
-                groups.extend(reader.into_iter().map(Result::unwrap));
-            }
-        }
-        WasmTypes::from_groups(groups)
-    };
-    let sources = [
-        "(module (type (struct (field (ref null 0)))))",
-        "(module (type (func)) (type (struct (field (ref null 1)))))",
-        "(module (type (struct (field (ref null 0)))) (type (struct (field (ref null 0)))))",
-        "(module (rec (type (struct (field (ref null 0)))) (type (struct (field (ref null 1))))))",
-        "(module (rec (type (struct (field (ref null 1)))) (type (struct (field (ref null 0))))))",
-        "(module (rec (type (struct (field (ref null 1)))) (type (struct (field i32)))))",
-        "(module (type (struct (field (ref 0)))))",
-        "(module (type (struct (field (mut (ref null 0))))))",
-        "(module (type (array (mut i8))))",
-        "(module (type (array (mut i16))))",
-        "(module (type (array i8)))",
-        "(module (type (sub (struct))) (type (sub 0 (struct))))",
-        "(module (type (func)) (type (sub (struct))) (type (sub 1 (struct))))",
-        "(module (type (sub (struct))) (type (sub final 0 (struct))))",
-        "(module (type (struct)))",
-        "(module (type (sub (func (param i32) (result i32)))))",
-        "(module (type (func (param i32) (result i32))))",
-        "(module (type (func (param i64) (result i32))))",
-        "(module (type (struct)) (type (func (param (ref null 0)))))",
-        "(module (type (func)) (type (struct)) (type (func (param (ref null 1)))))",
-    ];
     let mut validator = wasmparser::Validator::new_with_features(crate::core_features());
     let mut samples = Vec::new();
-    for source in sources {
-        let module = crate::Engine::new().compile_wat(source).unwrap();
-        let declarations = declarations(&module);
-        validator.reset();
-        let validated = validator.validate_all(module.bytes()).unwrap();
-        let validated = validated.as_ref();
-        let count = declarations.groups().iter().map(Vec::len).sum::<usize>();
-        let ids: Vec<_> = (0..count)
-            .map(|index| validated.core_type_at_in_module(index as u32))
-            .collect();
-        let ancestors: Vec<Vec<_>> = ids
-            .iter()
-            .map(|&id| {
-                let mut chain = vec![id];
-                let mut next = validated.supertype_of(id);
-                while let Some(parent) = next {
-                    chain.push(parent);
-                    next = validated.supertype_of(parent);
-                }
-                chain
-            })
-            .collect();
-        samples.push((declarations, ids, ancestors));
+    for source in TYPE_SAMPLE_SOURCES {
+        samples.push(sample_of(source, &mut validator));
     }
-    for (left, left_ids, ancestors) in &samples {
-        for (right, right_ids, _) in &samples {
-            for (left_index, left_id) in left_ids.iter().enumerate() {
-                for (right_index, right_id) in right_ids.iter().enumerate() {
-                    assert_eq!(
-                        left.equivalent(left_index, right, right_index),
-                        left_id == right_id,
-                        "canonical group/member identity: {left_index}, {right_index}"
-                    );
-                    assert_eq!(
-                        left.is_subtype(left_index, right, right_index),
-                        ancestors[left_index].contains(right_id),
-                        "declared ancestry: {left_index}, {right_index}"
-                    );
-                }
-            }
+    for left in &samples {
+        for right in &samples {
+            assert_pairs_match(left, right);
         }
-        assert!(!left.equivalent(left_ids.len(), left, 0));
-        assert!(!left.is_subtype(0, left, left_ids.len()));
+        assert_out_of_range(left);
     }
-    const TYPE_CHAIN_DEPTH: usize = 1024;
     let mut deep = Vec::new();
     for (prefix, shift) in [("", 0), ("(type (func))", 1)] {
-        let mut source = format!("(module {prefix} (type (struct (field i32)))");
-        for index in 1..TYPE_CHAIN_DEPTH {
-            let parent = index - 1 + shift;
-            source.push_str(&format!(
-                "(type (struct (field (ref null {parent})) (field (ref null {parent}))))"
-            ));
-        }
-        source.push(')');
-        let module = crate::Engine::new().compile_wat(&source).unwrap();
-        validator.reset();
-        let validated = validator.validate_all(module.bytes()).unwrap();
-        let index = TYPE_CHAIN_DEPTH - 1 + shift;
-        deep.push((
-            declarations(&module),
-            index,
-            validated.as_ref().core_type_at_in_module(index as u32),
-        ));
+        deep.push(deep_chain(&mut validator, prefix, shift));
     }
     assert_eq!(deep[0].2, deep[1].2);
     assert!(deep[0].0.equivalent(deep[0].1, &deep[1].0, deep[1].1));
