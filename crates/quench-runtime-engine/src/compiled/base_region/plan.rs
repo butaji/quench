@@ -347,18 +347,7 @@ fn heap_plan(
         b,
         entry,
     };
-    let mut planned = Planned {
-        node: Some(Node::Heap(row.code())),
-        ..Planned::single(
-            base_rows::stencil(row)?,
-            holes,
-            heap.continues_at_taken().then_some(pc + 1),
-            Some(pc),
-        )
-    };
-    if let Some(receiver) = decoded.also {
-        planned.post.push(receiver_row(homes, receiver, pc)?);
-    }
+    let planned = planned_heap_row(decoded, homes, row, holes, pc)?;
     ic_plan(
         decoded,
         homes,
@@ -367,6 +356,29 @@ fn heap_plan(
         [(dst, dst_hole), (a, a_hole)],
         planned,
     )
+}
+
+/// The planned heap row `row` over its holes, with the row that carries its `also` receiver after it.
+fn planned_heap_row(
+    decoded: &Decoded,
+    homes: &Homes,
+    row: HeapRow,
+    holes: [u64; HOLES],
+    pc: u32,
+) -> Result<Planned, String> {
+    let mut planned = Planned {
+        node: Some(Node::Heap(row.code())),
+        ..Planned::single(
+            base_rows::stencil(row)?,
+            holes,
+            row.heap.continues_at_taken().then_some(pc + 1),
+            Some(pc),
+        )
+    };
+    if let Some(receiver) = decoded.also {
+        planned.post.push(receiver_row(homes, receiver, pc)?);
+    }
+    Ok(planned)
 }
 
 /// The row that leaves at the next instruction unless the object register at frame offset `receiver` is
