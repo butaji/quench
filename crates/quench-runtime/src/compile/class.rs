@@ -1,7 +1,11 @@
 mod initializer_names;
 mod instance_fields;
+mod keys;
 mod method_name;
+mod source_span;
+use keys::*;
 pub(super) use method_name::class_method_function_name;
+pub(super) use source_span::class_method_source_span;
 
 use super::*;
 use crate::bytecode::{
@@ -1115,98 +1119,4 @@ impl Compiler<'_> {
             },
         )
     }
-}
-
-pub(super) fn class_method_source_span(mut text: &str, span: Span, key_start: u32) -> Option<Span> {
-    let mut start = span.start as usize;
-    let key_start = key_start as usize;
-    if start > key_start || key_start > text.len() {
-        return None;
-    }
-    text = text.get(start..key_start)?;
-    let leading = skip_source_trivia(text, 0);
-    start += leading;
-    text = text.get(leading..)?;
-    if text.starts_with("static")
-        && text
-            .as_bytes()
-            .get("static".len())
-            .is_none_or(|byte| !is_identifier_continue(*byte))
-    {
-        let after_static = "static".len();
-        start += skip_source_trivia(text, after_static);
-    }
-    Some(Span::new(u32::try_from(start).ok()?, span.end))
-}
-
-fn skip_source_trivia(text: &str, mut offset: usize) -> usize {
-    const COMMENT_PREFIX_LEN: usize = 2;
-    const BLOCK_COMMENT_SUFFIX_LEN: usize = 2;
-    let bytes = text.as_bytes();
-    loop {
-        while bytes
-            .get(offset)
-            .is_some_and(|byte| byte.is_ascii_whitespace())
-        {
-            offset += 1;
-        }
-        match (bytes.get(offset), bytes.get(offset + 1)) {
-            (Some(b'/'), Some(b'*')) => {
-                let Some(end) = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find("*/"))
-                else {
-                    return offset;
-                };
-                offset += end + COMMENT_PREFIX_LEN + BLOCK_COMMENT_SUFFIX_LEN;
-            }
-            (Some(b'/'), Some(b'/')) => {
-                let end = text
-                    .get(offset + COMMENT_PREFIX_LEN..)
-                    .and_then(|tail| tail.find(['\n', '\r']))
-                    .map_or(text.len(), |end| offset + COMMENT_PREFIX_LEN + end);
-                offset = end;
-            }
-            _ => return offset,
-        }
-    }
-}
-
-fn is_identifier_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
-}
-
-fn class_method_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::PrivateIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(value) if super::string::is_well_formed(value) => {
-            Some(value.value.to_string())
-        }
-        PropertyKey::NumericLiteral(value) => Some(crate::number_to_string::format(value.value)),
-        PropertyKey::BigIntLiteral(value) => Some(value.value.to_string()),
-        _ => None,
-    }
-}
-
-fn class_field_storage_name(compiler: &mut Compiler<'_>, key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::PrivateIdentifier(identifier) => {
-            Some(compiler.private_name_text(identifier.span))
-        }
-        _ => class_method_name(key),
-    }
-}
-
-/// Whether a field key could name an array index or another canonical numeric string, which
-/// a receiver's layout of constant fields leaves out: every one starts with a digit or `-`,
-/// or is `Infinity` or `NaN`.
-fn numeric_like_key(key: &str) -> bool {
-    key.starts_with(|first: char| first.is_ascii_digit() || first == '-')
-        || key == "Infinity"
-        || key == "NaN"
-}
-
-pub(super) fn computed_field_key_name(start: u32) -> String {
-    format!("\0quench:computed-field-key:{start}")
 }
