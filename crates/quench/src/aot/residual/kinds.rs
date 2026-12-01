@@ -152,6 +152,23 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
         return a;
     }
     let hull = a.join(b);
+    // A bound that grew stops first at the nearest int32 constant of the program past it (widening with
+    // thresholds): a join of the constants a program passes (ids, sizes) keeps their hull, which an index into a
+    // literal of that size needs, and a chain of joins still ends, the thresholds being finite.
+    let (low, high) = THRESHOLDS.with(|thresholds| {
+        let thresholds = thresholds.borrow();
+        (
+            thresholds
+                .iter()
+                .rev()
+                .copied()
+                .find(|t| *t <= hull.min && *t >= 0),
+            thresholds
+                .iter()
+                .copied()
+                .find(|t| *t >= hull.max && *t > 0),
+        )
+    });
     // The power of two past the magnitude `bound` (its bit length's), saturating.
     let width = |bound: i64| {
         1_i64
@@ -162,7 +179,7 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
     IntRange {
         min: match hull.min {
             min if min == a.min => min,
-            min if min >= 0 => 0,
+            min if min >= 0 => low.unwrap_or(0),
             min => (min + 1)
                 .checked_neg()
                 .map_or(i64::MIN, |magnitude| -width(magnitude)),
@@ -170,7 +187,9 @@ fn widened(a: IntRange, b: IntRange) -> IntRange {
         max: match hull.max {
             max if max == a.max => max,
             max if max <= 0 => 0,
-            max => width(max).saturating_sub(1),
+            max => high
+                .filter(|t| *t < width(max).saturating_sub(1))
+                .unwrap_or_else(|| width(max).saturating_sub(1)),
         },
     }
 }
@@ -548,10 +567,28 @@ const MOST_COPIES: usize = 16;
 /// The most passes over the program's functions before the analysis gives up.
 const MOST_ROUNDS: usize = 64;
 
+std::thread_local! {
+    /// The int32 constants of the program under analysis, sorted: the thresholds a widening bound stops at
+    /// (`widened`), set by `analyze` for its run.
+    static THRESHOLDS: std::cell::RefCell<Vec<i64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The kinds of `program`, or why it is not residual: solved over its own instructions, then again
 /// over them with every call of a small leaf closure the first solution names unfolded
 /// (`bodies::Bodies::unfolded`), where that solution holds.
+
 pub(super) fn analyze(program: &ResidualProgram) -> Result<Analysis, String> {
+    let mut thresholds: Vec<i64> = program
+        .constants
+        .iter()
+        .filter_map(|constant| match constant {
+            Constant::Number(number) if is_int32(*number) => Some(*number as i64),
+            _ => None,
+        })
+        .collect();
+    thresholds.sort_unstable();
+    thresholds.dedup();
+    THRESHOLDS.with(|cell| *cell.borrow_mut() = thresholds);
     // A call site whose arguments clash with the callee's other calls gets a copy of the callee, and the program is
     // solved again: each round adds copies, so it ends within `MOST_COPIES`.
     let mut clones: Vec<super::bodies::Specialized> = Vec::new();
@@ -786,6 +823,8 @@ fn solve(
     let mut entry = vec![Val::Undefined; registers + usize::from(function.locals)];
     // Past the locals, what each capture last read or wrote (`heap::capture_home`): nothing known at entry.
     entry.resize(entry.len() + super::heap::captures(code).len(), Val::Top);
+    // Past the captures, what each field of `this` holds and whether this activation stored it (`heap::this_home`).
+    entry.extend(super::heap::entry_fields(facts, &current.this, code));
     for (slot, param) in entry.iter_mut().zip(params) {
         *slot = param.clone();
     }
@@ -816,6 +855,12 @@ fn solve(
             match handler(function, pc) {
                 Some(handler) => {
                     let mut caught = state.clone();
+                    // A call's throw comes back after the callee ran: what it may have written is the heap's.
+                    if code[pc].op().control_flow_layout()
+                        == quench_runtime::bytecode::ControlFlowLayout::Call
+                    {
+                        super::heap::called_out(&cx, &mut caught, &mut out.facts);
+                    }
                     let slot = match handler.slot {
                         Some(quench_runtime::bytecode::ThrownValueSlot::Register(register)) => {
                             Some(usize::from(register))
@@ -840,12 +885,21 @@ fn solve(
                         work.push(target);
                     }
                 }
-                None => throws = throws.join(&thrown),
+                // A throw leaves the activation as a return does: its stores are published (`heap::publish`).
+                None => {
+                    let mut leaving = state.clone();
+                    super::heap::publish(&cx, &mut leaving, &mut out.facts);
+                    throws = throws.join(&thrown);
+                }
             }
         }
-        match transfer(&cx, pc, code[pc], &mut state, out)
-            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?
-        {
+        let returned = transfer(&cx, pc, code[pc], &mut state, out)
+            .map_err(|reason| format!("{reason} (function {index} pc {pc})"))?;
+        // Whatever leaves the activation by a return, a value's or a store's that returns, publishes its stores.
+        if returned.is_some() || code[pc].split_return().1 {
+            super::heap::publish(&cx, &mut state, &mut out.facts);
+        }
+        match returned {
             Some(value) => returns = returns.join(&value),
             None => propagate(&cx, &mut work, &mut states, (pc, code[pc]), &state)?,
         }
@@ -948,6 +1002,17 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
+    // A read of a field through another reference than `this` may read `this`'s: what the activation stored there is
+    // published first (`heap::this_home`).
+    if let Some(quench_runtime::bytecode::FieldLookup::Atom { atom, .. }) =
+        instruction.field_lookup()
+    {
+        if super::heap::this_atom(instruction).is_none()
+            && super::heap::this_home(cx, atom).is_some()
+        {
+            super::heap::publish(cx, state, &mut out.facts);
+        }
+    }
     // A named field write, a store's or a literal's definition (the catalog's field-write columns).
     if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
         super::heap::store_field(cx, state, instruction, &mut out.facts)?;
@@ -994,12 +1059,17 @@ pub(super) fn transfer(
             super::heap::define_element(state, instruction, &mut out.facts)?;
             return Ok(None);
         }
+        // An indexed store (the catalog's element-store column).
+        _ if instruction.op().stores_element() => {
+            super::heap::store_element(cx, state, instruction, &mut out.facts)?;
+            return Ok(None);
+        }
         Op::Call => {
-            super::heap::forget_captures(cx, state);
+            super::heap::called_out(cx, state, &mut out.facts);
             super::ops::call(cx, state, pc, instruction, out)?
         }
         Op::Construct => {
-            super::heap::forget_captures(cx, state);
+            super::heap::called_out(cx, state, &mut out.facts);
             super::heap::construct(cx, pc, state, instruction, &mut out.calls)?
         }
         // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
@@ -1013,7 +1083,13 @@ pub(super) fn transfer(
         _ if super::heap::object_literal(instruction).is_some() => {
             super::heap::define_literal(cx, pc, state, instruction, &mut out.facts)?
         }
-        _ => super::ops::value(cx, pc, instruction, state)?,
+        _ => {
+            let value = super::ops::value(cx, pc, instruction, state)?;
+            match super::heap::this_atom(instruction) {
+                Some(atom) => super::heap::forwarded(cx, state, atom, value),
+                None => value,
+            }
+        }
     };
     // A returning instruction defines its result register too: a row's step writes it there, and the return reads it.
     *state
