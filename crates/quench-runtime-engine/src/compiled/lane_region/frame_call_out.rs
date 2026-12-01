@@ -318,14 +318,26 @@ pub(crate) fn global_write(
     }
     let general = super::cold_block(stage.builder);
     let done = stage.builder.create_block();
-    // The store gate of the staged row; a gate that does not admit the write leaves to the VM's step.
+    gated_global_store(frame, stage, (record, address), (value, ty), (general, done))?;
+    stage.builder.switch_to_block(done);
+    // The VM's store may have moved the property arena.
+    frame.state.proofs.global = None;
+    Some(())
+}
+
+/// The store gate of the staged row for a global write; a gate that does not admit the write leaves to the VM's step
+/// (`general`), and both paths join at `done`.
+fn gated_global_store(
+    frame: &mut EmitFrame<'_>,
+    stage: &mut Emit<'_, '_>,
+    (record, address): (ir::Value, ir::Value),
+    (value, ty): (ir::Value, Type),
+    (general, done): (ir::Block, ir::Block),
+) -> Option<()> {
     bound_full_store(stage, record, address, (value, ty), general)?;
     stage.jump(done, &[]);
     stage.builder.switch_to_block(general);
     site_step(frame, stage, frame.call_out?, false, None)?;
     stage.jump(done, &[]);
-    stage.builder.switch_to_block(done);
-    // The VM's store may have moved the property arena.
-    frame.state.proofs.global = None;
     Some(())
 }

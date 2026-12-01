@@ -237,6 +237,30 @@ fn thread_walk(
         ControlFlowLayout::BranchTable if instruction.a() == selector => {
             return branch_table_end(instructions, pc, instruction, value);
         }
+        layout => thread_successor(
+            instructions,
+            plan,
+            (pc, instruction, layout),
+            (selector, value),
+            path,
+        ),
+    };
+    if end.is_none() {
+        path.pop();
+    }
+    end
+}
+
+/// The end of a thread through a `pc` that is not a branch table on the selector: its fall-through, jump or
+/// conditional successor.
+fn thread_successor(
+    instructions: &[WideInstruction],
+    plan: &Plan,
+    (pc, instruction, layout): (usize, WideInstruction, ControlFlowLayout),
+    (selector, value): (u16, i32),
+    path: &mut Vec<usize>,
+) -> Option<ThreadEnd> {
+    match layout {
         ControlFlowLayout::Fallthrough => {
             thread_walk(instructions, plan, pc + 1, selector, value, path)
         }
@@ -252,11 +276,7 @@ fn thread_walk(
             conditional_end(instructions, plan, pc, instruction, selector, value, path)
         }
         _ => None,
-    };
-    if end.is_none() {
-        path.pop();
     }
-    end
 }
 
 /// The end of a threaded copy at the branch table `instruction` at `pc`, on a selector holding
