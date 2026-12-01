@@ -4,6 +4,20 @@ use super::*;
 
 /// A `Return` inside the loop completes the activation through the lane unit, not an
 /// exit: the loop's native run count stays above its exits and the result matches.
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 fn a_return_inside_a_loop_completes_through_the_lane_unit() {
     crate::compiled::tier_policy::force_admission();
@@ -40,16 +54,7 @@ fn a_return_inside_a_loop_completes_through_the_lane_unit() {
     vm.programs.disable_js_entry_specializations();
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     assert_eq!(*output.borrow(), *expected.borrow());
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "cmp")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "cmp");
     let views = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)

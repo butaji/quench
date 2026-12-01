@@ -2,13 +2,9 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane_body() {
-    // A nested closure retains the mutable binding, so the loop reads and updates it through
-    // the environment. The store leaves to the interpreter on every iteration, so no region
-    // is worth entering: the loop runs in the function's lane body.
-    let source = r#"
+/// The program source of `shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane_body`.
+const SHARED_OSR_GIVES_A_LOOP_STORING_A_CAPTURED_BINDING_EACH_ITERATION_TO_THE_LANE_BODY_SOURCE:
+    &str = r#"
       function run() {
         let total = 0;
         const read = () => total;
@@ -19,17 +15,31 @@ fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane
       for (let repeat = 0; repeat < 48; repeat++) result = run();
       print(result);
     "#;
-    let program = Engine::specialize(source, "osr-captured-env-store-exit.js").unwrap();
-    let function_id = program
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_gives_a_loop_storing_a_captured_binding_each_iteration_to_the_lane_body() {
+    // A nested closure retains the mutable binding, so the loop reads and updates it through
+    // the environment. The store leaves to the interpreter on every iteration, so no region
+    // is worth entering: the loop runs in the function's lane body.
+    let source =
+        SHARED_OSR_GIVES_A_LOOP_STORING_A_CAPTURED_BINDING_EACH_ITERATION_TO_THE_LANE_BODY_SOURCE;
+    let program = Engine::specialize(source, "osr-captured-env-store-exit.js").unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
     compiled.set_memory_policy(crate::MemoryPolicy::Throughput);

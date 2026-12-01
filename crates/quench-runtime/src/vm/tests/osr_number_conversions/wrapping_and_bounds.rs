@@ -2,6 +2,20 @@
 
 use super::*;
 
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
+        .functions
+        .iter()
+        .position(|function| {
+            function
+                .header()
+                .name
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+        })
+        .unwrap()
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound() {
@@ -46,12 +60,8 @@ print(t + " " + big + " " + (big > 2147483647));
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_widens_an_int32_field_that_holds_a_double() {
-    // `o.k` holds an `i32` while the loop compiles; once it holds 0.5 the entry declines,
-    // naming the field, and the next compilation holds it as an `f64`.
-    let source = r#"
+/// The program source of `shared_osr_widens_an_int32_field_that_holds_a_double`.
+const SHARED_OSR_WIDENS_AN_INT32_FIELD_THAT_HOLDS_A_DOUBLE_SOURCE: &str = r#"
       function sum(o, a) {
         var s = 0;
         for (var i = 0; i < o.n; i++) s += a[i] * o.k;
@@ -62,17 +72,15 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
       for (var c = 0; c < 400; c++) { if (c == 200) o.k = 0.5; t += sum(o, a); }
       print(t);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_widens_an_int32_field_that_holds_a_double() {
+    // `o.k` holds an `i32` while the loop compiles; once it holds 0.5 the entry declines,
+    // naming the field, and the next compilation holds it as an `f64`.
+    let source = SHARED_OSR_WIDENS_AN_INT32_FIELD_THAT_HOLDS_A_DOUBLE_SOURCE;
     let program = Engine::specialize(source, "osr-field-widening.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sum")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "sum");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -113,10 +121,8 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
-    let source = r#"
+/// The program source of `shared_osr_wrapping_left_shift_preserves_negative_zero_products`.
+const SHARED_OSR_WRAPPING_LEFT_SHIFT_PRESERVES_NEGATIVE_ZERO_PRODUCTS_SOURCE: &str = r#"
 function shiftedZero(a, n) {
   var negatives = 0;
   for (var i = 0; i < n; i++) {
@@ -132,17 +138,13 @@ var result = 0;
 for (var j = 0; j < 100; j++) result = shiftedZero(a, 400);
 print(result);
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_wrapping_left_shift_preserves_negative_zero_products() {
+    let source = SHARED_OSR_WRAPPING_LEFT_SHIFT_PRESERVES_NEGATIVE_ZERO_PRODUCTS_SOURCE;
     let program = Engine::specialize(source, "osr-wrapping-shift-zero.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "shiftedZero")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "shiftedZero");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));

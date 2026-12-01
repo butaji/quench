@@ -24,40 +24,8 @@ fn region(source: &str, observed: bool, left: bool) -> ir::Function {
 /// `region` over the element `views`.
 fn region_over(source: &str, observed: bool, left: bool, views: ElementViews) -> ir::Function {
     let program = quench_runtime::Engine::specialize(source, "element-rows.js").unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        1,
-        program.function(1),
-        &|_, _| Vec::new(),
-        &|_| None,
-    )
-    .unwrap();
-    let header = quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied())
-        .map(|(_, header)| header)
-        .min()
-        .unwrap();
-    let at = |class: Class| -> Vec<usize> {
-        unit.instructions
-            .iter()
-            .enumerate()
-            .filter(|(_, instruction)| instruction.op().class().eq(&class))
-            .map(|(pc, _)| pc)
-            .collect()
-    };
-    let reads: Vec<_> = at(Class::GetIndex)
-        .into_iter()
-        .filter(|_| observed)
-        .map(|pc| super::super::facts::ObservedRead {
-            pc,
-            ty: Type::NUMBER,
-            kind: None,
-        })
-        .collect();
-    let generic = if left {
-        at(Class::SetIndex)
-    } else {
-        Vec::new()
-    };
+    let (unit, header) = element_loop_unit(&program);
+    let (reads, generic) = element_accesses(&unit, observed, left);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     lower(
@@ -84,6 +52,54 @@ fn region_over(source: &str, observed: bool, left: bool, views: ElementViews) ->
     )
     .expect("a loop region")
     .function
+}
+
+/// The lane unit of the second function of `program` and the header of its first back edge.
+fn element_loop_unit(program: &ResidualProgram) -> (super::super::lane_unit::Unit, usize) {
+    let unit = super::super::lane_unit::unit(
+        &program,
+        1,
+        program.function(1),
+        &|_, _| Vec::new(),
+        &|_| None,
+    )
+    .unwrap();
+    let header = quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied())
+        .map(|(_, header)| header)
+        .min()
+        .unwrap();
+    (unit, header)
+}
+
+/// The observed reads and the generic stores of `unit`'s element accesses.
+fn element_accesses(
+    unit: &super::super::lane_unit::Unit,
+    observed: bool,
+    left: bool,
+) -> (Vec<super::super::facts::ObservedRead>, Vec<usize>) {
+    let at = |class: Class| -> Vec<usize> {
+        unit.instructions
+            .iter()
+            .enumerate()
+            .filter(|(_, instruction)| instruction.op().class().eq(&class))
+            .map(|(pc, _)| pc)
+            .collect()
+    };
+    let reads: Vec<_> = at(Class::GetIndex)
+        .into_iter()
+        .filter(|_| observed)
+        .map(|pc| super::super::facts::ObservedRead {
+            pc,
+            ty: Type::NUMBER,
+            kind: None,
+        })
+        .collect();
+    let generic = if left {
+        at(Class::SetIndex)
+    } else {
+        Vec::new()
+    };
+    (reads, generic)
 }
 
 /// The instructions of `function`'s loop blocks.
@@ -188,6 +204,13 @@ fn entered_region(source: &str, views: ElementViews, entering: IntRange) -> ir::
         &|_| None,
     )
     .unwrap();
+    let (header, backedge) = first_loop_edge(&unit);
+    let entries = entry_intervals(&unit, entering);
+    lower_entered_loop(&program, &unit, header, backedge, &entries, views)
+}
+
+/// The header and back edge of the first loop of `unit`.
+fn first_loop_edge(unit: &super::super::lane_unit::Unit) -> (usize, usize) {
     let (header, backedge) = unit
         .instructions
         .iter()
@@ -199,9 +222,29 @@ fn entered_region(source: &str, views: ElementViews, entering: IntRange) -> ir::
                 .map(|target| (target, pc))
         })
         .expect("the function has a loop");
+    (header, backedge)
+}
+
+/// Each register of `unit` enters with the interval `entering`.
+fn entry_intervals(
+    unit: &super::super::lane_unit::Unit,
+    entering: IntRange,
+) -> Vec<(Register, IntRange)> {
     let entries: Vec<(Register, IntRange)> = (0..unit.registers)
         .map(|register| (register, entering))
         .collect();
+    entries
+}
+
+/// The loop region of `unit`, entered with `entries` and lowered over its loop edge.
+fn lower_entered_loop(
+    program: &ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    header: usize,
+    backedge: usize,
+    entries: &Vec<(Register, IntRange)>,
+    views: ElementViews,
+) -> ir::Function {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     lower(
@@ -218,7 +261,7 @@ fn entered_region(source: &str, views: ElementViews, entering: IntRange) -> ir::
         &*isa,
         &NO_ENTRY_FIELDS,
         &[],
-        (&entries, &[], &[]),
+        (entries, &[], &[]),
         &[],
         &[],
         Coverage::Loop {
@@ -335,18 +378,7 @@ fn region_with_feedback(
     entry_bounds: bool,
 ) -> ir::Function {
     let program = quench_runtime::Engine::specialize(source, "element-rows.js").unwrap();
-    let unit = super::super::lane_unit::unit(
-        &program,
-        1,
-        program.function(1),
-        &|_, _| Vec::new(),
-        &|_| None,
-    )
-    .unwrap();
-    let header = quench_runtime::bytecode::back_edges_of(unit.instructions.iter().copied())
-        .map(|(_, header)| header)
-        .min()
-        .unwrap();
+    let (unit, header) = element_loop_unit(&program);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     let generic = if left_header {

@@ -2,12 +2,8 @@
 
 use super::*;
 
-/// A call-free loop that allocates at every iteration runs in its loop region, which makes
-/// each array literal with its elements in one allocation as the interpreter does, under
-/// collections the allocations bring.
-#[test]
-fn an_allocating_loop_runs_natively_with_fused_array_literals() {
-    let source = r#"
+/// The program source of `an_allocating_loop_runs_natively_with_fused_array_literals`.
+const AN_ALLOCATING_LOOP_RUNS_NATIVELY_WITH_FUSED_ARRAY_LITERALS_SOURCE: &str = r#"
       function run(seed) {
         let total = 0;
         for (let i = 0; i < 40; i++) { const a = [i, seed, i]; total += a[0] + a[1] + a[2] + a.length; }
@@ -17,21 +13,33 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
       for (let repeat = 0; repeat < 512; repeat++) result = run(repeat);
       print(result);
     "#;
-    let program = Engine::specialize(
-        &format!("(function(){{{source}}})();"),
-        "lane-loop-literals.js",
-    )
-    .unwrap();
-    let function_id = program
+
+/// A call-free loop that allocates at every iteration runs in its loop region, which makes
+/// each array literal with its elements in one allocation as the interpreter does, under
+/// collections the allocations bring.
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn an_allocating_loop_runs_natively_with_fused_array_literals() {
+    let source = AN_ALLOCATING_LOOP_RUNS_NATIVELY_WITH_FUSED_ARRAY_LITERALS_SOURCE;
+    let program = Engine::specialize(
+        &format!("(function(){{{source}}})();"),
+        "lane-loop-literals.js",
+    )
+    .unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -57,12 +65,8 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
     );
 }
 
-/// A loop's read at a site of many shapes that hold the field at one slot (a layout family)
-/// runs natively behind one shape-set guard (`object_slots::field_load_groups`); a shape
-/// outside the set leaves and reads by the interpreter's definition.
-#[test]
-fn a_loop_reads_a_megamorphic_layout_family_natively() {
-    let source = r#"
+/// The program source of `a_loop_reads_a_megamorphic_layout_family_natively`.
+const A_LOOP_READS_A_MEGAMORPHIC_LAYOUT_FAMILY_NATIVELY_SOURCE: &str = r#"
       const family = Array.from({ length: 64 }, (_, i) => ({ ["q" + i]: i, k: i }));
       function run(objects, n) {
         let total = 0;
@@ -74,17 +78,15 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
       const late = family.map((object, i) => i === 5 ? { other: 1, k: 1000 } : object);
       print(result + " " + run(late, 64));
     "#;
+
+/// A loop's read at a site of many shapes that hold the field at one slot (a layout family)
+/// runs natively behind one shape-set guard (`object_slots::field_load_groups`); a shape
+/// outside the set leaves and reads by the interpreter's definition.
+#[test]
+fn a_loop_reads_a_megamorphic_layout_family_natively() {
+    let source = A_LOOP_READS_A_MEGAMORPHIC_LAYOUT_FAMILY_NATIVELY_SOURCE;
     let program = Engine::specialize(source, "lane-loop-family.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
@@ -119,29 +121,23 @@ fn a_forwarded_call_inlines_by_the_natives_identity_not_its_name() {
     assert_eq!([forwarded_frames("call"), forwarded_frames("via")], [1, 1]);
 }
 
-/// A method called on a receiver the loop copies from a register it never writes (`p.sum()`
-/// with `p` a local held outside the loop) inlines into the loop's native region.
-#[test]
-fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The program source of `a_loop_inlines_a_method_of_a_receiver_held_outside_it`.
+const A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE: &str = r#"
       class P { constructor(x) { this.x = x; this.y = x + 1; } sum() { return this.x + this.y; } }
       function run(s) { const p = new P(s); let t = 0; for (let i = 0; i < 50000; i++) t += p.sum(); return t; }
       let answer = 0;
       for (let call = 0; call < 2; call++) answer += run(call);
       print(answer);
     "#;
+
+/// A method called on a receiver the loop copies from a register it never writes (`p.sum()`
+/// with `p` a local held outside the loop) inlines into the loop's native region.
+#[test]
+fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
+    crate::vm::tier_policy::force_admission();
+    let source = A_LOOP_INLINES_A_METHOD_OF_A_RECEIVER_HELD_OUTSIDE_IT_SOURCE;
     let program = Engine::specialize(source, "osr-held-receiver.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -168,10 +164,8 @@ fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
     );
 }
 
-#[test]
-fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The program source of `a_loop_inlines_an_inherited_method_of_a_captured_receiver`.
+const A_LOOP_INLINES_AN_INHERITED_METHOD_OF_A_CAPTURED_RECEIVER_SOURCE: &str = r#"
       class L0 { constructor() { this.k = 1; } m() { return this.k + 1; } } class L1 extends L0 {} class L2 extends L1 {} class L3 extends L2 {}
       const chained = new L3();
       function run(s) { let t = s; for (let i = 0; i < 50000; i++) t += chained.m(); return t; }
@@ -179,17 +173,13 @@ fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
       for (let call = 0; call < 2; call++) answer += run(call);
       print(answer);
     "#;
+
+#[test]
+fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
+    crate::vm::tier_policy::force_admission();
+    let source = A_LOOP_INLINES_AN_INHERITED_METHOD_OF_A_CAPTURED_RECEIVER_SOURCE;
     let program = Engine::specialize(source, "osr-captured-receiver.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -328,13 +318,9 @@ fn inlined_math_functions_match_the_interpreter_at_their_edges() {
     assert_eq!(run.outcome.printed.len(), 2);
 }
 
-/// A function entered a few times whose loop is hot, and leaves at its calls, gets its lane body
-/// when the loop retires (`loop_retire_in_lane`), not after the entry warm-up it would never
-/// reach; its calls then run in the callees' bodies, and its results are the interpreter's.
-#[test]
-fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_warm_up() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+/// The program source of `a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_warm_up`.
+const A_HOT_LOOP_THAT_LEAVES_AT_CALLS_SPECIALIZES_ITS_FUNCTION_BEFORE_THE_ENTRY_WARM_UP_SOURCE:
+    &str = r#"
       function Table() { this.keys = []; this.count = 0; }
       Table.prototype.put = function (key) {
         if (this.keys.length > 64) this.keys = [];
@@ -346,6 +332,15 @@ fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_war
       for (let repeat = 0; repeat < 8; repeat++) result = (result + run(table, 6000)) | 0;
       print(result + " " + table.count + " " + table.keys.length);
     "#;
+
+/// A function entered a few times whose loop is hot, and leaves at its calls, gets its lane body
+/// when the loop retires (`loop_retire_in_lane`), not after the entry warm-up it would never
+/// reach; its calls then run in the callees' bodies, and its results are the interpreter's.
+#[test]
+fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_warm_up() {
+    crate::vm::tier_policy::force_admission();
+    let source =
+        A_HOT_LOOP_THAT_LEAVES_AT_CALLS_SPECIALIZES_ITS_FUNCTION_BEFORE_THE_ENTRY_WARM_UP_SOURCE;
     let interpreted = printed(
         source,
         "lane-hot-loop-driver.js",
@@ -358,16 +353,7 @@ fn a_hot_loop_that_leaves_at_calls_specializes_its_function_before_the_entry_war
         "lane-hot-loop-driver.js",
     )
     .unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
     vm.set_execution_mode(crate::ExecutionMode::Compiled);

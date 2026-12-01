@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_compiles_a_guarded_numeric_field_loop() {
-    let source = r#"
+/// The program source of `shared_osr_compiles_a_guarded_numeric_field_loop`.
+const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
       function sum(item) {
         let total = 0;
         for (let index = 0; index < item.limit; index++) total += index;
@@ -16,17 +14,27 @@ fn shared_osr_compiles_a_guarded_numeric_field_loop() {
       for (let call = 0; call < 100; call++) answer += sum(item);
       print(answer);
     "#;
-    let program = Engine::specialize(source, "osr-numeric-field.js").unwrap();
-    let function_id = program
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "sum")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_compiles_a_guarded_numeric_field_loop() {
+    let source = SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE;
+    let program = Engine::specialize(source, "osr-numeric-field.js").unwrap();
+    let function_id = function_index_named(&program, "sum");
 
     // Each policy compiles the loop at its own optimization level, or not at all
     // (`PolicyTiers::loop_tier`); the result is the same either way.
@@ -95,12 +103,8 @@ print(out.slice(-3).join(",") + " " + out[100] + " " + out[200] + " " + out[250]
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover() {
-    // `m`'s products and sums stay in range and are read only by sums and bitwise
-    // operators; `p` is read by a division, which tells -0 from +0, and `big` overflows.
-    let source = r#"
+/// The program source of `shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover`.
+const SHARED_OSR_DROPS_ONLY_THE_INT32_GUARDS_RANGES_AND_READS_COVER_SOURCE: &str = r#"
 function mix(a, k, n) {
   var s = 0, inf = 0, big = 0;
   for (var i = 0; i < n; i++) {
@@ -119,6 +123,13 @@ var out = "";
 for (var c = 0; c < 300; c++) out = mix(a, c % 2 ? -5 : 3, 300);
 print(out);
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover() {
+    // `m`'s products and sums stay in range and are read only by sums and bitwise
+    // operators; `p` is read by a division, which tells -0 from +0, and `big` overflows.
+    let source = SHARED_OSR_DROPS_ONLY_THE_INT32_GUARDS_RANGES_AND_READS_COVER_SOURCE;
     let program = Engine::specialize(source, "osr-int32-facts.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))

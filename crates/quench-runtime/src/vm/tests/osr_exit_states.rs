@@ -2,12 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
-    // A loop that returns from inside its body runs natively and leaves at the `Return`,
-    // which the lane runs with the state written back; leaving so never retires the loop.
-    let source = r#"
+/// The program source of `shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return`.
+const SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE: &str = r#"
       function cmp(a, b) { var i = a.length; while (--i >= 0) { var r = a[i] - b[i]; if (r != 0) return r; } return 0; }
       var a = [], b = [];
       for (var i = 0; i < 200; i++) { a.push(i * 3 & 255); b.push(i * 3 & 255); }
@@ -19,22 +15,34 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
       }
       print(s);
     "#;
-    let program = Engine::specialize(source, "osr-loop-return.js").unwrap();
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
-    let function_id = program
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "cmp")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
+    // A loop that returns from inside its body runs natively and leaves at the `Return`,
+    // which the lane runs with the state written back; leaving so never retires the loop.
+    let source = SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE;
+    let program = Engine::specialize(source, "osr-loop-return.js").unwrap();
+    let interpreted = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
         .unwrap();
+    assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
+    let function_id = function_index_named(&program, "cmp");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -62,14 +70,8 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
-    crate::vm::tier_policy::force_admission();
-    // Five distinct loops call a polymorphic callback. Each reaches the OSR threshold, but
-    // no callback identity is stable enough to build an inlined native region. The callbacks
-    // force collection repeatedly and throw one unique object at the final call.
-    let source = r#"
+/// The program source of `shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw`.
+const SHARED_OSR_REPORTS_PINO_LIKE_DEFERRED_CALLS_PER_SITE_WITH_GC_AND_THROW_SOURCE: &str = r#"
       const marker = {};
       let calls = 0;
       function effectA(value) {
@@ -102,17 +104,17 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
       for (let repeat = 0; repeat < 101; repeat++) result = run(repeat & 1 ? effectA : effectB);
       print(result);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
+    crate::vm::tier_policy::force_admission();
+    // Five distinct loops call a polymorphic callback. Each reaches the OSR threshold, but
+    // no callback identity is stable enough to build an inlined native region. The callbacks
+    // force collection repeatedly and throw one unique object at the final call.
+    let source = SHARED_OSR_REPORTS_PINO_LIKE_DEFERRED_CALLS_PER_SITE_WITH_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-deferred-callback-gc-throw.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
@@ -189,13 +191,8 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
     );
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
-    // The hot loop has a long numeric prefix and one call site whose callee collects and
-    // throws a unique object. An exact-PC exit must preserve the numeric prefix, run the
-    // ordinary call once, and deliver that same thrown object to the surrounding catch.
-    let source = r#"
+/// The program source of `shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw`.
+const SHARED_OSR_EXACT_EFFECT_EXIT_PRESERVES_PREFIX_ACROSS_GC_AND_THROW_SOURCE: &str = r#"
       const marker = {};
       let calls = 0;
       function effect(value) {
@@ -219,17 +216,16 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
       }
       print(run());
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
+    // The hot loop has a long numeric prefix and one call site whose callee collects and
+    // throws a unique object. An exact-PC exit must preserve the numeric prefix, run the
+    // ordinary call once, and deliver that same thrown object to the surrounding catch.
+    let source = SHARED_OSR_EXACT_EFFECT_EXIT_PRESERVES_PREFIX_ACROSS_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-exact-effect-exit-gc-throw.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "run")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
@@ -270,14 +266,8 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_counts_loops_whose_bodies_branch_forward() {
-    // The loop's body clamps a double and branches on an element, and `continue` skips its
-    // tail on some iterations: `pos` and `i` still step by one on every path, so the proof
-    // covers the indexed accesses through them, while `odd`, which the paths step apart,
-    // stays guarded.
-    let source = r#"
+/// The program source of `shared_osr_counts_loops_whose_bodies_branch_forward`.
+const SHARED_OSR_COUNTS_LOOPS_WHOSE_BODIES_BRANCH_FORWARD_SOURCE: &str = r#"
 function smear(d, d0, u, n, w, k) {
   var pos = 0, odd = 0;
   for (var i = 1; i <= n; i++) {
@@ -298,6 +288,15 @@ var s = 0;
 for (var i = 0; i < d.length; i++) s += d[i];
 print(t + " " + s.toFixed(6));
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_counts_loops_whose_bodies_branch_forward() {
+    // The loop's body clamps a double and branches on an element, and `continue` skips its
+    // tail on some iterations: `pos` and `i` still step by one on every path, so the proof
+    // covers the indexed accesses through them, while `odd`, which the paths step apart,
+    // stays guarded.
+    let source = SHARED_OSR_COUNTS_LOOPS_WHOSE_BODIES_BRANCH_FORWARD_SOURCE;
     let program = Engine::specialize(source, "osr-branching-counted-loop.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))

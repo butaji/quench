@@ -2,10 +2,8 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_remainder_preserves_number_edges_and_coercion() {
-    let source = r#"
+/// The program source of `shared_osr_remainder_preserves_number_edges_and_coercion`.
+const SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE: &str = r#"
       function remainderLoop(left, right) {
         let result = 0;
         for (let i = 0; i < 64; i++) result = left % right;
@@ -25,17 +23,27 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
       print(remainderLoop({valueOf() {calls++; return 7;}}, 3));
       print(calls);
     "#;
-    let program = Engine::specialize(source, "osr-remainder-number-edges.js").unwrap();
-    let function_id = program
+
+/// The index of the function named `name` in `program`.
+fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
+    program
         .functions
         .iter()
         .position(|function| {
             function
                 .header()
                 .name
-                .is_some_and(|name| &program.atoms[name as usize] == "remainderLoop")
+                .is_some_and(|atom| &program.atoms[atom as usize] == name)
         })
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_remainder_preserves_number_edges_and_coercion() {
+    let source = SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE;
+    let program = Engine::specialize(source, "osr-remainder-number-edges.js").unwrap();
+    let function_id = function_index_named(&program, "remainderLoop");
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -70,10 +78,8 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_number_comparison_results_are_booleans() {
-    let source = r#"
+/// The program source of `shared_osr_number_comparison_results_are_booleans`.
+const SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE: &str = r#"
       function compareLoop(left, right) {
         let answer = false;
         let count = 0;
@@ -98,17 +104,13 @@ fn shared_osr_number_comparison_results_are_booleans() {
       print(throws);
       print(same);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_number_comparison_results_are_booleans() {
+    let source = SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE;
     let program = Engine::specialize(source, "osr-number-comparison-results.js").unwrap();
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "compareLoop")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "compareLoop");
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -173,16 +175,7 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
     let (vm, output) = execute_compiled_script(&program);
 
     assert_eq!(output.borrow().as_slice(), ["4000"]);
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "countNegative")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "countNegative");
     let views = vm
         .programs
         .views_in_lane(super::super::program_store::ProgramId::MAIN)
@@ -222,16 +215,7 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
     vm.execute(&program).unwrap();
 
     assert_eq!(output.borrow().as_slice(), ["ok"]);
-    let function_id = program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|name| &program.atoms[name as usize] == "negate")
-        })
-        .unwrap();
+    let function_id = function_index_named(&program, "negate");
     let osr = main_osr(&vm, function_id);
     assert_eq!(
         osr.admitted_sites,
