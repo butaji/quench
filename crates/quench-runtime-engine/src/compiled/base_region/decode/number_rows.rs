@@ -89,24 +89,14 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
                 ..copy()
             }))
         }
-        Some(Operation::Jump) => Some(Some(Decoded::number(
-            Kind::Jump,
-            None,
-            None,
-            None,
-            Some(instruction.jump_target()),
-        ))),
-        Some(Operation::JumpIf { register, taken }) => {
-            Some(Some(truthiness_jump(instruction, register, taken)))
-        }
-        // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
-        // of Numbers, which the loop's entry guards and its rows prove its operands are.
-        Some(Operation::CompareJump {
-            comparison,
-            left,
-            right,
-            negate: true,
-        }) => Some(relation_jump(numbers, instruction, comparison, (left, right)).ok()),
+        _ => jump_row(op, instruction, numbers, plain),
+    }
+}
+
+/// The row of a Number operation over a register that its loop takes: an int32 case, an increment or decrement.
+fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
+    use quench_runtime::staged::NumberOperation;
+    match op {
         // `!x`: the boolean of its truthiness.
         Some(Operation::LogicalNot {
             destination,
@@ -120,14 +110,6 @@ fn staged_row(numbers: Numbers, instruction: WideInstruction) -> Option<Option<D
                 None,
             )
         })),
-        _ => number_op_row(op, plain),
-    }
-}
-
-/// The row of a Number operation over a register that its loop takes: an int32 case, an increment or decrement.
-fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<Decoded>> {
-    use quench_runtime::staged::NumberOperation;
-    match op {
         // `IntCaseIndex`: the case slot of the operand among the labels from `minimum` (its immediate) to `maximum`, which
         // the row takes as `Decoded::hole` (the stencil's hole 3).
         // A register operand only: the row reads its operand from a frame slot.
@@ -168,6 +150,36 @@ fn number_op_row(op: Option<Operation<(), ()>>, plain: bool) -> Option<Option<De
             )
         })),
         _ => None,
+    }
+}
+
+/// The row of a jump or a comparison jump, or else of the Number operation after them (`number_op_row`).
+fn jump_row(
+    op: Option<Operation<(), ()>>,
+    instruction: WideInstruction,
+    numbers: Numbers,
+    plain: bool,
+) -> Option<Option<Decoded>> {
+    match op {
+        Some(Operation::Jump) => Some(Some(Decoded::number(
+            Kind::Jump,
+            None,
+            None,
+            None,
+            Some(instruction.jump_target()),
+        ))),
+        Some(Operation::JumpIf { register, taken }) => {
+            Some(Some(truthiness_jump(instruction, register, taken)))
+        }
+        // A comparison jump (`JumpBinaryFalse`): a Number relation, or `==`/`===` (`!=`/`!==`)
+        // of Numbers, which the loop's entry guards and its rows prove its operands are.
+        Some(Operation::CompareJump {
+            comparison,
+            left,
+            right,
+            negate: true,
+        }) => Some(relation_jump(numbers, instruction, comparison, (left, right)).ok()),
+        _ => number_op_row(op, plain),
     }
 }
 
