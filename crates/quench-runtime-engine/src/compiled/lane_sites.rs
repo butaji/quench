@@ -548,6 +548,26 @@ impl Vm {
             .collect()
     }
 
+    /// Whether the instruction stores a global name (`true`) or reads one for `typeof` (`false`); `None` for others.
+    fn global_store_flag(instruction: WideInstruction) -> Option<bool> {
+        Some(
+            if quench_runtime::staged::strict_reference_step(instruction) {
+                instruction.written_registers().next().is_none()
+            } else {
+                match quench_runtime::staged::Operation::<(), ()>::decode(
+                    instruction,
+                    quench_runtime::staged::DecodeContext::EMPTY,
+                )? {
+                    quench_runtime::staged::Operation::GlobalWrite {
+                        initialize: false, ..
+                    } => true,
+                    quench_runtime::staged::Operation::GlobalTypeof { .. } => false,
+                    _ => return None,
+                }
+            },
+        )
+    }
+
     /// The PCs of `unit` with an access (the atom's, and whether it is a store) the global scope answers as the lane's own does: a
     /// `StoreName` that is no declaration's or a `LoadNameTypeof` of a name no internal binding owns, in a function whose names are global.
     fn global_store_sites(
@@ -562,21 +582,7 @@ impl Vm {
             .filter_map(|(pc, instruction)| {
                 // A strict code's reference (`strict_reference_step`): its store (no register defined) holds the slot as a
                 // `StoreName` does, its resolution reads it.
-                let store = if quench_runtime::staged::strict_reference_step(*instruction) {
-                    instruction.written_registers().next().is_none()
-                } else {
-                    match quench_runtime::staged::Operation::<(), ()>::decode(
-                        *instruction,
-                        quench_runtime::staged::DecodeContext::EMPTY,
-                    )? {
-                        quench_runtime::staged::Operation::GlobalWrite {
-                            initialize: false,
-                            ..
-                        } => true,
-                        quench_runtime::staged::Operation::GlobalTypeof { .. } => false,
-                        _ => return None,
-                    }
-                };
+                let store = Self::global_store_flag(*instruction)?;
                 let function = match unit.origins[pc] {
                     lane_unit::Origin::Caller(_) => function,
                     lane_unit::Origin::Inlined { frame, .. } => unit.frames[frame].target.function,
