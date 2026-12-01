@@ -110,16 +110,14 @@ impl Lowering<'_, '_> {
         Some(self.tagged(state, instruction.result_register()))
     }
 
-    /// The binding `pc`'s read takes, and the fact that holds it: what the read's own binding
-    /// time (`GlobalBinding::time`) leaves this lowering's division to fold, else the lane's read.
-    fn global_binding(
-        &self,
-        pc: usize,
+    /// The binding of a global read, and the stable fact that holds it when it is held.
+    fn read_binding(
+        read: &GlobalRead,
     ) -> (
         GlobalBinding,
         Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>,
     ) {
-        let (binding, held) = match self.inputs.global_reads[&pc] {
+        match *read {
             GlobalRead::Constant(value) => (GlobalBinding::Constant(value), None),
             GlobalRead::Stable {
                 value,
@@ -152,7 +150,19 @@ impl Lowering<'_, '_> {
             GlobalRead::Held(_) | GlobalRead::Dynamic | GlobalRead::NativeMember { .. } => {
                 (GlobalBinding::Dynamic, None)
             }
-        };
+        }
+    }
+
+    /// The binding `pc`'s read takes, and the fact that holds it: what the read's own binding
+    /// time (`GlobalBinding::time`) leaves this lowering's division to fold, else the lane's read.
+    fn global_binding(
+        &self,
+        pc: usize,
+    ) -> (
+        GlobalBinding,
+        Option<(quench_runtime::tier_surface::GlobalFact, Value, i32)>,
+    ) {
+        let (binding, held) = Self::read_binding(&self.inputs.global_reads[&pc]);
         if self.division().folds(binding.time()) {
             (binding, held)
         } else {

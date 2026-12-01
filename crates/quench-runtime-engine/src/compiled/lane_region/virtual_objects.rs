@@ -72,6 +72,18 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The construction plan that the VM holds for the instruction at `pc`, by its origin.
+    fn construct_plan_at(&self, pc: usize) -> Option<ScalarConstructPlan> {
+        let plans = self.inputs.vm.construct_plans?;
+        let (function, at) = match self.inputs.unit.origins.get(pc).copied()? {
+            super::super::lane_unit::Origin::Caller(record) => (self.inputs.function_id, record),
+            super::super::lane_unit::Origin::Inlined { frame, pc } => {
+                (self.inputs.unit.frames[frame].target.function, pc)
+            }
+        };
+        plans(function, at)
+    }
+
     /// The plan the construction at `pc` would build its receiver by, where the body may keep
     /// that receiver as its field values: a plain construction of registers whose site named one
     /// callee with such a plan (`OnlineFacts::construct_plans`).
@@ -97,14 +109,7 @@ impl Lowering<'_, '_> {
         if window.count > MAX_ARGUMENTS {
             return None;
         }
-        let plans = self.inputs.vm.construct_plans?;
-        let (function, at) = match self.inputs.unit.origins.get(pc).copied()? {
-            super::super::lane_unit::Origin::Caller(record) => (self.inputs.function_id, record),
-            super::super::lane_unit::Origin::Inlined { frame, pc } => {
-                (self.inputs.unit.frames[frame].target.function, pc)
-            }
-        };
-        let plan = plans(function, at)?;
+        let plan = self.construct_plan_at(pc)?;
         // The register must be read as an object by nothing before its first field read: a
         // construction whose result is live into its own next instruction as anything else
         // allocates there anyway.
