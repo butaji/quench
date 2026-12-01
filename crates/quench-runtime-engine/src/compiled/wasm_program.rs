@@ -268,12 +268,7 @@ impl Vm {
                 .collect();
             // Accesses may rely on the guard when the memory has one and
             // this host resumes guard faults.
-            let stable_memory = memory_slot.is_some_and(|slot| {
-                self.heap_reads()
-                    .environment_slot(env, slot as usize)
-                    .and_then(|binding| guarded_memory(self, binding))
-                    .is_some()
-            });
+            let stable_memory = self.wasm_memory_stable(env, memory_slot);
             let guarded = guard_trampoline().is_some() && stable_memory;
             // Callouts need a stable base, not fault-based bounds checks.
             // Hosts without a fault trampoline retain explicit bounds checks.
@@ -287,6 +282,17 @@ impl Vm {
             }
             analysis.callouts = false;
         }
+    }
+
+    /// Whether the memory in `memory_slot` is bound to a guarded binding, so its accesses may rely
+    /// on the guard.
+    fn wasm_memory_stable(&self, env: Value, memory_slot: Option<u32>) -> bool {
+        memory_slot.is_some_and(|slot| {
+            self.heap_reads()
+                .environment_slot(env, slot as usize)
+                .and_then(|binding| guarded_memory(self, binding))
+                .is_some()
+        })
     }
 
     /// Whether the memory in `memory_slot` is shared.
