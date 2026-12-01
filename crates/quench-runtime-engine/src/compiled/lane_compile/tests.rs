@@ -63,6 +63,26 @@ fn lane_dependencies_retire_at_holder_departures_only() {
 /// layouts of that chain's prototypes, not of every prototype: a layout change off the chain
 /// leaves it standing; a change of a link's prototype on it, a link's death or an event no
 /// prototype names (a shape compaction, a collection that may reuse a record) retires it.
+/// Subscribes a published code to the prototype chain `chain` of the heap's objects, and returns it.
+fn subscribed(
+    heap: &mut Heap,
+    chain: quench_runtime::code_dependencies::PrototypeChain,
+) -> Rc<PublishedCode<()>> {
+    let code = Rc::new(PublishedCode::new(()));
+    let reader: Rc<dyn DependentCode> = code.clone();
+    let stable = super::super::lane_region::StableFacts {
+        chains: Box::new([chain]),
+        ..Default::default()
+    };
+    let mut readers = quench_runtime::code_dependencies::CodeReaders::default();
+    assert!(LaneDependencies::default().subscribe(
+        &stable,
+        &reader,
+        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap, &mut readers)
+    ));
+    code
+}
+
 #[test]
 fn chain_dependencies_retire_at_their_own_prototypes_only() {
     use quench_runtime::code_dependencies::PrototypeChain;
@@ -76,14 +96,6 @@ fn chain_dependencies_retire_at_their_own_prototypes_only() {
     let middle = object(&mut heap, holder);
     let other = object(&mut heap, Value::NULL);
     heap.mark_prototype(other);
-    let subscribed = |heap: &mut Heap, chain: PrototypeChain| {
-        let code = Rc::new(PublishedCode::new(()));
-        let reader: Rc<dyn DependentCode> = code.clone();
-        let stable = super::super::lane_region::StableFacts { chains: Box::new([chain]), ..Default::default() };
-        let mut readers = quench_runtime::code_dependencies::CodeReaders::default();
-        assert!(LaneDependencies::default().subscribe(&stable, &reader, &mut quench_runtime::vm::tier_queries::FactWatch::of(heap, &mut readers)));
-        code
-    };
     let through_middle = PrototypeChain { link: quench_runtime::tier_surface::ProtoLink::of(middle).bits(), depth: 2 };
     let code = subscribed(&mut heap, through_middle);
     heap.set_object_shape(other, 2);

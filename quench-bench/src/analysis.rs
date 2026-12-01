@@ -1543,6 +1543,61 @@ mod tests {
         diagnostic_ab_input_for(&SELECTIVE_HANDOFF_CONFIG)
     }
 
+    /// The JetStream score and peak RSS a diagnostic A/B engine reports in the synthetic report.
+    fn diagnostic_ab_score(config: &DiagnosticAbConfig, name: &str) -> (f64, u64) {
+        if name == config.off_engine {
+            (100.0, 100)
+        } else if name == config.on_engine {
+            (110.0, 90)
+        } else {
+            match name {
+                "bun" => (100.0, 120),
+                "node" => (90.0, 110),
+                _ => unreachable!(),
+            }
+        }
+    }
+
+    /// The synthetic round `round` of a diagnostic A/B report: execution order and each engine's sample.
+    fn diagnostic_ab_round(
+        config: &DiagnosticAbConfig,
+        engines: &[&str],
+        round: usize,
+    ) -> RoundInput {
+        let execution_order = engines
+            .iter()
+            .cycle()
+            .skip(round % engines.len())
+            .take(engines.len())
+            .map(|name| (*name).to_string())
+            .collect::<Vec<_>>();
+        let samples = engines
+            .iter()
+            .map(|name| {
+                let (score, rss) = diagnostic_ab_score(config, name);
+                (
+                    (*name).into(),
+                    SampleInput {
+                        status: 0,
+                        timed_out: false,
+                        wall_ns: 1_000,
+                        peak_rss_bytes: Some(rss),
+                        score: Some(score),
+                        stdout: format!(
+                            "Running {}\n{} Score {score} pts\n",
+                            config.fixture_name, config.fixture_name
+                        ),
+                    },
+                )
+            })
+            .collect();
+        RoundInput {
+            round,
+            execution_order,
+            samples,
+        }
+    }
+
     fn diagnostic_ab_input_for(config: &DiagnosticAbConfig) -> SuiteInput {
         let off_environment = [(config.switch_env, config.off_value)];
         let on_environment = [(config.switch_env, config.on_value)];
@@ -1582,48 +1637,7 @@ mod tests {
         let engines = super::diagnostic_ab_engines(*config);
         let mut rounds = Vec::new();
         for round in 0..config.minimum_rounds {
-            let execution_order = engines
-                .iter()
-                .cycle()
-                .skip(round % engines.len())
-                .take(engines.len())
-                .map(|name| (*name).to_string())
-                .collect::<Vec<_>>();
-            let samples = engines
-                .iter()
-                .map(|name| {
-                    let (score, rss) = if *name == config.off_engine {
-                        (100.0, 100)
-                    } else if *name == config.on_engine {
-                        (110.0, 90)
-                    } else {
-                        match *name {
-                            "bun" => (100.0, 120),
-                            "node" => (90.0, 110),
-                            _ => unreachable!(),
-                        }
-                    };
-                    (
-                        (*name).into(),
-                        SampleInput {
-                            status: 0,
-                            timed_out: false,
-                            wall_ns: 1_000,
-                            peak_rss_bytes: Some(rss),
-                            score: Some(score),
-                            stdout: format!(
-                                "Running {}\n{} Score {score} pts\n",
-                                config.fixture_name, config.fixture_name
-                            ),
-                        },
-                    )
-                })
-                .collect();
-            rounds.push(RoundInput {
-                round,
-                execution_order,
-                samples,
-            });
+            rounds.push(diagnostic_ab_round(config, &engines, round));
         }
         let fixture = FixtureInput {
             source: ArtifactInput {
@@ -1706,16 +1720,16 @@ mod tests {
         assert_ne!(median(&quench) / median(&reference), 3.0);
     }
 
-    #[test]
-    fn analyzer_rejects_root_only_reports_even_if_they_claim_qualification() {
-        let input = SuiteInput {
+    /// An otherwise qualifying suite input that claims full qualification; each test flips one JIT flag.
+    fn qualifying_claim() -> SuiteInput {
+        SuiteInput {
             schema: crate::SUITE_REPORT_SCHEMA,
             quench_release_build: true,
             suite: Suite::JetStream3,
             jit_mode: JitMode::Jit,
             jit_diagnostics: false,
             jit_wasm_root: None,
-            jit_wasm_root_only: true,
+            jit_wasm_root_only: false,
             jit_wasm_root_first: false,
             jit_wasm_selective: false,
             jit_wasm_selective_ab: false,
@@ -1743,7 +1757,13 @@ mod tests {
             fixtures: BTreeMap::new(),
             complete: true,
             qualification_ready: true,
-        };
+        }
+    }
+
+    #[test]
+    fn analyzer_rejects_root_only_reports_even_if_they_claim_qualification() {
+        let mut input = qualifying_claim();
+        input.jit_wasm_root_only = true;
 
         assert_eq!(
             validate_suite(&input).unwrap_err(),
@@ -1753,42 +1773,8 @@ mod tests {
 
     #[test]
     fn analyzer_rejects_root_first_reports_even_if_they_claim_qualification() {
-        let input = SuiteInput {
-            schema: crate::SUITE_REPORT_SCHEMA,
-            quench_release_build: true,
-            suite: Suite::JetStream3,
-            jit_mode: JitMode::Jit,
-            jit_diagnostics: false,
-            jit_wasm_root: None,
-            jit_wasm_root_only: false,
-            jit_wasm_root_first: true,
-            jit_wasm_selective: false,
-            jit_wasm_selective_ab: false,
-            rounds_requested: 11,
-            timeout_ms: 1_000,
-            source_revision: "test".into(),
-            source_dirty: false,
-            host: HostInput {
-                uname: "Linux".into(),
-                rustc: "rustc test".into(),
-                model: None,
-                memory_bytes: None,
-                memory_limit_bytes: None,
-                cpu_quota: None,
-                process_metrics_backend: "test".into(),
-            },
-            corpus: CorpusInput {
-                pinned_revision: None,
-                checkout_revision: None,
-                checkout_clean: true,
-                fixture_set_matches: true,
-            },
-            engines: Vec::new(),
-            suite_inputs: Vec::new(),
-            fixtures: BTreeMap::new(),
-            complete: true,
-            qualification_ready: true,
-        };
+        let mut input = qualifying_claim();
+        input.jit_wasm_root_first = true;
 
         assert_eq!(
             validate_suite(&input).unwrap_err(),
@@ -1798,42 +1784,8 @@ mod tests {
 
     #[test]
     fn analyzer_rejects_diagnostic_ab_reports_even_if_they_claim_qualification() {
-        let input = SuiteInput {
-            schema: crate::SUITE_REPORT_SCHEMA,
-            quench_release_build: true,
-            suite: Suite::JetStream3,
-            jit_mode: JitMode::Jit,
-            jit_diagnostics: false,
-            jit_wasm_root: None,
-            jit_wasm_root_only: false,
-            jit_wasm_root_first: false,
-            jit_wasm_selective: false,
-            jit_wasm_selective_ab: true,
-            rounds_requested: 11,
-            timeout_ms: 1_000,
-            source_revision: "test".into(),
-            source_dirty: false,
-            host: HostInput {
-                uname: "Linux".into(),
-                rustc: "rustc test".into(),
-                model: None,
-                memory_bytes: None,
-                memory_limit_bytes: None,
-                cpu_quota: None,
-                process_metrics_backend: "test".into(),
-            },
-            corpus: CorpusInput {
-                pinned_revision: None,
-                checkout_revision: None,
-                checkout_clean: true,
-                fixture_set_matches: true,
-            },
-            engines: Vec::new(),
-            suite_inputs: Vec::new(),
-            fixtures: BTreeMap::new(),
-            complete: true,
-            qualification_ready: true,
-        };
+        let mut input = qualifying_claim();
+        input.jit_wasm_selective_ab = true;
 
         assert_eq!(
             validate_suite(&input).unwrap_err(),

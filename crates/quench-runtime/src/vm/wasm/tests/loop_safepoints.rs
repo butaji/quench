@@ -46,26 +46,28 @@ fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {
     assert_eq!(vm.execute_wasm_i32(&function, &[5]).unwrap(), Some(5));
 }
 
+struct StartHost(std::sync::mpsc::Sender<()>);
+impl crate::Host for StartHost {
+    // Its test runs compiled Wasm only (`Host::runs_lane`).
+    fn runs_lane(&self) -> bool {
+        false
+    }
+    fn write_line(&mut self, _: &str) {}
+    fn clock_millis(&mut self) -> f64 {
+        0.0
+    }
+    fn call_wasm(
+        &mut self,
+        _: crate::WasmHostFunctionId,
+        _: &[crate::WasmHostValue],
+    ) -> Result<Vec<crate::WasmHostValue>, String> {
+        self.0.send(()).map_err(|error| error.to_string())?;
+        Ok(Vec::new())
+    }
+}
+
 #[test]
 fn compiled_wasm_loop_backedge_polls_execution_interrupt() {
-    struct StartHost(std::sync::mpsc::Sender<()>);
-    impl crate::Host for StartHost {
-        // Its test runs compiled Wasm only (`Host::runs_lane`).
-        fn runs_lane(&self) -> bool { false }
-        fn write_line(&mut self, _: &str) {}
-        fn clock_millis(&mut self) -> f64 {
-            0.0
-        }
-        fn call_wasm(
-            &mut self,
-            _: crate::WasmHostFunctionId,
-            _: &[crate::WasmHostValue],
-        ) -> Result<Vec<crate::WasmHostValue>, String> {
-            self.0.send(()).map_err(|error| error.to_string())?;
-            Ok(Vec::new())
-        }
-    }
-
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (finished_tx, finished_rx) = std::sync::mpsc::channel();
     let interrupt = crate::ExecutionInterrupt::default();

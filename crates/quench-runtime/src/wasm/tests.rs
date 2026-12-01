@@ -1,8 +1,9 @@
 use super::*;
 
 #[test]
-fn lowering_rejects_invalid_control_structure_and_stack_domains() {
-    for operators in [
+/// Bodies whose control structure or stack shape is invalid: each must fail to lower.
+fn invalid_control_bodies() -> [Vec<Operator<'static>>; 5] {
+    [
         vec![Operator::Else, Operator::End],
         vec![
             Operator::Br {
@@ -34,7 +35,11 @@ fn lowering_rejects_invalid_control_structure_and_stack_domains() {
             Operator::End,
             Operator::End,
         ],
-    ] {
+    ]
+}
+
+fn lowering_rejects_invalid_control_structure_and_stack_domains() {
+    for operators in invalid_control_bodies() {
         assert!(
             Engine::lower_wasm_i32_function(
                 "invalid control",
@@ -130,7 +135,17 @@ fn lowering_rejects_stack_depth_outside_result_register_layout() {
 
 #[test]
 fn residual_validation_rejects_unknown_wasm_numeric_selectors() {
-    for (operator, opcode, ty, result_type) in [
+    for (operator, opcode, ty, result_type) in integer_selector_cases()
+        .into_iter()
+        .chain(float_selector_cases())
+    {
+        residual_selector_is_rejected(operator, opcode, ty, result_type);
+    }
+}
+
+/// The integer selectors whose residual rows must be rejected when they name no known selector.
+fn integer_selector_cases() -> [(Operator<'static>, Op, WasmType, WasmType); 4] {
+    [
         (
             Operator::I32Eqz,
             Op::WasmI32Unary,
@@ -155,6 +170,12 @@ fn residual_validation_rejects_unknown_wasm_numeric_selectors() {
             WasmType::I64,
             WasmType::I32,
         ),
+    ]
+}
+
+/// The float selectors, the counterpart of `integer_selector_cases`.
+fn float_selector_cases() -> [(Operator<'static>, Op, WasmType, WasmType); 4] {
+    [
         (
             Operator::F32Add,
             Op::WasmF32Binary,
@@ -179,46 +200,71 @@ fn residual_validation_rejects_unknown_wasm_numeric_selectors() {
             WasmType::F64,
             WasmType::F64,
         ),
-    ] {
-        let mut operators = vec![Operator::LocalGet { local_index: 0 }];
-        if opcode
-            .field_layout(crate::bytecode::InstructionField::C)
-            .is_register_field()
-        {
-            operators.push(Operator::LocalGet { local_index: 0 });
-        }
-        operators.extend([operator, Operator::End]);
-        let mut function = Engine::lower_wasm_module(
-            "selector",
-            0,
-            [WasmFunctionBody {
-                ty: crate::WasmCallableType::Embedded(WasmSignature {
-                    params: vec![ty],
-                    results: vec![result_type],
-                }),
-                locals: vec![],
-                operators: operators.into_iter().map(Ok),
-            }],
-        )
-        .unwrap();
-        // The mutated program is a clone, which starts unproven (`ValidationProof`).
-        let held = Rc::clone(&function.module.program);
-        let residual = &mut Rc::make_mut(&mut function.module.program).functions[0];
-        let pc = residual.code.iter().position(|i| i.op() == opcode).unwrap();
-        let index = residual.wide.len();
-        let instruction = residual.code[pc];
-        residual.wide.push(WideInstruction::new(
-            opcode,
-            instruction.a(),
-            instruction.b(),
-            instruction.c(),
-            u32::MAX,
-        ));
-        residual.code[pc] = Instr::wide(index).unwrap();
-        assert!(function.module.program.validate().is_err() && !Rc::ptr_eq(&held, &function.module.program));
-        let error = crate::Runtime::new(crate::SystemHost).execute_wasm(&function, &[ty.default_value().unwrap()]).unwrap_err();
-        assert_eq!(error.wasm_trap(), None);
+    ]
+}
+
+/// The body of a one-operator function: the operand reads its row needs, then `operator` and the end.
+fn selector_operators(opcode: Op, operator: Operator<'static>) -> Vec<Operator<'static>> {
+    let mut operators = vec![Operator::LocalGet { local_index: 0 }];
+    if opcode
+        .field_layout(crate::bytecode::InstructionField::C)
+        .is_register_field()
+    {
+        operators.push(Operator::LocalGet { local_index: 0 });
     }
+    operators.extend([operator, Operator::End]);
+    operators
+}
+
+/// Rewrites the first `opcode` row of the function's residual program into a wide row whose
+/// selector is outside the opcode's domain.
+fn plant_unknown_wide_selector(function: &mut WasmFunction, opcode: Op) {
+    let residual = &mut Rc::make_mut(&mut function.module.program).functions[0];
+    let pc = residual.code.iter().position(|i| i.op() == opcode).unwrap();
+    let index = residual.wide.len();
+    let instruction = residual.code[pc];
+    residual.wide.push(WideInstruction::new(
+        opcode,
+        instruction.a(),
+        instruction.b(),
+        instruction.c(),
+        u32::MAX,
+    ));
+    residual.code[pc] = Instr::wide(index).unwrap();
+}
+
+/// Replaces one numeric row of a lowered function with a wide row whose selector is unknown: the
+/// program must fail validation and the runtime must reject it, not trap.
+fn residual_selector_is_rejected(
+    operator: Operator<'static>,
+    opcode: Op,
+    ty: WasmType,
+    result_type: WasmType,
+) {
+    let operators = selector_operators(opcode, operator);
+    let mut function = Engine::lower_wasm_module(
+        "selector",
+        0,
+        [WasmFunctionBody {
+            ty: crate::WasmCallableType::Embedded(WasmSignature {
+                params: vec![ty],
+                results: vec![result_type],
+            }),
+            locals: vec![],
+            operators: operators.into_iter().map(Ok),
+        }],
+    )
+    .unwrap();
+    // The mutated program is a clone, which starts unproven (`ValidationProof`).
+    let held = Rc::clone(&function.module.program);
+    plant_unknown_wide_selector(&mut function, opcode);
+    assert!(
+        function.module.program.validate().is_err() && !Rc::ptr_eq(&held, &function.module.program)
+    );
+    let error = crate::Runtime::new(crate::SystemHost)
+        .execute_wasm(&function, &[ty.default_value().unwrap()])
+        .unwrap_err();
+    assert_eq!(error.wasm_trap(), None);
 }
 
 #[test]
@@ -233,7 +279,9 @@ fn scalar_conversion_rows_own_input_output_types_and_selector_domain() {
 }
 
 #[test]
-fn serialized_float_rows_preserve_rounding_and_nan_classes() {
+/// The float row `max` then `nearest` of two binary64 operands, lowered and then serialized and decoded
+/// again, so the rows run from the decoded program.
+fn serialized_float_function() -> WasmFunction {
     let mut function = Engine::lower_wasm_module(
         "float round trip",
         0,
@@ -261,6 +309,11 @@ fn serialized_float_rows_preserve_rounding_and_nan_classes() {
     let decoded = ResidualProgram::read_binary(&path);
     std::fs::remove_file(path).unwrap();
     function.module.program = Rc::new(decoded.unwrap());
+    function
+}
+
+fn serialized_float_rows_preserve_rounding_and_nan_classes() {
+    let function = serialized_float_function();
     let mut runtime = crate::Runtime::new(crate::SystemHost);
     assert_eq!(
         runtime
@@ -290,7 +343,9 @@ fn serialized_float_rows_preserve_rounding_and_nan_classes() {
 }
 
 #[test]
-fn serialized_i64_numeric_rows_execute_after_decoding() {
+/// The i64 row `div_u` then `clz` of two operands, lowered and then serialized and decoded again, so
+/// the rows run from the decoded program.
+fn serialized_i64_function() -> WasmFunction {
     let mut function = Engine::lower_wasm_module(
         "i64 round trip",
         0,
@@ -318,6 +373,11 @@ fn serialized_i64_numeric_rows_execute_after_decoding() {
     let decoded = ResidualProgram::read_binary(&path);
     std::fs::remove_file(path).unwrap();
     function.module.program = Rc::new(decoded.unwrap());
+    function
+}
+
+fn serialized_i64_numeric_rows_execute_after_decoding() {
+    let function = serialized_i64_function();
     let mut runtime = crate::Runtime::new(crate::SystemHost);
     assert_eq!(
         runtime

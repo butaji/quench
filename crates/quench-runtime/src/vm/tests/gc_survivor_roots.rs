@@ -164,33 +164,29 @@ fn private_names_resolve_per_class_across_collections() {
     );
 }
 
+/// Allocates an environment with no program and no bindings, returning its value.
+fn alloc_empty_environment(vm: &mut Vm) -> Value {
+    vm.heap
+        .alloc_environment(
+            crate::Value::NULL,
+            u32::MAX,
+            Vec::<Value>::new().into_boxed_slice().into(),
+            crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
+                program: None,
+                root_eval_scope: false,
+                binding_site_pc: None,
+                dynamic_bindings: vec![].into(),
+                with_objects: Box::default(),
+            }),
+        )
+        .0
+}
+
 #[test]
 fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     let mut vm = Vm::new(TestHost::default());
-    let live = vm.heap.alloc_environment(
-        crate::Value::NULL,
-        u32::MAX,
-        Vec::<Value>::new().into_boxed_slice().into(),
-        crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: vec![].into(),
-            with_objects: Box::default(),
-        }),
-    ).0;
-    let dead = vm.heap.alloc_environment(
-        crate::Value::NULL,
-        u32::MAX,
-        Vec::<Value>::new().into_boxed_slice().into(),
-        crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: vec![].into(),
-            with_objects: Box::default(),
-        }),
-    ).0;
+    let live = alloc_empty_environment(&mut vm);
+    let dead = alloc_empty_environment(&mut vm);
     vm.method_caches.push([
         MethodCache {
             shape: 1,
@@ -226,18 +222,7 @@ fn method_cache_gc_retains_live_and_rejects_reused_handles() {
     ));
     assert!(vm.method_caches[0][1].target.is_none());
 
-    let reused = vm.heap.alloc_environment(
-        crate::Value::NULL,
-        u32::MAX,
-        Vec::<Value>::new().into_boxed_slice().into(),
-        crate::heap::EnvironmentScopeRef::new(crate::heap::EnvironmentScope {
-            program: None,
-            root_eval_scope: false,
-            binding_site_pc: None,
-            dynamic_bindings: vec![].into(),
-            with_objects: Box::default(),
-        }),
-    ).0;
+    let reused = alloc_empty_environment(&mut vm);
     assert_eq!(reused, dead);
     assert!(vm.method_caches[0][1].target.is_none());
 }

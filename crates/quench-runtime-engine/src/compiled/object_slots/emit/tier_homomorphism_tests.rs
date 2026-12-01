@@ -117,6 +117,32 @@ fn result_bits(builder: &mut FunctionBuilder<'_>, value: ir::Value) -> ir::Value
     }
 }
 
+fn return_defined(
+    builder: &mut FunctionBuilder<'_>,
+    defined: Option<(ir::Value, Domain)>,
+    result: ir::Value,
+    miss: ir::Block,
+) {
+    match defined {
+        Some((word, fact)) => {
+            let bits = result_bits(builder, word);
+            builder
+                .ins()
+                .store(MemFlagsData::trusted(), bits, result, 0);
+            let status = if fact == Domain::Int32 {
+                DEFINED_INT32
+            } else {
+                DEFINED_FLOAT64
+            };
+            let status = builder.ins().iconst(types::I64, status as i64);
+            builder.ins().return_(&[status]);
+        }
+        None => {
+            builder.ins().jump(miss, &[]);
+        }
+    }
+}
+
 /// Native code running `operation` on operands of the representations `kinds`, passed as words
 /// (`fn(left, right, result) -> status`): `LEFT` where it leaves, else the defined word's
 /// representation with the word stored at `result`. A relation defines its predicate as an int32.
@@ -146,16 +172,7 @@ fn compiled_row(isa: &dyn cranelift_codegen::isa::TargetIsa, operation: NumberOp
         staged::Step::Unresolved => None,
         staged::Step::Control(_) => panic!("a Number row transfers no control"),
     };
-    match defined {
-        Some((word, fact)) => {
-            let bits = result_bits(&mut builder, word);
-            builder.ins().store(MemFlagsData::trusted(), bits, result, 0);
-            let status = if fact == Domain::Int32 { DEFINED_INT32 } else { DEFINED_FLOAT64 };
-            let status = builder.ins().iconst(types::I64, status as i64);
-            builder.ins().return_(&[status]);
-        }
-        None => { builder.ins().jump(miss, &[]); }
-    }
+    return_defined(&mut builder, defined, result, miss);
     builder.switch_to_block(miss);
     let left = builder.ins().iconst(types::I64, LEFT as i64);
     builder.ins().return_(&[left]);
@@ -206,6 +223,16 @@ fn widen_split(expected: Outcome, actual: Outcome) -> bool {
         if f64::from(int).to_bits() == float.to_bits())
 }
 
+/// The widened rows whose Widen split never showed, each to be removed from the allowance.
+fn stale_allowances(split_rows: &[bool]) -> Vec<String> {
+    WIDEN_ALLOWANCE
+        .iter()
+        .zip(split_rows)
+        .filter(|(_, split)| !**split)
+        .map(|(label, _)| format!("remove {label} from the Widen allowance"))
+        .collect()
+}
+
 /// Every row, every state: the Emit run of the row agrees with Concrete's (`shared::same`: the same
 /// int32, the same binary64 bits with one NaN, or a leave on both), except the Widen split of the
 /// rows in `WIDEN_ALLOWANCE`, each of which must still show it. Disagreements are all collected.
@@ -214,7 +241,7 @@ fn emitted_number_rows_agree_with_concrete() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let cases = shared::cases();
     let (mut rows, mut states, mut compiled, mut leaves, mut allowed) = (0, 0, 0, 0, 0);
-    let (mut mismatches, mut stale) = (Vec::new(), Vec::new());
+    let mut mismatches = Vec::new();
     let mut split_rows = [false; WIDEN_ALLOWANCE.len()];
     for row in shared::rows(&mut shared::Rng(shared::seed()), cases) {
         rows += 1;
@@ -242,14 +269,34 @@ fn emitted_number_rows_agree_with_concrete() {
             mismatches.push(format!("{}: left {left:?} right {right:?}: Concrete {expected:?}, Emit {actual:?}", row.label));
         }
     }
-    for (label, split) in WIDEN_ALLOWANCE.iter().zip(split_rows) {
-        if !split {
-            stale.push(format!("remove {label} from the Widen allowance"));
-        }
-    }
-    assert_eq!(rows, shared::expected_row_count(), "the enumerated row count changed");
-    eprintln!("tier_homomorphism (Emit): {rows} rows compiled as {compiled} functions, {states} states (seed {:#x}, {cases} random \
-        per row), {leaves} of them Concrete leaves, {allowed} allowed Widen splits", shared::seed());
+    report_emitted_rows(rows, compiled, states, leaves, allowed, cases);
+    assert_no_disagreements(&split_rows, &mismatches);
+}
+
+/// Checks the enumerated row count and reports how the emitted rows were compiled and compared.
+fn report_emitted_rows(
+    rows: usize,
+    compiled: usize,
+    states: usize,
+    leaves: usize,
+    allowed: usize,
+    cases: usize,
+) {
+    assert_eq!(
+        rows,
+        shared::expected_row_count(),
+        "the enumerated row count changed"
+    );
+    eprintln!(
+        "tier_homomorphism (Emit): {rows} rows compiled as {compiled} functions, {states} states (seed {:#x}, {cases} random \
+        per row), {leaves} of them Concrete leaves, {allowed} allowed Widen splits",
+        shared::seed()
+    );
+}
+
+/// Fails on any stale widening allowance or any emitted disagreement with the concrete evaluation.
+fn assert_no_disagreements(split_rows: &[bool], mismatches: &[String]) {
+    let stale = stale_allowances(split_rows);
     assert!(stale.is_empty(), "{stale:#?}");
     assert!(mismatches.is_empty(), "{} disagreements, first {:#?}", mismatches.len(), &mismatches[..mismatches.len().min(12)]);
 }

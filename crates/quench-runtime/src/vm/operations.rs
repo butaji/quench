@@ -263,14 +263,9 @@ mod numeric_instruction_tests {
     use super::{NumberArithmetic, NumberBitwise, NumberF64Stage, NumberUnary, Op, number_truthiness};
     use oxc_ast::ast::{BinaryOperator, UnaryOperator};
 
-    #[test]
-    fn arithmetic_bytecode_denotations_come_from_the_operation_table() {
-        assert_eq!(
-            NumberArithmetic::from_js_instruction(Op::Binary, BinaryOperator::Addition as u32),
-            Some(NumberArithmetic::Add)
-        );
-        // The specialized opcodes decode to the Number operation of their own operator (`NumericAdd`
-        // is `+`, `NumericMultiply` is `*`); any other operator is none.
+    /// `NumericAdd` and `NumericMultiply` decode only their own operator; any other operator is none.
+    fn specialized_opcodes_denote_their_own_operator() {
+        // `NumericAdd` is `+`, `NumericMultiply` is `*`; any other operator is none.
         assert_eq!(
             NumberArithmetic::from_js_instruction(Op::NumericAdd, BinaryOperator::Addition as u32),
             Some(NumberArithmetic::Add)
@@ -296,6 +291,15 @@ mod numeric_instruction_tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn arithmetic_bytecode_denotations_come_from_the_operation_table() {
+        assert_eq!(
+            NumberArithmetic::from_js_instruction(Op::Binary, BinaryOperator::Addition as u32),
+            Some(NumberArithmetic::Add)
+        );
+        specialized_opcodes_denote_their_own_operator();
         assert_eq!(
             NumberArithmetic::from_js_instruction(Op::Binary, BinaryOperator::Subtraction as u32),
             Some(NumberArithmetic::Subtract)

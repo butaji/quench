@@ -2,11 +2,7 @@
 
 use super::*;
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
-    crate::vm::tier_policy::force_admission();
-    let source = r#"
+const NUMERIC_MASK_BRANCH_SOURCE: &str = r#"
       function maskedScan(values, mask) {
         let sum = 0;
         const length = values.length;
@@ -50,6 +46,12 @@ fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
       try { maskedScan([1n], 1); } catch (error) { mixed = error instanceof TypeError; }
       print(mixed);
     "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_numeric_mask_branches_preserve_conversion_and_nested_reads() {
+    crate::vm::tier_policy::force_admission();
+    let source = NUMERIC_MASK_BRANCH_SOURCE;
     let program = Engine::specialize(source, "osr-numeric-mask-branch.js").unwrap();
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());

@@ -78,6 +78,28 @@ fn inlined_import_metadata_needs_no_linked_symbol() {
 #[test]
 fn object_links_and_loads_relocated_program_data() {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let main = program_loading_function(&*isa);
+    let object = emit_native_module(
+        "native-data",
+        vec![NativeFunction::Definition {
+            name: "main".into(),
+            function: main,
+        }],
+        vec![NativeData {
+            name: "answer".into(),
+            bytes: (PROGRAM_EXIT_STATUS as u32).to_ne_bytes().to_vec(),
+            alignment: std::mem::align_of::<u32>() as u64,
+            writable: false,
+            function_addresses: Vec::new(),
+            data_addresses: Vec::new(),
+        }],
+    )
+    .unwrap();
+    assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
+}
+
+/// The function that loads a relocated data word and returns it: the data symbol's address, then its word.
+fn program_loading_function(isa: &dyn cranelift_codegen::isa::TargetIsa) -> ir::Function {
     let mut main = ir::Function::with_name_signature(
         ir::UserFuncName::user(NATIVE_FUNCTION_NAMESPACE, 0),
         signature(),
@@ -102,27 +124,17 @@ fn object_links_and_loads_relocated_program_data() {
         .load(types::I32, ir::MemFlagsData::trusted(), pointer, 0);
     builder.ins().return_(&[answer]);
     builder.finalize(isa.frontend_config());
-    let object = emit_native_module(
-        "native-data",
-        vec![NativeFunction::Definition {
-            name: "main".into(),
-            function: main,
-        }],
-        vec![NativeData {
-            name: "answer".into(),
-            bytes: (PROGRAM_EXIT_STATUS as u32).to_ne_bytes().to_vec(),
-            alignment: std::mem::align_of::<u32>() as u64,
-            writable: false,
-            function_addresses: Vec::new(),
-            data_addresses: Vec::new(),
-        }],
-    )
-    .unwrap();
-    assert_eq!(link_and_run(object), Some(PROGRAM_EXIT_STATUS as i32));
+    main
 }
 
 #[test]
 fn invalid_data_layout_and_symbol_kind_are_diagnostics() {
+    invalid_alignments_and_duplicate_symbols_are_diagnostics();
+    data_called_as_a_function_is_a_diagnostic();
+}
+
+/// A data alignment that is not a power of two, and a data symbol that shares a function's name, are diagnostics.
+fn invalid_alignments_and_duplicate_symbols_are_diagnostics() {
     for alignment in [0, 3] {
         let error = emit_native_module(
             "alignment",
@@ -153,7 +165,10 @@ fn invalid_data_layout_and_symbol_kind_are_diagnostics() {
     )
     .unwrap_err();
     assert!(error.contains("duplicate native symbol"), "{error}");
+}
 
+/// A function call of a data symbol is a diagnostic.
+fn data_called_as_a_function_is_a_diagnostic() {
     let NativeFunction::Definition {
         function: mut main, ..
     } = function("main", Some(0))
@@ -228,7 +243,29 @@ fn undeclared_and_duplicate_symbols_are_diagnostics() {
 #[test]
 fn invalid_function_address_relocations_are_diagnostics() {
     let pointer_bytes = std::mem::size_of::<usize>();
-    for (addresses, diagnostic) in [
+    for (addresses, diagnostic) in invalid_function_addresses(pointer_bytes) {
+        let error = emit_native_module(
+            "bad-address",
+            vec![function("main", None)],
+            vec![NativeData {
+                name: "table".into(),
+                bytes: vec![0; pointer_bytes],
+                alignment: pointer_bytes as u64,
+                writable: false,
+                function_addresses: addresses,
+                data_addresses: Vec::new(),
+            }],
+        )
+        .unwrap_err();
+        assert!(error.contains(diagnostic), "{error}");
+    }
+}
+
+/// Function-address relocations that name an undeclared function, run past their data, or overlap, each with its diagnostic.
+fn invalid_function_addresses(
+    pointer_bytes: usize,
+) -> [(Vec<NativeFunctionAddress>, &'static str); 3] {
+    [
         (
             vec![NativeFunctionAddress {
                 offset: 0,
@@ -256,22 +293,7 @@ fn invalid_function_address_relocations_are_diagnostics() {
             ],
             "overlap",
         ),
-    ] {
-        let error = emit_native_module(
-            "bad-address",
-            vec![function("main", None)],
-            vec![NativeData {
-                name: "table".into(),
-                bytes: vec![0; pointer_bytes],
-                alignment: pointer_bytes as u64,
-                writable: false,
-                function_addresses: addresses,
-                data_addresses: Vec::new(),
-            }],
-        )
-        .unwrap_err();
-        assert!(error.contains(diagnostic), "{error}");
-    }
+    ]
 }
 
 #[test]

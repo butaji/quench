@@ -259,12 +259,7 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
     assert_eq!(site.call_boundary_pcs.len(), 1, "one dynamic callback site: {site:?}");
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_guards_replaced_nested_array_receivers() {
-    crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
+const REPLACED_ARRAY_RECEIVERS_SOURCE: &str = r#"
           function fill(rows, column) {
             for (let row = 0; row < 4; row++) rows[row][column] = column * 4 + row;
           }
@@ -293,10 +288,22 @@ fn shared_osr_guards_replaced_nested_array_receivers() {
           try { fill([[], proxy, [], []], 0); } catch (error) { same = error === thrown; }
           print(stores);
           print(same);
-        "#,
+        "#;
+
+#[cfg(not(quench_profiled))]
+fn replaced_array_receivers_program() -> crate::ResidualProgram {
+    Engine::compile(crate::ExecutionRequest::script(
+        REPLACED_ARRAY_RECEIVERS_SOURCE,
         "osr-nested-array-receiver.js",
     ))
     .unwrap();
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_guards_replaced_nested_array_receivers() {
+    crate::vm::tier_policy::force_admission();
+    let program = replaced_array_receivers_program();
     let function_ids: Vec<_> = ["fill", "sumRows"]
         .into_iter()
         .map(|expected| {

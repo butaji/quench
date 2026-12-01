@@ -94,6 +94,18 @@ fn shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbe
     assert!(diagnostics.exits > 0, "a non-Number local did not fall back at its load: {diagnostics:?}");
 }
 
+/// Creates dead shape IDs in bulk, then collects, so the shape table compacts.
+fn compact_dead_shapes(vm: &mut Vm, program: &crate::ResidualProgram) {
+    let shapes = vm.shapes.len();
+    for index in 0..shapes * 2 {
+        let atom = vm.intern_atom(&format!("dead-reactive-shape-{index}"));
+        vm.transition_shape(0, atom);
+    }
+    let shapes_before_collection = vm.shapes.len();
+    vm.collect_now(program);
+    assert!(vm.shapes.len() < shapes_before_collection);
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_shape_invalidation_retires_only_dependent_code() {
@@ -148,14 +160,7 @@ fn shared_osr_shape_invalidation_retires_only_dependent_code() {
     assert_eq!(state(&vm, sum_id).compile_successes, before.compile_successes,
         "an unrelated prototype change does not invalidate own-field shape/slot facts");
 
-    let shapes = vm.shapes.len();
-    for index in 0..shapes * 2 {
-        let atom = vm.intern_atom(&format!("dead-reactive-shape-{index}"));
-        vm.transition_shape(0, atom);
-    }
-    let shapes_before_collection = vm.shapes.len();
-    vm.collect_now(&program);
-    assert!(vm.shapes.len() < shapes_before_collection);
+    compact_dead_shapes(&mut vm, &program);
     assert_eq!(state(&vm, sum_id).currently_compiled_sites, 0,
         "shape-dependent code is retired by compaction before its next entry");
     assert_eq!(state(&vm, scalar_id).currently_compiled_sites, 1,
