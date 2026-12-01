@@ -246,20 +246,26 @@ fn promoted_owner_remembers_its_young_child(
         1,
         "the promoted owner may hold a young child"
     );
-    collect_minor(&mut heap, []);
+    promoted_pair_is_released(&mut heap, owner, child);
+}
+
+/// Once the promoted owner and child are old, the owner is dropped at the next full
+/// collection after the barrier has settled.
+fn promoted_pair_is_released(heap: &mut Heap, owner: Value, child: Value) {
+    collect_minor(heap, []);
     assert!(heap.is_live(owner) && heap.is_old(owner));
     assert!(heap.is_live(child) && heap.is_old(child));
     // The owner, not written since it was carried, holds nothing young and is dropped; the
     // child just promoted is carried once.
     assert!(!heap.carried_owners.contains(&owner));
     assert_eq!(remembered_owners(&heap), 1);
-    collect_minor(&mut heap, []);
+    collect_minor(heap, []);
     assert_eq!(
         remembered_owners(&heap),
         0,
         "nothing was written or promoted"
     );
-    collect_minor(&mut heap, []);
+    collect_minor(heap, []);
     assert!(heap.is_live(child) && remembered_owners(&heap) == 0);
     heap.collect([]);
     assert!(!heap.is_live(owner) && !heap.is_live(child));
