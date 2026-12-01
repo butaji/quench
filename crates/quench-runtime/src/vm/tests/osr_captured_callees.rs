@@ -140,9 +140,9 @@ fn shared_nested_captured_store_loop_reaches_native_body() {
     }
 }
 
-#[test]
 #[cfg(not(quench_profiled))]
-fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
+fn source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field_stores()
+-> &'static str {
     let source = r#"
         var captured = 1;
         function run(object) {
@@ -156,6 +156,14 @@ fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
         print(run(globalThis));
         print(captured);
     "#;
+    source
+}
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_projected_capture_observes_aliasing_global_field_stores() {
+    let source =
+        source_literal_of_shared_osr_projected_capture_observes_aliasing_global_field_stores();
     for dynamic in [false, true] {
         let source = if dynamic {
             source
