@@ -2,13 +2,8 @@
 
 use super::*;
 
-/// A compact encoding names every atom by its text: decoded under ids its reader's VM gives,
-/// here each original id shifted past names the reader already holds, the program encodes
-/// to the same bytes. The shift keeps the atoms' order, so atom-sorted bindings keep theirs,
-/// and a field the encoding misses would be written with its shifted id instead.
-#[test]
-fn compact_encoding_names_every_atom_by_its_text() {
-    let source = r#"
+/// The `source` text of `compact_encoding_names_every_atom_by_its_text`.
+const COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE: &str = r#"
         var shared = 1; let lexical = 2;
         function outer(first, { nested: { inner } }, ...rest) {
             const object = { alpha: first, beta: [1, 2, 3], gamma() { return this.alpha; } };
@@ -22,6 +17,14 @@ fn compact_encoding_names_every_atom_by_its_text() {
         const arrow = (value) => value?.property ?? /pattern/g.source;
         function* sequence() { yield shared; }
     "#;
+
+/// A compact encoding names every atom by its text: decoded under ids its reader's VM gives,
+/// here each original id shifted past names the reader already holds, the program encodes
+/// to the same bytes. The shift keeps the atoms' order, so atom-sorted bindings keep theirs,
+/// and a field the encoding misses would be written with its shifted id instead.
+#[test]
+fn compact_encoding_names_every_atom_by_its_text() {
+    let source = COMPACT_ENCODING_NAMES_EVERY_ATOM_BY_ITS_TEXT_SOURCE;
     let program = crate::Engine::specialize(source, "compact-atoms.js").unwrap();
     // Encoding builds a released record only for the time it writes it; the comparisons
     // below read the original's records.
