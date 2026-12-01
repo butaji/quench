@@ -238,27 +238,8 @@ impl CodeReaders {
                 }
             }
         }
-        let link = match self.free {
-            Some(link) => {
-                self.free = self.readers[(link.get() - 1) as usize].next;
-                link
-            }
-            None => {
-                let Some(link) = self
-                    .readers
-                    .len()
-                    .checked_add(1)
-                    .and_then(|length| u32::try_from(length).ok())
-                    .and_then(NonZeroU32::new)
-                else {
-                    return false;
-                };
-                self.readers.push(Reader {
-                    code: None,
-                    next: None,
-                });
-                link
-            }
+        let Some(link) = self.take_reader_slot() else {
+            return false;
         };
         self.readers[(link.get() - 1) as usize] = Reader {
             code: Some(weak),
@@ -542,5 +523,6 @@ impl Fuses {
     }
 }
 
+mod readers;
 #[cfg(test)]
 mod tests;
