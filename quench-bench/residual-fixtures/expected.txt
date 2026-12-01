@@ -2,3 +2,5 @@ null_read.js 2|0|null_read 3|aot
 null_read.js 3|1|TypeError: Cannot read properties of null|aot
 redefine.js 100000|0|redefine 50000|engine
 statics.js 10|0|statics 10 6|aot
+math_fields.js 10|0|math_fields 2702 -5|aot
+literals.js 10|0|literals 30 90|aot

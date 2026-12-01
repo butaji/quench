@@ -21,6 +21,10 @@ pub(super) enum Val {
     Text(Rc<str>),
     Closure(u32),
     Process,
+    /// The intrinsic `Math` the global `Math` names: a binding the closed program never writes (a global write is
+    /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
+    /// (`heap::Facts::statics`, as a closure's).
+    Math,
     Console,
     Log,
     Argv,
@@ -168,6 +172,45 @@ impl Val {
         )
     }
 
+    /// Whether it is one value the build holds whole (a Static fact of the closed program): a word that holds it
+    /// stores and reads nothing, so its stores and reads fold.
+    pub(super) fn whole(&self) -> bool {
+        matches!(
+            self,
+            Self::Undefined
+                | Self::Text(_)
+                | Self::Closure(_)
+                | Self::Prototype(_)
+                | Self::Process
+                | Self::Math
+                | Self::Console
+                | Self::Log
+                | Self::Argv
+        )
+    }
+
+    /// Its truthiness, where the kind decides it: `undefined` and `null` are falsy; a closure, an object and a host
+    /// object truthy; a text by its length; an int32 by whether its range holds 0.
+    pub(super) fn truth(&self) -> Option<bool> {
+        match self {
+            Self::Undefined | Self::Null => Some(false),
+            Self::Closure(_)
+            | Self::Object(_)
+            | Self::Union(_)
+            | Self::Prototype(_)
+            | Self::Array(..)
+            | Self::Process
+            | Self::Math
+            | Self::Console
+            | Self::Log
+            | Self::Argv => Some(true),
+            Self::Text(text) => Some(!text.is_empty()),
+            Self::Int(range) if range.min == 0 && range.max == 0 => Some(false),
+            Self::Int(range) if range.min > 0 || range.max < 0 => Some(true),
+            _ => None,
+        }
+    }
+
     /// The class of an object kind.
     pub(super) fn class(&self) -> Option<u32> {
         match self {
@@ -289,7 +332,7 @@ fn analyze_bodies(
     let params = vec![Val::Undefined; usize::from(program.function(entry as usize).params)];
     *functions.get_mut(entry as usize).ok_or("no module body")? =
         Some(FunctionKinds::called(params, Val::Undefined));
-    let mut facts = super::heap::Facts::new(program.function_count());
+    let mut facts = super::heap::Facts::new(program.function_count(), bodies.classes());
     for _ in 0..MOST_ROUNDS {
         let mut out = Out {
             calls: Vec::new(),
@@ -568,6 +611,19 @@ pub(super) fn transfer(
     if let Some(()) = local(cx, instruction, state, out)? {
         return Ok(None);
     }
+    // A named field write, a store's or a literal's definition (the catalog's field-write columns).
+    if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+        super::heap::store_field(cx, state, instruction, &mut out.facts)?;
+        return Ok(None);
+    }
+    // A branch on a register's truthiness: a boolean's byte, or a truthiness the kind decides (`Val::truth`).
+    if instruction.op().traits().has(Traits::TRUTHINESS_JUMP) {
+        return match register(state, instruction.register_a())? {
+            Val::Boolean | Val::Unset => Ok(None),
+            kind if kind.truth().is_some() => Ok(None),
+            other => Err(format!("a branch on {other:?}")),
+        };
+    }
     let value = match instruction.op() {
         Op::Return => return Ok(Some(register(state, instruction.register_a())?)),
         Op::Jump => return Ok(None),
@@ -578,16 +634,6 @@ pub(super) fn transfer(
                 &operand(cx, state, instruction.operand_c())?,
             )?;
             return Ok(None);
-        }
-        Op::SetThisField | Op::SetField => {
-            super::heap::store_field(cx, state, instruction, &mut out.facts)?;
-            return Ok(None);
-        }
-        Op::JumpFalse | Op::JumpTrue => {
-            return match register(state, instruction.register_a())? {
-                Val::Boolean | Val::Unset => Ok(None),
-                other => Err(format!("a branch on {other:?}")),
-            };
         }
         Op::DefineArrayElement => {
             super::heap::define_element(state, instruction, &mut out.facts)?;

@@ -3,7 +3,9 @@
 use super::kinds::{Context, INT32, Piece, RANK_INT32, Val, constant, operand, register};
 use oxc_ast::ast::{BinaryOperator as B, UnaryOperator as U};
 use quench_runtime::bytecode::{Op, Operand, OperandKind, Traits, WideInstruction};
-use quench_runtime::staged::{Domain, NegativeZero, NumberOperation, Overflow, numeric};
+use quench_runtime::staged::{
+    Allocation, Domain, NegativeZero, NumberOperation, Overflow, numeric,
+};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
@@ -175,6 +177,18 @@ pub(super) fn value(
     {
         return local(cx, state, instruction);
     }
+    // An array literal is its site's words; an empty object literal an object of its site's class (`Bodies::literals`).
+    match Allocation::decode(instruction, &[]) {
+        Some((_, Allocation::Array { .. })) => return Ok(Val::Array(cx.function, pc as u32)),
+        Some((_, Allocation::Empty)) => {
+            return cx
+                .bodies
+                .literal_class(cx.function, pc)
+                .map(Val::Object)
+                .ok_or_else(|| "an object literal at no site".into());
+        }
+        _ => {}
+    }
     Ok(match instruction.op() {
         Op::LoadConst => constant(cx.program, instruction.constant_index()),
         Op::Move => register(state, instruction.register_b())?,
@@ -185,7 +199,6 @@ pub(super) fn value(
         Op::IncDec => inc_dec(state, instruction)?,
         Op::Binary => binary(cx, pc, instruction, state)?,
         Op::LoadThis => cx.this.clone(),
-        Op::MakeArray => Val::Array(cx.function, pc as u32),
         _ => host_value(cx, state, instruction)?,
     })
 }
@@ -219,6 +232,7 @@ fn load_name(cx: &Context<'_>, instruction: WideInstruction) -> Result<Val, Stri
     match cx.program.atoms.get(instruction.atom_index() as usize) {
         Some("process") => Ok(Val::Process),
         Some("console") => Ok(Val::Console),
+        Some("Math") => Ok(Val::Math),
         name => Err(format!("the global {name:?}")),
     }
 }
@@ -233,7 +247,14 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
     let base = match base.register_index() {
         Some(register) => super::kinds::register(state, register)?,
         None if base == quench_runtime::bytecode::FieldBase::THIS => cx.this.clone(),
-        None => return Err("a field of no register".into()),
+        // A local base (a local read fused into the lookup): the frame's local, past its registers.
+        None => match base.local_index() {
+            Some(slot) => state
+                .get(cx.registers + usize::from(slot))
+                .cloned()
+                .ok_or("a local past the frame")?,
+            None => return Err("a field of no register".into()),
+        },
     };
     if base.is_pointer() {
         return super::heap::load_field(cx, &base, atom);
@@ -244,6 +265,13 @@ fn field(cx: &Context<'_>, instruction: WideInstruction, state: &[Val]) -> Resul
         (Val::Closure(function), _) => cx
             .facts
             .static_field(function, atom)
+            .map_or(Val::Unset, |(_, kind)| kind.clone()),
+        // A field the program stored on `Math`, nothing before its store is joined; an intrinsic no store writes
+        // (`Math.floor`) has no place, so its read declines where it is emitted (`Emitter::static_place`).
+        (Val::Math, _) => cx
+            .facts
+            .record(&Val::Math)
+            .and_then(|record| cx.facts.static_field(record, atom))
             .map_or(Val::Unset, |(_, kind)| kind.clone()),
         // A base no round has solved yet (an element before its definitions are joined).
         (Val::Unset, _) => Val::Unset,
@@ -387,6 +415,15 @@ fn unary(operator: u32, operand: Val) -> Result<Val, String> {
         (Val::Argument, op) if op == U::UnaryPlus as u32 => Ok(Val::Number),
         (value, op) if op == U::UnaryPlus as u32 && value.rank().is_some() => Ok(value),
         (value, op) if op == U::UnaryNegation as u32 && value.rank().is_some() => Ok(Val::Number),
+        // `~` of an int32 is an int32 (ToInt32 is the identity on it): `-x - 1` over its range.
+        (value, op)
+            if op == U::BitwiseNot as u32
+                && value.rank() == Some(RANK_INT32)
+                && !matches!(value, Val::Wrapped(_)) =>
+        {
+            let range = value.range().unwrap_or(IntRange::FULL);
+            Ok(IntRange::bounds(-range.max - 1, -range.min - 1).map_or(INT32, Val::Int))
+        }
         (value, op) => Err(format!("unary operator {op} of {value:?}")),
     }
 }

@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 848
+# total 842
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -508,19 +508,14 @@
 ../../quench/src/aot/residual/emit.rs op:LoadThis 1
 ../../quench/src/aot/residual/heap.rs op:Construct 1
 ../../quench/src/aot/residual/heap.rs op:JumpBinaryFalse 1
-../../quench/src/aot/residual/heap.rs op:SetThisField 1
 ../../quench/src/aot/residual/kinds.rs op:Call 1
 ../../quench/src/aot/residual/kinds.rs op:Construct 1
 ../../quench/src/aot/residual/kinds.rs op:DefineArrayElement 1
 ../../quench/src/aot/residual/kinds.rs op:Jump 1
 ../../quench/src/aot/residual/kinds.rs op:JumpBinaryFalse 1
-../../quench/src/aot/residual/kinds.rs op:JumpFalse 1
-../../quench/src/aot/residual/kinds.rs op:JumpTrue 1
 ../../quench/src/aot/residual/kinds.rs op:LoadConst 1
 ../../quench/src/aot/residual/kinds.rs op:MakeClosure 2
 ../../quench/src/aot/residual/kinds.rs op:Return 2
-../../quench/src/aot/residual/kinds.rs op:SetField 1
-../../quench/src/aot/residual/kinds.rs op:SetThisField 1
 ../../quench/src/aot/residual/ops.rs op:Binary 1
 ../../quench/src/aot/residual/ops.rs op:GetField 1
 ../../quench/src/aot/residual/ops.rs op:GetIndex 1
@@ -530,7 +525,6 @@
 ../../quench/src/aot/residual/ops.rs op:LoadConst 2
 ../../quench/src/aot/residual/ops.rs op:LoadName 1
 ../../quench/src/aot/residual/ops.rs op:LoadThis 1
-../../quench/src/aot/residual/ops.rs op:MakeArray 1
 ../../quench/src/aot/residual/ops.rs op:Move 1
 ../../quench/src/aot/residual/ops.rs op:Unary 1
 ../../quench/src/aot/residual/union.rs op:GetField 1

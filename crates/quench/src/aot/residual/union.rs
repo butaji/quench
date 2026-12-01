@@ -175,6 +175,7 @@ pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
         *part == Val::Unset
             || (part.rank().is_some() && part.rank() == whole.rank())
             || (part.is_pointer() && whole.is_pointer())
+            || (part.whole() && part == whole)
     })
 }
 

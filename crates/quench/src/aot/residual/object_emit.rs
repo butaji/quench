@@ -96,6 +96,22 @@ impl Emitter<'_, '_> {
                     ..ClosedPlans::default()
                 });
             }
+            // An empty object literal is an object of its site's class (`Bodies::literal_class`), allocated as a
+            // construction's is; its definitions then write its fields' places.
+            Some((_, Allocation::Empty)) => {
+                let class = self
+                    .module
+                    .analysis
+                    .bodies
+                    .literal_class(self.index, pc)
+                    .ok_or("an object literal at no site")?;
+                let allocated = self.allocate(pc, self.module.analysis.object_bytes(class));
+                self.tag(allocated, class);
+                return Ok(ClosedPlans {
+                    allocated: Some(allocated),
+                    ..ClosedPlans::default()
+                });
+            }
             Some(_) => return Ok(ClosedPlans::default()),
             None => {}
         }

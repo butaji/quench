@@ -437,6 +437,8 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 operation,
                 domain,
             },
+            // `~` of an int32 (`ops::unary` defines no other) is the row as decoded.
+            NumberOperation::BitwiseNot { .. } if int => decoded,
             _ => return Ok(ClosedPlans::default()),
         };
         Ok(ClosedPlans {

@@ -359,7 +359,7 @@ impl Traits {
     pub(crate) const UNCONDITIONAL_JUMP: Self = Self(1 << 40, 0);
     /// An op that jumps to its `JumpTarget` when its register A is truthy, falling through otherwise: the
     /// opposite test of `JUMPS_ON_FALSE`, one polarity of a conditional branch. Tagged: `JumpTrue`.
-    pub(crate) const JUMPS_ON_TRUE: Self = Self(1 << 41, 0);
+    pub const JUMPS_ON_TRUE: Self = Self(1 << 41, 0);
     /// An op that ends its activation, returning its register A. Tagged: `Return`.
     pub(crate) const RETURN_VALUE: Self = Self(1 << 42, 0);
     /// An op that suspends its activation (`await`, `yield`). Tagged: `Await`, `Yield`.
@@ -574,6 +574,11 @@ impl Traits {
     /// `FIELD_STORE_STRICT`. Names for the store roles the rows carry, not traits of their own.
     pub(crate) const FIELD_STORE: Self = Self::SLOPPY_STORE.union(Self::STRICT_STORE);
     pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
+    /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
+    /// instance's field definition (`FIELD_DEFINE`, to field B's register).
+    pub const OWN_FIELD_WRITE: Self = Self::FIELD_STORE.union(Self::FIELD_DEFINE);
+    /// A conditional branch on register A's truthiness, of either polarity (`JUMPS_ON_TRUE` names which).
+    pub const TRUTHINESS_JUMP: Self = Self::JUMPS_ON_FALSE.union(Self::JUMPS_ON_TRUE);
     pub(crate) const FIELD_STORE_STRICT: Self = Self::STRICT_STORE;
     /// A binary operation whose arithmetic operator the operand's `binary_operator` names (`Binary`,
     /// `NumericAdd`, `NumericMultiply`).

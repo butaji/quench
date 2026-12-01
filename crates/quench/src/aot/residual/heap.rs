@@ -5,7 +5,7 @@
 //! objects it allocates, which die when it returns (`mark_regions`).
 use super::kinds::{Call, Context, FunctionKinds, Val, operand, register};
 use oxc_ast::ast::BinaryOperator as B;
-use quench_runtime::bytecode::{ConstructArguments, Op, WideInstruction};
+use quench_runtime::bytecode::{ConstructArguments, Op, Traits, WideInstruction};
 
 /// The bytes of an object field: a word, whatever its kind (the sealed record rows' own).
 pub(super) use quench_runtime::staged::sealed::FIELD_BYTES;
@@ -36,14 +36,15 @@ pub(super) struct Facts {
 }
 
 impl Facts {
-    pub(super) fn new(functions: usize) -> Self {
+    /// The facts of a program of `functions` functions and `classes` classes (`Bodies::classes`), before any store.
+    pub(super) fn new(functions: usize, classes: usize) -> Self {
         Self {
             parents: vec![None; functions],
             env: vec![Vec::new(); functions],
-            classes: vec![Vec::new(); functions],
-            methods: vec![Vec::new(); functions],
+            classes: vec![Vec::new(); classes],
+            methods: vec![Vec::new(); classes],
             arrays: Vec::new(),
-            statics: vec![Vec::new(); functions],
+            statics: vec![Vec::new(); functions + 1],
         }
     }
 
@@ -77,6 +78,16 @@ impl Facts {
         match fields.iter_mut().find(|(field, _)| *field == atom) {
             Some((_, kind)) => *kind = kind.join(value),
             None => fields.push((atom, value.clone())),
+        }
+    }
+
+    /// The static record of a value the build holds whole whose own fields the program stores: a closure's (its
+    /// function index), or `Math`'s (the one past every function).
+    pub(super) fn record(&self, value: &Val) -> Option<u32> {
+        match value {
+            Val::Closure(function) => Some(*function),
+            Val::Math => Some(self.statics.len() as u32 - 1),
+            _ => None,
         }
     }
 
@@ -187,10 +198,24 @@ fn store_target(
     state: &[Val],
     instruction: WideInstruction,
 ) -> Result<Val, String> {
-    if instruction.op() == Op::SetThisField {
-        return Ok(cx.this.clone());
+    match written_object(instruction) {
+        Some(object) => register(state, object),
+        None => Ok(cx.this.clone()),
     }
-    register(state, instruction.register_b())
+}
+
+/// The register of the object a named field write writes, `None` for `this`: a store with no receiver register
+/// writes `this`; a definition's object, as a store's, is field B's register.
+pub(super) fn written_object(
+    instruction: WideInstruction,
+) -> Option<quench_runtime::bytecode::Register> {
+    match (
+        instruction.op().field_store(),
+        instruction.field_store_register(),
+    ) {
+        (Some(_), None) => None,
+        _ => Some(instruction.register_b()),
+    }
 }
 
 /// Joins a field store's value into its class's field.
@@ -215,7 +240,11 @@ pub(super) fn store_field(
         {
             return Err("a store of a closure's prototype".into());
         }
-        Val::Closure(function) => facts.store_static(function, instruction.atom_index(), &value),
+        target @ (Val::Closure(_) | Val::Math) => {
+            if let Some(record) = facts.record(&target) {
+                facts.store_static(record, instruction.atom_index(), &value)
+            }
+        }
         Val::Unset | Val::Null => {}
         other => return Err(format!("a field store to {other:?}")),
     }
@@ -304,6 +333,17 @@ pub(super) fn narrowed(
     instruction: WideInstruction,
     taken: bool,
 ) -> Option<Vec<Val>> {
+    // A truthiness branch the register's kind decides follows its one edge (`Val::truth`).
+    let traits = instruction.op().traits();
+    if traits.has(Traits::TRUTHINESS_JUMP) {
+        let truth = register(state, instruction.register_a())
+            .ok()
+            .and_then(|kind| kind.truth());
+        return match truth {
+            Some(truth) if (truth == traits.has(Traits::JUMPS_ON_TRUE)) != taken => None,
+            _ => Some(state.to_vec()),
+        };
+    }
     let mut state = state.to_vec();
     if instruction.op() != Op::JumpBinaryFalse {
         return Some(state);

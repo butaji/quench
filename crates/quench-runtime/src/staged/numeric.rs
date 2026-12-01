@@ -961,6 +961,7 @@ fn bitwise_not<S: NumericStage, F: NumericFrame<S>>(
         );
     };
     let all_ones = stage.i32_constant(-1);
+    // `~x` is `-1 - x`, an int32 for every int32 `x` (its extremes map onto each other) and never `-0`: no test.
     int_arithmetic_result(
         stage,
         frame,
@@ -968,7 +969,7 @@ fn bitwise_not<S: NumericStage, F: NumericFrame<S>>(
         all_ones,
         value,
         NumberArithmetic::Subtract,
-        LEAVES,
+        (Overflow::Impossible, NegativeZero::Ignore),
         miss,
     )
 }

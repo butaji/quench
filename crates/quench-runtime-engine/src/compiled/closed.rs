@@ -153,6 +153,9 @@ pub struct ClosedPlans {
     /// The definite-initialization fact of the running function (`bytecode::Initialized`), proven at the edge:
     /// a checked local row on a slot it holds is the plain row (`Operation::initialized`), with no test.
     pub initialized: Option<quench_runtime::bytecode::InitializedSlot>,
+    /// The Static truthiness of a conditional jump's register (a value the build holds whole, as `undefined` or
+    /// a closure): the jump is decided (`Operation::decided`), with no test.
+    pub truth: Option<bool>,
     /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
     /// stack slot, by the literal's lifetime): the row's allocation is that word (`Frame::allocate_value`).
     pub allocated: Option<ir::Value>,
@@ -516,6 +519,18 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             FieldAt::Sealed(_) => None,
         }
     }
+    /// A local base (a local read fused into the lookup) is the address the caller's frame slot holds.
+    fn local_base(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        slot: u16,
+        _miss: ir::Block,
+    ) -> Option<ir::Value> {
+        match self.homes.local_load(stage.builder, slot)? {
+            (word, Rep::Word) => Some(word),
+            _ => None,
+        }
+    }
     /// A binary64 place takes the Number word of an int32 or binary64 register.
     fn stored_number(
         &mut self,
@@ -689,7 +704,7 @@ pub fn step(
         Some(Decoder::Call) => plans.call,
         Some(Decoder::Generic) => plans.generic || plans.number.is_some(),
         Some(Decoder::Value) => plans.number.is_some(),
-        Some(Decoder::Names | Decoder::Local) => plans.environment,
+        Some(Decoder::Names | Decoder::Local) => plans.environment || plans.store.is_some(),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
         Some(Decoder::Element) => plans.element_read.is_some(),
         _ => false,
@@ -706,7 +721,12 @@ pub fn step(
         ),
         _ => staged::Operation::<ir::Value, EmitProof>::decode(instruction, context),
     };
-    let Some(operation) = decoded.map(|operation| operation.initialized(plans.initialized)) else {
+    let Some(operation) = decoded.map(|operation| {
+        operation
+            .initialized(plans.initialized)
+            .defined(&plans)
+            .decided(plans.truth)
+    }) else {
         return Ok(None);
     };
     let mut stage = Emit {

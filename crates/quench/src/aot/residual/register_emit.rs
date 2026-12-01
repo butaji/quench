@@ -106,7 +106,7 @@ struct Registers<'v> {
     pointer: ir::Type,
     /// The function's registers: its environment locals are the frame slots past them.
     registers: usize,
-    /// The register holding a closure whose static record a field step reads or writes, and that record's
+    /// The home (a register, or a local past them) holding a closure whose static record a field step reads or writes, and that record's
     /// address: the closure's word for the row (`Emitter::statics`).
     record: Option<(usize, ir::Value)>,
 }
@@ -184,6 +184,9 @@ impl Homes for Registers<'_> {
         slot: u16,
     ) -> Option<(ir::Value, Rep)> {
         let at = self.registers + usize::from(slot);
+        if let Some((_, record)) = self.record.filter(|(home, _)| *home == at) {
+            return Some((record, Rep::Word));
+        }
         match rep_of(read_slot(builder, self.vars, at, self.before.get(at)?)) {
             (Some(value), rep) => Some((value, rep)),
             (None, _) => Some((code::constant(builder, self.pointer, 0), Rep::Static)),
