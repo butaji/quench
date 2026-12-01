@@ -154,7 +154,7 @@ const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_deferred
 fn quench_engine_vm_execution_mode(this: &Vm) -> ExecutionMode { <Vm as CompiledVm4>::execution_mode(this) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_execution_mode = quench_engine_vm_execution_mode;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> () { <Vm as CompiledAheadImagesVm>::load_ahead_images(this, images) }
+fn quench_engine_vm_load_ahead_images(this: &mut Vm, images: AheadImages) -> () { <Vm as CompiledAheadLanesVm>::load_ahead_images(this, images) }
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_load_ahead_images = quench_engine_vm_load_ahead_images;
 #[unsafe(no_mangle)]
 fn quench_engine_vm_set_execution_mode(this: &mut Vm, mode: ExecutionMode) -> () { <Vm as CompiledVm4>::set_execution_mode(this, mode) }

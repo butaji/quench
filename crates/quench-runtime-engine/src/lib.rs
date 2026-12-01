@@ -141,6 +141,7 @@ pub(crate) mod engine_prelude {
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm;
     pub use crate::compiled::lane_compile::CompiledLaneCompileVm2;
     pub use crate::compiled::ahead_images::CompiledAheadImagesVm;
+    pub use crate::compiled::ahead_images::CompiledAheadLanesVm;
     pub use crate::compiled::wasm_table_ops_stage::CompiledWasmTableOpsStageVm;
     pub use crate::compiled::instance_context::CompiledInstanceContextVm;
     pub use crate::compiled::lane_body_run::CompiledLaneBodyRunVm;
@@ -172,6 +173,7 @@ pub(crate) mod ext_traits {
     pub use crate::compiled::DirectTierEntryOps1 as _;
     pub use crate::compiled::ahead_images::AheadImagesOps1 as _;
     pub use crate::compiled::ahead_images::CompiledAheadImagesVm as _;
+    pub use crate::compiled::ahead_images::CompiledAheadLanesVm as _;
     pub use crate::compiled::base_body::LaneMethodOps2 as _;
     pub use crate::compiled::base_body::LaneMethodOps3 as _;
     pub use crate::compiled::base_body::CompiledBaseBodyVm as _;
