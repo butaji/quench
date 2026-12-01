@@ -449,6 +449,17 @@ impl FunctionCompiler<'_, '_> {
         self.patch_to(end_edge, end);
     }
 
+    /// Closes the loop's iterator, held in the local `iterator`, awaiting the close when the
+    /// loop's values are awaited.
+    fn close_loop_iterator(&mut self, iterator: Atom, await_values: bool) {
+        let close_iterator = self.load_atom(iterator);
+        let close_result = self.close_iterator(close_iterator);
+        if await_values {
+            let awaited = self.reg();
+            self.emit(Op::Await, awaited, close_result, 0, 0);
+        }
+    }
+
     fn emit_iterator_close_on_abrupt(
         &mut self,
         iterator: Atom,
@@ -471,12 +482,7 @@ impl FunctionCompiler<'_, '_> {
         let with_depth = self.with_depth;
 
         self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        let close_iterator = self.load_atom(iterator);
-        let close_result = self.close_iterator(close_iterator);
-        if await_values {
-            let awaited = self.reg();
-            self.emit(Op::Await, awaited, close_result, 0, 0);
-        }
+        self.close_loop_iterator(iterator, await_values);
         let close_end = self.code.len() as u32;
         let close_ok = self.emit(Op::Jump, 0, 0, 0, 0);
         let close_error = self.code.len() as u32;
@@ -499,12 +505,7 @@ impl FunctionCompiler<'_, '_> {
             let return_atom = self.hidden_local("\0quench:for-of-body-return");
             let return_target = self.code.len() as u32;
             self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-            let close_iterator = self.load_atom(iterator);
-            let close_result = self.close_iterator(close_iterator);
-            if await_values {
-                let awaited = self.reg();
-                self.emit(Op::Await, awaited, close_result, 0, 0);
-            }
+            self.close_loop_iterator(iterator, await_values);
             // This loop has closed. Compile the original return through the
             // remaining loop/finally owners, as for an explicit return statement.
             let closure = self.iterator_closures.pop().expect("loop cleanup owner");
