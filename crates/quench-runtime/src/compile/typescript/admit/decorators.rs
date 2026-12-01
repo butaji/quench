@@ -162,7 +162,20 @@ impl<'a> Admit<'a, '_> {
             .drain(..)
             .map(|decorator| decorator.expression)
             .collect();
-        let metadata = match method.kind {
+        let metadata = self.method_metadata(method);
+        Some(Decoration {
+            is_static: method.r#static,
+            key: static_key(&method.key),
+            has_descriptor: true,
+            decorators,
+            parameters,
+            metadata,
+        })
+    }
+
+    /// A method's metadata: the types its kind's accessor or function declares.
+    fn method_metadata(&mut self, method: &MethodDefinition<'a>) -> Vec<(&'static str, Runtime)> {
+        match method.kind {
             MethodDefinitionKind::Get => vec![(
                 "design:type",
                 self.serialize(
@@ -188,33 +201,30 @@ impl<'a> Admit<'a, '_> {
                     ("design:paramtypes", types),
                 ]
             }
-            _ => vec![
-                ("design:type", Runtime::Global("Function")),
-                (
-                    "design:paramtypes",
-                    self.parameter_types(&method.value.params),
+            _ => self.function_metadata(method),
+        }
+    }
+
+    /// A function's or method's default metadata: its type, its parameters' and its return's.
+    fn function_metadata(&mut self, method: &MethodDefinition<'a>) -> Vec<(&'static str, Runtime)> {
+        vec![
+            ("design:type", Runtime::Global("Function")),
+            (
+                "design:paramtypes",
+                self.parameter_types(&method.value.params),
+            ),
+            (
+                "design:returntype",
+                self.serialize(
+                    method
+                        .value
+                        .return_type
+                        .as_deref()
+                        .map(|t| &t.type_annotation),
+                    true,
                 ),
-                (
-                    "design:returntype",
-                    self.serialize(
-                        method
-                            .value
-                            .return_type
-                            .as_deref()
-                            .map(|t| &t.type_annotation),
-                        true,
-                    ),
-                ),
-            ],
-        };
-        Some(Decoration {
-            is_static: method.r#static,
-            key: static_key(&method.key),
-            has_descriptor: true,
-            decorators,
-            parameters,
-            metadata,
-        })
+            ),
+        ]
     }
 
     /// A decorated property's decoration: a field, so no descriptor, with its declared type.
