@@ -357,28 +357,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         .pinned_revision
         .clone()
         .ok_or_else(|| "benchmark corpus has no pinned revision".to_string())?;
-    let engine_provenance = engines
-        .iter()
-        .map(|name| {
-            input
-                .engines
-                .iter()
-                .find(|engine| engine.name == *name)
-                .expect("validated engine provenance")
-        })
-        .map(|engine| EngineInput {
-            name: engine.name.clone(),
-            executable: engine.executable.clone(),
-            executable_sha256: engine.executable_sha256.clone(),
-            version: engine.version.clone(),
-            argv: engine.argv.clone(),
-            environment: engine.environment.clone(),
-            inherits_environment: engine.inherits_environment,
-            jit_mode: engine.jit_mode.clone(),
-            jit_proof_command: engine.jit_proof_command.clone(),
-            jit_proof: engine.jit_proof.clone(),
-        })
-        .collect();
+    let engine_provenance = engine_inputs(&input, &engines);
     let host = input.host;
     let analysis_runtime = format!("quench-bench Rust analyzer; {}", host.rustc);
     let report = AnalysisReport {
@@ -443,6 +422,32 @@ pub(crate) fn run(args: &[String]) -> Result<(), String> {
         report.suite
     );
     Ok(())
+}
+
+/// The provenance of each selected engine, in suite order.
+fn engine_inputs(input: &SuiteInput, engines: &[&str]) -> Vec<EngineInput> {
+    engines
+        .iter()
+        .map(|name| {
+            input
+                .engines
+                .iter()
+                .find(|engine| engine.name == *name)
+                .expect("validated engine provenance")
+        })
+        .map(|engine| EngineInput {
+            name: engine.name.clone(),
+            executable: engine.executable.clone(),
+            executable_sha256: engine.executable_sha256.clone(),
+            version: engine.version.clone(),
+            argv: engine.argv.clone(),
+            environment: engine.environment.clone(),
+            inherits_environment: engine.inherits_environment,
+            jit_mode: engine.jit_mode.clone(),
+            jit_proof_command: engine.jit_proof_command.clone(),
+            jit_proof: engine.jit_proof.clone(),
+        })
+        .collect()
 }
 
 fn warn_if_non_release(input: &SuiteInput) {
