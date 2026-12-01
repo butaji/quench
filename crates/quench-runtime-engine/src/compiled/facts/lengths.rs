@@ -439,6 +439,7 @@ impl Model<'_> {
         match (self.typed)(pc) {
             Some(TypedAccess::Length) => true,
             Some(TypedAccess::Store) => numeric_store,
+            Some(TypedAccess::DenseStore) => true,
             None => false,
         }
     }
@@ -477,9 +478,16 @@ impl Model<'_> {
                     completed,
                     Some(Staged::ElementRead { .. } | Staged::ElementReadOperand { .. })
                 ) && (self.dense)(pc))
+                || plain_field_read(instruction)
                 || typed;
         !quiet || self.generic.contains(&pc)
     }
+}
+
+/// Whether `instruction` is a plain named read: a region reads it from a proved data slot or
+/// leaves at its guard (`Lowering::get_field`, `unlowered`), so it never runs a getter in place.
+fn plain_field_read(instruction: WideInstruction) -> bool {
+    super::super::meaning_compiled::is_get_field(instruction) && instruction.result_flags() == 0
 }
 
 #[path = "lengths/index.rs"]

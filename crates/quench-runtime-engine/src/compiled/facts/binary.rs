@@ -127,6 +127,9 @@ fn number_result(
 ) -> Option<Type> {
     let (op, operator) = (instruction.op(), instruction.binary_operator());
     let operands = [instruction.operand_b(), instruction.operand_c()];
+    if let Some(range) = ranges::remainder_range(&ranges::lookup(types, constants), instruction) {
+        return Some(Type::int(range));
+    }
     if let Some(bitwise) = NumberBitwise::from_js_instruction(op, operator) {
         // ToInt32 of any Number runs natively; anything else leaves.
         prove_number(types, operands);

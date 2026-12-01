@@ -370,10 +370,14 @@ impl Lowering<'_, '_> {
                 matches!(array.views, ElementViews::Typed(_))
                     && matches!(array.source, ArraySource::Register(_))
             }
+            TypedAccess::Store if array.writable && array.views == ElementViews::Dense => {
+                return Some(TypedAccess::DenseStore);
+            }
             TypedAccess::Store => {
                 matches!(array.views, ElementViews::Typed(_) | ElementViews::Double)
                     && array.writable
             }
+            TypedAccess::DenseStore => false,
         };
         typed.then_some(access)
     }
