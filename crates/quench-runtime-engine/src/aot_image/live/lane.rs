@@ -27,7 +27,7 @@ pub(crate) fn link_lane_at(
     let (code_out, veneer_out) = out.split_at_mut(code_len + value_bytes);
     let heap_values = place_lane_values(image, vm, &lane.code, code_out)?;
     let bases: Box<[u64]> = live.bases.iter().map(|base| *base as u64).collect();
-    let places = lane_places(image, live, &bases, address + code_len as u64);
+    let places = places_of_lane(image, live, &bases, address + code_len as u64);
     let veneers = veneers_at(address + (code_len + value_bytes) as u64, veneer_out);
     let (code, roots) = link_lane_body(
         image,
@@ -59,7 +59,7 @@ pub(super) fn place_lane_values(
 
 /// The addresses a lane body's symbols resolve to in the live image `live`, whose value table is
 /// at `values`.
-pub(super) fn lane_places<'a>(
+pub(super) fn places_of_lane<'a>(
     image: &AotImage,
     live: &'a LiveImage,
     bases: &'a [u64],
