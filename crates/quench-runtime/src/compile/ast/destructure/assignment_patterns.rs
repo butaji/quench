@@ -28,6 +28,32 @@ impl FunctionCompiler<'_, '_> {
     }
 
     /// Assigns the properties of an object pattern from `value`, then its rest.
+    /// Assigns the shorthand property `property` of an object pattern from `value`'s field of its
+    /// name, through `selected`, and records its name as excluded from the rest.
+    fn assign_shorthand_property(
+        &mut self,
+        property: &oxc_ast::ast::AssignmentTargetPropertyIdentifier<'_>,
+        value: Register,
+        selected: Register,
+        excluded: &mut Vec<Register>,
+    ) {
+        let atom = self.owner.atom(property.binding.name.as_str());
+        let reference = self.prepare_assignment_name(atom);
+        excluded.push(self.literal(Constant::String(property.binding.name.as_str().into())));
+        let cache = self.owner.cache_site();
+        self.emit(
+            Op::GetField,
+            selected,
+            FieldBase::register(value).0,
+            cache,
+            atom,
+        );
+        if let Some(init) = &property.init {
+            self.assign_default_value_named(selected, init, Some(atom));
+        }
+        self.store_assignment_reference(reference, selected);
+    }
+
     fn assign_object_pattern(
         &mut self,
         object: &oxc_ast::ast::ObjectAssignmentTarget<'_>,
@@ -39,23 +65,7 @@ impl FunctionCompiler<'_, '_> {
             let selected = self.reg();
             match property {
                 AssignmentTargetProperty::AssignmentTargetPropertyIdentifier(property) => {
-                    let atom = self.owner.atom(property.binding.name.as_str());
-                    let reference = self.prepare_assignment_name(atom);
-                    excluded.push(
-                        self.literal(Constant::String(property.binding.name.as_str().into())),
-                    );
-                    let cache = self.owner.cache_site();
-                    self.emit(
-                        Op::GetField,
-                        selected,
-                        FieldBase::register(value).0,
-                        cache,
-                        atom,
-                    );
-                    if let Some(init) = &property.init {
-                        self.assign_default_value_named(selected, init, Some(atom));
-                    }
-                    self.store_assignment_reference(reference, selected);
+                    self.assign_shorthand_property(property, value, selected, &mut excluded);
                 }
                 AssignmentTargetProperty::AssignmentTargetPropertyProperty(property) => {
                     let Some((key, excluded_key)) = self.pattern_key(&property.name) else {
