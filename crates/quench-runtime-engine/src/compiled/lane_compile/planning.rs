@@ -11,6 +11,9 @@ mod lowered;
 #[path = "planning/units.rs"]
 mod units;
 use holds::*;
+#[path = "planning/rounds.rs"]
+mod rounds;
+use rounds::*;
 #[path = "planning/publish.rs"]
 mod publish;
 use publish::*;
@@ -411,90 +414,47 @@ impl Vm {
     ) -> LaneBodyOutcome {
         // A refusal noted while the body plans happened in this function (`quench_runtime::fallback`).
         let _focus = quench_runtime::fallback::focus(program, function, entry.unwrap_or(0));
-        let (mut observed, mut looped, mut called, mut arrays) = (None, None, false, Vec::new());
-        let caller;
-        let mut pending = match work {
+        let (pending, round) = match work {
             LaneBodyWork::Start {
                 generic,
                 shrinks,
-                observed: seen,
-                looped: iterations,
-                called: by_bodies,
-                caller: view,
-                arrays: sampled,
-            } => {
-                (observed, looped, called, caller, arrays) =
-                    (seen, iterations, by_bodies, Some(view), sampled.to_vec());
+                observed,
+                looped,
+                called,
+                caller,
+                arrays,
+            } => (
                 (
                     generic.to_vec(),
                     lane_unit::MAX_UNIT_INLINED_INSTRUCTIONS >> shrinks,
-                )
-            }
+                ),
+                Rounds {
+                    entry,
+                    observed,
+                    looped,
+                    called,
+                    caller: Some(caller),
+                    arrays,
+                },
+            ),
             LaneBodyWork::Poll(pending, view) => match self.body_poll_in_lane(program, pending) {
                 Ok(outcome) => return outcome,
-                Err(replan) => {
-                    caller = Some(view);
-                    replan
-                }
+                Err(replan) => (
+                    replan,
+                    Rounds {
+                        entry,
+                        observed: None,
+                        looped: None,
+                        called: false,
+                        caller: Some(view),
+                        arrays: &[],
+                    },
+                ),
             },
         };
-        // A plan again after its code was too large starts at once, from the background
-        // thread's result as from the calling thread's; code the thread compiled at once (or
-        // the calling thread, without one) publishes at once.
-        loop {
-            let (generic, budget) = pending;
-            // A function with an ahead-of-time body takes it where a first compile would.
-            // One the image's body repaid the optimizing compile for (`LaneView::optimize_due`) compiles instead.
-            if let Some(unit) = super::admission::ahead_unit(function)
-                && !caller.is_some_and(|view| view.optimize_due())
-                && let Some(published) =
-                    self.install_ahead_body(unit, program, function, entry, &generic)
-            {
-                if let Some(view) = caller {
-                    view.note_compile_level(
-                        true,
-                        super::ahead_images::ahead_quick_ir(
-                            self.programs.tiers(),
-                            program,
-                            function,
-                        ),
-                    );
-                }
-                return LaneBodyOutcome::Published(published);
-            }
-            let direct = direct(self);
-            let started = match self.start_lane_method(
-                program,
-                function,
-                targets,
-                trips,
-                captures,
-                &direct,
-                &generic,
-                budget,
-                entry,
-                (observed, looped),
-                called,
-                caller.expect("a started body names its view"),
-                &arrays,
-            ) {
-                Ok(started) => started,
-                Err(Unstarted::Installed(published)) => {
-                    return LaneBodyOutcome::Published(published);
-                }
-                Err(Unstarted::Unpaid) => return LaneBodyOutcome::Unpaid,
-                Err(Unstarted::Base) => return LaneBodyOutcome::Base,
-                Err(Unstarted::Short) => return LaneBodyOutcome::Short,
-                Err(Unstarted::Declined) => return LaneBodyOutcome::Declined,
-            };
-            // The plan's IR and lowering state, tens of megabytes for the largest bodies, are
-            // gone; their pages go back instead of staying this thread's.
-            quench_alloc::release_empty_pages();
-            match self.body_poll_in_lane(program, Box::new(started)) {
-                Ok(outcome) => return outcome,
-                Err(replan) => pending = replan,
-            }
-        }
+        self.plan_rounds(
+            program, function, targets, trips, captures, direct, pending, round,
+        )
     }
     /// What a pending body's compile came to, or the feedback and budget to plan it again with
     /// where its code needed more memory than a body may take: half the inlining.
