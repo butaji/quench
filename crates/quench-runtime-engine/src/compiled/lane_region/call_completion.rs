@@ -47,6 +47,16 @@ impl Lowering<'_, '_> {
                 || number_domains::target_representation(ty) == Representation::Tagged)
     }
 
+    /// The native return's word in `returned` as the join takes it: a Float64 result is a number's known value.
+    fn returned_join_value(&mut self, returned: ir::Block, float: bool) -> ir::Value {
+        let word = self.builder.block_params(returned)[0];
+        if float {
+            emit_known_number(&mut self.builder, word)
+        } else {
+            word
+        }
+    }
+
     /// Joins a direct call's native return and its helper's completion, both continuing with the call's result in the
     /// representation `ty` takes. The native return's word is the callee's, which its summary types, so it is only
     /// decoded; the helper's completion tests the result on its own path, from a copy of the state. Continues in the join,
@@ -79,12 +89,7 @@ impl Lowering<'_, '_> {
         self.goto(join, &[helper_value]);
         self.effects.reentries.push(returned);
         self.builder.switch_to_block(returned);
-        let word = self.builder.block_params(returned)[0];
-        let native = if float {
-            emit_known_number(&mut self.builder, word)
-        } else {
-            word
-        };
+        let native = self.returned_join_value(returned, float);
         self.goto(join, &[native]);
         self.builder.switch_to_block(join);
         param

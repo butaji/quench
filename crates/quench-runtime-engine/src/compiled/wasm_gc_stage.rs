@@ -257,6 +257,17 @@ impl WasmGc for Emitter<'_, '_> {
 }
 
 impl Emitter<'_, '_> {
+    /// The base of the Wasm GC record range the context names, loaded trusted.
+    fn gc_record_base(&mut self) -> ir::Value {
+        let context = self.body.core.context;
+        self.raw_load(
+            Lane::I64,
+            MemFlagsData::trusted(),
+            context,
+            CONTEXT_WASM_GC_RECORDS,
+        )
+    }
+
     /// The address of a field of `reference`, a Wasm GC record: `address` gives it from the record's
     /// payload, inline where the record range is made (`base` nonzero) and the reference names a
     /// record; otherwise the `field_slot` callout answers.
@@ -267,12 +278,7 @@ impl Emitter<'_, '_> {
         address: impl FnOnce(&mut Self, ir::Value) -> ir::Value,
     ) -> ir::Value {
         let context = self.body.core.context;
-        let base = self.raw_load(
-            Lane::I64,
-            MemFlagsData::trusted(),
-            context,
-            CONTEXT_WASM_GC_RECORDS,
-        );
+        let base = self.gc_record_base();
         let (checked, inline, callout, join) = (
             self.new_block(),
             self.new_block(),

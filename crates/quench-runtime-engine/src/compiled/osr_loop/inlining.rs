@@ -419,6 +419,18 @@ impl<'c, 'a> Emission<'c, 'a> {
         Some(())
     }
 
+    /// The parts a callee instruction runs as: the instruction itself where it completes or sets no `this` field,
+    /// else its parts as `this` field stores.
+    fn callee_parts(&self, instruction: WideInstruction) -> Vec<WideInstruction> {
+        let completes =
+            quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
+        if completes {
+            vec![instruction]
+        } else {
+            inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction])
+        }
+    }
+
     /// A callee instruction as the region runs it (`unfold::into`): a fused read stored into a `this` field as its
     /// parts, a capture read as the entry's snapshot of it.
     fn callee_instruction(
@@ -432,13 +444,7 @@ impl<'c, 'a> Emission<'c, 'a> {
             pc: callee_pc as u32,
         };
         let set = view.frame_mask(callee_pc)?;
-        let completes =
-            quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
-        let parts = if completes {
-            vec![instruction]
-        } else {
-            inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction])
-        };
+        let parts = self.callee_parts(instruction);
         let register = |register: Register| view.register(register);
         let target = |target: u32| view.target(target);
         let frame = unfold::Frame {

@@ -549,15 +549,28 @@ impl Lowering<'_, '_> {
         } else {
             return None;
         };
+        if self.binary_operands_unproven(state, instruction, compare_jump) {
+            return None;
+        }
+        Some(operands)
+    }
+
+    /// Whether a binary step's operands are not all proved Numbers. Its operands may also be constants, fields or
+    /// locals: a string constant would concatenate, a field read run a getter.
+    fn binary_operands_unproven(
+        &self,
+        state: &State,
+        instruction: WideInstruction,
+        compare_jump: bool,
+    ) -> bool {
+        use quench_runtime::staged::meaning::{Meaning, means};
         let typed = |register: Register| {
             state
                 .values
                 .get(usize::from(register))
                 .map_or(Type::ANY, |fact| fact.value.ty)
         };
-        // A binary step's operands may also be constants, fields or locals: a string constant
-        // would concatenate, a field read run a getter.
-        if (compare_jump || means(instruction, Meaning::NumericBinary))
+        (compare_jump || means(instruction, Meaning::NumericBinary))
             && ![instruction.operand_b(), instruction.operand_c()]
                 .into_iter()
                 .all(|operand| {
@@ -568,10 +581,6 @@ impl Lowering<'_, '_> {
                     )
                     .is_subtype(Type::NUMBER)
                 })
-        {
-            return None;
-        }
-        Some(operands)
     }
 
     /// Forgets every construction readiness from here (`ConstructReady`).

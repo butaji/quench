@@ -596,6 +596,28 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The tagged view a join of `current` and `incoming` keeps: the same view, else a variable where both views are
+    /// current and the join is tagged or a later use reads the tagged view, else none.
+    fn joined_tagged_view(
+        &mut self,
+        current: RegisterFact,
+        incoming: RegisterFact,
+        representation: Representation,
+        (index, pc): (usize, usize),
+    ) -> TaggedView {
+        if current.tagged == incoming.tagged {
+            current.tagged
+        } else if current.tagged.current()
+            && incoming.tagged.current()
+            && (representation == Representation::Tagged
+                || self.demand_from(pc + 1, index).tagged())
+        {
+            TaggedView::Variable
+        } else {
+            TaggedView::Unavailable
+        }
+    }
+
     /// The fact of register `index` past a join of `state`'s with the `incoming` one that differs. Whether a fact
     /// describes the join; where none does, the region is invalid.
     pub(super) fn join_register(
@@ -624,17 +646,7 @@ impl Lowering<'_, '_> {
             return false;
         };
         // A tagged view no later use reads is dropped (`demand`): a leave rebuilds it from the unboxed view.
-        fact.tagged = if current.tagged == incoming.tagged {
-            current.tagged
-        } else if current.tagged.current()
-            && incoming.tagged.current()
-            && (representation == Representation::Tagged
-                || self.demand_from(pc + 1, index).tagged())
-        {
-            TaggedView::Variable
-        } else {
-            TaggedView::Unavailable
-        };
+        fact.tagged = self.joined_tagged_view(current, incoming, representation, (index, pc));
         state.values[index] = fact;
         true
     }

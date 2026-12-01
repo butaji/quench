@@ -484,6 +484,19 @@ impl<'a, 'f> Lowering<'a, 'f> {
             emit_js_guard(&mut self.builder, object, exit);
             self.refine_object_family(state, bits);
         }
+        self.conform_object_shape(state, target, register, ty);
+    }
+
+    /// Proves the exact shape of `ty` for the object in `register` on the edge to `target`, where the register's
+    /// fact is not already a subtype of it. The owner's header is read once, under the edge's guard.
+    fn conform_object_shape(
+        &mut self,
+        state: &mut State,
+        target: usize,
+        register: Register,
+        ty: Type,
+    ) {
+        let index = usize::from(register);
         if let Some(shape) = ty.object_shape()
             && !state.values[index].value.ty.is_subtype(ty)
         {
