@@ -1,28 +1,36 @@
 use super::*;
 use crate::{Engine, ResidualProgram, test_host::TestHost};
 use std::{cell::RefCell, rc::Rc};
+#[path = "api_native_tests/callback_reentry.rs"]
 mod callback_reentry;
+#[path = "api_native_tests/captured_environments.rs"]
 mod captured_environments;
+#[path = "api_native_tests/descriptors_and_calls.rs"]
 mod descriptors_and_calls;
+#[path = "api_native_tests/host_state.rs"]
 mod host_state;
+#[path = "api_native_tests/lazy_groups.rs"]
 mod lazy_groups;
+#[path = "api_native_tests/module_graphs.rs"]
 mod module_graphs;
+#[path = "api_native_tests/snapshots_and_views.rs"]
 mod snapshots_and_views;
+#[path = "api_native_tests/startup_intrinsics.rs"]
 mod startup_intrinsics;
+#[path = "api_native_tests/value_operations.rs"]
 mod value_operations;
 use callback_reentry::*;
 use captured_environments::*;
 use descriptors_and_calls::*;
 use host_state::*;
-use lazy_groups::*;
 use module_graphs::*;
 use snapshots_and_views::*;
-use startup_intrinsics::*;
 use value_operations::*;
 
 fn probe(c: &mut NativeContext<'_>, _: RootId, _: &[RootId]) -> Result<RootId, RootedError> {
     Ok(c.number(42.0))
 }
+#[path = "api_native_tests/split_host.rs"]
 mod split_host;
 
 #[test]

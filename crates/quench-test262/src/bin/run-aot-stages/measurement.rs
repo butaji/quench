@@ -54,6 +54,78 @@ pub fn run_with_tree(
     )
 }
 
+/// The `/usr/bin/time` command that runs `program` with `arguments`, its output going to
+/// `stdout` and `stderr` and its resource report to `resources`; `empty_environment` clears the
+/// environment and runs it from `/`.
+fn resource_command(
+    program: &Path,
+    arguments: &[String],
+    stdout: &Path,
+    stderr: &Path,
+    resources: &Path,
+    empty_environment: bool,
+) -> Result<Command, String> {
+    let mut command = Command::new("/usr/bin/time");
+    if cfg!(target_os = "macos") {
+        command.arg("-l");
+    } else if cfg!(target_os = "linux") {
+        command.arg("-v");
+    } else {
+        return Err("AOT stage measurements support macOS and Linux".into());
+    }
+    command
+        .arg("-o")
+        .arg(resources)
+        .arg(program)
+        .args(arguments)
+        .stdout(Stdio::from(
+            File::create(stdout).map_err(|e| e.to_string())?,
+        ))
+        .stderr(Stdio::from(
+            File::create(stderr).map_err(|e| e.to_string())?,
+        ));
+    #[cfg(unix)]
+    command.process_group(0);
+    if empty_environment {
+        command.env_clear().current_dir("/");
+    }
+    Ok(command)
+}
+
+/// The exit status of `child`: `status` when it has finished, else the status after killing its
+/// process group (or the child, where there are no groups).
+fn finish_child(
+    child: &mut std::process::Child,
+    status: Option<std::process::ExitStatus>,
+) -> Result<std::process::ExitStatus, String> {
+    if let Some(status) = status {
+        return Ok(status);
+    }
+    // SAFETY: the child created its own process group with this PID. The
+    // unreaped child still owns that identifier; no unrelated group is hit.
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    #[cfg(not(unix))]
+    child.kill().map_err(|e| e.to_string())?;
+    child.wait().map_err(|e| e.to_string())
+}
+
+/// The maximum resident set size in bytes that the `/usr/bin/time` report in `text` gives.
+fn resident_bytes_of(text: &str) -> Option<u64> {
+    if cfg!(target_os = "macos") {
+        text.lines()
+            .find(|line| line.contains("maximum resident set size"))
+            .and_then(|line| line.split_whitespace().next()?.parse::<u64>().ok())
+    } else {
+        text.lines()
+            .find(|line| line.contains("Maximum resident set size (kbytes):"))
+            .and_then(|line| line.split_once(':')?.1.trim().parse::<u64>().ok())
+            .and_then(|value| value.checked_mul(BYTES_PER_KIBIBYTE))
+    }
+}
+
 fn run_observed(
     program: &Path,
     arguments: &[String],
@@ -66,30 +138,14 @@ fn run_observed(
     let stdout = directory.join(format!("{label}.stdout"));
     let stderr = directory.join(format!("{label}.stderr"));
     let resources = directory.join(format!("{label}.resources"));
-    let mut command = Command::new("/usr/bin/time");
-    if cfg!(target_os = "macos") {
-        command.arg("-l");
-    } else if cfg!(target_os = "linux") {
-        command.arg("-v");
-    } else {
-        return Err("AOT stage measurements support macOS and Linux".into());
-    }
-    command
-        .arg("-o")
-        .arg(&resources)
-        .arg(program)
-        .args(arguments)
-        .stdout(Stdio::from(
-            File::create(&stdout).map_err(|e| e.to_string())?,
-        ))
-        .stderr(Stdio::from(
-            File::create(&stderr).map_err(|e| e.to_string())?,
-        ));
-    #[cfg(unix)]
-    command.process_group(0);
-    if empty_environment {
-        command.env_clear().current_dir("/");
-    }
+    let mut command = resource_command(
+        program,
+        arguments,
+        &stdout,
+        &stderr,
+        &resources,
+        empty_environment,
+    )?;
     let mut observer = if sample_tree {
         Some(process_tree::Monitor::prepare()?)
     } else {
@@ -102,32 +158,11 @@ fn run_observed(
     }
     let status = child.wait_timeout(timeout).map_err(|e| e.to_string())?;
     let timed_out = status.is_none();
-    let status = if let Some(status) = status {
-        status
-    } else {
-        // SAFETY: the child created its own process group with this PID. The
-        // unreaped child still owns that identifier; no unrelated group is hit.
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(-(child.id() as i32), libc::SIGKILL);
-        }
-        #[cfg(not(unix))]
-        child.kill().map_err(|e| e.to_string())?;
-        child.wait().map_err(|e| e.to_string())?
-    };
+    let status = finish_child(&mut child, status)?;
     let elapsed = started.elapsed();
     let tree = observer.map(process_tree::Monitor::finish).transpose()?;
     let text = std::fs::read_to_string(&resources).unwrap_or_default();
-    let maximum_resident_bytes = if cfg!(target_os = "macos") {
-        text.lines()
-            .find(|line| line.contains("maximum resident set size"))
-            .and_then(|line| line.split_whitespace().next()?.parse::<u64>().ok())
-    } else {
-        text.lines()
-            .find(|line| line.contains("Maximum resident set size (kbytes):"))
-            .and_then(|line| line.split_once(':')?.1.trim().parse::<u64>().ok())
-            .and_then(|value| value.checked_mul(BYTES_PER_KIBIBYTE))
-    };
+    let maximum_resident_bytes = resident_bytes_of(&text);
     Ok(
         json!({"program":program,"arguments":arguments,"exit":status.code(),"success":status.success() && !timed_out,
         "timed_out":timed_out,"wall_nanoseconds":elapsed.as_nanos(),"maximum_resident_bytes":maximum_resident_bytes,

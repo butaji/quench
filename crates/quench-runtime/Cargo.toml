@@ -127,6 +127,11 @@ phf = { version = "0.14", features = ["macros"] }
 quench-tier-corpus = { path = "../quench-tier-corpus" }
 # Links the layer crates into the integration tests and examples (`extern crate quench_layers`).
 quench-layers = { path = "../quench-layers" }
+# The library tests mount the engine's sources (`src/lib.rs`): the stencil tables `quench_bjit::rustc`
+# reads, which the test binary must link, and the decoder the static Ir predictor's tests use
+# (`compiled/object_slots/emit/ir_predict_tests.rs`), as quench-runtime-engine's dev-dependencies.
+quench-stencils = { path = "../quench-stencils" }
+iced-x86 = { version = "1.22", default-features = false, features = ["std", "decoder", "instr_info"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

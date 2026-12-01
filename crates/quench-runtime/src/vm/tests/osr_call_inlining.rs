@@ -3,21 +3,10 @@
 use super::*;
 
 mod sources;
+use crate::vm::tests::function_named;
 use sources::*;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -77,10 +66,10 @@ fn check_captured_callees(scoped: bool) {
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
         let diagnostics = vm
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .unwrap()
             .get(function)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .unwrap()
             .osr_diagnostics();
         assert!(
@@ -142,10 +131,10 @@ fn shared_osr_inlines_plain_captured_callee_with_identity_guard() {
         assert_eq!(*output.borrow(), *expected.borrow());
         let diagnostics = vm
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .unwrap()
             .get(function)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .unwrap()
             .osr_diagnostics();
         assert!(
@@ -210,10 +199,10 @@ fn shared_osr_call_result_is_not_an_incoming_number() {
         assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
         let diagnostics = vm
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .unwrap()
             .get(function)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .unwrap()
             .osr_diagnostics();
         // The call is a step the region makes in place, so its result enters the region's
@@ -239,7 +228,7 @@ fn shared_osr_inlines_method_calls_in_a_loop() {
     // parameter bound to the caller register it was moved from.
     let source = SHARED_OSR_INLINES_METHOD_CALLS_IN_A_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-inline-calls.js").unwrap();
-    let function_id = function_index_named(&program, "sq");
+    let function_id = function_named(&program, "sq");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -258,7 +247,7 @@ fn shared_osr_inlines_method_calls_in_a_loop() {
             "{policy:?}"
         );
         let osr = main_osr(&compiled, function_id);
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),
@@ -280,7 +269,7 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
     // code leaves at the callee's instruction, whose activation the interpreter finishes.
     let source = SHARED_OSR_INLINED_CALLEE_LEAVES_THROUGH_ITS_ACTIVATION_SOURCE;
     let program = Engine::specialize(source, "osr-inline-exits.js").unwrap();
-    let function_id = function_index_named(&program, "drive");
+    let function_id = function_named(&program, "drive");
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
         .execute(&program)
@@ -299,7 +288,7 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
             "{policy:?}"
         );
         let osr = main_osr(&compiled, function_id);
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),
@@ -359,7 +348,7 @@ fn shared_osr_inlines_calls_on_a_receiver_a_field_read_gives() {
             interpreted_output.borrow().as_slice(),
             "{policy:?}"
         );
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = |function: usize| main_osr(&compiled, function);

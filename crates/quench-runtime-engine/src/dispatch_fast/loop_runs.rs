@@ -47,7 +47,7 @@ impl super::LoopSite {
         self.declines_in_row.set(declines);
         self.skipped_entries.set(backoff(declines));
         let mut tier = self.tier.borrow_mut();
-        tier.weigh_declines(1 + backoff(before));
+        tier.weigh_declines(self.tiers, 1 + backoff(before));
         self.settle(&mut tier);
     }
 

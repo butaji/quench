@@ -48,7 +48,7 @@ fn compile_command_freezes_fs_namespace_directory_and_glob_policies() {
         assert_fs_jit_matches(&entry, &data, &oracle, extension);
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("{extension}.json"));
-        compile_fs_entry(&entry, &sdk, &binary, &report);
+        compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         assert_fs_native_matches(&binary, &data, &directory, &oracle, extension);
         assert_fs_report(report, &binary);
@@ -117,31 +117,6 @@ fn assert_fs_jit_matches(
         assert_eq!(actual.stdout, oracle.stdout, "{extension} jit={jit}");
         assert_eq!(actual.stderr, oracle.stderr);
     }
-}
-
-fn compile_fs_entry(
-    entry: &std::path::PathBuf,
-    sdk: &std::path::PathBuf,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .arg("--report")
-        .arg(&report)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
 }
 
 fn assert_fs_native_matches(

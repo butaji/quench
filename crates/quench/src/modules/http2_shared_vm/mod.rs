@@ -295,10 +295,14 @@ fn class(c: &mut Context<'_>, class: Class) -> Outcome {
     Ok(intrinsics(c)?.classes[class as usize])
 }
 
-fn get_slot(c: &mut Context<'_>, object: RootId, which: Slot) -> Outcome {
-    let key = intrinsics(c)?.slots[which as usize];
-    c.get_property_rooted(object, key)
+impl crate::modules::js::SlotKey for Slot {
+    #[inline]
+    fn key(self, c: &mut Context<'_>) -> Outcome {
+        Ok(intrinsics(c)?.slots[self as usize])
+    }
 }
+
+use crate::modules::js::get_slot;
 
 fn put_slot(
     c: &mut Context<'_>,
@@ -574,17 +578,7 @@ fn types_expectation(types: &str) -> String {
     }
 }
 
-/// `validateInteger(value, name, minimum, maximum)`.
-fn validate_integer(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-    minimum: f64,
-    maximum: f64,
-) -> Result<f64, RootedError> {
-    let maximum = c.number(maximum);
-    crate::modules::util_shared_vm::validate_integer(c, value, name, minimum, maximum)
-}
+use crate::modules::util_shared_vm::validate_integer_in as validate_integer;
 
 /// The octets of a Latin-1 string (Node's header and ALTSVC encoding).
 fn latin1(c: &mut Context<'_>, value: RootId) -> Result<Vec<u8>, RootedError> {

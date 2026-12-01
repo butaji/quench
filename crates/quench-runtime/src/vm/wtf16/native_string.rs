@@ -10,7 +10,8 @@ use std::rc::Rc;
 
 /// The offsets and sizes are the shared head's (`staged/string_form.rs`), which the stencils take too.
 pub(crate) use crate::staged::string_form::{APPEND_UNITS_OFFSET, PREFIX_LENGTH_OFFSET};
-#[quench_macros::test_visible]
+// Widened as its source is: under the feature only.
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use crate::staged::string_form::{
     RECORD_SIZE, SHARED_LENGTH_OFFSET, SHARED_POINTER_OFFSET, SHORT_LENGTH_OFFSET,
     SHORT_UNITS_OFFSET, shared_units_offset,

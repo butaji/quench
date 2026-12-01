@@ -35,7 +35,7 @@ pub const SETTER_SITE_BITS: usize = 1 << 16;
 /// Per call site, the targets resolved there, ordered by function index.
 pub struct SiteHits(pub RefCell<Vec<Vec<TargetHits>>>);
 
-/// The callee word each in-place native row admits (`staged::call_native::admit_identity`), one
+/// The callee word each in-place native row admits (`staged::guard::same_word`), one
 /// slot per row: the function the lane proved, from its record, to be the row's native, `UNPROVEN`
 /// before. The proof is a dependency of the lane's generation: a new one (a collection, which may
 /// free a function and reuse its id, or another realm: `LaneStack::enter_generation`) forgets

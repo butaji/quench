@@ -119,18 +119,15 @@ fn compact_binary_stores(
             _ => None,
         };
         let triple = triple_window.and_then(|(second_pc, third_pc)| {
-            let window = [first, function.code[second_pc], function.code[third_pc]];
-            let live_after = live.get(third_pc + 1).copied().unwrap_or(RegisterSet::MAX);
-            triple_rules
-                .iter()
-                .filter(|rule| {
-                    rule.pattern
-                        .iter()
-                        .zip(window.iter())
-                        .all(|(set, instruction)| set[instruction.op() as usize])
-                })
-                .find_map(|rule| (rule.replacement)(window[0], window[1], window[2], live_after))
-                .map(|replacement| (replacement, second_pc, third_pc))
+            triple_rewrite(
+                &function.code,
+                live,
+                triple_rules,
+                first,
+                second_pc,
+                third_pc,
+            )
+            .map(|replacement| (replacement, second_pc, third_pc))
         });
         if let Some((replacement, second_pc, third_pc)) = triple {
             function.code[pc] = replacement;
@@ -143,14 +140,7 @@ fn compact_binary_stores(
         let pair = second
             .filter(|&second_pc| !(pc + 1..=second_pc).any(|at| protected.contains(at)))
             .and_then(|second_pc| {
-                let second_instruction = function.code[second_pc];
-                let live_after = live.get(second_pc + 1).copied().unwrap_or(RegisterSet::MAX);
-                rules
-                    .iter()
-                    .filter(|rule| {
-                        rule.first[first.op() as usize] && rule.second == second_instruction.op()
-                    })
-                    .find_map(|rule| (rule.replacement)(first, second_instruction, live_after))
+                pair_rewrite(&function.code, live, rules, first, second_pc)
                     .map(|replacement| (replacement, second_pc))
             });
         if let Some((replacement, second_pc)) = pair {
@@ -163,6 +153,47 @@ fn compact_binary_stores(
         }
     }
     changed
+}
+
+/// The replacement of the three instructions `first` and the live instructions at `second_pc`
+/// and `third_pc`, by the first triple rule that matches them with the registers live after.
+fn triple_rewrite(
+    code: &[Instr],
+    live: &[RegisterSet],
+    triple_rules: &[TripleCompactRule],
+    first: Instr,
+    second_pc: usize,
+    third_pc: usize,
+) -> Option<Instr> {
+    let window = [first, code[second_pc], code[third_pc]];
+    let [head, middle, tail] = window;
+    let live_after = live.get(third_pc + 1).copied().unwrap_or(RegisterSet::MAX);
+    triple_rules
+        .iter()
+        .filter(|rule| {
+            rule.pattern
+                .iter()
+                .zip(window.iter())
+                .all(|(set, instruction)| set[instruction.op() as usize])
+        })
+        .find_map(|rule| (rule.replacement)(head, middle, tail, live_after))
+}
+
+/// The replacement of `first` and the live instruction at `second_pc`, by the first pair rule
+/// that matches them with the registers live after.
+fn pair_rewrite(
+    code: &[Instr],
+    live: &[RegisterSet],
+    rules: &[CompactRule],
+    first: Instr,
+    second_pc: usize,
+) -> Option<Instr> {
+    let second_instruction = code[second_pc];
+    let live_after = live.get(second_pc + 1).copied().unwrap_or(RegisterSet::MAX);
+    rules
+        .iter()
+        .filter(|rule| rule.first[first.op() as usize] && rule.second == second_instruction.op())
+        .find_map(|rule| (rule.replacement)(first, second_instruction, live_after))
 }
 
 fn local_index_sources(

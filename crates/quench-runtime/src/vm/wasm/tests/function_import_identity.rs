@@ -332,7 +332,7 @@ fn identity_mismatch_checks(
     let mismatch = identity_mismatch();
     let roots = vm.heap.root_count_for_test();
     assert!(
-        vm.instantiate_wasm_module_with_imports(mismatch, &[imported_handle])
+        vm.instantiate_wasm_module_with_imports(&mismatch, &[imported_handle])
             .err()
             .unwrap()
             .wasm_link_error()

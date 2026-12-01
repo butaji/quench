@@ -127,10 +127,7 @@ fn place_entry(bytes: &[u8]) -> (CodeMemory, Entry) {
 fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (CodeMemory, Entry) {
     // A module without globals binds its memory at slot 0.
     let memory_slot = (!module.memories.is_empty()).then_some(module.globals.len() as u32);
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("an instantiated module");
+    let program = module_program(vm, module);
     let code = vm.programs.get(program).expect("its program");
     let constant = |at: usize| stitched_constant(vm, program, at);
     let function = code.function(index);
@@ -165,6 +162,13 @@ fn stitched(vm: &Vm, module: &quench_runtime::WasmModule, index: usize) -> (Code
         vector_move: &no_move,
     };
     place_entry(&stitch(function, params, true, &world).expect("rows for every instruction"))
+}
+
+/// The program of an instantiated `module`, which must be shared by the VM.
+fn module_program(vm: &Vm, module: &quench_runtime::WasmModule) -> quench_runtime::vm::ProgramId {
+    vm.programs
+        .find_shared(&module.program)
+        .expect("an instantiated module")
 }
 
 fn run(entry: Entry, arguments: &[u64]) -> Result<u64, u32> {

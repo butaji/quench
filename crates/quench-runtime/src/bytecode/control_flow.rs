@@ -101,6 +101,34 @@ pub fn reachable_from(
     reached
 }
 
+/// Pushes the targets of a branch table's entries of `pc` onto `work`, when each entry is an
+/// unconditional jump; false, with the entries after the failing one not pushed, when one is not.
+fn push_branch_table_entries(
+    function: &Function,
+    pc: usize,
+    instruction: WideInstruction,
+    work: &mut Vec<usize>,
+) -> bool {
+    for entry in branch_table_entries(pc, instruction) {
+        let Some(entry_instruction) = function
+            .code
+            .get(entry)
+            .and_then(|packed| instruction_at(function, *packed))
+        else {
+            return false;
+        };
+        if !entry_instruction
+            .op()
+            .traits()
+            .has(super::Traits::UNCONDITIONAL_JUMP)
+        {
+            return false;
+        }
+        work.push(entry);
+    }
+    true
+}
+
 pub(super) fn is_bounded(function: &Function) -> bool {
     let code = &function.code;
     let mut reachable = crate::bitset::BitSet::new(code.len());
@@ -127,21 +155,8 @@ pub(super) fn is_bounded(function: &Function) -> bool {
                 work.push(pc + 1);
             }
             ControlFlowLayout::BranchTable => {
-                for entry in branch_table_entries(pc, instruction) {
-                    let Some(entry_instruction) = code
-                        .get(entry)
-                        .and_then(|packed| instruction_at(function, *packed))
-                    else {
-                        return false;
-                    };
-                    if !entry_instruction
-                        .op()
-                        .traits()
-                        .has(super::Traits::UNCONDITIONAL_JUMP)
-                    {
-                        return false;
-                    }
-                    work.push(entry);
+                if !push_branch_table_entries(function, pc, instruction, &mut work) {
+                    return false;
                 }
             }
             ControlFlowLayout::Terminal => {}

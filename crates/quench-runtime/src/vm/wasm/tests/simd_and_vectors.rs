@@ -1,6 +1,7 @@
 //! Wasm runtime tests: simd and vectors.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[test]
 fn compiled_wasm_simd_matches_the_interpreter_bit_for_bit() {
@@ -247,10 +248,7 @@ fn compiled_wasm_vector_accesses_compile_through_the_prologue_memory_register() 
     )
     .unwrap();
     let function = module.residual().function_get(0).expect("double");
-    assert_eq!(
-        super::super::super::dispatch_fast::memory_register(function),
-        Some(0)
-    );
+    assert_eq!(crate::dispatch_fast::memory_register(function), Some(0));
     let mut vm = Vm::new(crate::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
     vm.set_execution_mode(crate::ExecutionMode::Compiled);

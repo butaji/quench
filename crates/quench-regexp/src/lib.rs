@@ -390,21 +390,7 @@ impl CompleteMatcher {
             units: required_literal,
             reach: literal_reach,
         } = required_literal(&program, flags);
-        // A program that starts every ASCII search at its prefix finds the same literal
-        // there, so the run's own search answers a subject without it; an anchored one tries
-        // a single position, which costs less than scanning the subject for the literal.
-        let required_bytes = (!required_literal.is_empty()
-            && required_literal
-                .iter()
-                .all(|unit| *unit <= u32::from(ASCII_MAX)))
-        .then(|| {
-            required_literal
-                .iter()
-                .map(|unit| *unit as u8)
-                .collect::<Vec<_>>()
-        })
-        .filter(|bytes| !(backtracking.searches_prefix(bytes) || backtracking.anchored_at_start()))
-        .map(|bytes| literal_finder(&bytes));
+        let required_bytes = required_finder(&required_literal, &backtracking);
         // An ahead image's searches of the pattern, where it holds them (`backtrack::native::register_ahead`).
         backtracking.adopt_ahead((source.into(), flags.bits(), false));
         if let Some(bounds) = &bounds {
@@ -425,6 +411,28 @@ impl CompleteMatcher {
             empty_everywhere,
         }
     }
+}
+
+/// The finder of the required literal's bytes, when every unit is ASCII and the program does not
+/// find the literal first: a program that starts every ASCII search at its prefix finds the same
+/// literal there, so the run's own search answers a subject without it; an anchored one tries a
+/// single position, which costs less than scanning the subject for the literal.
+fn required_finder(
+    required_literal: &[u32],
+    backtracking: &backtrack::Program,
+) -> Option<LiteralFinder> {
+    (!required_literal.is_empty()
+        && required_literal
+            .iter()
+            .all(|unit| *unit <= u32::from(ASCII_MAX)))
+    .then(|| {
+        required_literal
+            .iter()
+            .map(|unit| *unit as u8)
+            .collect::<Vec<_>>()
+    })
+    .filter(|bytes| !(backtracking.searches_prefix(bytes) || backtracking.anchored_at_start()))
+    .map(|bytes| literal_finder(&bytes))
 }
 
 /// Lowers a parsed pattern whose capture names are `names` to the expression the VM compiles.

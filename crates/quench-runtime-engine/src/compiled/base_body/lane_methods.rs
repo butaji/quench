@@ -74,10 +74,15 @@ impl LaneMethod {
             framed: true,
             caller_registers: registers,
             frame_reach: body.scratch,
-            amortizes: body.loops
-                || body.covered
-                    >= tiers.amortizing_instructions(crate::compiled::admission::Tier::Base)
-                || !direct.is_empty(),
+            amortizes: crate::compiled::lane_facts::entry_repays(
+                tiers,
+                crate::compiled::admission::Tier::Base,
+                crate::compiled::lane_facts::EntryShape {
+                    loops: body.loops,
+                    calls: !direct.is_empty(),
+                    length: body.covered,
+                },
+            ),
             direct,
             proven_calls: false,
             closed,
@@ -242,7 +247,9 @@ impl Vm {
         (code, invalidation): (&[WideInstruction], Invalidation),
         caller: &crate::dispatch_fast::LaneView,
     ) -> LaneBodyOutcome {
-        let closed = callees.closed(code);
+        let closed = callees.closed(code, |pc| {
+            crate::dispatch_fast::site_targets_in_lane(self, caller, pc as u32).is_empty()
+        });
         // A body proves its realm at entry (`base_region::function::assemble`); its inlined callees are that
         // realm's (`inlinable_callee`), and so must its direct ones be for a realm switch to leave it standing.
         let realm_bound = callees

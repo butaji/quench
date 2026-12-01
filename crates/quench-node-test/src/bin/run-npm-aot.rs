@@ -112,6 +112,15 @@ impl Options {
             sdk_report: None,
             filter: None,
         };
+        Options::apply_flags(&mut options, rest)?;
+        if let Some(parent) = options.output.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        Ok(options)
+    }
+
+    /// Applies the `--option VALUE` pairs of `rest` to `options`, each option at most once.
+    fn apply_flags(options: &mut Self, rest: &[String]) -> Result<(), String> {
         let mut rest = rest.iter();
         while let Some(option) = rest.next() {
             let value = rest
@@ -128,10 +137,7 @@ impl Options {
                 _ => return Err(format!("unknown or repeated option {option}")),
             }
         }
-        if let Some(parent) = options.output.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        Ok(options)
+        Ok(())
     }
     fn compile(&self, entry: &Path, binary: &Path, report: &Path) -> Command {
         let mut command = Command::new(&self.compiler);

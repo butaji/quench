@@ -1,6 +1,7 @@
 //! VM regressions: osr exit states.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return`.
 const SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE: &str = r#"
@@ -17,18 +18,6 @@ const SHARED_OSR_RETURNS_INSIDE_A_LOOP_RESUME_THE_LANE_AT_THE_RETURN_SOURCE: &st
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -42,7 +31,7 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
         .execute(&program)
         .unwrap();
     assert_eq!(interpreted.borrow().as_slice(), ["-4498"]);
-    let function_id = function_index_named(&program, "cmp");
+    let function_id = function_named(&program, "cmp");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -51,16 +40,16 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let views = compiled
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .expect("main program lane views");
         let osr = views
             .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .expect("hot cmp lane view")
             .osr_diagnostics();
         // The lane path runs the loop natively once per call and completes at the Return;
@@ -114,7 +103,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
     // force collection repeatedly and throw one unique object at the final call.
     let source = SHARED_OSR_REPORTS_PINO_LIKE_DEFERRED_CALLS_PER_SITE_WITH_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-deferred-callback-gc-throw.js").unwrap();
-    let function_id = function_index_named(&program, "run");
+    let function_id = function_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
@@ -186,7 +175,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
         );
     }
     compiled.programs.record_js_jit_lane_entry(
-        super::super::program_store::ProgramId::MAIN,
+        crate::vm::program_store::ProgramId::MAIN,
         function_id as u32,
     );
 }
@@ -225,7 +214,7 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
     // ordinary call once, and deliver that same thrown object to the surrounding catch.
     let source = SHARED_OSR_EXACT_EFFECT_EXIT_PRESERVES_PREFIX_ACROSS_GC_AND_THROW_SOURCE;
     let program = Engine::specialize(source, "osr-exact-effect-exit-gc-throw.js").unwrap();
-    let function_id = function_index_named(&program, "run");
+    let function_id = function_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()).with_test262())
@@ -246,11 +235,11 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
 
     let views = compiled
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let view = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("effectful loop lane view");
     let osr = view.osr_diagnostics();
     assert_eq!(
@@ -360,7 +349,7 @@ fn effectful_calls_program() -> crate::ResidualProgram {
         EFFECTFUL_CALLS_SOURCE,
         "osr-effectful-call-boundary.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 #[test]

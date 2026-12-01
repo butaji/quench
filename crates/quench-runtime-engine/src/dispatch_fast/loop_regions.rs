@@ -102,7 +102,12 @@ pub(super) fn loop_run_in_lane(
     } {
         Ok(run) => run,
         // The lane admitted no run, so the region's code entered nothing and the interpreter takes the jump.
-        Err(decline) => return site.declined(decline),
+        // The entry was paid for no iteration: it weighs as a declined one, as a native run's checked
+        // entry does (`loop_native_runs`), which backs off and demotes a promoted region (`weigh_declines`).
+        Err(decline) => {
+            site.note_decline();
+            return site.declined(decline);
+        }
     };
     if site.diagnostics {
         loop_diagnose_in_lane(cx, r, site, region, run, program);

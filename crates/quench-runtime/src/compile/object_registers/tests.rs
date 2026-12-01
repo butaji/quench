@@ -1,4 +1,5 @@
 use crate::bytecode::Op;
+use crate::ext_traits::*;
 
 fn check(source: &str, promoted: bool) {
     for generic in [false, true] {

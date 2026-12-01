@@ -76,13 +76,32 @@ pub(super) fn admit_callback_header(
     header: &CallbackHeader,
     room: usize,
 ) -> Option<*mut Value> {
+    admit_header::<false>(cx, header, room)
+}
+
+/// `admit_callback_header` and the array steps' `admit_step_header`, one body: admits the plain
+/// activation (`admits_callback`) and pushes its header over the window at the values' top, as a
+/// native's callback (`push_callback_header`) or, `STEP`, as an array step's whose entry is pushed
+/// (`push_step_header`).
+#[inline(always)]
+pub(super) fn admit_header<const STEP: bool>(
+    cx: *mut LaneContext,
+    header: &CallbackHeader,
+    room: usize,
+) -> Option<*mut Value> {
     let stack = &mut unsafe { vm(cx) }.lane_stack;
     if !admits_callback(stack, room) {
         return None;
     }
-    // SAFETY: admitted above; the window starts at the values' top.
     let at = stack.values.top();
-    unsafe { stack.push_callback_header(header, at) };
+    // SAFETY: admitted above; the window starts at the values' top; a step's entry is pushed.
+    unsafe {
+        if STEP {
+            stack.push_step_header(header, at);
+        } else {
+            stack.push_callback_header(header, at);
+        }
+    }
     Some(at)
 }
 

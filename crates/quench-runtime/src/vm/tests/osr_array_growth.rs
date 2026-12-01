@@ -1,6 +1,7 @@
 //! VM regressions: osr array growth.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The alias-lifetime program: array expansion under coercions, throws and collections.
 const ALIAS_LIFETIMES_SOURCE: &str = r#"
@@ -35,18 +36,6 @@ const ALIAS_LIFETIMES_SOURCE: &str = r#"
       "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -163,8 +152,6 @@ fn assert_repeated_calls(
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
 /// The growth program: an append loop whose receiver aliases its arguments.
 const GROWTH_ALIASES_SOURCE: &str = r#"
       function growAliases(a, b, reader, count) {
@@ -186,11 +173,13 @@ const GROWTH_ALIASES_SOURCE: &str = r#"
       globalThis.growthSeed = [1, 2, 3, 4];
     "#;
 
+#[test]
+#[cfg(not(quench_profiled))]
 fn shared_osr_append_growth_refreshes_aliases_and_recovers_gc_debt() {
     let source = GROWTH_ALIASES_SOURCE;
     let program = Engine::specialize(source, "osr-append-alias-gc.js").unwrap();
-    let function_id = function_index_named(&program, "growAliases");
-    let (mut vm, expected) = run_interpreted_and_compiled(&program);
+    let function_id = function_named(&program, "growAliases");
+    let (mut vm, _) = run_interpreted_and_compiled(&program);
     let native_runs = |vm: &Vm| {
         vm.programs
             .views_in_lane(super::super::program_store::ProgramId::MAIN)

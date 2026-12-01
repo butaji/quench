@@ -10,29 +10,7 @@ fn admitted_integer_stores_do_not_repeat_heap_barrier_checks() {
     )
     .unwrap();
     let function = program.function(1);
-    let mut fields = flat_table(
-        function
-            .instructions()
-            .filter(|instruction| instruction.op().is_set_field())
-            .map(|instruction| {
-                (
-                    usize::from(instruction.cache_site_index()),
-                    vec![NativeFieldLoad {
-                        shape: 0,
-                        holder: None,
-                        slot: 0,
-                        storage_len: 1,
-                        storage: None,
-                        ty: Type::INT32,
-                        inherited: None,
-                        function_shape: false,
-                        raw_double: false,
-                        formed: None,
-                        holder_id: None,
-                    }],
-                )
-            }),
-    );
+    let mut fields = int32_set_field_loads(function);
     assert_eq!(
         fields.iter().flatten().count(),
         1,
@@ -43,30 +21,7 @@ fn admitted_integer_stores_do_not_repeat_heap_barrier_checks() {
         .unwrap();
     for ty in [Type::INT32, Type::ANY] {
         fields.iter_mut().flatten().next().unwrap()[0].ty = ty;
-        let region = lower(
-            &program,
-            1,
-            &unit,
-            LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-            &fields,
-            &Default::default(),
-            VmFacts::STATIC,
-            &[],
-            &BTreeMap::new(),
-            &[],
-            &*isa,
-            &NO_ENTRY_FIELDS,
-            &[],
-            (&[], &[], &[]),
-            &[],
-            &[],
-            Coverage::Full,
-            Completion::Body,
-            ElementViews::Dense,
-            true,
-        )
-        .unwrap();
-        let native = region.function;
+        let native = lowered_store(&program, &unit, &fields, Coverage::Full, &*isa);
         let barrier = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
             .any(|instruction| matches!(native.dfg.insts[instruction], ir::InstructionData::Load { offset, .. }
                 if i32::from(offset) == std::mem::offset_of!(JsStepDispatch, head.object_mark_blocks) as i32));
@@ -78,6 +33,40 @@ fn admitted_integer_stores_do_not_repeat_heap_barrier_checks() {
     }
 }
 
+/// The lowering of `program`'s function 1 over `unit` with `fields`, as the store tests lower it.
+fn lowered_store(
+    program: &quench_runtime::ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    fields: &Vec<Option<Vec<NativeFieldLoad>>>,
+    coverage: Coverage,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+) -> ir::Function {
+    let region = lower_request(
+        &program,
+        1,
+        &unit,
+        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
+        &fields,
+        &Default::default(),
+        VmFacts::STATIC,
+        &[],
+        &BTreeMap::new(),
+        &[],
+        &*isa,
+        &NO_ENTRY_FIELDS,
+        &[],
+        (&[], &[], &[]),
+        &[],
+        &[],
+        coverage,
+        Completion::Body,
+        ElementViews::Dense,
+        true,
+    )
+    .unwrap();
+    region.function
+}
+
 #[test]
 fn a_loop_of_leaving_stores_reads_the_invalidation_word_once_on_its_entering_edge() {
     // Two stores, one per branch: each branch's block reads the word unless the loop holds it.
@@ -87,44 +76,10 @@ fn a_loop_of_leaving_stores_reads_the_invalidation_word_once_on_its_entering_edg
     )
     .unwrap();
     let function = program.function(1);
-    let fields = flat_table(
-        function
-            .instructions()
-            .filter(|instruction| instruction.op().is_set_field())
-            .map(|instruction| {
-                (
-                    usize::from(instruction.cache_site_index()),
-                    vec![NativeFieldLoad {
-                        shape: 0,
-                        holder: None,
-                        slot: 0,
-                        storage_len: 1,
-                        storage: None,
-                        ty: Type::INT32,
-                        inherited: None,
-                        function_shape: false,
-                        raw_double: false,
-                        formed: None,
-                        holder_id: None,
-                    }],
-                )
-            }),
-    );
+    let fields = int32_set_field_loads(function);
     let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
         .unwrap();
-    let (backedge, header) = unit
-        .instructions
-        .iter()
-        .enumerate()
-        .filter_map(|(pc, instruction)| {
-            (matches!(
-                crate::compiled::decoded(instruction),
-                Some(quench_runtime::staged::Operation::Jump)
-            ) && instruction.jump_target() as usize <= pc)
-                .then_some((pc, instruction.jump_target() as usize))
-        })
-        .last()
-        .expect("the loop closes with a backward jump");
+    let (backedge, header) = loop_edge(&unit);
     let word = quench_runtime::code_dependencies::Invalidation::default();
     let atoms = quench_runtime::bitset::BitSet::default();
     let facts = VmFacts {
@@ -140,8 +95,73 @@ fn a_loop_of_leaving_stores_reads_the_invalidation_word_once_on_its_entering_edg
         }),
         ..VmFacts::STATIC
     };
+    let native = lower_loop(&program, &unit, fields, facts, header, backedge);
+    let address = word.address() as i64;
+    let reads = invalidation_reads(&native, address);
+    assert_eq!(
+        reads, 1,
+        "the loop's stores hold the invalidation word from its entering edge alone:\n{native}"
+    );
+}
+
+/// The loads of the set-field sites of `function`, each an own int32 slot of one shape.
+fn int32_set_field_loads(
+    function: &quench_runtime::bytecode::Function,
+) -> Vec<Option<Vec<NativeFieldLoad>>> {
+    flat_table(
+        function
+            .instructions()
+            .filter(|instruction| instruction.op().is_set_field())
+            .map(|instruction| {
+                (
+                    usize::from(instruction.cache_site_index()),
+                    vec![NativeFieldLoad {
+                        shape: 0,
+                        holder: None,
+                        slot: 0,
+                        storage_len: 1,
+                        storage: None,
+                        ty: Type::INT32,
+                        inherited: None,
+                        function_shape: false,
+                        raw_double: false,
+                        formed: None,
+                        holder_id: None,
+                    }],
+                )
+            }),
+    )
+}
+
+/// The back edge and the header of the loop closing `unit`, the last backward jump.
+fn loop_edge(unit: &super::super::lane_unit::Unit) -> (usize, usize) {
+    let (backedge, header) = unit
+        .instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(pc, instruction)| {
+            (matches!(
+                crate::compiled::decoded(instruction),
+                Some(quench_runtime::staged::Operation::Jump)
+            ) && instruction.jump_target() as usize <= pc)
+                .then_some((pc, instruction.jump_target() as usize))
+        })
+        .last()
+        .expect("the loop closes with a backward jump");
+    (backedge, header)
+}
+
+/// Lowers `program`'s loop over `unit` with `fields` and `facts`, entered at `header`.
+fn lower_loop(
+    program: &quench_runtime::ResidualProgram,
+    unit: &super::super::lane_unit::Unit,
+    fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    facts: VmFacts<'_>,
+    header: usize,
+    backedge: usize,
+) -> ir::Function {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let native = lower(
+    let native = lower_request(
         &program,
         1,
         &unit,
@@ -169,8 +189,12 @@ fn a_loop_of_leaving_stores_reads_the_invalidation_word_once_on_its_entering_edg
     )
     .unwrap()
     .function;
-    let address = word.address() as i64;
-    let reads = native
+    native
+}
+
+/// The loads of the invalidation word's address in `native`, as `address`.
+fn invalidation_reads(native: &ir::Function, address: i64) -> usize {
+    native
         .layout
         .blocks()
         .flat_map(|block| native.layout.block_insts(block))
@@ -178,11 +202,7 @@ fn a_loop_of_leaving_stores_reads_the_invalidation_word_once_on_its_entering_edg
             matches!(native.dfg.insts[instruction], ir::InstructionData::Load { arg, .. }
             if constant_word(&native, arg) == Some(address))
         })
-        .count();
-    assert_eq!(
-        reads, 1,
-        "the loop's stores hold the invalidation word from its entering edge alone:\n{native}"
-    );
+        .count()
 }
 
 #[test]
@@ -193,8 +213,28 @@ fn object_shape_proofs_survive_verified_control_flow_edges() {
     )
     .unwrap();
     let function = program.function(1);
-    let fields = flat_table(function.instructions().filter_map(|instruction| {
-        if instruction.op().class().eq(&Class::GetField)
+    let fields = left_right_loads(&program, function);
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
+        .unwrap();
+    let native = lowered_store(&program, &unit, &fields, Coverage::Prefix, &*isa);
+    let shapes = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
+        .filter(|&instruction| matches!(native.dfg.insts[instruction], ir::InstructionData::Load { offset, .. }
+            if i32::from(offset) == quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.auxiliary_offset as i32
+                && native.dfg.value_type(native.dfg.inst_results(instruction)[0]) == types::I32))
+        .count();
+    // The implicit receiver has its entry projection; o needs one shape
+    // proof, shared by both paths to its second field read.
+    assert_eq!(shapes, 2, "the CFG must carry the proven shape:\n{native}");
+}
+
+/// The field loads of `program`'s `subject`: its `left` and `right` own slots of one shape.
+fn left_right_loads(
+    program: &quench_runtime::ResidualProgram,
+    function: &quench_runtime::bytecode::Function,
+) -> Vec<Option<Vec<NativeFieldLoad>>> {
+    flat_table(function.instructions().filter_map(|instruction| {
+        if instruction.op().class() == Class::GetField
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
             }) = instruction.field_lookup()
@@ -221,42 +261,7 @@ fn object_shape_proofs_survive_verified_control_flow_edges() {
         } else {
             None
         }
-    }));
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
-        .unwrap();
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-        &fields,
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Prefix,
-        Completion::Body,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    let native = region.function;
-    let shapes = native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
-        .filter(|&instruction| matches!(native.dfg.insts[instruction], ir::InstructionData::Load { offset, .. }
-            if i32::from(offset) == quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT.auxiliary_offset as i32
-                && native.dfg.value_type(native.dfg.inst_results(instruction)[0]) == types::I32))
-        .count();
-    // The implicit receiver has its entry projection; o needs one shape
-    // proof, shared by both paths to its second field read.
-    assert_eq!(shapes, 2, "the CFG must carry the proven shape:\n{native}");
+    }))
 }
 
 #[test]

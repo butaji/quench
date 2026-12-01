@@ -380,6 +380,8 @@ use loop_scans::{
     loop_fields, move_root, reads_only, retains_array_views, successors,
 };
 pub(crate) use loop_scans::{RegionPlan, leaders, site_loads};
+#[cfg(test)]
+pub(crate) use region_driver::lower_request;
 pub(crate) use region_driver::{
     AheadLeaves, BodyRequest, RegionSpecializer, entry_leave, flat_table, lower, lower_body,
 };

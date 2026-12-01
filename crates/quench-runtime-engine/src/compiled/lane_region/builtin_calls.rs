@@ -5,6 +5,9 @@
 //! it proves once: a string record's form in place, an array's backing through its record.
 
 use super::*;
+
+#[path = "builtin_calls/collections.rs"]
+mod collections;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::ImmediateLayout;
@@ -109,28 +112,12 @@ impl Lowering<'_, '_> {
                     ),
                 );
             }
-            Builtin::Push => {
-                let length = self.push(state, pc, receiver, argument, exit);
-                self.set_int(state, result, length);
-            }
-            Builtin::Pop => {
-                let popped = self.pop(state, pc, receiver, exit);
-                self.set_tagged(state, result, popped);
+            Builtin::Push | Builtin::Pop => {
+                self.stack_builtin(state, pc, builtin, (receiver, argument, result), exit)
             }
             Builtin::IsInteger => self.is_integer_call(state, argument, result, exit),
-            Builtin::Includes => {
-                let position = self.element_search(state, pc, receiver, argument, exit);
-                let found = self.raw_compare_imm(Relation::NotEqual, position, -1);
-                let boolean = self.boolean(found);
-                self.set_boolean(state, result, boolean);
-            }
-            Builtin::IndexOf => {
-                let position = self.element_search(state, pc, receiver, argument, exit);
-                self.set_int(state, result, position);
-            }
-            Builtin::At => {
-                let element = self.element_at(state, pc, receiver, argument, exit);
-                self.set_tagged(state, result, element);
+            Builtin::Includes | Builtin::IndexOf | Builtin::At => {
+                self.element_builtin(state, pc, builtin, (receiver, argument, result), exit)
             }
             Builtin::IsArray => self.is_array_call(state, argument, result, exit),
         }
@@ -536,19 +523,7 @@ fn search_passes(
 ) -> ir::Value {
     let zero = stage.constant(0);
     // Pass 1: the first word equal to the key, or `length`.
-    let words = [key];
-    let at = scan_dense(
-        stage,
-        values,
-        zero,
-        length,
-        DenseNeedle {
-            words: &words,
-            number: None,
-            hole: None,
-        },
-        DENSE_ELEMENT_BYTES,
-    );
+    let at = search_first_word(stage, values, zero, length, key);
     let hit = stage.ult(at, length);
     // What the search answers when no double is equal: the word hit, else -1.
     let fallback = {
@@ -560,21 +535,54 @@ fn search_passes(
     stage.choose(
         ints_only,
         |_| fallback,
-        |stage| {
-            let double = scan_dense(
-                stage,
-                values,
-                zero,
-                end,
-                DenseNeedle {
-                    words: &[],
-                    number: Some(search),
-                    hole: None,
-                },
-                DENSE_ELEMENT_BYTES,
-            );
-            let none = stage.eq(double, end);
-            stage.select(none, fallback, double)
-        },
+        |stage| search_doubles(stage, values, zero, end, search, fallback),
     )
+}
+
+/// Pass 1 of an element search: the first word of the backing equal to `key` over [0, `length`), or `length`.
+fn search_first_word(
+    stage: &mut super::super::object_slots::Emit<'_, '_>,
+    values: ir::Value,
+    zero: ir::Value,
+    length: ir::Value,
+    key: ir::Value,
+) -> ir::Value {
+    let words = [key];
+    scan_dense(
+        stage,
+        values,
+        zero,
+        length,
+        DenseNeedle {
+            words: &words,
+            number: None,
+            hole: None,
+        },
+        DENSE_ELEMENT_BYTES,
+    )
+}
+
+/// Pass 2 of an element search: the first double over [0, `end`) float-equal to `search`, else `fallback`.
+fn search_doubles(
+    stage: &mut super::super::object_slots::Emit<'_, '_>,
+    values: ir::Value,
+    zero: ir::Value,
+    end: ir::Value,
+    search: ir::Value,
+    fallback: ir::Value,
+) -> ir::Value {
+    let double = scan_dense(
+        stage,
+        values,
+        zero,
+        end,
+        DenseNeedle {
+            words: &[],
+            number: Some(search),
+            hole: None,
+        },
+        DENSE_ELEMENT_BYTES,
+    );
+    let none = stage.eq(double, end);
+    stage.select(none, fallback, double)
 }

@@ -146,23 +146,13 @@ impl Lowering<'_, '_> {
         );
     }
 
-    /// Joining edges must not move a guard, conversion or recovery across the
-    /// interrupt check. Only already-conforming SSA views may share this latch;
-    /// flag-based checks retain their exact-PC recovery on the original edge.
-    pub(crate) fn shared_backedge(&mut self, state: &State, target: usize) -> bool {
-        if !self.values.fault_poll
-            || !self.values.shared_headers.contains(target)
-            || !self.flow.entered.contains(target)
-        {
-            return false;
-        }
-        let Some(block) = self.analysis.blocks.get(target).copied().flatten() else {
-            return false;
-        };
+    /// Whether every live register of the shared header `target` holds the type and representation
+    /// its facts give it in `state`.
+    fn shared_facts_hold(&self, state: &State, target: usize) -> bool {
         let Some(types) = self.analysis.facts.at(target) else {
             return false;
         };
-        if !types
+        types
             .iter()
             .copied()
             .map(Type::machine)
@@ -181,7 +171,22 @@ impl Lowering<'_, '_> {
                         fact.tagged.current()
                     }
             })
+    }
+
+    /// Joining edges must not move a guard, conversion or recovery across the
+    /// interrupt check. Only already-conforming SSA views may share this latch;
+    /// flag-based checks retain their exact-PC recovery on the original edge.
+    pub(crate) fn shared_backedge(&mut self, state: &State, target: usize) -> bool {
+        if !self.values.fault_poll
+            || !self.values.shared_headers.contains(target)
+            || !self.flow.entered.contains(target)
         {
+            return false;
+        }
+        let Some(block) = self.analysis.blocks.get(target).copied().flatten() else {
+            return false;
+        };
+        if !self.shared_facts_hold(state, target) {
             return false;
         }
         let latch = match self.effects.poll_latches[block] {

@@ -1,12 +1,10 @@
 /// The numbers the stencil rows are compiled with (`quench-bjit/stencils/layout.rs`) are
 /// the runtime's own.
 use super::super::CallContext;
+use crate::compiled::stencil_layout;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::vm::wtf16::native_string as form;
-#[allow(dead_code)]
-#[path = "../../../../quench-bjit/stencils/layout.rs"]
-pub(crate) mod stencil_layout;
 mod stencil_units {
     include!("../../../../quench-bjit/stencils/units.rs");
 }
@@ -15,7 +13,7 @@ mod stencil_units {
 fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
     use std::mem::offset_of as at;
     use stencil_layout as m;
-    let own = vec![
+    let mut own = vec![
         (
             "adapter_payload",
             at!(CallContext, head.adapter_payload),
@@ -31,6 +29,17 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             crate::dispatch_fast::KIND_OFFSET,
             m::ACTIVATION_KIND_OFFSET,
         ),
+    ];
+    own.extend(cell_payload_offsets());
+    own.extend(frame_payload_offsets());
+    own
+}
+
+/// The offsets of the entry cell's fields, in the payload table's order.
+fn cell_payload_offsets() -> Vec<(&'static str, usize, usize)> {
+    use std::mem::offset_of as at;
+    use stencil_layout as m;
+    vec![
         (
             "cell_entry",
             at!(super::super::entry_cell::EntryCell, entry),
@@ -56,6 +65,13 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             super::super::entry_cell::RAISED_RUN as usize,
             m::RAISED_RUN as usize,
         ),
+    ]
+}
+
+/// The offsets of the frame, layout and string fields, in the payload table's order.
+fn frame_payload_offsets() -> Vec<(&'static str, usize, usize)> {
+    use stencil_layout as m;
+    vec![
         (
             "frame_bytes",
             super::super::FRAME_BYTES,
@@ -81,61 +97,76 @@ fn payload_offsets() -> Vec<(&'static str, usize, usize)> {
             form::shared_units_offset() as usize,
             m::string_form::shared_units_offset() as usize,
         ),
-    ];
-    own
+    ]
 }
 
 /// The value and narrow-value words the stencils are compiled with are the runtime's own.
 fn value_words_match() {
+    tag_words_match();
+    heap_words_match();
+    narrow_words_match();
+}
+
+fn tag_words_match() {
+    assert_eq!(runtime_tag_words(), stencil_tag_words());
+}
+
+fn runtime_tag_words() -> [u64; 20] {
+    use quench_runtime::value::ValueLayout;
+    [
+        ValueLayout::TAG_MASK,
+        ValueLayout::INT_TAG,
+        ValueLayout::INTERNAL_TAG,
+        ValueLayout::HEAP_TAG,
+        ValueLayout::DIRECT_ARRAY_TAG,
+        ValueLayout::DIRECT_OBJECT_TAG,
+        ValueLayout::DIRECT_FUNCTION_TAG,
+        ValueLayout::DIRECT_PROMISE_TAG,
+        ValueLayout::DIRECT_ITERATOR_TAG,
+        ValueLayout::HEAP_FAMILY_MASK,
+        ValueLayout::DIRECT_STRING_TAG,
+        u64::from(ValueLayout::TAG_SHIFT),
+        ValueLayout::FIRST_TAG_FIELD,
+        ValueLayout::TAG_FIELD_SPAN,
+        ValueLayout::CANONICAL_NAN,
+        quench_runtime::Value::NULL.to_bits(),
+        quench_runtime::Value::UNDEFINED.to_bits(),
+        quench_runtime::Value::DELETED.to_bits(),
+        quench_runtime::Value::FALSE.to_bits(),
+        quench_runtime::Value::TRUE.to_bits(),
+    ]
+}
+
+fn stencil_tag_words() -> [u64; 20] {
     use mirror::words as w;
-    use quench_runtime::value::{NarrowLayout, ValueLayout};
     use stencil_layout as mirror;
-    assert_eq!(
-        [
-            ValueLayout::TAG_MASK,
-            ValueLayout::INT_TAG,
-            ValueLayout::INTERNAL_TAG,
-            ValueLayout::HEAP_TAG,
-            ValueLayout::DIRECT_ARRAY_TAG,
-            ValueLayout::DIRECT_OBJECT_TAG,
-            ValueLayout::DIRECT_FUNCTION_TAG,
-            ValueLayout::DIRECT_PROMISE_TAG,
-            ValueLayout::DIRECT_ITERATOR_TAG,
-            ValueLayout::HEAP_FAMILY_MASK,
-            ValueLayout::DIRECT_STRING_TAG,
-            u64::from(ValueLayout::TAG_SHIFT),
-            ValueLayout::FIRST_TAG_FIELD,
-            ValueLayout::TAG_FIELD_SPAN,
-            ValueLayout::CANONICAL_NAN,
-            quench_runtime::Value::NULL.to_bits(),
-            quench_runtime::Value::UNDEFINED.to_bits(),
-            quench_runtime::Value::DELETED.to_bits(),
-            quench_runtime::Value::FALSE.to_bits(),
-            quench_runtime::Value::TRUE.to_bits()
-        ],
-        [
-            w::TAG_MASK,
-            w::INT_TAG,
-            w::INTERNAL_TAG,
-            w::HEAP_TAG,
-            w::DIRECT_ARRAY_TAG,
-            w::DIRECT_OBJECT_TAG,
-            w::DIRECT_FUNCTION_TAG,
-            w::DIRECT_PROMISE_TAG,
-            w::DIRECT_ITERATOR_TAG,
-            w::HEAP_FAMILY_MASK,
-            w::DIRECT_STRING_TAG,
-            u64::from(w::TAG_SHIFT),
-            w::FIRST_TAG_FIELD,
-            w::TAG_FIELD_SPAN,
-            w::CANONICAL_NAN,
-            w::NULL,
-            w::UNDEFINED,
-            w::DELETED,
-            w::FALSE,
-            w::TRUE
-        ]
-    );
+    [
+        w::TAG_MASK,
+        w::INT_TAG,
+        w::INTERNAL_TAG,
+        w::HEAP_TAG,
+        w::DIRECT_ARRAY_TAG,
+        w::DIRECT_OBJECT_TAG,
+        w::DIRECT_FUNCTION_TAG,
+        w::DIRECT_PROMISE_TAG,
+        w::DIRECT_ITERATOR_TAG,
+        w::HEAP_FAMILY_MASK,
+        w::DIRECT_STRING_TAG,
+        u64::from(w::TAG_SHIFT),
+        w::FIRST_TAG_FIELD,
+        w::TAG_FIELD_SPAN,
+        w::CANONICAL_NAN,
+        w::NULL,
+        w::UNDEFINED,
+        w::DELETED,
+        w::FALSE,
+        w::TRUE,
+    ]
+}
+
+fn heap_words_match() {
+    use mirror::words as w;
+    use stencil_layout as mirror;
     assert_eq!(
         [
             quench_runtime::value::LOWER_WORD,
@@ -158,6 +189,12 @@ fn value_words_match() {
             w::DELETED
         ]
     );
+}
+
+fn narrow_words_match() {
+    use mirror::words as w;
+    use quench_runtime::value::NarrowLayout;
+    use stencil_layout as mirror;
     assert_eq!(
         [
             u64::from(NarrowLayout::INTEGER_FLAG),
@@ -220,7 +257,37 @@ fn typed_kinds_match() {
 /// The conversions the stencils make of a binary64's bits are the runtime's own of its value.
 #[test]
 fn stencil_units_match() {
-    let samples = [
+    let samples = unit_samples();
+    for value in samples {
+        assert_eq!(
+            stencil_units::to_int32(value),
+            quench_runtime::units::to_int32(value),
+            "ToInt32 of {value}"
+        );
+        let clamped = if value.is_nan() {
+            0
+        } else {
+            value
+                .clamp(f64::from(u8::MIN), f64::from(u8::MAX))
+                .round_ties_even() as u64
+        };
+        assert_eq!(
+            stencil_units::clamp_u8(value.to_bits()),
+            clamped,
+            "clamp of {value}"
+        );
+        assert_eq!(
+            stencil_units::clamp_u8(value.to_bits()),
+            u64::from(quench_runtime::value::number_to_uint8_clamp(value)),
+            "ToUint8Clamp of {value}"
+        );
+    }
+}
+
+/// The float samples of the unit conversions: the edges of the int32 and uint8 ranges, the rounding
+/// ties and the non-finite values.
+fn unit_samples() -> [f64; 29] {
+    [
         0.0,
         -0.0,
         0.5,
@@ -250,37 +317,46 @@ fn stencil_units_match() {
         f64::INFINITY,
         f64::NEG_INFINITY,
         f64::NAN,
-    ];
-    for value in samples {
-        assert_eq!(
-            stencil_units::to_int32(value),
-            quench_runtime::units::to_int32(value),
-            "ToInt32 of {value}"
-        );
-        let clamped = if value.is_nan() {
-            0
-        } else {
-            value
-                .clamp(f64::from(u8::MIN), f64::from(u8::MAX))
-                .round_ties_even() as u64
-        };
-        assert_eq!(
-            stencil_units::clamp_u8(value.to_bits()),
-            clamped,
-            "clamp of {value}"
-        );
-        assert_eq!(
-            stencil_units::clamp_u8(value.to_bits()),
-            u64::from(quench_runtime::value::number_to_uint8_clamp(value)),
-            "ToUint8Clamp of {value}"
-        );
-    }
+    ]
 }
 
 #[test]
 fn stencil_layout_matches() {
     use stencil_layout as mirror;
     eprintln!("OFFSETS {:?}", payload_offsets());
+    layout_structs_match();
+    field_cache_match();
+    heap_constants_match();
+    value_words_match();
+    typed_kinds_match();
+    assert_eq!(
+        super::super::NATIVE_JS_STOPPED,
+        mirror::call_record::NATIVE_JS_STOPPED
+    );
+    for (name, runtime, copy) in payload_offsets() {
+        assert_eq!(
+            runtime, copy,
+            "{name}: the runtime's offset is the stencil layout's"
+        );
+    }
+    assert_eq!(
+        [
+            form::RECORD_SIZE as i32,
+            form::SHORT_LENGTH_OFFSET,
+            form::SHARED_LENGTH_OFFSET
+        ],
+        [
+            mirror::string_form::RECORD_SIZE as i32,
+            mirror::string_form::SHORT_LENGTH_OFFSET,
+            mirror::string_form::SHARED_LENGTH_OFFSET
+        ]
+    );
+}
+
+/// The native object, function, array, typed array and environment layouts, as the stencil layout
+/// has them.
+fn layout_structs_match() {
+    use stencil_layout as mirror;
     assert_eq!(
         format!("{:?}", quench_runtime::tier_surface::NATIVE_OBJECT_LAYOUT),
         format!("{:?}", mirror::NATIVE_OBJECT_LAYOUT)
@@ -307,6 +383,11 @@ fn stencil_layout_matches() {
         ),
         format!("{:?}", mirror::NATIVE_ENVIRONMENT_LAYOUT)
     );
+}
+
+/// The field-cache layout of the stencil, entry by entry.
+fn field_cache_match() {
+    use stencil_layout as mirror;
     let (cache, copy) = (
         quench_runtime::vm::NATIVE_FIELD_CACHE_LAYOUT,
         mirror::NATIVE_FIELD_CACHE_LAYOUT,
@@ -341,6 +422,11 @@ fn stencil_layout_matches() {
             copy.own_holder
         ]
     );
+}
+
+/// The heap and string constants the stencils read, as the runtime defines them.
+fn heap_constants_match() {
+    use stencil_layout as mirror;
     assert_eq!(
         [
             quench_runtime::heap::NARROW_LEN as u64,
@@ -363,30 +449,6 @@ fn stencil_layout_matches() {
             mirror::INLINE_PROPERTIES as u64,
             u64::from(mirror::SMALL_STRING_ID_MASK),
             u64::from(mirror::SMALL_STRING_ID_BASE)
-        ]
-    );
-    value_words_match();
-    typed_kinds_match();
-    assert_eq!(
-        super::super::NATIVE_JS_STOPPED,
-        mirror::call_record::NATIVE_JS_STOPPED
-    );
-    for (name, runtime, copy) in payload_offsets() {
-        assert_eq!(
-            runtime, copy,
-            "{name}: the runtime's offset is the stencil layout's"
-        );
-    }
-    assert_eq!(
-        [
-            form::RECORD_SIZE as i32,
-            form::SHORT_LENGTH_OFFSET,
-            form::SHARED_LENGTH_OFFSET
-        ],
-        [
-            mirror::string_form::RECORD_SIZE as i32,
-            mirror::string_form::SHORT_LENGTH_OFFSET,
-            mirror::string_form::SHARED_LENGTH_OFFSET
         ]
     );
 }

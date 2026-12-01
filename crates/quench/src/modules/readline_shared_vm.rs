@@ -135,20 +135,14 @@ fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
     Ok(symbol)
 }
 
-fn get_slot(c: &mut Context<'_>, object: RootId, which: Slot) -> Outcome {
-    let key = slot(c, which)?;
-    c.get_property_rooted(object, key)
+impl crate::modules::js::SlotKey for Slot {
+    #[inline]
+    fn key(self, c: &mut Context<'_>) -> Outcome {
+        slot(c, self)
+    }
 }
 
-fn put_slot(
-    c: &mut Context<'_>,
-    object: RootId,
-    which: Slot,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = slot(c, which)?;
-    c.set_property_rooted(object, key, value, object).map(drop)
-}
+use crate::modules::js::{get_slot, put_slot};
 
 /// `this[slot](...args)`, through whatever the slot resolves to.
 fn call_slot(c: &mut Context<'_>, object: RootId, which: Slot, args: &[RootId]) -> Outcome {

@@ -82,18 +82,6 @@ fn staged_coverage_layout_decodes_outside_staged_only_shrink() {
 // file and token; it may only shrink. `QUENCH_DEBT_WRITE=1` rewrites it after a shrink.
 // ---------------------------------------------------------------------------------------------
 
-/// The trees whose code may execute, lower, profile or link opcodes, relative to `src`: this crate's
-/// whole source, the engine crate that holds the lane and compiled tiers, and the b-jit crate. The
-/// scan covers each tree whole, so a tier in any file of them is debt; a directory list would miss
-/// a tier that a crate split moved out of it.
-const DEBT_ROOTS: &[&str] = &[
-    "",
-    "../../quench-runtime-engine/src",
-    "../../quench-bjit/src",
-    "../../quench-bjit/stencils",
-    "../../quench/src/aot",
-];
-
 /// Directories of this crate's source the scan leaves out: `staged/` holds the rows, `bytecode/` is
 /// the catalog that defines the vocabulary, and `compile/` emits opcodes.
 const DEBT_EXEMPT_DIRECTORIES: &[&str] = &["staged", "bytecode", "compile"];
@@ -108,6 +96,16 @@ const DEBT_FILES: &[&str] = &[
     "compile/deferred_rewrite.rs",
     "bytecode/validate.rs",
 ];
+
+/// Whether `file` is a child module of a `DEBT_FILES` entry (`compile/rewrite/copies.rs` under
+/// `compile/rewrite.rs`): a file split moves code into children, and they stay scanned.
+fn under_debt_file(file: &str) -> bool {
+    DEBT_FILES.iter().any(|listed| {
+        listed
+            .strip_suffix(".rs")
+            .is_some_and(|stem| file.starts_with(&format!("{stem}/")))
+    })
+}
 
 /// Whether `file` (relative to `src`, or `../` for another crate) is left out of the walk.
 fn debt_exempt(file: &str) -> bool {
@@ -739,7 +737,7 @@ fn calls_function(body: &str, name: &str) -> bool {
 fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
     let root = src_root();
     let words = vocabulary();
-    let mut pending: Vec<std::path::PathBuf> = DEBT_ROOTS
+    let mut pending: Vec<std::path::PathBuf> = super::debt_scope::debt_roots(&root)
         .iter()
         .map(|directory| root.join(directory))
         .collect();
@@ -747,6 +745,17 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
     let mut files: std::collections::BTreeSet<String> =
         DEBT_FILES.iter().map(|file| file.to_string()).collect();
     while let Some(directory) = pending.pop() {
+        // A crate's top-level source file (`build.rs`) is a root of its own.
+        if directory.is_file() {
+            files.insert(
+                directory
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+            continue;
+        }
         // A missing root is a moved tree: the scan must fail there, not read nothing.
         let entries = std::fs::read_dir(&directory).unwrap_or_else(|error| {
             panic!("derivation debt root {}: {error}", directory.display())
@@ -762,7 +771,7 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if !debt_exempt(&file) {
+            if !debt_exempt(&file) || under_debt_file(&file) {
                 files.insert(file);
             }
         }

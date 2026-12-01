@@ -268,7 +268,8 @@ pub unsafe fn double_write_run(
         unsafe { *words.add((first + step * k as i64) as usize) = double_word(numbers(k)) };
     }
 }
-#[quench_macros::test_visible]
+// Widened as its source is: under the feature only.
+#[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
 #[allow(unused_imports)]

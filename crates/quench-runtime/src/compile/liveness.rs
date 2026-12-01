@@ -277,19 +277,25 @@ struct FixedTransfer {
     has_result: bool,
 }
 
+/// Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose reads
+/// are not fixed.
+const fn has_packed_or_indexed_immediate(op: Op) -> bool {
+    matches!(
+        op.immediate_layout(),
+        ImmediateLayout::CallWindow
+            | ImmediateLayout::CallWindowWithEvalFlags
+            | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
+            | ImmediateLayout::RegisterPair
+    ) || matches!(
+        op.immediate_role(),
+        ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
+    )
+}
+
 impl FixedTransfer {
     /// `op`'s fixed transfer, when its layout decides one.
     const fn of(op: Op) -> Option<Self> {
-        if matches!(
-            op.immediate_layout(),
-            ImmediateLayout::CallWindow
-                | ImmediateLayout::CallWindowWithEvalFlags
-                | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
-                | ImmediateLayout::RegisterPair
-        ) || matches!(
-            op.immediate_role(),
-            ImmediateRole::MethodSiteIndex | ImmediateRole::SuperinstructionIndex
-        ) {
+        if has_packed_or_indexed_immediate(op) {
             return None;
         }
         let mut reads = [false; 3];
@@ -401,7 +407,15 @@ fn general_uses(
     } else {
         RegisterSet::default()
     };
-    let packed_uses = match instruction.op().immediate_layout() {
+    let packed_uses = packed_operand_uses(instruction);
+    let indexed_uses = indexed_operand_uses(instruction, methods, fields, superinstructions);
+    field_reads | result | packed_uses | indexed_uses
+}
+
+/// The registers the packed immediate of `instruction` reads: its call window, or its register
+/// pair.
+fn packed_operand_uses(instruction: WideInstruction) -> RegisterSet {
+    match instruction.op().immediate_layout() {
         ImmediateLayout::CallWindow
         | ImmediateLayout::CallWindowWithEvalFlags
         | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
@@ -413,8 +427,18 @@ fn general_uses(
             register_bit(first) | register_bit(second)
         }
         _ => RegisterSet::default(),
-    };
-    let indexed_uses = match instruction.op().immediate_role() {
+    }
+}
+
+/// The registers an indexed immediate of `instruction` reads: a method site's arguments, or the
+/// reads of a superinstruction's nested instructions.
+fn indexed_operand_uses(
+    instruction: WideInstruction,
+    methods: &(impl MethodArguments + ?Sized),
+    fields: &[FieldSite],
+    superinstructions: &[Superinstruction],
+) -> RegisterSet {
+    match instruction.op().immediate_role() {
         ImmediateRole::MethodSiteIndex => method_arguments(instruction, methods),
         ImmediateRole::SuperinstructionIndex => superinstructions
             [instruction.superinstruction_index()]
@@ -424,8 +448,7 @@ fn general_uses(
             mask | uses(nested, methods, fields, superinstructions)
         }),
         _ => RegisterSet::default(),
-    };
-    field_reads | result | packed_uses | indexed_uses
+    }
 }
 
 fn field_uses(

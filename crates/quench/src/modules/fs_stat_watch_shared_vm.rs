@@ -1,5 +1,6 @@
 //! Stat polling owns its resource lifetime separately from the public path cache.
 use crate::host::NodeHost;
+use crate::modules::js::weak_position;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -86,14 +87,7 @@ fn find(context: &mut NativeContext<'_>, watcher: RootId) -> Result<Option<usize
         .iter()
         .map(|entry| entry.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(value) = context.resolve_host_weak_root(identity) {
-            if context.strict_equal_rooted(value, watcher)? {
-                return Ok(Some(index));
-            }
-        }
-    }
-    Ok(None)
+    weak_position(context, identities, watcher)
 }
 fn interval(context: &mut NativeContext<'_>, value: RootId) -> Result<u32, RootedError> {
     let Some(number) = context

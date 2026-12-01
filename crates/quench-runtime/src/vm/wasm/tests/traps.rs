@@ -1,6 +1,8 @@
 //! Wasm runtime tests: traps.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
 
 #[test]
 fn unreachable_trap_unwinds_the_shared_activation() {
@@ -24,7 +26,7 @@ fn unreachable_trap_unwinds_the_shared_activation() {
 #[test]
 fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
     // Rejected from the eager artifact, the function reaches the tier.
-    super::super::super::compiled::with_eager_unreachable_rejected_for_test(|| {
+    crate::compiled::with_eager_unreachable_rejected_for_test(|| {
         let module = lower_unreachable_trap_module();
         let function = module.select_function(0).unwrap();
         let mut vm = Vm::new(crate::SystemHost);
@@ -49,7 +51,7 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
             .expect("default Wasm compilation installed");
         assert_eq!(compiled.native_entries(0), None);
         assert!(
-            matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == 1)
+            matches!(vm.programs.wasm_tier_state(program, 0), Some(crate::vm::program_store::WasmTierState::Counting(n)) if n == 1)
         );
 
         for _ in 0..(crate::vm::tier_policy::TierRows::PROCESS
@@ -64,7 +66,7 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
             );
         }
         assert!(
-            matches!(vm.programs.wasm_tier_state(program, 0), Some(super::super::super::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
+            matches!(vm.programs.wasm_tier_state(program, 0), Some(crate::vm::program_store::WasmTierState::Counting(n)) if n == crate::vm::tier_policy::TierRows::PROCESS.table().wasm.promotion_entries - 1)
         );
         assert!(vm.programs.wasm_tier(program, 0).is_none());
         assert_eq!(
@@ -79,8 +81,8 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
         assert!(matches!(
             vm.programs.wasm_tier_state(program, 0),
             Some(
-                super::super::super::program_store::WasmTierState::Attempted
-                    | super::super::super::program_store::WasmTierState::Compiled(_)
+                crate::vm::program_store::WasmTierState::Attempted
+                    | crate::vm::program_store::WasmTierState::Compiled(_)
             )
         ));
 

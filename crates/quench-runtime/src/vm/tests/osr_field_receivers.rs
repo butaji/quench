@@ -1,6 +1,7 @@
 //! VM regressions: osr field receivers.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_compiles_a_guarded_numeric_field_loop`.
 const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
@@ -16,25 +17,13 @@ const SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE: &str = r#"
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_a_guarded_numeric_field_loop() {
     let source = SHARED_OSR_COMPILES_A_GUARDED_NUMERIC_FIELD_LOOP_SOURCE;
     let program = Engine::specialize(source, "osr-numeric-field.js").unwrap();
-    let function_id = function_index_named(&program, "sum");
+    let function_id = function_named(&program, "sum");
 
     // Each policy compiles the loop at its own optimization level, or not at all
     // (`PolicyTiers::loop_tier`); the result is the same either way.
@@ -58,7 +47,7 @@ fn shared_osr_compiles_a_guarded_numeric_field_loop() {
             usize::from(analyzes),
             "field loop admission under {policy:?}"
         );
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),
@@ -206,7 +195,7 @@ fn field_receivers_exit_program() -> crate::ResidualProgram {
         FIELD_RECEIVERS_EXIT_SOURCE,
         "osr-changing-field-receiver.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 #[test]
@@ -248,11 +237,11 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     let native_runs_before_collection = {
         let views = vm
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .expect("main program lane views");
         let view = views
             .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .expect("hot changing receiver lane view");
         view.osr_diagnostics().native_region_runs
     };
@@ -271,11 +260,11 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     );
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let view = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap();
     assert_eq!(
         view.osr_diagnostics().currently_compiled_sites,
@@ -312,7 +301,7 @@ fn shared_osr_reloads_changing_field_receivers_and_exits_before_effects() {
     );
     assert_eq!(
         vm.programs.js_jit_field_cache_probes(
-            super::super::program_store::ProgramId::MAIN,
+            crate::vm::program_store::ProgramId::MAIN,
             function_id as u32
         ),
         Some(0),
@@ -380,7 +369,7 @@ fn field_receivers_native_program() -> crate::ResidualProgram {
         FIELD_RECEIVERS_NATIVE_SOURCE,
         "osr-changing-field-receiver.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 #[test]

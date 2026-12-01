@@ -955,7 +955,7 @@
             <div class="tile">
                 <h2>AOT to a native binary</h2>
                 <!-- daily:aot -->
-                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program. On three primitive kernels its instruction counts reach <code>cc -O2</code> level, but that code is hand-written, being rebuilt: purity certificates 57%, 77% and 80%, and a win counts only at 100% (30 November 2026). The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
+                <p>A program that reads no input becomes a static executable with no engine and no C library that replays its build-time output (<code>console.log(1)</code>: 9,160 bytes); that is replay, not compiled code. Programs that read input compile to a residual image specialized over the whole program. On three primitive kernels its instruction counts reach <code>cc -O2</code> level, but these are not wins yet: AOT is 100% from rows (1 December 2026); other tiers and hot-path checks are pending. The target for every program is <b>under 1 MB and 1 ms to start</b>.</p>
                 <!-- /daily:aot -->
                 <p class="fine"><a class="tlink" href="/compile-javascript-to-native-executable/">How Quench AOT works →</a></p>
             </div>
@@ -1084,13 +1084,13 @@
             <div class="tile">
                 <h2>Follow the build</h2>
                 <ul>
-                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-11-30-one-specializer-at-c-parity/">Daily progress, 30 November 2026: one whole-program specializer for AOT and the JIT</a></li><!-- /daily:latest -->
+                    <!-- daily:latest --><li><a class="tlink" href="/blog/progress-2026-12-01-aot-emits-only-staged-rows/">Daily progress, 1 December 2026: the AOT compiler can no longer emit a hand-written instruction</a></li><!-- /daily:latest -->
                     <li><a class="tlink" href="/blog/hello-world-in-4896-bytes/">Hello world in 4,896 bytes: AOT as the JIT run at build time</a></li>
                     <li><a class="tlink" href="/blog/chasing-a-sub-megabyte-readline-binary/">Chasing a sub-megabyte readline binary</a></li>
                     <li><a class="tlink" href="/blog/where-quench-stands/">Where Quench stands: JetStream 3 with the JIT off</a></li>
                     <li><a class="tlink" href="/blog/an-instruction-budget-for-every-operation/">3 × C + 6: an instruction budget for every operation</a></li>
                                         <li><a class="tlink" href="/benchmarks/">All benchmarks, dated, with weak spots</a></li>
-                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 27 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
+                    <li><a class="tlink" href="/blog/"><!-- daily:count -->All 28 posts<!-- /daily:count --></a> · <a class="tlink" href="/blog/feed.xml">feed</a></li>
                 </ul>
             </div>
         </section>
@@ -1200,7 +1200,7 @@
       "@type": "CreativeWork",
       "url": "https://github.com/butaji/quench#quick-start"
     },
-    "dateModified": "2026-11-30"
+    "dateModified": "2026-12-01"
   },
   {
     "@context": "https://schema.org",

@@ -50,7 +50,7 @@ pub(crate) fn finish_lane_method(
         clif,
         proven_calls,
     } = facts;
-    let amortizes = amortizes_entry(tiers, &unit, function, &direct);
+    let amortizes = amortizes_entry(tiers, &unit, &direct);
     let (dependencies, recovery_space) = (
         LaneDependencies::of(fields.iter().flatten().flatten().copied(), &direct),
         super::dispatch_fast::LaneRecoverySpace::inlined(&unit.frames),

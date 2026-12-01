@@ -1,3 +1,4 @@
+use crate::modules::js::call_method;
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
@@ -366,7 +367,7 @@ pub(crate) fn construct(
     context.define_data_property_rooted(receiver, key, exports, true, true, true)?;
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
-    invoke(context, parents, "set", &[receiver, parent])?;
+    call_method(context, parents, "set", &[receiver, parent])?;
     if context
         .rooted_value(parent)
         .is_some_and(|v| !v.is_null() && !v.is_undefined())
@@ -389,16 +390,6 @@ pub(crate) fn construct(
     Ok(context.undefined())
 }
 
-fn invoke(
-    context: &mut NativeContext<'_>,
-    receiver: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let function = get(context, receiver, name)?;
-    context.call_rooted(function, receiver, args)
-}
-
 pub(crate) fn constructor_get(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -413,7 +404,7 @@ pub(crate) fn parent_get(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let parents = context.host_function_data()?;
-    invoke(context, parents, "get", &[receiver])
+    call_method(context, parents, "get", &[receiver])
 }
 
 pub(crate) fn parent_set(
@@ -423,7 +414,7 @@ pub(crate) fn parent_set(
 ) -> Result<RootId, RootedError> {
     let parent = args.first().copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
-    invoke(context, parents, "set", &[receiver, parent])?;
+    call_method(context, parents, "set", &[receiver, parent])?;
     Ok(context.undefined())
 }
 

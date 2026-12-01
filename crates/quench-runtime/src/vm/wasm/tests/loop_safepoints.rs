@@ -1,6 +1,7 @@
 //! Wasm runtime tests: loop safepoints.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[test]
 fn counted_loop_steps_once_when_its_safepoint_leaves_the_lane() {

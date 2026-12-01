@@ -8,12 +8,49 @@ mod barrier_and_shape_stores;
 mod loop_and_read_lowering;
 
 /// The constant `value` is in `native`, where an `iconst` defines it.
-fn constant_word(native: &ir::Function, value: ir::Value) -> Option<i64> {
+pub(super) fn constant_word(native: &ir::Function, value: ir::Value) -> Option<i64> {
     let definition = native.dfg.value_def(value).inst()?;
     match native.dfg.insts[definition] {
         ir::InstructionData::UnaryImm { imm, .. } => Some(imm.bits()),
         _ => None,
     }
+}
+
+/// Lowers function 1 of `program` over `fields` with `coverage`, as the barrier and shape tests
+/// do, and returns the native function it lowers to.
+fn lowered_native(
+    program: &quench_runtime::ResidualProgram,
+    fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    coverage: Coverage,
+) -> ir::Function {
+    let function = program.function(1);
+    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
+    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
+        .unwrap();
+    let region = lower_request(
+        &program,
+        1,
+        &unit,
+        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
+        &fields,
+        &Default::default(),
+        VmFacts::STATIC,
+        &[],
+        &BTreeMap::new(),
+        &[],
+        &*isa,
+        &NO_ENTRY_FIELDS,
+        &[],
+        (&[], &[], &[]),
+        &[],
+        &[],
+        coverage,
+        Completion::Body,
+        ElementViews::Dense,
+        true,
+    )
+    .unwrap();
+    region.function
 }
 
 /// The loads of the object mark blocks (the store barrier's test) in the lowering of
@@ -44,33 +81,7 @@ fn barrier_tests(source: &str, slot: Type) -> usize {
                 )
             }),
     );
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
-        .unwrap();
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-        &fields,
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Full,
-        Completion::Body,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    let native = region.function;
+    let native = lowered_native(&program, fields, Coverage::Full);
     // The dispatch table is a loaded pointer; a mark word at the same offset inside a block
     // (an address the barrier computed) is the same barrier, not a second one.
     let loaded = |value| {
@@ -88,7 +99,7 @@ fn shape_tests(source: &str, names: &[&str]) -> usize {
     let program = quench_runtime::Engine::specialize(source, "shape-tests.js").unwrap();
     let function = program.function(1);
     let fields = flat_table(function.instructions().filter_map(|instruction| {
-        if instruction.op().class().eq(&Class::GetField)
+        if instruction.op().class() == Class::GetField
             && let Some(FieldLookup::Atom {
                 atom, cache_site, ..
             }) = instruction.field_lookup()
@@ -116,33 +127,7 @@ fn shape_tests(source: &str, names: &[&str]) -> usize {
             None
         }
     }));
-    let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
-    let unit = super::super::lane_unit::unit(&program, 1, function, &|_, _| Vec::new(), &|_| None)
-        .unwrap();
-    let region = lower(
-        &program,
-        1,
-        &unit,
-        LaneHelpers::Process(&[std::ptr::null(); LaneHelper::COUNT]),
-        &fields,
-        &Default::default(),
-        VmFacts::STATIC,
-        &[],
-        &BTreeMap::new(),
-        &[],
-        &*isa,
-        &NO_ENTRY_FIELDS,
-        &[],
-        (&[], &[], &[]),
-        &[],
-        &[],
-        Coverage::Prefix,
-        Completion::Body,
-        ElementViews::Dense,
-        true,
-    )
-    .unwrap();
-    let native = region.function;
+    let native = lowered_native(&program, fields, Coverage::Prefix);
     native.layout.blocks().flat_map(|block| native.layout.block_insts(block))
         .filter(|&instruction| matches!(native.dfg.insts[instruction], ir::InstructionData::IntCompare { cond: IntCC::Equal, args, .. }
             if native.dfg.value_type(args[0]) == types::I32)).count()

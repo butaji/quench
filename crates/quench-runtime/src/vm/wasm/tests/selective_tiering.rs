@@ -1,6 +1,7 @@
 //! Wasm runtime tests: selective tiering.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 // Loop work is credited at lane safepoints; profiled builds run no lane.
 #[cfg(not(quench_profiled))]

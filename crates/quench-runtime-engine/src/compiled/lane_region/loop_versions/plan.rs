@@ -169,25 +169,8 @@ impl Lowering<'_, '_> {
                     self.counted(instructions, add, operand, point)
                         .map(|counted| (counted, base))
                 })?;
-        let from = counted.scale.map_or(add, |(_, multiply)| multiply);
-        let (base_register, scale_register) = (
-            base.register_index(),
-            counted.scale.and_then(|(scale, _)| scale.register_index()),
-        );
         let low = point.int_range(counted.counter)?.min;
-        let sound = low >= 0
-            && counted.counter != index
-            && counted.bound != array
-            && Some(counted.bound) != base_register
-            && [base_register, scale_register]
-                .into_iter()
-                .flatten()
-                .all(|register| register != counted.counter && register != counted.operand)
-            && !instructions[from + 1..pc].iter().any(|between| {
-                between
-                    .written_registers()
-                    .any(|written| written == counted.counter)
-            });
+        let sound = sum_is_sound(instructions, pc, (array, index), (add, base), &counted, low);
         sound.then_some(Shape {
             pc,
             array,
@@ -433,4 +416,35 @@ fn reach_of(shape: &Shape, base: Option<Term>, scale: Option<Term>) -> Option<Re
         }),
         (None, None) => None,
     }
+}
+
+/// Whether the sum at `pc` of `counted`'s counter, whose elements `array` holds and whose definition is `add`,
+/// may take the counted shape: the counter's lower bound `low` is not negative, and neither the array, the
+/// counter, the bound nor the base or scale it reads is the one the sum writes.
+fn sum_is_sound(
+    instructions: &[WideInstruction],
+    pc: usize,
+    (array, index): (Register, Register),
+    (add, base): (usize, Operand),
+    counted: &Counted,
+    low: i64,
+) -> bool {
+    let from = counted.scale.map_or(add, |(_, multiply)| multiply);
+    let (base_register, scale_register) = (
+        base.register_index(),
+        counted.scale.and_then(|(scale, _)| scale.register_index()),
+    );
+    low >= 0
+        && counted.counter != index
+        && counted.bound != array
+        && Some(counted.bound) != base_register
+        && [base_register, scale_register]
+            .into_iter()
+            .flatten()
+            .all(|register| register != counted.counter && register != counted.operand)
+        && !instructions[from + 1..pc].iter().any(|between| {
+            between
+                .written_registers()
+                .any(|written| written == counted.counter)
+        })
 }

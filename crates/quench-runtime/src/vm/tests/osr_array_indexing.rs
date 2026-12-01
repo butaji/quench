@@ -1,20 +1,9 @@
 //! VM regressions: osr array indexing.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 fn shared_osr_int32_element_scans_keep_nested_loop_results() {
@@ -165,7 +154,7 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
     // and stores their elements: the arrays are those the fields held at entry.
     let source = SHARED_OSR_INDEXES_ARRAYS_THAT_FIELD_READS_GIVE_SOURCE;
     let program = Engine::specialize(source, "osr-field-arrays.js").unwrap();
-    let function_id = function_index_named(&program, "mix");
+    let function_id = function_named(&program, "mix");
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -186,7 +175,7 @@ fn shared_osr_indexes_arrays_that_field_reads_give() {
             usize::from(analyzes),
             "field-array loop admission under {policy:?}"
         );
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),

@@ -62,7 +62,7 @@ fn overflow_steps(instructions: &[quench_runtime::bytecode::WideInstruction]) ->
         .iter()
         .enumerate()
         .filter(|(_, instruction)| {
-            instruction.op().class().eq(&Class::IncDec)
+            instruction.op().class() == Class::IncDec
                 || (instruction.op().js_denotation()
                     == quench_runtime::bytecode::JsDenotation::NumericBinary
                     && NumberArithmetic::from_js_instruction(

@@ -54,6 +54,14 @@ fn plain_local_form(op: Op) -> Option<Op> {
         None
     }
 }
+mod dynamic_functions;
+pub use dynamic_functions::*;
+mod module_declarations;
+pub(crate) use module_declarations::*;
+mod private_names;
+use private_names::*;
+mod source_shapes;
+use source_shapes::*;
 mod annex_b_targets;
 pub mod aot_facts;
 mod arrow;
@@ -80,6 +88,10 @@ mod class_private;
 pub(crate) mod data_literal;
 mod early;
 mod frame_registers;
+mod lowering_passes;
+use lowering_passes::{
+    final_rewrites_and_solve, lower_numeric, promote_plain_slots, promote_specialized,
+};
 pub(crate) mod lazy_bodies;
 mod literal_singletons;
 mod semantic_stats;
@@ -220,149 +232,6 @@ thread_local! {
 const LAZY_FUNCTION_BODY_NOT_ALONE: &str =
     "SyntaxError: a lazily parsed function body does not compile alone";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DynamicFunctionKind {
-    Ordinary,
-    Async,
-    Generator,
-    AsyncGenerator,
-}
-
-#[cfg(feature = "native-execution")]
-pub(crate) const DYNAMIC_FUNCTION_GOAL: &str = "dynamic-function";
-
-pub(crate) const DYNAMIC_FUNCTION_PUBLIC_NAME: &str = "anonymous";
-
-/// The name of every Function-constructor program. Its frames report their origin, not this
-/// name (`CompilationOrigin::FunctionConstructor`), so one name serves all of them and keys
-/// their compiled form by text alone.
-pub(crate) const DYNAMIC_FUNCTION_SOURCE_NAME: &str = "<Function>";
-
-/// A Function-constructor program's source: the coerced parameter and body strings,
-/// normalized, in the expression the compiler parses (`(function anonymous(…\n) {\n…\n})`),
-/// and where its parameter list ends.
-pub(crate) struct DynamicFunctionSource {
-    pub(crate) text: String,
-    parameter_list_end: usize,
-}
-
-impl DynamicFunctionSource {
-    pub(crate) fn new(parameters: &str, body: &str, kind: DynamicFunctionKind) -> Self {
-        let body = early::normalize_dynamic_function_body(body);
-        let parameters = early::normalize_dynamic_function_parameters(parameters);
-        const EXPRESSION_OPEN: &str = "(";
-        const EXPRESSION_CLOSE: &str = ")";
-        const PARAMETER_LIST_END: &str = "\n)";
-        let function_prefix = format!("{} {DYNAMIC_FUNCTION_PUBLIC_NAME}(", kind.source_prefix());
-        Self {
-            text: format!(
-                "{EXPRESSION_OPEN}{}{EXPRESSION_CLOSE}",
-                kind.source(&parameters, &body)
-            ),
-            parameter_list_end: EXPRESSION_OPEN.len()
-                + function_prefix.len()
-                + parameters.len()
-                + PARAMETER_LIST_END.len(),
-        }
-    }
-}
-
-impl DynamicFunctionKind {
-    const ALL: [Self; 4] = [
-        Self::Ordinary,
-        Self::Async,
-        Self::Generator,
-        Self::AsyncGenerator,
-    ];
-
-    pub(crate) fn from_source_prefix(prefix: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.source_prefix() == prefix)
-    }
-
-    #[cfg(feature = "native-execution")]
-    pub(crate) fn native_parts<'a>(
-        self,
-        mode: &'a str,
-        parameters: &'a str,
-        body: &'a str,
-    ) -> [&'a str; 5] {
-        [
-            mode,
-            DYNAMIC_FUNCTION_GOAL,
-            self.source_prefix(),
-            parameters,
-            body,
-        ]
-    }
-
-    fn source_prefix(self) -> &'static str {
-        match self {
-            Self::Ordinary => "function",
-            Self::Async => "async function",
-            Self::Generator => "function*",
-            Self::AsyncGenerator => "async function*",
-        }
-    }
-
-    pub(crate) fn source(self, parameters: &str, body: &str) -> String {
-        format!(
-            "{} {DYNAMIC_FUNCTION_PUBLIC_NAME}({parameters}\n) {{\n{body}\n}}",
-            self.source_prefix()
-        )
-    }
-}
-
-pub(crate) struct EvalRegExpLiteral {
-    pub(crate) span: Range<usize>,
-    pub(crate) flags: String,
-}
-
-/// The first characters, past white space, `/*…*/` and `//` comments and opening
-/// parentheses, after which a Script of one parenthesized regular expression literal may
-/// still begin: the literal's own `/`, and the starts of the comments this scan leaves to
-/// the parser (Annex B's `<!--` and `-->`, and a hashbang `#!`).
-const SINGLE_REGEXP_LITERAL_STARTS: [u8; 4] = *b"/<-#";
-/// Arena bytes reserved per byte of module source: a parse of a module text allocates this many
-/// times the text's length.
-const MODULE_ARENA_BYTES_PER_SOURCE_BYTE: usize = 6;
-/// Arena bytes reserved per byte of TypeScript source, for a parse that only reads its structure.
-const TYPESCRIPT_ARENA_BYTES_PER_SOURCE_BYTE: usize = 4;
-/// Source bytes per atom slot reserved up front in a compiler's atom table.
-const SOURCE_BYTES_PER_ATOM_HINT: usize = 32;
-
-/// Whether `source` may be a Script of one (possibly parenthesized) regular expression
-/// literal, which `Engine::eval_single_regexp_literal` then parses to decide: false only when
-/// the first token past white space, ordinary comments and `(` is something else. Skipping
-/// Rust's white space, which is ECMAScript's plus U+0085 and less U+FEFF, as well as U+FEFF,
-/// keeps the test an over-approximation: it rejects no source the parse would accept.
-fn may_begin_single_regexp_literal(source: &str) -> bool {
-    let mut rest = source;
-    loop {
-        rest = rest.trim_start_matches(|character: char| {
-            character.is_whitespace() || character == '\u{FEFF}'
-        });
-        if let Some(after) = rest.strip_prefix("/*") {
-            let Some(end) = after.find("*/") else {
-                return true;
-            };
-            rest = &after[end + "*/".len()..];
-        } else if let Some(after) = rest.strip_prefix("//") {
-            let Some(end) = after.find(['\n', '\r', '\u{2028}', '\u{2029}']) else {
-                return true;
-            };
-            rest = &after[end..];
-        } else if let Some(after) = rest.strip_prefix('(') {
-            rest = after;
-        } else {
-            return rest
-                .bytes()
-                .next()
-                .is_some_and(|first| SINGLE_REGEXP_LITERAL_STARTS.contains(&first));
-        }
-    }
-}
 pub(crate) enum StaticModuleThrow {
     Value(Constant),
     Error {
@@ -1288,21 +1157,6 @@ impl Engine {
     }
 }
 
-/// Gives `program`, when it `inherits` strictness (eval code in strict code), a leading
-/// `"use strict"` directive unless it has one, and says whether it did: inherited strictness is
-/// no directive of its text, and OXC's checks see it only as one. The caller removes it before
-/// code generation, where a directive would be the program's completion value.
-fn add_use_strict<'a>(program: &mut Program<'a>, allocator: &'a Allocator, inherits: bool) -> bool {
-    let added = inherits && !program.has_use_strict_directive();
-    if added {
-        program.directives.insert(
-            0,
-            oxc_ast::ast::Directive::new_use_strict(&oxc_ast::builder::AstBuilder::new(allocator)),
-        );
-    }
-    added
-}
-
 /// A point in compilation where the code about to run differs from the code that ran, which
 /// an embedding may act on (`set_compile_phase_boundary`), as a host returns read-only pages
 /// the next phase does not touch.
@@ -1335,356 +1189,6 @@ pub(crate) fn compile_phase_boundary(phase: CompilePhase) {
     if let Some(action) = COMPILE_PHASE_BOUNDARY.get() {
         action(phase);
     }
-}
-
-pub(crate) fn module_default_binding(module_name: &str) -> String {
-    format!("\0quench:module-default:{module_name}")
-}
-
-fn static_declaration_exports(
-    declaration: &Declaration<'_>,
-    output: &mut Vec<(String, String)>,
-) -> Option<()> {
-    let mut names = Vec::new();
-    match declaration {
-        Declaration::VariableDeclaration(declaration) => {
-            for declarator in &declaration.declarations {
-                early::collect_pattern_names(&declarator.id, &mut names);
-            }
-        }
-        Declaration::FunctionDeclaration(function) => {
-            names.push(function.id.as_ref()?.name.to_string());
-        }
-        Declaration::ClassDeclaration(class) => {
-            names.push(class.id.as_ref()?.name.to_string());
-        }
-        _ => return None,
-    }
-    output.extend(names.into_iter().map(|name| (name.clone(), name)));
-    Some(())
-}
-
-fn module_requests(statements: &[Statement<'_>]) -> Vec<ModuleRequest> {
-    let mut requests = Vec::new();
-    for statement in statements {
-        match statement {
-            Statement::ImportDeclaration(import) => {
-                let phase = module_request_phase(import.phase);
-                push_module_request(
-                    &mut requests,
-                    import.source.value.to_string(),
-                    phase,
-                    import_module_type(import.with_clause.as_deref()),
-                );
-            }
-            Statement::ExportFromDeclaration(export) => push_module_request(
-                &mut requests,
-                export.source.value.to_string(),
-                ModuleRequestPhase::Evaluation,
-                import_module_type(export.with_clause.as_deref()),
-            ),
-            Statement::ExportAllDeclaration(export) => push_module_request(
-                &mut requests,
-                export.source.value.to_string(),
-                ModuleRequestPhase::Evaluation,
-                import_module_type(export.with_clause.as_deref()),
-            ),
-            _ => {}
-        }
-    }
-    requests
-}
-
-fn import_module_type(clause: Option<&WithClause<'_>>) -> Option<String> {
-    clause?.with_entries.iter().find_map(|attribute| {
-        let key = match &attribute.key {
-            ImportAttributeKey::Identifier(key) => key.name.as_str(),
-            ImportAttributeKey::StringLiteral(key) => key.value.as_str(),
-        };
-        (key == "type").then(|| attribute.value.value.to_string())
-    })
-}
-
-fn module_request_phase(phase: Option<ImportPhase>) -> ModuleRequestPhase {
-    match phase {
-        Some(ImportPhase::Defer) => ModuleRequestPhase::Defer,
-        Some(ImportPhase::Source) => ModuleRequestPhase::Source,
-        None => ModuleRequestPhase::Evaluation,
-    }
-}
-
-fn module_import_bindings(statements: &[Statement<'_>]) -> Vec<ModuleImportBinding> {
-    statements
-        .iter()
-        .filter_map(|statement| match statement {
-            Statement::ImportDeclaration(import) => Some((
-                import.source.value.to_string(),
-                module_request_phase(import.phase),
-                import_module_type(import.with_clause.as_deref()),
-                import.specifiers.as_ref(),
-            )),
-            _ => None,
-        })
-        .flat_map(|(source, phase, module_type, specifiers)| {
-            specifiers.into_iter().flatten().map(move |specifier| {
-                let (imported, local) = match specifier {
-                    ImportDeclarationSpecifier::ImportSpecifier(specifier) => (
-                        ModuleImportName::Named(module_export_name(&specifier.imported)),
-                        specifier.local.name.to_string(),
-                    ),
-                    ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => (
-                        ModuleImportName::Named("default".into()),
-                        specifier.local.name.to_string(),
-                    ),
-                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => (
-                        ModuleImportName::Namespace,
-                        specifier.local.name.to_string(),
-                    ),
-                };
-                ModuleImportBinding {
-                    source: source.clone(),
-                    phase,
-                    module_type: module_type.clone(),
-                    imported,
-                    local,
-                }
-            })
-        })
-        .collect()
-}
-
-fn push_module_request(
-    requests: &mut Vec<ModuleRequest>,
-    source: String,
-    phase: ModuleRequestPhase,
-    module_type: Option<String>,
-) {
-    if !requests.iter().any(|request| {
-        request.source == source && request.phase == phase && request.module_type == module_type
-    }) {
-        requests.push(ModuleRequest {
-            source,
-            phase,
-            module_type,
-        });
-    }
-}
-
-/// The functions and arrows written in `program`, each of which the compiler emits.
-/// The module records `Compiler::program` reads from the tree for `Compiler::finish`.
-struct ModuleParts {
-    requests: Vec<crate::bytecode::ModuleRequest>,
-    imports: Vec<crate::bytecode::ModuleImportBinding>,
-    link_plan: Option<crate::bytecode::ModuleLinkPlan>,
-}
-
-fn has_top_level_await(statements: &[Statement<'_>]) -> bool {
-    struct Finder(bool);
-    impl<'a> oxc_ast_visit::Visit<'a> for Finder {
-        fn visit_await_expression(&mut self, _: &AwaitExpression<'a>) {
-            self.0 = true;
-        }
-
-        fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'a>) {
-            // `for await` suspends just like an explicit top-level await.
-            // Include it in the async-module decision so the root compiler
-            // context lowers its loop body with await support enabled.
-            self.0 |= statement.r#await;
-            oxc_ast_visit::walk::walk_for_of_statement(self, statement);
-        }
-
-        fn visit_variable_declaration(&mut self, declaration: &VariableDeclaration<'a>) {
-            self.0 |= declaration.kind == VariableDeclarationKind::AwaitUsing;
-            oxc_ast_visit::walk::walk_variable_declaration(self, declaration);
-        }
-
-        fn visit_function(
-            &mut self,
-            _: &oxc_ast::ast::Function<'a>,
-            _: oxc_syntax::scope::ScopeFlags,
-        ) {
-        }
-
-        fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {}
-    }
-    let mut finder = Finder(false);
-    for statement in statements {
-        oxc_ast_visit::walk::walk_statement(&mut finder, statement);
-    }
-    finder.0
-}
-
-fn static_module_bindings(
-    declaration: &VariableDeclaration<'_>,
-    bindings: &mut FxHashMap<String, Constant>,
-) -> Option<Vec<String>> {
-    let mut names = Vec::with_capacity(declaration.declarations.len());
-    for declarator in &declaration.declarations {
-        let BindingPattern::BindingIdentifier(identifier) = &declarator.id else {
-            return None;
-        };
-        let value = match &declarator.init {
-            Some(expression) => binding_time::expression(expression)?,
-            None => Constant::Undefined,
-        };
-        let name = identifier.name.to_string();
-        bindings.insert(name.clone(), value);
-        names.push(name);
-    }
-    Some(names)
-}
-
-fn module_export_name(name: &ModuleExportName<'_>) -> String {
-    match name {
-        ModuleExportName::IdentifierName(identifier) => identifier.name.to_string(),
-        ModuleExportName::IdentifierReference(identifier) => identifier.name.to_string(),
-        ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
-    }
-}
-
-fn module_hoisted_functions(
-    statements: &[Statement<'_>],
-    module_name: &str,
-) -> Vec<(String, String)> {
-    let mut functions = Vec::new();
-    for statement in statements {
-        let declaration = match statement {
-            Statement::FunctionDeclaration(function) => function
-                .id
-                .as_ref()
-                .map(|name| (name.name.to_string(), name.name.to_string())),
-            Statement::ExportDeclaration(export) => match &export.declaration {
-                Declaration::FunctionDeclaration(function) => function
-                    .id
-                    .as_ref()
-                    .map(|name| (name.name.to_string(), name.name.to_string())),
-                _ => None,
-            },
-            Statement::ExportDefaultDeclaration(export) => {
-                if let ExportDefaultDeclarationKind::FunctionDeclaration(function) =
-                    &export.declaration
-                {
-                    default_export_binding(&export.declaration, module_name).map(|binding| {
-                        let name = function
-                            .id
-                            .as_ref()
-                            .map(|identifier| identifier.name.to_string())
-                            .unwrap_or_else(|| "default".into());
-                        (binding, name)
-                    })
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        if let Some(declaration) = declaration {
-            functions.push(declaration);
-        }
-    }
-    functions
-}
-
-fn append_module_link_statement(
-    statement: &Statement<'_>,
-    module_name: &str,
-    plan: &mut ModuleLinkPlan,
-) -> Option<()> {
-    match statement {
-        Statement::ExportDeclaration(export) => {
-            static_declaration_exports(&export.declaration, &mut plan.locals)?;
-        }
-        Statement::ExportDefaultDeclaration(export) => {
-            plan.locals.push((
-                default_export_binding(&export.declaration, module_name)?,
-                "default".into(),
-            ));
-        }
-        Statement::ExportNamedDeclaration(export) => {
-            plan.locals
-                .extend(export.specifiers.iter().map(|specifier| {
-                    (
-                        module_export_name(&specifier.local),
-                        module_export_name(&specifier.exported),
-                    )
-                }));
-        }
-        Statement::ExportFromDeclaration(export) => {
-            let source = export.source.value.to_string();
-            plan.reexports
-                .extend(
-                    export
-                        .specifiers
-                        .iter()
-                        .map(|specifier| StaticModuleReexport::Named {
-                            source: source.clone(),
-                            imported: module_export_name(&specifier.local),
-                            exported: module_export_name(&specifier.exported),
-                        }),
-                );
-        }
-        Statement::ExportAllDeclaration(export) => {
-            let source = export.source.value.to_string();
-            plan.reexports.push(match &export.exported {
-                Some(name) => StaticModuleReexport::Namespace {
-                    source,
-                    exported: module_export_name(name),
-                },
-                None => StaticModuleReexport::Star { source },
-            });
-        }
-        _ => {}
-    }
-    Some(())
-}
-
-fn default_export_binding(
-    declaration: &ExportDefaultDeclarationKind<'_>,
-    module_name: &str,
-) -> Option<String> {
-    match declaration {
-        ExportDefaultDeclarationKind::FunctionDeclaration(function) => Some(
-            function
-                .id
-                .as_ref()
-                .map(|identifier| identifier.name.to_string())
-                .unwrap_or_else(|| module_default_binding(module_name)),
-        ),
-        ExportDefaultDeclarationKind::ClassDeclaration(class) => Some(
-            class
-                .id
-                .as_ref()
-                .map(|identifier| identifier.name.to_string())
-                .unwrap_or_else(|| module_default_binding(module_name)),
-        ),
-        declaration if declaration.as_expression().is_some() => {
-            Some(module_default_binding(module_name))
-        }
-        _ => None,
-    }
-}
-
-fn same_module_path(module_name: &str, specifier: &str) -> bool {
-    crate::module_identity::resolves_to(module_name, specifier)
-}
-
-pub(super) fn is_lexical_binding_declaration(kind: VariableDeclarationKind) -> bool {
-    matches!(
-        kind,
-        VariableDeclarationKind::Let
-            | VariableDeclarationKind::Const
-            | VariableDeclarationKind::Using
-            | VariableDeclarationKind::AwaitUsing
-    )
-}
-
-fn is_immutable_binding_declaration(kind: VariableDeclarationKind) -> bool {
-    matches!(
-        kind,
-        VariableDeclarationKind::Const
-            | VariableDeclarationKind::Using
-            | VariableDeclarationKind::AwaitUsing
-    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1916,67 +1420,6 @@ struct DeferredNameBindings {
     function_scope: Vec<Atom>,
 }
 
-fn private_name_ids(semantic: &oxc_semantic::Semantic<'_>) -> FxHashMap<(u32, u32), u32> {
-    let classes = semantic.classes();
-    let mut definitions = FxHashMap::default();
-    let mut next_id = 0;
-    for (class_id, _) in classes.iter_enumerated() {
-        for element in &classes.elements[class_id] {
-            if element.is_private {
-                definitions
-                    .entry((class_id, element.name.to_string()))
-                    .or_insert_with(|| {
-                        let id = next_id;
-                        next_id += 1;
-                        id
-                    });
-            }
-        }
-    }
-    let mut names = FxHashMap::default();
-    for (class_id, _) in classes.iter_enumerated() {
-        for element in &classes.elements[class_id] {
-            if element.is_private {
-                let id = definitions[&(class_id, element.name.to_string())];
-                names.insert((element.span.start, element.span.end), id);
-            }
-        }
-        for reference in classes.iter_private_identifiers(class_id) {
-            let resolved = classes.ancestors(class_id).find_map(|ancestor| {
-                definitions
-                    .get(&(ancestor, reference.name.to_string()))
-                    .copied()
-            });
-            if let Some(id) = resolved {
-                names.insert((reference.span.start, reference.span.end), id);
-            }
-        }
-    }
-    names
-}
-
-fn private_name_labels(semantic: &oxc_semantic::Semantic<'_>) -> FxHashMap<(u32, u32), String> {
-    let classes = semantic.classes();
-    let mut labels = FxHashMap::default();
-    for (class_id, _) in classes.iter_enumerated() {
-        for element in &classes.elements[class_id] {
-            if element.is_private {
-                labels.insert(
-                    (element.span.start, element.span.end),
-                    element.name.to_string(),
-                );
-            }
-        }
-        for reference in classes.iter_private_identifiers(class_id) {
-            labels.insert(
-                (reference.span.start, reference.span.end),
-                reference.name.to_string(),
-            );
-        }
-    }
-    labels
-}
-
 #[derive(Clone, Copy)]
 enum FunctionBody<'a> {
     Statements(&'a [Statement<'a>]),
@@ -2103,93 +1546,17 @@ pub(crate) fn lower_settled<'a>(
     atom_name: impl Fn(usize) -> Option<&'a str>,
     scratch: &mut CompileScratch,
 ) -> Option<Vec<liveness::RegisterSet>> {
-    let LoweringTables {
-        methods,
-        field_sites,
-        superinstructions,
-        specialized,
-        undefined_constant,
-        object_sites,
-    } = *tables;
     if function.dispatch == DispatchClass::Numeric {
-        let live = liveness::buffers::analyze_with(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            scratch,
-        );
-        numeric::apply(function, live.as_deref());
+        lower_numeric(function, tables, scratch);
     }
-    // Renaming a plain slot's operations keeps it plain (validation re-derives the same
-    // proof from the specialized code), so frame registers start from the same slots.
-    frame_registers::drop_unread_self_binding(function, superinstructions, &atom_name);
-    // Specialization renames operations without moving control, so the TDZ analyses of both
-    // passes read one set of blocks.
-    let flow = crate::bytecode::initialization::FlowCell::new();
-    let plain_slots =
-        Compiler::specialize_plain_local_operations(function, superinstructions, &flow);
-    frame_registers::promote(
-        function,
-        plain_slots.clone(),
-        superinstructions,
-        undefined_constant,
-        &atom_name,
-        &flow,
-        scratch,
-    );
-    if specialized {
-        if coalescing_repays(function) {
-            rewrite::coalesce_promoted_moves(
-                function,
-                methods,
-                field_sites,
-                superinstructions,
-                scratch,
-            );
-        }
-        object_registers::promote(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            object_sites,
-            scratch,
-        );
-        rewrite::hoist_loop_constants(function, methods, field_sites, superinstructions, scratch);
+    let words = promote_plain_slots(function, tables, &atom_name, scratch);
+    if tables.specialized {
+        promote_specialized(function, tables, scratch);
     }
-    rest_reads::rewrite(function, methods, field_sites, superinstructions, &|atom| {
-        atom_name(atom as usize) == Some("length")
-    });
-    let mut solved = None;
-    if function
-        .code
-        .iter()
-        .any(|instruction| instruction.op().traits().has(Traits::PLAIN_LOCAL_STORE))
-    {
-        // This solve stays even when the first one ran: the passes above rewrite the code it
-        // reads (`drop_unread_self_binding`, the promotions, `hoist_loop_constants`, `rest_reads`),
-        // and none of them reports whether it changed anything, so the first solve's sets are
-        // not known to match it.
-        let live = liveness::buffers::analyze_with(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            scratch,
-        );
-        if !numeric::apply_plain_local_stores(function, live.as_deref()) {
-            solved = live;
-        }
-    }
+    let mut solved = final_rewrites_and_solve(function, tables, &atom_name, scratch);
     // The one compaction of the lowering: the passes above leave the `Nop`s their in-place
     // rewrites made, and the live sets this returns are compacted with the same map.
     rewrite::remove_nops(function, &mut solved, scratch);
-    // The proof above is the final code's `plain_local_slots`: the passes after `promote` move no
-    // slot, and `numeric::apply_plain_local_stores` fuses a plain store into its producer, which
-    // the dataflow reads as the same initializing write (`initialization::accesses`). So the
-    // runtime's first read need not derive the set again (`Function::plain_locals`).
-    let words: crate::heap::ThinBoxSlice<u64> = plain_slots.words().to_vec().into();
     function.plain_locals = std::cell::OnceCell::from(words);
     solved
 }
@@ -2609,24 +1976,53 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    /// Whether the function `id` may not finish early: the bindings around it are dynamic, or
+    /// its code has a dynamic access, a `with`, or binding sites.
+    fn early_finish_blocked(&self, id: u32) -> bool {
+        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+            return true;
+        }
+        let exit = self.function_exits.at(id).functions as usize;
+        self.function_facts
+            .range(id, exit as u32)
+            .iter()
+            .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
+    }
+
+    /// The capture layout of the function `id` finished early, whose code is `function` and whose
+    /// span ends at `exit`.
+    fn early_capture_layout(
+        &self,
+        id: u32,
+        function: &crate::bytecode::Function,
+        exit: usize,
+    ) -> capture_layout::LayoutInputs {
+        let captured = capture_layout::captured_by(
+            id as usize,
+            self.function_facts.as_slice(),
+            id as usize + 1..exit,
+        );
+        capture_layout::LayoutInputs {
+            captured: capture_layout::complete_captured(
+                captured,
+                capture_layout::mapped_arguments(function),
+            ),
+            dynamic_descendant: false,
+            split_root: false,
+            declared_captures: Vec::new(),
+        }
+    }
+
     fn finish_early(&mut self, id: u32) {
         #[cfg(feature = "profile-aggregate")]
         if crate::vm::switches::profile_retain_bytecode() {
             // A function-level profile needs each replayable function's instruction records.
             return;
         }
-        if !self.replayable_source || self.dynamic_binding_scopes != 0 {
+        if self.early_finish_blocked(id) {
             return;
         }
         let exit = self.function_exits.at(id).functions as usize;
-        if self
-            .function_facts
-            .range(id, exit as u32)
-            .iter()
-            .any(|facts| facts.dynamic_access || facts.contains_with || facts.binding_sites)
-        {
-            return;
-        }
         let Some(mut function) = self.functions.take(id) else {
             return;
         };
@@ -2634,20 +2030,7 @@ impl<'a> Compiler<'a> {
             .replay_calls
             .remove(&id)
             .expect("an early-finished function has a replay call");
-        let captured = capture_layout::captured_by(
-            id as usize,
-            self.function_facts.as_slice(),
-            id as usize + 1..exit,
-        );
-        let layout = capture_layout::LayoutInputs {
-            captured: capture_layout::complete_captured(
-                captured,
-                capture_layout::mapped_arguments(&function),
-            ),
-            dynamic_descendant: false,
-            split_root: false,
-            declared_captures: Vec::new(),
-        };
+        let layout = self.early_capture_layout(id, &function, exit);
         let arguments_slot = function.arguments_slot;
         capture_layout::apply_function(&mut function, id as usize, &layout, &self.atoms);
         let rewrite = self.start_rewrite(&mut function);
@@ -2707,46 +2090,62 @@ impl<'a> Compiler<'a> {
         // A named function expression binds its name in its own scope; a body that cannot
         // observe the binding needs none, and runs without a frame where nothing else needs
         // one (`CallPlan::registers_only`).
-        let name_binding = if context.expression {
-            function
-                .id
-                .as_ref()
-                .filter(|id| {
-                    early::function_may_reference(&function.params, body, id.name.as_str())
-                })
-                .map(|id| self.atom(id.name.as_str()))
-        } else {
-            None
-        };
-        let strict = context.inherited_strict
-            || function.body.as_ref().is_some_and(|body| {
-                body.directives
-                    .iter()
-                    .any(|directive| directive.directive == "use strict")
-            });
+        let name_binding = self.expression_name_binding(function, context.expression);
         let id = self.compile_function(
             name,
             &params,
             FunctionBody::Statements(body),
             &context.scopes,
             Some(context.parent),
-            FunctionOptions {
-                source_span: self.source_span(function.span),
-                defaults: Some(&function.params),
-                name_binding,
-                async_function: function.r#async,
-                generator: function.generator,
-                with_depth: context.with_depth,
-                strict,
-                prototype_unobservable: context.prototype_unobservable,
-                ..FunctionOptions::default()
-            },
+            self.plain_function_options(function, &context, name_binding),
         );
         #[cfg(feature = "verify-replay")]
         self.verify_predicted_captures(id, function.span.start, &context.scopes);
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(id, entry, private_names, replay::ReplayCall::Plain(context));
         id
+    }
+
+    /// The name a named function expression binds in its own scope, when its body can observe
+    /// the binding. A body that cannot observe it needs none, and runs without a frame where
+    /// nothing else needs one (`CallPlan::registers_only`).
+    fn expression_name_binding(
+        &mut self,
+        function: &oxc_ast::ast::Function<'_>,
+        expression: bool,
+    ) -> Option<Atom> {
+        let body = function
+            .body
+            .as_ref()
+            .map_or(&[][..], |body| body.statements.as_slice());
+        if !expression {
+            return None;
+        }
+        function
+            .id
+            .as_ref()
+            .filter(|id| early::function_may_reference(&function.params, body, id.name.as_str()))
+            .map(|id| self.atom(id.name.as_str()))
+    }
+
+    /// The compilation options of a plain function declaration or expression.
+    fn plain_function_options<'f>(
+        &self,
+        function: &'f oxc_ast::ast::Function<'_>,
+        context: &replay::PlainFunctionContext,
+        name_binding: Option<Atom>,
+    ) -> FunctionOptions<'f> {
+        FunctionOptions {
+            source_span: self.source_span(function.span),
+            defaults: Some(&function.params),
+            name_binding,
+            async_function: function.r#async,
+            generator: function.generator,
+            with_depth: context.with_depth,
+            strict: Self::function_is_strict(context.inherited_strict, function),
+            prototype_unobservable: context.prototype_unobservable,
+            ..FunctionOptions::default()
+        }
     }
 
     /// A function whose body was parsed lazily, compiled from its source parsed again alone
@@ -3103,25 +2502,14 @@ impl<'a> Compiler<'a> {
             .body
             .as_ref()
             .map_or(&[][..], |body| body.statements.as_slice());
+        let options = self.object_method_options(function, &context);
         let id = self.compile_function(
             None,
             &params,
             FunctionBody::Statements(body),
             &context.scopes,
             Some(context.parent),
-            FunctionOptions {
-                defaults: Some(&function.params),
-                source_span: self.source_span(context.property_span),
-                async_function: function.r#async,
-                generator: function.generator,
-                with_depth: context.with_depth,
-                non_constructible: true,
-                prototype_unobservable: false,
-                super_home: true,
-                super_home_atom: Some(context.home_atom),
-                strict: Self::function_is_strict(context.inherited_strict, function),
-                ..FunctionOptions::default()
-            },
+            options,
         );
         context.scopes = context.scopes.into_memo();
         self.record_replay_call(
@@ -3131,6 +2519,28 @@ impl<'a> Compiler<'a> {
             replay::ReplayCall::ObjectMethod(context),
         );
         id
+    }
+
+    /// The options of an object literal's method `function`, compiled in `context`: a method
+    /// that is not constructible, with its `super` home object.
+    fn object_method_options<'f>(
+        &self,
+        function: &'f oxc_ast::ast::Function<'_>,
+        context: &replay::ObjectMethodContext,
+    ) -> FunctionOptions<'f> {
+        FunctionOptions {
+            defaults: Some(&function.params),
+            source_span: self.source_span(context.property_span),
+            async_function: function.r#async,
+            generator: function.generator,
+            with_depth: context.with_depth,
+            non_constructible: true,
+            prototype_unobservable: false,
+            super_home: true,
+            super_home_atom: Some(context.home_atom),
+            strict: Self::function_is_strict(context.inherited_strict, function),
+            ..FunctionOptions::default()
+        }
     }
 
     /// Whether `function` is strict: inherited strict, or its body opens with a `"use strict"` directive.
@@ -4962,174 +4372,3 @@ impl<'a> Compiler<'a> {
 }
 #[cfg(test)]
 mod tests;
-
-/// `Compiler::promoted_local_plan`: the local slots a body keeps in registers, those a nested
-/// function may write, and whether its mapped `arguments` is unaliased
-/// (`Function::unaliased_arguments`).
-#[derive(Default)]
-struct PromotedLocalPlan {
-    promoted_local_slots: Vec<u16>,
-    clobbered_local_slots: Vec<u16>,
-    unaliased_arguments: bool,
-}
-
-/// The closure reads of a program's functions (`bytecode::ClosureReads`), where every function
-/// has its facts. A released class constructor's instance initializer is not at hand, so its
-/// reads are unknown; `dynamic` marks every scope when the program names a private member.
-fn closure_reads_of(
-    facts: &[capture_layout::FunctionFacts],
-    functions: &[Option<BcFunction>],
-    released: &FxHashMap<usize, Box<function_table::ReleasedFunction>>,
-    reachable: &[bool],
-    names_private_members: bool,
-) -> Option<std::rc::Rc<crate::bytecode::ClosureReads>> {
-    (facts.len() == functions.len()).then(|| {
-        let initializers: Vec<capture_layout::InstanceInitializer> = functions
-            .iter()
-            .enumerate()
-            .map(|(id, function)| match function {
-                Some(function) => {
-                    capture_layout::InstanceInitializer::Known(function.instance_initializer())
-                }
-                None if released
-                    .get(&id)
-                    .is_some_and(|released| released.header.is_class_constructor) =>
-                {
-                    capture_layout::InstanceInitializer::Unknown
-                }
-                None => capture_layout::InstanceInitializer::Known(None),
-            })
-            .collect();
-        let dynamic_scopes = if names_private_members {
-            vec![true; facts.len()]
-        } else {
-            reachable.to_vec()
-        };
-        std::rc::Rc::new(capture_layout::closure_reads(
-            facts,
-            &dynamic_scopes,
-            &initializers,
-        ))
-    })
-}
-
-/// Whether a dynamic function's or an eval's parsed tree has the shape its `expected_shape` requires.
-fn dynamic_function_source_shape(
-    program: &mut Program<'_>,
-    expected_shape: ParsedProgramShape<'_>,
-    wrapped_eval: bool,
-    ordinary_private_context: bool,
-) -> bool {
-    match expected_shape {
-        ParsedProgramShape::Any
-        | ParsedProgramShape::FirstCallScript
-        | ParsedProgramShape::KeptRecords
-        | ParsedProgramShape::FirstCallChunk(_) => true,
-        ParsedProgramShape::Eval(_, expected_span) => {
-            !wrapped_eval
-                || eval_method_body(program, ordinary_private_context)
-                    .is_some_and(|body| Some(body.span) == expected_span)
-        }
-        ParsedProgramShape::DynamicFunction {
-            parameter_list_end, ..
-        } => {
-            match program.body.as_mut_slice() {
-                [Statement::ExpressionStatement(statement)] => match &mut statement.expression {
-                    Expression::ParenthesizedExpression(expression) => {
-                        match &mut expression.expression {
-                            Expression::FunctionExpression(function) => {
-                                let valid = function.id.as_ref().is_some_and(|identifier| {
-                                    identifier.name == DYNAMIC_FUNCTION_PUBLIC_NAME
-                                }) && function.body.is_some()
-                                    && function.params.span.end as usize == parameter_list_end;
-                                // The generated public source name is not a dynamic
-                                // Function self binding. OXC still owns the grammar.
-                                if valid {
-                                    function.id = None;
-                                }
-                                valid
-                            }
-                            _ => false,
-                        }
-                    }
-                    _ => false,
-                },
-                _ => false,
-            }
-        }
-    }
-}
-
-/// The eval context of an eval's tree, whose wrapper (if any) is removed from `program`.
-fn eval_context_of<'a>(
-    program: &mut Program<'a>,
-    allocator: &'a Allocator,
-    name: &str,
-    expected_shape: ParsedProgramShape<'_>,
-    wrapped_eval: bool,
-    ordinary_private_context: bool,
-) -> Result<Option<EvalContext>, Vec<Diagnostic>> {
-    let eval_context = if let ParsedProgramShape::Eval(context, _) = expected_shape {
-        if wrapped_eval {
-            let body = eval_method_body(program, ordinary_private_context)
-                .expect("validated eval context shape");
-            let statements = std::mem::replace(
-                &mut body.statements,
-                oxc_allocator::Vec::new_in(&&*allocator),
-            );
-            let directives = std::mem::replace(
-                &mut body.directives,
-                oxc_allocator::Vec::new_in(&&*allocator),
-            );
-            program.body = statements;
-            program.directives = directives;
-            if let Some(span) = checks::walk(
-                &program,
-                checks::Passes {
-                    eval_return: true,
-                    ..Default::default()
-                },
-            )
-            .eval_return
-            {
-                return Err(vec![Diagnostic {
-                    kind: DiagnosticKind::Syntax,
-                    source: name.into(),
-                    message: RETURN_OUTSIDE_FUNCTION_IN_EVAL.into(),
-                    span,
-                }]);
-            }
-        }
-        Some(context)
-    } else {
-        None
-    };
-    Ok(eval_context)
-}
-
-/// The source of an eval whose body is wrapped in a method or function for its context.
-fn eval_method_source(
-    source: &str,
-    inherited_strict: bool,
-    private_names: &[(String, String)],
-    super_calls: bool,
-    ordinary_private_context: bool,
-) -> String {
-    if private_names.is_empty() && !super_calls {
-        let directive = if inherited_strict {
-            "'use strict';\n"
-        } else {
-            ""
-        };
-        format!("{directive}({{__eval() {{\n{source}\n}}}})")
-    } else {
-        let ordinary_source;
-        let source = if ordinary_private_context {
-            ordinary_source = format!("(function() {{\n{source}\n}});");
-            ordinary_source.as_str()
-        } else {
-            source
-        };
-        eval_context_source(source, private_names, super_calls)
-    }
-}

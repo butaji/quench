@@ -54,7 +54,7 @@ fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
         let oracles = collect_lazy_oracles(&entry, &data, &missing, &directory);
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("{extension}.json"));
-        compile_lazy_entry(&entry, &sdk, &binary, &report);
+        compile_report_first_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         for (path, oracle) in [&data, &missing].into_iter().zip(oracles) {
             assert_lazy_native_matches(&binary, &directory, extension, path, oracle);
@@ -93,31 +93,6 @@ fn collect_lazy_oracles(
         oracles.push(oracle);
     }
     oracles
-}
-
-fn compile_lazy_entry(
-    entry: &std::path::PathBuf,
-    sdk: &std::path::PathBuf,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .arg("--report")
-        .arg(&report)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
 }
 
 fn assert_lazy_native_matches(

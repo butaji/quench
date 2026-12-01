@@ -40,7 +40,7 @@ fn lower_comparison_join(
     unit: &super::super::lane_unit::Unit,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> ir::Function {
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,
@@ -126,7 +126,7 @@ fn lower_int32_region(
     unit: &super::super::lane_unit::Unit,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
 ) -> (Option<NativeNumberResult>, ir::Function) {
-    let region = lower(
+    let region = lower_request(
         &program,
         1,
         &unit,

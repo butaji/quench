@@ -2206,6 +2206,135 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
     &mut wide[packed.wide_index()]
 }
 
+/// Whether `record` has no result flags.
+fn has_plain_result(record: &WideInstruction) -> bool {
+    record.result_flags() == 0
+}
+
+/// The records a parameter-forwarding constructor's head holds before its parameter loads.
+const PARAMETER_FORWARDING_HEAD_RECORDS: usize = 5;
+
+/// The `super(...)` of a rest-forwarding constructor: a construct of the call's result spreading
+/// the rest list, with no flags.
+fn rest_super_construct(
+    construct: &WideInstruction,
+    list: &WideInstruction,
+    call: &WideInstruction,
+) -> bool {
+    construct.op() == Op::Construct
+        && construct.is_super_construct()
+        && construct.result_flags() == 0
+        && construct.b() == call.result_register()
+        && matches!(
+            construct.construct_arguments(),
+            crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
+        )
+}
+
+/// Whether `binds` binds `this` to the result of `construct`.
+fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
+    binds.op() == Op::InitializeThis && binds.a() == construct.result_register()
+}
+
+/// Whether `load` loads `undefined` from the constant pool, with no result flags.
+fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool {
+    load.op() == Op::LoadConst
+        && load.result_flags() == 0
+        && matches!(
+            constants.get(load.constant_index()),
+            Some(Constant::Undefined)
+        )
+}
+
+/// The register window of a parameter form's `super(...)` construct, when it is a construct.
+fn parameter_forwarding_window(
+    construct: &WideInstruction,
+) -> Option<crate::bytecode::RegisterWindow> {
+    if construct.op() != Op::Construct {
+        return None;
+    }
+    let crate::bytecode::ConstructArguments::Registers(window) = construct.construct_arguments()
+    else {
+        return None;
+    };
+    Some(window)
+}
+
+/// Whether `loads` are exactly `count` plain local loads of the parameter slots, in order, into
+/// the registers of `window`.
+fn parameter_loads_forward(
+    loads: &[WideInstruction],
+    window: crate::bytecode::RegisterWindow,
+    count: usize,
+) -> bool {
+    usize::from(window.count) == count
+        && loads.iter().enumerate().all(|(index, load)| {
+            load.op() == Op::LoadLocalPlain
+                && load.result_flags() == 0
+                && load.local_slot() == index
+                && usize::from(load.result_register()) == usize::from(window.base) + index
+        })
+}
+
+/// Whether the records `method`, `apply`, `this`, `arguments` and `call` read `this.<method>`,
+/// read `apply` from it, and make the forwarding call with `this` and the forwarded `arguments`
+/// (the binding in `arguments_slot`) loaded into its window.
+fn forwards_this_method(
+    method: &WideInstruction,
+    apply: &WideInstruction,
+    this: &WideInstruction,
+    arguments: &WideInstruction,
+    call: &WideInstruction,
+    arguments_slot: u16,
+) -> bool {
+    reads_method_and_apply(method, apply)
+        && loads_this_and_arguments(this, arguments, call, arguments_slot)
+        && call.op() == Op::CallForwardingArguments
+        && call.b() == apply.result_register()
+        && call.c() == method.result_register()
+        && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
+        && has_plain_result(call)
+}
+
+/// Whether the records `method` and `apply` read `this.<method>`, then `apply` from it.
+fn reads_method_and_apply(method: &WideInstruction, apply: &WideInstruction) -> bool {
+    method.op() == Op::GetField
+        && method.b() == FieldBase::THIS.0
+        && has_plain_result(method)
+        && apply.op() == Op::GetField
+        && apply.b() == method.result_register()
+        && has_plain_result(apply)
+}
+
+/// Whether the records `this` and `arguments` load `this` and the `arguments` binding in
+/// `arguments_slot` into the window of the call `call` makes.
+fn loads_this_and_arguments(
+    this: &WideInstruction,
+    arguments: &WideInstruction,
+    call: &WideInstruction,
+    arguments_slot: u16,
+) -> bool {
+    let window = ImmediateLayout::call_window_base(call.imm());
+    this.op() == Op::LoadThis
+        && has_plain_result(this)
+        && this.result_register() == window
+        && arguments.op() == Op::LoadLocalPlain
+        && has_plain_result(arguments)
+        && arguments.result_register() == window + 1
+        && arguments.local_slot() == usize::from(arguments_slot)
+}
+
+/// Whether the records `undefined` and `completion` load `undefined` and return it.
+fn returns_undefined(
+    undefined: &WideInstruction,
+    completion: &WideInstruction,
+    constants: &[Constant],
+) -> bool {
+    undefined_const_load(undefined, constants)
+        && completion.op() == Op::Return
+        && completion.register_a() == undefined.result_register()
+}
+
 impl Function {
     /// Releases the spare capacity of the tables a compilation grew, once it is finished.
     pub(crate) fn shrink_to_fit(&mut self) {
@@ -3553,16 +3682,8 @@ impl Function {
             && list.op() == Op::LoadLocalPlain
             && list.local_slot() == 0
             && parent_of(active, base, receiver, call)
-            && construct.op() == Op::Construct
-            && construct.is_super_construct()
-            && construct.result_flags() == 0
-            && construct.b() == call.result_register()
-            && matches!(
-                construct.construct_arguments(),
-                crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
-            )
-            && binds.op() == Op::InitializeThis
-            && binds.a() == construct.result_register()
+            && rest_super_construct(construct, list, call)
+            && binds_this(binds, construct)
             && completion.op() == Op::Return
             && completion.register_a() == construct.result_register();
         shaped
@@ -3582,7 +3703,7 @@ impl Function {
         ) -> bool,
     ) -> bool {
         let count = usize::from(self.params);
-        let Some((head, tail)) = records.split_at_checked(5) else {
+        let Some((head, tail)) = records.split_at_checked(PARAMETER_FORWARDING_HEAD_RECORDS) else {
             return false;
         };
         let Some((loads, tail)) = tail.split_at_checked(count) else {
@@ -3595,41 +3716,19 @@ impl Function {
         else {
             return false;
         };
-        let undefined_load = |load: &WideInstruction| {
-            load.op() == Op::LoadConst
-                && load.result_flags() == 0
-                && matches!(
-                    constants.get(load.constant_index()),
-                    Some(Constant::Undefined)
-                )
-        };
-        if construct.op() != Op::Construct {
-            return false;
-        }
-        let crate::bytecode::ConstructArguments::Registers(window) =
-            construct.construct_arguments()
-        else {
+        let Some(window) = parameter_forwarding_window(construct) else {
             return false;
         };
-        let forwards_parameters = usize::from(window.count) == count
-            && loads.iter().enumerate().all(|(index, load)| {
-                load.op() == Op::LoadLocalPlain
-                    && load.result_flags() == 0
-                    && load.local_slot() == index
-                    && usize::from(load.result_register()) == usize::from(window.base) + index
-            });
+        let forwards_parameters = parameter_loads_forward(loads, window, count);
         let shaped = parent_of(active, base, receiver, parent)
-            && undefined_load(spare)
+            && undefined_const_load(spare, constants)
             && construct.is_super_construct()
             && construct.result_flags() == 0
             && construct.b() == parent.result_register()
             && forwards_parameters
             && check.op() == Op::SuperCallCheck
-            && binds.op() == Op::InitializeThis
-            && binds.a() == construct.result_register()
-            && undefined_load(undefined)
-            && completion.op() == Op::Return
-            && completion.register_a() == undefined.result_register();
+            && binds_this(binds, construct)
+            && returns_undefined(undefined, completion, constants);
         shaped
     }
 
@@ -3650,34 +3749,8 @@ impl Function {
         else {
             return None;
         };
-        let window = ImmediateLayout::call_window_base(call.imm());
-        let plain_result = |record: &WideInstruction| record.result_flags() == 0;
-        let shaped = method.op() == Op::GetField
-            && method.b() == FieldBase::THIS.0
-            && plain_result(method)
-            && apply.op() == Op::GetField
-            && apply.b() == method.result_register()
-            && plain_result(apply)
-            && this.op() == Op::LoadThis
-            && plain_result(this)
-            && this.result_register() == window
-            && arguments.op() == Op::LoadLocalPlain
-            && plain_result(arguments)
-            && arguments.result_register() == window + 1
-            && arguments.local_slot() == usize::from(arguments_slot)
-            && call.op() == Op::CallForwardingArguments
-            && call.b() == apply.result_register()
-            && call.c() == method.result_register()
-            && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
-            && plain_result(call)
-            && undefined.op() == Op::LoadConst
-            && plain_result(undefined)
-            && matches!(
-                constants.get(undefined.constant_index()),
-                Some(Constant::Undefined)
-            )
-            && completion.op() == Op::Return
-            && completion.register_a() == undefined.result_register();
+        let shaped = forwards_this_method(method, apply, this, arguments, call, arguments_slot)
+            && returns_undefined(undefined, completion, constants);
         shaped.then(|| ForwardedThisMethod {
             method: (method.imm(), method.c()),
             apply: (apply.imm(), apply.c()),
@@ -3713,6 +3786,22 @@ impl Function {
         {
             return None;
         }
+        let (forwarded, passes) = Self::scan_arguments_uses(&instructions, slot)?;
+        if passes.is_empty() {
+            return forwarded.then_some(KeptArguments::Forwards);
+        }
+        self.arguments_passed_last(&instructions, slot, &passes)
+            .then_some(KeptArguments::Passes)
+    }
+
+    /// The uses of the `arguments` binding in local `slot` among `instructions`: whether a use
+    /// forwards or reads the kept values, and the positions of the loads that only pass it on.
+    /// `None` when a use can observe the object any other way, or a function captures the
+    /// environment.
+    fn scan_arguments_uses(
+        instructions: &[WideInstruction],
+        slot: u16,
+    ) -> Option<(bool, SmallVec<[usize; 2]>)> {
         let mut forwarded = false;
         let mut passes = SmallVec::<[usize; 2]>::new();
         for (pc, instruction) in instructions.iter().enumerate() {
@@ -3740,11 +3829,7 @@ impl Function {
                 return None;
             }
         }
-        if passes.is_empty() {
-            return forwarded.then_some(KeptArguments::Forwards);
-        }
-        self.arguments_passed_last(&instructions, slot, &passes)
-            .then_some(KeptArguments::Passes)
+        Some((forwarded, passes))
     }
 
     /// Whether no read of the `arguments` binding in local `slot`, `passes` among them, can

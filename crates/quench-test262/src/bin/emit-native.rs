@@ -42,18 +42,27 @@ fn emit(
     } else {
         program.write_binary(&metadata)?;
     }
-    let source = if namespace.is_some() {
-        if let Some(text) = program.source_text() {
-            let path = root.join(format!("unit_{index}.source"));
-            fs::write(&path, text).map_err(|e| e.to_string())?;
-            format!("Some(include_str!({:?}))", path.to_str().unwrap())
-        } else {
-            "None".into()
-        }
-    } else {
-        "None".into()
-    };
+    let source = source_literal(program, namespace, root, index)?;
     Ok((metadata.to_str().unwrap().into(), symbol, source))
+}
+
+/// The `source` the emitted unit gives: `Some(include_str!(..))` of the program's source, written
+/// beside the unit, when the unit has a namespace and the program has a source; else `None`.
+fn source_literal(
+    program: &ResidualProgram,
+    namespace: Option<&NativeProgramNamespace>,
+    root: &Path,
+    index: usize,
+) -> Result<String, String> {
+    if namespace.is_none() {
+        return Ok("None".into());
+    }
+    let Some(text) = program.source_text() else {
+        return Ok("None".into());
+    };
+    let path = root.join(format!("unit_{index}.source"));
+    fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(format!("Some(include_str!({:?}))", path.to_str().unwrap()))
 }
 fn main() -> Result<(), String> {
     std::thread::Builder::new()

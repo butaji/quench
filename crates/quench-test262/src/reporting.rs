@@ -260,15 +260,20 @@ mod tests {
             );
         }
     }
-    #[test]
-    fn report_comparison_detects_failures_timeouts_crashes_and_missing_passes() {
-        let before = outcome_report(
+    /// The report of two passing tests, `a` and `b`, from the before run.
+    fn two_passing_report() -> Value {
+        outcome_report(
             &[
                 json!({"path":"a","stage":"114","outcome":"pass"}),
                 json!({"path":"b","stage":"114","outcome":"pass"}),
             ],
             json!({"source_revision":"before"}),
-        );
+        )
+    }
+
+    #[test]
+    fn report_comparison_detects_failures_timeouts_crashes_and_missing_passes() {
+        let before = two_passing_report();
         for outcome in ["failed", "timed_out", "crashed"] {
             let after = outcome_report(
                 &[json!({"path":"a","stage":"114","outcome":outcome,"reason":"failure 42"})],
@@ -283,6 +288,11 @@ mod tests {
         let mut duplicate = before.clone();
         duplicate["outcomes"][1] = duplicate["outcomes"][0].clone();
         assert!(compare_reports(&before, &duplicate).is_err());
+    }
+
+    #[test]
+    fn report_comparison_detects_lost_failures_and_inconsistent_counts() {
+        let before = two_passing_report();
         let failed = json!({"path":"c","stage":"114","outcome":"failed","reason":"known failure"});
         let with_failure = outcome_report(
             &[

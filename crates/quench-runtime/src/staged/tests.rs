@@ -114,7 +114,12 @@ impl PropertyFrame<Concrete> for ConcreteFrame<'_> {
 impl ElementFrame<Concrete> for ConcreteFrame<'_> {}
 
 impl NumericFrame<Concrete> for ConcreteFrame<'_> {
-    fn int_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<u64> {
+    fn int_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         let register = operand
             .register_index()
             .expect("a numeric operand is a register");
@@ -123,7 +128,12 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {
                 .expect("a proved int"),
         )
     }
-    fn number_operand(&mut self, stage: &mut Concrete, operand: Operand, _miss: ()) -> Option<u64> {
+    fn number_operand(
+        &mut self,
+        stage: &mut Concrete,
+        operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Float64<u64>> {
         let register = operand
             .register_index()
             .expect("a numeric operand is a register");

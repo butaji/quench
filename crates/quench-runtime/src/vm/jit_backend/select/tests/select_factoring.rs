@@ -1,6 +1,7 @@
 //! Branch select lowering tests: select factoring.
 
 use super::*;
+use crate::ext_traits::*;
 
 #[test]
 fn nested_select_boolean_use_eliminates_full_word_constants() {

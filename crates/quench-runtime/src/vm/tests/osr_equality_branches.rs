@@ -1,6 +1,7 @@
 //! VM regressions: osr equality branches.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 #[cfg(not(quench_profiled))]
 fn strict_inequality_program() -> crate::ResidualProgram {
@@ -29,22 +30,10 @@ fn strict_inequality_program() -> crate::ResidualProgram {
         "#,
         "osr-strict-inequality-nullish.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -184,7 +173,7 @@ fn typeof_switch_program() -> crate::ResidualProgram {
 fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics() {
     crate::vm::tier_policy::force_admission();
     let program = tagged_number_equality_program();
-    let function_id = function_index_named(&program, "classify");
+    let function_id = function_named(&program, "classify");
     let interpreted = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted.clone()))
         .execute(&program)

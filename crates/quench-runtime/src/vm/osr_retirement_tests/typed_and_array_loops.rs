@@ -93,7 +93,7 @@ fn shared_osr_appends_match_the_interpreter_across_growth_doubles_and_prototype_
     for policy in crate::MemoryPolicy::ALL {
         let (printed, vm) = printed_run(&program, crate::ExecutionMode::Compiled, policy);
         assert_eq!(printed, expected, "{policy:?}");
-        if crate::vm::compiled::loop_tier_compiles(policy) {
+        if crate::compiled::loop_tier_compiles(policy) {
             let site = osr_site(&vm, function_named(&program, "fill"));
             assert!(
                 site.native_region_runs > 0,
@@ -121,7 +121,7 @@ fn shared_osr_remainder_matches_the_interpreter_across_int32_edges_and_doubles()
     for policy in crate::MemoryPolicy::ALL {
         let (printed, vm) = printed_run(&program, crate::ExecutionMode::Compiled, policy);
         assert_eq!(printed, expected, "{policy:?}");
-        if crate::vm::compiled::loop_tier_compiles(policy) {
+        if crate::compiled::loop_tier_compiles(policy) {
             let site = osr_site(&vm, function_named(&program, "rems"));
             assert!(
                 site.native_region_runs > 0,

@@ -1,6 +1,7 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
+use crate::modules::js::weak_position;
 use crate::modules::js::{Context, define, get, node_state};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
@@ -985,14 +986,10 @@ fn take_request(c: &mut Context<'_>, job: RootId) -> Result<Option<NativeRequest
         .iter()
         .map(|job| job.identity)
         .collect::<Vec<_>>();
-    for (i, identity) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(identity) {
-            if c.strict_equal_rooted(value, job)? {
-                let configured = shared.borrow_mut().crypto_secret_jobs.configured.remove(i);
-                c.release_host_weak_root(configured.identity);
-                return Ok(Some(configured.request));
-            }
-        }
+    if let Some(i) = weak_position(c, identities, job)? {
+        let configured = shared.borrow_mut().crypto_secret_jobs.configured.remove(i);
+        c.release_host_weak_root(configured.identity);
+        return Ok(Some(configured.request));
     }
     Ok(None)
 }
@@ -1636,15 +1633,7 @@ pub(crate) fn poll(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
         .iter()
         .map(|e| e.identity)
         .collect::<Vec<_>>();
-    let mut index = None;
-    for (i, key) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(key) {
-            if c.strict_equal_rooted(value, job)? {
-                index = Some(i);
-                break;
-            }
-        }
-    }
+    let index = weak_position(c, identities, job)?;
     let Some(index) = index else {
         return Err(RootedError::host("Missing running crypto job"));
     };
@@ -1691,15 +1680,7 @@ pub(crate) fn complete(
         .iter()
         .map(|e| e.identity)
         .collect::<Vec<_>>();
-    let mut index = None;
-    for (i, key) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(key) {
-            if c.strict_equal_rooted(value, job)? {
-                index = Some(i);
-                break;
-            }
-        }
-    }
+    let index = weak_position(c, identities, job)?;
     let index = index.ok_or_else(|| RootedError::host("Missing completed crypto job"))?;
     let entry = shared.borrow_mut().crypto_secret_jobs.running.remove(index);
     c.release_host_weak_root(entry.identity);

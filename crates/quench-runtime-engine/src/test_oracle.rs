@@ -12,7 +12,7 @@ use std::{cell::RefCell, rc::Rc};
 
 /// The tier a run is held to.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Tier {
+pub(crate) enum Tier {
     /// `--b-jit`: stencil bodies.
     BJit,
     /// `--u-jit`: Cranelift bodies.
@@ -24,7 +24,7 @@ pub(super) enum Tier {
 }
 
 impl Tier {
-    pub(super) fn jit_mode(self) -> JitMode {
+    pub(crate) fn jit_mode(self) -> JitMode {
         match self {
             Self::BJit => JitMode::BaseOnly,
             Self::UJit => JitMode::UltraOnly,
@@ -36,14 +36,14 @@ impl Tier {
 /// What the tier must have done: at least `completed` bodies ending their activation, and at
 /// most `leaves` runs leaving a body.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Expect {
-    pub(super) completed: u64,
-    pub(super) leaves: u64,
+pub(crate) struct Expect {
+    pub(crate) completed: u64,
+    pub(crate) leaves: u64,
 }
 
 impl Expect {
     /// Engaged, however its runs ended.
-    pub(super) const ENGAGED: Self = Self {
+    pub(crate) const ENGAGED: Self = Self {
         completed: 0,
         leaves: u64::MAX,
     };
@@ -51,37 +51,37 @@ impl Expect {
 
 /// How a run ended, which two tiers must share.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Outcome {
-    pub(super) printed: Vec<String>,
-    pub(super) completion: Result<(), String>,
-    pub(super) answer: Option<u64>,
+pub(crate) struct Outcome {
+    pub(crate) printed: Vec<String>,
+    pub(crate) completion: Result<(), String>,
+    pub(crate) answer: Option<u64>,
 }
 
 impl Outcome {
     /// The `answer` global as a Number, whatever its representation (an int32 or a double).
-    pub(super) fn answer_number(&self) -> Option<f64> {
+    pub(crate) fn answer_number(&self) -> Option<f64> {
         self.answer.map(Value::from_bits).and_then(Value::as_number)
     }
 }
 
 /// A run's outcome and what its VM's tiers did.
-pub(super) struct Run {
-    pub(super) outcome: Outcome,
-    pub(super) events: TierEvents,
+pub(crate) struct Run {
+    pub(crate) outcome: Outcome,
+    pub(crate) events: TierEvents,
     /// The guards the run's compiles emitted (`forced_miss::emitted`).
-    pub(super) guards: usize,
+    pub(crate) guards: usize,
 }
 
 impl Run {
     /// Loop regions that ran published code, entered or left.
-    pub(super) fn regions(&self) -> u64 {
+    pub(crate) fn regions(&self) -> u64 {
         self.events.count(Event::OsrEntered) + self.events.count(Event::OsrLeft)
     }
 }
 
 /// `source` run after the global scripts `scripts` (source and name) in one realm, in `mode`
 /// under `jit`, over the floor rows, which admit every eligible compile.
-pub(super) fn run(
+pub(crate) fn run(
     source: &str,
     scripts: &[(&str, &str)],
     mode: ExecutionMode,
@@ -118,7 +118,7 @@ pub(super) fn run(
 
 /// Runs `source` after `scripts` in the interpreter and under `tier`, asserts that the outcomes
 /// agree and that the tier engaged as `expect` says; the tier's run.
-pub(super) fn assert_tier_agrees_after(
+pub(crate) fn assert_tier_agrees_after(
     scripts: &[(&str, &str)],
     source: &str,
     tier: Tier,
@@ -144,7 +144,7 @@ pub(super) fn assert_tier_agrees_after(
 /// Runs `source` after `scripts` in the interpreter and under `tier`, and asserts that the
 /// outcomes agree, whatever the tier ran; the tier's run. A program whose point is its semantics,
 /// not a tier's engagement, is held to this alone.
-pub(super) fn assert_outcomes_agree_after(
+pub(crate) fn assert_outcomes_agree_after(
     scripts: &[(&str, &str)],
     source: &str,
     tier: Tier,
@@ -164,6 +164,6 @@ pub(super) fn assert_outcomes_agree_after(
 }
 
 /// `assert_tier_agrees_after` of `source` alone.
-pub(super) fn assert_tier_agrees(source: &str, tier: Tier, expect: Expect) -> Run {
+pub(crate) fn assert_tier_agrees(source: &str, tier: Tier, expect: Expect) -> Run {
     assert_tier_agrees_after(&[], source, tier, expect)
 }

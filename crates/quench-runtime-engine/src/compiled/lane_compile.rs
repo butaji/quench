@@ -370,7 +370,9 @@ pub use pending::PendingLaneMethodOps1;
 pub use planning::CompiledLanePlanningVm;
 
 use super::admission::CompiledUnit;
+#[cfg(feature = "jit")]
 use super::jit_backend::CompileLevel;
+#[cfg(feature = "jit")]
 use super::tier_model::Pick;
 
 /// The arguments of one lane method start (`Vm::start_lane_method_compiled`).
@@ -852,7 +854,7 @@ impl Vm {
             amortizes_entry: inputs.entry.is_some()
                 || inputs.called
                 || start.recursive
-                || amortizes_entry(start.tiers, unit, inputs.function, direct),
+                || amortizes_entry(start.tiers, unit, direct),
             ..Default::default()
         };
         if super::admission::specialize(super::admission::UnitRequest {
@@ -949,12 +951,7 @@ impl Vm {
             recursive: start.recursive,
             amortizes_entry: inputs.entry.is_some()
                 || start.recursive
-                || amortizes_entry(
-                    start.tiers,
-                    &prepared.unit,
-                    inputs.function,
-                    &prepared.direct,
-                ),
+                || amortizes_entry(start.tiers, &prepared.unit, &prepared.direct),
             ..Default::default()
         };
         match super::admission::specialize(super::admission::UnitRequest {

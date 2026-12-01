@@ -47,7 +47,7 @@ fn literal_dynamic_imports_close_graph_without_evaluating_modules() {
     for extension in ["cjs", "cts", "mjs", "mts"] {
         let entry = write_literal_import_fixture(&directory.join(extension), extension);
         compile_literal_graph(&entry);
-        let oracle = run_literal_oracle(&entry);
+        let oracle = run_node_oracle(&entry);
         assert_literal_jit_modes(&entry, &oracle, extension);
     }
     fs::remove_dir_all(directory).unwrap();
@@ -66,20 +66,6 @@ fn compile_literal_graph(entry: &std::path::PathBuf) {
             .any(|(_, specifier)| specifier == "./uncalled.mjs")
     );
     manifest.compile().unwrap();
-}
-
-fn run_literal_oracle(entry: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
 }
 
 fn assert_literal_jit_modes(

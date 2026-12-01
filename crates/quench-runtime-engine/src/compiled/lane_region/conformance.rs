@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "conformance/kept.rs"]
+mod kept;
+
 #[path = "conformance/cover_reg.rs"]
 mod cover_reg;
 
@@ -171,14 +174,7 @@ impl<'a, 'f> Lowering<'a, 'f> {
         // No block's entry state keeps a receiver as its fields (`virtual_objects`): the
         // instruction that ends a block allocates any live one first, so one reaching an
         // edge is a lowering this code does not make.
-        if state
-            .virtuals
-            .iter()
-            .any(|kept| self.is_live(pc, kept.register))
-        {
-            self.flow.valid = false;
-            declined("a kept receiver reaches an edge", pc);
-        }
+        self.decline_kept_receivers(state, pc);
         state.virtuals.clear();
         if !self.analysis.coverage.lowered(pc) {
             self.exit(state, pc as u32);

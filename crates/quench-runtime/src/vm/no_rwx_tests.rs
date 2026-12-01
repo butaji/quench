@@ -3,6 +3,7 @@
 
 use super::Vm;
 use crate::Engine;
+use crate::ext_traits::*;
 use crate::test_host::TestHost;
 use std::cell::RefCell;
 use std::rc::Rc;

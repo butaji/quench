@@ -1,4 +1,5 @@
 use super::*;
+use crate::native_program::NativeJsProgramOps1 as _;
 
 #[test]
 fn native_cursors_leave_interpreter_decoding_cold() {

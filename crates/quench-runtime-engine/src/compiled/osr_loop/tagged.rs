@@ -68,19 +68,35 @@ pub(crate) fn tag_sources<'a>(
                 .filter_map(|instruction| array_read(*instruction))
                 .filter(|register| !dynamic_arrays.contains(register)),
         )
-        .chain(
-            instructions
-                .iter()
-                .enumerate()
-                .flat_map(|(offset, instruction)| {
-                    call_window_tagged(instructions, numeric_uses, offset, instruction)
-                }),
-        )
-        // The register a strict test against a non-Number constant compares is tagged: its value may be a string.
-        .chain(instructions.iter().filter_map(|instruction| {
+        .chain(call_window_tags(instructions, numeric_uses))
+        .chain(constant_tags(instructions, constants))
+}
+
+/// The registers a call window tags (`call_window_tagged`) in each instruction of the region.
+fn call_window_tags<'a>(
+    instructions: &'a [WideInstruction],
+    numeric_uses: &'a std::collections::BTreeSet<Register>,
+) -> impl Iterator<Item = Register> + 'a {
+    instructions
+        .iter()
+        .enumerate()
+        .flat_map(move |(offset, instruction)| {
+            call_window_tagged(instructions, numeric_uses, offset, instruction)
+        })
+}
+
+/// The registers a constant tags: a strict test against a non-Number constant, and a load of a
+/// non-Number constant. The register a strict test against a non-Number constant compares is tagged: its value may be a string.
+fn constant_tags<'a>(
+    instructions: &'a [WideInstruction],
+    constants: &'a [Value],
+) -> impl Iterator<Item = Register> + 'a {
+    instructions
+        .iter()
+        .filter_map(move |instruction| {
             strict_constant_test(*instruction, constants).map(|(register, _)| register)
-        }))
-        .chain(instructions.iter().filter_map(|instruction| {
+        })
+        .chain(instructions.iter().filter_map(move |instruction| {
             if !quench_runtime::staged::loads_constant(instruction.op()) {
                 return None;
             }
@@ -150,11 +166,13 @@ pub(crate) fn store_tags(instructions: &[WideInstruction]) -> impl Iterator<Item
             })
         })
         // Any store of a value only field reads give stores it tagged: it may be an object,
-        // which the entry's barrier on the receiver covers (`loop_entry_in_lane`).
+        // which the entry's barrier on the receiver covers (`loop_entry_in_lane`). A strict
+        // store to `this` too (richards' schedule: `this.currentTcb = this.currentTcb.link`),
+        // whose value an untagged read would take for a Number and decline every entry on.
         .chain(
             instructions
                 .iter()
-                .filter(|instruction| admitted_store(**instruction))
+                .filter(|instruction| quench_runtime::staged::stores_field(instruction.op()))
                 .filter_map(move |instruction| {
                     let value = instruction.register_a();
                     field_reads_alone_define(instructions, value).then_some(value)

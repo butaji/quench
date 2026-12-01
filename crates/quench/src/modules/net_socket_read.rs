@@ -1,17 +1,9 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
+use crate::modules::js::call_method;
 use crate::modules::js::{get, set};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
-fn method(
-    context: &mut NativeContext<'_>,
-    receiver: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let function = get(context, receiver, name)?;
-    context.call_rooted(function, receiver, args)
-}
 fn read_error(
     context: &mut NativeContext<'_>,
     socket: RootId,
@@ -23,7 +15,7 @@ fn read_error(
     set(context, error, "errno", status)?;
     let syscall = context.string_rooted("read");
     set(context, error, "syscall", syscall)?;
-    method(context, socket, "destroy", &[error])?;
+    call_method(context, socket, "destroy", &[error])?;
     Ok(())
 }
 
@@ -49,7 +41,7 @@ pub(crate) fn read(
             data,
         )?;
         let connect = context.string_rooted("connect");
-        method(context, socket, "once", &[connect, callback])?;
+        call_method(context, socket, "once", &[connect, callback])?;
     } else {
         let handle = get(context, socket, "_handle")?;
         let reading = get(context, handle, "reading")?;
@@ -58,7 +50,7 @@ pub(crate) fn read(
             let yes = context.boolean(true);
             set(context, handle, "reading", yes)?;
             let handle = get(context, socket, "_handle")?;
-            let status = method(context, handle, "readStart", &[])?;
+            let status = call_method(context, handle, "readStart", &[])?;
             if context.truthy_rooted(status)? {
                 read_error(context, socket, status)?;
             }
@@ -74,7 +66,7 @@ pub(crate) fn read_after_connect(
     let data = context.host_function_data()?;
     let socket = get(context, data, "0")?;
     let amount = get(context, data, "1")?;
-    method(context, socket, "_read", &[amount])
+    call_method(context, socket, "_read", &[amount])
 }
 pub(crate) fn initialize(
     context: &mut NativeContext<'_>,
@@ -90,13 +82,13 @@ pub(crate) fn initialize(
             let no = context.boolean(false);
             set(context, handle, "reading", no)?;
             let handle = get(context, socket, "_handle")?;
-            method(context, handle, "readStop", &[])?;
+            call_method(context, handle, "readStop", &[])?;
             set(context, socket, "readableFlowing", no)?;
         } else {
             let manual = get(context, args[1], "manualStart")?;
             if !context.truthy_rooted(manual)? {
                 let zero = context.number(0.0);
-                method(context, socket, "read", &[zero])?;
+                call_method(context, socket, "read", &[zero])?;
             }
         }
     }
@@ -108,13 +100,13 @@ pub(crate) fn connected(
     socket: RootId,
 ) -> Result<(), RootedError> {
     let ready = context.string_rooted("ready");
-    method(context, socket, "emit", &[ready])?;
+    call_method(context, socket, "emit", &[ready])?;
     let readable = get(context, socket, "readable")?;
     if context.truthy_rooted(readable)? {
-        let paused = method(context, socket, "isPaused", &[])?;
+        let paused = call_method(context, socket, "isPaused", &[])?;
         if !context.truthy_rooted(paused)? {
             let zero = context.number(0.0);
-            method(context, socket, "read", &[zero])?;
+            call_method(context, socket, "read", &[zero])?;
         }
     }
     Ok(())
@@ -134,7 +126,7 @@ pub(crate) fn delivered(
         set(context, handle, "reading", no)?;
         let destroyed = get(context, socket, "destroyed")?;
         if !context.truthy_rooted(destroyed)? {
-            let status = method(context, handle, "readStop", &[])?;
+            let status = call_method(context, handle, "readStop", &[])?;
             if context.truthy_rooted(status)? {
                 read_error(context, socket, status)?;
             }

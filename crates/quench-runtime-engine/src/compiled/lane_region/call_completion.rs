@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "call_completion/held.rs"]
+mod held;
+
 #[path = "call_completion/numbers.rs"]
 mod numbers;
 
@@ -687,24 +690,7 @@ impl Lowering<'_, '_> {
             .iter()
             .filter(|(header, _)| *header != self.analysis.coverage.entry())
         {
-            let Some(types) = self.analysis.facts.at(header) else {
-                continue;
-            };
-            let mut defined: BitSet = BitSet::with_capacity(types.len());
-            for instruction in &instructions[header..=back] {
-                for register in writes(*instruction) {
-                    defined.insert(usize::from(register));
-                }
-            }
-            for (index, ty) in types.iter().enumerate() {
-                if *ty == Type::NUMBER
-                    && defined.contains(index)
-                    && self.is_live(header, index as Register)
-                {
-                    candidates.push(((header, index as Register, Type::INT32), header..=back));
-                }
-            }
-            self.number_inputs(header, back, &defined, &mut candidates);
+            self.loop_contracts(header, back, instructions, &mut candidates);
         }
         if let Some(facts) = super::super::facts::loop_int32(
             entry,
@@ -721,6 +707,39 @@ impl Lowering<'_, '_> {
         ) {
             self.analysis.facts = facts;
         }
+    }
+
+    /// The int32 contracts of the loop from `header` to `back`: its header's live number registers the
+    /// body defines, then the number inputs its body defines (`number_inputs`). None where the facts have no
+    /// header row.
+    fn loop_contracts(
+        &self,
+        header: usize,
+        back: usize,
+        instructions: &[WideInstruction],
+        candidates: &mut Vec<(
+            super::super::facts::Contract,
+            std::ops::RangeInclusive<usize>,
+        )>,
+    ) {
+        let Some(types) = self.analysis.facts.at(header) else {
+            return;
+        };
+        let mut defined: BitSet = BitSet::with_capacity(types.len());
+        for instruction in &instructions[header..=back] {
+            for register in writes(*instruction) {
+                defined.insert(usize::from(register));
+            }
+        }
+        for (index, ty) in types.iter().enumerate() {
+            if *ty == Type::NUMBER
+                && defined.contains(index)
+                && self.is_live(header, index as Register)
+            {
+                candidates.push(((header, index as Register, Type::INT32), header..=back));
+            }
+        }
+        self.number_inputs(header, back, &defined, candidates);
     }
 
     /// The type already proved for an operand at a use. Feedback is not enough:
@@ -833,24 +852,7 @@ impl Lowering<'_, '_> {
         aliases: &BitSet,
         boundaries: &BitSet,
     ) -> bool {
-        let operator = match () {
-            _ if matches!(
-                crate::compiled::decoded(instruction),
-                Some(quench_runtime::staged::Operation::CompareJump { .. })
-            ) =>
-            {
-                Some(instruction.binary_operator_field())
-            }
-            _ if quench_runtime::staged::meaning::means(
-                instruction,
-                quench_runtime::staged::meaning::Meaning::NumericBinary,
-            ) =>
-            {
-                Some(instruction.binary_operator())
-            }
-            _ => None,
-        };
-        let Some(operator) = operator else {
+        let Some(operator) = numbers::int32_operator(instruction) else {
             return false;
         };
         let operands = [instruction.operand_b(), instruction.operand_c()];
@@ -901,13 +903,7 @@ impl Lowering<'_, '_> {
             return Ok(None);
         };
         if let Some(register) = held {
-            // The closure the entry holds, admitted by its function on this edge: the capture view
-            // every iteration reads through is the one it resolves here.
-            let callee = self.tagged(state, register);
-            let function = self.inputs.unit.frames[frame].target.function;
-            let matched = self.function_binding(callee, function);
-            emit_js_guard(&mut self.builder, matched, exit);
-            return Ok(Some(callee));
+            return Ok(Some(self.held_callee(state, register, frame, exit)));
         }
         let read = invariant_callee_read(
             self.inputs.unit,
@@ -917,14 +913,7 @@ impl Lowering<'_, '_> {
         )
         .and_then(|read| self.hoists.hoisted.get(&read).copied())
         .ok_or(())?;
-        let target = self.inputs.unit.frames[frame].target;
-        let admitted = match target.callee {
-            CalleeBinding::Identity(identity)
-            | CalleeBinding::Forwarded {
-                callee: identity, ..
-            } => read.ty.function_identity() == Some(identity),
-            CalleeBinding::Function => read.ty.body_index() == Some(target.function),
-        };
+        let admitted = self.callee_admits(read.ty, frame);
         if admitted {
             Ok(Some(self.builder.use_var(read.value)))
         } else {

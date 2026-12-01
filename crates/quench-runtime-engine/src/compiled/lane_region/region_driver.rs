@@ -354,6 +354,67 @@ pub(super) fn region_blocks(
     (blocks, leave, stop)
 }
 
+/// `lower` of a request the tests name field by field, in `RegionSpecializer`'s order: no typed
+/// loop arrays, and a unit minted for a test (`admission::test_unit`).
+#[cfg(test)]
+pub(crate) fn lower_request(
+    program: &ResidualProgram,
+    function_id: u32,
+    unit: &super::super::lane_unit::Unit,
+    helpers: LaneHelpers,
+    fields: &FieldSites,
+    global_reads: &quench_runtime::vm::global_facts::GlobalReads,
+    facts: VmFacts<'_>,
+    generic: &[usize],
+    direct: &DirectSites,
+    frame_captures: &[(usize, usize)],
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    entry_fields: &EntryWords,
+    number_reads: &[super::super::facts::ObservedRead],
+    (int_entries, number_entries, string_entries): (
+        &[(Register, IntRange)],
+        &[Register],
+        &[Register],
+    ),
+    typed_captures: &[u16],
+    int_captures: &[u16],
+    coverage: Coverage,
+    completion: Completion,
+    views: ElementViews,
+    entry_bounds: bool,
+) -> Option<LoweredRegion> {
+    lower(
+        program,
+        &RegionSpecializer {
+            function_id,
+            unit,
+            helpers,
+            fields,
+            global_reads,
+            facts,
+            generic,
+            direct,
+            frame_captures,
+            isa,
+            entry_fields,
+            number_reads,
+            int_entries,
+            number_entries,
+            string_entries,
+            typed_captures,
+            int_captures,
+            typed_kinds: &[],
+            plan: RegionPlan {
+                coverage,
+                completion,
+                views,
+                entry_bounds,
+            },
+            admitted: super::super::admission::test_unit(),
+        },
+    )
+}
+
 /// Build the typed residual and validate every value/CFG edge before publication.
 pub(crate) fn lower(
     program: &ResidualProgram,
@@ -425,6 +486,7 @@ pub(crate) fn lower(
         declined("a slow path no helper names", usize::MAX);
         return None;
     }
+    super::super::checks_certificate::u_jit(function_id, &exits);
     Some(taken.into_region(native, fault_poll, proven_types, exits))
 }
 

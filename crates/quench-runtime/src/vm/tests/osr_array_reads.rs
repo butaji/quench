@@ -1,6 +1,7 @@
 //! VM regressions: osr array reads.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_reads_fields_in_a_loop_that_stores_elements`.
 const SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE: &str = r#"
@@ -17,18 +18,6 @@ const SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE: &str = r#"
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -37,7 +26,7 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
     // into: in-bounds element stores leave every named property as it was.
     let source = SHARED_OSR_READS_FIELDS_IN_A_LOOP_THAT_STORES_ELEMENTS_SOURCE;
     let program = Engine::specialize(source, "osr-field-store.js").unwrap();
-    let function_id = function_index_named(&program, "fill");
+    let function_id = function_named(&program, "fill");
     for policy in crate::MemoryPolicy::ALL {
         let compiled_output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
@@ -58,7 +47,7 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
             usize::from(analyzes),
             "field-reading store loop admission under {policy:?}"
         );
-        let compiles = super::super::compiled::loop_tier_compiles(policy);
+        let compiles = crate::compiled::loop_tier_compiles(policy);
         assert_eq!(
             osr.currently_compiled_sites,
             usize::from(compiles),
@@ -117,7 +106,7 @@ const SHARED_OSR_NESTED_ARRAY_READS_RELOAD_RECEIVERS_AND_PRESERVE_EFFECTS_SOURCE
 fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     let source = SHARED_OSR_NESTED_ARRAY_READS_RELOAD_RECEIVERS_AND_PRESERVE_EFFECTS_SOURCE;
     let program = Engine::specialize(source, "osr-nested-array-read.js").unwrap();
-    let function_id = function_index_named(&program, "nestedGrow");
+    let function_id = function_named(&program, "nestedGrow");
     let expected = Rc::new(RefCell::new(Vec::new()));
     let mut interpreter = Vm::new(TestHost::writing_to(expected.clone()).with_test262());
     interpreter.execute(&program).unwrap();
@@ -129,10 +118,10 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     assert_eq!(*output.borrow(), *expected.borrow());
     let native_runs = |vm: &Vm| {
         vm.programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .unwrap()
             .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .unwrap()
             .osr_diagnostics()
             .native_region_runs
@@ -141,10 +130,10 @@ fn shared_osr_nested_array_reads_reload_receivers_and_preserve_effects() {
     assert!(before > 0, "nested reads must execute in the native body");
     let diagnostics = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap()
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(
@@ -220,7 +209,7 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
     // boundary, so the callback may mutate the array before the next native entry reloads it.
     let source = SHARED_OSR_MOVES_TAGGED_ARRAY_VALUES_BEFORE_EFFECTFUL_CALLS_SOURCE;
     let program = Engine::specialize(source, "osr-tagged-array-move-call-boundary.js").unwrap();
-    let function_id = function_index_named(&program, "run");
+    let function_id = function_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
@@ -241,10 +230,10 @@ fn shared_osr_moves_tagged_array_values_before_effectful_calls() {
 
     let view = compiled
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap()
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("hot tagged-Move callback loop lane view");
     let osr = view.osr_diagnostics();
     assert_eq!(
@@ -296,7 +285,7 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
     let source = SHARED_OSR_READS_TAGGED_DENSE_VALUES_AND_FALLS_BACK_ON_ARRAY_HOLES_SOURCE;
     let program =
         Engine::specialize(source, "osr-tagged-array-read-hole-call-boundary.js").unwrap();
-    let function_id = function_index_named(&program, "run");
+    let function_id = function_named(&program, "run");
 
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
@@ -317,10 +306,10 @@ fn shared_osr_reads_tagged_dense_values_and_falls_back_on_array_holes() {
 
     let view = compiled
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap()
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("hot tagged-index callback loop lane view");
     let osr = view.osr_diagnostics();
     assert_eq!(
@@ -385,7 +374,7 @@ fn replaced_array_receivers_program() -> crate::ResidualProgram {
         REPLACED_ARRAY_RECEIVERS_SOURCE,
         "osr-nested-array-receiver.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 #[test]
@@ -424,12 +413,12 @@ fn shared_osr_guards_replaced_nested_array_receivers() {
         if mode == crate::ExecutionMode::Compiled {
             let views = vm
                 .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
                 .unwrap();
             for &function_id in &function_ids {
                 let view = views
                     .get(function_id)
-                    .and_then(super::super::program_store::derived_lane_view)
+                    .and_then(crate::vm::program_store::derived_lane_view)
                     .unwrap();
                 let diagnostics = view.osr_diagnostics();
                 assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");

@@ -1,6 +1,5 @@
 use super::*;
 
-#[test]
 /// Bodies whose control structure or stack shape is invalid: each must fail to lower.
 fn invalid_control_bodies() -> [Vec<Operator<'static>>; 5] {
     [
@@ -38,6 +37,7 @@ fn invalid_control_bodies() -> [Vec<Operator<'static>>; 5] {
     ]
 }
 
+#[test]
 fn lowering_rejects_invalid_control_structure_and_stack_domains() {
     for operators in invalid_control_bodies() {
         assert!(
@@ -271,7 +271,6 @@ fn scalar_conversion_rows_own_input_output_types_and_selector_domain() {
     }
 }
 
-#[test]
 /// The float row `max` then `nearest` of two binary64 operands, lowered and then serialized and decoded
 /// again, so the rows run from the decoded program.
 fn serialized_float_function() -> WasmFunction {
@@ -304,6 +303,7 @@ fn serialized_float_function() -> WasmFunction {
     function
 }
 
+#[test]
 fn serialized_float_rows_preserve_rounding_and_nan_classes() {
     let function = serialized_float_function();
     let mut runtime = crate::Runtime::new(crate::SystemHost);
@@ -334,7 +334,6 @@ fn serialized_float_rows_preserve_rounding_and_nan_classes() {
     );
 }
 
-#[test]
 /// The i64 row `div_u` then `clz` of two operands, lowered and then serialized and decoded again, so
 /// the rows run from the decoded program.
 fn serialized_i64_function() -> WasmFunction {
@@ -367,6 +366,7 @@ fn serialized_i64_function() -> WasmFunction {
     function
 }
 
+#[test]
 fn serialized_i64_numeric_rows_execute_after_decoding() {
     let function = serialized_i64_function();
     let mut runtime = crate::Runtime::new(crate::SystemHost);

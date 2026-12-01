@@ -12,7 +12,6 @@ mod capture_entries;
 mod comparisons_and_numbers;
 
 fn assert_entry_projection_admitted(
-    source: &str,
     program: &ResidualProgram,
     caller: usize,
     unit: &super::super::lane_unit::Unit,
@@ -36,7 +35,7 @@ fn lower_capture_loop(
 ) -> (ir::Function, &'static [*const (); LaneHelper::COUNT]) {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    let region = lower(
+    let region = lower_request(
         &program,
         caller as u32,
         &unit,

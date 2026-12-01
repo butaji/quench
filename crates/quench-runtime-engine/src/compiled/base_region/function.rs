@@ -213,29 +213,6 @@ pub(crate) unsafe fn build_region(
     }
 }
 
-/// What a built stitch adds to the trace's totals: a body's rows and exits, or a region's span and
-/// bytes with the time it took.
-fn tally(built: &Result<Body, String>, ending: Ending, (span, nanos): (u64, u64)) {
-    note(|totals, rejects| match (built, ending) {
-        (Ok(body), Ending::Body) => {
-            totals.bodies += 1;
-            totals.covered += body.covered as u64;
-            totals.exits += body.exits as u64;
-        }
-        (Ok(body), Ending::Region) => {
-            totals.regions += 1;
-            totals.ops += span;
-            totals.bytes += body.code.len() as u64;
-            totals.nanos += nanos;
-        }
-        (Err(name), Ending::Body) => *rejects.entry(format!("body: {name}")).or_default() += 1,
-        (Err(name), Ending::Region) => {
-            totals.rejected += 1;
-            *rejects.entry(name.clone()).or_default() += 1;
-        }
-    });
-}
-
 /// The stitch of `region` (`ending`: what it is, and for a region how its arrays are viewed).
 ///
 /// # Safety
@@ -257,32 +234,22 @@ unsafe fn build(
         classes: &classes,
         ..spec.known
     };
+    let window_base = inline_base(function, spec.registers);
     let sites = Sites {
         function,
         id: spec.function,
         callees,
         targets: &targets,
-        context: Context::root(
-            spec.function,
-            inline_base(function, spec.registers),
-            spec.known.stitch,
-        ),
+        context: Context::root(spec.function, window_base, spec.known.stitch),
         registers: spec.registers,
-        scratch: inline_base(function, spec.registers),
+        scratch: window_base,
         known,
         ending,
         views,
     };
     let built =
         assemble(region, spec, sites, helpers).map(|body| with_native_holders(body, callees));
-    tally(
-        &built,
-        ending,
-        (
-            u64::from(region.backedge - region.header) + 1,
-            started.elapsed().as_nanos() as u64,
-        ),
-    );
+    tally_built(&built, region, ending, started);
     built
 }
 

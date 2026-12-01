@@ -70,7 +70,7 @@ fn compile_command_preserves_typed_field_regions() {
     fs::create_dir(&directory).unwrap();
     let oracle_source = directory.join("oracle.cjs");
     fs::write(&oracle_source, source).unwrap();
-    let oracle = run_field_region_oracle(&oracle_source);
+    let oracle = run_node_oracle(&oracle_source);
     fs::remove_file(oracle_source).unwrap();
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
@@ -89,67 +89,15 @@ fn compile_command_preserves_typed_field_regions() {
         fs::write(&entry, guest).unwrap();
         let binary = directory.join(format!("fields-{extension}"));
         let report = directory.join(format!("fields-{extension}.json"));
-        compile_field_region_guest(&entry, &sdk, &binary, &report);
+        compile_report_last_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(sources).unwrap();
-        let native = run_field_region_binary(&binary, &directory);
+        let native = run_native_binary(&binary, &directory);
         assert_native_matches_oracle(&native, &oracle, extension);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_field_region_report(&report);
         assert_reduced_payload(&report, &binary);
     }
     fs::remove_dir_all(directory).unwrap();
-}
-
-fn run_field_region_oracle(oracle_source: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&oracle_source)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
-}
-
-fn compile_field_region_guest(
-    entry: &std::path::PathBuf,
-    sdk: &std::path::PathBuf,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .arg("--report")
-        .arg(&report)
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-}
-
-fn run_field_region_binary(
-    binary: &std::path::PathBuf,
-    directory: &std::path::PathBuf,
-) -> std::process::Output {
-    use std::process::Command;
-    let native = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    native
 }
 
 fn assert_native_matches_oracle(
@@ -218,12 +166,12 @@ fn compile_command_preserves_static_esm_graph_after_source_removal() {
         std::env::temp_dir().join(format!("quench esm sources, {}", std::process::id()));
     let sources = directory.join("sources");
     let entry = write_static_esm_fixture(&sources);
-    let oracle = run_static_oracle(&entry);
+    let oracle = run_node_oracle(&entry);
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let binary = directory.join("program");
     let report = directory.join("report.json");
-    compile_static_entry(&entry, &sdk, &binary, &report);
+    compile_report_last_entry(&entry, &sdk, &binary, &report);
     fs::remove_dir_all(&sources).unwrap();
     let native = Command::new(&binary)
         .env_clear()
@@ -243,20 +191,6 @@ fn compile_command_preserves_static_esm_graph_after_source_removal() {
     );
 }
 
-fn run_static_oracle(entry: &std::path::PathBuf) -> std::process::Output {
-    use std::process::Command;
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
-    oracle
-}
-
 fn assert_static_native_matches(native: &std::process::Output, oracle: &std::process::Output) {
     assert_eq!(
         native.status.code(),
@@ -266,31 +200,6 @@ fn assert_static_native_matches(native: &std::process::Output, oracle: &std::pro
     );
     assert_eq!(native.stdout, oracle.stdout);
     assert_eq!(native.stderr, oracle.stderr);
-}
-
-fn compile_static_entry(
-    entry: &std::path::PathBuf,
-    sdk: &std::path::PathBuf,
-    binary: &std::path::PathBuf,
-    report: &std::path::PathBuf,
-) {
-    use std::process::Command;
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .arg("--report")
-        .arg(&report)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
 }
 
 #[test]

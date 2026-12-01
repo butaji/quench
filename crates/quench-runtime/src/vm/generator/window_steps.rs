@@ -274,6 +274,7 @@ impl Vm {
 #[cfg(test)]
 pub(super) mod tests {
     use crate::Engine;
+    use crate::ext_traits::*;
     use crate::test_host::TestHost;
     use crate::vm::{Vm, activation::frames_made};
     use std::cell::RefCell;

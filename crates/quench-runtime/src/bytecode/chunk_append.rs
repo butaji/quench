@@ -176,6 +176,15 @@ impl ResidualProgram {
         {
             return;
         }
+        self.reserve_kept_spares(room);
+        self.cache_sites = SiteCount::with_capacity(self.cache_sites.get(), room.site_capacity);
+        self.restore_rewrite_settlement();
+        self.rewrite_ranges.kept_pending = true;
+        self.restore_replay(room);
+    }
+
+    /// Reserves the spare capacity of every table the kept room leaves free.
+    fn reserve_kept_spares(&mut self, room: &KeptChunkRoom) {
         let [
             functions,
             constants,
@@ -197,9 +206,11 @@ impl ResidualProgram {
             .reserve_unshared(regexp_literal_sites);
         self.literal_templates.reserve_unshared(literal_templates);
         self.superinstructions.reserve_unshared(superinstructions);
-        self.cache_sites = SiteCount::with_capacity(self.cache_sites.get(), room.site_capacity);
-        // The load ran every decoded record's rewrites, except those it deferred: their first
-        // reads settle them against the room restored above, so they stay unsettled here.
+    }
+
+    /// Restores each record's settlement: the load ran every decoded record's rewrites, except those
+    /// it deferred, whose first reads settle them against the room restored above.
+    fn restore_rewrite_settlement(&mut self) {
         *self.rewrite_ranges.settled.borrow_mut() = (0..self.functions.len())
             .map(|id| {
                 if self.rewrite_ranges.defers(id) {
@@ -209,7 +220,10 @@ impl ResidualProgram {
                 }
             })
             .collect();
-        self.rewrite_ranges.kept_pending = true;
+    }
+
+    /// Rebuilds the program's replay over the chunks, from the kept room.
+    fn restore_replay(&mut self, room: &KeptChunkRoom) {
         let typescript = self.source.as_ref().is_some_and(|source| source.typescript);
         self.replay = Some(std::rc::Rc::new(
             crate::compile::replay::ProgramReplay::for_chunks(

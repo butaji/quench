@@ -4,8 +4,9 @@ use super::{
     Native, TypedArrayKind, Vm, activation::Completion, activation::Continuation,
     regexp::RegExpIntrinsics,
 };
+use crate::ext_traits::*;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
+use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
 use crate::vm::tier_events::Event;
 use crate::{Engine, Value};
 use std::cell::RefCell;
@@ -120,18 +121,18 @@ mod osr_retirement_tests;
 fn main_osr(vm: &Vm, function: usize) -> crate::vm::engine_types::OsrDiagnostics {
     let views = vm
         .programs
-        .views_in_lane(super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .expect("main program lane views");
     views
         .get(function)
-        .and_then(super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("hot caller loop lane view")
         .osr_diagnostics()
 }
 
 #[cfg(not(quench_profiled))]
 /// The index of the function named `name` in `program`.
-fn function_named(program: &crate::ResidualProgram, name: &str) -> usize {
+pub(in crate::vm) fn function_named(program: &crate::ResidualProgram, name: &str) -> usize {
     program
         .functions
         .iter()
@@ -167,7 +168,7 @@ fn method_entry_for_test(shape: u32, atom: crate::bytecode::Atom) -> MethodCache
         callee: crate::Value::NULL,
         guard: super::EMPTY_METHOD_GUARD,
         target: Some(CallTarget::User(
-            super::program_store::ProgramId::MAIN,
+            crate::vm::program_store::ProgramId::MAIN,
             shape,
             crate::Value::NULL,
         )),
@@ -228,10 +229,10 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
 fn assert_drive_leaves_no_method_call(vm: &Vm, program: &crate::ResidualProgram, drive: usize) {
     let view = vm
         .programs
-        .views_in_lane(super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap()
         .get(drive)
-        .and_then(super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap();
     let op_at = |function: u32, pc: u32| {
         program
@@ -265,7 +266,7 @@ fn compiled_loop_diagnostics(
     let mut diagnostics = Vec::new();
     for policy in crate::MemoryPolicy::ALL
         .into_iter()
-        .filter(|policy| super::compiled::loop_tier_compiles(*policy))
+        .filter(|policy| crate::compiled::loop_tier_compiles(*policy))
     {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -276,13 +277,13 @@ fn compiled_loop_diagnostics(
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled
             .programs
-            .views_in_lane(super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .expect("main program lane views");
         diagnostics.push((
             policy,
             views
                 .get(function_id)
-                .and_then(super::program_store::derived_lane_view)
+                .and_then(crate::vm::program_store::derived_lane_view)
                 .expect("the function's lane view")
                 .osr_diagnostics(),
         ));

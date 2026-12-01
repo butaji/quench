@@ -23,6 +23,37 @@ pub struct Monitor {
     root: Option<mpsc::SyncSender<u32>>,
     worker: Option<thread::JoinHandle<Value>>,
 }
+/// The resident bytes of the descendants of `wrapper`, their count, and the number of processes
+/// whose children or resident size could not be read.
+fn sample_descendants(wrapper: u32) -> (u64, usize, u64) {
+    let mut unreadable = 0u64;
+    let mut pending = vec![wrapper];
+    let mut seen = BTreeSet::new();
+    let mut resident = 0u64;
+    let mut processes = 0usize;
+    while let Some(parent) = pending.pop() {
+        match platform::children(parent) {
+            Ok(children) => {
+                for child in children {
+                    if !seen.insert(child) {
+                        continue;
+                    }
+                    match platform::resident(child, parent) {
+                        Some(bytes) => {
+                            resident = resident.saturating_add(bytes);
+                            processes += 1;
+                            pending.push(child);
+                        }
+                        None => unreadable += 1,
+                    }
+                }
+            }
+            Err(_) => unreadable += 1,
+        }
+    }
+    (resident, processes, unreadable)
+}
+
 impl Monitor {
     pub fn prepare() -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -46,22 +77,8 @@ impl Monitor {
                 let now = Instant::now();
                 maximum_gap = maximum_gap.max(now.duration_since(previous));
                 previous = now;
-                let mut pending = vec![wrapper];
-                let mut seen = BTreeSet::new();
-                let mut resident = 0u64;
-                let mut processes = 0usize;
-                while let Some(parent) = pending.pop() {
-                    match platform::children(parent) {
-                        Ok(children) => for child in children {
-                            if !seen.insert(child) { continue; }
-                            match platform::resident(child,parent) {
-                                Some(bytes) => { resident = resident.saturating_add(bytes); processes += 1; pending.push(child); },
-                                None => unreadable += 1,
-                            }
-                        },
-                        Err(_) => unreadable += 1,
-                    }
-                }
+                let (resident, processes, unread) = sample_descendants(wrapper);
+                unreadable += unread;
                 samples += 1;
                 if processes > 0 { observed_samples += 1; }
                 peak = peak.max(resident);

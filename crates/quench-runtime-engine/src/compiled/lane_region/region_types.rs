@@ -399,30 +399,6 @@ impl Completion {
     }
 }
 
-#[quench_macros::ext(ElementViewsOps1)]
-impl ElementViews {
-    /// The views of arrays viewed both as `self` and as `other`: the same dense views, or typed
-    /// views of the kind both name and of no kind where they differ; `None` for a mix.
-    pub(crate) fn common(self, other: Self) -> Option<Self> {
-        match (self, other) {
-            (Self::Typed(left), Self::Typed(right)) => {
-                Some(Self::Typed(if left == right { left } else { None }))
-            }
-            _ => (self == other).then_some(self),
-        }
-    }
-
-    /// The kind a typed view's site observed.
-    pub(super) fn observed_kind(self) -> Option<quench_runtime::tier_surface::TypedArrayKind> {
-        match self {
-            Self::Typed(kind) => kind,
-            // A double backing's words are a `Float64Array`'s.
-            Self::Double => Some(quench_runtime::tier_surface::TypedArrayKind::Float64),
-            Self::Dense => None,
-        }
-    }
-}
-
 pub(crate) fn restartable_numeric_function(
     program: &ResidualProgram,
     function: &quench_runtime::bytecode::Function,

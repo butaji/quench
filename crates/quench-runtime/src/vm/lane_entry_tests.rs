@@ -1,7 +1,7 @@
 use super::*;
 use crate::Engine;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use crate::vm::tier_events::Event;
 
 /// Cache sites of a program wide enough to outgrow the field cache table's first mapping.

@@ -333,12 +333,20 @@ impl Callees {
             .collect()
     }
 
-    /// Whether every call of `code` is a direct one (`LaneMethod::closed`).
-    pub(crate) fn closed(&self, code: &[WideInstruction]) -> bool {
-        code.iter().zip(&self.at).all(|(instruction, callee)| {
-            !crate::compiled::meaning_compiled::is_call(*instruction)
-                || (callee.is_some() && !is_method_call(*instruction))
-        })
+    /// Whether every call of `code` that has run is a direct one (`LaneMethod::closed`), as the
+    /// u-jit's `lane_facts::unit_closed` decides: a call whose site linked no target (`unrun`, by
+    /// PC) has not run, and where it first does it leaves, as any helper call does under a direct
+    /// caller's frames (richards' IdleTask.run: its end-of-run `holdCurrent()` call kept its body
+    /// from ever being called directly).
+    pub(crate) fn closed(&self, code: &[WideInstruction], unrun: impl Fn(usize) -> bool) -> bool {
+        code.iter()
+            .zip(&self.at)
+            .enumerate()
+            .all(|(pc, (instruction, callee))| {
+                !crate::compiled::meaning_compiled::is_call(*instruction)
+                    || (callee.is_some() && !is_method_call(*instruction))
+                    || unrun(pc)
+            })
     }
 
     /// What each call site recorded of every callee it reached, latest first, by PC: the targets of its

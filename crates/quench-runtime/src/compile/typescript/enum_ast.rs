@@ -5,10 +5,11 @@
 //! as the reparsed text did.
 
 use oxc_allocator::{Allocator, Vec as ArenaVec};
-use oxc_ast::{ast::*, builder::AstBuilder};
+use oxc_ast::ast::*;
 use oxc_span::Span;
 
 use super::admit::Export;
+use super::ast_build::Emit;
 use super::enums::{self, Computed, Member, Value};
 use super::namespace_ast;
 
@@ -34,7 +35,7 @@ pub(super) fn statements<'a>(
     } else {
         VariableDeclarationKind::Var
     };
-    if first && let Some(object) = emit.object(members) {
+    if first && let Some(object) = emit.object_literal(members) {
         return vec![emit.object_binding(name, object, how, kind)];
     }
     emit.incremental(name, members, values, first, how, kind)
@@ -55,35 +56,7 @@ pub(super) fn constant<'a>(allocator: &'a Allocator, span: Span, value: &Value) 
     Emit::new(allocator, span).value(value)
 }
 
-struct Emit<'a> {
-    allocator: &'a Allocator,
-    ast: AstBuilder<'a>,
-    span: Span,
-}
-
 impl<'a> Emit<'a> {
-    fn new(allocator: &'a Allocator, span: Span) -> Self {
-        Self {
-            allocator,
-            ast: AstBuilder::new(allocator),
-            span,
-        }
-    }
-
-    fn text(&self, text: &str) -> &'a str {
-        self.allocator.alloc_str(text)
-    }
-
-    fn one<T>(&self, item: T) -> ArenaVec<'a, T> {
-        let mut items = ArenaVec::with_capacity_in(1, &self.allocator);
-        items.push(item);
-        items
-    }
-
-    fn identifier(&self, name: &str) -> Expression<'a> {
-        Expression::new_identifier(self.span, self.text(name), &self.ast)
-    }
-
     fn string(&self, value: &str) -> Expression<'a> {
         Expression::new_string_literal(
             self.span,
@@ -152,24 +125,6 @@ impl<'a> Emit<'a> {
         )
     }
 
-    fn parenthesized(&self, expression: Expression<'a>) -> Expression<'a> {
-        Expression::new_parenthesized_expression(self.span, expression, &self.ast)
-    }
-
-    fn assign(&self, left: AssignmentTarget<'a>, right: Expression<'a>) -> Expression<'a> {
-        Expression::new_assignment_expression(
-            self.span,
-            AssignmentOperator::Assign,
-            left,
-            right,
-            &self.ast,
-        )
-    }
-
-    fn statement(&self, expression: Expression<'a>) -> Statement<'a> {
-        Statement::new_expression_statement(self.span, expression, &self.ast)
-    }
-
     fn member_read(&self, name: &str, member: &str) -> Expression<'a> {
         Expression::new_computed_member_expression(
             self.span,
@@ -190,52 +145,6 @@ impl<'a> Emit<'a> {
         )
     }
 
-    fn static_target(&self, object: Expression<'a>, property: &str) -> AssignmentTarget<'a> {
-        let property = IdentifierName::new(self.span, self.text(property), &self.ast);
-        AssignmentTarget::new_static_member_expression(
-            self.span, object, property, false, &self.ast,
-        )
-    }
-
-    fn declarator(&self, name: &str, init: Option<Expression<'a>>) -> VariableDeclarator<'a> {
-        let id = BindingPattern::new_binding_identifier(self.span, self.text(name), &self.ast);
-        VariableDeclarator::new(self.span, id, None, init, false, &self.ast)
-    }
-
-    fn declaration(
-        &self,
-        kind: VariableDeclarationKind,
-        name: &str,
-        init: Option<Expression<'a>>,
-    ) -> Declaration<'a> {
-        Declaration::new_variable_declaration(
-            self.span,
-            kind,
-            self.one(self.declarator(name, init)),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn declare(
-        &self,
-        kind: VariableDeclarationKind,
-        name: &str,
-        init: Option<Expression<'a>>,
-    ) -> Statement<'a> {
-        Statement::new_variable_declaration(
-            self.span,
-            kind,
-            self.one(self.declarator(name, init)),
-            false,
-            &self.ast,
-        )
-    }
-
-    fn export(&self, declaration: Declaration<'a>) -> Statement<'a> {
-        Statement::new_export_declaration(self.span, declaration, &self.ast)
-    }
-
     /// `var E = {…};`, `export var E = {…};` or `var E = P.E = {…};` (a namespace's member).
     fn object_binding(
         &self,
@@ -247,7 +156,7 @@ impl<'a> Emit<'a> {
         match how {
             Export::None => self.declare(kind, name, Some(object)),
             Export::Module => {
-                self.export(self.declaration(VariableDeclarationKind::Var, name, Some(object)))
+                self.export(self.var_declaration(VariableDeclarationKind::Var, name, Some(object)))
             }
             Export::Namespace(parent) => {
                 let target = self.static_target(self.identifier(parent), name);
@@ -258,7 +167,7 @@ impl<'a> Emit<'a> {
 
     /// The object literal of an enum whose members all fold to exact values, with each
     /// number's reverse mapping; None when a member does not.
-    fn object(&self, members: &[(String, Member)]) -> Option<Expression<'a>> {
+    fn object_literal(&self, members: &[(String, Member)]) -> Option<Expression<'a>> {
         let mut properties = ArenaVec::<ObjectPropertyKind<'a>>::with_capacity_in(
             members.len() * MAX_PROPERTIES_PER_MEMBER,
             &self.allocator,

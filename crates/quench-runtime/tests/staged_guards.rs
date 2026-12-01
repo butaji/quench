@@ -8,6 +8,8 @@ extern crate quench_layers;
 
 #[path = "staged_guards/coverage.rs"]
 mod coverage;
+#[path = "staged_guards/debt_scope.rs"]
+mod debt_scope;
 #[path = "staged_guards/fixpoint_drivers.rs"]
 mod fixpoint_drivers;
 #[path = "staged_guards/semantics_duplication.rs"]

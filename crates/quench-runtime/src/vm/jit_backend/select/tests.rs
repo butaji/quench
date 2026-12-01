@@ -25,42 +25,14 @@ fn nested_select_fixture(
     y_type: ir::Type,
     decode: bool,
 ) -> ir::Function {
-    let mut signature = ir::Signature::new(isa.default_call_conv());
-    signature
-        .params
-        .extend([ir::AbiParam::new(ir::types::I64); 5]);
-    signature.returns.push(ir::AbiParam::new(ir::types::I64));
-    let mut function = ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature);
+    let mut function = i64_fixture_function(isa, 5);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
-    let x = if x_type == ir::types::I64 {
-        args[1]
-    } else {
-        builder.ins().ireduce(x_type, args[1])
-    };
-    let y = if y_type == ir::types::I64 {
-        args[2]
-    } else {
-        builder.ins().ireduce(y_type, args[2])
-    };
-    let yes = if decode {
-        builder
-            .ins()
-            .iconst(ir::types::I64, crate::Value::TRUE.to_bits() as i64)
-    } else {
-        args[3]
-    };
-    let no = if decode {
-        builder
-            .ins()
-            .iconst(ir::types::I64, crate::Value::FALSE.to_bits() as i64)
-    } else {
-        args[4]
-    };
+    let args = enter_entry_block(&mut builder);
+    let x = operand_of_type(&mut builder, x_type, args[1]);
+    let y = operand_of_type(&mut builder, y_type, args[2]);
+    let yes = decoded_constant_or(&mut builder, decode, crate::Value::TRUE, args[3]);
+    let no = decoded_constant_or(&mut builder, decode, crate::Value::FALSE, args[4]);
     let left = builder.ins().select(x, yes, no);
     let right = builder.ins().select(y, yes, no);
     let selected = builder.ins().select(args[0], left, right);
@@ -73,9 +45,73 @@ fn nested_select_fixture(
         selected
     };
     builder.ins().return_(&[result]);
+    finish_fixture(builder, isa);
+    function
+}
+
+/// An i64-parameter function with `params` parameters and one i64 result.
+fn i64_fixture_function(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    params: usize,
+) -> ir::Function {
+    let mut signature = ir::Signature::new(isa.default_call_conv());
+    for _ in 0..params {
+        signature.params.push(ir::AbiParam::new(ir::types::I64));
+    }
+    signature.returns.push(ir::AbiParam::new(ir::types::I64));
+    ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature)
+}
+
+/// A function with the given parameter types and one result type.
+fn typed_fixture_function(
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    params: &[ir::Type],
+    result: ir::Type,
+) -> ir::Function {
+    let mut signature = ir::Signature::new(isa.default_call_conv());
+    for ty in params {
+        signature.params.push(ir::AbiParam::new(*ty));
+    }
+    signature.returns.push(ir::AbiParam::new(result));
+    ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature)
+}
+
+/// Opens the function's entry block and returns its parameters.
+fn enter_entry_block(builder: &mut FunctionBuilder) -> Vec<ir::Value> {
+    let entry = builder.create_block();
+    builder.append_block_params_for_function_params(entry);
+    builder.switch_to_block(entry);
+    builder.block_params(entry).to_vec()
+}
+
+/// The parameter `value` narrowed to `ty` when `ty` is not i64.
+fn operand_of_type(builder: &mut FunctionBuilder, ty: ir::Type, value: ir::Value) -> ir::Value {
+    if ty == ir::types::I64 {
+        value
+    } else {
+        builder.ins().ireduce(ty, value)
+    }
+}
+
+/// The value `decoded` as an i64 constant when decoding, else the parameter `fallback`.
+fn decoded_constant_or(
+    builder: &mut FunctionBuilder,
+    decode: bool,
+    decoded: crate::Value,
+    fallback: ir::Value,
+) -> ir::Value {
+    if decode {
+        builder
+            .ins()
+            .iconst(ir::types::I64, decoded.to_bits() as i64)
+    } else {
+        fallback
+    }
+}
+
+fn finish_fixture(mut builder: FunctionBuilder, isa: &dyn cranelift_codegen::isa::TargetIsa) {
     builder.seal_all_blocks();
     builder.finalize(isa.frontend_config());
-    function
 }
 
 // Pack both operand orders into independent bytes so each comparison's
@@ -87,18 +123,10 @@ fn complement_select_fixture(
     mismatched: bool,
 ) -> ir::Function {
     use ir::condcodes::CondCode;
-    let mut signature = ir::Signature::new(isa.default_call_conv());
-    signature
-        .params
-        .extend([ir::AbiParam::new(ir::types::I64); 4]);
-    signature.returns.push(ir::AbiParam::new(ir::types::I64));
-    let mut function = ir::Function::with_name_signature(ir::UserFuncName::user(0, 0), signature);
+    let mut function = i64_fixture_function(isa, 4);
     let mut context = FunctionBuilderContext::new();
     let mut builder = FunctionBuilder::new(&mut function, &mut context);
-    let entry = builder.create_block();
-    builder.append_block_params_for_function_params(entry);
-    builder.switch_to_block(entry);
-    let args = builder.block_params(entry).to_vec();
+    let args = enter_entry_block(&mut builder);
     let mut values = [args[0], args[1], args[2]];
     if ty != ir::types::I64 {
         for value in &mut values {
@@ -119,7 +147,6 @@ fn complement_select_fixture(
     let right = builder.ins().ishl_imm_u(right, ir::types::I8.bits() as i64);
     let packed = builder.ins().bor(left, right);
     builder.ins().return_(&[packed]);
-    builder.seal_all_blocks();
-    builder.finalize(isa.frontend_config());
+    finish_fixture(builder, isa);
     function
 }

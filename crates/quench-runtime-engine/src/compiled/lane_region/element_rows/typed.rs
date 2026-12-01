@@ -175,7 +175,7 @@ impl Lowering<'_, '_> {
     }
 
     /// Whether the element access at `pc` takes `typed_only`: its record observed one native typed array kind.
-    pub(in crate::compiled::lane_region) fn typed_only_at(&self, pc: usize) -> bool {
+    pub(in super::super) fn typed_only_at(&self, pc: usize) -> bool {
         self.inputs
             .observed
             .kind_at(pc)

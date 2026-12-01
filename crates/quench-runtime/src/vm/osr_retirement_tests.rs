@@ -2,9 +2,12 @@
 //! its departure falls out there, and only a shape compaction retires embedded shape IDs.
 
 use super::super::Vm;
+use crate::ext_traits::*;
 use crate::test_host::TestHost;
 use crate::{Engine, Value};
+#[path = "osr_retirement_tests/receiver_shapes.rs"]
 mod receiver_shapes;
+#[path = "osr_retirement_tests/typed_and_array_loops.rs"]
 mod typed_and_array_loops;
 
 const SOURCE: &str = r#"
@@ -145,7 +148,7 @@ fn assert_typed_osr(source: &str, native: &[&str]) -> Vm {
         assert_eq!(printed, expected, "{policy:?}");
         for name in native
             .iter()
-            .filter(|_| crate::vm::compiled::loop_tier_compiles(policy))
+            .filter(|_| crate::compiled::loop_tier_compiles(policy))
         {
             let site = osr_site(&vm, function_named(&program, name));
             assert!(

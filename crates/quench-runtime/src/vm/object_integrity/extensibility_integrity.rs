@@ -42,14 +42,9 @@ impl Vm {
         if handler.is_null() {
             return Err(self.type_error(p, "cannot access a revoked proxy".into()));
         }
-        let proxy = self.heap.root(proxy);
-        let target = self.heap.root(target);
-        let handler = self.heap.root(handler);
-        let outcome = self.proxy_prevent_rooted(p, target, handler);
-        for root in [proxy, target, handler] {
-            self.heap.release_root(root);
-        }
-        outcome
+        self.with_proxy_roots(proxy, target, handler, |vm, target, handler| {
+            vm.proxy_prevent_rooted(p, target, handler)
+        })
     }
 
     /// `proxy_prevent_extensions` with the target and handler rooted.

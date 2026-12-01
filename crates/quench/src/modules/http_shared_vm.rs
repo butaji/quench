@@ -183,20 +183,14 @@ pub(crate) fn class(c: &mut Context<'_>, class: Class) -> Outcome {
     Ok(intrinsics(c)?.classes[class as usize])
 }
 
-pub(crate) fn get_slot(c: &mut Context<'_>, object: RootId, which: Slot) -> Outcome {
-    let key = slot(c, which)?;
-    c.get_property_rooted(object, key)
+impl crate::modules::js::SlotKey for Slot {
+    #[inline]
+    fn key(self, c: &mut Context<'_>) -> Outcome {
+        slot(c, self)
+    }
 }
 
-pub(crate) fn put_slot(
-    c: &mut Context<'_>,
-    object: RootId,
-    which: Slot,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = slot(c, which)?;
-    c.set_property_rooted(object, key, value, object).map(drop)
-}
+pub(crate) use crate::modules::js::{get_slot, put_slot};
 
 /// Replace a class root, as `http.globalAgent = agent` replaces the default agent.
 pub(crate) fn set_class(

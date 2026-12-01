@@ -1,6 +1,14 @@
 use super::*;
 
 impl Lowering<'_, '_> {
+    /// Reloads the double view of an array whose elements are doubles into its variables.
+    pub(super) fn reload_double_view(&mut self, variables: ArrayVariables, bits: ir::Value) {
+        let (values, length) =
+            super::super::emit_double_array_reload(&mut self.builder, self.values.payload, bits);
+        self.builder.def_var(variables.values, values);
+        self.builder.def_var(variables.length, length);
+    }
+
     /// The dense view of the array `bits` holds, proved on the loop's entering edge: its backing's others, and the
     /// prototypes' lack of an index where the loop searches.
     pub(in super::super) fn hoist_dense_view(

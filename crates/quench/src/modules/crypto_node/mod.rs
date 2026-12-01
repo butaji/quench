@@ -242,6 +242,19 @@ fn handle_index(c: &mut Context<'_>, object: RootId) -> Result<Option<usize>, Ro
 }
 
 /// Runs `f` over `object`'s native state; `None` when it has none.
+/// `f` over `this`'s native when it is the one variant `f` accepts (`Some`), else Node's
+/// "Illegal invocation" TypeError: the receiver check every crypto class method makes.
+pub(crate) fn with_variant<R>(
+    c: &mut Context<'_>,
+    this: RootId,
+    f: impl FnOnce(&mut Native) -> Option<R>,
+) -> Result<R, RootedError> {
+    let result = with_native(c, this, f)?;
+    result
+        .flatten()
+        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+}
+
 pub(crate) fn with_native<R>(
     c: &mut Context<'_>,
     object: RootId,
@@ -523,16 +536,7 @@ pub(crate) fn object_argument(
 }
 
 /// `validateInt32`/`validateUint32`/`validateInteger` with Node's bounds.
-pub(crate) fn integer_argument(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-    minimum: f64,
-    maximum: f64,
-) -> Result<f64, RootedError> {
-    let maximum = c.number(maximum);
-    crate::modules::util_shared_vm::validate_integer(c, value, name, minimum, maximum)
-}
+pub(crate) use crate::modules::util_shared_vm::validate_integer_in as integer_argument;
 
 /// A member of an options object; `undefined` when the options are nullish.
 pub(crate) fn option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
@@ -668,19 +672,7 @@ pub(crate) fn subclass(
     Ok(constructor)
 }
 
-/// `Symbol.toStringTag` on a prototype, as WebIDL classes define it.
-pub(crate) fn to_string_tag(
-    c: &mut Context<'_>,
-    prototype: RootId,
-    tag: &str,
-) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let symbol = get(c, global, "Symbol")?;
-    let key = get(c, symbol, "toStringTag")?;
-    let value = c.string_rooted(tag);
-    c.define_data_property_rooted(prototype, key, value, false, false, true)?;
-    Ok(())
-}
+pub(crate) use crate::modules::js::define_to_string_tag as to_string_tag;
 
 /// The receiver as a constructor sees it: `this` under `new`, else a fresh instance (the
 /// legacy factories `Hash(...)` and friends allow calls without `new`).

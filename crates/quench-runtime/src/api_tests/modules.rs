@@ -157,23 +157,23 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
         ("entry.mjs", SOURCE),
         (
             "a.mjs",
-            include_str!("../../../tests/npm-top300/regressions/esm-graph/a.mjs"),
+            include_str!("../../../../tests/npm-top300/regressions/esm-graph/a.mjs"),
         ),
         (
             "b.mjs",
-            include_str!("../../../tests/npm-top300/regressions/esm-graph/b.mjs"),
+            include_str!("../../../../tests/npm-top300/regressions/esm-graph/b.mjs"),
         ),
         (
             "alias.mjs",
-            include_str!("../../../tests/npm-top300/regressions/esm-graph/alias.mjs"),
+            include_str!("../../../../tests/npm-top300/regressions/esm-graph/alias.mjs"),
         ),
         (
             "barrel.mjs",
-            include_str!("../../../tests/npm-top300/regressions/esm-graph/barrel.mjs"),
+            include_str!("../../../../tests/npm-top300/regressions/esm-graph/barrel.mjs"),
         ),
         (
             "config.json",
-            include_str!("../../../tests/npm-top300/regressions/esm-graph/config.json"),
+            include_str!("../../../../tests/npm-top300/regressions/esm-graph/config.json"),
         ),
         (
             "missing-export.mjs",

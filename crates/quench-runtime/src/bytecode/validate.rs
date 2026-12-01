@@ -152,7 +152,23 @@ fn promoted_local_layout_is_valid(function: &super::Function, atoms: &super::Ato
     if promoted.is_empty() {
         return true;
     }
-    let has_dynamic_local_resolution = function
+    let has_dynamic_local_resolution = resolves_promoted_by_name(function, promoted);
+    let makes_closures = any_makes_closure(function);
+    promotion_eligible(
+        function,
+        atoms,
+        promoted,
+        has_dynamic_local_resolution,
+        makes_closures,
+    ) && promoted_entries_valid(function, atoms, promoted)
+}
+
+/// Whether a by-name access of `function` resolves one of its promoted locals, by its atom.
+fn resolves_promoted_by_name(
+    function: &super::Function,
+    promoted: &[super::LocalRegister],
+) -> bool {
+    function
         .code
         .iter()
         .filter_map(|instruction| instruction_at(function, *instruction))
@@ -162,16 +178,31 @@ fn promoted_local_layout_is_valid(function: &super::Function, atoms: &super::Ato
                 && promoted.iter().any(|entry| {
                     function.local_atoms.get(usize::from(entry.local)) == Some(&instruction.imm())
                 })
-        });
-    let makes_closures = function
+        })
+}
+
+/// Whether a body makes closures, in its code or its wide instructions.
+fn any_makes_closure(function: &super::Function) -> bool {
+    function
         .code
         .iter()
         .any(|instruction| instruction.op().makes_closure())
         || function
             .wide
             .iter()
-            .any(|instruction| instruction.op().makes_closure());
-    let eligible_function = function.parent.is_some()
+            .any(|instruction| instruction.op().makes_closure())
+}
+
+/// Whether `function`'s locals may be promoted to registers at all: its shape, its by-name and
+/// eval uses, and its closures leave its promoted slots alone.
+fn promotion_eligible(
+    function: &super::Function,
+    atoms: &super::AtomTable,
+    promoted: &[super::LocalRegister],
+    has_dynamic_local_resolution: bool,
+    makes_closures: bool,
+) -> bool {
+    function.parent.is_some()
         // A suspension saves the frame's registers, so async and generator bodies promote too.
         && !function.derived_constructor
         // An arrow inside an initializer owns its locals (`compile/arrow.rs`).
@@ -179,47 +210,100 @@ fn promoted_local_layout_is_valid(function: &super::Function, atoms: &super::Ato
         // A rest parameter is promoted where the list binds its names directly
         // (`FunctionCompiler::binds_parameters_directly`), each its own slot; a list binding
         // its names apart promotes its hidden argument slots.
-        && function.arguments_own_their_slots(|atom| atoms.get(atom))
-        // Promoted parameters leave their slots, which only an aliasing `arguments` reads.
-        && (function.arguments_slot.is_none() || !function.arguments_alias_parameters())
+        && arguments_permit_promotion(function, atoms)
         && !function.inherited_with_scope
         && function.binding_sites.is_empty()
         && !has_dynamic_local_resolution
         // A function that makes closures promotes only parameters, under a selective capture
         // layout that captures none of them (checked per entry below): its closures reach
         // its environment's slots alone (`Compiler::promoted_local_plan`'s `parameters_only`).
-        && (!makes_closures || function.selective_capture_slots.is_some() && promoted.iter().all(|entry| entry.local < function.params))
-        && !function.code.iter().any(|instruction| {
-            instruction.op().is_call_with_eval_flags() && instruction.direct_eval()
-        })
-        && !function.wide.iter().any(|instruction| {
+        && closures_leave_parameters(function, promoted, makes_closures)
+        && !calls_direct_eval(function)
+}
+
+/// Whether the `arguments` object of `function` lets its locals promote: a rest parameter is
+/// promoted where the list binds its names directly, and promoted parameters leave their slots,
+/// which only an aliasing `arguments` reads.
+fn arguments_permit_promotion(function: &super::Function, atoms: &super::AtomTable) -> bool {
+    function.arguments_own_their_slots(|atom| atoms.get(atom))
+        && (function.arguments_slot.is_none() || !function.arguments_alias_parameters())
+}
+
+/// Whether a function that makes closures leaves its promoted slots alone: only parameters are
+/// promoted, under a selective capture layout that captures none of them.
+fn closures_leave_parameters(
+    function: &super::Function,
+    promoted: &[super::LocalRegister],
+    makes_closures: bool,
+) -> bool {
+    !makes_closures
+        || function.selective_capture_slots.is_some()
+            && promoted.iter().all(|entry| entry.local < function.params)
+}
+
+/// Whether `function` calls `eval` directly, in its code or its wide instructions.
+fn calls_direct_eval(function: &super::Function) -> bool {
+    function
+        .code
+        .iter()
+        .any(|instruction| instruction.op().is_call_with_eval_flags() && instruction.direct_eval())
+        || function.wide.iter().any(|instruction| {
             instruction.op().is_call_with_eval_flags()
                 && ImmediateLayout::direct_eval(instruction.imm())
-        });
-    eligible_function
-        && promoted.iter().enumerate().all(|(index, entry)| {
-            entry.local < function.locals
-                && entry.register == index as u16
-                && entry.register < function.registers
-                && function
-                    .local_atoms
-                    .get(usize::from(entry.local))
-                    .is_some_and(|atom| {
-                        !function.lexical_atoms.contains(atom)
-                            && usize::try_from(*atom).is_ok_and(|atom| atom < atoms.len())
-                            && &atoms[*atom as usize] != "arguments"
-                            // A hidden argument slot is a parameter's own (`arguments_own_their_slots`).
-                            && (!atoms[*atom as usize].starts_with('\0')
-                                || entry.local < function.params
-                                    && atoms[*atom as usize].starts_with(super::HIDDEN_PARAMETER_PREFIX))
-                            && entry.local != function.self_binding_slot.unwrap_or(u16::MAX)
-                    })
-                && function
-                    .selective_capture_slots
-                    .as_ref()
-                    .is_none_or(|slots| slots.binary_search(&entry.local).is_err())
-                && (index == 0 || promoted[index - 1].local < entry.local)
         })
+}
+
+/// Whether each promoted local is a valid entry of `function`, in register order.
+fn promoted_entries_valid(
+    function: &super::Function,
+    atoms: &super::AtomTable,
+    promoted: &[super::LocalRegister],
+) -> bool {
+    promoted
+        .iter()
+        .enumerate()
+        .all(|(index, entry)| promoted_entry_valid(function, atoms, promoted, index, entry))
+}
+
+/// Whether the promoted local `entry`, at position `index` of `promoted`, is a valid entry of
+/// `function`.
+fn promoted_entry_valid(
+    function: &super::Function,
+    atoms: &super::AtomTable,
+    promoted: &[super::LocalRegister],
+    index: usize,
+    entry: &super::LocalRegister,
+) -> bool {
+    entry.local < function.locals
+        && entry.register == index as u16
+        && entry.register < function.registers
+        && function
+            .local_atoms
+            .get(usize::from(entry.local))
+            .is_some_and(|atom| promoted_atom_valid(function, atoms, entry, atom))
+        && function
+            .selective_capture_slots
+            .as_ref()
+            .is_none_or(|slots| slots.binary_search(&entry.local).is_err())
+        && (index == 0 || promoted[index - 1].local < entry.local)
+}
+
+/// Whether the atom `atom` names the promoted local `entry` of `function`: not a lexical or the
+/// `arguments` name, and a hidden argument slot only for a parameter.
+fn promoted_atom_valid(
+    function: &super::Function,
+    atoms: &super::AtomTable,
+    entry: &super::LocalRegister,
+    atom: &super::Atom,
+) -> bool {
+    !function.lexical_atoms.contains(atom)
+        && usize::try_from(*atom).is_ok_and(|atom| atom < atoms.len())
+        && &atoms[*atom as usize] != "arguments"
+        // A hidden argument slot is a parameter's own (`arguments_own_their_slots`).
+        && (!atoms[*atom as usize].starts_with('\0')
+            || entry.local < function.params
+                && atoms[*atom as usize].starts_with(super::HIDDEN_PARAMETER_PREFIX))
+        && entry.local != function.self_binding_slot.unwrap_or(u16::MAX)
 }
 
 fn instruction_uses_promoted_local(
@@ -231,466 +315,8 @@ fn instruction_uses_promoted_local(
         .any(|slot| function.promoted_register(slot).is_some())
 }
 
-#[derive(Clone, Copy)]
-struct ValidationBounds {
-    registers: u16,
-    locals: u16,
-    functions: usize,
-    constants: usize,
-    environment_clones: usize,
-    atoms: usize,
-    field_sites: usize,
-    cache_sites: u16,
-    method_sites: usize,
-    object_sites: usize,
-    regexp_literal_sites: usize,
-    literal_templates: usize,
-    superinstructions: usize,
-    global_lexical: usize,
-    code_len: u32,
-}
-
-fn field_domains_in_bounds(instruction: super::WideInstruction, bounds: ValidationBounds) -> bool {
-    InstructionField::ALL.iter().copied().all(|field| {
-        let value = instruction.field_value(field);
-        match instruction.op().field_layout(field) {
-            FieldLayout::ResultRegister => {
-                if let Some(local) = instruction.numeric_local_target() {
-                    local < bounds.locals
-                } else {
-                    register_in_bounds(instruction.result_register(), bounds.registers, 0)
-                }
-            }
-            FieldLayout::Register | FieldLayout::WriteRegister | FieldLayout::ReadWriteRegister => {
-                register_in_bounds(value, bounds.registers, 0)
-            }
-            FieldLayout::RegisterWindowBase => {
-                register_window_base_in_bounds(instruction, value, bounds)
-            }
-            FieldLayout::RegisterCount => true, // The associated window base owns the bounds check.
-            FieldLayout::SignedConstant | FieldLayout::StaticOffset => true,
-            FieldLayout::WasmPayloadType => {
-                crate::staged::wasm_exception::PayloadType::of_code(value).is_some()
-            }
-            FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => instruction
-                .optional_register_b()
-                .is_none_or(|register| register_in_bounds(register, bounds.registers, 0)),
-            FieldLayout::CacheSiteIndex => cache_in_bounds(value, bounds.cache_sites),
-            FieldLayout::FieldLookupCacheSiteIndex => true,
-            FieldLayout::BooleanFlag => instruction.boolean_field(field).is_some(),
-            FieldLayout::FunctionIndex => usize::from(value) < bounds.functions,
-            // A constant window (`MakeConstArray`, `StringCaseIndex`): its count reaches that many
-            // pool entries from the instruction's own index. A dense int switch's count is a case
-            // count with no constant behind it (`IntCaseIndex`, whose immediate is the minimum).
-            FieldLayout::ElementCount => match instruction.op().immediate_role() {
-                super::ImmediateRole::ConstantIndex => instruction
-                    .constant_index()
-                    .checked_add(usize::from(value))
-                    .is_some_and(|end| end <= bounds.constants),
-                _ => true,
-            },
-            FieldLayout::Operand => operand_in_bounds(
-                value,
-                bounds.registers,
-                bounds.locals,
-                bounds.constants,
-                bounds.field_sites,
-            ),
-            FieldLayout::NumericIndexOperand => numeric_index_operand_in_bounds(value, bounds),
-            FieldLayout::BinaryOperator => {
-                u32::from(value) <= oxc_ast::ast::BinaryOperator::Instanceof as u32
-            }
-            FieldLayout::FieldBase => field_base_domain_in_bounds(instruction, bounds),
-            FieldLayout::NumericLocalTarget => {
-                instruction.numeric_local_store_fields_valid()
-                    && instruction
-                        .numeric_local_store_target()
-                        .is_none_or(|target| {
-                            register_in_bounds(target.register, bounds.registers, 0)
-                        })
-            }
-            FieldLayout::Unused
-            | FieldLayout::NumericLocalStoreMarker
-            | FieldLayout::ConstructArguments
-            | FieldLayout::WideIndexChunk => true,
-        }
-    })
-}
-
-/// The integer and memory operators of a WebAssembly immediate, else the float ones, which
-/// `immediate_domains_in_bounds` leaves to the WebAssembly front end.
-#[cfg(feature = "wasm")]
-fn wasm_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
-    match instruction.op().immediate_role() {
-        super::ImmediateRole::WasmSimdOperator => {
-            crate::wasm::simd::SimdOperator::from_selector(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmAtomicOperator => {
-            crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmMemoryLoadOperator => {
-            crate::wasm::memory::MemoryLoad::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmMemoryStoreOperator => {
-            crate::wasm::memory::MemoryStore::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmI64BinaryOperator => {
-            crate::wasm::integer::I64BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmI64UnaryOperator => {
-            crate::wasm::integer::I64UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        _ => wasm_float_immediate_in_bounds(instruction),
-    }
-}
-
-/// The float and conversion operators of a WebAssembly immediate, else the reference ones.
-#[cfg(feature = "wasm")]
-fn wasm_float_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
-    match instruction.op().immediate_role() {
-        super::ImmediateRole::WasmScalarConversionOperator => {
-            crate::wasm::conversion::ScalarConversionOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmF32BinaryOperator => {
-            crate::wasm::float::F32BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmF32UnaryOperator => {
-            crate::wasm::float::F32UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmF64BinaryOperator => {
-            crate::wasm::float::F64BinaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmF64UnaryOperator => {
-            crate::wasm::float::F64UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        _ => wasm_reference_immediate_in_bounds(instruction),
-    }
-}
-
-/// Whether a WebAssembly reference, field or exception immediate names a valid index or tag.
-#[cfg(feature = "wasm")]
-fn wasm_reference_immediate_in_bounds(instruction: super::WideInstruction) -> bool {
-    match instruction.op().immediate_role() {
-        super::ImmediateRole::WasmGcField => {
-            crate::wasm::gc::GcField::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmGcTypeIndex | super::ImmediateRole::WasmExceptionFieldIndex => {
-            true
-        } // The attached graph owns this index domain.
-        super::ImmediateRole::WasmNonNullCheck => {
-            crate::wasm::reference::NonNullCheck::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmReferenceTarget => {
-            crate::wasm::reference::ReferenceTarget::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmExternalConversion => {
-            crate::wasm::reference::ExternalConversion::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmI31Operator => {
-            crate::wasm::i31::I31Operator::from_tag(instruction.imm()).is_some()
-        }
-        super::ImmediateRole::WasmI32UnaryOperator => {
-            crate::wasm::integer::I32UnaryOperator::from_tag(instruction.imm()).is_some()
-        }
-        _ => true,
-    }
-}
-
-/// Whether a unary operator code names a unary operator, or a test or pattern operation the
-/// residual compiler emits in its place.
-fn unary_operator_in_bounds(operator: u32) -> bool {
-    operator <= oxc_ast::ast::UnaryOperator::Void as u32
-        || matches!(
-            operator,
-            super::UNARY_TO_STRING_PRIMITIVE | super::UNARY_ADD_OPERAND_STRING
-        )
-        || super::typeof_test(operator).is_some()
-        || operator == super::UNARY_TYPEOF_INDEX
-        || super::array_pattern_test(operator).is_some()
-        || operator == super::UNARY_FRESH_ARRAY_PATTERN
-}
-
-/// Whether a numeric fast path of `instruction` reads or writes an environment-owned slot of its
-/// function: a local target, a local store, or an element load from a captured local operand.
-fn reads_environment_slot_on_numeric_path(
-    function: &super::FunctionSlot,
-    instruction: super::WideInstruction,
-    captured: &[u16],
-    slot_is_captured: bool,
-) -> bool {
-    instruction
-        .numeric_local_target()
-        .is_some_and(|target| captured.binary_search(&target).is_ok())
-        || numeric_store_on_environment_slot(function, instruction, slot_is_captured)
-        || numeric_element_load_on_environment_slot(function, instruction, captured)
-}
-
-/// Whether a numeric function stores to a captured local slot of `instruction` through its numeric path.
-fn numeric_store_on_environment_slot(
-    function: &super::FunctionSlot,
-    instruction: super::WideInstruction,
-    slot_is_captured: bool,
-) -> bool {
-    let op = instruction.op();
-    function.dispatch == super::DispatchClass::Numeric
-        && ((op.is_relocatable_local_access()
-            && op.traits().has(Traits::LOCAL_SLOT_STORE)
-            && slot_is_captured)
-            || op.is_relocatable_local_access()
-                && !op.traits().has(Traits::LOCAL_SLOT_STORE)
-                && instruction.numeric_local_store_target().is_some()
-                && slot_is_captured)
-}
-
-/// Whether a numeric function loads an element through a captured local operand of `instruction`.
-fn numeric_element_load_on_environment_slot(
-    function: &super::FunctionSlot,
-    instruction: super::WideInstruction,
-    captured: &[u16],
-) -> bool {
-    let op = instruction.op();
-    function.dispatch == super::DispatchClass::Numeric
-        && op.traits().has(Traits::ELEMENT_ACCESS)
-        && !op.traits().has(Traits::ELEMENT_STORE)
-        && [instruction.operand_b(), instruction.operand_c()]
-            .into_iter()
-            .any(|operand| {
-                operand.kind() == Some(OperandKind::Local)
-                    && captured.binary_search(&operand.payload()).is_ok()
-            })
-}
-
-fn validate_capture_instruction(
-    index: usize,
-    function: &super::FunctionSlot,
-    instruction: super::WideInstruction,
-    captured: &[u16],
-) -> Result<(), String> {
-    let op = instruction.op();
-    let local_slot = (op.traits().has(Traits::FRAME_LOCAL_LOAD)
-        || op.traits().has(Traits::FRAME_LOCAL_STORE)
-        || op.addresses_env_local())
-    .then(|| instruction.local_slot());
-    let slot_is_captured = local_slot.is_some_and(|slot| {
-        u16::try_from(slot).is_ok_and(|slot| captured.binary_search(&slot).is_ok())
-    });
-    let environment_op = op.addresses_env_local();
-    if environment_op && !slot_is_captured {
-        return Err(format!(
-            "function {index} has an environment-local operation for an uncaptured slot"
-        ));
-    }
-    if reads_environment_slot_on_numeric_path(function, instruction, captured, slot_is_captured) {
-        return Err(format!(
-            "function {index} has a numeric local fast path for an environment-owned slot"
-        ));
-    }
-    Ok(())
-}
-
-fn validate_source_positions(
-    index: usize,
-    function: &super::FunctionSlot,
-    code_len: u32,
-    source_end: Option<usize>,
-) -> Result<(), String> {
-    // One decoding pass: entries strictly increase in pc, lie within the code and
-    // within the compiled source, and the last decoded entry is the table's last.
-    let mut previous_pc = None;
-    let mut decoded_last = None;
-    for entry in function.source_positions.iter() {
-        if previous_pc.is_some_and(|pc| pc >= entry.pc)
-            || entry.pc >= code_len
-            || source_end.is_some_and(|end| entry.offset as usize > end)
-        {
-            return Err(format!("function {index} has invalid source positions"));
-        }
-        previous_pc = Some(entry.pc);
-        decoded_last = Some(entry);
-    }
-    if decoded_last != function.source_positions.last() {
-        return Err(format!("function {index} has invalid source positions"));
-    }
-    Ok(())
-}
-
-/// Whether the window of a `RegisterWindowBase` field, with its base `value`, lies in the frame and
-/// matches the count its instruction's operation takes.
-fn register_window_base_in_bounds(
-    instruction: super::WideInstruction,
-    value: u16,
-    bounds: ValidationBounds,
-) -> bool {
-    let window = instruction.register_window();
-    (!instruction.op().traits().has(Traits::WASM_ATOMIC_WINDOW)
-        || crate::wasm::atomic::AtomicOperator::from_tag(instruction.imm())
-            .is_some_and(|operator| window.count == operator.input_count()))
-        && (!instruction.op().traits().has(Traits::WASM_EXCEPTION_WINDOW)
-            || window.count >= crate::wasm::tag::ExceptionInput::MIN_COUNT)
-        && crate::staged::wasm_gc::GcStep::of(instruction.op()).is_none_or(|step| match step {
-            crate::staged::wasm_gc::GcStep::StructNew { descriptor, .. } => {
-                window.count >= u16::from(descriptor)
-            }
-            _ => true,
-        })
-        && register_window_in_bounds(value, u32::from(window.count), bounds.registers)
-}
-
-/// Whether the field lookup of a `FieldBase` field names a field site, or a base and an atom with
-/// a cache site, in bounds.
-fn field_base_domain_in_bounds(
-    instruction: super::WideInstruction,
-    bounds: ValidationBounds,
-) -> bool {
-    match instruction.field_lookup() {
-        Some(super::FieldLookup::Site(site)) => site < bounds.field_sites,
-        Some(super::FieldLookup::Atom {
-            atom,
-            base,
-            cache_site,
-        }) => {
-            field_base_in_bounds(base.0, bounds.registers, bounds.locals)
-                && atom_in_bounds(atom, bounds.atoms)
-                && cache_in_bounds(cache_site, bounds.cache_sites)
-        }
-        None => false,
-    }
-}
-
-fn immediate_domains_in_bounds(
-    instruction: super::WideInstruction,
-    bounds: ValidationBounds,
-) -> bool {
-    match instruction.op().immediate_role() {
-        super::ImmediateRole::ConstantIndex => instruction.constant_index() < bounds.constants,
-        super::ImmediateRole::EnvironmentCloneIndex => {
-            instruction.environment_clone_index() < bounds.environment_clones
-        }
-        super::ImmediateRole::ClosureFunctionIndex => {
-            (instruction.closure_function_index() as usize) < bounds.functions
-        }
-        super::ImmediateRole::LocalSlot => instruction.local_slot() < usize::from(bounds.locals),
-        super::ImmediateRole::GlobalLexicalIndex => {
-            (instruction.imm() as usize) < bounds.global_lexical
-        }
-        super::ImmediateRole::AtomIndex => atom_in_bounds(instruction.atom_index(), bounds.atoms),
-        super::ImmediateRole::BooleanFlag => instruction.boolean_flag().is_some(),
-        super::ImmediateRole::ArrayIndex => {
-            instruction.array_index() != super::ARRAY_INDEX_SENTINEL
-        }
-        super::ImmediateRole::BinaryOperator => {
-            instruction.binary_operator() <= oxc_ast::ast::BinaryOperator::Instanceof as u32
-        }
-        super::ImmediateRole::AdditionOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Addition as u32
-        }
-        super::ImmediateRole::MultiplicationOperator => {
-            instruction.binary_operator() == oxc_ast::ast::BinaryOperator::Multiplication as u32
-        }
-        super::ImmediateRole::UnaryOperator => {
-            unary_operator_in_bounds(instruction.unary_operator())
-        }
-        super::ImmediateRole::FunctionNamePrefix => {
-            instruction.function_name_prefix() <= super::FUNCTION_NAME_PREFIX_SETTER
-        }
-        super::ImmediateRole::PropertyDefinitionMode => {
-            instruction.property_definition_mode().is_some()
-        }
-        super::ImmediateRole::ArrayLength => instruction.array_length() <= super::MAX_ARRAY_LENGTH,
-        super::ImmediateRole::IntCaseMinimum => true,
-        super::ImmediateRole::MethodSiteIndex => {
-            instruction.method_site_index() < bounds.method_sites
-        }
-        super::ImmediateRole::ObjectSiteIndex => {
-            instruction.object_site_index() < bounds.object_sites
-        }
-        super::ImmediateRole::RegExpLiteralSiteIndex => {
-            instruction.regexp_literal_site_index() < bounds.regexp_literal_sites
-        }
-        super::ImmediateRole::LiteralTemplateIndex => {
-            instruction.literal_template_index() < bounds.literal_templates
-        }
-        super::ImmediateRole::SuperinstructionIndex => {
-            instruction.superinstruction_index() < bounds.superinstructions
-        }
-        super::ImmediateRole::JumpTarget => instruction.jump_target() < bounds.code_len,
-        // Control-flow validation bounds the entries and checks that each is a jump.
-        super::ImmediateRole::BranchTableCases => true,
-        super::ImmediateRole::FieldLookup
-        | super::ImmediateRole::WasmSignatureIndex
-        | super::ImmediateRole::WasmFunctionIndex
-        | super::ImmediateRole::LayoutEncoded
-        | super::ImmediateRole::TemplateSiteIndex
-        | super::ImmediateRole::Unused
-        | super::ImmediateRole::WideInstructionIndex => true,
-        // Without the WebAssembly frontend no record names a Wasm role: the image's compiler
-        // validated them, and this build runs the image's code, not its module bytes.
-        #[cfg(feature = "wasm")]
-        _ => wasm_immediate_in_bounds(instruction),
-        #[cfg(not(feature = "wasm"))]
-        _ => true,
-    }
-}
-
-fn packed_layout_domains_in_bounds(
-    instruction: super::WideInstruction,
-    bounds: ValidationBounds,
-) -> bool {
-    match instruction.op().immediate_layout() {
-        ImmediateLayout::CaptureDepthAndSlot => {
-            usize::from(instruction.capture_depth()) < bounds.functions
-        }
-        ImmediateLayout::CallWindow
-        | ImmediateLayout::CallWindowWithEvalFlags
-        | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
-            let window = instruction.call_window();
-            let layout = instruction.op().immediate_layout();
-            (layout != ImmediateLayout::SingleArgumentCallWindowWithEvalFlags
-                || window.count == super::SINGLE_ARGUMENT_CALL_ARGUMENT_COUNT)
-                && register_window_in_bounds(window.base, u32::from(window.count), bounds.registers)
-        }
-        ImmediateLayout::ConstructCountAndFlags => match instruction.construct_arguments() {
-            super::ConstructArguments::Registers(window) => {
-                register_window_in_bounds(window.base, u32::from(window.count), bounds.registers)
-            }
-            super::ConstructArguments::Array(register) => {
-                register_in_bounds(register, bounds.registers, 0)
-            }
-        },
-        ImmediateLayout::RegisterPair => {
-            let (first, second) = instruction.register_pair();
-            register_in_bounds(first, bounds.registers, 0)
-                && register_in_bounds(second, bounds.registers, 0)
-        }
-        ImmediateLayout::Scalar => true,
-    }
-}
-
-fn object_site_instruction_valid(
-    instruction: super::WideInstruction,
-    object_sites: &[super::ObjectSite],
-    registers: u16,
-) -> bool {
-    match instruction.op() {
-        op if op.traits().has(Traits::RETURNING_OBJECT) => object_sites
-            .get(instruction.object_site_index())
-            .is_some_and(|site| site.atoms.len() == super::INLINE_OBJECT_SITE_ATOMS),
-        op if op.traits().has(Traits::RETURNING_OBJECT_LITERAL) => {
-            let Some(site) = object_sites.get(instruction.object_site_index()) else {
-                return false;
-            };
-            let window = instruction.register_window();
-            let mut atoms = FxHashSet::default();
-            // `MakeObject2` holds the two-field literal; any other nonempty width up to the
-            // window is this one's.
-            (window.count == 1 || usize::from(window.count) > super::INLINE_OBJECT_SITE_ATOMS)
-                && site.atoms.len() == usize::from(window.count)
-                && site.atoms.iter().all(|atom| atoms.insert(*atom))
-                && register_window_in_bounds(window.base, u32::from(window.count), registers)
-        }
-        _ => true,
-    }
-}
+mod domains;
+use domains::*;
 
 impl ResidualProgram {
     /// Validate all cross-table references before a VM can observe the program.
@@ -723,6 +349,18 @@ impl ResidualProgram {
         if !lazy_wasm {
             self.compile_released();
         }
+        self.validate_each_function(lazy_wasm, source_end)?;
+        self.validate_selective_capture_owners()?;
+        self.validate_sites(source_end)
+    }
+
+    /// Validates each function's records, lazily lowered Wasm functions only once they are
+    /// lowered.
+    fn validate_each_function(
+        &self,
+        lazy_wasm: bool,
+        source_end: Option<usize>,
+    ) -> Result<(), String> {
         let selective_capture_scope_unsafe = if lazy_wasm {
             vec![false; self.functions.len()]
         } else {
@@ -743,18 +381,19 @@ impl ResidualProgram {
                 &mut checked_captured_names,
             )?;
         }
-        self.validate_selective_capture_owners()?;
-        self.validate_sites(source_end)
+        Ok(())
     }
 
-    fn validate_function(
+    /// The module link plan and imports of the module body `function` is, and whether it is the
+    /// root of a script or eval program (`Some` with whether it is an eval).
+    fn module_and_script_roots(
         &self,
         index: usize,
         function: &super::FunctionSlot,
-        source_end: Option<usize>,
-        selective_capture_scope_unsafe: &[bool],
-        checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
-    ) -> Result<(), String> {
+    ) -> (
+        Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>,
+        Option<bool>,
+    ) {
         let module_body =
             (self.kind == super::ProgramKind::Module && index == 0 && function.parent.is_none())
                 .then_some(self.module_link_plan.as_ref())
@@ -766,6 +405,18 @@ impl ResidualProgram {
         ) && index == 0
             && function.parent.is_none();
         let script_root = script_root.then_some(self.kind == super::ProgramKind::Eval);
+        (module_body, script_root)
+    }
+
+    fn validate_function(
+        &self,
+        index: usize,
+        function: &super::FunctionSlot,
+        source_end: Option<usize>,
+        selective_capture_scope_unsafe: &[bool],
+        checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
+    ) -> Result<(), String> {
+        let (module_body, script_root) = self.module_and_script_roots(index, function);
         self.validate_function_shape(index, function)?;
         self.validate_function_links(index, function)?;
         self.validate_selective_capture(
@@ -788,13 +439,24 @@ impl ResidualProgram {
         self.validate_binding_sites(index, function, code_len)?;
         let bounds = self.validation_bounds(function, code_len);
         self.validate_argument_metadata(index, function, code_len)?;
+        self.validate_instructions(index, function, &plain_local_slots, bounds)?;
+        self.validate_handlers(index, function, code_len)?;
+        Ok(())
+    }
+
+    fn validate_instructions(
+        &self,
+        index: usize,
+        function: &super::FunctionSlot,
+        plain_local_slots: &crate::bitset::BitSet,
+        bounds: ValidationBounds,
+    ) -> Result<(), String> {
         for packed in &function.code {
             let Some(instruction) = instruction_at(function, *packed) else {
                 return Err(format!("function {index} wide instruction is invalid"));
             };
-            self.validate_instruction(index, function, instruction, &plain_local_slots, bounds)?;
+            self.validate_instruction(index, function, instruction, plain_local_slots, bounds)?;
         }
-        self.validate_handlers(index, function, code_len)?;
         Ok(())
     }
 
@@ -1213,6 +875,13 @@ impl ResidualProgram {
     }
 
     fn validate_sites(&self, source_end: Option<usize>) -> Result<(), String> {
+        self.validate_method_sites()?;
+        self.validate_field_sites(source_end)?;
+        self.validate_object_and_literal_sites()?;
+        self.validate_regexp_sites_and_arguments()
+    }
+
+    fn validate_method_sites(&self) -> Result<(), String> {
         for site in &self.method_sites {
             if !atom_in_bounds(site.atom, self.atoms.len())
                 || !cache_in_bounds(site.cache, self.cache_sites.get())
@@ -1227,6 +896,10 @@ impl ResidualProgram {
                 return Err("invalid method site".into());
             }
         }
+        Ok(())
+    }
+
+    fn validate_field_sites(&self, source_end: Option<usize>) -> Result<(), String> {
         for site in &self.field_sites {
             if site
                 .source_offsets()
@@ -1248,8 +921,7 @@ impl ResidualProgram {
                 return Err("invalid field site".into());
             }
         }
-        self.validate_object_and_literal_sites()?;
-        self.validate_regexp_sites_and_arguments()
+        Ok(())
     }
 
     fn validate_object_and_literal_sites(&self) -> Result<(), String> {
@@ -1459,25 +1131,13 @@ fn selective_capture_layout_is_eligible(
     script_root: Option<bool>,
     atoms: &super::AtomTable,
 ) -> bool {
-    let has_closure = function
-        .code
-        .iter()
-        .filter_map(|packed| instruction_at(function, *packed))
-        .chain(function.wide.iter().copied())
-        .any(|instruction| instruction.op().makes_closure());
+    let has_closure = makes_any_closure(function);
     let captured = function
         .selective_capture_slots
         .as_deref()
         .unwrap_or_default();
     let local_atoms_are_static = local_atoms_are_static(function, atoms, captured);
-    let mapped_parameter_is_captured = function.arguments_alias_parameters()
-        && captured.iter().any(|slot| *slot < function.params);
-    // A mapped `arguments` object shares the captured parameters, so it lives in the
-    // environment with them; a body that keeps no `arguments` binding maps nothing.
-    let mapped_arguments_are_captured = !mapped_parameter_is_captured
-        || function
-            .arguments_slot
-            .is_none_or(|slot| captured.binary_search(&slot).is_ok());
+    let mapped_arguments_are_captured = mapped_arguments_are_captured(function, captured);
 
     let activation_splits = activation_splits(
         function,
@@ -1497,6 +1157,27 @@ fn selective_capture_layout_is_eligible(
         && function.arguments_own_their_slots(|atom| atoms.get(atom))
         && local_atoms_are_static
         && mapped_arguments_are_captured
+}
+
+/// Whether any instruction of `function`, wide or not, makes a closure.
+fn makes_any_closure(function: &super::Function) -> bool {
+    function
+        .code
+        .iter()
+        .filter_map(|packed| instruction_at(function, *packed))
+        .chain(function.wide.iter().copied())
+        .any(|instruction| instruction.op().makes_closure())
+}
+
+/// A mapped `arguments` object shares the captured parameters, so it lives in the environment
+/// with them; a body that keeps no `arguments` binding maps nothing.
+fn mapped_arguments_are_captured(function: &super::Function, captured: &[u16]) -> bool {
+    let mapped_parameter_is_captured = function.arguments_alias_parameters()
+        && captured.iter().any(|slot| *slot < function.params);
+    !mapped_parameter_is_captured
+        || function
+            .arguments_slot
+            .is_none_or(|slot| captured.binary_search(&slot).is_ok())
 }
 
 #[cfg(test)]

@@ -96,7 +96,7 @@ fn a_field_takes_the_join_of_its_stores_through_reads_and_returns() {
         program
             .atoms
             .iter()
-            .position(|atom| atom.as_ref() == name)
+            .position(|atom| atom == name)
             .unwrap() as u32
     };
     use crate::typed_ir::Type;
@@ -117,7 +117,7 @@ fn a_field_takes_the_type_of_the_argument_its_constructor_is_called_with() {
     let v = program
         .atoms
         .iter()
-        .position(|atom| atom.as_ref() == "v")
+        .position(|atom| atom == "v")
         .expect("the field name") as u32;
     assert_eq!(facts.field_type(v), crate::typed_ir::Type::INT32);
 }

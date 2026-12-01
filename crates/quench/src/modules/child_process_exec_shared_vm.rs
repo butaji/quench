@@ -1,4 +1,5 @@
 //! execFile output collection and its single terminal callback transition.
+use crate::modules::js::call_method;
 
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -24,7 +25,7 @@ pub(crate) fn install_promisified(
     let with_resolvers = get(context, promise, "withResolvers")?;
     let symbol = get(context, global, "Symbol")?;
     let name = context.string_rooted("nodejs.util.promisify.custom");
-    let custom = method(context, symbol, "for", &[name])?;
+    let custom = call_method(context, symbol, "for", &[name])?;
     for &original in originals {
         let data = context.array_rooted(&[original, promise, with_resolvers])?;
         let name = get(context, original, "name")?;
@@ -140,7 +141,7 @@ pub(crate) fn exec(
         set(context, options, "shell", shell)?;
     }
     let module = context.host_function_data()?;
-    method(context, module, "execFile", &[command, options, callback])
+    call_method(context, module, "execFile", &[command, options, callback])
 }
 
 pub(crate) fn exec_file(
@@ -225,7 +226,7 @@ pub(crate) fn exec_file(
     super::util_shared_vm::validate_abort_signal(context, signal, "options.signal")?;
     let child = context.call_rooted(spawn, undefined, &[file, arguments, options])?;
     let mut encoding = get(context, options, "encoding")?;
-    let is_encoding = method(context, buffer, "isEncoding", &[encoding])?;
+    let is_encoding = call_method(context, buffer, "isEncoding", &[encoding])?;
     if !context.truthy_rooted(is_encoding)? {
         encoding = context.null();
     }
@@ -258,10 +259,10 @@ pub(crate) fn exec_file(
         };
         if !nullish(context, emitter) {
             if matches!(event, "stdout" | "stderr") && !nullish(context, encoding) {
-                method(context, emitter, "setEncoding", &[encoding])?;
+                call_method(context, emitter, "setEncoding", &[encoding])?;
             }
             let name = context.string_rooted(name);
-            method(context, emitter, "on", &[name, handler])?;
+            call_method(context, emitter, "on", &[name, handler])?;
         }
     }
     if number(context, timeout).is_some_and(|timeout| timeout > 0.0) {
@@ -270,7 +271,7 @@ pub(crate) fn exec_file(
         let handler = context
             .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
         let global = context.global_root()?;
-        let timer = method(context, global, "setTimeout", &[handler, timeout])?;
+        let timer = call_method(context, global, "setTimeout", &[handler, timeout])?;
         set(context, state, "timer", timer)?;
     }
     Ok(child)
@@ -306,7 +307,7 @@ pub(crate) fn event(
         let encoding = get(context, emitter, "readableEncoding")?;
         let length = if context.truthy_rooted(encoding)? {
             let buffer = get(context, state, "Buffer")?;
-            method(context, buffer, "byteLength", &[value, encoding])?
+            call_method(context, buffer, "byteLength", &[value, encoding])?
         } else {
             get(context, value, "length")?
         };
@@ -330,11 +331,11 @@ pub(crate) fn event(
         let chunk = if prior + length > limit {
             let start = context.number(0.0);
             let end = context.number((limit - prior).max(0.0));
-            method(context, value, "slice", &[start, end])?
+            call_method(context, value, "slice", &[start, end])?
         } else {
             value
         };
-        method(context, chunks, "push", &[chunk])?;
+        call_method(context, chunks, "push", &[chunk])?;
         if prior + length > limit {
             let error = plain_coded(
                 context,
@@ -355,7 +356,7 @@ pub(crate) fn event(
     let timer = get(context, state, "timer")?;
     if !nullish(context, timer) {
         let global = context.global_root()?;
-        method(context, global, "clearTimeout", &[timer])?;
+        call_method(context, global, "clearTimeout", &[timer])?;
     }
     let callback = get(context, state, "callback")?;
     if nullish(context, callback) {
@@ -381,9 +382,9 @@ pub(crate) fn event(
         };
         output.push(if context.truthy_rooted(encoding)? {
             let empty = context.string_rooted("");
-            method(context, chunks, "join", &[empty])?
+            call_method(context, chunks, "join", &[empty])?
         } else {
-            method(context, buffer, "concat", &[chunks])?
+            call_method(context, buffer, "concat", &[chunks])?
         });
     }
     let file = get(context, state, "file")?;
@@ -392,7 +393,7 @@ pub(crate) fn event(
     let length = get(context, arguments, "length")?;
     if number(context, length).unwrap_or(0.0) > 0.0 {
         let separator = context.string_rooted(" ");
-        let joined = method(context, arguments, "join", &[separator])?;
+        let joined = call_method(context, arguments, "join", &[separator])?;
         command.push(' ');
         command.push_str(&context.to_string(joined)?);
     }
@@ -477,7 +478,7 @@ fn kill(context: &mut NativeContext<'_>, state: RootId) -> Result<(), RootedErro
     close_streams(context, state)?;
     let child = get(context, state, "child")?;
     let signal = get(context, state, "killSignal")?;
-    if let Err(error) = method(context, child, "kill", &[signal]) {
+    if let Err(error) = call_method(context, child, "kill", &[signal]) {
         let exception = match error.exception {
             Some(exception) => exception,
             None => context.error_rooted(&error.error.to_string())?,
@@ -498,7 +499,7 @@ fn close_streams(context: &mut NativeContext<'_>, state: RootId) -> Result<(), R
     for stream in ["stdout", "stderr"] {
         let emitter = get(context, child, stream)?;
         if !nullish(context, emitter) {
-            method(context, emitter, "destroy", &[])?;
+            call_method(context, emitter, "destroy", &[])?;
         }
     }
     Ok(())
@@ -527,14 +528,4 @@ fn set(
     let key = context.string_rooted(name);
     context.set_property_rooted(object, key, value, object)?;
     Ok(())
-}
-
-fn method(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let function = get(context, object, name)?;
-    context.call_rooted(function, object, args)
 }

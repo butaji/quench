@@ -578,35 +578,10 @@ impl Lowering<'_, '_> {
     /// reads natively or leaves (`reads_only`, here also where it returns from an inlined frame),
     /// or reads the global scope (`global_read`); calls, stores and constructions do not qualify.
     pub(crate) fn keeps_stable_facts(&self, pc: usize, instruction: WideInstruction) -> bool {
+        if let Some(keeps) = self.keeps_stable_access(pc, instruction) {
+            return keeps;
+        }
         match instruction.op().class() {
-            _ if matches!(
-                quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
-                Some(quench_runtime::staged::Operation::LoadName { .. })
-            ) =>
-            {
-                self.inputs.global_reads.contains_key(&pc)
-            }
-            _ if matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::GetField { .. })
-            ) =>
-            {
-                !instruction.writes_current_this()
-            }
-            _ if matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::ElementRead { .. })
-            ) =>
-            {
-                true
-            }
-            _ if matches!(
-                crate::compiled::decoded(instruction),
-                Some(quench_runtime::staged::Operation::SetField { .. })
-            ) =>
-            {
-                self.store_keeps_facts(pc, instruction)
-            }
             // A held slot's store leaves where its admission or the slot's type fails (`global_cell`, `global_write`).
             _ if self.stores_global_slot(pc, instruction) => {
                 self.division().folds(BindingTime::Stable)
@@ -626,6 +601,42 @@ impl Lowering<'_, '_> {
                 true
             }
             _ => reads_only(&self.inputs.program.constants, instruction),
+        }
+    }
+
+    /// Whether a name load, a field read or a field store keeps the stable facts, where the instruction is one of
+    /// them (`None` for any other instruction).
+    fn keeps_stable_access(&self, pc: usize, instruction: WideInstruction) -> Option<bool> {
+        match instruction.op().class() {
+            _ if matches!(
+                quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
+                Some(quench_runtime::staged::Operation::LoadName { .. })
+            ) =>
+            {
+                Some(self.inputs.global_reads.contains_key(&pc))
+            }
+            _ if matches!(
+                crate::compiled::performed(instruction),
+                Some(quench_runtime::staged::Operation::GetField { .. })
+            ) =>
+            {
+                Some(!instruction.writes_current_this())
+            }
+            _ if matches!(
+                crate::compiled::performed(instruction),
+                Some(quench_runtime::staged::Operation::ElementRead { .. })
+            ) =>
+            {
+                Some(true)
+            }
+            _ if matches!(
+                crate::compiled::decoded(instruction),
+                Some(quench_runtime::staged::Operation::SetField { .. })
+            ) =>
+            {
+                Some(self.store_keeps_facts(pc, instruction))
+            }
+            _ => None,
         }
     }
 

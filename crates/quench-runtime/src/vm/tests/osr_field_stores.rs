@@ -1,6 +1,7 @@
 //! VM regressions: osr field stores.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_stores_guarded_numeric_own_fields_in_a_loop`.
 const SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE: &str = r#"
@@ -41,18 +42,6 @@ const SHARED_OSR_STORES_GUARDED_NUMERIC_OWN_FIELDS_IN_A_LOOP_SOURCE: &str = r#"
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
@@ -187,11 +176,11 @@ fn shared_osr_keeps_a_mutated_numeric_field_in_ssa() {
     assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let diagnostics = views
         .get(id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(
@@ -237,7 +226,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         .execute(&program)
         .unwrap();
     let expected = interpreted.borrow().clone();
-    let function_id = function_index_named(&program, "walk");
+    let function_id = function_named(&program, "walk");
     for policy in crate::MemoryPolicy::ALL {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
@@ -246,7 +235,7 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(*output.borrow(), expected, "{policy:?}");
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let osr = main_osr(&compiled, function_id);

@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "loop_hoists/typed.rs"]
+mod typed;
+
 #[path = "loop_hoists/helpers.rs"]
 mod helpers;
 
@@ -129,33 +132,37 @@ impl Lowering<'_, '_> {
                 );
                 Some((int_tagged(&mut self.builder, length), true))
             }
-            None => {
-                let base = register.map_or(
-                    quench_runtime::bytecode::FieldBase::THIS,
-                    quench_runtime::bytecode::FieldBase::register,
-                );
-                let lookup = FieldLookup::Atom {
-                    atom,
-                    base,
-                    cache_site,
-                };
-                let value = self.field_value(
-                    state,
-                    (base, lookup),
-                    &[(atom, cache_site)],
-                    HeldRead::default(),
-                    site.exit,
-                )?;
-                Some((
-                    value,
-                    field_reads::int32_read(
-                        self.inputs.program,
-                        self.inputs.fields,
-                        site.instruction,
-                    ),
-                ))
-            }
+            None => self.atom_field_value(state, site, (atom, cache_site, register)),
         }
+    }
+
+    /// The value of a field read by name at `site`'s base: `register`, or `this` where it has none.
+    fn atom_field_value(
+        &mut self,
+        state: &mut State,
+        site: &HoistSite,
+        (atom, cache_site, register): (quench_runtime::bytecode::Atom, u16, Option<Register>),
+    ) -> Option<(ir::Value, bool)> {
+        let base = register.map_or(
+            quench_runtime::bytecode::FieldBase::THIS,
+            quench_runtime::bytecode::FieldBase::register,
+        );
+        let lookup = FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        };
+        let value = self.field_value(
+            state,
+            (base, lookup),
+            &[(atom, cache_site)],
+            HeldRead::default(),
+            site.exit,
+        )?;
+        Some((
+            value,
+            field_reads::int32_read(self.inputs.program, self.inputs.fields, site.instruction),
+        ))
     }
 
     /// Whether the read is an int32 or a Number: a carried field is an int32 where every store of it is, a Number where
@@ -611,19 +618,7 @@ impl Lowering<'_, '_> {
                     exit,
                 );
                 if let (Some(register), Some(native)) = (register, kind) {
-                    let (values, length) = (
-                        self.builder.use_var(variables.values),
-                        self.builder.use_var(variables.length),
-                    );
-                    state.proofs.typed.retain(|view| view.register != register);
-                    state.proofs.typed.push(TypedProof {
-                        register,
-                        kind: native.kind,
-                        values,
-                        length,
-                        writable: array.writable,
-                        kept: false,
-                    });
+                    self.record_typed_proof(state, (register, native), array.writable, variables);
                 }
             }
         }
@@ -756,13 +751,7 @@ impl Lowering<'_, '_> {
             let variables = self.array_variables(array);
             let bits = self.builder.use_var(variables.bits);
             if array.views == ElementViews::Double {
-                let (values, length) = super::super::emit_double_array_reload(
-                    &mut self.builder,
-                    self.values.payload,
-                    bits,
-                );
-                self.builder.def_var(variables.values, values);
-                self.builder.def_var(variables.length, length);
+                self.reload_double_view(variables, bits);
                 continue;
             }
             let (values, length) =
@@ -770,20 +759,25 @@ impl Lowering<'_, '_> {
             // A grown backing may count its values again; stores through the view keep none. An int32
             // loop's count stays exact (`hoist_arrays`), so its view marks nothing.
             if array.writable && !self.int32_loop(array) {
-                super::super::emit_dense_array_uncounted(
-                    &mut self.builder,
-                    super::super::DenseArrayView {
-                        values,
-                        length,
-                        writable: true,
-                        uncounted: false,
-                        double: None,
-                    },
-                );
+                self.mark_uncounted_view(values, length);
             }
             self.builder.def_var(variables.values, values);
             self.builder.def_var(variables.length, length);
         }
+    }
+
+    /// Marks the dense view of a writable array's reload as uncounted: a store through it keeps no count.
+    fn mark_uncounted_view(&mut self, values: ir::Value, length: ir::Value) {
+        super::super::emit_dense_array_uncounted(
+            &mut self.builder,
+            super::super::DenseArrayView {
+                values,
+                length,
+                writable: true,
+                uncounted: false,
+                double: None,
+            },
+        );
     }
 
     /// The hoisted view's elements' address and count.

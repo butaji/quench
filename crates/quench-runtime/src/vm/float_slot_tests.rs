@@ -3,6 +3,7 @@
 
 use super::Vm;
 use super::switches::with_float_slots;
+use crate::ext_traits::*;
 
 /// Programs whose fields move between int32, double, string and object values, read by the
 /// interpreter and by compiled loops, and pass through every way a property is copied or listed.

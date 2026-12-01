@@ -163,13 +163,10 @@ fn young_run(arena: &mut ValueArena, n: f64) -> ValueVec {
 /// of its class before the floor; a range that no longer ends the arena serves young runs up to its end.
 fn reclaimed_ranges_are_reused(arena: &mut ValueArena, floor: usize, released: ValueVec) {
     // The next cycle's runs reuse the reclaimed range above the survivors.
-    assert_eq!(
-        young_run(&mut arena, 20.0).start(),
-        floor + 2 * MIN_CAPACITY
-    );
+    assert_eq!(young_run(arena, 20.0).start(), floor + 2 * MIN_CAPACITY);
     // A survivor takes a released run of its class before the floor.
     arena.release(released);
-    let mut survivor = young_run(&mut arena, 30.0);
+    let mut survivor = young_run(arena, 30.0);
     arena.evacuate_young(&mut survivor, false);
     assert_eq!(survivor.start(), floor);
     assert_eq!(arena.get(survivor, 1).unwrap().as_number(), Some(30.5));
@@ -177,10 +174,10 @@ fn reclaimed_ranges_are_reused(arena: &mut ValueArena, floor: usize, released: V
     // runs take over; one a compaction emptied starts again at the arena's end.
     let _ = arena.with_values(1, &[Value::number(1.0); 5][..3]);
     arena.finish_young_cycle();
-    let kept = young_run(&mut arena, 50.0);
+    let kept = young_run(arena, 50.0);
     assert!(arena.holds_young_run(kept), "the range stays");
     let overflows = (0..NURSERY_GROWTH).any(|n| {
-        let run = young_run(&mut arena, n as f64);
+        let run = young_run(arena, n as f64);
         !arena.holds_young_run(run)
     });
     assert!(
@@ -189,5 +186,5 @@ fn reclaimed_ranges_are_reused(arena: &mut ValueArena, floor: usize, released: V
     );
     let length = arena.stats().0;
     arena.finish_compaction(length);
-    assert_eq!(young_run(&mut arena, 60.0).start(), length);
+    assert_eq!(young_run(arena, 60.0).start(), length);
 }

@@ -47,8 +47,8 @@ fn js_jit_compiles_hot_numeric_functions_and_guards_polymorphic_inputs() {
     for function in [1, 2, 3, 4] {
         assert!(matches!(
             vm.programs
-                .js_tier(super::super::program_store::ProgramId::MAIN, function),
-            Some(super::super::program_store::JsTierState::Compiled(_))
+                .js_tier(crate::vm::program_store::ProgramId::MAIN, function),
+            Some(crate::vm::program_store::JsTierState::Compiled(_))
         ));
     }
 }
@@ -90,8 +90,8 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
         .unwrap() as u32;
     assert!(matches!(
         vm.programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, mask),
-        Some(super::super::program_store::JsTierState::Compiled(_))
+            .js_tier(crate::vm::program_store::ProgramId::MAIN, mask),
+        Some(crate::vm::program_store::JsTierState::Compiled(_))
     ));
 }
 
@@ -100,19 +100,19 @@ fn js_jit_compiles_int32_bitwise_helpers_and_guards_the_domain() {
 fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
     let program = numeric_loop_program();
     assert!(
-        super::super::js_compiled::compile(&program, 1).is_some(),
+        crate::js_compiled::compile(&program, 1).is_some(),
         "direct compile failed\n{}",
         program.disassemble()
     );
     assert!(
-        super::super::js_compiled::function_candidate(
+        crate::js_compiled::function_candidate(
             program.function_get(2).expect("capacity function"),
             &program
         ),
         "capacity function candidate rejected"
     );
     assert!(
-        super::super::js_compiled::compile(&program, 2).is_some(),
+        crate::js_compiled::compile(&program, 2).is_some(),
         "direct bitwise compile failed\n{}",
         program.disassemble()
     );
@@ -122,16 +122,16 @@ fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
     assert!(
         matches!(
             vm.programs
-                .js_tier(super::super::program_store::ProgramId::MAIN, 1),
-            Some(super::super::program_store::JsTierState::Compiled(_))
+                .js_tier(crate::vm::program_store::ProgramId::MAIN, 1),
+            Some(crate::vm::program_store::JsTierState::Compiled(_))
         ),
         "{}",
         program.disassemble()
     );
     assert!(matches!(
         vm.programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, 2),
-        Some(super::super::program_store::JsTierState::Compiled(_))
+            .js_tier(crate::vm::program_store::ProgramId::MAIN, 2),
+        Some(crate::vm::program_store::JsTierState::Compiled(_))
     ));
 }
 
@@ -226,7 +226,7 @@ fn js_jit_compiles_number_truthiness_branches() {
     let functions = ["jumpFalse", "jumpTrue", "conditional"].map(function_id);
     for function_id in functions {
         assert!(
-            super::super::js_compiled::compile(&program, function_id).is_some(),
+            crate::js_compiled::compile(&program, function_id).is_some(),
             "the numeric branch function should have a generic compiled denotation"
         );
     }
@@ -239,9 +239,9 @@ fn js_jit_compiles_number_truthiness_branches() {
     compiled.set_execution_mode(crate::ExecutionMode::Compiled);
     compiled.execute(&program).expect("compiled truthiness");
     for function_id in functions {
-        let Some(super::super::program_store::JsTierState::Compiled(artifact)) = compiled
+        let Some(crate::vm::program_store::JsTierState::Compiled(artifact)) = compiled
             .programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, function_id)
+            .js_tier(crate::vm::program_store::ProgramId::MAIN, function_id)
         else {
             panic!("number truthiness function {function_id} was not compiled");
         };
@@ -303,7 +303,7 @@ fn js_jit_interrupt_exits_through_the_shared_native_entry() {
         "js-jit-interrupt-adapter.js",
     ))
     .unwrap();
-    let artifact = super::super::js_compiled::compile(&program, 1).expect("numeric loop artifact");
+    let artifact = crate::js_compiled::compile(&program, 1).expect("numeric loop artifact");
     assert_eq!(
         artifact.params, 1,
         "the numeric loop takes its one parameter through the lane body ABI"

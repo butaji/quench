@@ -194,23 +194,8 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     let name = vm.intern_atom("o");
     let object = vm.own_property(vm.realm.globals, name).unwrap();
     let shape = vm.object_data(object).unwrap().shape();
-    let attributes = |vm: &mut Vm, name: &str| {
-        let atom = vm.intern_atom(name);
-        let (_, slot) = vm
-            .object_property_slot(object, PropertyKey::string(atom))
-            .unwrap();
-        let attributes = vm.shape_slot_attributes(shape, slot).unwrap();
-        (
-            attributes.writable,
-            attributes.enumerable,
-            attributes.configurable,
-        )
-    };
     assert!(vm.shapes[shape as usize].lookup_index.get().is_none());
-    let walked: Vec<_> = ["p0", "p1", "p2", "p8"]
-        .iter()
-        .map(|name| attributes(&mut vm, name))
-        .collect();
+    let walked = walk_probed_attributes(&mut vm, object, shape);
     assert_eq!(
         walked,
         [
@@ -223,11 +208,30 @@ fn long_attribute_walks_earn_the_shape_a_lookup_index_with_the_same_answers() {
     // Repeated reads are answered by the per-(shape, slot) attribute memo, which may leave the
     // walk that earns the index unrun; either way the answers stay the walked ones.
     for _ in 0..u8::MAX {
-        attributes(&mut vm, "p1");
+        attributes_of(&mut vm, object, shape, "p1");
     }
-    let indexed: Vec<_> = ["p0", "p1", "p2", "p8"]
-        .iter()
-        .map(|name| attributes(&mut vm, name))
-        .collect();
+    let indexed = walk_probed_attributes(&mut vm, object, shape);
     assert_eq!(indexed, walked);
+}
+
+/// The writable, enumerable and configurable flags of the property `name` in `shape`.
+fn attributes_of(vm: &mut Vm, object: Value, shape: u32, name: &str) -> (bool, bool, bool) {
+    let atom = vm.intern_atom(name);
+    let (_, slot) = vm
+        .object_property_slot(object, PropertyKey::string(atom))
+        .unwrap();
+    let attributes = vm.shape_slot_attributes(shape, slot).unwrap();
+    (
+        attributes.writable,
+        attributes.enumerable,
+        attributes.configurable,
+    )
+}
+
+/// The attributes of the probed properties p0, p1, p2 and p8, in that order.
+fn walk_probed_attributes(vm: &mut Vm, object: Value, shape: u32) -> Vec<(bool, bool, bool)> {
+    ["p0", "p1", "p2", "p8"]
+        .iter()
+        .map(|name| attributes_of(vm, object, shape, name))
+        .collect()
 }

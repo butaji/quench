@@ -1,6 +1,7 @@
 //! OSR number conversion tests: relations and remainders.
 
 use super::*;
+use crate::vm::tests::function_named;
 
 /// The program source of `shared_osr_remainder_preserves_number_edges_and_coercion`.
 const SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE: &str = r#"
@@ -25,25 +26,13 @@ const SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE: &str = r#
     "#;
 
 /// The index of the function named `name` in `program`.
-fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) -> usize {
-    program
-        .functions
-        .iter()
-        .position(|function| {
-            function
-                .header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
-        })
-        .unwrap()
-}
 
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_remainder_preserves_number_edges_and_coercion() {
     let source = SHARED_OSR_REMAINDER_PRESERVES_NUMBER_EDGES_AND_COERCION_SOURCE;
     let program = Engine::specialize(source, "osr-remainder-number-edges.js").unwrap();
-    let function_id = function_index_named(&program, "remainderLoop");
+    let function_id = function_named(&program, "remainderLoop");
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -63,11 +52,11 @@ fn shared_osr_remainder_preserves_number_edges_and_coercion() {
         if compiled {
             let views = vm
                 .programs
-                .views_in_lane(super::super::program_store::ProgramId::MAIN)
+                .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
                 .unwrap();
             let diagnostics = views
                 .get(function_id)
-                .and_then(super::super::program_store::derived_lane_view)
+                .and_then(crate::vm::program_store::derived_lane_view)
                 .unwrap()
                 .osr_diagnostics();
             assert!(
@@ -110,7 +99,7 @@ const SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE: &str = r#"
 fn shared_osr_number_comparison_results_are_booleans() {
     let source = SHARED_OSR_NUMBER_COMPARISON_RESULTS_ARE_BOOLEANS_SOURCE;
     let program = Engine::specialize(source, "osr-number-comparison-results.js").unwrap();
-    let function_id = function_index_named(&program, "compareLoop");
+    let function_id = function_named(&program, "compareLoop");
     for compiled in [false, true] {
         let output = Rc::new(RefCell::new(Vec::new()));
         let mut vm = Vm::new(TestHost::writing_to(output.clone()));
@@ -163,14 +152,14 @@ fn shared_osr_numeric_relations_keep_signed_int32_ordering() {
     let (vm, output) = execute_compiled_script(&program);
 
     assert_eq!(output.borrow().as_slice(), ["4000"]);
-    let function_id = function_index_named(&program, "countNegative");
+    let function_id = function_named(&program, "countNegative");
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .expect("main program lane views");
     let view = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("hot countNegative loop lane view");
     assert_eq!(view.osr_diagnostics().currently_compiled_sites, 1);
 }
@@ -203,7 +192,7 @@ fn shared_osr_float_unary_uses_shared_number_denotation() {
     vm.execute(&program).unwrap();
 
     assert_eq!(output.borrow().as_slice(), ["ok"]);
-    let function_id = function_index_named(&program, "negate");
+    let function_id = function_named(&program, "negate");
     assert_unary_loop_compiled(&vm, function_id);
 }
 
@@ -227,11 +216,11 @@ fn assert_unary_loop_compiled(vm: &Vm, function_id: usize) {
 fn assert_comparison_region_ran_natively(vm: &Vm, function_id: usize) {
     let views = vm
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let diagnostics = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .unwrap()
         .osr_diagnostics();
     assert!(

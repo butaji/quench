@@ -1,6 +1,10 @@
 //! VM regressions: intl locale roots.
 
 use super::*;
+use crate::intl_datetime::IntlDatetimeVm;
+use crate::intl_display_names::IntlDisplayNamesVm;
+use crate::intl_duration_format::IntlDurationFormatVm;
+use crate::intl_namespace::IntlNamespaceLocaleVm;
 
 #[test]
 fn intl_constructor_views_survive_prototype_and_option_callbacks() {

@@ -1,6 +1,8 @@
 //! Wasm runtime tests: root selection.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
 
 #[test]
 fn compiled_wasm_root_selection_leaves_unselected_functions_interpreted() {
@@ -165,18 +167,17 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
         .expect("registered Wasm program");
     root_first_vm.set_execution_mode(crate::ExecutionMode::Compiled);
 
-    let result =
-        super::super::super::compiled::with_wasm_jit_mode_for_test(false, true, Some(0), || {
-            root_first_vm.execute_wasm_i32(&function, &[])
-        })
-        .unwrap();
+    let result = crate::compiled::with_wasm_jit_mode_for_test(false, true, Some(0), || {
+        root_first_vm.execute_wasm_i32(&function, &[])
+    })
+    .unwrap();
     assert_eq!(result, Some(expected));
     assert_root_first_initial_artifact(&root_first_vm, program);
     assert!(matches!(
         root_first_vm.programs.wasm_tier_state(program, 1),
         Some(
-            super::super::super::program_store::WasmTierState::Attempted
-                | super::super::super::program_store::WasmTierState::Compiled(_)
+            crate::vm::program_store::WasmTierState::Attempted
+                | crate::vm::program_store::WasmTierState::Compiled(_)
         )
     ));
     let tier = root_first_vm
@@ -197,11 +198,10 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
         .find_shared(program_code)
         .expect("registered strict-root-only Wasm program");
     strict_root_only_vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    let result =
-        super::super::super::compiled::with_wasm_jit_mode_for_test(true, false, Some(0), || {
-            strict_root_only_vm.execute_wasm_i32(&function, &[])
-        })
-        .unwrap();
+    let result = crate::compiled::with_wasm_jit_mode_for_test(true, false, Some(0), || {
+        strict_root_only_vm.execute_wasm_i32(&function, &[])
+    })
+    .unwrap();
     assert_eq!(result, Some(expected));
     assert!(
         strict_root_only_vm
@@ -213,7 +213,7 @@ fn compiled_wasm_root_first_promotes_a_hot_fallback_callee() {
 
 fn assert_root_first_initial_artifact(
     root_first_vm: &Vm,
-    program: super::super::super::program_store::ProgramId,
+    program: crate::vm::program_store::ProgramId,
 ) {
     let root_artifact = root_first_vm
         .programs
@@ -240,13 +240,11 @@ fn compiled_wasm_root_first_does_not_promote_when_root_admission_fails() {
         .expect("registered Wasm program");
     vm.set_execution_mode(crate::ExecutionMode::Compiled);
 
-    let result = super::super::super::compiled::with_wasm_jit_mode_for_test(
-        false,
-        true,
-        Some(usize::MAX),
-        || vm.execute_wasm_i32(&function, &[]),
-    )
-    .unwrap();
+    let result =
+        crate::compiled::with_wasm_jit_mode_for_test(false, true, Some(usize::MAX), || {
+            vm.execute_wasm_i32(&function, &[])
+        })
+        .unwrap();
     assert_eq!(result, Some(expected));
     assert!(matches!(vm.programs.compiled(program), Some(None)));
     assert!(vm.programs.wasm_tier(program, 1).is_none());
