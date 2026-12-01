@@ -7,12 +7,16 @@ fn ratio_of_live_does_not_overflow_or_lose_remainders() {
     assert_eq!(Ratio::new(8, 1).of(usize::MAX), usize::MAX);
 }
 
-#[test]
-fn policies_name_their_tables_and_page_release() {
+fn assert_policy_names_round_trip() {
     for (index, policy) in MemoryPolicy::ALL.into_iter().enumerate() {
         assert_eq!(policy as usize, index);
         assert_eq!(MemoryPolicy::from_name(policy.name()), Some(policy));
     }
+}
+
+#[test]
+fn policies_name_their_tables_and_page_release() {
+    assert_policy_names_round_trip();
     assert_eq!(MemoryPolicy::default(), MemoryPolicy::Throughput);
     assert_eq!(MemoryPolicy::from_name("speed"), None);
     assert!(MemoryPolicy::MemoryFirst.returns_pages_at_collections());
