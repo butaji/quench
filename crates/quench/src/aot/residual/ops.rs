@@ -529,10 +529,61 @@ pub(super) fn bounded(
             if let Some(local) = loaded_local(cx, pc, register) {
                 state[local] = kind.clone();
             }
+            // So does each register copied from it, or that it was copied from, with neither rewritten since.
+            for copy in register_copies(cx, pc, register) {
+                if let Some(slot) = state.get_mut(usize::from(copy)) {
+                    *slot = kind.clone();
+                }
+            }
             state[usize::from(register)] = kind;
         }
     }
     state
+}
+
+/// The registers that hold `register`'s value at the comparison at `pc`: each a register copy (the catalog's
+/// register-copy column) of it, or that it copies, in the block before `pc` (no jump lands between), with
+/// neither register written again before the comparison.
+pub(super) fn register_copies(cx: &Context<'_>, pc: usize, register: u16) -> Vec<u16> {
+    let code = cx.bodies.code(cx.function);
+    let lands = |at: usize| {
+        code.iter().enumerate().any(|(from, instruction)| {
+            let mut hit = false;
+            quench_runtime::bytecode::for_each_instruction_successor(from, *instruction, |to| {
+                hit |= to == at && from + 1 != at;
+            });
+            hit
+        })
+    };
+    let writes = |range: &[WideInstruction], r: u16| {
+        range
+            .iter()
+            .any(|instruction| instruction.written_registers().any(|written| written == r))
+    };
+    let mut copies = Vec::new();
+    let mut at = pc;
+    while at > 0 && !lands(at) {
+        at -= 1;
+        let instruction = code[at];
+        let copy = instruction.op().copies_register();
+        let later = &code[at + 1..pc];
+        if instruction.written_registers().any(|written| written == register) {
+            // A copy into the register: its source holds the value too, where neither is written since.
+            let from = instruction.register_b();
+            if copy && from != register && !writes(later, from) && !writes(later, register) {
+                copies.push(from);
+            }
+            break;
+        }
+        // A copy of the register into another: that one holds the value, where it is not written since.
+        if copy && instruction.register_b() == register {
+            let to = instruction.result_register();
+            if !writes(later, to) && !writes(later, register) {
+                copies.push(to);
+            }
+        }
+    }
+    copies
 }
 
 /// The home past the registers of the local that the instruction before `pc` in its block loaded into `register`,
