@@ -150,12 +150,8 @@ pub(super) fn call(
 /// the join of those elements, which must be held alike (one numeric rank, or pointers); the
 /// literal must hold more than `mask` elements, so the read needs no bounds test.
 pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> Result<Val, String> {
-    let length = cx
-        .bodies
-        .code(site.0)
-        .get(site.1 as usize)
-        .map_or(0, |make| make.imm());
-    if mask >= length {
+    let length = super::heap::literal_length(cx.bodies, cx.facts, site).unwrap_or(0);
+    if mask as usize >= length {
         return Err("an element at a masked index past its array literal".into());
     }
     let elements: Vec<Val> = (0..=mask as usize)
@@ -169,13 +165,16 @@ pub(super) fn masked_element(cx: &Context<'_>, site: (u32, u32), mask: u32) -> R
         .ok_or_else(|| "array elements held unlike".into())
 }
 
-/// Whether each of `parts` is held as `whole` is: its numeric rank, or a pointer.
+/// Whether each of `parts` is held as `whole` is: its numeric rank, or a pointer (`undefined` among maybe-`undefined`
+/// objects their 0).
 pub(super) fn alike(parts: &[Val], whole: &Val) -> bool {
     parts.iter().all(|part| {
         *part == Val::Unset
             || (part.rank().is_some() && part.rank() == whole.rank())
             || (part.is_pointer() && whole.is_pointer())
             || (part.whole() && part == whole)
+            // A hole of `new Array(n)` among objects is their word 0 (`Emitter::holes`).
+            || (*part == Val::Undefined && matches!(whole, Val::Nullish(_)))
     })
 }
 

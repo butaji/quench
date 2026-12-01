@@ -100,6 +100,27 @@ impl Emitter<'_, '_> {
         allocated
     }
 
+    /// The array `new Array(n)` at `pc` builds: `n` words (`heap::literal_length`), each hole `undefined` as its
+    /// elements' kind holds it (a pointer's 0, `Val::Nullish`); elements no store fills hold no word.
+    pub(super) fn holes(&mut self, pc: usize) -> Result<ir::Value, String> {
+        let site = (self.index, pc as u32);
+        let analysis = &self.module.analysis;
+        let length = super::heap::literal_length(&analysis.bodies, &analysis.facts, site)
+            .ok_or("an array construction of no length")?;
+        // Every word in the kind of all elements, which an indexed read or store takes (`Facts::values`).
+        let element = analysis.facts.values(site);
+        let allocated = self.array_at(pc, length);
+        let hole = match &element {
+            kind if kind.whole() || *kind == Val::Unset => return Ok(allocated),
+            kind if kind.is_pointer() => code::constant(self.b, self.module.pointer, 0),
+            kind => return Err(format!("a hole of an array of {kind:?}")),
+        };
+        for index in 0..length {
+            closed::field_write(self.b, allocated, place(index * FIELD_BYTES, &element)?, hole);
+        }
+        Ok(allocated)
+    }
+
     /// The empty object the literal or construction at `pc` builds: an object of its site's class
     /// (`Bodies::literal_class`), allocated as a construction's is; its definitions then write its fields' places.
     pub(super) fn object_at(&mut self, pc: usize) -> Result<ir::Value, String> {

@@ -52,6 +52,11 @@ pub(super) enum Val {
     Object(u32),
     /// An object of the class, or `null`: a pointer that may be null.
     Ref(u32),
+    /// An object of the class (none before a round finds one), `null` or `undefined` (a hole of `new Array(n)`, a
+    /// missing return): a pointer that is 0 for either. Only what treats `null` and `undefined` alike reads it: a
+    /// field (whose fault is the same TypeError), truthiness, a loose test against `null`, a copy; a strict
+    /// comparison, `typeof` or a print declines.
+    Nullish(Option<u32>),
     /// A class's prototype (`C.prototype`), known whole: what its fields hold are the class's
     /// methods, Static facts of the closed program (`heap::Facts::methods`).
     Prototype(u32),
@@ -246,6 +251,7 @@ impl Val {
             Self::Null
                 | Self::Object(_)
                 | Self::Ref(_)
+                | Self::Nullish(_)
                 | Self::Array(..)
                 | Self::Union(_)
                 | Self::Bound(_)
@@ -304,10 +310,20 @@ impl Val {
         }
     }
 
+    /// Whether it is `null`, `undefined`, or an object of one class that may be either (`Nullish`).
+    fn nullish(&self) -> bool {
+        matches!(self, Self::Null | Self::Undefined | Self::Nullish(_)) || self.class().is_some()
+    }
+
+    /// Whether it may be `undefined` among objects (`Nullish`).
+    fn undefined(&self) -> bool {
+        matches!(self, Self::Undefined | Self::Nullish(_))
+    }
+
     /// The class of an object kind.
     pub(super) fn class(&self) -> Option<u32> {
         match self {
-            Self::Object(class) | Self::Ref(class) => Some(*class),
+            Self::Object(class) | Self::Ref(class) | Self::Nullish(Some(class)) => Some(*class),
             _ => None,
         }
     }
@@ -346,6 +362,13 @@ impl Val {
         match (self, other) {
             (Self::Unset, value) | (value, Self::Unset) => value.clone(),
             (left, right) if left == right => left.clone(),
+            // `undefined` joined into `null` or an object kind is a word 0 too, read only where it reads as `null` does.
+            (left, right) if left.nullish() && right.nullish() && (left.undefined() || right.undefined()) => {
+                match (left.class(), right.class()) {
+                    (Some(a), Some(b)) if a != b => Self::Top,
+                    (a, b) => Self::Nullish(a.or(b)),
+                }
+            }
             (Self::Null, object) | (object, Self::Null) if object.class().is_some() => {
                 Self::Ref(object.class().unwrap_or_default())
             }
@@ -522,7 +545,8 @@ fn caught(
 /// Whether `instruction` may raise in the kinds `state`: a named field read or write of an object that may be
 /// `null`, whose fault is the TypeError (`heap::NULL_FAULT_BYTES`).
 fn raising(cx: &Context<'_>, state: &[Val], instruction: WideInstruction) -> bool {
-    let maybe_null = |kind: &Val| matches!(kind, Val::Ref(_) | Val::Null | Val::Closures(_, true));
+    let maybe_null =
+        |kind: &Val| matches!(kind, Val::Ref(_) | Val::Nullish(_) | Val::Null | Val::Closures(_, true));
     let op = instruction.op();
     if op.immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup {
         if let Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) =
@@ -1051,7 +1075,7 @@ pub(super) fn transfer(
         }
         Op::Construct => {
             super::heap::called_out(cx, state, &mut out.facts);
-            super::heap::construct(cx, pc, state, instruction, &mut out.calls)?
+            super::heap::construct(cx, pc, state, instruction, (&mut out.calls, &mut out.facts))?
         }
         // A closure of a function whose maker keeps a record holds the record's address (`Facts::bound`).
         Op::MakeClosure => {

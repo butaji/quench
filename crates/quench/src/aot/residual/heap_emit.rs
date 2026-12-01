@@ -412,21 +412,10 @@ impl Emitter<'_, '_> {
                     sealed::Held::Int32,
                 )));
             }
-            // `new Array()` builds no element: its length is 0, as `[]`'s is.
-            let length = match self.module.analysis.bodies.code(site.0).get(site.1 as usize) {
-                Some(built)
-                    if built.op().immediate_layout()
-                        == quench_runtime::bytecode::ImmediateLayout::ConstructCountAndFlags =>
-                {
-                    0
-                }
-                Some(literal) => match quench_runtime::staged::Allocation::decode(*literal, &[]) {
-                    Some((_, quench_runtime::staged::Allocation::Array { length, .. })) => length,
-                    _ => return Err("a length of no array literal".into()),
-                },
-                None => return Err("a length of no array literal".into()),
-            };
-            let length = code::constant(self.b, ir::types::I32, i64::from(length));
+            let analysis = &self.module.analysis;
+            let length = super::heap::literal_length(&analysis.bodies, &analysis.facts, site)
+                .ok_or("a length of no array literal")?;
+            let length = code::constant(self.b, ir::types::I32, length as i64);
             return Ok(FieldAt::Known(Some((length, Rep::Int32))));
         }
         // An intrinsic of `Math` no store replaced: a constant's Number, or a function the build holds whole.
@@ -528,7 +517,7 @@ impl Emitter<'_, '_> {
                 return Ok(Held::Number(time, kinds::RANK_NUMBER));
             }
             // `new Array()` and `new Object()`: the literals `[]` and `{}` of this site (`heap::construct`).
-            Val::Constructor(Intrinsic::Array) => return Ok(Held::Pointer(self.array_at(pc, 0))),
+            Val::Constructor(Intrinsic::Array) => return self.holes(pc).map(Held::Pointer),
             Val::Constructor(Intrinsic::Object) => return Ok(Held::Pointer(self.object_at(pc)?)),
             callee => return Err(format!("a construction of {callee:?}")),
         };
