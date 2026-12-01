@@ -16,13 +16,8 @@ fn function_index_named(program: &crate::bytecode::ResidualProgram, name: &str) 
         .unwrap()
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound() {
-    // `xh` is an `i32` the loop never writes, a factor of products with 14-bit values: a
-    // bound checked at entry proves them exact. A later call's `xh` beyond that bound must
-    // still give the exact (non-`i32`) products, through the widened recompilation.
-    let source = r#"
+/// The program source of `shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound`.
+const SHARED_OSR_BOUNDED_ENTRIES_PROVE_PRODUCTS_AND_WIDEN_BEYOND_THEIR_BOUND_SOURCE: &str = r#"
 (function () {
 function mix(x, a, n) {
   var xh = x >> 4, s = 0;
@@ -36,6 +31,14 @@ var big = mix(0x7fffffff, a, 64);
 print(t + " " + big + " " + (big > 2147483647));
 })();
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_bounded_entries_prove_products_and_widen_beyond_their_bound() {
+    // `xh` is an `i32` the loop never writes, a factor of products with 14-bit values: a
+    // bound checked at entry proves them exact. A later call's `xh` beyond that bound must
+    // still give the exact (non-`i32`) products, through the widened recompilation.
+    let source = SHARED_OSR_BOUNDED_ENTRIES_PROVE_PRODUCTS_AND_WIDEN_BEYOND_THEIR_BOUND_SOURCE;
     let program = Engine::specialize(source, "osr-bounded-entries.js").unwrap();
     let interpreted_output = Rc::new(RefCell::new(Vec::new()));
     Vm::new(TestHost::writing_to(interpreted_output.clone()))
