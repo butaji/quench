@@ -1,3 +1,4 @@
+mod initializer_names;
 mod instance_fields;
 mod method_name;
 pub(super) use method_name::class_method_function_name;
@@ -6,6 +7,7 @@ use super::*;
 use crate::bytecode::{
     CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
 };
+use initializer_names::function_parameter_names;
 
 /// The op that puts a block-scoped binding into its TDZ.
 const TDZ_INIT: Op = the_op(Traits::TDZ_INITIALIZE);
@@ -892,31 +894,6 @@ impl FunctionCompiler<'_, '_> {
                     !self.binds_own_name(atom)
                 })
     }
-}
-
-/// The names a function initializer's parameters bind (none for any other expression).
-fn function_parameter_names<'a>(initializer: &Expression<'a>) -> Vec<&'a str> {
-    let params = match initializer {
-        Expression::ArrowFunctionExpression(arrow) => Some(&arrow.params),
-        Expression::FunctionExpression(function) => Some(&function.params),
-        _ => None,
-    };
-    params
-        .into_iter()
-        .flat_map(|params| {
-            params
-                .items
-                .iter()
-                .flat_map(|param| param.pattern.get_binding_identifiers())
-                .chain(
-                    params
-                        .rest
-                        .iter()
-                        .flat_map(|rest| rest.rest.argument.get_binding_identifiers()),
-                )
-        })
-        .map(|binding| binding.name.as_str())
-        .collect::<Vec<_>>()
 }
 
 /// Whether a field initializer reads nothing its scope or receiver could change: a static
