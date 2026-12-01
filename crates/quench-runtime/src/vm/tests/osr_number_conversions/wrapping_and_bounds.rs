@@ -94,23 +94,28 @@ fn shared_osr_widens_an_int32_field_that_holds_a_double() {
         if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
-        let views = compiled
-            .programs
-            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
-            .expect("main program lane views");
-        let osr = views
-            .get(function_id)
-            .and_then(crate::vm::program_store::derived_lane_view)
-            .expect("hot sum loop lane view")
-            .osr_diagnostics();
-        // The lane path reads the field dynamically, so a double needs no entry widening;
-        // the verified lowering instead recompiled with the field held as an f64.
-        assert!(
-            osr.native_region_runs > 0,
-            "the double field left native code under {policy:?}: {osr:?}"
-        );
-        assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
+        assert_sum_loop_ran_natively(&compiled, function_id, policy);
     }
+}
+
+/// Requires that the hot `sum` loop ran natively under `policy` with no exits.
+fn assert_sum_loop_ran_natively(compiled: &Vm, function_id: usize, policy: crate::MemoryPolicy) {
+    let views = compiled
+        .programs
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
+        .expect("main program lane views");
+    let osr = views
+        .get(function_id)
+        .and_then(crate::vm::program_store::derived_lane_view)
+        .expect("hot sum loop lane view")
+        .osr_diagnostics();
+    // The lane path reads the field dynamically, so a double needs no entry widening;
+    // the verified lowering instead recompiled with the field held as an f64.
+    assert!(
+        osr.native_region_runs > 0,
+        "the double field left native code under {policy:?}: {osr:?}"
+    );
+    assert_eq!(osr.exits, 0, "{policy:?}: {osr:?}");
 }
 
 /// The program source of `shared_osr_wrapping_left_shift_preserves_negative_zero_products`.

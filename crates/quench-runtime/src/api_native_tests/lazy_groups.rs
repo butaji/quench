@@ -24,30 +24,35 @@ pub(super) fn lazy_host() -> TestHost {
             }
             let key = context.string_rooted("after");
             assert!(context.set_property_rooted(global, key, marker, global)?);
-            for (name, property, indexed) in [
-                ("lazyIntegrity", "value", false),
-                ("lazyArrayIntegrity", "0", true),
-            ] {
-                let holder = if indexed {
-                    context.array_rooted(&[])?
-                } else {
-                    context.object_rooted()?
-                };
-                let key = context.string_rooted(property);
-                let data = context.array_rooted(&[holder, key])?;
-                let initializer = context.host_function_with_data(HostFunctionId(2), data)?;
-                context.define_lazy_data_properties_rooted(
-                    holder,
-                    &[property],
-                    true,
-                    initializer,
-                )?;
-                let key = context.string_rooted(name);
-                assert!(context.set_property_rooted(global, key, holder, global)?);
-            }
+            install_lazy_integrity_holders(context, global)?;
             context.seal_startup_intrinsics();
             Ok(())
         })
+}
+
+/// Installs the `lazyIntegrity` and `lazyArrayIntegrity` holders on `global`, each with a
+/// lazy data property that `initialize_lazy_integrity` fills in.
+fn install_lazy_integrity_holders(
+    context: &mut NativeContext<'_>,
+    global: RootId,
+) -> Result<(), RootedError> {
+    for (name, property, indexed) in [
+        ("lazyIntegrity", "value", false),
+        ("lazyArrayIntegrity", "0", true),
+    ] {
+        let holder = if indexed {
+            context.array_rooted(&[])?
+        } else {
+            context.object_rooted()?
+        };
+        let key = context.string_rooted(property);
+        let data = context.array_rooted(&[holder, key])?;
+        let initializer = context.host_function_with_data(HostFunctionId(2), data)?;
+        context.define_lazy_data_properties_rooted(holder, &[property], true, initializer)?;
+        let key = context.string_rooted(name);
+        assert!(context.set_property_rooted(global, key, holder, global)?);
+    }
+    Ok(())
 }
 
 pub(super) fn initialize_lazy_group(
