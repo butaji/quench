@@ -374,6 +374,14 @@ fn version_compares(function: &ir::Function, instructions: &[ir::Inst]) -> usize
 /// `left_header` records that the loop's header is one a previous body left at (`generic`), and
 /// `entry_bounds` is false once its entries were declined (`LoopTier::missed_entry`): either way the
 /// loop's entry proves no index.
+fn generic_headers(left_header: bool, header: usize) -> Vec<usize> {
+    if left_header {
+        vec![header]
+    } else {
+        Vec::new()
+    }
+}
+
 fn region_with_feedback(
     source: &str,
     views: ElementViews,
@@ -384,11 +392,7 @@ fn region_with_feedback(
     let (unit, header) = element_loop_unit(&program);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    let generic = if left_header {
-        vec![header]
-    } else {
-        Vec::new()
-    };
+    let generic = generic_headers(left_header, header);
     lower(
         &program,
         1,
