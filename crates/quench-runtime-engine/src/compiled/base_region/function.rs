@@ -234,18 +234,15 @@ unsafe fn build(
         classes: &classes,
         ..spec.known
     };
+    let window_base = inline_base(function, spec.registers);
     let sites = Sites {
         function,
         id: spec.function,
         callees,
         targets: &targets,
-        context: Context::root(
-            spec.function,
-            inline_base(function, spec.registers),
-            spec.known.stitch,
-        ),
+        context: Context::root(spec.function, window_base, spec.known.stitch),
         registers: spec.registers,
-        scratch: inline_base(function, spec.registers),
+        scratch: window_base,
         known,
         ending,
         views,
