@@ -855,7 +855,7 @@ file-lines crates/quench-runtime/src/bytecode.rs 3979
 file-lines crates/quench-runtime/src/bytecode/binary.rs 1736
 file-lines crates/quench-runtime/src/bytecode/instruction.rs 1063
 file-lines crates/quench-runtime/src/bytecode/validate.rs 1184
-file-lines crates/quench-runtime/src/compile.rs 4414
+file-lines crates/quench-runtime/src/compile.rs 4374
 file-lines crates/quench-runtime/src/compile/class.rs 1142
 file-lines crates/quench-runtime/src/compile/early.rs 1830
 file-lines crates/quench-runtime/src/compile/regexp.rs 611
@@ -2097,7 +2097,7 @@ function-lines crates/quench-runtime/src/vm/wasm/tests/loop_safepoints.rs::compi
 function-lines crates/quench-runtime/src/vm/wasm/tests/memory_bounds.rs::compiled_wasm_memory_copy_moves_overlapping_ranges_and_traps_out_of_bounds 93
 function-lines crates/quench-runtime/src/vm/wasm/tests/memory_bounds.rs::compiled_wasm_memory_size_and_fill_preserve_bounds_and_results 108
 function-lines crates/quench-runtime/src/vm/wasm/tests/jit_entry.rs::compiled_wasm_observes_termination_in_loops_and_loop_free_recursion 82
-function-lines crates/quench-runtime/src/vm/wasm/tests/root_selection.rs::compiled_wasm_root_first_promotes_a_hot_fallback_callee 75
+function-lines crates/quench-runtime/src/vm/wasm/tests/root_selection.rs::compiled_wasm_root_first_promotes_a_hot_fallback_callee 73
 function-lines crates/quench-runtime/src/vm/wasm/tests/root_selection.rs::compiled_wasm_root_only_calls_unselected_known_callees_in_the_vm 55
 function-lines crates/quench-runtime/src/vm/wasm/tests/root_selection.rs::compiled_wasm_root_selection_leaves_unselected_functions_interpreted 54
 function-lines crates/quench-runtime/src/vm/wasm/tests/simd_and_vectors.rs::compiled_wasm_simd_matches_the_interpreter_bit_for_bit 152
