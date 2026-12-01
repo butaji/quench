@@ -229,11 +229,7 @@ fn regression_cyclic_modules_link_hoists_namespaces_aliases_and_typed_imports() 
     }
 }
 
-#[test]
-fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
-    // A module compiles before it is analyzed, so an early error inside a function body must
-    // still be found and reported with the message its top-level twin gets.
-    const SOURCE: &str = r#"
+const EARLY_ERROR_SOURCE: &str = r#"
             (async () => {
                 const messages = [];
                 for (const name of ['top-level', 'function-body']) {
@@ -245,18 +241,23 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
                 print(messages[1].includes('already been declared'));
             })();
         "#;
-    const MODULES: &[(&str, &str)] = &[
-        ("top-level.mjs", "let value = 1; let value = 2;"),
-        (
-            "function-body.mjs",
-            "export function read() { let value = 1; let value = 2; return value; }",
-        ),
-    ];
+const EARLY_ERROR_MODULES: &[(&str, &str)] = &[
+    ("top-level.mjs", "let value = 1; let value = 2;"),
+    (
+        "function-body.mjs",
+        "export function read() { let value = 1; let value = 2; return value; }",
+    ),
+];
+
+#[test]
+fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
+    // A module compiles before it is analyzed, so an early error inside a function body must
+    // still be found and reported with the message its top-level twin gets.
     let modules = |host: TestHost| {
         host.without_globals().with_modules(
             |specifier: &str| -> Result<Option<crate::ModuleSource>, crate::ModuleLoadError> {
                 let name = specifier.rsplit('/').next().unwrap();
-                Ok(MODULES
+                Ok(EARLY_ERROR_MODULES
                     .iter()
                     .find(|(candidate, _)| *candidate == name)
                     .map(|(_, source)| {
@@ -267,7 +268,8 @@ fn regression_module_early_error_in_a_function_body_reports_as_at_top_level() {
     };
     let view = TestHost::default().with_test262();
     let mut runtime = Runtime::new(modules(view.clone()));
-    let program = Engine::specialize_module(SOURCE, "early-error-modules/entry.mjs").unwrap();
+    let program =
+        Engine::specialize_module(EARLY_ERROR_SOURCE, "early-error-modules/entry.mjs").unwrap();
     runtime.execute(&program).unwrap();
     assert_eq!(view.lines().as_slice(), &["true", "true"]);
 }
