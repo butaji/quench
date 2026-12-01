@@ -137,53 +137,68 @@ pub(crate) fn fast_row(
 
 /// The fast row of a frame-owned slot's access by `instruction` of `function` (index `id`), if it has one.
 fn frame_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
-    let owned = |slot: usize| {
-        u16::try_from(slot)
-            .ok()
-            .filter(|_| frame_owned(function, id, slot))
-    };
-    let store = |slot: u16, value: Source| Decoded {
-        a: Some(value),
-        ..Decoded::step(Step::Fast(Heap::StoreLocal(slot)), None)
-    };
-    let checked = |slot: u16, value: Source| Decoded {
-        a: Some(value),
-        ..Decoded::step(Step::Fast(Heap::StoreChecked(slot)), None)
-    };
     use quench_runtime::staged::{Operation, Protocol, protocol_owned::OwnedVarStep};
     match crate::compiled::decoded(instruction) {
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::LoadLocal { .. }),
             ..
-        }) if !instruction.writes_numeric_local() => owned(instruction.local_slot()).map(|slot| {
-            Decoded::step(
-                Step::Fast(Heap::LoadChecked(slot)),
-                Some(instruction.result_register()),
-            )
-        }),
+        }) if !instruction.writes_numeric_local() => {
+            owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+                Decoded::step(
+                    Step::Fast(Heap::LoadChecked(slot)),
+                    Some(instruction.result_register()),
+                )
+            })
+        }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
             ..
-        }) if instruction.optional_register_b().is_none()
-            && instruction.boolean_field(InstructionField::C) == Some(false) =>
-        {
-            owned(instruction.local_slot())
-                .map(|slot| checked(slot, Source::Register(instruction.register_a())))
+        }) if instruction.optional_register_b().is_none() => {
+            frame_store_row(function, id, instruction)
         }
         Some(Operation::Protocol {
             step: Protocol::Owned(OwnedVarStep::InitializeTdz { .. }),
             ..
-        }) => owned(instruction.local_slot())
-            .map(|slot| store(slot, Source::Value(Value::DELETED.to_bits()))),
-        Some(Operation::Protocol {
-            step: Protocol::Owned(OwnedVarStep::StoreLocal { .. }),
-            ..
-        }) if instruction.optional_register_b().is_none()
-            && instruction.boolean_field(InstructionField::C) == Some(true) =>
-        {
-            owned(instruction.local_slot())
-                .map(|slot| store(slot, Source::Register(instruction.register_a())))
-        }
+        }) => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreLocal(slot),
+                Source::Value(Value::DELETED.to_bits()),
+            )
+        }),
         _ => None,
+    }
+}
+
+/// The frame slot `slot` names, where `frame_owned` takes it.
+fn owned_frame_slot(function: &Function, id: u32, slot: usize) -> Option<u16> {
+    u16::try_from(slot)
+        .ok()
+        .filter(|_| frame_owned(function, id, slot))
+}
+
+/// The store row of a frame slot `instruction` names: a checked store where its C field is false, a
+/// plain store where it is true.
+fn frame_store_row(function: &Function, id: u32, instruction: WideInstruction) -> Option<Decoded> {
+    match instruction.boolean_field(InstructionField::C)? {
+        false => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreChecked(slot),
+                Source::Register(instruction.register_a()),
+            )
+        }),
+        true => owned_frame_slot(function, id, instruction.local_slot()).map(|slot| {
+            frame_decoded(
+                Heap::StoreLocal(slot),
+                Source::Register(instruction.register_a()),
+            )
+        }),
+    }
+}
+
+/// The fast row of `heap` with `value` as its value.
+fn frame_decoded(heap: Heap, value: Source) -> Decoded {
+    Decoded {
+        a: Some(value),
+        ..Decoded::step(Step::Fast(heap), None)
     }
 }
