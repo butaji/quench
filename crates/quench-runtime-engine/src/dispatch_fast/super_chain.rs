@@ -110,6 +110,14 @@ fn append(
     Some(())
 }
 
+/// The record of the class `class` of a chain that `classes` classes long may extend: one of the
+/// running realm, and the chain is short of `SUPER_CHAIN_CLASSES`.
+fn chain_record(vm: &Vm, class: Value, classes: usize) -> Option<&FunctionRecord> {
+    let record = vm.function_record(class)?;
+    (vm.record_realm(record) == vm.realm.globals && classes != SUPER_CHAIN_CLASSES)
+        .then_some(record)
+}
+
 /// The stores [[Construct]] of `class`, passed `passed`, makes to the receiver, appended to
 /// `stores` after its parent's, and the root constructor that allocates that receiver. Every
 /// class of the chain is a function of the running realm, of any program: the root an in-place
@@ -124,13 +132,10 @@ fn chain_stores(
     stores: &mut ChainStores,
     classes: usize,
 ) -> Option<Value> {
-    let record = vm.function_record(class)?;
+    let record = chain_record(vm, class, classes)?;
     let FunctionKind::User(program, function) = &record.kind else {
         return None;
     };
-    if vm.record_realm(record) != vm.realm.globals || classes == SUPER_CHAIN_CLASSES {
-        return None;
-    }
     // A class of another program than the running one builds a receiver other than the general
     // path's in WSL (each class file its own program; JetStream's WSL reads an undefined type
     // argument from the objects those constructions made), so its chain is left to the general

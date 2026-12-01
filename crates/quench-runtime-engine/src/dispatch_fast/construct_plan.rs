@@ -630,13 +630,7 @@ pub(crate) fn initialize_stores_in_lane(
     let template = vm.inline_construct_template_by(callee, constructor)?;
     let (prototype, source_shape) = (template.proto(), template.shape());
     let this = vm.allocate_object(template);
-    let mut planned = Some(ConstructPlan {
-        callee,
-        callee_layout: (0, 0),
-        prototype,
-        shape: source_shape,
-        ..EMPTY_CONSTRUCT_PLAN
-    });
+    let mut planned = Some(initial_construct_plan(callee, prototype, source_shape));
     let nested = std::cell::Cell::new(None);
     let added = adds(
         vm,
@@ -658,25 +652,50 @@ pub(crate) fn initialize_stores_in_lane(
     if !added {
         return Some((this, false));
     }
-    if let Some(mut plan) = planned
+    if let Some(plan) = planned
         && let Some(index) = plan_index
         && let Some(layout) = vm.function_prototype_layout(callee)
     {
-        plan.callee_layout = layout;
-        plan.shape = vm
-            .object_data(this)
-            .map_or(source_shape, |object| object.shape());
-        // A nested field's root is read at each construction (`defaulted_construction_in_lane`).
-        if plan.nested.is_some() {
-            plan.kind = ConstructPlanKind::Defaulted;
-        }
-        vm.lane_stack.construct_plans[index] = plan.finish();
-        watch_construct_plan(vm, index, true, &[callee, plan.prototype]);
-        if let Some(nested) = plan.nested {
-            watch_construct_plan(vm, index, false, nested.held());
-        }
+        publish_construct_plan(vm, callee, index, plan, this, source_shape, layout);
     }
     Some((this, true))
+}
+
+/// The construction plan of `callee` before its stores are known, from the template's prototype and shape.
+fn initial_construct_plan(callee: Value, prototype: Value, source_shape: u32) -> ConstructPlan {
+    ConstructPlan {
+        callee,
+        callee_layout: (0, 0),
+        prototype,
+        shape: source_shape,
+        ..EMPTY_CONSTRUCT_PLAN
+    }
+}
+
+/// Publishes the finished plan `plan` at `index` for `callee`, with its layout and the shape of the
+/// constructed `this`, and watches the objects it reads.
+fn publish_construct_plan(
+    vm: &mut Vm,
+    callee: Value,
+    index: usize,
+    mut plan: ConstructPlan,
+    this: Value,
+    source_shape: u32,
+    layout: (u32, usize),
+) {
+    plan.callee_layout = layout;
+    plan.shape = vm
+        .object_data(this)
+        .map_or(source_shape, |object| object.shape());
+    // A nested field's root is read at each construction (`defaulted_construction_in_lane`).
+    if plan.nested.is_some() {
+        plan.kind = ConstructPlanKind::Defaulted;
+    }
+    vm.lane_stack.construct_plans[index] = plan.finish();
+    watch_construct_plan(vm, index, true, &[callee, plan.prototype]);
+    if let Some(nested) = plan.nested {
+        watch_construct_plan(vm, index, false, nested.held());
+    }
 }
 
 /// Where the lane continues after a returned construction (`return new C(...)`) made `this`

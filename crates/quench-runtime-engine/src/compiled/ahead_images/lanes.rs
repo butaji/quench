@@ -61,33 +61,7 @@ impl Vm {
             }
             return None;
         };
-        if quench_runtime::trace::Channel::AotLanes.on() {
-            let name = program
-                .functions
-                .get(function as usize)
-                .and_then(|f| f.header().name.or(f.header().inferred_name))
-                .and_then(|atom| program.atoms.get(atom as usize))
-                .map_or("", |name| &name[..]);
-            let mut facts = [0usize; quench_runtime::vm::fact_edge::ExitFact::NAMES.len()];
-            let sites = images
-                .image
-                .functions
-                .get(function as usize)
-                .and_then(|f| f.lane.as_ref())
-                .map_or(&[][..], |lane| &lane.exits.sites[..]);
-            for site in sites {
-                facts[site.fact as usize] += 1;
-            }
-            let census: Vec<_> = quench_runtime::vm::fact_edge::ExitFact::NAMES
-                .iter()
-                .zip(facts)
-                .filter(|(_, count)| *count > 0)
-                .collect();
-            eprintln!(
-                "aot-lanes: install function {function} ({name}): lane body, {} exit sites {census:?}",
-                sites.len()
-            );
-        }
+        trace_installed_lane(program, &images, function);
         let published = {
             let (mut facts, programs) = self.fact_watch();
             programs.publish_lane_method(method, &mut facts)
@@ -97,6 +71,42 @@ impl Vm {
             linked_live.calls.bind(key, callee, self);
         }
         Some(published)
+    }
+
+    /// The lane body's code of `size` bytes, linked at the address it is assembled at: its memory and
+    /// the roots the link folds.
+    fn assemble_lane_code(
+        &mut self,
+        images: &AheadImages,
+        linked_live: &LiveImage,
+        function: u32,
+        size: usize,
+    ) -> Option<(
+        super::super::code_heap::CodeMemory,
+        quench_runtime::folded_roots::FoldedRoots,
+    )> {
+        let mut roots = None;
+        let memory = super::super::code_heap::publishing("u-jit-lane", function as usize, || {
+            super::super::code_heap::CodeMemory::assemble(size, |address, out| {
+                roots = Some(live::link_lane_at(
+                    &images.image,
+                    self,
+                    linked_live,
+                    function,
+                    address.addr() as u64,
+                    out,
+                )?);
+                Ok(())
+            })
+        });
+        let memory = match memory {
+            Ok(memory) => memory,
+            Err(error) => {
+                refuse_lane(function, &format!("link_lane_at: {error}"));
+                return None;
+            }
+        };
+        Some((memory, roots.unwrap_or_default()))
     }
 
     /// `function`'s lane body from `images`, linked at the address it will run.
@@ -136,31 +146,12 @@ impl Vm {
         // the code in the same block.
         let value_bytes = live::value_words(&images.image) * std::mem::size_of::<u64>();
         let stubs = live::stub_bytes_in_lane(&lane.code);
-        let mut roots = None;
-        let memory = super::super::code_heap::publishing("u-jit-lane", function as usize, || {
-            super::super::code_heap::CodeMemory::assemble(
-                lane.code.code.len() + value_bytes + stubs,
-                |address, out| {
-                    roots = Some(live::link_lane_at(
-                        &images.image,
-                        self,
-                        linked_live,
-                        function,
-                        address.addr() as u64,
-                        out,
-                    )?);
-                    Ok(())
-                },
-            )
-        });
-        let memory = match memory {
-            Ok(memory) => memory,
-            Err(error) => {
-                refuse_lane(function, &format!("link_lane_at: {error}"));
-                return None;
-            }
-        };
-        let roots = roots.unwrap_or_default();
+        let (memory, roots) = self.assemble_lane_code(
+            images,
+            linked_live,
+            function,
+            lane.code.code.len() + value_bytes + stubs,
+        )?;
         // The heap values the code names are its roots, which its publication keeps alive; the
         // Number slots its guessed field reads read as tagged words retire it where they widen to
         // raw doubles (`fields`).
@@ -174,12 +165,7 @@ impl Vm {
                 .map(|_| std::cell::Cell::new(0))
                 .collect(),
         };
-        // Closed (`LaneMethod::closed`): every call it makes that is no inlined frame's is a proven one, which a direct
-        // caller's native frames admit as a JIT body's direct calls; its entry cell then publishes it, which the
-        // proven calls of other image bodies enter. A body with any other call takes the VM's helper there.
-        let closed = !crosses_bodies(&unit, |pc| {
-            !proven_sites(program, &unit, function, &images.image.calls, pc).is_empty()
-        });
+        let closed = closed_body(program, &unit, function, images);
         let facts = lane_compile::LaneMethodFacts {
             unit,
             stable: lane_region::StableFacts {
@@ -351,4 +337,50 @@ impl Vm {
         crate::dispatch_fast::retire_this_trust(self);
         Ok(())
     }
+}
+
+/// The AotLanes trace of an installed lane body: its name and its exit sites by fact.
+fn trace_installed_lane(program: &ResidualProgram, images: &AheadImages, function: u32) {
+    if quench_runtime::trace::Channel::AotLanes.on() {
+        let name = program
+            .functions
+            .get(function as usize)
+            .and_then(|f| f.header().name.or(f.header().inferred_name))
+            .and_then(|atom| program.atoms.get(atom as usize))
+            .map_or("", |name| &name[..]);
+        let mut facts = [0usize; quench_runtime::vm::fact_edge::ExitFact::NAMES.len()];
+        let sites = images
+            .image
+            .functions
+            .get(function as usize)
+            .and_then(|f| f.lane.as_ref())
+            .map_or(&[][..], |lane| &lane.exits.sites[..]);
+        for site in sites {
+            facts[site.fact as usize] += 1;
+        }
+        let census: Vec<_> = quench_runtime::vm::fact_edge::ExitFact::NAMES
+            .iter()
+            .zip(facts)
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        eprintln!(
+            "aot-lanes: install function {function} ({name}): lane body, {} exit sites {census:?}",
+            sites.len()
+        );
+    }
+}
+
+/// Whether `function`'s body is closed (`LaneMethod::closed`).
+fn closed_body(
+    program: &ResidualProgram,
+    unit: &lane_unit::Unit,
+    function: u32,
+    images: &AheadImages,
+) -> bool {
+    // Closed (`LaneMethod::closed`): every call it makes that is no inlined frame's is a proven one, which a direct
+    // caller's native frames admit as a JIT body's direct calls; its entry cell then publishes it, which the
+    // proven calls of other image bodies enter. A body with any other call takes the VM's helper there.
+    !crosses_bodies(unit, |pc| {
+        !proven_sites(program, unit, function, &images.image.calls, pc).is_empty()
+    })
 }

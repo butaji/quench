@@ -191,6 +191,47 @@ pub(crate) unsafe fn enter(
     interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
     (lane_context, lend): (usize, Option<bool>),
 ) -> RegionRun {
+    let receiver = unsafe { bind_region_receiver(lane_context, registers) };
+    let mut context = CallContext::interrupt_only(unsafe { &*interrupt });
+    context.vm = std::ptr::from_mut(vm).cast();
+    context.program = program;
+    // SAFETY: the region runs on the lane's activation at the lane stack's top, and `reclaim` follows the run.
+    let payload = unsafe { payload_for(vm, dispatch, lend) };
+    refuse_leaf_calls(lend, lane_context, registers);
+    context.adapter_payload = payload.cast();
+    // The region's call rows reload its payload's heap bases after the callee ran (`region_call_in_lane`).
+    // SAFETY: `lane_context` is the running lane's.
+    let outer =
+        unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, payload.addr()) };
+    let descriptor = region_entry_descriptor(receiver, resume, registers, code);
+    // SAFETY: as the caller promises; the code reads the register file and returns
+    // its status and result word.
+    let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
+    // SAFETY: as above.
+    unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, outer) };
+    // SAFETY: as `reclaim_lent`.
+    unsafe { reclaim_lent(dispatch, lend) };
+    if let Some(Raised::Panic(panic)) = context.raised.take() {
+        std::panic::resume_unwind(panic);
+    }
+    let exit = super::entry_protocol::exit(&descriptor, returned, || dispatch.returned_pc);
+    // A leave with native frames on the lane stack is read in the innermost of them.
+    RegionRun {
+        exit,
+        nested: vm.lane_stack.native_depth() != 0,
+    }
+}
+
+/// Binds the running activation's receiver for the region's `THIS`-based reads, and gives it: the
+/// window's header holds the same word for the helpers that read `this` there, so it is written once
+/// per run, here.
+///
+/// # Safety
+/// As `enter`: `registers` is the live register file of `lane_context`'s activation.
+unsafe fn bind_region_receiver(
+    lane_context: usize,
+    registers: *mut quench_runtime::value::Value,
+) -> u64 {
     // A region's `THIS`-based reads take the running activation's receiver, as a lane body's do
     // (`run_loop_body`); `with` leaves it `DELETED`. A frameless activation's receiver is the lane
     // context's: `frame` is then the VM frame beneath it, its caller's. The entry takes it as its
@@ -205,46 +246,48 @@ pub(crate) unsafe fn enter(
             receiver,
         )
     };
-    let mut context = CallContext::interrupt_only(unsafe { &*interrupt });
-    context.vm = std::ptr::from_mut(vm).cast();
-    context.program = program;
-    // SAFETY: the region runs on the lane's activation at the lane stack's top, and `reclaim` follows the run.
-    let payload = unsafe { payload_for(vm, dispatch, lend) };
+    receiver
+}
+
+/// Takes back the payload a leaf lent to the region for its run (`enter`).
+///
+/// # Safety
+/// The run `lend` lent for is over.
+unsafe fn reclaim_lent(dispatch: &mut JsStepDispatch, lend: Option<bool>) {
+    if lend.is_some() {
+        // SAFETY: `payload` is the one `lend` was given, and the run it lent for is over.
+        unsafe { region_lend::reclaim(dispatch) };
+    }
+}
+
+/// Refuses the direct calls of a leaf that lends its payload (`enter`).
+fn refuse_leaf_calls(
+    lend: Option<bool>,
+    lane_context: usize,
+    registers: *mut quench_runtime::value::Value,
+) {
     // A region's direct calls push their callees' frames over the running activation, which a leaf has not made yet:
     // they refuse there, once the lent payload's words (which set the limit) are bound.
     if lend.is_some() {
         super::dispatch_fast::refuse_direct_calls_in_leaf(lane_context as *mut (), registers);
     }
-    context.adapter_payload = payload.cast();
-    // The region's call rows reload its payload's heap bases after the callee ran (`region_call_in_lane`).
-    // SAFETY: `lane_context` is the running lane's.
-    let outer =
-        unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, payload.addr()) };
+}
+
+/// The entry descriptor of the region's `code`, run with `receiver` and the `resume` stub's address
+/// as its capture word over `registers`.
+fn region_entry_descriptor(
+    receiver: u64,
+    resume: u64,
+    registers: *mut quench_runtime::value::Value,
+    code: BodyEntry,
+) -> super::entry_protocol::EntryDescriptor {
     // The region's entry takes its receiver, its resume stub's address as the capture word, and the
     // register file.
-    let descriptor = super::entry_protocol::EntryDescriptor {
+    super::entry_protocol::EntryDescriptor {
         kind: super::entry_protocol::EntryKind::Region,
         receiver,
         captures: resume,
         registers: registers.cast::<u64>().cast_const(),
         entry: code,
-    };
-    // SAFETY: as the caller promises; the code reads the register file and returns
-    // its status and result word.
-    let returned = unsafe { super::entry_protocol::enter(&mut context, &descriptor) };
-    // SAFETY: as above.
-    unsafe { super::dispatch_fast::region_payload_in_lane(lane_context, outer) };
-    if lend.is_some() {
-        // SAFETY: `payload` is the one `lend` was given, and the run it lent for is over.
-        unsafe { region_lend::reclaim(dispatch) };
-    }
-    if let Some(Raised::Panic(panic)) = context.raised.take() {
-        std::panic::resume_unwind(panic);
-    }
-    let exit = super::entry_protocol::exit(&descriptor, returned, || dispatch.returned_pc);
-    // A leave with native frames on the lane stack is read in the innermost of them.
-    RegionRun {
-        exit,
-        nested: vm.lane_stack.native_depth() != 0,
     }
 }

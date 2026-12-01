@@ -108,42 +108,61 @@ pub(super) fn leak(name: String) -> &'static str {
     interned
 }
 
+/// The shape code and the right operand's hole of a row: a register, or an immediate word.
+fn operand_fields(width: Width, right: Operand) -> (u8, u64) {
+    match right {
+        Operand::Register(register) => (codes::REGISTER, slot(register)),
+        Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
+    }
+}
+
+/// The row of a binary operation that writes `destination` from `left` and `right`.
+fn binary_row(
+    operator: Binary,
+    width: Width,
+    right: Operand,
+    destination: u16,
+    left: u16,
+) -> Planned {
+    let (shape, right) = operand_fields(width, right);
+    row(
+        (codes::BINARY, operator as u32, width_code(width), shape),
+        [slot(destination), slot(left), right],
+        None,
+    )
+}
+
+/// The row of a binary operation that branches to `instruction`'s jump target when it holds.
+fn branch_row(
+    instruction: WideInstruction,
+    operator: Binary,
+    width: Width,
+    left: u16,
+    right: Operand,
+) -> Planned {
+    let (shape, right) = operand_fields(width, right);
+    let target = Some(instruction.jump_target() as usize);
+    row(
+        (codes::JUMP_IF, operator as u32, width_code(width), shape),
+        [0, slot(left), right],
+        target,
+    )
+}
+
 /// The rows of `operation`, or `None` for one without rows yet.
 pub(super) fn numeric(
     instruction: WideInstruction,
     operation: WasmOperation,
 ) -> Option<Vec<Planned>> {
-    let target = || Some(instruction.jump_target() as usize);
     let (a, b) = (instruction.a(), instruction.b());
-    let binary = |operator: Binary, width, right: Operand, destination: u16, left: u16| {
-        let (shape, right) = match right {
-            Operand::Register(register) => (codes::REGISTER, slot(register)),
-            Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
-        };
-        row(
-            (codes::BINARY, operator as u32, width_code(width), shape),
-            [slot(destination), slot(left), right],
-            None,
-        )
-    };
-    let branch = |operator: Binary, width, left: u16, right: Operand| {
-        let (shape, right) = match right {
-            Operand::Register(register) => (codes::REGISTER, slot(register)),
-            Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
-        };
-        row(
-            (codes::JUMP_IF, operator as u32, width_code(width), shape),
-            [0, slot(left), right],
-            target(),
-        )
-    };
     Some(match operation {
         WasmOperation::Binary {
             operator,
             width,
             form,
         } if form.branches() => {
-            vec![branch(
+            vec![branch_row(
+                instruction,
                 operator,
                 width,
                 form.left(instruction),
@@ -155,7 +174,7 @@ pub(super) fn numeric(
             width,
             form,
         } => {
-            vec![binary(
+            vec![binary_row(
                 operator,
                 width,
                 form.right(instruction),
@@ -181,27 +200,39 @@ pub(super) fn numeric(
             } else {
                 Binary::Equal
             };
-            vec![branch(operator, Width::I32, a, Operand::Constant(0))]
+            vec![branch_row(
+                instruction,
+                operator,
+                Width::I32,
+                a,
+                Operand::Constant(0),
+            )]
         }
         WasmOperation::AddBranch => vec![
-            binary(
+            binary_row(
                 Binary::Add,
                 Width::I32,
                 Operand::Constant(i64::from(instruction.c() as i16)),
                 a,
                 b,
             ),
-            branch(Binary::NotEqual, Width::I32, a, Operand::Constant(0)),
+            branch_row(
+                instruction,
+                Binary::NotEqual,
+                Width::I32,
+                a,
+                Operand::Constant(0),
+            ),
         ],
         WasmOperation::BitField => vec![
-            binary(
+            binary_row(
                 Binary::ShiftRightUnsigned,
                 Width::I32,
                 Operand::Constant(i64::from(instruction.c() as i16)),
                 a,
                 b,
             ),
-            binary(
+            binary_row(
                 Binary::And,
                 Width::I32,
                 Operand::Constant(i64::from(instruction.imm() as i32)),

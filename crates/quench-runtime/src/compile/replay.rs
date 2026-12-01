@@ -11,6 +11,7 @@ mod recompile;
 mod verify_replay;
 pub(crate) use super::settled::Settled;
 use crate::bytecode::Atom;
+#[cfg(feature = "source")]
 pub(crate) use recompile::recompile_source;
 pub(super) use recompile::{wrapped_arrow, wrapped_function};
 use rustc_hash::FxHashMap;

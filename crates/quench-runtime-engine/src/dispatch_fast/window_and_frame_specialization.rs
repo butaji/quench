@@ -33,6 +33,30 @@ pub(super) fn specialize_environment_window(
     // A function that resolves names at run time stores and makes closures through the scope
     // its activation carries (`scoped_names`).
     let scoped = function.has_dynamic_scope_access();
+    let replacements = window_replacements(function, decoded, scoped)?;
+    for (pc, handler, imm) in replacements {
+        if let Some(handler) = handler {
+            records[pc].handler = handler as *const ();
+        }
+        records[pc].operand = LaneOperand { imm };
+    }
+    Some(EnvironmentWindow {
+        locals: function.locals,
+        captured: (0..usize::from(function.locals))
+            .filter(|slot| function.local_slot_uses_environment(*slot))
+            .fold(0, |mask, slot| mask | 1 << slot),
+        rest: function.rest,
+        self_binding: function.self_binding_slot,
+        parameter_registers: function.parameters_promoted_in_place(),
+    })
+}
+/// The replacement of each record of `decoded` in the environment window of `function`: its handler
+/// and immediate, `None` where a local lies past the window's fields.
+fn window_replacements(
+    function: &Function,
+    decoded: &[WideInstruction],
+    scoped: bool,
+) -> Option<Vec<(usize, Option<Handler>, u32)>> {
     let registers = function.registers;
     let mut replacements = Vec::new();
     for (pc, &instruction) in decoded.iter().enumerate() {
@@ -57,21 +81,7 @@ pub(super) fn specialize_environment_window(
             }
         }
     }
-    for (pc, handler, imm) in replacements {
-        if let Some(handler) = handler {
-            records[pc].handler = handler as *const ();
-        }
-        records[pc].operand = LaneOperand { imm };
-    }
-    Some(EnvironmentWindow {
-        locals: function.locals,
-        captured: (0..usize::from(function.locals))
-            .filter(|slot| function.local_slot_uses_environment(*slot))
-            .fold(0, |mask, slot| mask | 1 << slot),
-        rest: function.rest,
-        self_binding: function.self_binding_slot,
-        parameter_registers: function.parameters_promoted_in_place(),
-    })
+    Some(replacements)
 }
 
 /// Gives each capture record its handler by the capture's depth, which the bytecode fixes. A

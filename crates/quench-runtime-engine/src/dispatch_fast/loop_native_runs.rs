@@ -336,23 +336,7 @@ pub(super) fn specialize_in_lane(
         callees_compiling: false,
     }) == crate::compiled::admission::LaneRoute::Ahead
     {
-        // An image body takes a claimed prologue, whichever entry reached it first: its entry reads the function there.
-        if let Some(body) = code.function_get(function as usize)
-            && unsafe { (*own.prologue.get()).handler }.is_null()
-        {
-            own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
-        }
-        let published = own.entry_published();
-        let quick_ir =
-            crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
-        let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
-            crate::compiled::admission::ahead_unit(function)
-                .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
-        });
-        if !published && own.entry_published() {
-            unsafe { super::vm(cx) }.unprove_view_entries(own);
-        }
-        return installed;
+        return install_ahead_in_lane(cx, own, function, code, vm);
     }
     // The JIT's routes link only into a binary whose runtimes it serves (`jit_routes`): without
     // them, a function with no ahead image declines its lane body, as under `--no-jit`.
@@ -377,6 +361,34 @@ pub(super) fn specialize_in_lane(
     warming
 }
 
+/// Installs `function`'s ahead-image lane body at entry, claiming its prologue for the tier when none is held
+/// (`specialize_in_lane`).
+fn install_ahead_in_lane(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    function: u32,
+    code: &ResidualProgram,
+    vm: &mut Vm,
+) -> bool {
+    // An image body takes a claimed prologue, whichever entry reached it first: its entry reads the function there.
+    if let Some(body) = code.function_get(function as usize)
+        && unsafe { (*own.prologue.get()).handler }.is_null()
+    {
+        own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
+    }
+    let published = own.entry_published();
+    let quick_ir =
+        crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
+    let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
+        crate::compiled::admission::ahead_unit(function)
+            .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
+    });
+    if !published && own.entry_published() {
+        unsafe { super::vm(cx) }.unprove_view_entries(own);
+    }
+    installed
+}
+
 /// Works toward `function`'s lane body on the JIT's routes: the stencil tier, a wait for callees
 /// still compiling, or the lane body tier (`admission::route_for_lane`).
 pub(crate) fn jit_lane_body(
@@ -393,27 +405,7 @@ pub(crate) fn jit_lane_body(
     let diagnostics = vm.programs.js_jit_diagnostics_enabled();
     let base_only = crate::compiled::admission::stencil_only();
     let arrays = loop_tier::sampled_arrays(vm, parameters.iter().copied());
-    let work = match work {
-        // A looping caller's trips pay for the body as its own iterations do (`looped`).
-        crate::compiled::LaneBodyWork::Start {
-            generic,
-            shrinks,
-            observed,
-            looped: seen,
-            called,
-            caller,
-            ..
-        } => crate::compiled::LaneBodyWork::Start {
-            generic,
-            shrinks,
-            observed,
-            looped: looped.or(seen),
-            called,
-            caller,
-            arrays: &arrays,
-        },
-        poll => poll,
-    };
+    let work = with_loop_arrays(work, looped, &arrays);
     let direct = |vm: &Vm| {
         code.function_get(function as usize)
             .map(|body| direct_callees_in_lane(vm, own, function, code, body))
@@ -421,25 +413,9 @@ pub(crate) fn jit_lane_body(
     };
     let starting = matches!(work, crate::compiled::LaneBodyWork::Start { .. });
     // A start under the lane body tier waits for callees still compiling (`body_tier_in_lane::callees_compiling`).
-    // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
-    // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
-    let history = own.tier().history.get();
-    let base_first = starting
-        && own.starts_on_base(history)
-        && !vm.programs.tiers().admits_all
-        && crate::compiled::admission::stencil_below();
-    if base_first && !history.base_first {
-        own.tier()
-            .history
-            .set(quench_runtime::vm::engine_types::LaneBodyHistory {
-                base_first: true,
-                ..history
-            });
-    }
-    let callees_compiling = starting
-        && !base_only
-        && !base_first
-        && body_tier_in_lane::callees_compiling(vm, own, code.function_get(function as usize));
+    let base_first = base_first_start(own, vm, starting);
+    let callees_compiling =
+        callees_compiling_start(vm, own, code, function, starting, base_only, base_first);
     match crate::compiled::admission::route_for_lane(crate::compiled::admission::LaneRouteFacts {
         ahead_image: false,
         base_only: base_only || base_first,
@@ -447,25 +423,10 @@ pub(crate) fn jit_lane_body(
     }) {
         // `--b-jit` stitches its body at once: it calls the callees its sites recorded by their entries and waits for none.
         crate::compiled::admission::LaneRoute::Base => {
-            let crate::compiled::LaneBodyWork::Start { generic, .. } = &work else {
-                unreachable!("a stencil body never compiles in the background")
-            };
-            match vm.base_unit_or_outcome(code, function, parameters, own) {
-                Ok(unit) => {
-                    return vm
-                        .base_body_work(unit, code, function, generic, parameters, own, &direct);
-                }
-                // A body the stencil tier refuses in default starts on the tier above it, never stays in the lane.
-                Err(_) if base_first => {
-                    own.tier()
-                        .history
-                        .set(quench_runtime::vm::engine_types::LaneBodyHistory {
-                            base_first: false,
-                            promoted: true,
-                            ..own.tier().history.get()
-                        })
-                }
-                Err(outcome) => return outcome,
+            if let Some(outcome) = base_route(
+                vm, code, function, parameters, own, &work, base_first, &direct,
+            ) {
+                return outcome;
             }
         }
         crate::compiled::admission::LaneRoute::Deferred => {
@@ -490,6 +451,27 @@ pub(crate) fn jit_lane_body(
         work,
         None,
     );
+    if let Some(rebased) = rebase_started(
+        vm, code, function, parameters, own, &started, &outcome, &direct,
+    ) {
+        return rebased;
+    }
+    note_published_body(own, function, &outcome, diagnostics);
+    outcome
+}
+
+/// The base body a started body's `outcome` rebases to, where the tier model keeps the stencil tier for
+/// good, or a b-jit start's u-jit compile is refused (`jit_lane_body`); `None` where the outcome stands.
+fn rebase_started(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    function: u32,
+    parameters: &[Value],
+    own: &LaneView,
+    started: &Option<Vec<crate::compiled::LaneExit>>,
+    outcome: &crate::compiled::LaneBodyOutcome,
+    direct: &dyn Fn(&Vm) -> Vec<crate::compiled::DirectCandidates>,
+) -> Option<crate::compiled::LaneBodyOutcome> {
     // The tier model picked b-jit for good (`tier_model::Pick::Base`): u-jit stays ahead of
     // b-jit, so a function it would not beat takes the stencil body, stitched at once. A body
     // promoted from b-jit whose u-jit compile is refused goes back to b-jit, never down to the lane.
@@ -499,21 +481,133 @@ pub(crate) fn jit_lane_body(
             | crate::compiled::LaneBodyOutcome::Short
             | crate::compiled::LaneBodyOutcome::Declined
     ) && crate::compiled::admission::stencil_below();
-    if let Some(generic) = &started
-        && (matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base)
-    {
-        let unit = match vm.base_unit_or_outcome(code, function, parameters, own) {
-            Ok(unit) => unit,
-            Err(outcome) => return outcome,
-        };
-        return vm.base_body_work(unit, code, function, generic, parameters, own, &direct);
+    match started {
+        Some(generic)
+            if matches!(outcome, crate::compiled::LaneBodyOutcome::Base) || back_to_base =>
+        {
+            let unit = match vm.base_unit_or_outcome(code, function, parameters, own) {
+                Ok(unit) => unit,
+                Err(outcome) => return Some(outcome),
+            };
+            Some(vm.base_body_work(unit, code, function, generic, parameters, own, direct))
+        }
+        _ => None,
     }
-    if diagnostics && let crate::compiled::LaneBodyOutcome::Published(method) = &outcome {
+}
+
+/// The work of a start with the loop's `arrays` at entry, its trips counted as the caller's `looped` (`jit_lane_body`).
+fn with_loop_arrays<'a>(
+    work: crate::compiled::LaneBodyWork<'a>,
+    looped: Option<(u64, u64)>,
+    arrays: &'a [(
+        quench_runtime::bytecode::Register,
+        quench_runtime::typed_ir::Type,
+    )],
+) -> crate::compiled::LaneBodyWork<'a> {
+    match work {
+        // A looping caller's trips pay for the body as its own iterations do (`looped`).
+        crate::compiled::LaneBodyWork::Start {
+            generic,
+            shrinks,
+            observed,
+            looped: seen,
+            called,
+            caller,
+            ..
+        } => crate::compiled::LaneBodyWork::Start {
+            generic,
+            shrinks,
+            observed,
+            looped: looped.or(seen),
+            called,
+            caller,
+            arrays,
+        },
+        poll => poll,
+    }
+}
+
+/// Whether a start waits for callees still compiling (`jit_lane_body`): it is a start on the lane's own tier
+/// when neither the stencil tier stands alone nor a base-first start runs.
+fn callees_compiling_start(
+    vm: &Vm,
+    own: &LaneView,
+    code: &ResidualProgram,
+    function: u32,
+    starting: bool,
+    base_only: bool,
+    base_first: bool,
+) -> bool {
+    starting
+        && !base_only
+        && !base_first
+        && body_tier_in_lane::callees_compiling(vm, own, code.function_get(function as usize))
+}
+
+/// Whether a start runs on the base tier first, recording the choice in the view's history (`jit_lane_body`).
+fn base_first_start(own: &LaneView, vm: &Vm, starting: bool) -> bool {
+    // The default mode starts each body on the tier below u-jit: its b-jit body's completions then weigh the
+    // u-jit compile over it (`LaneView::promote_base_body`), so the default is never costlier than b-jit.
+    let history = own.tier().history.get();
+    let base_first = starting
+        && own.starts_on_base(history)
+        && !vm.programs.tiers().admits_all
+        && crate::compiled::admission::stencil_below();
+    if base_first && !history.base_first {
+        own.tier()
+            .history
+            .set(quench_runtime::vm::engine_types::LaneBodyHistory {
+                base_first: true,
+                ..history
+            });
+    }
+    base_first
+}
+
+/// The base route of a start (`jit_lane_body`): the stitched body's outcome, or `None` where a base-first
+/// start the stencil tier refuses goes on to the lane tier.
+fn base_route(
+    vm: &mut Vm,
+    code: &ResidualProgram,
+    function: u32,
+    parameters: &[Value],
+    own: &LaneView,
+    work: &crate::compiled::LaneBodyWork<'_>,
+    base_first: bool,
+    direct: &dyn Fn(&Vm) -> Vec<crate::compiled::DirectCandidates>,
+) -> Option<crate::compiled::LaneBodyOutcome> {
+    let crate::compiled::LaneBodyWork::Start { generic, .. } = work else {
+        unreachable!("a stencil body never compiles in the background")
+    };
+    match vm.base_unit_or_outcome(code, function, parameters, own) {
+        Ok(unit) => Some(vm.base_body_work(unit, code, function, generic, parameters, own, direct)),
+        // A body the stencil tier refuses in default starts on the tier above it, never stays in the lane.
+        Err(_) if base_first => {
+            own.tier()
+                .history
+                .set(quench_runtime::vm::engine_types::LaneBodyHistory {
+                    base_first: false,
+                    promoted: true,
+                    ..own.tier().history.get()
+                });
+            None
+        }
+        Err(outcome) => Some(outcome),
+    }
+}
+
+/// Notes a published body's compile in the body statistics, under diagnostics (`jit_lane_body`).
+fn note_published_body(
+    own: &LaneView,
+    function: u32,
+    outcome: &crate::compiled::LaneBodyOutcome,
+    diagnostics: bool,
+) {
+    if diagnostics && let crate::compiled::LaneBodyOutcome::Published(method) = outcome {
         if let Some(method) = method.lease() {
             own.tier().body_stats.compiled(function, &method.inlined);
         }
     }
-    outcome
 }
 
 /// Gives a loop site that will not enter native code again its plain backward jump back,

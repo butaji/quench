@@ -159,17 +159,7 @@ pub(crate) fn make_inlined_view(
         return None;
     }
     let targets = |caller: u32, pc: u32| -> Vec<crate::compiled::CallTarget> {
-        if caller != function {
-            return Vec::new();
-        }
-        super::unit_targets_in_lane(cx, caller, pc)
-            .into_iter()
-            .filter(|target| {
-                matches!(target.callee, crate::compiled::CalleeBinding::Identity(_))
-                    && leaf_callee(code, target.function)
-            })
-            .take(1)
-            .collect()
+        leaf_targets_in_lane(cx, code, function, caller, pc)
     };
     let unit = crate::compiled::lane_unit::unit(code, function, body, &targets, &|callee| {
         code.function_get(callee as usize)
@@ -180,35 +170,7 @@ pub(crate) fn make_inlined_view(
     // An inlined callee's stores to `this` store to its receiver register, which is the frame's
     // `this` the unit's other records read (`lane_unit` renames field bases, not these).
     let mut unit = unit;
-    for (pc, origin) in unit.origins.iter().enumerate() {
-        let Origin::Inlined { frame, .. } = *origin else {
-            continue;
-        };
-        let instruction = unit.instructions[pc];
-        if instruction.stores_to_this() {
-            let op = if instruction
-                .op()
-                .field_store()
-                .is_some_and(|store| store.strict)
-            {
-                quench_runtime::bytecode::Op::SetFieldStrict
-            } else {
-                quench_runtime::bytecode::Op::SetField
-            };
-            unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
-                op,
-                instruction.a(),
-                unit.frames[frame].receiver,
-                instruction.c(),
-                instruction.imm(),
-            );
-        } else if instruction.op() == quench_runtime::bytecode::Op::GetField
-            && instruction.b() == quench_runtime::bytecode::FieldBase::NESTED
-        {
-            // A site's base is the callee's: no inlined view reads through one.
-            return None;
-        }
-    }
+    rewrite_inlined_this_stores(&mut unit)?;
     let masks = unit
         .register_masks(code, function)
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
@@ -549,4 +511,61 @@ script_handler! {
         let (r, ip, carried) = leave(cx, r, ip);
         next!(cx, r, ip, carried)
     }
+}
+
+/// The leaf callees `caller`'s call site at `pc` may inline into `function`'s unit, one per site.
+fn leaf_targets_in_lane(
+    cx: *mut super::LaneContext,
+    code: &quench_runtime::ResidualProgram,
+    function: u32,
+    caller: u32,
+    pc: u32,
+) -> Vec<crate::compiled::CallTarget> {
+    if caller != function {
+        return Vec::new();
+    }
+    super::unit_targets_in_lane(cx, caller, pc)
+        .into_iter()
+        .filter(|target| {
+            matches!(target.callee, crate::compiled::CalleeBinding::Identity(_))
+                && leaf_callee(code, target.function)
+        })
+        .take(1)
+        .collect()
+}
+
+/// Rewrites the inlined callees' stores to `this` into stores to their receiver register, which the
+/// unit's other records read; `None` where a site's base is the callee's (no inlined view reads
+/// through one).
+fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> Option<()> {
+    for (pc, origin) in unit.origins.iter().enumerate() {
+        let Origin::Inlined { frame, .. } = *origin else {
+            continue;
+        };
+        let instruction = unit.instructions[pc];
+        if instruction.stores_to_this() {
+            let op = if instruction
+                .op()
+                .field_store()
+                .is_some_and(|store| store.strict)
+            {
+                quench_runtime::bytecode::Op::SetFieldStrict
+            } else {
+                quench_runtime::bytecode::Op::SetField
+            };
+            unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
+                op,
+                instruction.a(),
+                unit.frames[frame].receiver,
+                instruction.c(),
+                instruction.imm(),
+            );
+        } else if instruction.op() == quench_runtime::bytecode::Op::GetField
+            && instruction.b() == quench_runtime::bytecode::FieldBase::NESTED
+        {
+            // A site's base is the callee's: no inlined view reads through one.
+            return None;
+        }
+    }
+    Some(())
 }

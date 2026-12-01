@@ -47,23 +47,37 @@ pub(crate) fn loop_arrays_in_lane(
             entry.push_array(std::ptr::null_mut::<u64>(), 0, 0)?;
             continue;
         }
-        let found = if vm.heap_reads().record_array(value).is_some() && doubles {
-            push_double_array(vm, value, array.written, entry)?;
-            ElementViews::Double
-        } else if vm.heap_reads().record_array(value).is_some() {
-            push_dense_array(vm, value, array.written, entry)?;
-            ElementViews::Dense
-        } else {
-            // A typed array read through a field the region never stores holds its view for the run, as a
-            // record array's does (`field_value` answers the entry's read).
-            let (elements, length, kind) = vm.typed_array_elements_in_lane(value, array.written)?;
-            entry.push_array(elements, length, length)?;
-            ElementViews::Typed(Some(kind))
-        };
+        let found = push_array_view(vm, value, array.written, doubles, entry)?;
         views = Some(views.map_or(Some(found), |seen: ElementViews| seen.common(found))?);
     }
     Some(views.unwrap_or_default())
 }
+
+/// Pushes the element view of the array `value` to `entry`, as a double backing, a dense record
+/// array or a typed array's elements, and says which one it is.
+fn push_array_view(
+    vm: &mut Vm,
+    value: Value,
+    written: bool,
+    doubles: bool,
+    entry: &mut LoopEntry,
+) -> Option<ElementViews> {
+    let found = if vm.heap_reads().record_array(value).is_some() && doubles {
+        push_double_array(vm, value, written, entry)?;
+        ElementViews::Double
+    } else if vm.heap_reads().record_array(value).is_some() {
+        push_dense_array(vm, value, written, entry)?;
+        ElementViews::Dense
+    } else {
+        // A typed array read through a field the region never stores holds its view for the run, as a
+        // record array's does (`field_value` answers the entry's read).
+        let (elements, length, kind) = vm.typed_array_elements_in_lane(value, written)?;
+        entry.push_array(elements, length, length)?;
+        ElementViews::Typed(Some(kind))
+    };
+    Some(found)
+}
+
 /// Pushes the raw doubles of the record array `value`, whose backing is double
 /// (`ElementViews::Double`), read in place; a `written` one must be dense, its backing owned
 /// alone, and no prototype may claim an index of it, as `push_dense_array` requires.

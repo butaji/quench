@@ -318,7 +318,6 @@ fn transfer(
     written: &dyn Fn(WideInstruction) -> Writes,
     native_calls: bool,
 ) -> Flow {
-    let op = instruction.op();
     if quench_runtime::staged::loads_constant(instruction.op()) {
         let ty = constants
             .get(instruction.constant_index())
@@ -328,7 +327,38 @@ fn transfer(
     }
     // A comparison jump: a nullish test of it folds to its edge (`nullish_comparison`).
     let compares = matches!(operation, Some(Operation::CompareJump { .. }));
+    if let Some(flow) = value_flow(types, instruction, constants, operation) {
+        return flow;
+    }
     match operation {
+        _ if super::meaning_compiled::is_numeric_binary(instruction) => {
+            binary::numeric_binary(types, instruction, constants, written)
+        }
+        _ if compares
+            && super::nullish_comparison(constants, instruction, |register| {
+                types
+                    .get(usize::from(register))
+                    .copied()
+                    .unwrap_or(Type::ANY)
+            })
+            .is_some() =>
+        {
+            Flow::To(instruction.jump_target() as usize)
+        }
+        Some(Operation::CompareJump { .. }) => compare_jump(types, instruction, constants),
+        _ => untracked_flow(types, instruction, operation, written, native_calls),
+    }
+}
+
+/// The flow of an instruction that loads a constant, copies a register or steps an integer, or
+/// `None` for any other.
+fn value_flow(
+    types: &mut [Type],
+    instruction: WideInstruction,
+    constants: &[Constant],
+    operation: Option<&Operation<u64, ()>>,
+) -> Option<Flow> {
+    Some(match operation {
         Some(Operation::LoadConst { .. }) => {
             let ty = constants
                 .get(instruction.constant_index())
@@ -354,74 +384,72 @@ fn transfer(
             ranges::step(types, instruction);
             Flow::Next
         }
-        _ if super::meaning_compiled::is_numeric_binary(instruction) => {
-            binary::numeric_binary(types, instruction, constants, written)
-        }
-        _ if compares
-            && super::nullish_comparison(constants, instruction, |register| {
-                types
-                    .get(usize::from(register))
-                    .copied()
-                    .unwrap_or(Type::ANY)
-            })
-            .is_some() =>
-        {
+        _ => return None,
+    })
+}
+
+/// The flow of a comparison jump, with the operands it proves Numbers when they are relations.
+fn compare_jump(types: &mut [Type], instruction: WideInstruction, constants: &[Constant]) -> Flow {
+    // An equality, loose or strict, and `instanceof` decide operands of any type
+    // (`lane_region::relation`: two objects compare by identity) and prove nothing of
+    // them; every other relation compares Numbers.
+    let operands = [instruction.operand_b(), instruction.operand_c()];
+    let operand_types = operands.map(|operand| {
+        operand_type(constants, operand, |register| {
+            types
+                .get(usize::from(register))
+                .copied()
+                .unwrap_or(Type::ANY)
+        })
+    });
+    let operator = instruction.binary_operator_field();
+    // So does a relation with an operand known to hold no Number (`numberless`), which
+    // the lane decides by the interpreter's rule (`Lowering::decided_relation`).
+    let numeric = quench_runtime::vm::operations::NumberRelation::from_operator(operator).is_some()
+        && quench_runtime::vm::operations::equality_operator(operator).is_none()
+        && !operand_types.iter().any(|ty| numberless(*ty));
+    if numeric && !operand_types.iter().all(|ty| ty.is_subtype(Type::INT32)) {
+        prove_number(types, operands);
+    }
+    Flow::To(instruction.jump_target() as usize)
+}
+
+/// The flow of an instruction the typed analysis does not model: the registers it writes are
+/// unknown, and the shapes it may change are forgotten.
+fn untracked_flow(
+    types: &mut [Type],
+    instruction: WideInstruction,
+    operation: Option<&Operation<u64, ()>>,
+    written: &dyn Fn(WideInstruction) -> Writes,
+    native_calls: bool,
+) -> Flow {
+    let op = instruction.op();
+    for register in written(instruction) {
+        set(types, register, Type::ANY);
+    }
+    match op.control_flow_layout() {
+        // Any call, a construction's included (`Lowering::construct`): its result is
+        // written above, and no object keeps its shape past it.
+        ControlFlowLayout::Call if native_calls => forget_shapes(types, true),
+        // An instruction the analysis does not model continues with the registers it
+        // writes unknown, and with no object shape kept unless it cannot change one: the
+        // code after it is typed whether the lowering runs it natively or leaves at it.
+        ControlFlowLayout::Fallthrough => forget_shapes(
+            types,
+            !(matches!(
+                operation,
+                Some(Operation::GetField { .. } | Operation::SetField { .. })
+            )) && !(Operation::<u64, ()>::is_nop(instruction)
+                // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
+                || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
+                    | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
+                    | Operation::ElementWrite { .. }))),
+        ),
+        ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
             Flow::To(instruction.jump_target() as usize)
         }
-        Some(Operation::CompareJump { .. }) => {
-            // An equality, loose or strict, and `instanceof` decide operands of any type
-            // (`lane_region::relation`: two objects compare by identity) and prove nothing of
-            // them; every other relation compares Numbers.
-            let operands = [instruction.operand_b(), instruction.operand_c()];
-            let operand_types = operands.map(|operand| {
-                operand_type(constants, operand, |register| {
-                    types
-                        .get(usize::from(register))
-                        .copied()
-                        .unwrap_or(Type::ANY)
-                })
-            });
-            let operator = instruction.binary_operator_field();
-            // So does a relation with an operand known to hold no Number (`numberless`), which
-            // the lane decides by the interpreter's rule (`Lowering::decided_relation`).
-            let numeric = quench_runtime::vm::operations::NumberRelation::from_operator(operator)
-                .is_some()
-                && quench_runtime::vm::operations::equality_operator(operator).is_none()
-                && !operand_types.iter().any(|ty| numberless(*ty));
-            if numeric && !operand_types.iter().all(|ty| ty.is_subtype(Type::INT32)) {
-                prove_number(types, operands);
-            }
-            Flow::To(instruction.jump_target() as usize)
-        }
-        _ => {
-            for register in written(instruction) {
-                set(types, register, Type::ANY);
-            }
-            match op.control_flow_layout() {
-                // Any call, a construction's included (`Lowering::construct`): its result is
-                // written above, and no object keeps its shape past it.
-                ControlFlowLayout::Call if native_calls => forget_shapes(types, true),
-                // An instruction the analysis does not model continues with the registers it
-                // writes unknown, and with no object shape kept unless it cannot change one: the
-                // code after it is typed whether the lowering runs it natively or leaves at it.
-                ControlFlowLayout::Fallthrough => forget_shapes(
-                    types,
-                    !(matches!(
-                        operation,
-                        Some(Operation::GetField { .. } | Operation::SetField { .. })
-                    )) && !(Operation::<u64, ()>::is_nop(instruction)
-                        // merge: HEAD keeps an element read of a frame local's base (`ElementReadOperand`) too.
-                        || matches!(operation, Some(Operation::LoadThis { .. } | Operation::LoadCapture { .. }
-                            | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
-                            | Operation::ElementWrite { .. }))),
-                ),
-                ControlFlowLayout::Jump | ControlFlowLayout::ConditionalJump => {
-                    Flow::To(instruction.jump_target() as usize)
-                }
-                ControlFlowLayout::BranchTable => Flow::Table,
-                _ => Flow::Leaves,
-            }
-        }
+        ControlFlowLayout::BranchTable => Flow::Table,
+        _ => Flow::Leaves,
     }
 }
 

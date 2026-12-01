@@ -249,104 +249,132 @@ fn plan_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: &Loo
         *site.body.borrow_mut() = LoopBody::Declined;
     }
     #[cfg(feature = "jit")]
-    {
-        let vm = unsafe { vm(cx) };
-        // SAFETY: the context's program outlives the lane run.
-        let code = unsafe { &*(*cx).code };
-        let mut body = site.body.borrow_mut();
-        let (pending, stuck, attempts) = match std::mem::replace(&mut *body, LoopBody::Declined) {
-            LoopBody::Compiling {
-                pending,
-                stuck,
-                attempts,
-                ..
-            } => (Some(pending), stuck, attempts),
-            // The idle body's waiting is counted at its header dispatch (`lane_loop_enter_body`): here its wait is over.
-            LoopBody::Idle { stuck, attempts } => (None, stuck, attempts),
-            settled => {
-                *body = settled;
-                return;
-            }
-        };
-        let function = site.function;
-        // The body's registers are the activation's: a function that keeps frame locals or makes
-        // closures activates another way, and its loops have no body.
-        if !code
-            .function_get(function as usize)
-            .is_some_and(|body| body.plain_activation(code))
-        {
-            *body = LoopBody::Declined;
+    plan_jit_loop_body(cx, r, own, site);
+}
+
+#[cfg(feature = "jit")]
+fn plan_jit_loop_body(cx: *mut LaneContext, r: Registers, own: &LaneView, site: &LoopSite) {
+    let vm = unsafe { vm(cx) };
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let mut body = site.body.borrow_mut();
+    let (pending, stuck, attempts) = match std::mem::replace(&mut *body, LoopBody::Declined) {
+        LoopBody::Compiling {
+            pending,
+            stuck,
+            attempts,
+            ..
+        } => (Some(pending), stuck, attempts),
+        // The idle body's waiting is counted at its header dispatch (`lane_loop_enter_body`): here its wait is over.
+        LoopBody::Idle { stuck, attempts } => (None, stuck, attempts),
+        settled => {
+            *body = settled;
             return;
         }
-        let direct = |vm: &Vm| {
-            code.function_get(function as usize)
-                .map(|body| direct_callees_in_lane(vm, own, function, code, body))
-                .unwrap_or_default()
-        };
-        // The loop's arrays are the activation's registers live at its header now: sampled, as an
-        // OSR loop samples its own. A dead register may hold any value a window held before
-        // (`ResidualProgram::entry_fill`), so it reads as `undefined`.
-        let live = code.register_root_masks(function);
-        let arrays = super::loop_tier::sampled_arrays(
-            vm,
-            (0..code
-                .function_get(function as usize)
-                .map_or(0, |body| body.registers))
-                .map(|register| {
-                    if live.is_none_or(|live| live.is_live(site.header as usize, register)) {
-                        r.get(register)
-                    } else {
-                        Value::UNDEFINED
-                    }
-                }),
-        );
-        // A first plan waits for the iterations that pay for a body of the loop's span, as an unpaid one
-        // waits below: planned before them, the plan would decline the loop's body for good.
-        if pending.is_none()
-            && vm
-                .programs
-                .planned_lane_ir(&(vm.active_program.raw(), function, Some(site.header)))
-                .is_none()
-        {
-            let due = body_due(vm, site);
-            if site.body_iterations() < due {
-                site.body_wait.set(due - site.body_iterations());
-                *body = LoopBody::Idle { stuck, attempts };
-                return;
-            }
-        }
-        let work = match pending {
-            Some(pending) => LaneBodyWork::Poll(pending, own),
-            None => LaneBodyWork::Start {
-                generic: &stuck.listed(),
-                shrinks: 0,
-                observed: None,
-                looped: Some((site.span(), site.body_iterations())),
-                called: false,
-                caller: own,
-                arrays: &arrays,
-            },
-        };
-        let outcome = vm.body_work_in_lane(
-            code,
-            function,
-            &|function, pc| unit_targets_in_lane(cx, function, pc),
-            &|function, header| unit_trips_in_lane(cx, function, header),
-            &|callee| callee_captures_in_lane(cx, callee),
-            &direct,
-            work,
-            Some(site.header),
-        );
-        // A body its iterations have not paid for waits until they would at its planned size.
-        if matches!(outcome, LaneBodyOutcome::Unpaid) {
-            site.body_wait
-                .set(body_due(vm, site).saturating_sub(site.body_iterations()));
-        }
-        *body = LoopBody::after(outcome, stuck, attempts);
-        if matches!(*body, LoopBody::Ready { .. }) {
-            raise_tier_up(vm, site);
-        }
+    };
+    let function = site.function;
+    // The body's registers are the activation's: a function that keeps frame locals or makes
+    // closures activates another way, and its loops have no body.
+    if !code
+        .function_get(function as usize)
+        .is_some_and(|body| body.plain_activation(code))
+    {
+        *body = LoopBody::Declined;
+        return;
     }
+    let direct = |vm: &Vm| {
+        code.function_get(function as usize)
+            .map(|body| direct_callees_in_lane(vm, own, function, code, body))
+            .unwrap_or_default()
+    };
+    let arrays = loop_entry_arrays(vm, code, r, function, site);
+    // A first plan waits for the iterations that pay for a body of the loop's span, as an unpaid one
+    // waits below: planned before them, the plan would decline the loop's body for good.
+    if pending.is_none()
+        && vm
+            .programs
+            .planned_lane_ir(&(vm.active_program.raw(), function, Some(site.header)))
+            .is_none()
+        && wait_for_iterations(vm, site)
+    {
+        *body = LoopBody::Idle { stuck, attempts };
+        return;
+    }
+    let work = match pending {
+        Some(pending) => LaneBodyWork::Poll(pending, own),
+        None => LaneBodyWork::Start {
+            generic: &stuck.listed(),
+            shrinks: 0,
+            observed: None,
+            looped: Some((site.span(), site.body_iterations())),
+            called: false,
+            caller: own,
+            arrays: &arrays,
+        },
+    };
+    let outcome = vm.body_work_in_lane(
+        code,
+        function,
+        &|function, pc| unit_targets_in_lane(cx, function, pc),
+        &|function, header| unit_trips_in_lane(cx, function, header),
+        &|callee| callee_captures_in_lane(cx, callee),
+        &direct,
+        work,
+        Some(site.header),
+    );
+    // A body its iterations have not paid for waits until they would at its planned size.
+    if matches!(outcome, LaneBodyOutcome::Unpaid) {
+        site.body_wait
+            .set(body_due(vm, site).saturating_sub(site.body_iterations()));
+    }
+    *body = LoopBody::after(outcome, stuck, attempts);
+    if matches!(*body, LoopBody::Ready { .. }) {
+        raise_tier_up(vm, site);
+    }
+}
+
+/// Sets `site`'s wait for the iterations that pay for its body at the planned size, when it has not
+/// yet run them; whether it waits.
+#[cfg(feature = "jit")]
+fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
+    let due = body_due(vm, site);
+    if site.body_iterations() < due {
+        site.body_wait.set(due - site.body_iterations());
+        return true;
+    }
+    false
+}
+
+/// The arrays of `site`'s loop at entry: the activation's registers live at its header, sampled as an
+/// OSR loop samples its own (`sampled_arrays`).
+#[cfg(feature = "jit")]
+fn loop_entry_arrays(
+    vm: &Vm,
+    code: &quench_runtime::ResidualProgram,
+    r: Registers,
+    function: u32,
+    site: &LoopSite,
+) -> Vec<(
+    quench_runtime::bytecode::Register,
+    quench_runtime::typed_ir::Type,
+)> {
+    // The loop's arrays are the activation's registers live at its header now: sampled, as an
+    // OSR loop samples its own. A dead register may hold any value a window held before
+    // (`ResidualProgram::entry_fill`), so it reads as `undefined`.
+    let live = code.register_root_masks(function);
+    super::loop_tier::sampled_arrays(
+        vm,
+        (0..code
+            .function_get(function as usize)
+            .map_or(0, |body| body.registers))
+            .map(|register| {
+                if live.is_none_or(|live| live.is_live(site.header as usize, register)) {
+                    r.get(register)
+                } else {
+                    Value::UNDEFINED
+                }
+            }),
+    )
 }
 
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.

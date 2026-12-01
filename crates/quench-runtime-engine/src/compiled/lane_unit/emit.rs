@@ -23,13 +23,7 @@ impl Emitter {
     ) -> Option<()> {
         // Unit PCs of each instruction of the function, and past its last.
         let root = frame.is_none();
-        let mut flat = Vec::with_capacity(plan.code.len() + 1);
-        let mut at = self.unit.instructions.len() as u32;
-        for length in plan.lengths(root) {
-            flat.push(at);
-            at += length;
-        }
-        flat.push(at);
+        let flat = self.flat_pcs(plan, root);
         let target_of = |target: u32| flat.get(target as usize).copied();
         let register = |register: Register| base + register;
         for (pc, (instruction, calls)) in plan.code.iter().copied().zip(&plan.calls).enumerate() {
@@ -41,82 +35,22 @@ impl Emitter {
                 },
             };
             if !calls.is_empty() {
-                // A returning call's callee completes what makes the call: an inlined callee
-                // completes the call that inlined it, so its result and continuation pass
-                // through; the caller uses its original final Return so SourcePc recovery
-                // can never execute an already-completed Call again.
-                let returns = instruction.returns_from_frame();
-                let (call_result, call_continuation) = match (returns, root) {
-                    (true, false) => (result, continuation),
-                    (true, true) => {
-                        let terminal = terminal_return(&plan.code)?;
-                        (register(plan.code[terminal].register_a()), flat[terminal])
-                    }
-                    (false, _) => (register(instruction.result_register()), flat[pc + 1]),
-                };
-                let keeps = plan.keeps_call(pc, root);
-                for (alternative, call) in calls.iter().enumerate() {
-                    let index = self.unit.frames.len();
-                    let marker = self.unit.instructions.len();
-                    self.unit.markers.push(marker);
-                    let callee_base = Register::try_from(call.base).ok()?;
-                    let next = (alternative + 1 < calls.len() + usize::from(keeps))
-                        .then(|| marker + 1 + call.plan.length(false) as usize);
-                    let frame_record = InlinedCall {
-                        recovery: call.recovery,
-                        parent: frame,
-                        call: pc as u32,
-                        target: call.target,
-                        callee_register: register(instruction.register_b()),
-                        callee_entry_word: None,
-                        receiver: register(instruction.register_c()),
-                        window: register(ImmediateLayout::call_window_base(instruction.imm())),
-                        arguments: ImmediateLayout::argument_count(instruction.imm()),
-                        result: (!returns).then_some(call_result),
-                        base: callee_base,
-                        registers: call.registers,
-                        alternative: next,
-                        function_call: plan.through_call[pc]
-                            .map(|(native, through)| (register(native), through)),
-                    };
-                    self.unit.frames.push(frame_record);
-                    // The marker: the call's guards and bindings (`Lowering::inline_call`); a
-                    // callee other than this frame's goes to the next alternative, and past the
-                    // last leaves at the call itself, before any of its effects.
-                    self.unit
-                        .instructions
-                        .push(super::super::meaning_compiled::nop_record());
-                    self.unit.origins.push(origin);
-                    self.emit(
-                        &call.plan,
-                        Some(index),
-                        callee_base,
-                        frame_record.receiver,
-                        call_result,
-                        call_continuation,
-                    )?;
-                }
-                self.unit.instructions.extend(keeps.then_some(instruction));
-                self.unit.origins.extend(keeps.then_some(origin));
+                self.emit_call(
+                    plan,
+                    frame,
+                    pc,
+                    instruction,
+                    calls,
+                    origin,
+                    base,
+                    &flat,
+                    result,
+                    continuation,
+                )?;
                 continue;
             }
             if root {
-                // A caller instruction keeps its registers; a jump goes to its target's unit PC.
-                let retargeted = if instruction.op().immediate_role()
-                    == quench_runtime::bytecode::ImmediateRole::JumpTarget
-                {
-                    WideInstruction::new(
-                        instruction.op(),
-                        instruction.a(),
-                        instruction.b(),
-                        instruction.c(),
-                        target_of(instruction.imm())?,
-                    )
-                } else {
-                    instruction
-                };
-                self.unit.instructions.push(retargeted);
-                self.unit.origins.push(origin);
+                self.emit_caller_instruction(instruction, origin, &target_of)?;
                 continue;
             }
             self.emit_inlined(
@@ -132,6 +66,202 @@ impl Emitter {
         Some(())
     }
 
+    fn emit_caller_instruction(
+        &mut self,
+        instruction: WideInstruction,
+        origin: Origin,
+        target_of: &dyn Fn(u32) -> Option<u32>,
+    ) -> Option<()> {
+        // A caller instruction keeps its registers; a jump goes to its target's unit PC.
+        let retargeted = if instruction.op().immediate_role()
+            == quench_runtime::bytecode::ImmediateRole::JumpTarget
+        {
+            WideInstruction::new(
+                instruction.op(),
+                instruction.a(),
+                instruction.b(),
+                instruction.c(),
+                target_of(instruction.imm())?,
+            )
+        } else {
+            instruction
+        };
+        self.unit.instructions.push(retargeted);
+        self.unit.origins.push(origin);
+        Some(())
+    }
+
+    /// The unit PC of each instruction of `plan`, and of the position past its last.
+    fn flat_pcs(&self, plan: &Plan, root: bool) -> Vec<u32> {
+        let mut flat = Vec::with_capacity(plan.code.len() + 1);
+        let mut at = self.unit.instructions.len() as u32;
+        for length in plan.lengths(root) {
+            flat.push(at);
+            at += length;
+        }
+        flat.push(at);
+        flat
+    }
+
+    /// Emits the call at `pc` (`instruction`) with its inlined `calls` alternatives, then the
+    /// call's own instruction where it keeps one.
+    fn emit_call(
+        &mut self,
+        plan: &Plan,
+        frame: Option<usize>,
+        pc: usize,
+        instruction: WideInstruction,
+        calls: &[InlinedPlan],
+        origin: Origin,
+        base: Register,
+        flat: &[u32],
+        result: Register,
+        continuation: u32,
+    ) -> Option<()> {
+        let root = frame.is_none();
+        // A returning call's callee completes what makes the call: an inlined callee
+        // completes the call that inlined it, so its result and continuation pass
+        // through; the caller uses its original final Return so SourcePc recovery
+        // can never execute an already-completed Call again.
+        let (call_result, call_continuation) = Self::call_completion(
+            plan,
+            pc,
+            instruction,
+            base,
+            flat,
+            result,
+            continuation,
+            root,
+        )?;
+        let keeps = plan.keeps_call(pc, root);
+        for (alternative, call) in calls.iter().enumerate() {
+            let more = alternative + 1 < calls.len() + usize::from(keeps);
+            self.push_inlined_alternative(
+                plan,
+                frame,
+                pc,
+                instruction,
+                origin,
+                base,
+                call,
+                more,
+                call_result,
+                call_continuation,
+            )?;
+        }
+        self.unit.instructions.extend(keeps.then_some(instruction));
+        self.unit.origins.extend(keeps.then_some(origin));
+        Some(())
+    }
+
+    /// Pushes the inlined alternative `call` of the call at `pc`: its frame record, its marker and
+    /// its unit, emitted from `call.plan`. `more` says a later alternative follows it.
+    fn push_inlined_alternative(
+        &mut self,
+        plan: &Plan,
+        frame: Option<usize>,
+        pc: usize,
+        instruction: WideInstruction,
+        origin: Origin,
+        base: Register,
+        call: &InlinedPlan,
+        more: bool,
+        call_result: Register,
+        call_continuation: u32,
+    ) -> Option<()> {
+        let index = self.unit.frames.len();
+        let marker = self.unit.instructions.len();
+        self.unit.markers.push(marker);
+        let callee_base = Register::try_from(call.base).ok()?;
+        let next = more.then(|| marker + 1 + call.plan.length(false) as usize);
+        let frame_record = Self::inlined_call_record(
+            plan,
+            frame,
+            pc,
+            instruction,
+            call,
+            base,
+            call_result,
+            callee_base,
+            next,
+        );
+        self.unit.frames.push(frame_record);
+        // The marker: the call's guards and bindings (`Lowering::inline_call`); a
+        // callee other than this frame's goes to the next alternative, and past the
+        // last leaves at the call itself, before any of its effects.
+        self.unit
+            .instructions
+            .push(super::super::meaning_compiled::nop_record());
+        self.unit.origins.push(origin);
+        self.emit(
+            &call.plan,
+            Some(index),
+            callee_base,
+            frame_record.receiver,
+            call_result,
+            call_continuation,
+        )?;
+        Some(())
+    }
+
+    /// The frame record of the inlined alternative `call` of the call at `pc`: its unit starts
+    /// at `callee_base`, and its completions move to `call_result`.
+    fn inlined_call_record(
+        plan: &Plan,
+        frame: Option<usize>,
+        pc: usize,
+        instruction: WideInstruction,
+        call: &InlinedPlan,
+        base: Register,
+        call_result: Register,
+        callee_base: Register,
+        next: Option<usize>,
+    ) -> InlinedCall {
+        let returns = instruction.returns_from_frame();
+        let register = |register: Register| base + register;
+        InlinedCall {
+            recovery: call.recovery,
+            parent: frame,
+            call: pc as u32,
+            target: call.target,
+            callee_register: register(instruction.register_b()),
+            callee_entry_word: None,
+            receiver: register(instruction.register_c()),
+            window: register(ImmediateLayout::call_window_base(instruction.imm())),
+            arguments: ImmediateLayout::argument_count(instruction.imm()),
+            result: (!returns).then_some(call_result),
+            base: callee_base,
+            registers: call.registers,
+            alternative: next,
+            function_call: plan.through_call[pc]
+                .map(|(native, through)| (register(native), through)),
+        }
+    }
+
+    /// The register and continuation the completions of the call at `pc` move to: the caller's
+    /// own `result` and `continuation` for an inlined callee that returns, else the call's result
+    /// register and the next instruction.
+    fn call_completion(
+        plan: &Plan,
+        pc: usize,
+        instruction: WideInstruction,
+        base: Register,
+        flat: &[u32],
+        result: Register,
+        continuation: u32,
+        root: bool,
+    ) -> Option<(Register, u32)> {
+        let register = |register: Register| base + register;
+        let returns = instruction.returns_from_frame();
+        Some(match (returns, root) {
+            (true, false) => (result, continuation),
+            (true, true) => {
+                let terminal = terminal_return(&plan.code)?;
+                (register(plan.code[terminal].register_a()), flat[terminal])
+            }
+            (false, _) => (register(instruction.result_register()), flat[pc + 1]),
+        })
+    }
     /// An inlined callee's instruction as its caller's unit holds it (`unfold::into`): registers renamed to the
     /// callee's `base`, its `this` read from `receiver`, and its completions moved to `result` and jumped to
     /// `continuation`. An exit-only operation and a nested field lookup keep the operands the lowering reads in place

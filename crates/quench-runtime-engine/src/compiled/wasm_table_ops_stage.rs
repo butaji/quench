@@ -52,9 +52,32 @@ pub(crate) unsafe extern "C" fn table_op_callout(
     let vm = unsafe { &mut *context.vm.cast::<Vm>() };
     let environment = context.env;
     let memory = context.memory;
+    let result = table_op_result(vm, environment, memory, request, a, b, c, value);
+    match result {
+        Ok(word) => {
+            // SAFETY: the emitted code gives `out` a stack word of its own for this call.
+            unsafe { *out = word };
+            0
+        }
+        Err(error) => finish_callout(context, Ok(Err(error))),
+    }
+}
+
+/// The result of the table or segment operation `request` on `vm`, with its operands from the
+/// instance's `environment` and `memory` and the words `a`, `b`, `c` and `value` (`table_op_callout`).
+fn table_op_result(
+    vm: &mut Vm,
+    environment: super::Value,
+    memory: super::Value,
+    request: u64,
+    a: u64,
+    b: u64,
+    c: u64,
+    value: super::Value,
+) -> Result<u64, super::JsError> {
     let first = (request >> REQUEST_IMM_SHIFT) & REQUEST_OPERAND_MASK;
     let second = (request >> REQUEST_SECOND_SHIFT) & REQUEST_OPERAND_MASK;
-    let result: Result<u64, super::JsError> = match TableOp::from_tag(request & TABLE_TAG_MASK) {
+    match TableOp::from_tag(request & TABLE_TAG_MASK) {
         None => Err(super::JsError::validation(
             "invalid Wasm table operation".into(),
         )),
@@ -73,14 +96,6 @@ pub(crate) unsafe extern "C" fn table_op_callout(
             };
             vm.wasm_table_op(op, tables, [a, b, c], value)
         }
-    };
-    match result {
-        Ok(word) => {
-            // SAFETY: the emitted code gives `out` a stack word of its own for this call.
-            unsafe { *out = word };
-            0
-        }
-        Err(error) => finish_callout(context, Ok(Err(error))),
     }
 }
 

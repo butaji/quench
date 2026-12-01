@@ -99,10 +99,51 @@ pub(crate) fn push_construction_frame(
     }
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
+    let call_pc = record_construct_call(cx, ip, vm, frame);
+    let (pushed, caller_program) = push_constructor_frame(
+        cx,
+        vm,
+        (program, id, env),
+        (callee, new_target),
+        this,
+        arguments,
+    );
+    match pushed {
+        Ok(call_guard) => enter_pushed_constructor(
+            cx,
+            pending_constructor(frame, call_pc, i, completion, call_guard, caller_program),
+        ),
+        Err(error) => {
+            fail_construction(cx, vm, caller_program, error);
+            exit(ip)
+        }
+    }
+}
+
+/// Records the construction in its caller frame `frame` (resuming after its call record at `ip`),
+/// and gives that call's PC.
+fn record_construct_call(cx: *mut LaneContext, ip: Ip, vm: &mut Vm, frame: usize) -> usize {
     // SAFETY: the call record lies in the running view.
     let call_pc = unsafe { record_pc(cx, ip) } as usize;
     vm.frames[frame].pc = call_pc + 1;
     vm.frames[frame].pc_is_resume = true;
+    call_pc
+}
+
+/// Pushes the constructor frame of function `id` of `program` for `callee` (`new_target`) on `this`,
+/// with the program entered when it is not the running one. Gives the push's result and the caller's
+/// program to leave after it.
+fn push_constructor_frame(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    (program, id, env): (ProgramId, u32, Value),
+    (callee, new_target): (Value, Value),
+    this: Value,
+    arguments: *const [Value],
+) -> (
+    Result<quench_runtime::stack::GuestCallGuard, JsError>,
+    Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
+) {
     vm.set_construct_target(Some(quench_runtime::vm::activation::ConstructionTarget {
         callee,
         new_target,
@@ -122,28 +163,41 @@ pub(crate) fn push_construction_frame(
         CallContext::user_function(id, callee),
     );
     vm.set_construct_target(None);
-    match pushed {
-        Ok(call_guard) => enter_pushed_constructor(
-            cx,
-            PendingGeneralCall {
-                caller: frame,
-                caller_cursor: None,
-                call_pc: call_pc as u32,
-                destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
-                completion,
-                returns: i.a & quench_runtime::bytecode::RETURN_REGISTER != 0,
-                call_guard: Some(call_guard),
-                caller_program,
-            },
-        ),
-        Err(error) => {
-            if let Some(saved) = caller_program {
-                leave_callee_program(cx, saved);
-            }
-            vm.lane_completion.raise(error);
-            exit(ip)
-        }
+    (pushed, caller_program)
+}
+
+/// The general call a pushed constructor leaves pending for its caller frame `frame`, at `call_pc`.
+fn pending_constructor(
+    frame: usize,
+    call_pc: usize,
+    i: &LaneInstruction,
+    completion: CallCompletion,
+    call_guard: quench_runtime::stack::GuestCallGuard,
+    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
+) -> PendingGeneralCall {
+    PendingGeneralCall {
+        caller: frame,
+        caller_cursor: None,
+        call_pc: call_pc as u32,
+        destination: i.a & quench_runtime::bytecode::REGISTER_MASK,
+        completion,
+        returns: i.a & quench_runtime::bytecode::RETURN_REGISTER != 0,
+        call_guard: Some(call_guard),
+        caller_program,
     }
+}
+
+/// Leaves the program a constructor push that failed entered, and raises its `error` for the lane.
+fn fail_construction(
+    cx: *mut LaneContext,
+    vm: &mut Vm,
+    caller_program: Option<quench_runtime::vm::dispatch_frame::SavedProgram>,
+    error: JsError,
+) {
+    if let Some(saved) = caller_program {
+        leave_callee_program(cx, saved);
+    }
+    vm.lane_completion.raise(error);
 }
 
 /// The lane going on in the constructor's frame `push_construction_frame` pushed, above its

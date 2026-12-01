@@ -312,16 +312,7 @@ impl Emitter<'_, '_> {
     ) {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let (address, id) = match checked {
-            Some(checked) => (checked.address, checked.id),
-            None => {
-                let address = self.table_row(words, row);
-                (
-                    address,
-                    self.load_word(Width::I32, flags, address, TableTarget::SIGNATURE),
-                )
-            }
-        };
+        let (address, id) = self.row_address(words, row, checked);
         let wanted = self.constant(Width::I32, expected.word() as i64);
         let same_signature = self.operate(Binary::Equal, Width::I32, id, wanted);
         let builder = &mut self.body.core.builder;
@@ -349,6 +340,50 @@ impl Emitter<'_, '_> {
         let running = self.load_word(Width::I64, flags, context, CONTEXT_INSTANCE);
         let mine = self.operate(Binary::Equal, Width::I64, instance, running);
         self.branch_if(mine, (local, &[]), (foreign, &[]));
+        self.native_local_call(local, body, instruction, signature, done, native_tail);
+        self.native_foreign_call(
+            foreign,
+            instance,
+            address,
+            instruction,
+            signature,
+            (slow, done),
+        );
+    }
+
+    /// The row's address and signature word: the planned `checked` row, or the row `words` and
+    /// `row` name.
+    fn row_address(
+        &mut self,
+        words: ir::Value,
+        row: ir::Value,
+        checked: Option<CheckedRow>,
+    ) -> (ir::Value, ir::Value) {
+        let flags = MemFlagsData::trusted();
+        let (address, id) = match checked {
+            Some(checked) => (checked.address, checked.id),
+            None => {
+                let address = self.table_row(words, row);
+                (
+                    address,
+                    self.load_word(Width::I32, flags, address, TableTarget::SIGNATURE),
+                )
+            }
+        };
+        (address, id)
+    }
+
+    /// The call of a body in this instance: the row's compiled body, with its arguments read from
+    /// the call window (`native_tail`: a tail call).
+    fn native_local_call(
+        &mut self,
+        local: ir::Block,
+        body: quench_runtime::staged::machine::CallTarget<ir::Value>,
+        instruction: WideInstruction,
+        signature: &quench_runtime::WasmSignature,
+        done: ir::Block,
+        native_tail: bool,
+    ) {
         self.enter(local);
         let window = instruction.call_window();
         let arguments: Vec<ir::Value> = signature
@@ -368,8 +403,21 @@ impl Emitter<'_, '_> {
                 self.call_body_values(body, signature, &arguments, (self.base, length));
             self.goto(done, &[status, bits]);
         }
+    }
+
+    /// The call of a row's entry in another instance, switched to through its foreign call.
+    fn native_foreign_call(
+        &mut self,
+        foreign: ir::Block,
+        instance: ir::Value,
+        address: ir::Value,
+        instruction: WideInstruction,
+        signature: &quench_runtime::WasmSignature,
+        (slow, done): (ir::Block, ir::Block),
+    ) {
         self.body.core.builder.set_cold_block(foreign);
         self.enter(foreign);
+        let flags = MemFlagsData::trusted();
         let entry = self.load_word(Width::I32, flags, address, TableTarget::ENTRY);
         let entry = self.convert(Conversion::ExtendI32Unsigned, entry);
         let buffers = self.spill_arguments(instruction, signature);

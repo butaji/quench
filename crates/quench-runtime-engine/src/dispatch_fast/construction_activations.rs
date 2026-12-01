@@ -388,16 +388,6 @@ pub(super) fn forwarded_resolution(
     apply: Value,
 ) -> Option<ForwardedResolution> {
     let plan = holding_construct_plan(vm, callee).filter(|plan| plan.fields == 0)?;
-    let data_slot = |owner: &quench_runtime::tier_surface::Object, atom| {
-        let shape = owner.shape();
-        if vm.shape_is_dictionary(shape) {
-            return None;
-        }
-        let slot = vm.shape_slot(shape, atom)?;
-        // SAFETY: the slot exists in the non-dictionary shape that names it.
-        let value = unsafe { vm.heap_reads().property_get_shaped(owner, slot) }?;
-        (!value.is_deleted()).then_some((u16::try_from(slot).ok()?, value))
-    };
     let data = |owner: Value, atom, slot: usize| {
         let key = quench_runtime::vm::PropertyKey::string(atom);
         vm.property_attributes(owner, key)
@@ -410,13 +400,13 @@ pub(super) fn forwarded_resolution(
         return None;
     }
     let prototype = vm.heap_reads().object_record(plan.prototype)?;
-    let (method_slot, found) = data_slot(prototype, method.method.0)?;
+    let (method_slot, found) = data_slot(vm, prototype, method.method.0)?;
     let FunctionRecord { object, .. } = vm.function_record(function)?;
     if found != function || vm.shape_slot(object.shape(), method.apply.0).is_some() {
         return None;
     }
     let apply_holder = object.proto();
-    let (apply_slot, found) = data_slot(vm.heap_reads().object(apply_holder)?, method.apply.0)?;
+    let (apply_slot, found) = data_slot(vm, vm.heap_reads().object(apply_holder)?, method.apply.0)?;
     (found == apply
         && data(plan.prototype, method.method.0, usize::from(method_slot))
         && data(apply_holder, method.apply.0, usize::from(apply_slot)))
@@ -425,6 +415,22 @@ pub(super) fn forwarded_resolution(
         apply_holder,
         initializer: None,
     })
+}
+
+/// The data slot of `owner`'s property `atom` in its non-dictionary shape, with the value it holds.
+fn data_slot(
+    vm: &Vm,
+    owner: &quench_runtime::tier_surface::Object,
+    atom: quench_runtime::bytecode::Atom,
+) -> Option<(u16, Value)> {
+    let shape = owner.shape();
+    if vm.shape_is_dictionary(shape) {
+        return None;
+    }
+    let slot = vm.shape_slot(shape, atom)?;
+    // SAFETY: the slot exists in the non-dictionary shape that names it.
+    let value = unsafe { vm.heap_reads().property_get_shaped(owner, slot) }?;
+    (!value.is_deleted()).then_some((u16::try_from(slot).ok()?, value))
 }
 
 /// The method a forwarding constructor's construction activates, from `callee`'s plan's
