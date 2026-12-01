@@ -229,53 +229,125 @@ fn webs(
     let Some(live_in) = live_in_nodes(&live[..count], registers, &mut classes) else {
         return RawWebs::default();
     };
-    // The entry writes Values: parameters and initial registers.
+    box_entry_values(&mut classes, &live_in);
+    let wide_group = wide_groups(
+        function,
+        &instructions,
+        transfers,
+        live,
+        &live_in,
+        &mut classes,
+        constant_neutral,
+        returns_wide,
+        rewritten,
+        registers,
+    );
+    raw_results(&wide_group, &live_in, live, &mut classes, registers)
+}
+
+/// The entry writes Values: every live-in node at the entry is boxed.
+fn box_entry_values(classes: &mut Classes, live_in: &[Vec<Option<u32>>]) {
     if let Some(entry) = live_in.first() {
         for node in entry.iter().flatten() {
             classes.mark_boxed(*node);
         }
     }
+}
+
+/// The wide group of each instruction that has one, by pc, after every instruction's share of the
+/// webs.
+fn wide_groups(
+    function: &Function,
+    instructions: &[WideInstruction],
+    transfers: &[(RegisterSet, RegisterSet)],
+    live: &[RegisterSet],
+    live_in: &[Vec<Option<u32>>],
+    classes: &mut Classes,
+    constant_neutral: &dyn Fn(usize) -> bool,
+    returns_wide: bool,
+    rewritten: bool,
+    registers: usize,
+) -> Vec<Option<u32>> {
     let successors = Successors::of_code(function);
-    let mut wide_group: Vec<Option<u32>> = vec![None; count];
+    let mut wide_group: Vec<Option<u32>> = vec![None; instructions.len()];
     // Each definition's node by register, for the instruction at hand: cleared after it, so a pc costs its members alone.
     let mut defined: Vec<Option<u32>> = vec![None; registers];
     for (pc, instruction) in instructions.iter().enumerate() {
-        let (uses, definitions) = transfers[pc];
-        let roles = roles(*instruction, constant_neutral, returns_wide, rewritten);
-        flow_nodes(
-            &mut classes,
+        let group = web_step(
+            classes,
             &mut defined,
-            &live_in,
+            live_in,
             live,
             &successors,
             pc,
-            definitions,
+            *instruction,
+            transfers[pc],
+            constant_neutral,
+            returns_wide,
+            rewritten,
             registers,
         );
-        let (covered_uses, covered_definitions, group) =
-            role_coverage(&mut classes, &defined, &live_in[pc], &roles, definitions);
         if let Some(group) = group {
             wide_group[pc] = Some(group);
         }
-        // Every other register the instruction touches, it touches boxed.
-        mark_uncovered(
-            &mut classes,
-            &defined,
-            &live_in[pc],
-            (uses, definitions),
-            (covered_uses, covered_definitions),
-            registers,
-        );
-        for register in definitions
-            .members()
-            .take_while(|&register| register < registers)
-        {
-            defined[register] = None;
-        }
     }
-    raw_results(&wide_group, &live_in, live, &mut classes, registers)
+    wide_group
 }
 
+/// One instruction's share of the webs: its definitions flow on, its roles join their nodes, and
+/// what they leave uncovered is boxed. Returns its wide group, if it has one.
+fn web_step(
+    classes: &mut Classes,
+    defined: &mut [Option<u32>],
+    live_in: &[Vec<Option<u32>>],
+    live: &[RegisterSet],
+    successors: &Successors,
+    pc: usize,
+    instruction: WideInstruction,
+    (uses, definitions): (RegisterSet, RegisterSet),
+    constant_neutral: &dyn Fn(usize) -> bool,
+    returns_wide: bool,
+    rewritten: bool,
+    registers: usize,
+) -> Option<u32> {
+    let roles = roles(instruction, constant_neutral, returns_wide, rewritten);
+    flow_nodes(
+        classes,
+        defined,
+        live_in,
+        live,
+        successors,
+        pc,
+        definitions,
+        registers,
+    );
+    let (covered_uses, covered_definitions, group) =
+        role_coverage(classes, defined, &live_in[pc], &roles, definitions);
+    // Every other register the instruction touches, it touches boxed.
+    mark_uncovered(
+        classes,
+        defined,
+        &live_in[pc],
+        (uses, definitions),
+        (covered_uses, covered_definitions),
+        registers,
+    );
+    clear_definitions(defined, definitions, registers);
+    group
+}
+
+/// Clears the nodes of the registers an instruction defines, after it.
+fn clear_definitions(defined: &mut [Option<u32>], definitions: RegisterSet, registers: usize) {
+    for register in definitions
+        .members()
+        .take_while(|&register| register < registers)
+    {
+        defined[register] = None;
+    }
+}
+
+/// One instruction's share of the webs: its definitions flow on, its roles join their nodes, and
+/// what they leave uncovered is boxed. Returns its wide group, if it has one.
 /// The live-in node of each register at each of the first `live.len()` pcs, a fresh node per
 /// register live there; None once the classes outgrow `NODE_BUDGET`.
 fn live_in_nodes(
