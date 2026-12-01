@@ -237,16 +237,7 @@ fn guessed_holder_load(
     else {
         return None;
     };
-    let receiver = ShapeRecipe {
-        prototype: Some(prototype),
-        constructor: Some(constructor),
-        fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect(),
-    };
-    let holder = ShapeRecipe {
-        prototype: Some(prototype),
-        constructor: None,
-        fields: Box::new([(atom, 0)]),
-    };
+    let (receiver, holder) = holder_recipes(prototype, constructor, &fields, atom);
     let symbolic = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
     let receiver = symbols
         .guard_shape(receiver, 0, GuardAccess::Inherited)
@@ -267,6 +258,25 @@ fn guessed_holder_load(
         formed: None,
         holder_id: None,
     })
+}
+
+fn holder_recipes(
+    prototype: u32,
+    constructor: u32,
+    fields: &[u32],
+    atom: u32,
+) -> (ShapeRecipe, ShapeRecipe) {
+    let receiver = ShapeRecipe {
+        prototype: Some(prototype),
+        constructor: Some(constructor),
+        fields: fields.iter().map(|atom| (*atom, ADDED_FIELD)).collect(),
+    };
+    let holder = ShapeRecipe {
+        prototype: Some(prototype),
+        constructor: None,
+        fields: Box::new([(atom, 0)]),
+    };
+    (receiver, holder)
 }
 
 /// The load of `slot` of the shape a construction of `function` makes, its guard named by symbol:
