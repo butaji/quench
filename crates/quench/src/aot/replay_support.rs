@@ -39,6 +39,10 @@ mod number_text;
 #[path = "../../../quench-runtime/src/staged/fdlibm_exponential.rs"]
 #[allow(dead_code)]
 mod fdlibm_exponential;
+/// The engine's `toFixed` and `toPrecision` texts, which the edge rows write as they are.
+#[path = "../../../quench-runtime/src/number_format.rs"]
+#[allow(dead_code)]
+mod number_format;
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {

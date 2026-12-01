@@ -147,6 +147,85 @@ pub extern "C" fn quench_math_pow(base: f64, exponent: f64) -> f64 {
     super::fdlibm_exponential::power(base, exponent)
 }
 
+/// The longest shortest round-trip decimal of a binary64: 17 significant digits.
+const SHORTEST_DIGITS: usize = 17;
+
+/// `Number.prototype.toFixed(digits)` of `value` (`digits` in 0..=100, which the residual proved): the text in the
+/// arena, its length in `length`. A non-finite value or one of magnitude 1e21 or more writes `Number::toString`.
+///
+/// # Safety
+/// `length` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_number_fixed(value: f64, digits: i32, length: *mut usize) -> *const u8 {
+    let mut text = [0u8; super::number_format::FORMAT_BYTES];
+    let written = match value.is_finite() && value.abs() < super::number_format::FIXED_EXPONENTIAL_FROM {
+        true => super::number_format::fixed(value, digits as usize, &mut text),
+        false => to_string(value, &mut text),
+    };
+    // SAFETY: the caller's contract.
+    unsafe { arena_text(&text, written, length) }
+}
+
+/// `Number.prototype.toPrecision(digits)` of `value` (`digits` in 1..=100, which the residual proved): the text in
+/// the arena, its length in `length`. A non-finite value writes `Number::toString`.
+///
+/// # Safety
+/// `length` must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn quench_number_precision(
+    value: f64,
+    digits: i32,
+    length: *mut usize,
+) -> *const u8 {
+    let mut text = [0u8; super::number_format::FORMAT_BYTES];
+    let written = match value.is_finite() {
+        true => super::number_format::precision(value, digits as usize, &mut text),
+        false => to_string(value, &mut text),
+    };
+    // SAFETY: the caller's contract.
+    unsafe { arena_text(&text, written, length) }
+}
+
+/// `Number::toString` of a non-finite value, or of a finite one `toFixed` writes so (magnitude 1e21 or more, so its
+/// text is exponential): the fewest significant digits whose correctly rounded decimal reads back as the value
+/// (`toPrecision`'s text at that count, whose layout is `Number::toString`'s for such a magnitude).
+fn to_string(value: f64, text: &mut [u8; super::number_format::FORMAT_BYTES]) -> usize {
+    let words: &[u8] = match value {
+        value if value.is_nan() => b"NaN",
+        value if value == f64::INFINITY => b"Infinity",
+        value if value == f64::NEG_INFINITY => b"-Infinity",
+        value => {
+            let mut written = 0;
+            for digits in 1..=SHORTEST_DIGITS {
+                written = super::number_format::precision(value, digits, text);
+                if super::number_text::parse(text.get(..written).unwrap_or_default()) == value {
+                    break;
+                }
+            }
+            return written;
+        }
+    };
+    if let Some(head) = text.get_mut(..words.len()) {
+        head.copy_from_slice(words);
+    }
+    words.len()
+}
+
+/// Copies the first `written` bytes of `text` into the arena: their address, the count in `length`.
+///
+/// # Safety
+/// `length` must be writable.
+unsafe fn arena_text(text: &[u8], written: usize, length: *mut usize) -> *const u8 {
+    let bytes = text.get(..written).unwrap_or_default();
+    let copy = super::arena::quench_arena_allocate(bytes.len());
+    // SAFETY: the arena gives `bytes.len()` writable bytes at `copy`; `length` is the caller's.
+    unsafe {
+        core::ptr::copy_nonoverlapping(bytes.as_ptr(), copy, bytes.len());
+        *length = bytes.len();
+    }
+    copy
+}
+
 /// Appends the space `console.log` writes between its arguments.
 #[unsafe(no_mangle)]
 pub extern "C" fn quench_line_space() {
