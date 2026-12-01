@@ -119,6 +119,41 @@ impl Lowering<'_, '_> {
         state.proofs.homed.insert(usize::from(result));
     }
 
+    /// One call step of `site` at `record`: a direct call to `callee`, or the VM's call alone where `callee` is
+    /// `None`. The step's miss is a cold block of its own, which its VM call fills (`CallFrame::call_helper`).
+    fn call_step(
+        &mut self,
+        state: &mut State,
+        site: quench_runtime::staged::Invocation,
+        callee: Option<DirectSite<'_>>,
+        (record, completed, missed, raised): (u32, ir::Block, ir::Block, ir::Block),
+        (stop, leave, context, registers): (ir::Block, Leave, ir::Value, ir::Value),
+    ) {
+        use quench_runtime::staged::{CallOperation, Operation};
+        let miss = cold_block(&mut self.builder);
+        let call = CallSite {
+            callee,
+            record,
+            context,
+            registers,
+            completed,
+            returned: None,
+            missed,
+            raised,
+            stop,
+            leave,
+            initializing: None,
+        };
+        self.step_with(
+            state,
+            frame::Edges::ValueGuarded { miss },
+            Operation::Call(CallOperation::Site(site)),
+            StepWith {
+                site: Some(Site::Call(call)),
+                ..StepWith::default()
+            },
+        );
+    }
     /// A call of a register callee that one of `callees` may be (several direct candidates of the
     /// site): a chain of tests on the callee register, each leading to its candidate's direct call,
     /// and the last to a call by the VM alone. A test's candidate is the one its step guards again,
@@ -134,7 +169,6 @@ impl Lowering<'_, '_> {
         callees: &[&DirectCallee],
         (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
     ) {
-        use quench_runtime::staged::{CallOperation, Operation};
         let (stop, leave, context, registers) = (
             self.call_out_stop(),
             self.leave_site(),
@@ -162,54 +196,22 @@ impl Lowering<'_, '_> {
                 self.raw_compare_imm(Relation::Equal, word, callee.callee.to_bits() as i64);
             self.branch_if(matched, (arm, &[]), (next, &[]));
             self.builder.switch_to_block(arm);
-            let miss = cold_block(&mut self.builder);
-            let call = CallSite {
-                callee: Some(DirectSite::Owned(callee)),
-                record,
-                context,
-                registers,
-                completed,
-                returned: None,
-                missed,
-                raised,
-                stop,
-                leave,
-                initializing: None,
-            };
-            self.step_with(
+            self.call_step(
                 state,
-                frame::Edges::ValueGuarded { miss },
-                Operation::Call(CallOperation::Site(site)),
-                StepWith {
-                    site: Some(Site::Call(call)),
-                    ..StepWith::default()
-                },
+                site,
+                Some(DirectSite::Owned(callee)),
+                (record, completed, missed, raised),
+                (stop, leave, context, registers),
             );
         }
         // No candidate's identity: the VM's call alone, as a site with no direct entry makes it.
         self.builder.switch_to_block(fallback);
-        let miss = cold_block(&mut self.builder);
-        let call = CallSite {
-            callee: None,
-            record,
-            context,
-            registers,
-            completed,
-            returned: None,
-            missed,
-            raised,
-            stop,
-            leave,
-            initializing: None,
-        };
-        self.step_with(
+        self.call_step(
             state,
-            frame::Edges::ValueGuarded { miss },
-            Operation::Call(CallOperation::Site(site)),
-            StepWith {
-                site: Some(Site::Call(call)),
-                ..StepWith::default()
-            },
+            site,
+            None,
+            (record, completed, missed, raised),
+            (stop, leave, context, registers),
         );
     }
 
@@ -227,7 +229,6 @@ impl Lowering<'_, '_> {
         arms: &[ProvenCall],
         (completed, missed, raised): (ir::Block, ir::Block, ir::Block),
     ) {
-        use quench_runtime::staged::{CallOperation, Operation};
         let (stop, leave, context, registers) = (
             self.call_out_stop(),
             self.leave_site(),
@@ -265,55 +266,23 @@ impl Lowering<'_, '_> {
             let (taken, next) = (self.builder.create_block(), self.builder.create_block());
             self.branch_if(matched, (taken, &[]), (next, &[]));
             self.builder.switch_to_block(taken);
-            let miss = cold_block(&mut self.builder);
-            let call = CallSite {
-                callee: Some(DirectSite::Proven(arm)),
-                record,
-                context,
-                registers,
-                completed,
-                returned: None,
-                missed,
-                raised,
-                stop,
-                leave,
-                initializing: None,
-            };
-            self.step_with(
+            self.call_step(
                 state,
-                frame::Edges::ValueGuarded { miss },
-                Operation::Call(CallOperation::Site(site)),
-                StepWith {
-                    site: Some(Site::Call(call)),
-                    ..StepWith::default()
-                },
+                site,
+                Some(DirectSite::Proven(arm)),
+                (record, completed, missed, raised),
+                (stop, leave, context, registers),
             );
             self.builder.switch_to_block(next);
         }
         // The last arm's own identity guard is the chain's last test: its miss is the VM's call, which binds the record
         // of whichever function of the set it reaches (`rebind_ahead_call`), as a one-target call's miss does.
-        let miss = cold_block(&mut self.builder);
-        let call = CallSite {
-            callee: Some(DirectSite::Proven(last)),
-            record,
-            context,
-            registers,
-            completed,
-            returned: None,
-            missed,
-            raised,
-            stop,
-            leave,
-            initializing: None,
-        };
-        self.step_with(
+        self.call_step(
             state,
-            frame::Edges::ValueGuarded { miss },
-            Operation::Call(CallOperation::Site(site)),
-            StepWith {
-                site: Some(Site::Call(call)),
-                ..StepWith::default()
-            },
+            site,
+            Some(DirectSite::Proven(last)),
+            (record, completed, missed, raised),
+            (stop, leave, context, registers),
         );
     }
 
