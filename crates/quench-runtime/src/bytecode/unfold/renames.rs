@@ -1,0 +1,90 @@
+//! Renaming a callee instruction over the caller's registers, for the unfolding.
+
+use super::*;
+
+/// `instruction` with each register `register` renames, a `this` field base made the `this`
+/// register, and a jump target `target` renames; `None` for a field it cannot rename, or a
+/// register with flags.
+pub fn renamed(
+    instruction: WideInstruction,
+    register: &dyn Fn(Register) -> Register,
+    this: Register,
+    target: &dyn Fn(u32) -> Option<u32>,
+) -> Option<WideInstruction> {
+    let op = instruction.op();
+    let a = renamed_field(op, InstructionField::A, instruction.a(), register, this)?;
+    let b = renamed_field(op, InstructionField::B, instruction.b(), register, this)?;
+    let c = renamed_field(op, InstructionField::C, instruction.c(), register, this)?;
+    let imm = renamed_immediate(instruction, register, target)?;
+    Some(WideInstruction::new(op, a, b, c, imm))
+}
+
+/// The raw value of one field of `op` with its registers renamed; `None` when the field cannot be renamed.
+fn renamed_field(
+    op: Op,
+    field: InstructionField,
+    raw: u16,
+    register: &dyn Fn(Register) -> Register,
+    this: Register,
+) -> Option<u16> {
+    Some(match op.field_layout(field) {
+        FieldLayout::Unused
+        | FieldLayout::BooleanFlag
+        | FieldLayout::BinaryOperator
+        | FieldLayout::CacheSiteIndex
+        | FieldLayout::FieldLookupCacheSiteIndex => raw,
+        FieldLayout::ResultRegister
+        | FieldLayout::Register
+        | FieldLayout::WriteRegister
+        | FieldLayout::ReadWriteRegister => {
+            (raw <= Operand::PAYLOAD_MASK).then_some(())?;
+            register(raw)
+        }
+        FieldLayout::Operand | FieldLayout::NumericIndexOperand => {
+            let operand = Operand(raw);
+            match operand.kind()? {
+                OperandKind::Register => Operand::register(register(operand.payload())).0,
+                OperandKind::Constant => raw,
+                OperandKind::Field | OperandKind::Local => return None,
+            }
+        }
+        FieldLayout::FieldBase => {
+            let base = FieldBase(raw);
+            if base == FieldBase::THIS {
+                FieldBase::register(this).0
+            } else {
+                FieldBase::register(register(base.register_index()?)).0
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The immediate of `instruction` with its jump target or call window renamed.
+fn renamed_immediate(
+    instruction: WideInstruction,
+    register: &dyn Fn(Register) -> Register,
+    target: &dyn Fn(u32) -> Option<u32>,
+) -> Option<u32> {
+    let op = instruction.op();
+    Some(match op.immediate_role() {
+        ImmediateRole::JumpTarget => target(instruction.imm())?,
+        // A call's argument window renames as one block: each of its registers to the one after the base's rename.
+        _ if crate::staged::calls(op) => {
+            let imm = instruction.imm();
+            let base = ImmediateLayout::call_window_base(imm);
+            let count = ImmediateLayout::argument_count(imm);
+            let renamed_base = register(base);
+            (0..count)
+                .all(|offset| register(base + offset) == renamed_base + offset)
+                .then_some(())?;
+            ImmediateLayout::call_immediate(
+                renamed_base,
+                count,
+                ImmediateLayout::direct_eval(imm),
+                ImmediateLayout::parameter_eval(imm),
+            )
+        }
+        _ => instruction.imm(),
+    })
+}
