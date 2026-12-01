@@ -66,12 +66,7 @@ pub(super) fn listed(config: &Config) -> Result<Vec<String>, String> {
             .arg("--list")
             .env("QUENCH_DEV", "ir-mark"),
     )?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
+    let names = runner_names(&run.stdout);
     if run.success && !names.is_empty() {
         Ok(names)
     } else {
@@ -92,12 +87,7 @@ pub(super) fn measure_in(
     fs::create_dir_all(&scratch).map_err(|error| format!("{}: {error}", scratch.display()))?;
     let mut command = callgrind_command(config, mode, ops, &host, &scratch);
     let run = process::run(&mut command)?;
-    let names: Vec<String> = run
-        .stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
-        .map(str::to_owned)
-        .collect();
+    let names = runner_names(&run.stdout);
     if !run.success || names.is_empty() {
         return Err(format!(
             "{RUNNER} failed under callgrind\n{}",
@@ -126,6 +116,7 @@ pub(super) fn measure_in(
 }
 
 /// The valgrind command that runs the op runner under callgrind, dumping into `scratch`.
+/// The valgrind command that runs the op runner under callgrind, dumping into `scratch`.
 fn callgrind_command(
     config: &Config,
     mode: &str,
@@ -149,7 +140,14 @@ fn callgrind_command(
         .args(COLLECT.then_some("--expose-gc"))
         .arg(RUNNER)
         .arg(ITERATIONS.to_string())
-        .args(ops)
+        .args(ops);
+    runner_env(&mut command, mode, scratch);
+    command
+}
+
+/// The environment of one op runner process under callgrind.
+fn runner_env(command: &mut std::process::Command, mode: &str, scratch: &Path) {
+    command
         .env(
             "QUENCH_DEV",
             if mode == INTERPRETER {
@@ -166,7 +164,15 @@ fn callgrind_command(
         .env("QUENCH_COMPILE_CACHE", "")
         .env("QUENCH_STARTUP_SNAPSHOT", "off")
         .env("XDG_CACHE_HOME", scratch);
-    command
+}
+
+/// The `IRBUDGET` op names one runner process printed, in run order.
+fn runner_names(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix(LINE_PREFIX))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The count, split and records of the op at `index`, from the cheapest pair of its windows.
