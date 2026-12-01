@@ -96,39 +96,7 @@ fn shared_osr_compiles_strict_inequality_branches_for_null_and_undefined() {
 #[cfg(not(quench_profiled))]
 fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     crate::vm::tier_policy::force_admission();
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function classify(value) {
-            let total = 0;
-            let iteration = 0;
-            while (iteration < 8) {
-              switch (typeof value) {
-                case 'number': total += 1; break;
-                case 'object': total += 2; break;
-                case 'boolean': total += 3; break;
-                case 'undefined': total += 4; break;
-              }
-              iteration++;
-            }
-            return total;
-          }
-          let total = 0;
-          for (let call = 0; call < 200; call++) total += classify(call % 2 ? 17 : false);
-          print(total);
-          print(classify(null));
-          print(classify(undefined));
-          print(classify('heap string'));
-          print(classify({}));
-          print(classify(NaN));
-          print(classify(-0));
-          print(classify(true));
-          print(classify(1.25));
-          print(classify(Infinity));
-          print(classify(-Infinity));
-        "#,
-        "osr-typeof-switch-index.js",
-    ))
-    .unwrap();
+    let program = typeof_switch_program();
     let function_id = program
         .functions
         .iter()
@@ -174,10 +142,75 @@ fn shared_osr_compiles_typeof_switch_indices_and_falls_back_for_heap_values() {
     );
 }
 
+fn typeof_switch_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
+          function classify(value) {
+            let total = 0;
+            let iteration = 0;
+            while (iteration < 8) {
+              switch (typeof value) {
+                case 'number': total += 1; break;
+                case 'object': total += 2; break;
+                case 'boolean': total += 3; break;
+                case 'undefined': total += 4; break;
+              }
+              iteration++;
+            }
+            return total;
+          }
+          let total = 0;
+          for (let call = 0; call < 200; call++) total += classify(call % 2 ? 17 : false);
+          print(total);
+          print(classify(null));
+          print(classify(undefined));
+          print(classify('heap string'));
+          print(classify({}));
+          print(classify(NaN));
+          print(classify(-0));
+          print(classify(true));
+          print(classify(1.25));
+          print(classify(Infinity));
+          print(classify(-Infinity));
+        "#,
+        "osr-typeof-switch-index.js",
+    ))
+    .unwrap();
+    program
+}
+
 #[test]
 #[cfg(not(quench_profiled))]
 fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics() {
     crate::vm::tier_policy::force_admission();
+    let program = tagged_number_equality_program();
+    let function_id = function_index_named(&program, "classify");
+    let interpreted = Rc::new(RefCell::new(Vec::new()));
+    Vm::new(TestHost::writing_to(interpreted.clone()))
+        .execute(&program)
+        .unwrap();
+    assert_eq!(
+        interpreted.borrow().as_slice(),
+        ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]
+    );
+
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.programs.disable_js_entry_specializations();
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    vm.programs.enable_js_jit_diagnostics();
+    vm.execute(&program).unwrap();
+    assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
+    let diagnostics = main_osr(&vm, function_id);
+    assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
+    assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics.exits, 0,
+        "strict comparisons must not coerce or exit: {diagnostics:?}"
+    );
+}
+
+fn tagged_number_equality_program() -> crate::ResidualProgram {
     let program = Engine::compile(crate::ExecutionRequest::script(
         r#"
           function classify(value) {
@@ -206,30 +239,7 @@ fn shared_osr_tagged_number_equality_keeps_boolean_negation_and_number_semantics
         "osr-tagged-number-equality.js",
     ))
     .unwrap();
-    let function_id = function_index_named(&program, "classify");
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(
-        interpreted.borrow().as_slice(),
-        ["8", "8", "16", "16", "16", "16", "16", "816", "16", "16"]
-    );
-
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.programs.disable_js_entry_specializations();
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    vm.programs.enable_js_jit_diagnostics();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), interpreted.borrow().as_slice());
-    let diagnostics = main_osr(&vm, function_id);
-    assert_eq!(diagnostics.currently_compiled_sites, 1, "{diagnostics:?}");
-    assert!(diagnostics.native_region_runs > 0, "{diagnostics:?}");
-    assert_eq!(
-        diagnostics.exits, 0,
-        "strict comparisons must not coerce or exit: {diagnostics:?}"
-    );
+    program
 }
 
 #[test]

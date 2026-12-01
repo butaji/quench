@@ -138,7 +138,15 @@ fn js_jit_compiles_pure_numeric_loops_with_backedge_polls() {
 /// The pure numeric loops program with backedge polls.
 fn numeric_loop_program() -> crate::ResidualProgram {
     let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
+        numeric_loop_source(),
+        "js-jit-numeric-loop.js",
+    ))
+    .unwrap();
+    program
+}
+
+fn numeric_loop_source() -> &'static str {
+    r#"
           function sumTo(limit) {
             let sum = 0;
             let index = 0;
@@ -170,11 +178,7 @@ fn numeric_loop_program() -> crate::ResidualProgram {
           if (capacity(-4294967297) !== 0 || capacity(-1) !== 0 || capacity(-Number.MAX_VALUE) !== 1) {
             throw Error('bitwise modulo conversion');
           }
-        "#,
-        "js-jit-numeric-loop.js",
-    ))
-    .unwrap();
-    program
+        "#
 }
 
 #[test]

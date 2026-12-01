@@ -191,6 +191,21 @@ fn walk_list_at_safepoints(
     ];
     operators.extend(walk);
     operators.extend([Operator::LocalGet { local_index: 2 }, Operator::End]);
+    let module = lower_walk_list_module(name, operators);
+    let mut vm = Vm::new(crate::SystemHost);
+    let instance = vm.instantiate_wasm_module(&module).unwrap();
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    vm.set_execution_mode(crate::ExecutionMode::Compiled);
+    // Selective mode: no eager artifact.
+    vm.programs.set_compiled(program, None);
+    vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(nodes)])
+        .unwrap()
+}
+
+fn lower_walk_list_module(name: &str, operators: Vec<Operator<'static>>) -> crate::WasmModule {
     let module = crate::Engine::lower_wasm_module_with_state(
         name,
         [crate::WasmFunctionBody {
@@ -216,17 +231,7 @@ fn walk_list_at_safepoints(
         &[],
     )
     .unwrap();
-    let mut vm = Vm::new(crate::SystemHost);
-    let instance = vm.instantiate_wasm_module(&module).unwrap();
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    vm.set_execution_mode(crate::ExecutionMode::Compiled);
-    // Selective mode: no eager artifact.
-    vm.programs.set_compiled(program, None);
-    vm.invoke_wasm(&instance, 0, &[crate::WasmValue::I32(nodes)])
-        .unwrap()
+    module
 }
 
 const WALK_MEMARG: wasmparser::MemArg = wasmparser::MemArg {

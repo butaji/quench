@@ -159,12 +159,7 @@ fn proxy_mutations_root_fresh_operands_and_restore_scopes() {
                     let proto_handle = vm.heap.weak_handle(proto);
                     let roots = vm.heap.root_count_for_test();
                     let calls = vm.active_call_roots.len();
-                    let native = match (reflect, prototype) {
-                        (false, false) => Native::ObjectPreventExtensions,
-                        (false, true) => Native::ObjectSetPrototypeOf,
-                        (true, false) => Native::ReflectPreventExtensions,
-                        (true, true) => Native::ReflectSetPrototypeOf,
-                    };
+                    let native = proxy_mutation_native(reflect, prototype);
                     let args = if prototype {
                         vec![target, proto]
                     } else {
@@ -236,6 +231,16 @@ fn proxy_mutations_root_fresh_operands_and_restore_scopes() {
             }
         }
     }
+}
+
+fn proxy_mutation_native(reflect: bool, prototype: bool) -> Native {
+    let native = match (reflect, prototype) {
+        (false, false) => Native::ObjectPreventExtensions,
+        (false, true) => Native::ObjectSetPrototypeOf,
+        (true, false) => Native::ReflectPreventExtensions,
+        (true, true) => Native::ReflectSetPrototypeOf,
+    };
+    native
 }
 
 #[test]

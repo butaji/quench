@@ -114,7 +114,34 @@ fn untaken_closure_branch_does_not_allocate_environments() {
 
 #[test]
 fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
-    let mut frame = super::super::Frame {
+    let mut frame = pooled_test_frame();
+
+    frame.prepare_registers(1, crate::bytecode::InitialRegister::Undefined);
+    assert_eq!(frame.registers, [Value::UNDEFINED]);
+
+    frame.registers[0] = Value::heap(13);
+    frame.prepare_registers(3, crate::bytecode::InitialRegister::Undefined);
+    assert_eq!(
+        frame.registers,
+        [Value::UNDEFINED, Value::UNDEFINED, Value::UNDEFINED]
+    );
+    frame.registers[1] = Value::heap(13);
+    frame.prepare_registers(2, crate::bytecode::InitialRegister::I32Zero);
+    assert_eq!(frame.registers, [Value::integer(0), Value::integer(0)]);
+    assert_eq!(frame.original_arguments, [Value::heap(14)]);
+    frame.context = super::super::activation::CallContext::Function(Value::heap(15));
+    let mut recycled = frame;
+    Vm::recycle_frame(&mut recycled);
+    assert_eq!(
+        recycled.context,
+        super::super::activation::CallContext::Internal
+    );
+    assert!(recycled.original_arguments.is_empty());
+    assert!(recycled.with_objects.is_empty());
+}
+
+fn pooled_test_frame() -> super::super::Frame {
+    let frame = super::super::Frame {
         context: super::super::activation::CallContext::Internal,
         reflected_parameters: 0,
         original_arguments: vec![Value::heap(14)],
@@ -142,29 +169,7 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
         js_jit_interpreter_started: None,
         fixed_this: false,
     };
-
-    frame.prepare_registers(1, crate::bytecode::InitialRegister::Undefined);
-    assert_eq!(frame.registers, [Value::UNDEFINED]);
-
-    frame.registers[0] = Value::heap(13);
-    frame.prepare_registers(3, crate::bytecode::InitialRegister::Undefined);
-    assert_eq!(
-        frame.registers,
-        [Value::UNDEFINED, Value::UNDEFINED, Value::UNDEFINED]
-    );
-    frame.registers[1] = Value::heap(13);
-    frame.prepare_registers(2, crate::bytecode::InitialRegister::I32Zero);
-    assert_eq!(frame.registers, [Value::integer(0), Value::integer(0)]);
-    assert_eq!(frame.original_arguments, [Value::heap(14)]);
-    frame.context = super::super::activation::CallContext::Function(Value::heap(15));
-    let mut recycled = frame;
-    Vm::recycle_frame(&mut recycled);
-    assert_eq!(
-        recycled.context,
-        super::super::activation::CallContext::Internal
-    );
-    assert!(recycled.original_arguments.is_empty());
-    assert!(recycled.with_objects.is_empty());
+    frame
 }
 
 #[test]
@@ -207,22 +212,7 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
 #[test]
 #[cfg(not(quench_profiled))]
 fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
-    let program = Engine::compile(crate::ExecutionRequest::script(
-        r#"
-          function add(left, right) { let t = left + right; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; return t; }
-          function plus(left, right) { return left + right; }
-          function drive(count) {
-            let sum = 0;
-            for (let index = 0; index < count; index++) sum = plus(add(sum, index), 0);
-            return sum;
-          }
-          for (let round = 0; round < 4; round++) {
-            if (drive(200) !== 19900) throw Error('frameless tier result');
-          }
-        "#,
-        "js-jit-frameless-entry.js",
-    ))
-    .unwrap();
+    let program = frameless_entry_program();
     let add = program
         .functions
         .iter()
@@ -240,20 +230,7 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
         }
         vm.set_execution_mode(crate::ExecutionMode::Compiled);
         vm.execute(&program).unwrap();
-        // Lane units may inline `add` into `drive` instead of compiling its entry.
-        if !lane_methods {
-            let Some(super::super::program_store::JsTierState::Compiled(compiled)) = vm
-                .programs
-                .js_tier(super::super::program_store::ProgramId::MAIN, add)
-            else {
-                panic!("the numeric callee should be compiled");
-            };
-            assert!(
-                compiled.native_entries() >= 500,
-                "the lane's frameless calls should enter native code, got {}",
-                compiled.native_entries()
-            );
-        }
+        assert_numeric_callee_entered(&vm, add, lane_methods);
         // A loop-free callee shorter than a native entry's overhead stays a frameless activation
         // (`JS_TIER_LANE_ENTRY_RECORDS`).
         let plus = program
@@ -278,6 +255,43 @@ fn js_jit_enters_compiled_callees_from_frameless_lane_activations() {
         assert!(
             native < 500,
             "a short loop-free callee should run in the lane, got {native} native entries"
+        );
+    }
+}
+
+fn frameless_entry_program() -> crate::ResidualProgram {
+    let program = Engine::compile(crate::ExecutionRequest::script(
+        r#"
+          function add(left, right) { let t = left + right; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; t = t * 1; t = t + 0; return t; }
+          function plus(left, right) { return left + right; }
+          function drive(count) {
+            let sum = 0;
+            for (let index = 0; index < count; index++) sum = plus(add(sum, index), 0);
+            return sum;
+          }
+          for (let round = 0; round < 4; round++) {
+            if (drive(200) !== 19900) throw Error('frameless tier result');
+          }
+        "#,
+        "js-jit-frameless-entry.js",
+    ))
+    .unwrap();
+    program
+}
+
+fn assert_numeric_callee_entered(vm: &Vm, add: u32, lane_methods: bool) {
+    // Lane units may inline `add` into `drive` instead of compiling its entry.
+    if !lane_methods {
+        let Some(super::super::program_store::JsTierState::Compiled(compiled)) = vm
+            .programs
+            .js_tier(super::super::program_store::ProgramId::MAIN, add)
+        else {
+            panic!("the numeric callee should be compiled");
+        };
+        assert!(
+            compiled.native_entries() >= 500,
+            "the lane's frameless calls should enter native code, got {}",
+            compiled.native_entries()
         );
     }
 }

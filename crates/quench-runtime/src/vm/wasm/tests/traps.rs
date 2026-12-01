@@ -25,22 +25,7 @@ fn unreachable_trap_unwinds_the_shared_activation() {
 fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
     // Rejected from the eager artifact, the function reaches the tier.
     super::super::super::compiled::with_eager_unreachable_rejected_for_test(|| {
-        let module = crate::Engine::lower_wasm_i32_module(
-            "compiled-wasm-unreachable-trap",
-            0,
-            [
-                (0, 0, true, vec![Operator::Unreachable, Operator::End]),
-                (
-                    0,
-                    0,
-                    true,
-                    vec![Operator::I32Const { value: 7 }, Operator::End],
-                ),
-            ]
-            .into_iter()
-            .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-        )
-        .unwrap();
+        let module = lower_unreachable_trap_module();
         let function = module.select_function(0).unwrap();
         let mut vm = Vm::new(crate::SystemHost);
         vm.programs.compile_wasm_modules_at_first_entry();
@@ -133,22 +118,7 @@ fn compiled_wasm_unreachable_raises_the_interpreter_trap() {
 
 #[test]
 fn compiled_wasm_unreachable_lowers_to_a_native_trap() {
-    let module = crate::Engine::lower_wasm_i32_module(
-        "compiled-wasm-unreachable-trap",
-        0,
-        [
-            (0, 0, true, vec![Operator::Unreachable, Operator::End]),
-            (
-                0,
-                0,
-                true,
-                vec![Operator::I32Const { value: 7 }, Operator::End],
-            ),
-        ]
-        .into_iter()
-        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
-    )
-    .unwrap();
+    let module = lower_unreachable_trap_module();
     let function = module.select_function(0).unwrap();
     let mut vm = Vm::new(crate::SystemHost);
     vm.programs.compile_wasm_modules_at_first_entry();
@@ -226,6 +196,26 @@ fn compiled_wasm_unreachable_lowers_to_a_native_trap() {
         .flatten()
         .expect("experimental root compilation installed");
     assert_eq!(root_compiled.native_entries(0), Some(1));
+}
+
+fn lower_unreachable_trap_module() -> crate::WasmI32Function {
+    let module = crate::Engine::lower_wasm_i32_module(
+        "compiled-wasm-unreachable-trap",
+        0,
+        [
+            (0, 0, true, vec![Operator::Unreachable, Operator::End]),
+            (
+                0,
+                0,
+                true,
+                vec![Operator::I32Const { value: 7 }, Operator::End],
+            ),
+        ]
+        .into_iter()
+        .map(|(params, locals, result, ops)| (params, locals, result, ops.into_iter().map(Ok))),
+    )
+    .unwrap();
+    module
 }
 
 #[test]

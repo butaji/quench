@@ -242,16 +242,7 @@ fn encoding_builds_released_records_as_compiling_them_all_would() {
 /// headers and records, whose facts hold. Only the order of its compact atom ids differs.
 #[test]
 fn load_encoded_records_decode_as_records_compiled_again() {
-    let sources = [
-        "function outer(a){ const f = x => x + a; class K { m(){ return f(1); } static s(){ return 2; } get g(){ return 3; } } return new K().m() + K.s(); }\nouter(1);",
-        "var ns; (function(ns){ function a(){ return b(); } function b(){ return 1; } ns.a = a; ns.c = { d(){ return a(); }, e: () => ns.a() }; })(ns || (ns = {}));\nns.c.d();",
-        "function* gen(){ yield 1; } async function f(){ await 0; return [...gen()].map(v => v * 2); }\nf();",
-        // Released before the code around them names them.
-        "var named = function () { return 1; }; let arrow = () => named(); const o = { k: function () { return arrow; } };\nexports = [named, arrow, o];",
-        // The functions around a released one decide whether its names resolve statically.
-        "function host(){ function inner(){ return typeof missing; } with ({}) { inner(); } return inner; }\nfunction direct(){ function inner(){ return 1; } return eval('inner()'); }\nfunction plain(){ function inner(){ return free; } return inner; }",
-        "function sum(a, b) { let total = 0; for (let i = 0; i < a; i++) { total += i * b; } return total; }\nfunction user(){ return sum(1, 2) + Math.max(1, 2); }",
-    ];
+    let sources = load_encoded_record_sources();
     for (index, source) in sources.into_iter().enumerate() {
         let name = format!("load-encoding-{index}.js");
         let compile = |released| {
@@ -269,27 +260,7 @@ fn load_encoded_records_decode_as_records_compiled_again() {
             encoded.functions.iter().any(|slot| slot.record().is_none()),
             "the program releases records during its load"
         );
-        let decode = |program: &ResidualProgram| {
-            let (bytes, order) = program.encode_compact();
-            let ids: std::collections::HashMap<&str, u32> = order
-                .iter()
-                .rev()
-                .map(|&atom| (&program.atoms[atom as usize], atom))
-                .collect();
-            let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
-            let mut decoded = ResidualProgram::decode_compact(
-                std::rc::Rc::new(bytes),
-                &mut |name| ids[name],
-                text,
-            )
-            .unwrap();
-            decoded.atoms = program.atoms.clone();
-            decoded.validate().unwrap();
-            (
-                decoded,
-                order.into_iter().collect::<std::collections::BTreeSet<_>>(),
-            )
-        };
+        let decode = |program: &ResidualProgram| decode_compact_copy(program, source);
         let ((from_load, load_atoms), (compiled_again, atoms)) =
             (decode(&encoded), decode(&dropped));
         assert_eq!(load_atoms, atoms, "{name}");
@@ -309,4 +280,40 @@ fn load_encoded_records_decode_as_records_compiled_again() {
         // The encoding took the load's records; another compiles them again, as a clone does.
         assert_eq!(decode(&encoded).1, atoms);
     }
+}
+
+fn decode_compact_copy(
+    program: &ResidualProgram,
+    source: &str,
+) -> (ResidualProgram, std::collections::BTreeSet<u32>) {
+    let (bytes, order) = program.encode_compact();
+    let ids: std::collections::HashMap<&str, u32> = order
+        .iter()
+        .rev()
+        .map(|&atom| (&program.atoms[atom as usize], atom))
+        .collect();
+    let text = super::super::SourceText::Shared(std::sync::Arc::from(source));
+    let mut decoded =
+        ResidualProgram::decode_compact(std::rc::Rc::new(bytes), &mut |name| ids[name], text)
+            .unwrap();
+    decoded.atoms = program.atoms.clone();
+    decoded.validate().unwrap();
+    (
+        decoded,
+        order.into_iter().collect::<std::collections::BTreeSet<_>>(),
+    )
+}
+
+fn load_encoded_record_sources() -> impl IntoIterator<Item = &'static str> {
+    let sources = [
+        "function outer(a){ const f = x => x + a; class K { m(){ return f(1); } static s(){ return 2; } get g(){ return 3; } } return new K().m() + K.s(); }\nouter(1);",
+        "var ns; (function(ns){ function a(){ return b(); } function b(){ return 1; } ns.a = a; ns.c = { d(){ return a(); }, e: () => ns.a() }; })(ns || (ns = {}));\nns.c.d();",
+        "function* gen(){ yield 1; } async function f(){ await 0; return [...gen()].map(v => v * 2); }\nf();",
+        // Released before the code around them names them.
+        "var named = function () { return 1; }; let arrow = () => named(); const o = { k: function () { return arrow; } };\nexports = [named, arrow, o];",
+        // The functions around a released one decide whether its names resolve statically.
+        "function host(){ function inner(){ return typeof missing; } with ({}) { inner(); } return inner; }\nfunction direct(){ function inner(){ return 1; } return eval('inner()'); }\nfunction plain(){ function inner(){ return free; } return inner; }",
+        "function sum(a, b) { let total = 0; for (let i = 0; i < a; i++) { total += i * b; } return total; }\nfunction user(){ return sum(1, 2) + Math.max(1, 2); }",
+    ];
+    sources
 }
