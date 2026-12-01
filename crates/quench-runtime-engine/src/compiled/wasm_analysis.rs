@@ -237,6 +237,24 @@ impl Analysis<'_> {
             .collect()
     }
 
+    /// Rejects a signature with a parameter or result type no kind holds.
+    fn checked_kinds(
+        &self,
+        index: usize,
+        params: &[quench_runtime::WasmType],
+        result: Option<quench_runtime::WasmType>,
+    ) -> Option<()> {
+        if let Some(ty) = params
+            .iter()
+            .chain(result.iter())
+            .find(|ty| Kind::of(**ty).is_none())
+        {
+            self.reject(index, || format!("unsupported-signature-type:{ty:?}"));
+            return None;
+        }
+        Some(())
+    }
+
     /// The signature a plan admits for function `index`, with its parameter register base; a
     /// function outside it is rejected with its reason.
     fn checked_signature(
@@ -264,14 +282,7 @@ impl Analysis<'_> {
         }
         let params = signature.params.clone();
         let result = signature.results.first().copied();
-        if let Some(ty) = params
-            .iter()
-            .chain(result.iter())
-            .find(|ty| Kind::of(**ty).is_none())
-        {
-            self.reject(index, || format!("unsupported-signature-type:{ty:?}"));
-            return None;
-        }
+        self.checked_kinds(index, &params, result)?;
         let Some(parameter_base) = function.parameter_registers.map(usize::from) else {
             self.reject(index, || "missing-parameter-register-base".into());
             return None;
