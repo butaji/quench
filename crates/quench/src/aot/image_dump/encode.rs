@@ -175,32 +175,46 @@ impl Dump {
             let pages_of = std::iter::repeat_n(&ZERO_PAGE[..], filler).chain(bytes.chunks(PAGE));
             for (index, page) in pages_of.enumerate() {
                 let at = address + (index * PAGE) as u64 - (filler * PAGE) as u64;
-                let continued = |place: u64| match pages.last() {
-                    Some(&(last, true, Place::Pooled(previous))) => {
-                        last + PAGE as u64 == at && previous + PAGE as u64 == place
-                    }
-                    Some(&(last, _, _)) => last + PAGE as u64 != at,
-                    None => true,
-                };
-                let pooled = pool
-                    .get(page)
-                    .copied()
-                    .filter(|&place| !*mapped || continued(place));
-                let place = match pooled {
-                    Some(place) => Place::Pooled(place),
-                    None if *mapped => {
-                        fresh.push(page);
-                        Place::New(fresh.len() - 1)
-                    }
-                    None => Place::New(*seen.entry(page).or_insert_with(|| {
-                        fresh.push(page);
-                        fresh.len() - 1
-                    })),
-                };
+                let place = page_place(page, *mapped, at, &pages, pool, &mut fresh, &mut seen);
                 pages.push((at, *mapped, place));
             }
         }
         (pages, fresh)
+    }
+}
+
+/// Where `page`, at `at` in a run that is mapped or not, lives: a pooled place where one fits, else
+/// a fresh page, deduplicated among the unmapped ones.
+fn page_place<'a>(
+    page: &'a [u8],
+    mapped: bool,
+    at: u64,
+    pages: &[(u64, bool, Place)],
+    pool: &std::collections::HashMap<Vec<u8>, u64>,
+    fresh: &mut Vec<&'a [u8]>,
+    seen: &mut std::collections::HashMap<&'a [u8], usize>,
+) -> Place {
+    let continued = |place: u64| match pages.last() {
+        Some(&(last, true, Place::Pooled(previous))) => {
+            last + PAGE as u64 == at && previous + PAGE as u64 == place
+        }
+        Some(&(last, _, _)) => last + PAGE as u64 != at,
+        None => true,
+    };
+    let pooled = pool
+        .get(page)
+        .copied()
+        .filter(|&place| !mapped || continued(place));
+    match pooled {
+        Some(place) => Place::Pooled(place),
+        None if mapped => {
+            fresh.push(page);
+            Place::New(fresh.len() - 1)
+        }
+        None => Place::New(*seen.entry(page).or_insert_with(|| {
+            fresh.push(page);
+            fresh.len() - 1
+        })),
     }
 }
 
