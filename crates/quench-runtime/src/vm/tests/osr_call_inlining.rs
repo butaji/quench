@@ -408,14 +408,8 @@ fn shared_osr_inlined_callee_leaves_through_its_activation() {
     }
 }
 
-#[test]
-#[cfg(not(quench_profiled))]
-fn shared_osr_inlines_calls_on_a_receiver_a_field_read_gives() {
-    crate::vm::tier_policy::force_admission();
-    // `reduce` calls `this.m.am(…)` and reads `this.m.t`, a nested field: its loop runs am3
-    // in place, the receiver the value of `this.m` at entry.
-    // Wrapped in a function, as a CommonJS module is, so `DM` and `DV` are captures.
-    let source = r#"(function () {
+/// The program source of `shared_osr_inlines_calls_on_a_receiver_a_field_read_gives`.
+const SHARED_OSR_INLINES_CALLS_ON_A_RECEIVER_A_FIELD_READ_GIVES_SOURCE: &str = r#"(function () {
 var DM = 0xfffffff, DV = 0x10000000;
 function am3(i,x,w,j,c,n) {
   var this_array = this.array;
@@ -452,6 +446,15 @@ for (var q = 0; q < 2000; q++) { var x = new B(61, q); x.array.push(0); t = (t +
 print(t);
 })();
 "#;
+
+#[test]
+#[cfg(not(quench_profiled))]
+fn shared_osr_inlines_calls_on_a_receiver_a_field_read_gives() {
+    crate::vm::tier_policy::force_admission();
+    // `reduce` calls `this.m.am(…)` and reads `this.m.t`, a nested field: its loop runs am3
+    // in place, the receiver the value of `this.m` at entry.
+    // Wrapped in a function, as a CommonJS module is, so `DM` and `DV` are captures.
+    let source = SHARED_OSR_INLINES_CALLS_ON_A_RECEIVER_A_FIELD_READ_GIVES_SOURCE;
     let program = Engine::specialize(source, "osr-inline-field-receiver.js").unwrap();
     let function = |wanted: &str| {
         program
