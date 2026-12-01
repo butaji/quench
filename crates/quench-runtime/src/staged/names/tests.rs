@@ -190,7 +190,12 @@ impl PropertyFrame<Concrete> for Probe {
 impl crate::staged::CallFrame<Concrete> for Probe {}
 
 impl NumericFrame<Concrete> for Probe {
-    fn int_operand(&mut self, _stage: &mut Concrete, _operand: Operand, _miss: ()) -> Option<u64> {
+    fn int_operand(
+        &mut self,
+        _stage: &mut Concrete,
+        _operand: Operand,
+        _miss: (),
+    ) -> Option<crate::staged::Int32<u64>> {
         unreachable!("no numeric row")
     }
     fn number_operand(
@@ -198,7 +203,7 @@ impl NumericFrame<Concrete> for Probe {
         _stage: &mut Concrete,
         _operand: Operand,
         _miss: (),
-    ) -> Option<u64> {
+    ) -> Option<crate::staged::Float64<u64>> {
         unreachable!("no numeric row")
     }
     fn prove_number(

@@ -40,16 +40,16 @@ fn shared_osr_returns_inside_a_loop_resume_the_lane_at_the_return() {
         compiled.programs.enable_js_jit_diagnostics();
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
-        if !super::super::compiled::loop_tier_compiles(policy) {
+        if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }
         let views = compiled
             .programs
-            .views_in_lane(super::super::program_store::ProgramId::MAIN)
+            .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
             .expect("main program lane views");
         let osr = views
             .get(function_id)
-            .and_then(super::super::program_store::derived_lane_view)
+            .and_then(crate::vm::program_store::derived_lane_view)
             .expect("hot cmp lane view")
             .osr_diagnostics();
         // The lane path runs the loop natively once per call and completes at the Return;
@@ -175,7 +175,7 @@ fn shared_osr_reports_pino_like_deferred_calls_per_site_with_gc_and_throw() {
         );
     }
     compiled.programs.record_js_jit_lane_entry(
-        super::super::program_store::ProgramId::MAIN,
+        crate::vm::program_store::ProgramId::MAIN,
         function_id as u32,
     );
 }
@@ -235,11 +235,11 @@ fn shared_osr_exact_effect_exit_preserves_prefix_across_gc_and_throw() {
 
     let views = compiled
         .programs
-        .views_in_lane(super::super::program_store::ProgramId::MAIN)
+        .views_in_lane(crate::vm::program_store::ProgramId::MAIN)
         .unwrap();
     let view = views
         .get(function_id)
-        .and_then(super::super::program_store::derived_lane_view)
+        .and_then(crate::vm::program_store::derived_lane_view)
         .expect("effectful loop lane view");
     let osr = view.osr_diagnostics();
     assert_eq!(
@@ -349,7 +349,7 @@ fn effectful_calls_program() -> crate::ResidualProgram {
         EFFECTFUL_CALLS_SOURCE,
         "osr-effectful-call-boundary.js",
     ))
-    .unwrap();
+    .unwrap()
 }
 
 #[test]

@@ -6,7 +6,7 @@ use super::*;
 #[cfg(not(quench_profiled))]
 fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
     use crate::bytecode::Op;
-    let source = include_str!("../../../tests/fixtures/typed-lane-numbers.js");
+    let source = include_str!("../../../../tests/fixtures/typed-lane-numbers.js");
     let typescript = source
         .replace(
             "function accumulate(input, count)",
@@ -87,7 +87,7 @@ fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
                         .run_lane_method(
                             &method,
                             false,
-                            super::super::program_store::ProgramId::MAIN,
+                            crate::vm::program_store::ProgramId::MAIN,
                             &program,
                             registers.as_mut_ptr(),
                             Value::UNDEFINED,
@@ -122,7 +122,7 @@ fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
                 .run_lane_method(
                     &method,
                     false,
-                    super::super::program_store::ProgramId::MAIN,
+                    crate::vm::program_store::ProgramId::MAIN,
                     &program,
                     registers.as_mut_ptr(),
                     Value::UNDEFINED,
@@ -162,7 +162,7 @@ fn typed_lane_numbers_keep_native_views_and_exact_recovery() {
                     .run_lane_method(
                         &method,
                         false,
-                        super::super::program_store::ProgramId::MAIN,
+                        crate::vm::program_store::ProgramId::MAIN,
                         &program,
                         registers.as_mut_ptr(),
                         Value::UNDEFINED,
@@ -280,7 +280,7 @@ fn typed_lane_nullish_branches_share_semantics_without_number_guards() {
                 .run_lane_method(
                     &method,
                     false,
-                    super::super::program_store::ProgramId::MAIN,
+                    crate::vm::program_store::ProgramId::MAIN,
                     &program,
                     registers.as_mut_ptr(),
                     Value::UNDEFINED,

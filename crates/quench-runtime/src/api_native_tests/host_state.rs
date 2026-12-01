@@ -1,8 +1,9 @@
 //! Native API tests: host state.
 
 use super::*;
+use crate::ext_traits::*;
 
-pub(super) struct SplitHost(Rc<std::cell::Cell<usize>>);
+pub(super) struct SplitHost(pub(super) Rc<std::cell::Cell<usize>>);
 
 #[test]
 fn split_host_catalog_preserves_descriptors_and_dispatch_indices() {
@@ -39,8 +40,8 @@ pub(super) enum Initialization {
 
 #[derive(Default)]
 pub(super) struct InitializerState {
-    mode: Initialization,
-    scoped: Vec<RootId>,
+    pub(super) mode: Initialization,
+    pub(super) scoped: Vec<RootId>,
 }
 
 pub(super) fn initializing_host(state: Rc<RefCell<InitializerState>>) -> TestHost {
@@ -132,11 +133,11 @@ fn host_initialization_scopes_objects_and_validates_exceptions_before_guest_exec
 
 #[derive(Default)]
 pub(super) struct State {
-    borrowed: Vec<RootId>,
-    retained: Vec<RootId>,
-    invalid_result: Option<RootId>,
-    invalid_exception: bool,
-    calls: usize,
+    pub(super) borrowed: Vec<RootId>,
+    pub(super) retained: Vec<RootId>,
+    pub(super) invalid_result: Option<RootId>,
+    pub(super) invalid_exception: bool,
+    pub(super) calls: usize,
 }
 
 pub(super) fn state_host(state: Rc<RefCell<State>>) -> TestHost {
@@ -185,14 +186,14 @@ pub(super) fn property(runtime: &mut Runtime<TestHost>, object: RootId, name: &s
 
 #[derive(Default)]
 pub(super) struct PreparedScriptState {
-    script: Option<PreparedScript>,
-    invalidations: usize,
+    pub(super) script: Option<PreparedScript>,
+    pub(super) invalidations: usize,
 }
 
 #[derive(Default)]
 pub(super) struct CompiledScriptStateForTest {
-    script: Option<CompiledScript>,
-    invalidations: usize,
+    pub(super) script: Option<CompiledScript>,
+    pub(super) invalidations: usize,
 }
 
 pub(super) fn compiled_script_identity(

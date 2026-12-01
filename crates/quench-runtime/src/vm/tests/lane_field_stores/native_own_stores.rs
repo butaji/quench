@@ -7,7 +7,7 @@ use crate::bytecode::Op;
 #[test]
 #[cfg(not(quench_profiled))]
 fn native_own_stores_share_barriers_and_exact_fallback() {
-    let source = include_str!("../../../tests/fixtures/own-store-proof.js");
+    let source = include_str!("../../../../tests/fixtures/own-store-proof.js");
     let typescript = source
         .replace(
             "function write(object, value)",
@@ -75,7 +75,7 @@ fn own_store_run(
         .run_lane_method(
             method,
             false,
-            super::super::program_store::ProgramId::MAIN,
+            crate::vm::program_store::ProgramId::MAIN,
             &program,
             registers.as_mut_ptr(),
             Value::UNDEFINED,
@@ -388,7 +388,7 @@ fn own_store_method_owner(
     let target = vm.call_target(original).unwrap();
     let slot = vm.shape_slot(shape, left).unwrap() as u16;
     let site = vm.method_caches.len();
-    vm.method_caches.push([super::super::EMPTY_METHOD_CACHE; 2]);
+    vm.method_caches.push([crate::vm::EMPTY_METHOD_CACHE; 2]);
     vm.record_method_cache(
         site,
         MethodCache {
@@ -396,7 +396,7 @@ fn own_store_method_owner(
             atom: left,
             proto: object,
             callee: original,
-            guard: super::super::MethodGuard {
+            guard: crate::vm::MethodGuard {
                 owner: object,
                 owner_shape: shape,
                 slot,
@@ -472,7 +472,7 @@ fn own_store_replacement_pc(
         .run_lane_method(
             method,
             false,
-            super::super::program_store::ProgramId::MAIN,
+            crate::vm::program_store::ProgramId::MAIN,
             &program,
             registers.as_mut_ptr(),
             Value::UNDEFINED,

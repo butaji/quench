@@ -65,7 +65,7 @@ fn lane_bodies_leave_before_a_store_changes_property_storage() {
             .run_lane_method(
                 &method,
                 false,
-                super::super::program_store::ProgramId::MAIN,
+                crate::vm::program_store::ProgramId::MAIN,
                 &program,
                 registers.as_mut_ptr(),
                 receiver,
@@ -98,7 +98,7 @@ fn lane_bodies_leave_before_a_store_changes_property_storage() {
             .run_lane_method(
                 &method,
                 false,
-                super::super::program_store::ProgramId::MAIN,
+                crate::vm::program_store::ProgramId::MAIN,
                 &program,
                 registers.as_mut_ptr(),
                 receiver,
@@ -120,7 +120,7 @@ fn lane_bodies_leave_before_a_store_changes_property_storage() {
 #[cfg(not(quench_profiled))]
 fn shared_own_slot_proofs_preserve_alias_stores_and_receiver_changes() {
     use crate::bytecode::Op;
-    let source = include_str!("../../../tests/fixtures/own-slot-proofs.js");
+    let source = include_str!("../../../../tests/fixtures/own-slot-proofs.js");
     let typescript = source
         .replace(
             "function readPair(node)",
@@ -181,7 +181,7 @@ fn shared_own_slot_proofs_preserve_alias_stores_and_receiver_changes() {
                     .run_lane_method(
                         &method,
                         false,
-                        super::super::program_store::ProgramId::MAIN,
+                        crate::vm::program_store::ProgramId::MAIN,
                         &program,
                         registers.as_mut_ptr(),
                         receiver,
