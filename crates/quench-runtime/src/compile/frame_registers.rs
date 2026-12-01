@@ -77,6 +77,59 @@ pub(super) fn drop_unread_self_binding<'a>(
     }
 }
 
+/// Drops from `eligible` the slots the code names outside its instructions: parameters, the
+/// `arguments` and self bindings, handler return slots, eval binding sites and clone plans.
+fn exclude_named_slots(
+    function: &Function,
+    superinstructions: &[Superinstruction],
+    eligible: &mut crate::bitset::BitSet,
+) {
+// Parameters arrive in their slots, and these slots are named outside the code: the
+// `arguments` and self bindings, eval binding sites, handlers' return completion slots
+// and the environment clone plans a `CloneEnv` still runs (capture layout drops
+// unobservable clones, leaving their plans unreferenced). A handler's thrown value
+// follows its slot into a register (`ThrownValueSlot::Register`).
+let parameters = usize::from(function.params).min(eligible.len());
+(0..parameters).for_each(|slot| eligible.remove(slot));
+let cloned = function
+    .instructions()
+    .chain(
+        function
+            .instructions()
+            .filter(|instruction| {
+                instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
+            })
+            .flat_map(|instruction| {
+                superinstructions[instruction.superinstruction_index()]
+                    .wide
+                    .iter()
+                    .copied()
+            }),
+    )
+    .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
+    .map(|instruction| instruction.environment_clone_index());
+let named = function
+    .arguments_slot
+    .into_iter()
+    .chain(function.self_binding_slot)
+    .chain(
+        function
+            .handlers
+            .iter()
+            .filter_map(|handler| handler.return_slot),
+    )
+    .chain(function.environment_clones.named_slots(cloned.into_iter()))
+    .chain(function.binding_sites.iter().flat_map(|site| {
+        site.bindings.iter().filter_map(|binding| match binding.location {
+            EvalBindingLocation::Local(slot) => Some(slot),
+            EvalBindingLocation::Capture { .. } => None,
+        })
+    }));
+for slot in named {
+    eligible.remove(usize::from(slot));
+}
+}
+
 /// `plain_slots` are `function`'s plain local slots (`Function::plain_local_slots`);
 /// `undefined_constant` is the program's constant index of `undefined`.
 pub(super) fn promote<'a>(
@@ -101,50 +154,7 @@ pub(super) fn promote<'a>(
             eligible.remove(slot);
         }
     }
-    // Parameters arrive in their slots, and these slots are named outside the code: the
-    // `arguments` and self bindings, eval binding sites, handlers' return completion slots
-    // and the environment clone plans a `CloneEnv` still runs (capture layout drops
-    // unobservable clones, leaving their plans unreferenced). A handler's thrown value
-    // follows its slot into a register (`ThrownValueSlot::Register`).
-    let parameters = usize::from(function.params).min(eligible.len());
-    (0..parameters).for_each(|slot| eligible.remove(slot));
-    let cloned = function
-        .instructions()
-        .chain(
-            function
-                .instructions()
-                .filter(|instruction| {
-                    instruction.op().immediate_role() == ImmediateRole::SuperinstructionIndex
-                })
-                .flat_map(|instruction| {
-                    superinstructions[instruction.superinstruction_index()]
-                        .wide
-                        .iter()
-                        .copied()
-                }),
-        )
-        .filter(|instruction| instruction.op().traits().has(Traits::ENVIRONMENT_CLONE))
-        .map(|instruction| instruction.environment_clone_index());
-    let named = function
-        .arguments_slot
-        .into_iter()
-        .chain(function.self_binding_slot)
-        .chain(
-            function
-                .handlers
-                .iter()
-                .filter_map(|handler| handler.return_slot),
-        )
-        .chain(function.environment_clones.named_slots(cloned.into_iter()))
-        .chain(function.binding_sites.iter().flat_map(|site| {
-            site.bindings.iter().filter_map(|binding| match binding.location {
-                EvalBindingLocation::Local(slot) => Some(slot),
-                EvalBindingLocation::Capture { .. } => None,
-            })
-        }));
-    for slot in named {
-        eligible.remove(usize::from(slot));
-    }
+    exclude_named_slots(function, superinstructions, &mut eligible);
     let mut exclude = |slot: usize| eligible.remove(slot);
     // The atoms by-name accesses resolve; a local of one of them keeps its slot.
     let mut by_name = std::mem::take(&mut scratch.by_name);
