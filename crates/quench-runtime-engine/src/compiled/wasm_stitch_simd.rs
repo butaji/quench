@@ -77,29 +77,7 @@ pub(crate) fn simd(
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
     let vector = |register: u16| vector_slot(world.registers, register);
     let planned = match step {
-        Simd::Operator { selector } => {
-            let (operator, lane) = SimdOperator::from_selector(selector)?;
-            let tag = operator as u32;
-            if codes::SIMD_UNARY_OPS.contains(&tag) {
-                vector_row((codes::SIMD_UNARY, tag), [vector(a), vector(b)])
-            } else if codes::SIMD_BINARY_OPS.contains(&tag) {
-                vector_row((codes::SIMD_BINARY, tag), [vector(a), vector(b), vector(c)])
-            } else if codes::SIMD_SPLAT_OPS.contains(&tag) {
-                vector_row((codes::SIMD_SPLAT, tag), [vector(a), slot(b)])
-            } else if codes::SIMD_EXTRACT_OPS.contains(&tag) {
-                vector_row(
-                    (codes::SIMD_EXTRACT, tag),
-                    [slot(a), vector(b), u64::from(lane)],
-                )
-            } else if codes::SIMD_REPLACE_OPS.contains(&tag) {
-                vector_row(
-                    (codes::SIMD_REPLACE, tag),
-                    [vector(a), vector(b), slot(c), u64::from(lane)],
-                )
-            } else {
-                return None;
-            }
-        }
+        Simd::Operator { selector } => simd_operator_row(instruction, selector, world)?,
         Simd::Shuffle => {
             let [low, high] = words((world.vector_constant)(instruction.constant_index())?);
             vector_row(
@@ -127,6 +105,41 @@ pub(crate) fn simd(
         Simd::Store => vector_row((codes::SIMD_STORE, 0), [vector(a), slot(c)]),
     };
     Some(vec![planned])
+}
+
+/// The row of the vector operator `selector` at `instruction`, or `None` where the operator is
+/// outside the library's kinds.
+fn simd_operator_row(
+    instruction: WideInstruction,
+    selector: u32,
+    world: &World<'_>,
+) -> Option<Planned> {
+    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
+    let vector = |register: u16| vector_slot(world.registers, register);
+    let (operator, lane) = SimdOperator::from_selector(selector)?;
+    let tag = operator as u32;
+    if codes::SIMD_UNARY_OPS.contains(&tag) {
+        Some(vector_row((codes::SIMD_UNARY, tag), [vector(a), vector(b)]))
+    } else if codes::SIMD_BINARY_OPS.contains(&tag) {
+        Some(vector_row(
+            (codes::SIMD_BINARY, tag),
+            [vector(a), vector(b), vector(c)],
+        ))
+    } else if codes::SIMD_SPLAT_OPS.contains(&tag) {
+        Some(vector_row((codes::SIMD_SPLAT, tag), [vector(a), slot(b)]))
+    } else if codes::SIMD_EXTRACT_OPS.contains(&tag) {
+        Some(vector_row(
+            (codes::SIMD_EXTRACT, tag),
+            [slot(a), vector(b), u64::from(lane)],
+        ))
+    } else if codes::SIMD_REPLACE_OPS.contains(&tag) {
+        Some(vector_row(
+            (codes::SIMD_REPLACE, tag),
+            [vector(a), vector(b), slot(c), u64::from(lane)],
+        ))
+    } else {
+        None
+    }
 }
 
 /// The rows of a v128 constant or a move of vectors at `pc`, or `None` for any other instance step
