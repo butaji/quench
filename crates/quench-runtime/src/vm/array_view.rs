@@ -113,6 +113,17 @@ impl Vm {
         (mode == Match::SameValueZero && search.is_undefined()).then_some(Search::Found(index))
     }
 
+    /// The index a search from `args[1]` starts at in an array of `length` elements, or `None` for a `fromIndex` that is not an integer.
+    fn dense_search_start(args: &[Value], length: usize) -> Option<usize> {
+        match args.get(1) {
+            None => Some(0),
+            Some(from) => Some(crate::units::relative_index(
+                f64::from(from.as_int()?),
+                length,
+            )),
+        }
+    }
+
     /// `Array.prototype.indexOf` or `includes` (`native`) of an array from an integer or absent
     /// `fromIndex` that the view decides alone: `Ok` is the answer. `Err(None)` when the view
     /// declined before walking; `Err(Some(index))` when the walk stopped at a hole a prototype
@@ -129,14 +140,8 @@ impl Vm {
             return Err(None);
         };
         let length = elements.len();
-        let start = match args.get(1) {
-            None => 0,
-            Some(from) => {
-                let Some(from) = from.as_int() else {
-                    return Err(None);
-                };
-                crate::units::relative_index(f64::from(from), length)
-            }
+        let Some(start) = Self::dense_search_start(args, length) else {
+            return Err(None);
         };
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
         let includes = native == Native::ArrayIncludes;
