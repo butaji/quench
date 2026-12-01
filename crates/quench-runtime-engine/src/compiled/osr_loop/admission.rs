@@ -211,6 +211,10 @@ pub(crate) fn check_region_span(
     Ok(())
 }
 
+#[path = "admission/tiers.rs"]
+mod tiers;
+use self::tiers::*;
+
 pub(crate) fn region(
     function: &Function,
     decoded: &[WideInstruction],
@@ -240,19 +244,11 @@ pub(crate) fn region(
     // The BaseJIT tier proves each operand where its row reads it and needs no roles: its plan
     // lowers every instruction, so a loop the role analysis rejects is still its span wherever
     // b-jit runs: the default mode runs such a loop as b-jit runs it, never in the interpreter.
-    match admitted {
-        Err(_)
-            if crate::compiled::admission::tier_runs(&[crate::compiled::admission::Tier::Base]) =>
-        {
-            LoopRegion::span(decoded[start..=end].to_vec(), constants, live, header).ok_or(
-                RegionAnalysisFailure {
-                    reason: RegionRejection::RegionTooLarge,
-                    pc: backedge,
-                },
-            )
-        }
-        admitted => admitted,
-    }
+    base_tier_fallback(
+        admitted,
+        (decoded, start, end),
+        (constants, live, header, backedge),
+    )
 }
 
 /// The region of `instructions`, at PCs from `header`, of a function with `registers`

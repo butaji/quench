@@ -244,49 +244,9 @@ fn field_base(instruction: WideInstruction, sites: &[FieldSite]) -> Option<Field
     }
 }
 
-/// The path a `GetField` reads, a register base that `held` names (`held_registers`) read
-/// through the path that gave it its value; a nested site (`FieldLookup::Site`) is its steps.
-fn field_path(
-    instruction: WideInstruction,
-    sites: &[FieldSite],
-    held: &std::collections::BTreeMap<Register, FieldPath>,
-) -> Option<FieldPath> {
-    (quench_runtime::staged::reads_named_field(instruction.op())
-        && instruction.result_flags() == 0)
-        .then_some(())?;
-    let from = |base: FieldBase| -> Option<FieldPath> {
-        if base == FieldBase::THIS {
-            return Some(FieldPath {
-                root: FieldReceiver::This,
-                steps: Vec::new(),
-            });
-        }
-        let register = base.register_index()?;
-        Some(held.get(&register).cloned().unwrap_or(FieldPath {
-            root: FieldReceiver::Register(register),
-            steps: Vec::new(),
-        }))
-    };
-    match instruction.field_lookup()? {
-        FieldLookup::Atom {
-            atom,
-            base,
-            cache_site,
-        } => {
-            let mut path = from(base)?;
-            path.steps.push((atom, cache_site));
-            Some(path)
-        }
-        FieldLookup::Site(index) => {
-            let site = sites.get(index)?;
-            site.sink.is_none().then_some(())?;
-            let mut path = from(site.base)?;
-            path.steps.push(site.first);
-            path.steps.extend(site.second);
-            Some(path)
-        }
-    }
-}
+#[path = "osr_loop/field_paths.rs"]
+mod field_paths;
+use self::field_paths::*;
 
 /// The index in `fields` of the field whose value `path` reads, adding each step the
 /// fields lack after the one it reads from: every step but the last is a receiver, so
