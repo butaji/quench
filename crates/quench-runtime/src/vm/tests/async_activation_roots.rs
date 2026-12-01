@@ -305,7 +305,7 @@ fn suspended_frame(
     register: Value,
     iterator: Value,
 ) -> super::super::Frame {
-    let frame = super::super::Frame {
+    super::super::Frame {
         context: CallContext::Internal,
         reflected_parameters: 0,
         original_arguments: vec![],
@@ -321,23 +321,31 @@ fn suspended_frame(
         locals: vec![local],
         dynamic_bindings: vec![(atom, binding)],
         captured: true,
-        registers: super::super::register_file::RegisterFile::from_registers(&[
-            register,
-            iterator,
-            Value::FALSE,
-        ]),
+        registers: suspended_registers(register, iterator),
         initialized_registers: 0,
         capture_cache: super::super::CaptureCache::default(),
-        active_iterators: vec![super::super::ActiveIterator {
-            iterator: 1,
-            done: 2,
-        }],
+        active_iterators: suspended_iterators(),
         with_objects: Vec::new(),
         with_base: 0,
         js_jit_interpreter_started: None,
         fixed_this: false,
-    };
-    frame
+    }
+}
+
+/// The suspended frame's registers: the awaited value, the iterator and a false flag.
+fn suspended_registers(
+    register: Value,
+    iterator: Value,
+) -> super::super::register_file::RegisterFile {
+    super::super::register_file::RegisterFile::from_registers(&[register, iterator, Value::FALSE])
+}
+
+/// The one active iterator of the suspended frame, held in register 1 and done at register 2.
+fn suspended_iterators() -> Vec<super::super::ActiveIterator> {
+    vec![super::super::ActiveIterator {
+        iterator: 1,
+        done: 2,
+    }]
 }
 
 #[test]

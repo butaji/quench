@@ -114,22 +114,28 @@ fn declared_class_layouts_allocate_receivers_without_showing_fields_early() {
         crate::ExecutionMode::Interpreted,
         crate::ExecutionMode::Compiled,
     ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let kept = vm.intern_atom("kept");
-        let kept = vm.own_property(vm.realm.globals, kept).unwrap();
-        let joined = vm.to_string(&program, kept).unwrap();
-        assert_eq!(&*joined, "x,y=1,0;x,y=50,49;a|false|true;x,y,z;a,b,c");
-        let first = vm.intern_atom("first");
-        let first = vm.own_property(vm.realm.globals, first).unwrap();
-        let second = vm.intern_atom("second");
-        let second = vm.own_property(vm.realm.globals, second).unwrap();
-        let shape = |vm: &Vm, value| vm.object_data(value).map(|object| object.shape());
-        assert!(shape(&vm, first).is_some());
-        // One layout from birth.
-        assert_eq!(shape(&vm, first), shape(&vm, second));
+        assert_declared_layouts_in_mode(&program, mode);
     }
+}
+
+/// One run of the declared-layout program in `mode`: its output, and the layout each receiver
+/// is allocated with from birth.
+fn assert_declared_layouts_in_mode(program: &crate::ResidualProgram, mode: crate::ExecutionMode) {
+    let mut vm = Vm::new(TestHost::default());
+    vm.set_execution_mode(mode);
+    vm.execute(program).unwrap();
+    let kept = vm.intern_atom("kept");
+    let kept = vm.own_property(vm.realm.globals, kept).unwrap();
+    let joined = vm.to_string(program, kept).unwrap();
+    assert_eq!(&*joined, "x,y=1,0;x,y=50,49;a|false|true;x,y,z;a,b,c");
+    let first = vm.intern_atom("first");
+    let first = vm.own_property(vm.realm.globals, first).unwrap();
+    let second = vm.intern_atom("second");
+    let second = vm.own_property(vm.realm.globals, second).unwrap();
+    let shape = |vm: &Vm, value| vm.object_data(value).map(|object| object.shape());
+    assert!(shape(&vm, first).is_some());
+    // One layout from birth.
+    assert_eq!(shape(&vm, first), shape(&vm, second));
 }
 
 const CONSTANT_FIELDS_SOURCE: &str = r#"
@@ -222,7 +228,20 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
 
     // The layouts the compiler kept: each base class's leading run, which stops at a key or an
     // initializer outside it; a derived class has none. They survive the encoding.
-    let kept = constant_field_layouts(&program);
+    assert_kept_layouts_round_trip(&program);
+
+    for mode in [
+        crate::ExecutionMode::Interpreted,
+        crate::ExecutionMode::Compiled,
+    ] {
+        assert_constant_fields_in_mode(&program, &rest, expected, mode);
+    }
+}
+
+/// The kept layouts are the expected leading runs, the constant values hold, and the layouts
+/// survive an encode and decode.
+fn assert_kept_layouts_round_trip(program: &crate::ResidualProgram) {
+    let kept = constant_field_layouts(program);
     for layout in ["a,b,c,d,e,f", "a,b", "a", "my-key,plain", "a,b,c"] {
         assert!(
             kept.iter().any(|kept| kept == layout),
@@ -235,7 +254,7 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
             .any(|kept| kept.contains('h') || kept.contains('0') || kept.contains("__proto__")),
         "{kept:?}"
     );
-    assert_constant_field_values(&program);
+    assert_constant_field_values(program);
     let bytes: crate::KeptBytes = Rc::new(program.encode_trusted());
     let decoded = crate::ResidualProgram::decode_trusted(bytes).unwrap();
     let mut round = constant_field_layouts(&decoded);
@@ -243,13 +262,6 @@ fn constant_class_fields_allocate_receivers_in_their_layout() {
     round.sort();
     original.sort();
     assert_eq!(round, original);
-
-    for mode in [
-        crate::ExecutionMode::Interpreted,
-        crate::ExecutionMode::Compiled,
-    ] {
-        assert_constant_fields_in_mode(&program, &rest, expected, mode);
-    }
 }
 
 /// The layouts `program` keeps: the field atoms of each function with constant fields, joined.
