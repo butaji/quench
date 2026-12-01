@@ -193,17 +193,7 @@ fn a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site() {
         [4, 2],
         "the registers need not be consecutive"
     );
-    let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods())
-        .expect("a this-method call decodes");
-    assert_eq!(
-        (this.callee, this.receiver),
-        (
-            Callee::Method { atom: 9, site: 1 },
-            Receiver::This {
-                path: Some((11, 6))
-            }
-        )
-    );
+    assert_this_method_call_decodes();
     check_a_method_call_takes_its_receiver_atom_and_registers_from_the_method_site();
 }
 
@@ -254,5 +244,20 @@ fn a_tier_admits_the_calls_whose_window_and_registers_it_holds() {
                 forwarding: true,
                 ..FACTS
             })
+    );
+}
+
+/// A this-method call with the receiver at a path of the this value.
+fn assert_this_method_call_decodes() {
+    let this = Invocation::of(instruction(Op::CallThisMethod, 4, 1), methods())
+        .expect("a this-method call decodes");
+    assert_eq!(
+        (this.callee, this.receiver),
+        (
+            Callee::Method { atom: 9, site: 1 },
+            Receiver::This {
+                path: Some((11, 6))
+            }
+        )
     );
 }
