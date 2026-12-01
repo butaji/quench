@@ -324,7 +324,20 @@ fn flow_nodes(
             }
         }
     }
-    // A register live across the instruction, not defined by it, carries its value on.
+    carry_live_registers(classes, defined, live_in, live, successors, pc, registers);
+}
+
+/// A register live across the instruction at `pc`, not defined by it, carries its value on: its
+/// node joins each successor's node for it.
+fn carry_live_registers(
+    classes: &mut Classes,
+    defined: &[Option<u32>],
+    live_in: &[Vec<Option<u32>>],
+    live: &[RegisterSet],
+    successors: &Successors,
+    pc: usize,
+    registers: usize,
+) {
     for register in live[pc]
         .members()
         .take_while(|&register| register < registers)
