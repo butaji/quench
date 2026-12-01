@@ -71,6 +71,16 @@ fn spread_sources_stay_rooted_through_the_loop_that_reuses_them() {
         .iter()
         .position(|candidate| std::ptr::eq(candidate, function))
         .unwrap();
+    assert_loop_roots_hold_register(&program, function_id, head, back_edge, register);
+}
+
+fn assert_loop_roots_hold_register(
+    program: &crate::ResidualProgram,
+    function_id: usize,
+    head: usize,
+    back_edge: usize,
+    register: u16,
+) {
     for pc in head..=back_edge {
         let root_map = program.register_root_mask(function_id as u32, pc).unwrap();
         assert_ne!(
