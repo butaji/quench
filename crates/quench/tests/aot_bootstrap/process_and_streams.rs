@@ -31,7 +31,7 @@ stream.on('close', () => {
 #[test]
 #[ignore = "explicit source-independent process and fs stream policy qualification"]
 fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench lazy node policies, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
@@ -51,65 +51,15 @@ fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
             ""
         };
         fs::write(&entry, format!("{guest}{typed}")).unwrap();
-        let mut oracles = Vec::new();
-        for path in [&data, &missing] {
-            let oracle =
-                Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-                    .arg(&entry)
-                    .arg(path)
-                    .current_dir(&directory)
-                    .output()
-                    .unwrap();
-            assert!(
-                oracle.status.success(),
-                "{}",
-                String::from_utf8_lossy(&oracle.stderr)
-            );
-            assert!(!oracle.stdout.is_empty());
-            oracles.push(oracle);
-        }
+        let oracles = collect_lazy_oracles(&entry, &data, &missing, &directory);
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("{extension}.json"));
-        let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-            .arg("compile")
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .arg("--report")
-            .arg(&report)
-            .args(["--profile", "iteration", "--sdk-report"])
-            .arg(&sdk)
-            .output()
-            .unwrap();
-        assert!(
-            compile.status.success(),
-            "{}",
-            String::from_utf8_lossy(&compile.stderr)
-        );
+        compile_lazy_entry(&entry, &sdk, &binary, &report);
         fs::remove_dir_all(&sources).unwrap();
         for (path, oracle) in [&data, &missing].into_iter().zip(oracles) {
-            let native = Command::new(&binary)
-                .arg(path)
-                .env_clear()
-                .current_dir(&directory)
-                .output()
-                .unwrap();
-            assert_eq!(
-                native.status.code(),
-                oracle.status.code(),
-                "{}",
-                String::from_utf8_lossy(&native.stderr)
-            );
-            assert_eq!(
-                native.stdout,
-                oracle.stdout,
-                "{extension} {}",
-                path.display()
-            );
-            assert_eq!(native.stderr, oracle.stderr);
+            assert_lazy_native_matches(&binary, &directory, extension, path, oracle);
         }
-        let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-        assert_reduced_payload(&report, &binary);
+        assert_lazy_report(report, &binary);
         eprintln!(
             "Lazy process/fs stream policies ({extension}) matched Node after source removal: {}",
             binary.display()
@@ -117,4 +67,90 @@ fn compile_command_preserves_lazy_process_and_fs_stream_policies() {
     }
     assert_eq!(fs::read_to_string(&data).unwrap(), "hé🙂\nsecond-line\n");
     assert!(!missing.exists());
+}
+
+fn collect_lazy_oracles(
+    entry: &std::path::PathBuf,
+    data: &std::path::PathBuf,
+    missing: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> Vec<std::process::Output> {
+    use std::process::Command;
+    let mut oracles = Vec::new();
+    for path in [&data, &missing] {
+        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+            .arg(&entry)
+            .arg(path)
+            .current_dir(&directory)
+            .output()
+            .unwrap();
+        assert!(
+            oracle.status.success(),
+            "{}",
+            String::from_utf8_lossy(&oracle.stderr)
+        );
+        assert!(!oracle.stdout.is_empty());
+        oracles.push(oracle);
+    }
+    oracles
+}
+
+fn compile_lazy_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .arg("--report")
+        .arg(&report)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(&sdk)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+}
+
+fn assert_lazy_native_matches(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    extension: &str,
+    path: &std::path::PathBuf,
+    oracle: std::process::Output,
+) {
+    use std::process::Command;
+    let native = Command::new(&binary)
+        .arg(path)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "{}",
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(
+        native.stdout,
+        oracle.stdout,
+        "{extension} {}",
+        path.display()
+    );
+    assert_eq!(native.stderr, oracle.stderr);
+}
+
+fn assert_lazy_report(report: std::path::PathBuf, binary: &std::path::PathBuf) {
+    use std::fs;
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_reduced_payload(&report, &binary);
 }

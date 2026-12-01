@@ -173,16 +173,7 @@ fn core_installs_only_reachable_intrinsic_families() {
     assert_eq!(report["support_variant"], "core");
     assert_eq!(report["builtin_families"], 0);
     assert_eq!(String::from_utf8_lossy(&run(&hello).stdout), "hello\n");
-    let source = concat!(
-        "console.log(new Map([['a', 1]]).get('a'));\n",
-        "console.log(JSON.stringify({ a: 1 }));\n",
-        "console.log(new Date(0).toISOString());\n",
-        "console.log((2n ** 10n).toString());\n",
-        "console.log(new Uint8Array([1, 2, 3]).length);\n",
-        "console.log('abc'.replace(/b/, 'X'));\n",
-        "console.log(new RegExp('a').test('cat'));\n",
-        "console.log(typeof Promise.resolve(3).then);\n",
-    );
+    let source = core_families_source();
     let (binary, report) = compile_with_profile(
         &directory,
         source,
@@ -198,6 +189,26 @@ fn core_installs_only_reachable_intrinsic_families() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    let interpreted = run_interpreted_families(&directory);
+    assert_eq!(output.stdout, interpreted.stdout);
+}
+
+fn core_families_source() -> &'static str {
+    let source = concat!(
+        "console.log(new Map([['a', 1]]).get('a'));\n",
+        "console.log(JSON.stringify({ a: 1 }));\n",
+        "console.log(new Date(0).toISOString());\n",
+        "console.log((2n ** 10n).toString());\n",
+        "console.log(new Uint8Array([1, 2, 3]).length);\n",
+        "console.log('abc'.replace(/b/, 'X'));\n",
+        "console.log(new RegExp('a').test('cat'));\n",
+        "console.log(typeof Promise.resolve(3).then);\n",
+    );
+    source
+}
+
+fn run_interpreted_families(directory: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let interpreted = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg(directory.join("core-families-all.js"))
         .output()
@@ -207,7 +218,7 @@ fn core_installs_only_reachable_intrinsic_families() {
         "{}",
         String::from_utf8_lossy(&interpreted.stderr)
     );
-    assert_eq!(output.stdout, interpreted.stdout);
+    interpreted
 }
 
 #[test]

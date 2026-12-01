@@ -12,25 +12,22 @@ console.log(JSON.stringify({argv: process.argv.slice(1), pid: process.pid, ppid:
   paths: require('node:module').globalPaths}));
 "#;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Configuration {
+    Neutral,
+    Home,
+    Options,
+}
+const CONFIGURATIONS: [Configuration; 3] = [
+    Configuration::Neutral,
+    Configuration::Home,
+    Configuration::Options,
+];
+
 #[test]
 #[ignore = "explicit release SDK qualification of native bootstrap fresh inputs and configuration fallback"]
 fn native_bootstrap_keeps_process_inputs_fresh_after_source_removal() {
-    use std::{
-        fs,
-        process::{Command, Stdio},
-        time::{SystemTime, UNIX_EPOCH},
-    };
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    enum Configuration {
-        Neutral,
-        Home,
-        Options,
-    }
-    const CONFIGURATIONS: [Configuration; 3] = [
-        Configuration::Neutral,
-        Configuration::Home,
-        Configuration::Options,
-    ];
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench-native-bootstrap-inputs-{}",
         std::process::id()
@@ -42,122 +39,26 @@ fn native_bootstrap_keeps_process_inputs_fresh_after_source_removal() {
     let sdk = directory.join("sdk.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let source = NATIVE_BOOTSTRAP_KEEPS_PROCESS_INPUTS_FRESH_AFTER_SOURCE_REMOVAL_SOURCE;
-    let run = |binary: &Path, script: Option<&Path>, configuration: Configuration| {
-        let mut command = Command::new(binary);
-        command
-            .env_clear()
-            .env("TZ", "UTC")
-            .env("QUENCH_BOOTSTRAP_TEST_MARKER", "fresh-runtime-value")
-            .current_dir(&cwd)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if configuration != Configuration::Neutral {
-            command.env("HOME", directory.join("runtime-home"));
-        }
-        if configuration == Configuration::Options {
-            command.env("NODE_OPTIONS", "--expose-gc --no-warnings");
-        }
-        if let Some(script) = script {
-            command.arg(script);
-        }
-        command.args(["fresh-argv", "λ"]);
-        let before = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as f64;
-        let child = command.spawn().unwrap();
-        let pid = child.id();
-        let output = child.wait_with_output().unwrap();
-        let after = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as f64;
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            output.stderr.is_empty(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let mut value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(value["pid"], pid);
-        #[cfg(unix)]
-        assert_eq!(value["ppid"], std::process::id());
-        assert!((before..=after).contains(&value["now"].as_f64().unwrap()));
-        assert!(
-            (before..=after).contains(&value["origin"].as_f64().unwrap()),
-            "{value}"
-        );
-        assert_eq!(
-            value["gc"],
-            if configuration == Configuration::Options {
-                "function"
-            } else {
-                "undefined"
-            }
-        );
-        let executable = Path::new(value["execPath"].as_str().unwrap());
-        let prefix = executable
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("lib")
-            .join("node");
-        assert_eq!(
-            value["paths"].as_array_mut().unwrap().pop().unwrap(),
-            prefix.to_string_lossy().as_ref()
-        );
-        for key in ["pid", "ppid", "now", "origin", "execPath"] {
-            value.as_object_mut().unwrap().remove(key);
-        }
-        value
-    };
     let oracle = std::env::var_os("QUENCH_NODE_ORACLE").unwrap_or_else(|| "node".into());
     for extension in ["cjs", "cts"] {
         let entry = directory.join(format!("entry.{extension}"));
-        fs::write(
-            &entry,
-            if extension == "cts" {
-                format!("const typed: number = 1;\n{source}")
-            } else {
-                source.into()
-            },
-        )
-        .unwrap();
-        let expected = CONFIGURATIONS
-            .map(|configuration| run(Path::new(&oracle), Some(&entry), configuration));
+        write_bootstrap_entry(&entry, extension, source);
+        let expected = CONFIGURATIONS.map(|configuration| {
+            run_native_bootstrap(
+                Path::new(&oracle),
+                Some(&entry),
+                configuration,
+                &cwd,
+                &directory,
+            )
+        });
         let binary = directory.join(format!("native-{extension}"));
         let report = directory.join(format!("native-{extension}.json"));
-        let output = Command::new(env!("CARGO_BIN_EXE_quench"))
-            .args(["compile"])
-            .arg(&entry)
-            .arg("-o")
-            .arg(&binary)
-            .args(["--profile", "release", "--sdk-report"])
-            .arg(&sdk)
-            .arg("--report")
-            .arg(&report)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        compile_bootstrap_entry(&entry, &sdk, &binary, &report);
         let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
         assert_eq!(report["bootstrap"]["status"], "prepared");
         fs::remove_file(&entry).unwrap();
-        for (configuration, expected) in CONFIGURATIONS.into_iter().zip(expected) {
-            assert_eq!(
-                run(&binary, None, configuration),
-                expected,
-                "{extension}, {configuration:?}"
-            );
-        }
+        assert_bootstrap_matches(&binary, &cwd, &directory, expected, extension);
     }
     fs::remove_dir_all(directory).unwrap();
 }
@@ -179,13 +80,24 @@ fn release_compile_command_preserves_runtime_loaded_node_api() {
 #[test]
 #[ignore = "explicit native completion compile/link qualification"]
 fn compile_command_rejects_guest_caught_native_capability_errors() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench native completion, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let entry = directory.join("entry.cjs");
+    write_capability_entry(&entry);
+    let binary = directory.join("native");
+    compile_capability_entry(&entry, &sdk, &binary);
+    for mode in ["ordinary", "syntax", "sync", "job", "exit"] {
+        assert_capability_mode(&entry, &binary, mode);
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn write_capability_entry(entry: &std::path::PathBuf) {
+    use std::fs;
     fs::write(&entry, r#"
         const mode = process.argv[2];
         const body = process.argv[3];
@@ -201,7 +113,14 @@ fn compile_command_rejects_guest_caught_native_capability_errors() {
         }
         console.log('completed');
     "#).unwrap();
-    let binary = directory.join("native");
+}
+
+fn compile_capability_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -217,38 +136,178 @@ fn compile_command_rejects_guest_caught_native_capability_errors() {
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
-    for mode in ["ordinary", "syntax", "sync", "job", "exit"] {
-        let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-            .arg(&entry)
-            .args([mode, "return 42;"])
-            .output()
-            .unwrap();
+}
+
+fn assert_capability_mode(entry: &std::path::PathBuf, binary: &std::path::PathBuf, mode: &str) {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .args([mode, "return 42;"])
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    assert!(oracle.stderr.is_empty());
+    let native = Command::new(&binary)
+        .args([mode, "return 42;"])
+        .output()
+        .unwrap();
+    assert_eq!(native.stdout, oracle.stdout, "{mode}");
+    if matches!(mode, "ordinary" | "syntax") {
+        assert_eq!(native.status.code(), oracle.status.code(), "{mode}");
+        assert_eq!(native.stderr, oracle.stderr, "{mode}");
+    } else {
         assert!(
-            oracle.status.success(),
-            "{}",
-            String::from_utf8_lossy(&oracle.stderr)
+            !native.status.success(),
+            "caught capability rejection was hidden: {mode}"
         );
-        assert!(oracle.stderr.is_empty());
-        let native = Command::new(&binary)
-            .args([mode, "return 42;"])
-            .output()
-            .unwrap();
-        assert_eq!(native.stdout, oracle.stdout, "{mode}");
-        if matches!(mode, "ordinary" | "syntax") {
-            assert_eq!(native.status.code(), oracle.status.code(), "{mode}");
-            assert_eq!(native.stderr, oracle.stderr, "{mode}");
-        } else {
-            assert!(
-                !native.status.success(),
-                "caught capability rejection was hidden: {mode}"
-            );
-            assert!(
-                String::from_utf8_lossy(&native.stderr)
-                    .contains("native AOT execution rejected 1 unsupported operation"),
-                "{mode}: {}",
-                String::from_utf8_lossy(&native.stderr)
-            );
-        }
+        assert!(
+            String::from_utf8_lossy(&native.stderr)
+                .contains("native AOT execution rejected 1 unsupported operation"),
+            "{mode}: {}",
+            String::from_utf8_lossy(&native.stderr)
+        );
     }
-    fs::remove_dir_all(directory).unwrap();
+}
+
+fn run_native_bootstrap(
+    binary: &Path,
+    script: Option<&Path>,
+    configuration: Configuration,
+    cwd: &Path,
+    directory: &Path,
+) -> serde_json::Value {
+    use std::{
+        process::{Command, Stdio},
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    let mut command = Command::new(binary);
+    command
+        .env_clear()
+        .env("TZ", "UTC")
+        .env("QUENCH_BOOTSTRAP_TEST_MARKER", "fresh-runtime-value")
+        .current_dir(&cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if configuration != Configuration::Neutral {
+        command.env("HOME", directory.join("runtime-home"));
+    }
+    if configuration == Configuration::Options {
+        command.env("NODE_OPTIONS", "--expose-gc --no-warnings");
+    }
+    if let Some(script) = script {
+        command.arg(script);
+    }
+    command.args(["fresh-argv", "λ"]);
+    let before = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as f64;
+    let child = command.spawn().unwrap();
+    let pid = child.id();
+    let output = child.wait_with_output().unwrap();
+    let after = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as f64;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["pid"], pid);
+    #[cfg(unix)]
+    assert_eq!(value["ppid"], std::process::id());
+    assert!((before..=after).contains(&value["now"].as_f64().unwrap()));
+    assert!(
+        (before..=after).contains(&value["origin"].as_f64().unwrap()),
+        "{value}"
+    );
+    assert_eq!(
+        value["gc"],
+        if configuration == Configuration::Options {
+            "function"
+        } else {
+            "undefined"
+        }
+    );
+    let executable = Path::new(value["execPath"].as_str().unwrap());
+    let prefix = executable
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("lib")
+        .join("node");
+    assert_eq!(
+        value["paths"].as_array_mut().unwrap().pop().unwrap(),
+        prefix.to_string_lossy().as_ref()
+    );
+    for key in ["pid", "ppid", "now", "origin", "execPath"] {
+        value.as_object_mut().unwrap().remove(key);
+    }
+    value
+}
+
+fn assert_bootstrap_matches(
+    binary: &std::path::PathBuf,
+    cwd: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    expected: [serde_json::Value; 3],
+    extension: &str,
+) {
+    for (configuration, expected) in CONFIGURATIONS.into_iter().zip(expected) {
+        assert_eq!(
+            run_native_bootstrap(binary, None, configuration, cwd, directory),
+            expected,
+            "{extension}, {configuration:?}"
+        );
+    }
+}
+
+fn write_bootstrap_entry(entry: &std::path::PathBuf, extension: &str, source: &str) {
+    use std::fs;
+    fs::write(
+        &entry,
+        if extension == "cts" {
+            format!("const typed: number = 1;\n{source}")
+        } else {
+            source.into()
+        },
+    )
+    .unwrap();
+}
+
+fn compile_bootstrap_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let output = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .args(["compile"])
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "release", "--sdk-report"])
+        .arg(&sdk)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

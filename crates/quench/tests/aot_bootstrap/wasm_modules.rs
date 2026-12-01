@@ -9,6 +9,40 @@ fn compile_command_preserves_wasm_validation_and_module_metadata() {
     let directory =
         std::env::temp_dir().join(format!("quench wasm validation, {}", std::process::id()));
     fs::create_dir(&directory).unwrap();
+    let entry = directory.join("entry.cjs");
+    write_wasm_entry(&entry);
+    let sdk = directory.join("support.jsonl");
+    fs::write(&sdk, pinned_support_report()).unwrap();
+    let binary = directory.join("program");
+    let report = directory.join("report.json");
+    compile_wasm_entry(&entry, &sdk, &binary, &report);
+    let oracle = run_wasm_oracle(&entry);
+    fs::remove_file(entry).unwrap();
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    assert_eq!(
+        native.status.code(),
+        oracle.status.code(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&native.stdout),
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(native.stdout, oracle.stdout);
+    assert_eq!(native.stderr, oracle.stderr);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_eq!(report["bytecode_interpreter"], false);
+    assert_eq!(report["js_source_frontend"], false);
+    eprintln!(
+        "Wasm validation/module metadata matched Node after source removal: {}",
+        binary.display()
+    );
+}
+
+fn write_wasm_entry(entry: &std::path::PathBuf) {
+    use std::fs;
     let empty = quench_wasm::Engine::new().compile_wat("(module)").unwrap();
     let shared = quench_wasm::Engine::new()
         .compile_wat_with_features(
@@ -16,7 +50,6 @@ fn compile_command_preserves_wasm_validation_and_module_metadata() {
             quench_wasm::js_api_features(),
         )
         .unwrap();
-    let entry = directory.join("entry.cjs");
     fs::write(&entry, format!(r#"
 const empty = new Uint8Array({empty:?});
 const shared = new Uint8Array({shared:?});
@@ -65,10 +98,15 @@ async function main() {{
 }}
 main().catch(error => {{ console.error(error); process.exitCode = 1; }});
 "#, empty = empty.bytes(), shared = shared.bytes())).unwrap();
-    let sdk = directory.join("support.jsonl");
-    fs::write(&sdk, pinned_support_report()).unwrap();
-    let binary = directory.join("program");
-    let report = directory.join("report.json");
+}
+
+fn compile_wasm_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -85,6 +123,10 @@ main().catch(error => {{ console.error(error); process.exitCode = 1; }});
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
     );
+}
+
+fn run_wasm_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
     let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
         .arg(&entry)
         .output()
@@ -94,26 +136,5 @@ main().catch(error => {{ console.error(error); process.exitCode = 1; }});
         "{}",
         String::from_utf8_lossy(&oracle.stderr)
     );
-    fs::remove_file(entry).unwrap();
-    let native = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    assert_eq!(
-        native.status.code(),
-        oracle.status.code(),
-        "stdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&native.stdout),
-        String::from_utf8_lossy(&native.stderr)
-    );
-    assert_eq!(native.stdout, oracle.stdout);
-    assert_eq!(native.stderr, oracle.stderr);
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_eq!(report["bytecode_interpreter"], false);
-    assert_eq!(report["js_source_frontend"], false);
-    eprintln!(
-        "Wasm validation/module metadata matched Node after source removal: {}",
-        binary.display()
-    );
+    oracle
 }

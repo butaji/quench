@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn bootstrap_worker_residualizes_initialization_without_running_the_application() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench-native-bootstrap-worker-{}",
         std::process::id()
@@ -18,19 +18,7 @@ fn bootstrap_worker_residualizes_initialization_without_running_the_application(
     let metadata = directory.join("entry.bin");
     program.write_binary(&metadata).unwrap();
     let bootstrap = directory.join("bootstrap.bin");
-    let run = |configured: bool, output: &Path| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
-        command
-            .env_clear()
-            .args(["compile", "--bootstrap-worker"])
-            .arg(&metadata)
-            .arg(output);
-        if configured {
-            command.env("HOME", "/different-bootstrap-configuration");
-        }
-        command.output().unwrap()
-    };
-    let prepared = run(false, &bootstrap);
+    let prepared = run_bootstrap_worker(&metadata, &bootstrap, false);
     assert!(
         prepared.status.success(),
         "{}",
@@ -38,7 +26,7 @@ fn bootstrap_worker_residualizes_initialization_without_running_the_application(
     );
     assert!(!fs::read(&bootstrap).unwrap().is_empty());
     let incompatible = directory.join("incompatible.bin");
-    let rejected = run(true, &incompatible);
+    let rejected = run_bootstrap_worker(&metadata, &incompatible, true);
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("process-specific configuration"));
     assert!(!incompatible.exists());
@@ -136,7 +124,7 @@ fn bootstrap_images_link_and_execute_in_node_host() {
 #[test]
 #[ignore = "explicit execution-only SDK metadata admission check"]
 fn bootstrap_images_reject_missing_frozen_sdk_preparation() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory = std::env::temp_dir().join(format!(
         "quench-sdk-missing-preparation-{}",
         std::process::id()
@@ -167,6 +155,30 @@ fn bootstrap_images_reject_missing_frozen_sdk_preparation() {
         .unwrap();
     let executable = directory.join("missing-preparation");
     link_images(&inputs, &executable);
+    assert_missing_preparation_rejected(executable, &directory, &missing);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn run_bootstrap_worker(metadata: &Path, output: &Path, configured: bool) -> std::process::Output {
+    use std::process::Command;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_quench"));
+    command
+        .env_clear()
+        .args(["compile", "--bootstrap-worker"])
+        .arg(&metadata)
+        .arg(output);
+    if configured {
+        command.env("HOME", "/different-bootstrap-configuration");
+    }
+    command.output().unwrap()
+}
+
+fn assert_missing_preparation_rejected(
+    executable: std::path::PathBuf,
+    directory: &std::path::PathBuf,
+    missing: &str,
+) {
+    use std::process::Command;
     let output = Command::new(executable)
         .env_clear()
         .current_dir(&directory)
@@ -181,5 +193,4 @@ fn bootstrap_images_reject_missing_frozen_sdk_preparation() {
         )),
         "{stderr}"
     );
-    fs::remove_dir_all(directory).unwrap();
 }

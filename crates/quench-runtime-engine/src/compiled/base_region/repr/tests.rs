@@ -46,16 +46,7 @@ fn other_kinds_take_the_generic_row() {
 /// no inline-cache row, or code that makes a helper step keeps none.
 #[test]
 fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
-    let number = quench_runtime::code_dependencies::SlotDependency {
-        shape: 7,
-        slot: 2,
-        ty: Type::NUMBER,
-    };
-    let object = quench_runtime::code_dependencies::SlotDependency {
-        shape: 7,
-        slot: 2,
-        ty: Type::DIRECT_OBJECT_FAMILY,
-    };
+    let (number, object) = typed_dependency_pair();
     let read = |dst: Register, typed: quench_runtime::code_dependencies::SlotDependency| Decoded {
         ic: Some(7),
         proven: true,
@@ -79,17 +70,21 @@ fn a_typed_read_keeps_its_proof_only_where_a_check_drops() {
         },
     ];
     keep_typed_reads(&homes, &mut rows);
-    assert_eq!(
-        rows.iter()
-            .map(|row| row.typed.is_some())
-            .collect::<Vec<_>>(),
-        [true, false, true, false]
-    );
+    assert_typed_rows(&rows);
     let mut calling = [read(0, number), Decoded::step(Step::Helper, None)];
     keep_typed_reads(&homes, &mut calling);
     assert!(
         calling[0].typed.is_none(),
         "a helper step may widen the slot"
+    );
+}
+
+fn assert_typed_rows(rows: &[Decoded]) {
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.typed.is_some())
+            .collect::<Vec<_>>(),
+        [true, false, true, false]
     );
 }
 
@@ -101,4 +96,21 @@ fn only_the_int32_row_speculates() {
             .iter()
             .any(|variant| variant.speculates())
     );
+}
+
+fn typed_dependency_pair() -> (
+    quench_runtime::code_dependencies::SlotDependency,
+    quench_runtime::code_dependencies::SlotDependency,
+) {
+    let number = quench_runtime::code_dependencies::SlotDependency {
+        shape: 7,
+        slot: 2,
+        ty: Type::NUMBER,
+    };
+    let object = quench_runtime::code_dependencies::SlotDependency {
+        shape: 7,
+        slot: 2,
+        ty: Type::DIRECT_OBJECT_FAMILY,
+    };
+    (number, object)
 }
