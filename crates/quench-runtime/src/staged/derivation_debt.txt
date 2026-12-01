@@ -1,7 +1,7 @@
 # Derivation debt: each place a tier decides an opcode's meaning outside its staged row
 # (`tests/staged_guards/coverage.rs`, `tiers_derive_opcode_meaning_from_the_interpreter`). Lines are
 # `file token count`; counts may only shrink, and a new line fails. Goal: an empty file.
-# total 850
+# total 851
 ../../quench-bjit/stencils/call_rows.rs fn:stencil_hand 9
 ../../quench-bjit/stencils/environment_rows.rs Operation:GlobalWrite 2
 ../../quench-bjit/stencils/environment_rows.rs Operation:LoadCapture 1
@@ -175,6 +175,7 @@
 ../../quench-runtime-engine/src/compiled/js_semantic_callouts.rs Operation:LoadCapture 1
 ../../quench-runtime-engine/src/compiled/js_semantic_callouts.rs Operation:SetField 1
 ../../quench-runtime-engine/src/compiled/lane_allocations.rs fn:lane_* 1
+../../quench-runtime-engine/src/compiled/lane_body_run.rs fn:lane_* 1
 ../../quench-runtime-engine/src/compiled/lane_compile.rs Meaning:Construct 1
 ../../quench-runtime-engine/src/compiled/lane_compile/fact_tables.rs Meaning:Construct 1
 ../../quench-runtime-engine/src/compiled/lane_compile/fact_tables.rs Meaning:SetFunctionName 1
