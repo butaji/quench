@@ -470,17 +470,28 @@ fn peak_rss_kb(
     let status = command
         .status()
         .map_err(|error| format!("cannot run {}: {error}", host.display()))?;
-    if !status.success() {
-        return Err(format!(
-            "{} {mode} {} exited with {status}",
-            host.display(),
-            script.display()
-        ));
-    }
+    check_measured_exit(host, mode, script, status)?;
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     text.trim()
         .parse()
         .map_err(|error| format!("{}: {error}", out.display()))
+}
+
+/// Fails unless the measured child (`host mode script`) exited successfully.
+fn check_measured_exit(
+    host: &Path,
+    mode: &str,
+    script: &Path,
+    status: std::process::ExitStatus,
+) -> Result<(), String> {
+    if status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{} {mode} {} exited with {status}",
+        host.display(),
+        script.display()
+    ))
 }
 
 /// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
