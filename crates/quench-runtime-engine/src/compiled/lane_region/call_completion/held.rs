@@ -18,4 +18,17 @@ impl Lowering<'_, '_> {
         emit_js_guard(&mut self.builder, matched, exit);
         callee
     }
+
+    /// Whether a read of type `ty` is the callee of the inlined `frame`: its identity where the callee is
+    /// bound by identity, its body where it is bound as a function.
+    pub(super) fn callee_admits(&self, ty: Type, frame: usize) -> bool {
+        let target = self.inputs.unit.frames[frame].target;
+        match target.callee {
+            CalleeBinding::Identity(identity)
+            | CalleeBinding::Forwarded {
+                callee: identity, ..
+            } => ty.function_identity() == Some(identity),
+            CalleeBinding::Function => ty.body_index() == Some(target.function),
+        }
+    }
 }

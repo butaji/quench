@@ -897,14 +897,7 @@ impl Lowering<'_, '_> {
         )
         .and_then(|read| self.hoists.hoisted.get(&read).copied())
         .ok_or(())?;
-        let target = self.inputs.unit.frames[frame].target;
-        let admitted = match target.callee {
-            CalleeBinding::Identity(identity)
-            | CalleeBinding::Forwarded {
-                callee: identity, ..
-            } => read.ty.function_identity() == Some(identity),
-            CalleeBinding::Function => read.ty.body_index() == Some(target.function),
-        };
+        let admitted = self.callee_admits(read.ty, frame);
         if admitted {
             Ok(Some(self.builder.use_var(read.value)))
         } else {
