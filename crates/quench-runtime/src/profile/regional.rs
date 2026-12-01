@@ -144,13 +144,7 @@ pub(super) fn report_functions(profile: &Profile, program_id: u32, program: &Res
             .name
             .map(|atom| program.atoms[atom as usize].as_ref())
             .unwrap_or("<script>");
-        let max_live = program.register_root_masks(id as u32).map(|masks| {
-            masks
-                .iter()
-                .map(|mask| mask.count_ones())
-                .max()
-                .unwrap_or(0)
-        });
+        let max_live = max_live_registers(program, id);
         let executed: u64 = profile
             .site_counts
             .get(program_id as usize)
@@ -167,6 +161,17 @@ pub(super) fn report_functions(profile: &Profile, program_id: u32, program: &Res
         );
     }
     eprintln!("]}}");
+}
+
+/// The most registers a function holds live at once, from its root masks.
+fn max_live_registers(program: &ResidualProgram, id: usize) -> Option<u32> {
+    program.register_root_masks(id as u32).map(|masks| {
+        masks
+            .iter()
+            .map(|mask| mask.count_ones())
+            .max()
+            .unwrap_or(0)
+    })
 }
 
 fn region(
