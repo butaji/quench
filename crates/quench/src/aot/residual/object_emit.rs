@@ -157,7 +157,7 @@ impl Emitter<'_, '_> {
                         _ => self.read(usize::from(register), &kind),
                     };
                     let held = self.conform(held, &kind, &field)?;
-                    let word = match (held, field.rank()) {
+                    let word = match (held, field.held_rank()) {
                         (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
                         (Held::Pointer(value), None) if field.is_pointer() => value,
                         _ => return Err(format!("a literal's {kind:?} in a field of {field:?}")),
@@ -187,7 +187,7 @@ impl Emitter<'_, '_> {
         };
         let (offset, element) = self.element_at((function, at), instruction.imm() as usize)?;
         let kind = kinds::register(state, instruction.register_a())?;
-        let widen = match (kind.rank(), element.rank()) {
+        let widen = match (kind.held_rank(), element.held_rank()) {
             (Some(from), Some(to)) => from != to,
             (None, None) if kind.is_pointer() && element.is_pointer() => false,
             _ => return Err(format!("an element of {kind:?} in an array of {element:?}")),
@@ -209,7 +209,7 @@ impl Emitter<'_, '_> {
     /// the literal at most once per entry: residual arrays are never written after their
     /// definitions, so a read of the element is the value defined (Static binding), no load.
     fn element_key(&self, site: (u32, u32), index: usize, element: &Val) -> Option<Key> {
-        let rank = element.rank().or_else(|| {
+        let rank = element.held_rank().or_else(|| {
             element
                 .is_pointer()
                 .then_some(super::lower::POINTER_ELEMENT)
@@ -291,7 +291,7 @@ impl Emitter<'_, '_> {
         let at = match self.element_key((function, pc), index, &element) {
             Some(key) => {
                 let var = self.vars.get(self.b, key);
-                let rep = super::register_emit::rep_of(match element.rank() {
+                let rep = super::register_emit::rep_of(match element.held_rank() {
                     Some(rank) => Held::Number(self.b.use_var(var), rank),
                     None => Held::Pointer(self.b.use_var(var)),
                 });
@@ -351,7 +351,7 @@ impl Emitter<'_, '_> {
 
 /// The place of a word of `kind` at byte `offset`: the representation its kind names.
 pub(super) fn place(offset: usize, kind: &Val) -> Result<sealed::Place, String> {
-    let held = match kind.rank() {
+    let held = match kind.held_rank() {
         Some(kinds::RANK_INT32) => sealed::Held::Int32,
         Some(_) => sealed::Held::Float64,
         None if kind.is_pointer() => sealed::Held::Word,

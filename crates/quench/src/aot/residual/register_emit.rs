@@ -60,7 +60,7 @@ pub(super) fn read_slot(
         Val::Argument => Held::Bytes(use_key(Key::Bytes(slot)), use_key(Key::Length(slot))),
         kind if kind.is_pointer() => Held::Pointer(use_key(Key::Pointer(slot))),
         Val::Boolean => Held::Boolean(use_key(Key::Boolean(slot))),
-        kind => kind.rank().map_or(Held::Known, |rank| {
+        kind => kind.held_rank().map_or(Held::Known, |rank| {
             Held::Number(use_key(Key::Numeric(slot, rank)), rank)
         }),
     }
@@ -84,7 +84,7 @@ pub(super) fn write_slot(
             def(b, Key::Length(slot), length);
         }
         (kind, Held::Number(value, from)) => {
-            if let Some(rank) = kind.rank() {
+            if let Some(rank) = kind.held_rank() {
                 let value = widen(b, value, from, rank);
                 def(b, Key::Numeric(slot, rank), value);
             }
@@ -119,7 +119,7 @@ impl Registers<'_> {
             Val::Null => Rep::Word,
             kind if kind.is_pointer() => Rep::Word,
             Val::Boolean => Rep::Byte,
-            kind => match kind.rank() {
+            kind => match kind.held_rank() {
                 Some(RANK_INT32) => Rep::Int32,
                 Some(_) => Rep::Float64,
                 None => Rep::Static,

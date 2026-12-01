@@ -132,7 +132,7 @@ impl Emitter<'_, '_> {
 
     /// The block a dispatch's arms join at, with a parameter for the word `returns` holds its value in.
     fn merge(&mut self, returns: &Val) -> ir::Block {
-        let param = match (returns.rank(), returns.is_pointer(), returns) {
+        let param = match (returns.held_rank(), returns.is_pointer(), returns) {
             (Some(rank), ..) => Some(rank_type(rank)),
             (None, true, _) => Some(self.module.pointer),
             (None, false, Val::Boolean) => Some(types::I8),
@@ -149,7 +149,7 @@ impl Emitter<'_, '_> {
     fn merged(&mut self, merge: ir::Block, returns: &Val) -> Held {
         self.b.switch_to_block(merge);
         let value = self.b.block_params(merge).first().copied();
-        match (value, returns.rank()) {
+        match (value, returns.held_rank()) {
             (Some(value), Some(rank)) => Held::Number(value, rank),
             (Some(value), None) if returns.is_pointer() => Held::Pointer(value),
             (Some(value), None) => Held::Boolean(value),
@@ -166,7 +166,7 @@ impl Emitter<'_, '_> {
         merge: ir::Block,
     ) -> Result<(), String> {
         let held = self.conform(held, kind, returns)?;
-        let value = match (held, returns.rank()) {
+        let value = match (held, returns.held_rank()) {
             (Held::Number(value, from), Some(rank)) => Some(self.widen(value, from, rank)),
             (Held::Pointer(value) | Held::Boolean(value), None) => Some(value),
             (Held::Known, None) => None,

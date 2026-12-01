@@ -110,26 +110,9 @@ fn typed_lane_recovery_preserves_observable_parameter_updates() {
     "#, "typed-lane-reflected-parameter.js").unwrap();
     let mut vm = Vm::new(TestHost::default());
     vm.execute(&program).unwrap();
-    let id = program
-        .functions
-        .iter()
-        .position(|body| {
-            body.header()
-                .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == "exposed")
-        })
-        .unwrap();
+    let id = function_named(&program, "exposed");
     let body = program.function(id);
-    let method = vm
-        .compile_lane_method(
-            &program,
-            id as u32,
-            &|_, _| Vec::new(),
-            &|_| (0, 0),
-            Vec::new(),
-            &[],
-        )
-        .expect("native prefix");
+    let method = compile_exposed_prefix(&mut vm, &program, id);
     let parameter = usize::from(body.promoted_register(0).expect("promoted parameter"));
     let mut registers = vec![Value::UNDEFINED; usize::from(body.registers)];
     registers[parameter] = Value::integer(111);
@@ -152,10 +135,32 @@ fn typed_lane_recovery_preserves_observable_parameter_updates() {
         Value::integer(123),
         "f.arguments observes a current parameter even when bytecode no longer reads it"
     );
+    call_exposed_through_its_object(&mut vm, &program);
+}
+
+/// The native prefix of the function `id`, compiled without call targets.
+fn compile_exposed_prefix(
+    vm: &mut Vm,
+    program: &crate::ResidualProgram,
+    id: usize,
+) -> crate::vm::engine_types::LaneMethod {
+    vm.compile_lane_method(
+        program,
+        id as u32,
+        &|_, _| Vec::new(),
+        &|_| (0, 0),
+        Vec::new(),
+        &[],
+    )
+    .expect("native prefix")
+}
+
+/// Calling `exposed` through its function object still observes the parameter as 123.
+fn call_exposed_through_its_object(vm: &mut Vm, program: &crate::ResidualProgram) {
     let atom = vm.intern_atom("exposed");
     let function = vm.own_property(vm.realm.globals, atom).unwrap();
     assert_eq!(
-        vm.call_value(&program, function, Value::UNDEFINED, &[Value::integer(111)])
+        vm.call_value(program, function, Value::UNDEFINED, &[Value::integer(111)])
             .unwrap(),
         Value::integer(123)
     );

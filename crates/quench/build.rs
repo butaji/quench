@@ -264,6 +264,7 @@ fn build_replay_support() {
     println!("cargo:rerun-if-changed={REPLAY_SUPPORT}");
     println!("cargo:rerun-if-changed=src/aot/replay_support");
     println!("cargo:rerun-if-changed=src/modules/color_depth.rs");
+    println!("cargo:rerun-if-changed=../quench-runtime/src/staged/fdlibm_exponential.rs");
     let out = PathBuf::from(env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let status = std::process::Command::new(rustc)

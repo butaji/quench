@@ -35,7 +35,7 @@ impl Emitter<'_, '_> {
             self.b.def_var(var, this);
         }
         for (slot, kind) in self.kinds.params.clone().iter().enumerate() {
-            let held = match (kind.rank(), kind.is_pointer()) {
+            let held = match (kind.held_rank(), kind.is_pointer()) {
                 (Some(rank), _) => {
                     Held::Number(next.next().ok_or("a parameter without its value")?, rank)
                 }
@@ -205,7 +205,10 @@ impl Emitter<'_, '_> {
             }
             let place =
                 super::object_emit::place((1 + argument) * super::heap::FIELD_BYTES, &slot)?;
-            let word = match (self.read(self.registers + argument, &param), slot.rank()) {
+            let word = match (
+                self.read(self.registers + argument, &param),
+                slot.held_rank(),
+            ) {
                 (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
                 (Held::Pointer(value), None) => value,
                 _ => return Err(format!("a parameter of {param:?} in a slot of {slot:?}")),
@@ -257,8 +260,9 @@ impl Emitter<'_, '_> {
         let place = super::object_emit::place((1 + slot) * super::heap::FIELD_BYTES, &kind)?;
         let stores = traits.has(Traits::CAPTURE_STORE) || traits.has(Traits::STORES_LOCAL_SLOT);
         let widen = stores
-            && kinds::register(state, instruction.register_a())?.rank() == Some(kinds::RANK_INT32)
-            && kind.rank() == Some(kinds::RANK_NUMBER);
+            && kinds::register(state, instruction.register_a())?.held_rank()
+                == Some(kinds::RANK_INT32)
+            && kind.held_rank() == Some(kinds::RANK_NUMBER);
         // The entry's record is static: its address, with no links to walk.
         let (record, links) = match function == facts.entry {
             true => (self.record_of(function), 0),
@@ -335,7 +339,7 @@ impl Emitter<'_, '_> {
             }
             // A name's value is a host object or `undefined` the build holds whole (`ops::load_name`): no row reads it.
             Some(Decoder::Names) if instruction.op().loads_name() => {
-                return Ok(ClosedPlans::default());
+                return Ok(ClosedPlans::default())
             }
             Some(Decoder::Names | Decoder::Local) => {
                 let initialized = self.module.analysis.bodies.initialized(
@@ -416,6 +420,34 @@ impl Emitter<'_, '_> {
                 .ok_or("a local past the frame")?,
             (None, None) => self.kinds.this.clone(),
         };
+        // An intrinsic of `Math` no store replaced: a constant's Number, or a function the build holds whole.
+        let replaced = |record| {
+            self.module
+                .analysis
+                .facts
+                .static_field(record, atom)
+                .is_some()
+        };
+        if kind == Val::Math
+            && !self
+                .module
+                .analysis
+                .facts
+                .record(&kind)
+                .is_some_and(replaced)
+        {
+            let name = self.module.program.atoms.get(atom as usize);
+            return Ok(FieldAt::Known(
+                match super::ops::MATH_CONSTANTS
+                    .iter()
+                    .find(|(constant, _)| Some(*constant) == name)
+                {
+                    Some((_, number)) => Some((code::number(self.b, *number), Rep::Float64)),
+                    None if name.and_then(super::ops::math_intrinsic).is_some() => None,
+                    None => return Err(format!("the intrinsic {name:?} of Math")),
+                },
+            ));
+        }
         if let Some(record) = self.module.analysis.facts.record(&kind) {
             return Ok(match self.static_place(record, atom)? {
                 Some(place) => FieldAt::Sealed(place),
@@ -459,7 +491,7 @@ impl Emitter<'_, '_> {
         }
         let place = super::object_emit::place(offset, &field)?;
         let value = kinds::register(state, instruction.register_a())?;
-        let holds = match (value.rank(), field.rank()) {
+        let holds = match (value.held_rank(), field.held_rank()) {
             (Some(from), Some(to)) => from <= to,
             (None, None) => value.is_pointer() && field.is_pointer(),
             _ => false,
@@ -479,8 +511,14 @@ impl Emitter<'_, '_> {
         class: Register,
         window: RegisterWindow,
     ) -> Result<Held, String> {
-        let Val::Closure(class) = kinds::register(state, class)? else {
-            return Err("a construction of no known function".into());
+        let class = match kinds::register(state, class)? {
+            Val::Closure(class) => class,
+            // `new Date()`: the time value the clock edge reads, which the Date holds whole (`Val::Date`).
+            Val::DateClass => {
+                let time = self.edge_call(Edge::TimeValue, &[])[0];
+                return Ok(Held::Number(time, kinds::RANK_NUMBER));
+            }
+            callee => return Err(format!("a construction of {callee:?}")),
         };
         let object = self.allocate(pc, self.module.analysis.object_bytes(class));
         self.tag(object, class);
@@ -519,7 +557,7 @@ impl Emitter<'_, '_> {
             .chain(this.filter(|_| callee.this.is_pointer()))
             .collect();
         for (at, param) in callee.params.iter().enumerate() {
-            if param.rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
+            if param.held_rank().is_none() && !param.is_pointer() && *param != Val::Boolean {
                 continue;
             }
             let held = match window.count > at as u16 {
@@ -530,7 +568,7 @@ impl Emitter<'_, '_> {
                 }
                 false => Held::Known,
             };
-            arguments.push(match (held, param.rank()) {
+            arguments.push(match (held, param.held_rank()) {
                 (Held::Number(value, from), Some(rank)) => self.widen(value, from, rank),
                 (Held::Pointer(value) | Held::Boolean(value), None) => value,
                 _ => return Err(format!("a parameter of {param:?} passed another kind")),
@@ -551,7 +589,7 @@ impl Emitter<'_, '_> {
             patchable: false,
         });
         let result = code::call(self.b, callee_ref, &arguments).first().copied();
-        Ok(match (callee.returns.rank(), result) {
+        Ok(match (callee.returns.held_rank(), result) {
             (Some(rank), Some(value)) => Held::Number(value, rank),
             (None, Some(value)) if callee.returns.is_pointer() => Held::Pointer(value),
             (None, Some(value)) if callee.returns == Val::Boolean => Held::Boolean(value),

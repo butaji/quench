@@ -25,6 +25,15 @@ pub(super) enum Val {
     /// outside its forms), so the edge proves it once, at init. The fields the program stores on it are its own
     /// (`heap::Facts::statics`, as a closure's).
     Math,
+    /// Function `MATH_FUNCTIONS[i]` of the intrinsic `Math`, one no store replaced: an edge row of Numbers
+    /// (`ops::MATH_FUNCTIONS`), a Static value the build holds whole.
+    MathFunction(u8),
+    /// The intrinsic constructor the global `Date` names, a binding the closed program never writes (as `Math`'s).
+    DateClass,
+    /// A Date object `new Date()` built: its time value, which the clock edge read once (`lower::Edge::TimeValue`),
+    /// a binary64. A Date is never written here, so the value is the object's whole state; ToPrimitive with hint
+    /// number reads it (`ops::numeric`).
+    Date,
     Console,
     Log,
     Argv,
@@ -111,30 +120,36 @@ fn integers(left: &Val, right: &Val) -> Val {
     }
 }
 
-/// The join of two ranges: the wider where one holds the other, else their hull rounded out to the
-/// smallest `-2^bits..=2^bits` (`0..=2^bits` for a hull of no negative integer), so a chain of joins (a loop's) widens a bit a round and ends.
+/// The join of `a`, what a point held, and `b`, what reaches it now: `a` where it holds `b`, else their hull with each
+/// bound that grew rounded out to an end of a two's complement width (`-2^bits` below, `2^bits - 1` above; 0 where
+/// the bound stays on its side of 0), so a chain of joins (a loop's) widens a bit a round and ends. A `b` that only grows
+/// `a` is rounded too: kept as it is, a counter's sum (`s += i`) would grow by one step a round, a round per step up to
+/// int32's end. int32's own ends are such bounds, so a range within int32 stays within it.
 fn widened(a: IntRange, b: IntRange) -> IntRange {
     if a.contains(b) {
         return a;
     }
-    if b.contains(a) {
-        return b;
-    }
     let hull = a.join(b);
-    let magnitude = hull.min.unsigned_abs().max(hull.max.unsigned_abs());
-    let bits = if magnitude <= 1 {
-        0
-    } else {
-        u64::BITS - (magnitude - 1).leading_zeros()
+    // The power of two past the magnitude `bound` (its bit length's), saturating.
+    let width = |bound: i64| {
+        1_i64
+            .checked_shl(u64::BITS - bound.unsigned_abs().leading_zeros())
+            .filter(|power| *power > 0)
+            .unwrap_or(i64::MAX)
     };
-    let half = 1_i64
-        .checked_shl(bits)
-        .filter(|half| *half > 0)
-        .unwrap_or(i64::MAX);
-    // A hull of no negative integer stays one (a counter up from 0): its rounding keeps the sign.
     IntRange {
-        min: if hull.min >= 0 { 0 } else { -half },
-        max: half,
+        min: match hull.min {
+            min if min == a.min => min,
+            min if min >= 0 => 0,
+            min => (min + 1)
+                .checked_neg()
+                .map_or(i64::MIN, |magnitude| -width(magnitude)),
+        },
+        max: match hull.max {
+            max if max == a.max => max,
+            max if max <= 0 => 0,
+            max => width(max).saturating_sub(1),
+        },
     }
 }
 
@@ -175,6 +190,15 @@ impl Val {
         }
     }
 
+    /// The rank of the word a value of this kind is held in: a numeric kind's own, and a Date's time value's (a
+    /// binary64). Where the value's JS type matters (an operator, a join, a string piece) `rank` is the one read.
+    pub(super) fn held_rank(&self) -> Option<u8> {
+        match self {
+            Self::Date => Some(RANK_NUMBER),
+            kind => kind.rank(),
+        }
+    }
+
     pub(super) fn of_rank(rank: u8) -> Self {
         if rank == RANK_INT32 {
             INT32
@@ -208,6 +232,8 @@ impl Val {
                 | Self::Prototype(_)
                 | Self::Process
                 | Self::Math
+                | Self::DateClass
+                | Self::MathFunction(_)
                 | Self::Console
                 | Self::Log
                 | Self::Argv
@@ -230,6 +256,9 @@ impl Val {
             | Self::Array(..)
             | Self::Process
             | Self::Math
+            | Self::DateClass
+            | Self::MathFunction(_)
+            | Self::Date
             | Self::Console
             | Self::Log
             | Self::Argv
@@ -298,9 +327,9 @@ impl Val {
                 closures(left, right)
             }
             (Self::Concat(a), Self::Concat(b)) if a.len() == b.len() => concat(a, b),
-            // Two indices below one array's length stay below it.
+            // Two indices below one array's length stay below it: below a length, which is at most int32's largest.
             (Self::Below(site, a), Self::Below(other, b)) if site == other => {
-                let indices = IntRange::bounds(0, IntRange::FULL.max).unwrap_or(IntRange::FULL);
+                let indices = IntRange::bounds(0, IntRange::FULL.max - 1).unwrap_or(IntRange::FULL);
                 Self::Below(*site, widened(*a, *b).intersect(indices).unwrap_or(indices))
             }
             (left, right)

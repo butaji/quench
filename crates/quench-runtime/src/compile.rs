@@ -88,6 +88,10 @@ mod class_private;
 pub(crate) mod data_literal;
 mod early;
 mod frame_registers;
+mod lowering_passes;
+use lowering_passes::{
+    final_rewrites_and_solve, lower_numeric, promote_plain_slots, promote_specialized,
+};
 pub(crate) mod lazy_bodies;
 mod literal_singletons;
 mod semantic_stats;
@@ -1542,93 +1546,17 @@ pub(crate) fn lower_settled<'a>(
     atom_name: impl Fn(usize) -> Option<&'a str>,
     scratch: &mut CompileScratch,
 ) -> Option<Vec<liveness::RegisterSet>> {
-    let LoweringTables {
-        methods,
-        field_sites,
-        superinstructions,
-        specialized,
-        undefined_constant,
-        object_sites,
-    } = *tables;
     if function.dispatch == DispatchClass::Numeric {
-        let live = liveness::buffers::analyze_with(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            scratch,
-        );
-        numeric::apply(function, live.as_deref());
+        lower_numeric(function, tables, scratch);
     }
-    // Renaming a plain slot's operations keeps it plain (validation re-derives the same
-    // proof from the specialized code), so frame registers start from the same slots.
-    frame_registers::drop_unread_self_binding(function, superinstructions, &atom_name);
-    // Specialization renames operations without moving control, so the TDZ analyses of both
-    // passes read one set of blocks.
-    let flow = crate::bytecode::initialization::FlowCell::new();
-    let plain_slots =
-        Compiler::specialize_plain_local_operations(function, superinstructions, &flow);
-    frame_registers::promote(
-        function,
-        plain_slots.clone(),
-        superinstructions,
-        undefined_constant,
-        &atom_name,
-        &flow,
-        scratch,
-    );
-    if specialized {
-        if coalescing_repays(function) {
-            rewrite::coalesce_promoted_moves(
-                function,
-                methods,
-                field_sites,
-                superinstructions,
-                scratch,
-            );
-        }
-        object_registers::promote(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            object_sites,
-            scratch,
-        );
-        rewrite::hoist_loop_constants(function, methods, field_sites, superinstructions, scratch);
+    let words = promote_plain_slots(function, tables, &atom_name, scratch);
+    if tables.specialized {
+        promote_specialized(function, tables, scratch);
     }
-    rest_reads::rewrite(function, methods, field_sites, superinstructions, &|atom| {
-        atom_name(atom as usize) == Some("length")
-    });
-    let mut solved = None;
-    if function
-        .code
-        .iter()
-        .any(|instruction| instruction.op().traits().has(Traits::PLAIN_LOCAL_STORE))
-    {
-        // This solve stays even when the first one ran: the passes above rewrite the code it
-        // reads (`drop_unread_self_binding`, the promotions, `hoist_loop_constants`, `rest_reads`),
-        // and none of them reports whether it changed anything, so the first solve's sets are
-        // not known to match it.
-        let live = liveness::buffers::analyze_with(
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-            scratch,
-        );
-        if !numeric::apply_plain_local_stores(function, live.as_deref()) {
-            solved = live;
-        }
-    }
+    let mut solved = final_rewrites_and_solve(function, tables, &atom_name, scratch);
     // The one compaction of the lowering: the passes above leave the `Nop`s their in-place
     // rewrites made, and the live sets this returns are compacted with the same map.
     rewrite::remove_nops(function, &mut solved, scratch);
-    // The proof above is the final code's `plain_local_slots`: the passes after `promote` move no
-    // slot, and `numeric::apply_plain_local_stores` fuses a plain store into its producer, which
-    // the dataflow reads as the same initializing write (`initialization::accesses`). So the
-    // runtime's first read need not derive the set again (`Function::plain_locals`).
-    let words: crate::heap::ThinBoxSlice<u64> = plain_slots.words().to_vec().into();
     function.plain_locals = std::cell::OnceCell::from(words);
     solved
 }

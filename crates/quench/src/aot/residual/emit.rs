@@ -222,7 +222,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
             code::ret(self.b, &[status]);
             return Ok(());
         }
-        let value = match (self.kinds.returns.rank(), held) {
+        let value = match (self.kinds.returns.held_rank(), held) {
             (Some(rank), Held::Number(value, from)) => Some(self.widen(value, from, rank)),
             (Some(_), _) => return Err("a numeric return of a non-number".into()),
             (None, Held::Boolean(value)) => Some(value),
@@ -259,7 +259,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 self.write(slot, want, held);
                 continue;
             }
-            let (Some(have_rank), Some(want_rank)) = (have.rank(), want.rank()) else {
+            let (Some(have_rank), Some(want_rank)) = (have.held_rank(), want.held_rank()) else {
                 continue;
             };
             if have_rank == want_rank {
@@ -378,7 +378,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
         let number = ops::constant_number(&cx, operand);
         Ok((
             match (&kind, number) {
-                (kind, Some(number)) if kind.rank() == Some(RANK_INT32) => Held::Number(
+                (kind, Some(number)) if kind.held_rank() == Some(RANK_INT32) => Held::Number(
                     code::constant(self.b, types::I32, i64::from(number as i32)),
                     RANK_INT32,
                 ),
@@ -445,7 +445,7 @@ impl<'a, 'f> Emitter<'a, 'f> {
                 ..ClosedPlans::default()
             });
         }
-        let source = kinds::register(state, instruction.register_b())?.rank();
+        let source = kinds::register(state, instruction.register_b())?.held_rank();
         let result = self
             .after(pc)?
             .get(usize::from(instruction.result_register()))
@@ -551,9 +551,16 @@ impl<'a, 'f> Emitter<'a, 'f> {
             return None;
         }
         let cx = self.context();
+        let operator = instruction.binary_operator();
         let kinds = (
-            kinds::operand(&cx, state, instruction.operand_b()).ok()?,
-            kinds::operand(&cx, state, instruction.operand_c()).ok()?,
+            ops::numeric(
+                operator,
+                &kinds::operand(&cx, state, instruction.operand_b()).ok()?,
+            ),
+            ops::numeric(
+                operator,
+                &kinds::operand(&cx, state, instruction.operand_c()).ok()?,
+            ),
         );
         let constants = [
             ops::constant_number(&cx, instruction.operand_b()),
@@ -634,8 +641,53 @@ impl<'a, 'f> Emitter<'a, 'f> {
             Val::Closures(functions, false) => self.call_closures(state, instruction, &functions),
             Val::Method(atom) => self.dispatch(pc, state, instruction, atom),
             Val::Push(site) => self.push(state, site, receiver, window),
+            Val::MathFunction(index) => self.math_call(state, index, window),
             callee => Err(format!("a call of {callee:?}")),
         }
+    }
+
+    /// A call of `Math` function `index` (`ops::MATH_FUNCTIONS`): its edge row of the window's Numbers as binary64s,
+    /// NaN for each it is not passed.
+    fn math_call(
+        &mut self,
+        state: &[Val],
+        index: u8,
+        window: RegisterWindow,
+    ) -> Result<Held, String> {
+        let (_, edge, reads) = ops::MATH_FUNCTIONS
+            .get(usize::from(index))
+            .copied()
+            .ok_or("a Math function past the table")?;
+        let mut numbers = Vec::with_capacity(reads);
+        for at in 0..reads as u16 {
+            numbers.push(match at < window.count {
+                true => {
+                    let register = window.base + at;
+                    let kind = kinds::register(state, register)?;
+                    // An object's Number is its `valueOf`'s answer, called with it as `this` (`ops::to_number`).
+                    let held = match kind.clone() {
+                        Val::Object(class) => {
+                            let function = ops::value_of(
+                                self.module.program,
+                                &self.module.analysis.facts,
+                                class,
+                            )
+                            .ok_or("ToNumber of an object with no valueOf")?;
+                            let none = RegisterWindow { base: 0, count: 0 };
+                            self.call_method(state, function, None, register, none)?
+                        }
+                        kind => self.read(usize::from(register), &kind),
+                    };
+                    match held {
+                        Held::Number(value, rank) => self.widen(value, rank, RANK_NUMBER),
+                        _ => return Err(format!("a Math function of {kind:?}")),
+                    }
+                }
+                false => code::number(self.b, f64::NAN),
+            });
+        }
+        let result = self.edge_call(edge, &numbers)[0];
+        Ok(Held::Number(result, RANK_NUMBER))
     }
 
     /// A push of the window's one value onto the growing array in `receiver`: the value as a word of the kind its
@@ -660,7 +712,10 @@ impl<'a, 'f> Emitter<'a, 'f> {
         };
         let kind = kinds::register(state, window.base)?;
         // The value as its word: an int32 sign-extended, an address as it is; a binary64 by the edge that takes one.
-        let (edge, word) = match (self.read(usize::from(window.base), &kind), values.rank()) {
+        let (edge, word) = match (
+            self.read(usize::from(window.base), &kind),
+            values.held_rank(),
+        ) {
             (Held::Number(value, from), Some(RANK_INT32)) if from == RANK_INT32 => {
                 (Edge::ArrayPush, code::sign_extended(self.b, value))
             }

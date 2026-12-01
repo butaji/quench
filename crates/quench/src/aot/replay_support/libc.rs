@@ -10,6 +10,7 @@ unsafe extern "C" {
     fn sigaction(signal: i32, action: *const SignalAction, old: *mut SignalAction) -> i32;
     fn sbrk(increment: isize) -> usize;
     fn _exit(status: i32) -> !;
+    fn clock_gettime(clock: i32, time: *mut i64) -> i32;
 }
 
 /// Ends the process with `status`.
@@ -104,6 +105,17 @@ pub(super) fn argument_count() -> usize {
 pub(super) fn argument(_: usize) -> Option<&'static [u8]> {
     None
 }
+
+/// The time now, in whole milliseconds since the epoch, as `Date.now()` reads it.
+pub(super) fn time_value() -> f64 {
+    let mut time = [0i64; 2];
+    // SAFETY: `clock_gettime` writes a `timespec` (two words) at `time`.
+    unsafe { clock_gettime(CLOCK_REALTIME, time.as_mut_ptr()) };
+    time[0] as f64 * 1000.0 + (time[1] / 1_000_000) as f64
+}
+
+/// The wall clock (`CLOCK_REALTIME`).
+const CLOCK_REALTIME: i32 = 0;
 
 pub(super) fn executable_path(_: &mut [u8]) -> usize {
     0

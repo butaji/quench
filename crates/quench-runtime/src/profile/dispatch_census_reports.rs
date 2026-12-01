@@ -385,12 +385,7 @@ impl Profile {
         eprint!(
             "{{\"kind\":\"quench-profile-released-program\",\"program_id\":{program_id},\"opcodes\":{{"
         );
-        for (index, count) in opcodes.iter().enumerate() {
-            if index != 0 {
-                eprint!(",");
-            }
-            eprint!("\"{}\":{}", crate::bytecode::Op::NAMES[index], count);
-        }
+        eprint_opcode_counts(opcodes);
         eprint!("}},\"pairs\":[");
         let mut first = true;
         for (index, count) in pairs
@@ -415,4 +410,14 @@ impl Profile {
 
     #[cfg(not(feature = "profile-aggregate"))]
     pub fn report(&mut self, _: &crate::heap::Heap, _: u32, _: &crate::bytecode::ResidualProgram) {}
+}
+
+/// Prints the `"name":count` members of one released program's opcode counts.
+fn eprint_opcode_counts<T: std::fmt::Display>(opcodes: &[T]) {
+    for (index, count) in opcodes.iter().enumerate() {
+        if index != 0 {
+            eprint!(",");
+        }
+        eprint!("\"{}\":{}", crate::bytecode::Op::NAMES[index], count);
+    }
 }

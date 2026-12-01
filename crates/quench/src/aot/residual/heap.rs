@@ -355,11 +355,14 @@ pub(super) fn construct(
     instruction: WideInstruction,
     calls: &mut Vec<Call>,
 ) -> Result<Val, String> {
-    let Val::Closure(class) = register(state, instruction.register_b())? else {
-        return Err("a construction of no known function".into());
-    };
     let ConstructArguments::Registers(window) = instruction.construct_arguments() else {
         return Err("a construction with spread arguments".into());
+    };
+    let class = match register(state, instruction.register_b())? {
+        Val::Closure(class) => class,
+        // `new Date()`: a Date of the time the clock edge reads (`lower::Edge::TimeValue`).
+        Val::DateClass if window.count == 0 => return Ok(Val::Date),
+        callee => return Err(format!("a construction of {callee:?}")),
     };
     let arguments = (0..window.count)
         .map(|at| register(state, window.base + at))
