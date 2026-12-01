@@ -128,22 +128,18 @@ pub(crate) fn restartable(
     ) {
         return true;
     }
-    code.iter().enumerate().all(|(pc, instruction)| match () {
-        _ if matches!(
-            crate::compiled::decoded_completed(instruction),
-            Some(quench_runtime::staged::Operation::ElementWrite { .. })
-        ) =>
-        {
-            false
-        }
-        _ if super::super::meaning_compiled::is_call(*instruction) => false,
-        _ if matches!(
-            crate::compiled::decoded(instruction),
-            Some(quench_runtime::staged::Operation::SetField { .. })
-        ) =>
-        {
-            false
-        }
+    code.iter()
+        .enumerate()
+        .all(|(pc, instruction)| restartable_at(pc, instruction))
+}
+
+/// Whether the instruction at `pc` of an inlinable pure leaf may restart a miss: an element write, a call or a field
+/// store bars it, as the effects a restart would replay.
+fn restartable_at(pc: usize, instruction: &WideInstruction) -> bool {
+    if replays_effects(instruction) {
+        return false;
+    }
+    match () {
         _ if matches!(
             crate::compiled::decoded_completed(instruction),
             Some(quench_runtime::staged::Operation::Number(
@@ -173,7 +169,19 @@ pub(crate) fn restartable(
             instruction.jump_target() as usize > pc
         }
         _ => true, // `inlinable` owns the supported instruction/effect set.
-    })
+    }
+}
+
+/// Whether the instruction is one a restart would replay: an element write, a call or a field store.
+fn replays_effects(instruction: &WideInstruction) -> bool {
+    matches!(
+        crate::compiled::decoded_completed(instruction),
+        Some(quench_runtime::staged::Operation::ElementWrite { .. })
+    ) || super::super::meaning_compiled::is_call(*instruction)
+        || matches!(
+            crate::compiled::decoded(instruction),
+            Some(quench_runtime::staged::Operation::SetField { .. })
+        )
 }
 
 /// Whether a call keeps its result in its register or returns it: the two a unit inlines.

@@ -1,6 +1,8 @@
 //! Wasm runtime tests: fallback entries.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
+use crate::compiled::WasmDriverVm as _;
 
 #[test]
 fn compiled_wasm_unrolled_loop_runs_every_trip_count() {

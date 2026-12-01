@@ -675,7 +675,6 @@ fn lowered_lane_body(
     facts: VmFacts<'_>,
     global_reads: &quench_runtime::vm::global_facts::GlobalReads,
 ) -> Option<lane_region::LoweredRegion> {
-    use quench_runtime::vm::specializer::Specializer;
     if function_id == 0 {
         return None;
     }
@@ -689,9 +688,32 @@ fn lowered_lane_body(
         &|callee| program.function_get(callee as usize),
     )?;
     let admitted = admission::ahead_unit(function_id)?;
+    specialize_ahead_region(
+        program,
+        function_id,
+        &unit,
+        admitted,
+        (helpers, facts, global_reads, isa),
+    )
+}
+
+/// The lane region an image body specializes to from its unit: the `Prefix` coverage an image body runs, with
+/// no entry fields or record reads, and only a native region is kept.
+fn specialize_ahead_region(
+    program: &ResidualProgram,
+    function_id: u32,
+    unit: &lane_unit::Unit,
+    admitted: admission::CompiledUnit,
+    (helpers, facts, global_reads, isa): (
+        LaneHelpers,
+        VmFacts<'_>,
+        &quench_runtime::vm::global_facts::GlobalReads,
+        &dyn cranelift_codegen::isa::TargetIsa,
+    ),
+) -> Option<lane_region::LoweredRegion> {
     lane_region::RegionSpecializer {
         function_id,
-        unit: &unit,
+        unit,
         helpers,
         fields: &[],
         global_reads,
@@ -709,16 +731,21 @@ fn lowered_lane_body(
         typed_captures: &[],
         int_captures: &[],
         typed_kinds: &[],
-        plan: lane_region::RegionPlan {
-            entry_bounds: true,
-            coverage: lane_region::Coverage::Prefix,
-            completion: lane_region::Completion::Body,
-            views: lane_region::ElementViews::Dense,
-        },
+        plan: ahead_region_plan(),
     }
     .specialize(program)
     .ok()
     .filter(|region| region.native != 0)
+}
+
+/// The plan an image body's region specializes under: entry bounds, a prefix of the body, run to its end, dense views.
+fn ahead_region_plan() -> lane_region::RegionPlan {
+    lane_region::RegionPlan {
+        entry_bounds: true,
+        coverage: lane_region::Coverage::Prefix,
+        completion: lane_region::Completion::Body,
+        views: lane_region::ElementViews::Dense,
+    }
 }
 
 pub use quench_runtime::vm::engine_types::ExecutionMode;
@@ -1483,6 +1510,24 @@ pub use tier_entry_api::*;
 #[cfg(test)]
 #[path = "compiled_tests.rs"]
 mod tests;
+
+/// The stencils' layout numbers (`quench-bjit/stencils/layout.rs`), mounted once for the layout tests
+/// (`base_rows::tests`, `base_region::call_plan::tests`): the file mounts `staged/value_encoding.rs`,
+/// whose `#[no_mangle]` static may be defined only once in a crate.
+#[cfg(all(test, not(quench_runtime_core)))]
+#[allow(dead_code)]
+#[path = "../../quench-bjit/stencils/layout.rs"]
+pub(crate) mod stencil_layout;
+
+/// Inside the core's test build the core already defines the `staged` files `layout.rs` mounts, so the
+/// layout is the core's own copies of the same files, at the names `layout.rs` gives them (the tests
+/// read `call_record`, `string_form` and the `layout_offsets` literals).
+#[cfg(all(test, quench_runtime_core))]
+pub(crate) mod stencil_layout {
+    pub(crate) use quench_bjit::call_record;
+    pub(crate) use quench_runtime::staged::layout_offsets::*;
+    pub(crate) use quench_runtime::staged::string_form;
+}
 
 /// The lane body compile a core record holds type-erased (`LaneBody::Compiling`, `LoopBody::Compiling`).
 #[inline]

@@ -1,3 +1,4 @@
+use crate::ext_traits::*;
 use crate::{Engine, Host, NativeContext, RootId, RootedError, Runtime};
 use std::cell::RefCell;
 use std::rc::Rc;

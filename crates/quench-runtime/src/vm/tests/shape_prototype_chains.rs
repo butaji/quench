@@ -156,7 +156,7 @@ fn a_prototype_change_retires_only_the_chains_that_hold_it() {
 
     let [a, b, c] = cells(&mut vm);
     assert_eq!(
-        vm.chain_cell_to_end(a_proto),
+        vm.chain_cell_to_end(protos[0]),
         Some(a),
         "proofs about one chain share its cell"
     );

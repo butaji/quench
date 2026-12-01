@@ -1,7 +1,8 @@
 use super::*;
 use crate::Engine;
+use crate::compiled::lane_compile::CompiledLanePlanningVm as _;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use std::{cell::RefCell, rc::Rc};
 mod environments_and_arguments;
 mod forwarded_and_inlined_calls;

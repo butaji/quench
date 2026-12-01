@@ -2,6 +2,7 @@
 //! carries beside its references through every event that writes it, and the calls through them.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 use crate::wasm::CanonicalSignature;
 use crate::{
     Engine, WasmCallableType, WasmFunctionBody, WasmInstance, WasmTable, WasmTrap, WasmTypes,

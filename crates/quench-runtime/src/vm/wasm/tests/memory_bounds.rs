@@ -1,6 +1,7 @@
 //! Wasm runtime tests: memory bounds.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[test]
 fn compiled_wasm_memory_copy_moves_overlapping_ranges_and_traps_out_of_bounds() {

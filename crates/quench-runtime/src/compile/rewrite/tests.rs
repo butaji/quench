@@ -1,4 +1,5 @@
 use super::*;
+use crate::ext_traits::*;
 
 #[test]
 fn conditional_local_field_copy_keeps_valid_native_metadata() {

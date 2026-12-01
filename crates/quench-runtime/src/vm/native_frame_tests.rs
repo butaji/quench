@@ -1,10 +1,10 @@
 //! Native frames in the lane stack's activations (`dispatch_fast::native_frames`): the tag and
 //! top word emitted code writes through, and chains of direct calls whose helpers, collections,
 //! exceptions and leaves must match the lane's own run.
-use super::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
 use super::lane_activations::LaneActivations;
 use super::*;
 use crate::Engine;
+use crate::dispatch_fast::{KIND_NATIVE, KIND_OFFSET};
 use crate::staged::frame;
 use crate::test_host::TestHost;
 use crate::vm::engine_types::DirectCallee;
@@ -45,7 +45,7 @@ fn chain(depth: usize, innermost: &str, wrap: impl Fn(usize) -> String) -> Strin
 
 #[test]
 fn native_frames_pushed_through_the_top_word_are_counted_until_linked() {
-    let mut activations = LaneActivations::with_capacity(4);
+    let activations = LaneActivations::with_capacity(4);
     // A frame that still runs its body: `top_native` names only those (`retire_bodies` clears it).
     let callee = std::ptr::dangling::<DirectCallee>();
     assert!(!activations.top_is_native());

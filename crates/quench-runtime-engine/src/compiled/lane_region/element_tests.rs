@@ -31,7 +31,7 @@ fn region_over(source: &str, observed: bool, left: bool, views: ElementViews) ->
     let (reads, generic) = element_accesses(&unit, observed, left);
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    lower(
+    lower_request(
         &program,
         1,
         &unit,
@@ -84,7 +84,7 @@ fn element_accesses(
         unit.instructions
             .iter()
             .enumerate()
-            .filter(|(_, instruction)| instruction.op().class().eq(&class))
+            .filter(|(_, instruction)| instruction.op().class() == class)
             .map(|(pc, _)| pc)
             .collect()
     };
@@ -250,7 +250,7 @@ fn lower_entered_loop(
 ) -> ir::Function {
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
-    lower(
+    lower_request(
         &program,
         1,
         &unit,
@@ -393,7 +393,7 @@ fn region_with_feedback(
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     let addresses = LaneHelper::addresses();
     let generic = generic_headers(left_header, header);
-    lower(
+    lower_request(
         &program,
         1,
         &unit,

@@ -27,13 +27,7 @@ impl Emitter {
         let target_of = |target: u32| flat.get(target as usize).copied();
         let register = |register: Register| base + register;
         for (pc, (instruction, calls)) in plan.code.iter().copied().zip(&plan.calls).enumerate() {
-            let origin = match frame {
-                None => Origin::Caller(pc as u32),
-                Some(frame) => Origin::Inlined {
-                    frame,
-                    pc: pc as u32,
-                },
-            };
+            let origin = origin_of(frame, pc as u32);
             if !calls.is_empty() {
                 self.emit_call(
                     plan,
@@ -313,6 +307,14 @@ impl Emitter {
     }
 }
 
+/// Where the instruction at `pc` of a plan's code sits: in the caller, or in the inlined frame `frame`.
+fn origin_of(frame: Option<usize>, pc: u32) -> Origin {
+    match frame {
+        None => Origin::Caller(pc),
+        Some(frame) => Origin::Inlined { frame, pc },
+    }
+}
+
 /// An inlined callee's instruction the lowering runs with its own operands where the general rename does not take them:
 /// an exit-only operation (`inlinable`), whose registers rename for the analyses as the lowering leaves at it and
 /// recovery runs the callee's own instruction, a construction, and a nested field lookup, whose site keeps its base
@@ -444,7 +446,14 @@ pub(crate) fn with_trips<'f>(
     };
     let plan = planner.plan_weighted(function_id, function, budget);
     let registers = u16::try_from(planner.registers).ok()?;
-    let mut emitter = Emitter {
+    let mut emitter = unit_emitter(&plan, caller_registers, registers);
+    emitter.emit(&plan, None, 0, 0, 0, 0)?;
+    Some(emitter.unit)
+}
+
+/// An emitter over an empty unit of the caller's `caller_registers` and `registers`, sized for `plan`'s code.
+fn unit_emitter(plan: &Plan, caller_registers: u16, registers: u16) -> Emitter {
+    Emitter {
         unit: Unit {
             instructions: Vec::with_capacity(plan.length(true) as usize),
             origins: Vec::with_capacity(plan.length(true) as usize),
@@ -454,7 +463,5 @@ pub(crate) fn with_trips<'f>(
             registers,
             end: plan.code.len() as u32,
         },
-    };
-    emitter.emit(&plan, None, 0, 0, 0, 0)?;
-    Some(emitter.unit)
+    }
 }

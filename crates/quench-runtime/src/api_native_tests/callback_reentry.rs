@@ -1,6 +1,7 @@
 //! Native API tests: callback reentry.
 
 use super::*;
+use crate::ext_traits::*;
 
 pub(super) const ECHO: HostFunctionId = HostFunctionId(0);
 

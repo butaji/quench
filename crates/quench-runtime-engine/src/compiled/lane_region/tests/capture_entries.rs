@@ -33,7 +33,7 @@ fn inlined_capture_reads_require_an_admitted_invariant_callee() {
         if polymorphic {
             continue;
         }
-        assert_entry_projection_admitted(source, &program, caller, &unit, header, captures.len());
+        assert_entry_projection_admitted(&program, caller, &unit, header, captures.len());
     }
 }
 
@@ -278,7 +278,7 @@ fn capture_entry_preserves_distinct_environments_and_mutations() {
 fn compile_linked_unit(program: &ResidualProgram) {
     // Exercise the linked unit/inliner path too: execution through
     // the dynamic VM alone need not select the same region entries.
-    let module = crate::api::lower_native_js_module(&program, "capture_entry").unwrap();
+    let module = crate::native_object::lower_native_js_module(&program, "capture_entry").unwrap();
     let isa = quench_runtime::vm::jit_backend::target_isa().unwrap();
     for function in module.functions {
         if let crate::native_object::NativeFunction::Definition { function, .. } = function {

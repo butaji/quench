@@ -95,59 +95,17 @@ pub(crate) fn loop_compile_in_lane(
         native_store_loads(machine, region, r),
     );
     let types = entry_types(region, r);
-    // A loop array's base, or a field read's, is no entry register of the region: its string is sampled here too.
-    let field_bases = region.field_reads().keys().filter_map(|offset| {
-        match region.instructions()[*offset as usize].field_lookup() {
-            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
-            _ => None,
-        }
-    });
-    let strings: Vec<quench_runtime::bytecode::Register> = region
-        .entry_registers()
-        .chain(
-            region
-                .arrays
-                .iter()
-                .filter(|array| array.field.is_none())
-                .map(|array| array.register),
-        )
-        .chain(field_bases)
-        .filter(|register| machine.heap_reads().is_string(r.get(*register)))
-        .collect();
+    let strings = loop_string_entries(machine, r, region);
     // The kind each loop array holds at entry: a typed array's accesses then keep one arm
     // (`ElementViews::Typed`), where a region of mixed kinds would walk every kind per access.
-    let typed_kinds: Vec<(
-        quench_runtime::bytecode::Register,
-        quench_runtime::tier_surface::TypedArrayKind,
-    )> = region
-        .arrays
-        .iter()
-        .filter(|array| array.field.is_none())
-        .filter_map(|array| {
-            machine
-                .typed_array_kind(r.get(array.register))
-                .map(|kind| (array.register, kind))
-        })
-        .collect();
+    let typed_kinds = loop_typed_array_kinds(machine, r, region);
     let operand_kinds = machine.region_operand_kinds(
         machine.active_program,
         function,
         region.header as usize..=region.backedge as usize,
     );
-    let typed_rows: Vec<_> = (region.header as usize..=region.backedge as usize)
-        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc)))
-        .collect();
-    let frame_captures: Vec<(usize, usize)> = region
-        .inlining
-        .as_deref()
-        .map(|inlining| {
-            inlining
-                .frames
-                .iter()
-                .map(|frame| machine.callee_capture_slots(frame.callee))
-                .collect()
-        })
-        .unwrap_or_default();
+    let typed_rows = loop_typed_rows(own, region);
+    let frame_captures = loop_frame_captures(machine, region);
     // A construction site's plan, where the region may keep its receiver as its field values.
     let construct_plans = |function: u32, pc: u32| {
         super::unit_targets_in_lane(cx, function, pc)
@@ -217,24 +175,7 @@ pub(crate) fn loop_compile_in_lane(
                 if base {
                     None
                 } else {
-                    Some(crate::compiled::OsrOnline {
-                        atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
-                        constants: unsafe { vm(cx) }
-                            .programs
-                            .constants(unsafe { vm(cx) }.active_program)
-                            .to_vec(),
-                        // SAFETY: the lane run owns the VM, as for the global reads above.
-                        tables: Box::new(move |unit, fields, reads| {
-                            crate::compiled::FactTables::of(
-                                unsafe { vm(cx) },
-                                function,
-                                unit,
-                                fields,
-                                reads,
-                                &|_, _| None,
-                            )
-                        }),
-                    })
+                    Some(loop_online_facts(cx, function))
                 },
             )
         });
@@ -258,6 +199,96 @@ pub(crate) fn loop_compile_in_lane(
         );
     }
     tier.start(started, machine, site);
+}
+/// The region's string-valued registers at entry. A loop array's base, or a field read's, is no entry register of the
+/// region: its string is sampled here too.
+fn loop_string_entries(
+    machine: &Vm,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+) -> Vec<quench_runtime::bytecode::Register> {
+    let field_bases = region.field_reads().keys().filter_map(|offset| {
+        match region.instructions()[*offset as usize].field_lookup() {
+            Some(quench_runtime::bytecode::FieldLookup::Atom { base, .. }) => base.register_index(),
+            _ => None,
+        }
+    });
+    region
+        .entry_registers()
+        .chain(
+            region
+                .arrays
+                .iter()
+                .filter(|array| array.field.is_none())
+                .map(|array| array.register),
+        )
+        .chain(field_bases)
+        .filter(|register| machine.heap_reads().is_string(r.get(*register)))
+        .collect()
+}
+/// The typed-array kind each loop array (other than a field's) holds at entry, by register.
+fn loop_typed_array_kinds(
+    machine: &Vm,
+    r: Registers,
+    region: &crate::compiled::LoopRegion,
+) -> Vec<(
+    quench_runtime::bytecode::Register,
+    quench_runtime::tier_surface::TypedArrayKind,
+)> {
+    region
+        .arrays
+        .iter()
+        .filter(|array| array.field.is_none())
+        .filter_map(|array| {
+            machine
+                .typed_array_kind(r.get(array.register))
+                .map(|kind| (array.register, kind))
+        })
+        .collect()
+}
+/// The element kind of each instruction of the region's body, from the lane's view of the function.
+fn loop_typed_rows(
+    own: Option<&quench_runtime::vm::engine_types::LaneView>,
+    region: &crate::compiled::LoopRegion,
+) -> Vec<Option<quench_runtime::tier_surface::TypedArrayKind>> {
+    (region.header as usize..=region.backedge as usize)
+        .map(|pc| own.and_then(|view| crate::dispatch_fast::typed_element_kind(view, pc)))
+        .collect()
+}
+/// The capture slots of each frame of the region's inlined calls.
+fn loop_frame_captures(machine: &Vm, region: &crate::compiled::LoopRegion) -> Vec<(usize, usize)> {
+    region
+        .inlining
+        .as_deref()
+        .map(|inlining| {
+            inlining
+                .frames
+                .iter()
+                .map(|frame| machine.callee_capture_slots(frame.callee))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+/// The online facts a Cranelift region folds under its code's dependencies, as a lane body does (`Division::Online`).
+fn loop_online_facts(cx: *mut LaneContext, function: u32) -> crate::compiled::OsrOnline<'static> {
+    crate::compiled::OsrOnline {
+        atoms: unsafe { vm(cx) }.method_cache_atoms.bits().clone(),
+        constants: unsafe { vm(cx) }
+            .programs
+            .constants(unsafe { vm(cx) }.active_program)
+            .to_vec(),
+        // SAFETY: the lane run owns the VM, as for the global reads above.
+        tables: Box::new(move |unit, fields, reads| {
+            crate::compiled::FactTables::of(
+                unsafe { vm(cx) },
+                function,
+                unit,
+                fields,
+                reads,
+                &|_, _| None,
+            )
+        }),
+    }
 }
 /// Whether the site's next compile is a b-jit region: the stencil tier's own loop, a demoted site (`LoopTier::demoted`),
 /// or one not yet repaid at u-jit (`loop_model::base_region`); a site BaseJIT declined in the default mode compiles as a

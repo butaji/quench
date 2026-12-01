@@ -4,6 +4,7 @@
 //! body, leaving to the per-PC fallback where the body does not lower), and the three must agree
 //! on how it ended and what it printed.
 use super::*;
+use crate::native_program::NativeJsProgramOps1 as _;
 use crate::{Engine, ExecutionMode, ResidualProgram, test_host::TestHost};
 use std::{sync::mpsc, thread, time::Duration};
 

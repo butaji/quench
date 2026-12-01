@@ -1,7 +1,5 @@
 use crate::Engine;
 
-use crate::Engine;
-
 #[test]
 fn typed_module_analysis_does_not_share_javascript_cache_entries() {
     let source = "export type Shape = number; export const value: number = 1;";

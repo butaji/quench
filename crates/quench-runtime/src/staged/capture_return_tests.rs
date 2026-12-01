@@ -70,7 +70,7 @@ impl NumericFrame<Concrete> for ScopeFrame {
         _stage: &mut Concrete,
         _operand: crate::bytecode::Operand,
         _miss: (),
-    ) -> Option<u64> {
+    ) -> Option<crate::staged::Int32<u64>> {
         unreachable!()
     }
     fn number_operand(
@@ -78,7 +78,7 @@ impl NumericFrame<Concrete> for ScopeFrame {
         _stage: &mut Concrete,
         _operand: crate::bytecode::Operand,
         _miss: (),
-    ) -> Option<u64> {
+    ) -> Option<crate::staged::Float64<u64>> {
         unreachable!()
     }
     fn prove_number(&mut self, stage: &mut Concrete, register: Register, _miss: ()) -> Option<()> {

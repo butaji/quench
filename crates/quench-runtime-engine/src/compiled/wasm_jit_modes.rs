@@ -111,7 +111,10 @@ pub(super) fn jit_root_opt_level(root: Option<usize>, root_only: bool) -> Result
     )
 }
 
-fn parse_jit_root_opt_level(root_only: bool, level: Option<&str>) -> Result<&'static str, ()> {
+pub(super) fn parse_jit_root_opt_level(
+    root_only: bool,
+    level: Option<&str>,
+) -> Result<&'static str, ()> {
     let Some(level) = level else {
         return Ok(if root_only { "none" } else { "speed" });
     };

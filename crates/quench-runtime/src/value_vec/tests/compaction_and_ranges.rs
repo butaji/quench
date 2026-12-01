@@ -221,7 +221,7 @@ fn snapshot_preserves_offsets_free_ranges_and_value_bits_after_compaction() {
     let capacity = arena.compact_vector(&mut live, 0, false);
     arena.finish_compaction(capacity);
     let mut writer = crate::snapshot::Writer::new();
-    arena.write_snapshot(&mut writer);
+    arena.write_snapshot(&mut writer, std::iter::empty());
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
     let mut restored = ValueArena::read_snapshot(&mut reader).unwrap();
@@ -232,7 +232,7 @@ fn snapshot_preserves_offsets_free_ranges_and_value_bits_after_compaction() {
     let released = restored.with_values(1, &[Value::UNDEFINED; 3]);
     restored.release(released);
     let mut writer = crate::snapshot::Writer::new();
-    restored.write_snapshot(&mut writer);
+    restored.write_snapshot(&mut writer, std::iter::empty());
     let bytes = writer.finish();
     let mut reader = crate::snapshot::Reader::new(&bytes, None).unwrap();
     let mut restored = ValueArena::read_snapshot(&mut reader).unwrap();

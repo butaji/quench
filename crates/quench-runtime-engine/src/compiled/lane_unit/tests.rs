@@ -94,7 +94,7 @@ fn assert_hint_reaches_inliner(
         program
             .function(target as usize)
             .instructions()
-            .any(|instruction| instruction.op().class().eq(&Class::Return)
+            .any(|instruction| instruction.op().class() == Class::Return
                 || instruction.returns_from_frame())
     );
     let unit = unit(

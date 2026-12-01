@@ -54,7 +54,7 @@ fn terminal_leaf_uses_the_existing_caller_return_and_strict_calls_residualize() 
             !unit
                 .instructions
                 .iter()
-                .any(|instruction| instruction.op().class().eq(&Class::Call))
+                .any(|instruction| instruction.op().class() == Class::Call)
         );
         let terminal = unit.instructions.len() - 1;
         let returned = unit.instructions[terminal];
@@ -67,13 +67,13 @@ fn terminal_leaf_uses_the_existing_caller_return_and_strict_calls_residualize() 
         assert!(
             unit.instructions
                 .iter()
-                .any(|instruction| instruction.op().class().eq(&Class::Move)
+                .any(|instruction| instruction.op().class() == Class::Move
                     && instruction.result_register() == returned.register_a())
         );
         assert!(
             unit.instructions
                 .iter()
-                .any(|instruction| instruction.op().class().eq(&Class::Jump)
+                .any(|instruction| instruction.op().class() == Class::Jump
                     && instruction.jump_target() as usize == terminal)
         );
         let live = unit
@@ -140,7 +140,7 @@ fn nested_strict_terminal_calls_residualize_in_their_own_caller() {
                 !unit
                     .instructions
                     .iter()
-                    .any(|instruction| instruction.op().class().eq(&Class::Call))
+                    .any(|instruction| instruction.op().class() == Class::Call)
             );
         }
     }

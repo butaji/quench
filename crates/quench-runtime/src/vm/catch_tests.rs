@@ -4,8 +4,11 @@
 //! interpreter's.
 use super::*;
 use crate::Engine;
+use crate::compiled::entry_cell::EntryCellOps1 as _;
+use crate::dispatch_fast::LaneViewOps2 as _;
+use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
 use crate::test_host::TestHost;
-use crate::vm::test_oracle::{Expect, Tier, assert_tier_agrees};
+use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use std::{cell::RefCell, rc::Rc};
 
 /// The compiled run's output, which the oracle holds to the interpreter's, and its loop regions' runs.

@@ -34,7 +34,7 @@ fn js_jit_compiles_straight_line_plain_local_temporaries() {
         })
         .unwrap() as u32;
     assert!(
-        super::super::js_compiled::compile(&program, scaled).is_some(),
+        crate::js_compiled::compile(&program, scaled).is_some(),
         "the generic numeric lowering should accept a straight-line plain local"
     );
 
@@ -43,8 +43,8 @@ fn js_jit_compiles_straight_line_plain_local_temporaries() {
     vm.execute(&program).unwrap();
     assert!(matches!(
         vm.programs
-            .js_tier(super::super::program_store::ProgramId::MAIN, scaled),
-        Some(super::super::program_store::JsTierState::Compiled(_))
+            .js_tier(crate::vm::program_store::ProgramId::MAIN, scaled),
+        Some(crate::vm::program_store::JsTierState::Compiled(_))
     ));
 }
 

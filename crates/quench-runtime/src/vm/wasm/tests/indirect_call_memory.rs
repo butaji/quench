@@ -1,6 +1,7 @@
 //! Wasm runtime tests: indirect call memory.
 
 use super::*;
+use crate::compiled::CompiledProgramOps1 as _;
 
 #[test]
 fn compiled_wasm_indirect_call_refreshes_guarded_memory_after_growth() {

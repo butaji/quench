@@ -97,6 +97,16 @@ const DEBT_FILES: &[&str] = &[
     "bytecode/validate.rs",
 ];
 
+/// Whether `file` is a child module of a `DEBT_FILES` entry (`compile/rewrite/copies.rs` under
+/// `compile/rewrite.rs`): a file split moves code into children, and they stay scanned.
+fn under_debt_file(file: &str) -> bool {
+    DEBT_FILES.iter().any(|listed| {
+        listed
+            .strip_suffix(".rs")
+            .is_some_and(|stem| file.starts_with(&format!("{stem}/")))
+    })
+}
+
 /// Whether `file` (relative to `src`, or `../` for another crate) is left out of the walk.
 fn debt_exempt(file: &str) -> bool {
     !file.starts_with("../")
@@ -761,7 +771,7 @@ fn derivation_debt() -> std::collections::BTreeMap<(String, String), usize> {
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            if !debt_exempt(&file) {
+            if !debt_exempt(&file) || under_debt_file(&file) {
                 files.insert(file);
             }
         }
