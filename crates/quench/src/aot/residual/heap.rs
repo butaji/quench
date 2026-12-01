@@ -343,11 +343,136 @@ pub(super) fn store_capture(
 }
 
 /// Forgets what this activation read of its captures (`capture_home`), as a call may write them.
-pub(super) fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
+fn forget_captures(cx: &Context<'_>, state: &mut [Val]) {
     let start =
         cx.registers + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals);
-    for home in state.iter_mut().skip(start) {
+    let end = field_homes(cx);
+    for home in state.iter_mut().take(end).skip(start) {
         *home = Val::Top;
+    }
+}
+
+/// A call or construction leaves this activation: what it wrote of `this` is published first (`publish`), as the
+/// callee may read it, and what it knew of its captures and `this`'s fields is what the heap holds after it.
+pub(super) fn called_out(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    publish(cx, state, facts);
+    forget_captures(cx, state);
+    let Some(class) = this_class(cx) else {
+        return;
+    };
+    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+        if let Some(home) = state.get_mut(field_homes(cx) + 2 * at) {
+            *home = facts.field(class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+        }
+    }
+}
+
+/// The fields of `this` that `code` reads or writes by name, sorted: each has two homes past the captures'
+/// (`this_home`).
+pub(super) fn this_fields(code: &[WideInstruction]) -> Vec<u32> {
+    let mut atoms: Vec<u32> = code
+        .iter()
+        .filter_map(|instruction| this_atom(*instruction))
+        .collect();
+    atoms.sort_unstable();
+    atoms.dedup();
+    atoms
+}
+
+/// The field of `this` that `instruction` reads or writes by name.
+pub(super) fn this_atom(instruction: WideInstruction) -> Option<u32> {
+    if instruction.op().traits().has(Traits::OWN_FIELD_WRITE) {
+        return written_object(instruction)
+            .is_none()
+            .then(|| instruction.atom_index());
+    }
+    match instruction.field_lookup()? {
+        quench_runtime::bytecode::FieldLookup::Atom { atom, base, .. }
+            if base == quench_runtime::bytecode::FieldBase::THIS =>
+        {
+            Some(atom)
+        }
+        _ => None,
+    }
+}
+
+/// The class of the object this activation runs on, whose fields it keeps in its homes (`this_home`).
+fn this_class(cx: &Context<'_>) -> Option<u32> {
+    match cx.this {
+        Val::Object(class) => Some(*class),
+        _ => None,
+    }
+}
+
+/// The first home past the captures' (`capture_home`).
+fn field_homes(cx: &Context<'_>) -> usize {
+    let code = cx.bodies.code(cx.function);
+    cx.registers
+        + usize::from(cx.program.function(cx.bodies.origin(cx.function)).locals)
+        + captures(code).len()
+}
+
+/// The home where the analysis keeps what field `atom` of `this` holds in this activation: at entry and after a call,
+/// the heap's kind of the field; after a store, the value stored. The home after it says whether this activation
+/// stored the field since it last published it (`Val::Bool(true)`), or not (`Val::Unset`). A store through `this` is
+/// published (joined into the heap's field) only where another can read it, at a call, a return, or a read of the
+/// field through another reference (`publish`), so a value the activation overwrites first (a counter past its
+/// bound before the wrap) is no value of the heap's.
+pub(super) fn this_home(cx: &Context<'_>, atom: u32) -> Option<usize> {
+    this_class(cx)?;
+    let at = this_fields(cx.bodies.code(cx.function))
+        .iter()
+        .position(|field| *field == atom)?;
+    Some(field_homes(cx) + 2 * at)
+}
+
+/// The homes of `this`'s fields a function's entry starts with: each field's kind in the heap, not yet stored.
+pub(super) fn entry_fields(facts: &Facts, this: &Val, code: &[WideInstruction]) -> Vec<Val> {
+    let Val::Object(class) = this else {
+        return Vec::new();
+    };
+    this_fields(code)
+        .into_iter()
+        .flat_map(|atom| {
+            let kind = facts.field(*class, atom).map_or(Val::Unset, |(_, kind)| kind.clone());
+            [kind, Val::Unset]
+        })
+        .collect()
+}
+
+/// Joins what this activation stored of `this`'s fields since it last published them into the heap's fields.
+pub(super) fn publish(cx: &Context<'_>, state: &mut [Val], facts: &mut Facts) {
+    let Some(class) = this_class(cx) else {
+        return;
+    };
+    let start = field_homes(cx);
+    for (at, atom) in this_fields(cx.bodies.code(cx.function)).into_iter().enumerate() {
+        let home = start + 2 * at;
+        if state.get(home + 1) == Some(&Val::Bool(true)) {
+            facts.store_field(class, atom, &state[home]);
+            state[home + 1] = Val::Unset;
+        }
+    }
+}
+
+/// The value a read of field `atom` of `this` defines, `heap` the field's kind in the heap: what the activation
+/// keeps in the field's home where both are int32s (one word representation, the narrower range), else the heap's.
+pub(super) fn forwarded(cx: &Context<'_>, state: &mut [Val], atom: u32, heap: Val) -> Val {
+    let Some(home) = this_home(cx, atom) else {
+        return heap;
+    };
+    let int32 = |kind: &Val| {
+        kind.rank() == Some(super::kinds::RANK_INT32) && !matches!(kind, Val::Wrapped(_))
+    };
+    match state.get(home) {
+        Some(kept) if int32(kept) && int32(&heap) => kept.clone(),
+        // A home that holds nothing yet (an entry before the heap knows the field) learns the heap's kind; one that
+        // holds a store keeps it, for its publication.
+        Some(Val::Unset) => {
+            state[home] = heap.clone();
+            heap
+        }
+        _ => heap,
     }
 }
 
@@ -460,11 +585,24 @@ pub(super) fn define_literal(
 /// Joins a field store's value into its class's field.
 pub(super) fn store_field(
     cx: &Context<'_>,
-    state: &[Val],
+    state: &mut [Val],
     instruction: WideInstruction,
     facts: &mut Facts,
 ) -> Result<(), String> {
     let value = register(state, instruction.register_a())?;
+    let atom = instruction.atom_index();
+    if !matches!(value, Val::Method(_)) {
+        if let Some(home) = this_home(cx, atom) {
+            // A store through `this` is the field's value from here on, published where another can read it.
+            if this_atom(instruction).is_some() {
+                state[home] = value;
+                state[home + 1] = Val::Bool(true);
+                return Ok(());
+            }
+            // A store through another reference may be to `this`: the field holds either.
+            state[home] = state[home].join(&value);
+        }
+    }
     match store_target(cx, state, instruction)? {
         _ if matches!(value, Val::Method(_)) => return Err("a store of a union's method".into()),
         Val::Object(class) => facts.store_field(class, instruction.atom_index(), &value),

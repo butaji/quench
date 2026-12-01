@@ -669,6 +669,17 @@ pub(super) fn loaded_local(cx: &Context<'_>, pc: usize, register: u16) -> Option
             });
             return (!rewritten).then_some(home);
         }
+        // A read of `this`'s field is kept in its home (`heap::this_home`) until a store of the field or a call.
+        if instruction.result_register() == register && !traits.has(Traits::OWN_FIELD_WRITE) {
+            if let Some(atom) = super::heap::this_atom(instruction) {
+                let home = super::heap::this_home(cx, atom)?;
+                let rewritten = code[at + 1..pc].iter().any(|later| {
+                    super::heap::this_atom(*later) == Some(atom)
+                        || later.op().makes_script_call()
+                });
+                return (!rewritten).then_some(home);
+            }
+        }
         if traits.has(Traits::FRAME_LOCAL_LOAD) && instruction.result_register() == register {
             let slot = usize::from(quench_runtime::staged::window_slot(instruction.imm()));
             let rewritten = code[at + 1..pc].iter().any(|later| {
