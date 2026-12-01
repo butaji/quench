@@ -150,6 +150,15 @@ pub struct ElementWrite {
     pub kept: Option<cranelift_frontend::Variable>,
 }
 
+/// An indexed store into a closed array literal (`SetIndex`) at a key its fact bounds into the literal: the
+/// element's place past the word the key's int32 indexes, and whether the value is an int32 the element holds
+/// as a binary64. The literal's elements are joined over every store, so no read keeps one in a variable.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementStore {
+    pub place: staged::sealed::Place,
+    pub widen: bool,
+}
+
 /// The plans of the running instruction, which the caller reads off its layout facts: at most one
 /// field read and one store (`staged::PlanSource`), since a step is one instruction, and whether the
 /// caller realizes the call the instruction names (`call`: a closed function or a host edge it knows), and
@@ -188,6 +197,8 @@ pub struct ClosedPlans {
     pub element_read: Option<ElementAt>,
     /// The element a literal's definition writes (`Frame::define_element`).
     pub element_write: Option<ElementWrite>,
+    /// The element an indexed store writes (`ElementFrame::planned_element_store`).
+    pub element_store: Option<ElementStore>,
     /// The value of the VM step a row leaves to its frame (`CallOut::Unary`, `Binary`, `LoadElement`), which
     /// the caller computed at the program's edge (a host string's Number, a concatenation it holds as Static
     /// pieces): the row's general arm takes it in place of a VM (`NumericFrame::general_operators`).
@@ -608,6 +619,30 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             }
         }
     }
+    /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
+    /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts).
+    fn planned_element_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        base: Register,
+        key: Register,
+        value: Register,
+    ) -> Option<ir::Value> {
+        let store = self.plans.element_store?;
+        let array = self.word(stage, base);
+        let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
+            return None;
+        };
+        let (word, _) = self.operand(stage, Operand::register(value))?;
+        let word = if store.widen {
+            stage.i32_to_f64(word)
+        } else {
+            word
+        };
+        let address = staged::sealed::element(stage, array, index);
+        staged::sealed::write(stage, address, store.place, word);
+        Some(word)
+    }
 }
 impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     type Plans = ClosedPlans;
@@ -830,7 +865,7 @@ pub fn step(
             plans.environment || plans.store.is_some() || plans.slot.is_some()
         }
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
-        Some(Decoder::Element) => plans.element_read.is_some(),
+        Some(Decoder::Element) => plans.element_read.is_some() || plans.element_store.is_some(),
         _ => false,
     };
     if !admitted {

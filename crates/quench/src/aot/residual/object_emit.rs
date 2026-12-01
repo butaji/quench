@@ -214,8 +214,10 @@ impl Emitter<'_, '_> {
                 .is_pointer()
                 .then_some(super::lower::POINTER_ELEMENT)
         })?;
-        (site.0 == self.index && self.built_once(site.1 as usize))
-            .then_some(Key::Element(site.1, index, rank))
+        (site.0 == self.index
+            && self.built_once(site.1 as usize)
+            && !self.module.analysis.facts.stored(site))
+        .then_some(Key::Element(site.1, index, rank))
     }
 
     /// Whether no path from the instruction at `pc` comes back to it.
@@ -247,6 +249,9 @@ impl Emitter<'_, '_> {
         state: &[Val],
         instruction: WideInstruction,
     ) -> Result<ClosedPlans, String> {
+        if instruction.op().stores_element() {
+            return self.element_store_plan(state, instruction);
+        }
         let Ok(Val::Array(function, pc)) =
             kinds::operand(&self.context(), state, instruction.operand_b())
         else {
@@ -301,6 +306,33 @@ impl Emitter<'_, '_> {
         };
         Ok(ClosedPlans {
             element_read: Some(at),
+            ..ClosedPlans::default()
+        })
+    }
+
+    /// The plan of an indexed store into an array literal (`heap::store_element` bounded its key into the
+    /// literal): the element's place past the word the key's int32 indexes, the value widened where the
+    /// elements hold binary64s and it is an int32.
+    fn element_store_plan(
+        &mut self,
+        state: &[Val],
+        instruction: WideInstruction,
+    ) -> Result<ClosedPlans, String> {
+        let Val::Array(function, pc) = kinds::register(state, instruction.register_b())? else {
+            return Err("an element store into no array literal".into());
+        };
+        let element = self.module.analysis.facts.values((function, pc));
+        let kind = kinds::register(state, instruction.register_a())?;
+        let widen = match (kind.held_rank(), element.held_rank()) {
+            (Some(from), Some(to)) => from != to,
+            (None, None) if kind.is_pointer() && element.is_pointer() => false,
+            _ => return Err(format!("an element store of {kind:?} in an array of {element:?}")),
+        };
+        Ok(ClosedPlans {
+            element_store: Some(closed::ElementStore {
+                place: place(0, &element)?,
+                widen,
+            }),
             ..ClosedPlans::default()
         })
     }
