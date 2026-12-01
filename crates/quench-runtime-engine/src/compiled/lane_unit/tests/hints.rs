@@ -37,6 +37,12 @@ fn static_hints_keep_numeric_local_indices_out_of_register_rows() {
 fn method_hints_follow_definition_records_and_bound_conflicting_bodies() {
     // Each case names how many bodies the call site is hinted with: every distinct
     // definition of the name, each guarded at the call, up to `tier_policy::POLYMORPHISM`.
+    direct_probe_hints();
+    accessor_probe_hints();
+}
+
+/// The hint counts of the first group of method definitions, probes and their rebindings.
+fn direct_probe_hints() {
     for (definition, expected) in [
         ("class Thing { probe(){return 1;} }", 1),
         ("class Thing { static probe(){return 1;} }", 1),
@@ -60,12 +66,14 @@ fn method_hints_follow_definition_records_and_bound_conflicting_bodies() {
             "class Thing { probe(){return 1;} } Thing.prototype.probe=function replacement(){return 2;};",
             2,
         ),
-        (
-            &(0..=crate::compiled::tier_policy::POLYMORPHISM)
-                .map(|n| format!("class C{n} {{ probe(){{return {n};}} }}"))
-                .collect::<String>(),
-            0,
-        ),
+    ] {
+        check_method_hint(definition, expected);
+    }
+}
+
+/// The hint counts of the second group: accessors, unknown keys and the polymorphism bound.
+fn accessor_probe_hints() {
+    for (definition, expected) in [
         (
             "class Thing { get probe(){return function(){return 1;};} }",
             0,
@@ -76,6 +84,12 @@ fn method_hints_follow_definition_records_and_bound_conflicting_bodies() {
             0,
         ),
         ("class Thing { [unknownName](){return 1;} }", 0),
+        (
+            &(0..=crate::compiled::tier_policy::POLYMORPHISM)
+                .map(|n| format!("class C{n} {{ probe(){{return {n};}} }}"))
+                .collect::<String>(),
+            0,
+        ),
     ] {
         check_method_hint(definition, expected);
     }
