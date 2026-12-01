@@ -460,8 +460,6 @@ complexity crates/quench-runtime/src/bytecode/binary.rs::write_function 24
 complexity crates/quench-runtime/src/bytecode/control_flow.rs::is_bounded 11
 complexity crates/quench-runtime/src/bytecode/disassemble.rs::write_scalar_value 11
 complexity crates/quench-runtime/src/bytecode/initialization.rs::initialized_before_reads 17
-complexity crates/quench-runtime/src/bytecode/validate.rs::field_domains_in_bounds 21
-complexity crates/quench-runtime/src/bytecode/validate.rs::immediate_domains_in_bounds 26
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::collect_body_lexical_bindings 17
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::compile_function 56
 complexity crates/quench-runtime/src/compile.rs::Compiler<'a>::finish 27
@@ -529,7 +527,6 @@ complexity crates/quench-runtime/src/vm/jit_backend/select.rs::arm 23
 complexity crates/quench-runtime/src/vm/jit_backend/select.rs::convert 14
 complexity crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::complementary_selects_preserve_arbitrary_bytes_and_integer_boundaries 20
 complexity crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::conditional_increments_preserve_width_wrap_and_nonzero_conditions 17
-complexity crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_branches.rs::diamonds_require_total_integer_operations_and_preserve_verified_ssa 16
 complexity crates/quench-runtime/src/vm/json.rs::JsonParser<'a,'b,T,B>::escape 11
 complexity crates/quench-runtime/src/vm/json.rs::JsonSyntax::positioned_message 14
 complexity crates/quench-runtime/src/vm/primitive_bench/captures.rs::dense_read 14
@@ -573,7 +570,6 @@ complexity crates/quench-runtime/src/wasm/gc.rs::Lowering<'_>::gc_operator 39
 complexity crates/quench-runtime/src/wasm/reference.rs::Lowering<'_>::reference_operator 18
 complexity crates/quench-runtime/src/wasm/scalar.rs::WasmType::from_wasm 11
 complexity crates/quench-runtime/src/wasm/table.rs::Lowering<'_>::table_operator 30
-complexity crates/quench-runtime/src/wasm/types.rs::WasmTypes::reference_subtype 11
 complexity crates/quench-temporal/src/duration.rs::validate_duration_number 12
 complexity crates/quench-temporal/src/lib.rs::timezone_primary_name 125
 complexity crates/quench-temporal/src/offset.rs::valid_date_time_offset 11
@@ -670,7 +666,6 @@ dod-cache crates/quench/src/host/shared_vm/commonjs.rs 1
 dod-cache crates/quench/src/modules/crypto_digest_state.rs 1
 dod-cache crates/quench/src/modules/fs_stat_watch_shared_vm.rs 1
 dod-cache crates/quench-runtime/src/bytecode.rs 3
-dod-cache crates/quench-runtime/src/bytecode/validate.rs 1
 dod-cache crates/quench-runtime/src/compile.rs 1
 dod-cache crates/quench-runtime/src/compile/ast.rs 1
 dod-cache crates/quench-runtime/src/compile/capture_scope.rs 1
@@ -859,7 +854,7 @@ file-lines crates/quench-regexp/src/lib.rs 2212
 file-lines crates/quench-runtime/src/bytecode.rs 3979
 file-lines crates/quench-runtime/src/bytecode/binary.rs 1736
 file-lines crates/quench-runtime/src/bytecode/instruction.rs 1063
-file-lines crates/quench-runtime/src/bytecode/validate.rs 1319
+file-lines crates/quench-runtime/src/bytecode/validate.rs 1184
 file-lines crates/quench-runtime/src/compile.rs 4414
 file-lines crates/quench-runtime/src/compile/class.rs 1142
 file-lines crates/quench-runtime/src/compile/early.rs 1830
@@ -1804,8 +1799,6 @@ function-lines crates/quench-runtime/src/bytecode/tests/encoded_records.rs::load
 function-lines crates/quench-runtime/src/bytecode/tests.rs::one_function_program 84
 function-lines crates/quench-runtime/src/bytecode/tests/source_positions.rs::source_lines_share_javascript_boundaries_and_preserve_wrapper_origins 44
 function-lines crates/quench-runtime/src/bytecode/validate.rs::ResidualProgram::validate_selective_capture_owners 45
-function-lines crates/quench-runtime/src/bytecode/validate.rs::field_domains_in_bounds 62
-function-lines crates/quench-runtime/src/bytecode/validate.rs::immediate_domains_in_bounds 58
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::captured_names 42
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::captured_scope_bindings 46
 function-lines crates/quench-runtime/src/compile.rs::Compiler<'a>::collect_body_lexical_bindings 56
@@ -1924,9 +1917,6 @@ function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::arm 50
 function-lines crates/quench-runtime/src/vm/jit_backend/select.rs::convert 49
 function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::complementary_selects_preserve_arbitrary_bytes_and_integer_boundaries 45
 function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/select_factoring.rs::conditional_increments_preserve_width_wrap_and_nonzero_conditions 84
-function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_branches.rs::diamonds_require_total_integer_operations_and_preserve_verified_ssa 116
-function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_branches.rs::integer_compare_width_is_checked_even_when_its_result_is_i8 42
-function-lines crates/quench-runtime/src/vm/jit_backend/select/tests/diamond_branches.rs::predicated_integer_comparisons_preserve_canonical_results 53
 function-lines crates/quench-runtime/src/vm/lane_exits.rs::report 67
 function-lines crates/quench-runtime/src/vm/name_atom_memo/primitive_bench.rs::query_pair 65
 function-lines crates/quench-runtime/src/vm/object_tests.rs::field_cache_entries 49
@@ -2162,7 +2152,7 @@ function-lines crates/quench-runtime/src/wasm/reference.rs::Lowering<'_>::refere
 function-lines crates/quench-runtime/src/wasm/simd.rs::super::Lowering<'_>::simd_operator 51
 function-lines crates/quench-runtime/src/wasm/simd.rs::super::Lowering<'_>::ternary_simd_operator 53
 function-lines crates/quench-runtime/src/wasm/table.rs::Lowering<'_>::table_operator 196
-function-lines crates/quench-runtime/src/wasm/types.rs::WasmTypes::reference_subtype 66
+function-lines crates/quench-runtime/src/wasm/types.rs::WasmTypes::reference_subtype 42
 function-lines crates/quench-runtime/src/wasm/wait.rs::tests::waiter_registration_notification_and_timeout_share_one_lifecycle 76
 function-lines crates/quench-runtime/tests/native-image.rs::linked_images_run_without_external_sources_and_reject_an_incompatible_abi 131
 function-lines crates/quench-temporal/src/duration_total.rs::relative_duration 42
