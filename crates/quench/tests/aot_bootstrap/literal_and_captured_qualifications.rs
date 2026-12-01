@@ -2,14 +2,7 @@
 
 use super::*;
 
-pub(super) fn write_literal_import_fixture(
-    directory: &Path,
-    extension: &str,
-) -> std::path::PathBuf {
-    use std::fs;
-    fs::create_dir_all(directory).unwrap();
-    let entry = directory.join(format!("entry.{extension}"));
-    let source = r#"
+const LITERAL_IMPORT_SOURCE: &str = r#"
 globalThis.importEvents = [];
 const entryTurn = [];
 let initialTurn;
@@ -57,6 +50,15 @@ async function main() {
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
 "#;
+
+pub(super) fn write_literal_import_fixture(
+    directory: &Path,
+    extension: &str,
+) -> std::path::PathBuf {
+    use std::fs;
+    fs::create_dir_all(directory).unwrap();
+    let entry = directory.join(format!("entry.{extension}"));
+    let source = LITERAL_IMPORT_SOURCE;
     let source = if matches!(extension, "cts" | "mts") {
         source.replace("import(('./dep.mts'))", "import(('./dep.mts' as string))")
     } else {
