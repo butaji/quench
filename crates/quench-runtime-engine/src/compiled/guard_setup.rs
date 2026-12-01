@@ -104,6 +104,36 @@ unsafe extern "C" {
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub(super) static PREVIOUS_SEGV: std::sync::OnceLock<libc::sigaction> = std::sync::OnceLock::new();
 
+/// Installs `handler` for `signal`, saving its previous disposition in `saved`; whether it installed.
+#[cfg(any(
+    all(target_arch = "x86_64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "linux"),
+    all(target_arch = "aarch64", target_os = "macos")
+))]
+fn install_signal(
+    signal: i32,
+    saved: &std::sync::OnceLock<libc::sigaction>,
+    handler: usize,
+    flags: i32,
+) -> bool {
+    // SAFETY: sigaction supplies a complete old disposition before we publish
+    // ours. Installation owns this one-time process lifecycle transition.
+    unsafe {
+        let mut previous: libc::sigaction = std::mem::zeroed();
+        if libc::sigaction(signal, std::ptr::null(), &mut previous) != 0
+            || saved.set(previous).is_err()
+        {
+            false
+        } else {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = handler;
+            action.sa_flags = flags;
+            libc::sigemptyset(&mut action.sa_mask);
+            libc::sigaction(signal, &action, std::ptr::null_mut()) == 0
+        }
+    }
+}
+
 /// Publish forwarding before a handler can run; revoke partial installations.
 #[cfg(any(
     all(target_arch = "x86_64", target_os = "linux"),
@@ -116,22 +146,7 @@ pub(super) fn install_guard_signals(
     flags: i32,
 ) -> Option<()> {
     for (index, (signal, saved)) in signals.iter().enumerate() {
-        // SAFETY: sigaction supplies a complete old disposition before we publish
-        // ours. Installation owns this one-time process lifecycle transition.
-        let installed = unsafe {
-            let mut previous: libc::sigaction = std::mem::zeroed();
-            if libc::sigaction(*signal, std::ptr::null(), &mut previous) != 0
-                || saved.set(previous).is_err()
-            {
-                false
-            } else {
-                let mut action: libc::sigaction = std::mem::zeroed();
-                action.sa_sigaction = handler;
-                action.sa_flags = flags;
-                libc::sigemptyset(&mut action.sa_mask);
-                libc::sigaction(*signal, &action, std::ptr::null_mut()) == 0
-            }
-        };
+        let installed = install_signal(*signal, saved, handler, flags);
         if !installed {
             for (signal, saved) in &signals[..index] {
                 // SAFETY: each earlier entry was installed above; restore its owner.

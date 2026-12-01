@@ -83,6 +83,21 @@ impl CompiledOsrRegion {
         self.crossing != Crossing::Bare
     }
 
+    /// Records an OSR run on the VM at `vm`.
+    ///
+    /// # Safety
+    ///
+    /// `vm` must be the live VM of the calling lane, as the caller's contract covers.
+    unsafe fn record_osr_run(vm: *mut Vm) {
+        // SAFETY: the caller's contract covers `vm`.
+        unsafe {
+            (*vm)
+                .programs
+                .tier_events()
+                .record(quench_runtime::vm::tier_events::Event::OsrRun)
+        };
+    }
+
     /// Runs the region on `registers` with `entry`'s record, through the lane body ABI
     /// (`enter_body`), from its header or, where `can_run_from`, from the instruction at `from`;
     /// `lane` the lane context and whether the lane may make the activations of direct calls.
@@ -108,12 +123,7 @@ impl CompiledOsrRegion {
     ) -> RegionRun {
         let start = self.start_at(region, from);
         // SAFETY: the caller's contract covers `vm`.
-        unsafe {
-            (*vm)
-                .programs
-                .tier_events()
-                .record(quench_runtime::vm::tier_events::Event::OsrRun)
-        };
+        unsafe { Self::record_osr_run(vm) };
         // SAFETY: the caller's contract; the region runs the same lane entry ABI.
         unsafe {
             if self.crossing == Crossing::Bare {

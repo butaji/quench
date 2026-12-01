@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "relations_and_calls/inlined_calls.rs"]
+mod inlined_calls;
+
 impl Lowering<'_, '_> {
     /// `step` with what the operation's frame needs beyond its edges (`StepWith`).
     pub(super) fn step_with(
@@ -501,46 +504,20 @@ impl Lowering<'_, '_> {
         }
     }
 
-    /// The call marker of inlined `frame` (`lane_unit::unit`): its callee is the function
-    /// the call's site linked (an identity, compared) or a closure of the statically bound
-    /// function (admitted by the VM's binding rule), and its receiver a direct object, which
-    /// a plain call binds as `this`; a callee other than this frame's goes to the next
-    /// alternative, and anything else leaves at the call, before its effects. The callee's
-    /// parameters take the call's arguments and its other registers `undefined`, as its
-    /// activation would (`push_passed_in_lane`).
-    pub(super) fn inline_call(&mut self, state: &mut State, pc: usize, frame: usize) -> bool {
-        let inlined = self.inputs.unit.frames[frame];
-        let exit = self.guard_exit(state, pc as u32);
-        // An OSR region's callee comes from the entry snapshot: the caller's read is
-        // resolved at compile time and dropped, and its register is reused by the loop.
-        let callee = match inlined.callee_entry_word {
-            Some(word) => self.loop_entry_word(word),
-            None => self.tagged(state, inlined.callee_register),
-        };
-        let callee_index = usize::from(inlined.callee_register);
-        let (same, proved) = self.callee_binding(state, (frame, exit), callee);
-        if let Some(same) = same {
-            self.branch_on_callee(state, inlined.alternative, same, exit);
-        }
-        if let Some(ty) = proved {
-            state.values[callee_index] = RegisterFact::admit(Fact {
-                ty,
-                representation: Representation::Tagged,
-                binding: BindingTime::Location,
-                proof: Proof::EntryGuard,
-                projection: Projection::Exact,
-            })
-            .expect("an admitted callee and its dominating check");
-        }
-        // A forwarded call is the call of the function it forwards to while its native is the one seen.
-        if let Some((register, through)) = inlined.function_call {
-            let native = self.tagged(state, register);
-            let seen = self.is_identity(native, through);
-            emit_js_guard(&mut self.builder, seen, exit);
-        }
-        self.guard_inlined_receiver(state, frame, exit);
-        self.bind_inlined_registers(state, inlined);
-        true
+    /// Admits the callee register `callee_index` at the type `ty` its entry check proves.
+    fn admit_callee_type(
+        state: &mut State,
+        callee_index: usize,
+        ty: quench_runtime::typed_ir::Type,
+    ) {
+        state.values[callee_index] = RegisterFact::admit(Fact {
+            ty,
+            representation: Representation::Tagged,
+            binding: BindingTime::Location,
+            proof: Proof::EntryGuard,
+            projection: Projection::Exact,
+        })
+        .expect("an admitted callee and its dominating check");
     }
 
     /// The test that `callee` is the one the inlined call of `frame` binds, which `None` where a dominating proof needs
@@ -691,6 +668,28 @@ impl Lowering<'_, '_> {
         true
     }
 
+    /// Traces (`aot-lanes`) a call that leaves at `pc`: its origin, whether it raises from there, and its decoding.
+    fn trace_leaving_call(
+        &self,
+        pc: usize,
+        decoded: &Option<quench_runtime::staged::Operation<ir::Value, EmitProof>>,
+    ) {
+        if quench_runtime::trace::Channel::AotLanes.on() {
+            eprintln!(
+                "aot-lanes: function {} call at unit pc {pc} leaves: origin {:?}, raises from {}, decoded as a call site {}",
+                self.inputs.function_id,
+                self.inputs.unit.origins.get(pc),
+                self.raises_from(pc),
+                matches!(
+                    decoded,
+                    Some(quench_runtime::staged::Operation::Call(
+                        quench_runtime::staged::CallOperation::Site(_)
+                    ))
+                )
+            );
+        }
+    }
+
     /// The call site of the instruction at `pc` and the caller record it runs at, where native code can take its
     /// callee's exception (`Lowering::raises_from`): a call it cannot unwind from is made by the lane, and leaves here.
     pub(super) fn call_site(
@@ -718,15 +717,7 @@ impl Lowering<'_, '_> {
             Some(Operation::Call(CallOperation::Site(site))),
         ) = (origin, decoded)
         else {
-            if quench_runtime::trace::Channel::AotLanes.on() {
-                eprintln!(
-                    "aot-lanes: function {} call at unit pc {pc} leaves: origin {:?}, raises from {}, decoded as a call site {}",
-                    self.inputs.function_id,
-                    self.inputs.unit.origins.get(pc),
-                    self.raises_from(pc),
-                    matches!(decoded, Some(Operation::Call(CallOperation::Site(_))))
-                );
-            }
+            self.trace_leaving_call(pc, &decoded);
             self.exit(state, pc as u32);
             return None;
         };

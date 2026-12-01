@@ -229,45 +229,20 @@ fn allocated(proved: &mut Proved, row: &Decoded) {
 /// The meet of two paths' proofs: what both hold.
 fn meet(a: &Proved, b: &Proved) -> Proved {
     Proved {
-        objects: a
-            .objects
-            .iter()
-            .filter(|held| b.objects.contains(held))
-            .copied()
-            .collect(),
-        established: a
-            .established
-            .iter()
-            .filter(|held| b.established.contains(held))
-            .copied()
-            .collect(),
-        copies: a
-            .copies
-            .iter()
-            .filter(|copy| b.copies.contains(copy))
-            .copied()
-            .collect(),
-        shapes: a
-            .shapes
-            .iter()
-            .filter(|held| b.shapes.contains(held))
-            .copied()
-            .collect(),
-        flats: a
-            .flats
-            .iter()
-            .filter(|held| b.flats.contains(held))
-            .copied()
-            .collect(),
-        loop_held: a
-            .loop_held
-            .iter()
-            .filter(|held| b.loop_held.contains(held))
-            .copied()
-            .collect(),
+        objects: held_in_both(&a.objects, &b.objects),
+        established: held_in_both(&a.established, &b.established),
+        copies: held_in_both(&a.copies, &b.copies),
+        shapes: held_in_both(&a.shapes, &b.shapes),
+        flats: held_in_both(&a.flats, &b.flats),
+        loop_held: held_in_both(&a.loop_held, &b.loop_held),
         stores: a.stores && b.stores,
         released: a.released || b.released,
     }
+}
+
+/// The entries of `a` that `b` also holds, in `a`'s order.
+fn held_in_both<T: Copy + PartialEq, C: FromIterator<T>>(a: &[T], b: &[T]) -> C {
+    a.iter().filter(|held| b.contains(held)).copied().collect()
 }
 
 /// Whether `row`, reached with `held`, is a store the inline-cache known-set row takes: its receiver `held` proves a direct

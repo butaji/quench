@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "loop_hoists/dense_views.rs"]
+mod dense_views;
+
 impl Lowering<'_, '_> {
     /// One invariant read of the loop at `header`, made on its entry edge: its value, the type and representation its
     /// loop holds it in, and the stores of a field the loop carries.
@@ -485,6 +488,25 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// The double view of `array`'s backing `bits`, defined as the array's values and length variables.
+    fn hoist_double_view(
+        &mut self,
+        array: LoopArray,
+        bits: ir::Value,
+        variables: ArrayVariables,
+        exit: ir::Block,
+    ) {
+        let (values, length) = super::super::emit_double_array_view(
+            &mut self.builder,
+            self.values.payload,
+            bits,
+            array.writable,
+            exit,
+        );
+        self.builder.def_var(variables.values, values);
+        self.builder.def_var(variables.length, length);
+    }
+
     /// Prove the views of the arrays the loop at `header` indexes without redefining them, on
     /// its entering edge; a base that is no such array leaves at the header.
     pub(super) fn hoist_arrays(&mut self, state: &mut State, header: usize, captured: bool) {
@@ -513,57 +535,13 @@ impl Lowering<'_, '_> {
                 ElementViews::Typed(_) => {
                     self.hoist_typed_array(state, array, bits, variables, exit)
                 }
-                ElementViews::Double => {
-                    let (values, length) = super::super::emit_double_array_view(
-                        &mut self.builder,
-                        self.values.payload,
-                        bits,
-                        array.writable,
-                        exit,
-                    );
-                    self.builder.def_var(variables.values, values);
-                    self.builder.def_var(variables.length, length);
-                }
+                ElementViews::Double => self.hoist_double_view(array, bits, variables, exit),
             }
         }
     }
 
-    /// The dense view of the array `bits` holds, proved on the loop's entering edge: its backing's others, and the
-    /// prototypes' lack of an index where the loop searches.
-    pub(super) fn hoist_dense_view(
-        &mut self,
-        array: LoopArray,
-        bits: ir::Value,
-        variables: ArrayVariables,
-        exit: ir::Block,
-    ) {
-        let view = super::super::emit_dense_array_view(
-            &mut self.builder,
-            self.values.payload,
-            bits,
-            array.writable,
-            exit,
-        );
-        if self.int32_loop(array) {
-            // An int32 loop keeps the backing's exact count of others, which is zero: guarded here
-            // before any mark, and kept by its int32 stores (`int32_loop`), so the view marks nothing.
-            let others = {
-                let mut stage = super::super::object_slots::emit(&mut self.builder);
-                stage.load_u32(
-                    quench_runtime::staged::region::Region::Elements.mutable(),
-                    view.values,
-                    quench_runtime::tier_surface::OTHERS_FROM_VALUES,
-                )
-            };
-            let none = self.raw_compare_imm(Relation::Equal, others, 0);
-            emit_js_guard(&mut self.builder, none, exit);
-        } else {
-            self.mark_dense_view(array, view, exit);
-        }
-        self.builder.def_var(variables.values, view.values);
-        self.builder.def_var(variables.length, view.length);
-        let unproved = self.raw_const(Lane::I32, 0);
-        self.builder.def_var(variables.room, unproved);
+    /// Clears the prototypes of `array` where its loop searches: a search may find an index on a prototype.
+    fn clear_searched_prototypes(&mut self, array: LoopArray, variables: ArrayVariables) {
         if (array.header..=array.back).any(|pc| native_calls::searches(&self.hoists.intrinsics, pc))
         {
             self.hoist_prototype_clear(array, variables);

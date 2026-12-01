@@ -4,6 +4,9 @@
 //! over the frame's proofs of the array (`frame_elements`), with the exit, the join and the
 //! views a store retires left to this lowering.
 use super::*;
+#[path = "element_rows/writes.rs"]
+mod writes;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::NumericStage as _;
@@ -579,6 +582,24 @@ impl Lowering<'_, '_> {
         true
     }
 
+    /// Whether `instruction` at `pc` may store into a loop array's backing: an element write, a resize, or a call or
+    /// construction. A call or construction may run code that stores into the backing in place, which no reload
+    /// follows: its loop keeps the per-read test.
+    fn may_store_backing(&self, instruction: WideInstruction, pc: usize) -> bool {
+        matches!(
+            crate::compiled::performed(instruction),
+            Some(quench_runtime::staged::Operation::ElementWrite { .. })
+        ) || native_calls::resizes(&self.hoists.intrinsics, pc)
+            || quench_runtime::staged::meaning::means(
+                &instruction,
+                quench_runtime::staged::meaning::Meaning::Call,
+            )
+            || quench_runtime::staged::meaning::means(
+                &instruction,
+                quench_runtime::staged::meaning::Meaning::Construct,
+            )
+    }
+
     /// Whether the loop array `array` is read only as int32s over a backing no store of its loop can
     /// change, so its entering edge can prove every element an int32 once (`hoist_arrays`). Such an
     /// array is read-only (a writable one's stores uncount its backing), its loop holds no element
@@ -593,21 +614,7 @@ impl Lowering<'_, '_> {
         let mut reads = false;
         for pc in array.header..=array.back {
             let instruction = self.inputs.unit.instructions[pc];
-            // A call or construction may run code that stores into the backing in place, which no
-            // reload follows: its loop keeps the per-read test.
-            let stores = matches!(
-                crate::compiled::performed(instruction),
-                Some(quench_runtime::staged::Operation::ElementWrite { .. })
-            ) || native_calls::resizes(&self.hoists.intrinsics, pc)
-                || quench_runtime::staged::meaning::means(
-                    &instruction,
-                    quench_runtime::staged::meaning::Meaning::Call,
-                )
-                || quench_runtime::staged::meaning::means(
-                    &instruction,
-                    quench_runtime::staged::meaning::Meaning::Construct,
-                );
-            if stores {
+            if self.may_store_backing(instruction, pc) {
                 return false;
             }
             if matches!(
@@ -691,47 +698,6 @@ impl Lowering<'_, '_> {
                 })
             }
         }
-    }
-
-    /// An element store. A Number into a writable hoisted array goes through its view: its row
-    /// replaces a present element in place and, where no miss was recorded at the site, leaves
-    /// at the miss (`ElementFrame::index_set_host`); a site that missed plans the helper arm
-    /// (`dense_element_write`). Any other store is the row, which replaces a present element in
-    /// place and otherwise takes the VM's store, which may add the element and so retires every view. A key that is a string names a
-    /// property, which the element store never makes: it leaves for the interpreter.
-    fn element_write(
-        &mut self,
-        state: &mut State,
-        (pc, instruction): (usize, WideInstruction),
-        (value, base, key): (Register, Register, Register),
-    ) -> bool {
-        let key_type = state.values[usize::from(key)].value.ty;
-        if key_type != Type::NEVER
-            && key_type.is_subtype(Type::language(quench_runtime::ValueType::String))
-        {
-            self.exit(state, pc as u32);
-            return false;
-        }
-        let exit = self.guard_exit_for(state, pc as u32, ExitFact::Element);
-        let number = state.values[usize::from(value)]
-            .value
-            .ty
-            .is_subtype(Type::NUMBER);
-        // A reference is stored through a hoisted dense view too, past its barrier gate (`store_gate`);
-        // a typed view takes a Number alone.
-        let array = self
-            .loop_array(pc, Some(base))
-            .filter(|array| array.writable && (number || array.views == ElementViews::Dense));
-        let keeps_typed = array.is_none() && self.typed_only_at(pc);
-        match array {
-            Some(array) if array.views == ElementViews::Dense && self.flow.left_here => {
-                self.dense_element_write(state, array, pc as u32, instruction, number, exit)
-            }
-            held => self.write_row(state, (pc, instruction), (value, base, key), held, exit),
-        }
-        // A typed-only store calls no VM store (`typed_only`), so no typed view moved.
-        forget_after_store(state, keeps_typed);
-        true
     }
 
     /// The element write row at `pc` through the `held` view of a loop's array, else the general row (`row_or_typed`).

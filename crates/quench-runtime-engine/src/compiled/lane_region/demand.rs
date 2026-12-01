@@ -245,11 +245,7 @@ impl Demands {
                 &program.field_sites,
                 &program.superinstructions,
             );
-            let after = instruction
-                .defined_register()
-                .and_then(|result| row.get(usize::from(result)))
-                .copied()
-                .unwrap_or_default();
+            let after = result_demand(instruction, &row);
             each(defs & all, |register| row[register] = Demand::default());
             tagged = tagged & !defs;
             each(uses & all, |register| {
@@ -294,11 +290,7 @@ impl Demands {
                 &program.field_sites,
                 &program.superinstructions,
             );
-            let after = instruction
-                .defined_register()
-                .and_then(|result| row.get(usize::from(result)))
-                .copied()
-                .unwrap_or_default();
+            let after = result_demand(instruction, &row);
             // `reads` per register, its liveness probe skipped where the demand is already tagged.
             let homes = homes_registers(instruction);
             for (register, demand) in row.iter_mut().enumerate() {
@@ -493,4 +485,13 @@ impl Lowering<'_, '_> {
         }
         demand
     }
+}
+
+/// The demand the next PCs make of `instruction`'s result in `row`: none where it defines no register.
+fn result_demand(instruction: WideInstruction, row: &[Demand]) -> Demand {
+    instruction
+        .defined_register()
+        .and_then(|result| row.get(usize::from(result)))
+        .copied()
+        .unwrap_or_default()
 }

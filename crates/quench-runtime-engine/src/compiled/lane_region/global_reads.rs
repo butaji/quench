@@ -51,6 +51,14 @@ impl Lowering<'_, '_> {
         true
     }
 
+    /// Whether `instruction` is a by-name load of a global.
+    fn loads_name(instruction: WideInstruction) -> bool {
+        matches!(
+            quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
+            Some(quench_runtime::staged::Operation::LoadName { .. })
+        )
+    }
+
     /// The by-name load at `pc` of a loop's callee, read on the entering edge of the loop at `header` (`hoist_scalar_calls`):
     /// the read `global_read` makes, but a miss leaves at the header, before the loop ran. Its tagged value.
     pub(crate) fn hoist_native_read(
@@ -60,10 +68,7 @@ impl Lowering<'_, '_> {
         pc: usize,
     ) -> Option<ir::Value> {
         let instruction = self.inputs.unit.instructions[pc];
-        if !matches!(
-            quench_runtime::staged::Operation::<(), ()>::decode_load_name(instruction, ()),
-            Some(quench_runtime::staged::Operation::LoadName { .. })
-        ) {
+        if !Self::loads_name(instruction) {
             return None;
         }
         let (binding, held) = self.global_binding(pc);

@@ -3,6 +3,9 @@
 
 use super::super::object_slots::emit;
 use super::*;
+#[path = "stable/typed_views.rs"]
+mod typed_views;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::staged::machine::{Lane, MachineScalar, Relation};
@@ -262,27 +265,9 @@ impl Lowering<'_, '_> {
         read_invalidation_word(&mut self.builder, self.inputs.helpers, live, state, exit);
     }
 
-    /// The view of the typed array in `register` of kind `kind` (for stores where `writable`) an earlier access proved
-    /// (`Proofs::typed`). A view kept past an instruction that may change one (`keep_typed_views`) is the same view
-    /// where the code holds views (`StableHold::hold_views`): one invalidation read answers for every kept view, else
-    /// the kept views go and the access proves its view again.
-    pub(crate) fn typed_view_of(
-        &mut self,
-        state: &mut State,
-        (register, kind, writable): (Register, quench_runtime::tier_surface::TypedArrayKind, bool),
-        exit: ir::Block,
-    ) -> Option<TypedProof> {
-        let proof = state
-            .proofs
-            .typed
-            .iter()
-            .find(|view| {
-                view.register == register && view.kind == kind && (view.writable || !writable)
-            })
-            .copied()?;
-        if !proof.kept {
-            return Some(proof);
-        }
+    /// Holds the kept views of `state` (`StableHold::hold_views`): the kept views go where the hold fails, and
+    /// whether the hold holds is returned.
+    fn hold_kept_views(&mut self, state: &mut State, exit: ir::Block) -> bool {
         let mut hold = StableHold {
             holders: &mut self.effects.stable.holders,
             shapes: &mut self.effects.stable.shapes,
@@ -298,10 +283,7 @@ impl Lowering<'_, '_> {
             view.kept &= !held;
             !view.kept
         });
-        held.then_some(TypedProof {
-            kept: false,
-            ..proof
-        })
+        held
     }
 
     /// Holds the values of prototypes of exact shape `holder` (`hold_stable`).

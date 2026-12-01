@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "call_completion/numbers.rs"]
+mod numbers;
+
 impl Lowering<'_, '_> {
     /// The completion of a call that continues: the effects the callee may have, the result its summary types or its
     /// register holds, and the declared and observed types the result conforms to.
@@ -47,6 +50,16 @@ impl Lowering<'_, '_> {
                 || number_domains::target_representation(ty) == Representation::Tagged)
     }
 
+    /// The native return's word in `returned` as the join takes it: a Float64 result is a number's known value.
+    fn returned_join_value(&mut self, returned: ir::Block, float: bool) -> ir::Value {
+        let word = self.builder.block_params(returned)[0];
+        if float {
+            emit_known_number(&mut self.builder, word)
+        } else {
+            word
+        }
+    }
+
     /// Joins a direct call's native return and its helper's completion, both continuing with the call's result in the
     /// representation `ty` takes. The native return's word is the callee's, which its summary types, so it is only
     /// decoded; the helper's completion tests the result on its own path, from a copy of the state. Continues in the join,
@@ -79,12 +92,7 @@ impl Lowering<'_, '_> {
         self.goto(join, &[helper_value]);
         self.effects.reentries.push(returned);
         self.builder.switch_to_block(returned);
-        let word = self.builder.block_params(returned)[0];
-        let native = if float {
-            emit_known_number(&mut self.builder, word)
-        } else {
-            word
-        };
+        let native = self.returned_join_value(returned, float);
         self.goto(join, &[native]);
         self.builder.switch_to_block(join);
         param
@@ -434,6 +442,20 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// Whether every input `(pc, register)` holds a direct object family type, or a supertype of it, at its PC.
+    fn inputs_are_direct_objects(&self, inputs: &[(usize, Register)]) -> bool {
+        inputs.iter().all(|&(pc, register)| {
+            self.analysis
+                .facts
+                .at(pc)
+                .and_then(|types| types.get(usize::from(register)))
+                .is_some_and(|ty| {
+                    ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
+                        || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty)
+                })
+        })
+    }
+
     /// The register of each input of the loop `(header, back)` whose nullish test's direct-object proof its latches carry
     /// to the field receiver, where the loop has that shape and every input is a direct object family type or a
     /// supertype of it.
@@ -463,19 +485,7 @@ impl Lowering<'_, '_> {
         if !inputs.iter().any(|&(leader, _)| leader == pc + 1) {
             inputs.push((pc + 1, required));
         }
-        inputs
-            .iter()
-            .all(|&(pc, register)| {
-                self.analysis
-                    .facts
-                    .at(pc)
-                    .and_then(|types| types.get(usize::from(register)))
-                    .is_some_and(|ty| {
-                        ty.is_subtype(Type::DIRECT_OBJECT_FAMILY)
-                            || Type::DIRECT_OBJECT_FAMILY.is_subtype(*ty)
-                    })
-            })
-            .then_some(inputs)
+        self.inputs_are_direct_objects(&inputs).then_some(inputs)
     }
 
     /// The receiver register of the first read of the loop `(header, back)`, where it closes by a jump over no call
@@ -621,46 +631,6 @@ impl Lowering<'_, '_> {
             },
         );
         candidates
-    }
-
-    /// The accumulators that entered as a Number (an int32 or a double) and that every definition keeps a Number are
-    /// carried as a double, as C carries its `double` sum: the entering edge proves it once, and the loop neither
-    /// boxes nor tests it.
-    pub(super) fn number_candidates(
-        &self,
-        initial: &[Type],
-        instructions: &[WideInstruction],
-        boundaries: &BitSet,
-        (header, back): (usize, usize),
-    ) -> BitSet {
-        let mut numbers: BitSet = BitSet::with_capacity(initial.len());
-        self.analysis.facts.for_each_definition(
-            instructions,
-            boundaries,
-            &self.inputs.program.constants,
-            &writes,
-            self.analysis.native_calls,
-            header..=back,
-            |pc, register, _| {
-                let index = usize::from(register);
-                let entered = self
-                    .inputs
-                    .int_entries
-                    .iter()
-                    .any(|(entry, _)| *entry == register)
-                    || self.inputs.number_entries.contains(&register);
-                if (header..=back).contains(&pc)
-                    && register < self.inputs.unit.caller_registers
-                    && entered
-                    && self.is_live(header, register)
-                    && self.flow.written.contains(index)
-                    && initial[index] == Type::ANY
-                {
-                    numbers.insert(index);
-                }
-            },
-        );
-        numbers
     }
 
     /// The registers a loop never writes whose every use proves them Numbers, each a Number header

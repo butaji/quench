@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "lane_methods/data.rs"]
+mod data;
+use self::data::*;
+
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
     /// The lane body `body`'s code makes of `function`, published to executable memory. It names
@@ -102,8 +106,7 @@ impl LaneMethod {
         scratch: usize,
         invalidation: Invalidation,
     ) -> Self {
-        // SAFETY: the object linker places the base body behind `entry_body`, of the lane body ABI.
-        let entry = unsafe { std::mem::transmute::<usize, BodyEntry>(entry) };
+        let entry = Self::linked_entry(entry);
         Self {
             dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
             stable: StableFacts::default(),
@@ -132,6 +135,12 @@ impl LaneMethod {
             summary: None,
             withdrawn: Default::default(),
         }
+    }
+
+    /// The lane body entry of a base body placed behind `entry_body` in the object image.
+    fn linked_entry(entry: usize) -> BodyEntry {
+        // SAFETY: the object linker places the base body behind `entry_body`, of the lane body ABI.
+        unsafe { std::mem::transmute::<usize, BodyEntry>(entry) }
     }
 }
 
@@ -259,6 +268,10 @@ impl Vm {
             return LaneBodyOutcome::Short;
         }
         bind_callees(&method.direct, caller);
+        self.publish_lane_method_outcome(method)
+    }
+
+    fn publish_lane_method_outcome(&mut self, method: LaneMethod) -> LaneBodyOutcome {
         {
             let (mut facts, programs) = self.fact_watch();
             programs.publish_lane_method(method, &mut facts)
@@ -569,18 +582,5 @@ impl Vm {
             holder: data.exact_shape(),
             members,
         })
-    }
-
-    /// The bits of `object`'s own data property `atom`: `None` for an absent name, or where the shape may hold accessors
-    /// (`shape_may_have_accessors`), whose slot is no data value.
-    fn own_data_bits(&self, object: Value, atom: Atom) -> Option<u64> {
-        let data = self.object_data(object)?;
-        if self.shape_may_have_accessors(data.shape()) {
-            return None;
-        }
-        let slot = self.shape_slot(data.shape(), atom)?;
-        self.heap_reads()
-            .property_get(data, slot)
-            .map(|value| value.to_bits())
     }
 }

@@ -49,27 +49,39 @@ fn copied_from(
             .written_registers()
             .any(|written| written == register)
         {
-            return match instruction.op() {
-                _ if matches!(
-                    crate::compiled::decoded(instruction),
-                    Some(quench_runtime::staged::Operation::Move { .. })
-                ) =>
-                {
-                    ArraySource::Register(instruction.register_b())
-                }
-                _ if matches!(
-                    crate::compiled::performed(instruction),
-                    Some(quench_runtime::staged::Operation::LoadCapture { .. })
-                ) && captured(at) =>
-                {
-                    ArraySource::Capture(at)
-                }
-                _ if held(at) => ArraySource::Field(at),
-                _ => ArraySource::Register(register),
-            };
+            return write_source(instruction, at, register, &captured, &held);
         }
     }
     ArraySource::Register(register)
+}
+
+/// The source of the write of `register` by `instruction` at `at`: a move's source register, a hoisted capture
+/// read, a field the entry record answers, else the register itself.
+fn write_source(
+    instruction: WideInstruction,
+    at: usize,
+    register: Register,
+    captured: &impl Fn(usize) -> bool,
+    held: &impl Fn(usize) -> bool,
+) -> ArraySource {
+    match instruction.op() {
+        _ if matches!(
+            crate::compiled::decoded(instruction),
+            Some(quench_runtime::staged::Operation::Move { .. })
+        ) =>
+        {
+            ArraySource::Register(instruction.register_b())
+        }
+        _ if matches!(
+            crate::compiled::performed(instruction),
+            Some(quench_runtime::staged::Operation::LoadCapture { .. })
+        ) && captured(at) =>
+        {
+            ArraySource::Capture(at)
+        }
+        _ if held(at) => ArraySource::Field(at),
+        _ => ArraySource::Register(register),
+    }
 }
 
 /// A loop's array source at `pc`: a register the loop does not redefine, or a hoisted capture

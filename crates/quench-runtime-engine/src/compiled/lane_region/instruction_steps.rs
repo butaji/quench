@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "instruction_steps/instructions.rs"]
+mod instructions;
+
 impl Lowering<'_, '_> {
     /// Lower the instruction at `pc`; whether control falls through to the next.
     /// The instruction at unit `pc`, which this body hands back to the lane, as an expensive fallback
@@ -28,46 +31,6 @@ impl Lowering<'_, '_> {
             format_args!("{what}"),
             quench_runtime::fallback::Site::new(self.inputs.program, function, at),
         );
-    }
-
-    pub(super) fn instruction(
-        &mut self,
-        state: &mut State,
-        pc: usize,
-        instruction: WideInstruction,
-    ) -> bool {
-        if self.flow.consumed.contains(pc) {
-            return true;
-        }
-        self.prepare_instruction(state, pc, instruction);
-        if let Some(read) = self.hoists.hoisted.get(&pc).copied() {
-            self.hoisted_read(state, pc, instruction, read);
-            return true;
-        }
-        if let Some(falls) = self.virtual_step(state, pc, instruction) {
-            return falls;
-        }
-        if let Some(plan) = self.virtual_construct_plan(pc, instruction)
-            && self.virtual_construct(state, pc, instruction, plan)
-        {
-            self.effects.native += 1;
-            return true;
-        }
-        let plain = instruction.result_flags() == 0;
-        let ran = match self.dispatch_instruction(state, pc, instruction, plain) {
-            Step::Ran(ran) => ran,
-            Step::Leave(falls) => return falls,
-        };
-        match ran {
-            Some(falls) => {
-                self.effects.native += 1;
-                if falls {
-                    self.conform_declared_definitions(state, pc, instruction);
-                }
-                falls
-            }
-            None => self.unlowered(state, pc, instruction, plain),
-        }
     }
 
     /// Prepares the proofs `state` holds for the instruction at `pc`.
@@ -183,6 +146,20 @@ impl Lowering<'_, '_> {
         }))
     }
 
+    /// The row of the instruction at `pc` where it is a call marker: its frame's inline call, else true.
+    fn marker_row(&mut self, state: &mut State, pc: usize) -> bool {
+        match self
+            .inputs
+            .unit
+            .markers
+            .iter()
+            .position(|marker| *marker == pc)
+        {
+            Some(frame) => self.inline_call(state, pc, frame),
+            None => true,
+        }
+    }
+
     /// The register and window rows, a global read, and the call marker's `Nop`.
     pub(super) fn dispatch_rows(
         &mut self,
@@ -211,16 +188,7 @@ impl Lowering<'_, '_> {
                 Some(quench_runtime::staged::Operation::Nop)
             ) && plain =>
             {
-                match self
-                    .inputs
-                    .unit
-                    .markers
-                    .iter()
-                    .position(|marker| *marker == pc)
-                {
-                    Some(frame) => Some(self.inline_call(state, pc, frame)),
-                    None => Some(true),
-                }
+                Some(self.marker_row(state, pc))
             }
             _ => return None,
         }))

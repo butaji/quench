@@ -880,23 +880,13 @@ fn feedback_admits(
     }
 }
 
+#[path = "function/step_helpers.rs"]
+mod step_helpers;
+use self::step_helpers::*;
+
 /// Prints each record of an image body whose rows call a general step helper (`Step`, `VmStep`), with its
 /// opcode and step kind: what an image needs the interpreter's semantics for (the aot-lanes trace).
 fn report_steps(layout: &Layout, program: &ResidualProgram, singles: &[Planned]) {
-    fn steps(row: &Planned) -> Option<&'static str> {
-        let named = row
-            .symbolic
-            .iter()
-            .flatten()
-            .find_map(|(_, symbol)| match symbol {
-                crate::aot_image::Symbol::Helper(helper) => {
-                    crate::compiled::LaneHelper::name(*helper as usize)
-                        .filter(|name| matches!(*name, "Step" | "VmStep" | "StepPacked"))
-                }
-                _ => None,
-            });
-        named.or_else(|| row.pre.iter().chain(row.post.iter()).find_map(steps))
-    }
     let code: Vec<_> = program
         .function(layout.id as usize)
         .instructions()

@@ -302,6 +302,12 @@ pub(super) fn recompiles_ultra(
     tier.stencil_declined |= recompiles;
     recompiles
 }
+/// The number of taken edges at which the ultra region of `site` is due, read from the lane's VM.
+fn ultra_region_due(cx: *mut LaneContext, site: &LoopSite) -> u64 {
+    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
+    crate::compiled::loop_model::ultra_region_taken(unsafe { vm(cx) }.programs.tiers(), site.span())
+}
+
 /// Compiles the u-jit region of a site whose b-jit region BaseJIT declined, once it has run long enough to repay the
 /// compile (`loop_model::ultra_region_taken`). One not repaid yet interprets on until it is (`LoopSite::interprets`),
 /// and its next attempt compiles the u-jit region (`compiles_base`, the site being `stencil_declined`).
@@ -324,11 +330,7 @@ pub(super) fn ultra_compile_when_due(
     ),
     (typed_captures, int_captures): (&[u16], &[u16]),
 ) {
-    // SAFETY: the lane's VM is live, and nothing borrows it across the read.
-    let due = crate::compiled::loop_model::ultra_region_taken(
-        unsafe { vm(cx) }.programs.tiers(),
-        site.span(),
-    );
+    let due = ultra_region_due(cx, site);
     if u64::from(site.taken.get()) >= due {
         return loop_compile_in_lane(
             cx,

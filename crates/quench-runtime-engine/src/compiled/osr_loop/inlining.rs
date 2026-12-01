@@ -10,6 +10,9 @@ use super::{
     admitted_store, field_base, inlined_returning, inlined_set_this, intern_field, is_move_row,
     object_reads,
 };
+#[path = "inlining/callees.rs"]
+mod callees;
+
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 pub(crate) mod pc_map;
@@ -419,47 +422,16 @@ impl<'c, 'a> Emission<'c, 'a> {
         Some(())
     }
 
-    /// A callee instruction as the region runs it (`unfold::into`): a fused read stored into a `this` field as its
-    /// parts, a capture read as the entry's snapshot of it.
-    fn callee_instruction(
-        &mut self,
-        view: &CallView<'_, 'a>,
-        callee_pc: usize,
-        instruction: WideInstruction,
-    ) -> Option<()> {
-        let origin = Origin::Inlined {
-            frame: view.index,
-            pc: callee_pc as u32,
-        };
-        let set = view.frame_mask(callee_pc)?;
+    /// The parts a callee instruction runs as: the instruction itself where it completes or sets no `this` field,
+    /// else its parts as `this` field stores.
+    fn callee_parts(&self, instruction: WideInstruction) -> Vec<WideInstruction> {
         let completes =
             quench_runtime::staged::returns(instruction.op()) || inlined_returning(instruction);
-        let parts = if completes {
+        if completes {
             vec![instruction]
         } else {
             inlined_set_this(instruction, self.plan.sites).unwrap_or_else(|| vec![instruction])
-        };
-        let register = |register: Register| view.register(register);
-        let target = |target: u32| view.target(target);
-        let frame = unfold::Frame {
-            register: &register,
-            this: view.frame.receiver,
-            result: view.site.result,
-            continuation: view.continuation,
-            target: &target,
-            completion: unfold::Completion::Always,
-        };
-        for part in parts {
-            let part = if quench_runtime::staged::reads_capture(part.op()) {
-                self.callee_capture(view.index, part)?
-            } else {
-                part
-            };
-            for out in unfold::into(part, &frame)? {
-                self.push(out, origin, set);
-            }
         }
-        Some(())
     }
 
     /// A callee's own capture reads its environment, which its identity guard fixes
