@@ -419,11 +419,7 @@ pub(crate) fn entry_reads(
         for k in (0..count).rev() {
             let row = &decoded[k];
             let mut before = Held::with_capacity(capacity);
-            for next in row.successors(k, count, span) {
-                if let Next::Row(n) = next {
-                    union(&mut before, &live[n]);
-                }
-            }
+            union_successors(&mut before, row, k, count, span, &live);
             for written in [row.dst, row.also].into_iter().flatten() {
                 before.remove(slot(written));
             }
@@ -438,10 +434,21 @@ pub(crate) fn entry_reads(
             }
         }
     }
-    EntryReads {
-        numbers: slots(capacity, span.number_registers().iter().copied()),
-        kept: slots(capacity, kept.iter().copied()),
-        live,
+    finish_reads(span, kept, capacity, live)
+}
+
+fn union_successors(
+    before: &mut Held,
+    row: &Decoded,
+    k: usize,
+    count: usize,
+    span: &Span,
+    live: &[Held],
+) {
+    for next in row.successors(k, count, span) {
+        if let Next::Row(n) = next {
+            union(before, &live[n]);
+        }
     }
 }
 
@@ -452,4 +459,12 @@ fn slots(capacity: usize, registers: impl Iterator<Item = Register>) -> Held {
         held.insert(usize::from(register));
     }
     held
+}
+
+fn finish_reads(span: &Span, kept: &[Register], capacity: usize, live: Vec<Held>) -> EntryReads {
+    EntryReads {
+        numbers: slots(capacity, span.number_registers().iter().copied()),
+        kept: slots(capacity, kept.iter().copied()),
+        live,
+    }
 }
