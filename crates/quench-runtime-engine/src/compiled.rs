@@ -52,6 +52,7 @@ use quench_runtime::staged::wasm_call::Call as WasmCall;
 use quench_runtime::staged::wasm_flow::Flow;
 use quench_runtime::staged::wasm_operation::{Form, Operand as Right, WasmOperation};
 use quench_runtime::staged::wasm_step::Step;
+use quench_runtime::vm::specializer::Specializer;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use tier_policy::Tiers;
@@ -710,7 +711,6 @@ fn specialize_ahead_region(
         &dyn cranelift_codegen::isa::TargetIsa,
     ),
 ) -> Option<lane_region::LoweredRegion> {
-    use quench_runtime::vm::specializer::Specializer;
     lane_region::RegionSpecializer {
         function_id,
         unit,
