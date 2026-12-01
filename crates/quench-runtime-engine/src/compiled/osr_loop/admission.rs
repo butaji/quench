@@ -334,25 +334,13 @@ pub(crate) fn block_starts(
         .collect()
 }
 
-/// Whether an access of `register` is reached by a definition that makes it no array: `None`
-/// where the region defines it nowhere, else the offset of such a definition, if any. Only the
-/// definitions that reach an access matter: a register a later statement reuses for a number is
-/// no array there. An access reached by a definition earlier in its own straight-line code is
-/// reached by that one alone; any other access by every definition.
-pub(crate) fn redefinition(
+/// The definitions of `register` that reach its receiver reads: each read's nearest local definition, else all of them.
+fn reaching_definitions(
     instructions: &[WideInstruction],
     register: Register,
+    definitions: &[usize],
     block_starts: &std::collections::BTreeSet<usize>,
-) -> Option<Option<usize>> {
-    let definitions: Vec<usize> = instructions
-        .iter()
-        .enumerate()
-        .filter(|(_, instruction)| native_definition(**instruction) == Some(register))
-        .map(|(offset, _)| offset)
-        .collect();
-    if definitions.is_empty() {
-        return None;
-    }
+) -> std::collections::BTreeSet<usize> {
     let accesses = instructions
         .iter()
         .enumerate()
@@ -374,6 +362,29 @@ pub(crate) fn redefinition(
             None => reaching.extend(definitions.iter().copied()),
         }
     }
+    reaching
+}
+
+/// Whether an access of `register` is reached by a definition that makes it no array: `None`
+/// where the region defines it nowhere, else the offset of such a definition, if any. Only the
+/// definitions that reach an access matter: a register a later statement reuses for a number is
+/// no array there. An access reached by a definition earlier in its own straight-line code is
+/// reached by that one alone; any other access by every definition.
+pub(crate) fn redefinition(
+    instructions: &[WideInstruction],
+    register: Register,
+    block_starts: &std::collections::BTreeSet<usize>,
+) -> Option<Option<usize>> {
+    let definitions: Vec<usize> = instructions
+        .iter()
+        .enumerate()
+        .filter(|(_, instruction)| native_definition(**instruction) == Some(register))
+        .map(|(offset, _)| offset)
+        .collect();
+    if definitions.is_empty() {
+        return None;
+    }
+    let reaching = reaching_definitions(instructions, register, &definitions, block_starts);
     Some(reaching.into_iter().find(|offset| {
         let instruction = instructions[*offset];
         !instruction.op().carries_boxed_value()
