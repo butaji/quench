@@ -19,23 +19,10 @@ fn run(binary: &str, jit: bool) -> Output {
         .expect("run the property string oracle")
 }
 
+#[path = "support/node_both_modes.rs"]
+mod node_both_modes;
+
 #[test]
 fn gc_property_strings_matches_node_in_both_modes() {
-    let expected = run("node", false);
-    assert!(
-        expected.status.success(),
-        "{}",
-        String::from_utf8_lossy(&expected.stderr)
-    );
-    for jit in [false, true] {
-        let actual = run(env!("CARGO_BIN_EXE_quench"), jit);
-        assert_eq!(
-            actual.status.code(),
-            expected.status.code(),
-            "jit={jit}: {}",
-            String::from_utf8_lossy(&actual.stderr)
-        );
-        assert_eq!(actual.stdout, expected.stdout, "jit={jit}");
-        assert_eq!(actual.stderr, expected.stderr, "jit={jit}");
-    }
+    node_both_modes::assert_matches_node_in_both_modes(run);
 }
