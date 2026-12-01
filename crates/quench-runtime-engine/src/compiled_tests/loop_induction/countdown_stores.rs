@@ -4,15 +4,7 @@ use super::*;
 
 #[test]
 fn countdown_induction_preserves_words_checkpoints_and_labels() {
-    use cranelift_codegen::settings::Configurable;
-    let mut flags = cranelift_codegen::settings::builder();
-    flags.set("opt_level", "speed").unwrap();
-    flags.set("enable_verifier", "true").unwrap();
-    flags.set("machine_code_cfg_info", "true").unwrap();
-    let isa = cranelift_native::builder()
-        .unwrap()
-        .finish(cranelift_codegen::settings::Flags::new(flags))
-        .unwrap();
+    let isa = countdown_isa();
     let mut executions = 0;
     let mut optimized = 0;
     for ty in [types::I8, types::I16, types::I32, types::I64] {
@@ -44,4 +36,18 @@ fn countdown_induction_preserves_words_checkpoints_and_labels() {
         optimized >= 3 * 4,
         "each width must optimize both directions from zero and increasing from signed minimum"
     );
+}
+
+/// The optimizing native ISA the countdown loops are compiled for.
+fn countdown_isa() -> std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa> {
+    use cranelift_codegen::settings::Configurable;
+    let mut flags = cranelift_codegen::settings::builder();
+    flags.set("opt_level", "speed").unwrap();
+    flags.set("enable_verifier", "true").unwrap();
+    flags.set("machine_code_cfg_info", "true").unwrap();
+    let isa = cranelift_native::builder()
+        .unwrap()
+        .finish(cranelift_codegen::settings::Flags::new(flags))
+        .unwrap();
+    isa
 }
