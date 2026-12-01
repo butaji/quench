@@ -2,7 +2,7 @@
 //! `getCurves()`.
 
 use super::errors::{self, CryptoError};
-use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_native};
+use super::{Class, Members, Native, attach, construct_if_called, define_methods, with_variant};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, Outcome, arg, get, put};
 use openssl::bn::{BigNum, BigNumContext, BigNumRef};
@@ -82,13 +82,10 @@ fn ecdh<R>(
     this: RootId,
     f: impl FnOnce(&mut Ecdh) -> R,
 ) -> Result<R, RootedError> {
-    let result = with_native(c, this, |native| match native {
+    with_variant(c, this, |native| match native {
         Native::Ecdh(state) => Some(f(state)),
         _ => None,
-    })?;
-    result
-        .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    })
 }
 
 fn public_point(group: &EcGroup, bytes: &[u8]) -> Option<EcPoint> {
@@ -464,13 +461,10 @@ fn dh<R>(
     this: RootId,
     f: impl FnOnce(&mut DiffieHellman) -> R,
 ) -> Result<R, RootedError> {
-    let result = with_native(c, this, |native| match native {
+    with_variant(c, this, |native| match native {
         Native::DiffieHellman(state) => Some(f(state)),
         _ => None,
-    })?;
-    result
-        .flatten()
-        .ok_or_else(|| errors::throw(c, CryptoError::PlainType("Illegal invocation")))
+    })
 }
 
 /// `dh.generateKeys([encoding])`.

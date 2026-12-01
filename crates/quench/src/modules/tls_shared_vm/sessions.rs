@@ -1,4 +1,5 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
+use crate::modules::js::weak_position;
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
@@ -69,14 +70,7 @@ pub(crate) fn find_owner(
         .iter()
         .map(|entry| entry.identity)
         .collect::<Vec<_>>();
-    for (index, identity) in identities.into_iter().enumerate() {
-        if let Some(candidate) = context.resolve_host_weak_root(identity) {
-            if context.strict_equal_rooted(candidate, socket)? {
-                return Ok(Some(index));
-            }
-        }
-    }
-    Ok(None)
+    weak_position(context, identities, socket)
 }
 pub(crate) fn set_purpose(
     context: &mut NativeContext<'_>,

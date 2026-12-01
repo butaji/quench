@@ -1,6 +1,7 @@
 //! Native ICU handles consumed by Node's canonical encoding policy.
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
+use crate::modules::js::weak_position;
 use crate::modules::js::{Context, define, node_state};
 use quench_runtime::{BuiltinData, HostWeakRoot, RootId, RootedError, Runtime};
 const FLUSH: u32 = 1;
@@ -137,15 +138,7 @@ pub(crate) fn decode(
         .iter()
         .map(|e| e.identity)
         .collect::<Vec<_>>();
-    let mut owner = None;
-    for (i, id) in identities.into_iter().enumerate() {
-        if let Some(value) = c.resolve_host_weak_root(id) {
-            if c.strict_equal_rooted(value, handle)? {
-                owner = Some(i);
-                break;
-            }
-        }
-    }
+    let owner = weak_position(c, identities, handle)?;
     let i = owner.ok_or_else(|| RootedError::host("ICU converter handle is not live"))?;
     let result = shared.borrow_mut().icu_converters.entries[i]
         .converter
