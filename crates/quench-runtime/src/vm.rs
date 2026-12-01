@@ -9,14 +9,16 @@ pub mod tier_policy;
 pub mod tier_queries;
 use builtin_table::{BuiltinFamilies, BuiltinTable};
 pub mod engine_calls;
-pub(crate) use engine_calls::EngineVm;
+// Only the VM's modules: the engine's own calls stay direct, and a glob of this module from the
+// engine's sources (the library tests mount them) must not bring a second method of each name.
+pub(in crate::vm) use engine_calls::EngineVm;
 pub mod engine_calls2;
 #[cfg(feature = "native-execution")]
 pub use engine_calls::{
     define_lane_helper_symbols, native_js_lane_helpers, native_js_operation_entry,
     native_js_operation_entry_for,
 };
-pub(crate) use engine_calls2::*;
+pub(in crate::vm) use engine_calls2::*;
 pub mod intl_core;
 pub mod lane_completion;
 pub mod layer_hooks;
