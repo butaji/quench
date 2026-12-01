@@ -1413,36 +1413,43 @@ fn quench_engine(options: &Options) -> EngineSpec {
         } else {
             "the measured Quench process is launched with the default JIT".into()
         };
-        if let Some(root) = options.jit_wasm_root {
-            quench.jit_proof = format!(
-                "{}; bounded experimental root compilation selected residual function {root} via QUENCH_DEV=wasm-root; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_root_only {
-            quench.jit_proof = format!(
-                "{}; strict experimental single-root compilation enabled with QUENCH_DEV=wasm-root-only; hot callees remain interpreted; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_root_first {
-            quench.jit_proof = format!(
-                "{}; experimental root-first tiering enabled with QUENCH_DEV=wasm-root-first; starts with the selected root and promotes hot fallback callees; not qualification mode",
-                quench.jit_proof
-            );
-        }
-        if options.jit_wasm_selective {
-            quench.jit_proof = format!(
-                "{}; opt-in selective Wasm hot-root tiering enabled with QUENCH_DEV=wasm-selective; not qualification mode",
-                quench.jit_proof
-            );
-        }
+        quench.jit_proof = with_experiment_notes(options, quench.jit_proof);
     } else {
         quench.jit_proof =
             "the measured shared VM executes interpreter bytecode; no guest JIT path is enabled"
                 .into();
     }
     quench
+}
+
+/// The JIT proof of a Quench run with the experiment `options` selects, noted after `proof`.
+fn with_experiment_notes(options: &Options, proof: String) -> String {
+    let mut proof = proof;
+    if let Some(root) = options.jit_wasm_root {
+        proof = format!(
+            "{}; bounded experimental root compilation selected residual function {root} via QUENCH_DEV=wasm-root; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_root_only {
+        proof = format!(
+            "{}; strict experimental single-root compilation enabled with QUENCH_DEV=wasm-root-only; hot callees remain interpreted; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_root_first {
+        proof = format!(
+            "{}; experimental root-first tiering enabled with QUENCH_DEV=wasm-root-first; starts with the selected root and promotes hot fallback callees; not qualification mode",
+            proof
+        );
+    }
+    if options.jit_wasm_selective {
+        proof = format!(
+            "{}; opt-in selective Wasm hot-root tiering enabled with QUENCH_DEV=wasm-selective; not qualification mode",
+            proof
+        );
+    }
+    proof
 }
 
 fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
