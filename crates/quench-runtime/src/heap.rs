@@ -2365,6 +2365,22 @@ impl Heap {
         narrow_runs && owner.direct_object_index().is_some() && !object.has_extras() && !object.is_array()
     }
 
+    /// Every arena owner with its range offset, in offset order.
+    fn compaction_owners(
+        slot_owners: Vec<u64>,
+        direct_owners: Vec<(usize, Value)>,
+    ) -> Vec<(usize, Value)> {
+        let mut owners = Vec::with_capacity(slot_owners.len() + direct_owners.len());
+        owners.extend(slot_owners.into_iter().map(|key| {
+            let offset = (key >> u32::BITS) as usize;
+            let owner = owner_of_packed(key) as u32;
+            (offset, Value::heap(owner))
+        }));
+        owners.extend(direct_owners);
+        owners.sort_unstable_by_key(|(offset, _)| *offset);
+        owners
+    }
+
     /// Slide every live arena range down over released ones, in offset order.
     /// `objects` holds each live arena owner packed with its range offset.
     fn compact_property_arena(
@@ -2377,14 +2393,7 @@ impl Heap {
         }
         #[cfg(feature = "profile-memory")]
         let before = self.properties.stats();
-        let mut owners = Vec::with_capacity(slot_owners.len() + direct_owners.len());
-        owners.extend(slot_owners.into_iter().map(|key| {
-            let offset = (key >> u32::BITS) as usize;
-            let owner = owner_of_packed(key) as u32;
-            (offset, Value::heap(owner))
-        }));
-        owners.extend(direct_owners);
-        owners.sort_unstable_by_key(|(offset, _)| *offset);
+        let owners = Self::compaction_owners(slot_owners, direct_owners);
         let mut target = 0;
         let Self {
             object_records,
@@ -2444,6 +2453,15 @@ impl Heap {
     for_each_record_space!(reset_record_spaces,);
 
     pub(crate) fn reset(&mut self) {
+        self.reset_storage();
+        self.reset_counters();
+        self.reset_generations();
+        self.reset_identities();
+        self.reset_profiles();
+    }
+
+    /// Empties the slots, record spaces, caches and bump state of the discarded heap.
+    fn reset_storage(&mut self) {
         self.slots.clear();
         self.reset_record_spaces();
         self.small_views = small_strings::SmallViews::default();
@@ -2456,6 +2474,10 @@ impl Heap {
         self.bump_bits = 0;
         self.free_slots = 0;
         buffer_bytes::bump_view_epoch();
+    }
+
+    /// Zeroes the byte, pacing and collection counters.
+    fn reset_counters(&mut self) {
         self.external_bytes = 0;
         self.external_since_collection = 0;
         self.external_collection_budget = self.pacing().minimum_external_budget;
@@ -2473,6 +2495,10 @@ impl Heap {
         self.live_weight_after_full = 0;
         self.resident_at_full_start = 0;
         self.resident_after_full = 0;
+    }
+
+    /// Clears the reference-count sets and restarts the generation and layout state.
+    fn reset_generations(&mut self) {
         self.rc_zero.clear();
         self.rc_candidates.clear();
         self.rc_suspects.clear();
@@ -2489,17 +2515,27 @@ impl Heap {
         self.max_threshold = 0;
         self.set_young_budget(self.pacing().minimum_young);
         self.properties.reset();
+    }
+
+    /// Drops the remembered, root and weak sets, which name cells of the discarded heap.
+    fn reset_identities(&mut self) {
         self.remembered_marks.clear();
         self.remembered.clear();
         self.carried_owners.clear();
         self.young.clear();
         self.young_weak.clear();
         self.weak_cells.clear();
-        self.roots.clear(); self.folded = Default::default(); // the discarded heap's identities root nothing
+        self.roots.clear();
+        // the discarded heap's identities root nothing
+        self.folded = Default::default();
         self.sparse_arrays = None;
         // The shared unit strings name cells of the discarded heap.
         self.ascii_unit_strings = None;
         self.collection_state = CollectionState::Idle;
+    }
+
+    /// Restarts the GC and memory profiles when their features are on.
+    fn reset_profiles(&mut self) {
         #[cfg(any(feature = "profile-aggregate", feature = "profile-gc-time"))]
         { self.gc_profile = GcProfile::default(); }
         #[cfg(feature = "profile-memory")]
@@ -5051,83 +5087,89 @@ impl Heap {
 
     #[cfg(feature = "profile-memory")]
     fn profile_allocation(&mut self, identity: Value) {
-        let Self {
-            object_records,
-            array_records,
-            function_records,
-            promise_records,
-            iterator_records,
-            symbol_records,
-            collection_records,
-            wasm_gc_records,
-            slots,
-            properties,
-            memory_profile,
-            ..
-        } = self;
-        if let Some(record_id) = identity.direct_object_index() {
-            // SAFETY: called immediately after insertion into the direct space.
-            let object = unsafe { object_records.get_live(record_id) };
-            memory_profile.allocated_object(identity, object, properties.len(object.properties()));
-            return;
-        }
-        if let Some(record_id) = identity.direct_array_index() {
-            // SAFETY: profile runs immediately after inserting this array.
-            let array = unsafe { array_records.get_live(record_id) };
-            memory_profile.allocated_array(identity, array, properties.len(array.properties()));
-            return;
-        }
-        if let Some(record_id) = identity.direct_function_index() {
-            // SAFETY: profile runs immediately after inserting this function.
-            let function = unsafe { function_records.get_live(record_id) };
-            let slots = properties.len(function.object.properties());
-            memory_profile.allocated_function(identity, function, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_promise_index() {
-            // SAFETY: profile runs immediately after inserting this promise.
-            let promise = unsafe { promise_records.get_live(record_id) };
-            let slots = properties.len(promise.object.properties());
-            memory_profile.allocated_promise(identity, promise, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_iterator_index() {
-            // SAFETY: profile runs immediately after inserting this iterator.
-            let iterator = unsafe { iterator_records.get_live(record_id) };
-            let slots = properties.len(iterator.object.properties());
-            memory_profile.allocated_iterator(identity, iterator, slots);
-            return;
-        }
-        if let Some(record_id) = identity.direct_symbol_index() {
-            // SAFETY: profile runs immediately after inserting this symbol.
-            let symbol = unsafe { symbol_records.get_live(record_id) };
-            memory_profile.allocated_symbol(identity, symbol);
-            return;
-        }
-        if let Some(record_id) = identity.direct_wasm_gc_index() {
-            // SAFETY: profile runs immediately after inserting this Wasm GC object.
-            let record = unsafe { wasm_gc_records.get_live(record_id) };
-            memory_profile.allocated_wasm_gc(identity, record);
-            return;
-        }
-        if let Some(record_id) = identity.direct_collection_index() {
-            // SAFETY: profile runs immediately after inserting this collection.
-            let collection = unsafe { collection_records.get_live(record_id) };
-            let slots = properties.len(collection.object.properties());
-            memory_profile.allocated_collection(identity, collection, slots);
+        if self.profile_direct_allocation(identity) {
             return;
         }
         let index = identity
             .legacy_heap_index()
             .expect("legacy allocation has a slot index") as usize;
-        let cell = slots
+        let cell = self
+            .slots
             .get_mut(index)
             .and_then(|slot| slot.cell.as_ref())
             .expect("allocated slot contains its Cell");
         let object_slots = cell
             .object()
-            .map(|object| properties.len(object.properties()));
-        memory_profile.allocated(identity, cell, object_slots);
+            .map(|object| self.properties.len(object.properties()));
+        self.memory_profile.allocated(identity, cell, object_slots);
+    }
+
+    /// Profiles an allocation that lives in a direct record space; false for a legacy slot.
+    #[cfg(feature = "profile-memory")]
+    fn profile_direct_allocation(&mut self, identity: Value) -> bool {
+        self.profile_direct_object_records(identity) || self.profile_direct_other_records(identity)
+    }
+
+    #[cfg(feature = "profile-memory")]
+    fn profile_direct_object_records(&mut self, identity: Value) -> bool {
+        if let Some(record_id) = identity.direct_object_index() {
+            // SAFETY: called immediately after insertion into the direct space.
+            let object = unsafe { self.object_records.get_live(record_id) };
+            self.memory_profile.allocated_object(identity, object, self.properties.len(object.properties()));
+            return true;
+        }
+        if let Some(record_id) = identity.direct_array_index() {
+            // SAFETY: profile runs immediately after inserting this array.
+            let array = unsafe { self.array_records.get_live(record_id) };
+            self.memory_profile.allocated_array(identity, array, self.properties.len(array.properties()));
+            return true;
+        }
+        if let Some(record_id) = identity.direct_function_index() {
+            // SAFETY: profile runs immediately after inserting this function.
+            let function = unsafe { self.function_records.get_live(record_id) };
+            let slots = self.properties.len(function.object.properties());
+            self.memory_profile.allocated_function(identity, function, slots);
+            return true;
+        }
+        if let Some(record_id) = identity.direct_promise_index() {
+            // SAFETY: profile runs immediately after inserting this promise.
+            let promise = unsafe { self.promise_records.get_live(record_id) };
+            let slots = self.properties.len(promise.object.properties());
+            self.memory_profile.allocated_promise(identity, promise, slots);
+            return true;
+        }
+        if let Some(record_id) = identity.direct_iterator_index() {
+            // SAFETY: profile runs immediately after inserting this iterator.
+            let iterator = unsafe { self.iterator_records.get_live(record_id) };
+            let slots = self.properties.len(iterator.object.properties());
+            self.memory_profile.allocated_iterator(identity, iterator, slots);
+            return true;
+        }
+        false
+    }
+
+    #[cfg(feature = "profile-memory")]
+    fn profile_direct_other_records(&mut self, identity: Value) -> bool {
+        if let Some(record_id) = identity.direct_symbol_index() {
+            // SAFETY: profile runs immediately after inserting this symbol.
+            let symbol = unsafe { self.symbol_records.get_live(record_id) };
+            self.memory_profile.allocated_symbol(identity, symbol);
+            return true;
+        }
+        if let Some(record_id) = identity.direct_wasm_gc_index() {
+            // SAFETY: profile runs immediately after inserting this Wasm GC object.
+            let record = unsafe { self.wasm_gc_records.get_live(record_id) };
+            self.memory_profile.allocated_wasm_gc(identity, record);
+            return true;
+        }
+        if let Some(record_id) = identity.direct_collection_index() {
+            // SAFETY: profile runs immediately after inserting this collection.
+            let collection = unsafe { self.collection_records.get_live(record_id) };
+            let slots = self.properties.len(collection.object.properties());
+            self.memory_profile.allocated_collection(identity, collection, slots);
+            return true;
+        }
+        false
     }
 
     #[cfg(feature = "profile-memory")]
