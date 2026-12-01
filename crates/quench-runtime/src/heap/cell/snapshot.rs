@@ -218,6 +218,16 @@ fn write_extras(writer: &mut Writer, extras: &ObjectExtras) -> SnapshotResult<()
         writer.value(*realm);
     }
     structured_serialization::write(writer, *serialization);
+    write_module_and_stack(writer, module_bindings, deferred_module, stack_data)
+}
+
+/// The module bindings, deferred module source and stack data, which end an object's extras.
+fn write_module_and_stack(
+    writer: &mut Writer,
+    module_bindings: &[(Atom, ProgramId, u16)],
+    deferred_module: &Option<crate::ModuleSource>,
+    stack_data: &Option<StackData>,
+) -> SnapshotResult<()> {
     writer.len(module_bindings.len());
     for (atom, program, slot) in module_bindings {
         writer.u32(*atom);
