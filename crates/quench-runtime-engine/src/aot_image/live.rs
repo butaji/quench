@@ -416,6 +416,18 @@ fn place_values(
             .copy_from_slice(&u64::from(vm.intern_atom(text)).to_le_bytes());
     }
     let mut unresolved = Vec::new();
+    place_heap_values(image, vm, &mut words, &mut unresolved);
+    place_shapes(image, vm, &mut words, &mut unresolved);
+    Ok(unresolved)
+}
+
+/// Places each heap value's word in the table, in order; a recipe not yet made is unresolved.
+fn place_heap_values(
+    image: &AotImage,
+    vm: &mut Vm,
+    words: &mut std::slice::ChunksExactMut<'_, u8>,
+    unresolved: &mut Vec<(u32, u32)>,
+) {
     for key in 0..image.heap_values.len() as u32 {
         let value =
             symbols::resolve_recipe(Symbol::HeapValue(key), image, vm).unwrap_or_else(|| {
@@ -427,6 +439,15 @@ fn place_values(
             .expect("the table holds every heap value")
             .copy_from_slice(&value.to_le_bytes());
     }
+}
+
+/// Places each shape's word in the table, in order; a recipe not yet made is unresolved.
+fn place_shapes(
+    image: &AotImage,
+    vm: &mut Vm,
+    words: &mut std::slice::ChunksExactMut<'_, u8>,
+    unresolved: &mut Vec<(u32, u32)>,
+) {
     for key in 0..image.shapes.len() as u32 {
         let shape = symbols::resolve_recipe(Symbol::Shape(key), image, vm).unwrap_or_else(|| {
             unresolved.push((super::super::compiled::RelocKind::Shape as u32, key));
@@ -437,7 +458,6 @@ fn place_values(
             .expect("the table holds every shape")
             .copy_from_slice(&shape.to_le_bytes());
     }
-    Ok(unresolved)
 }
 
 /// The heap values the table at `at` holds, as the bits a linked body loads from it: a root keeps
