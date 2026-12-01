@@ -324,11 +324,7 @@ fn heap_plan(
     [(dst, dst_hole), (a, a_hole), (b, b_hole)]: [(Place, u64); 3],
 ) -> Result<Planned, String> {
     let stores = matches!(heap, Heap::GlobalStore | Heap::SiteStore | Heap::ThisStore);
-    let entry = if stores {
-        decoded.gated(a)
-    } else {
-        heap_variant(heap, decoded.hole)
-    };
+    let entry = heap_entry(decoded, heap, a, stores);
     // A store row's `entry` is its gate (`Decoded::gated`), not the entry variant whose base hole is the site's entry
     // offset: its base hole stays the object register's frame offset, which a gated `SiteStore` read as the site's
     // entry offset before, so its receiver was a frame word that is no object and every gated store left.
@@ -356,6 +352,15 @@ fn heap_plan(
         [(dst, dst_hole), (a, a_hole)],
         planned,
     )
+}
+
+/// Whether a heap row is the entry variant: a store's gate, else the variant its heap and hole name.
+fn heap_entry(decoded: &Decoded, heap: Heap, a: Place, stores: bool) -> bool {
+    if stores {
+        decoded.gated(a)
+    } else {
+        heap_variant(heap, decoded.hole)
+    }
 }
 
 /// The planned heap row `row` over its holes, with the row that carries its `also` receiver after it.

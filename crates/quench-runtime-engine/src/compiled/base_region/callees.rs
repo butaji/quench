@@ -439,19 +439,26 @@ impl Callees {
             stable: self.stable[shape.call_pc as usize].and_then(Held::global),
             captures: (callee.capture_values.addr(), callee.capture_len),
         };
-        let mut trial = context.clone();
-        let site = InlineSite::plan(
-            shape,
-            targets[shape.call_pc as usize].first()?,
-            &inlinable,
-            &mut trial,
-        )
+        let target = targets[shape.call_pc as usize].first()?;
+        plan_inline(shape, target, &inlinable, context)
+    }
+}
+
+/// The inline site of `shape`'s call to `target`, planned in a trial of `context` that is kept only when the
+/// site is planned.
+fn plan_inline(
+    shape: &CallShape,
+    target: &DirectFacts,
+    inlinable: &Callee<'_>,
+    context: &mut Context,
+) -> Option<InlineSite> {
+    let mut trial = context.clone();
+    let site = InlineSite::plan(shape, target, inlinable, &mut trial)
         .inspect_err(note_inline_refusal)
         .ok()?;
-        *context = trial;
-        note_inlined();
-        Some(site)
-    }
+    *context = trial;
+    note_inlined();
+    Some(site)
 }
 
 /// Whether the site at `call_pc` reached more than one callee, which a direct row cannot inline.
