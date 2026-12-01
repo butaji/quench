@@ -1033,23 +1033,7 @@ fn replay_entries(
         }
     }
     written(&mut entries, "constants", &compiler.constants);
-    // A replay keeps no method-site table of its own; the program's are flattened.
-    for (index, value) in compiler.method_sites.written() {
-        let loaded = program.method_sites.get(index).map_or_else(
-            || "<none>".to_owned(),
-            |site| {
-                let start = site.argument_start as usize;
-                let arguments = program.method_arguments
-                    [start..start + usize::from(site.argument_count)]
-                    .to_vec();
-                format!(
-                    "{:?}",
-                    (site.atom, site.cache, arguments, site.receiver_path.get())
-                )
-            },
-        );
-        entries.push(("method_sites", index, format!("{value:?}"), loaded));
-    }
+    method_site_entries(compiler, program, &mut entries);
     written(&mut entries, "field_sites", &compiler.field_sites);
     written(&mut entries, "object_sites", &compiler.object_sites);
     written(
@@ -1068,6 +1052,32 @@ fn replay_entries(
         &compiler.superinstructions,
     );
     entries
+}
+
+/// The written method sites of a replay, each with the program's flattened site it loaded (a
+/// replay keeps no method-site table of its own).
+#[cfg(feature = "verify-replay")]
+fn method_site_entries(
+    compiler: &super::Compiler<'_>,
+    program: &crate::bytecode::ResidualProgram,
+    entries: &mut Vec<(&'static str, usize, String, String)>,
+) {
+    for (index, value) in compiler.method_sites.written() {
+        let loaded = program.method_sites.get(index).map_or_else(
+            || "<none>".to_owned(),
+            |site| {
+                let start = site.argument_start as usize;
+                let arguments = program.method_arguments
+                    [start..start + usize::from(site.argument_count)]
+                    .to_vec();
+                format!(
+                    "{:?}",
+                    (site.atom, site.cache, arguments, site.receiver_path.get())
+                )
+            },
+        );
+        entries.push(("method_sites", index, format!("{value:?}"), loaded));
+    }
 }
 
 #[cfg(not(feature = "verify-replay"))]
