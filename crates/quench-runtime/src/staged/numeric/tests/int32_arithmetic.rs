@@ -28,6 +28,19 @@ fn staged_int32_arithmetic_matches_the_interpreter_results() {
     }
 }
 
+fn check_staged_int32_overflow_leaves_wraps_or_widens() {
+    assert_eq!(
+        concrete_arithmetic(
+            NumberWord::Int(0),
+            NumberWord::Int(-1),
+            NumberArithmetic::Multiply,
+            Domain::Int32,
+            Overflow::Exit
+        ),
+        None
+    );
+}
+
 #[test]
 fn staged_int32_overflow_leaves_wraps_or_widens() {
     let max = i32::MAX;
@@ -61,16 +74,7 @@ fn staged_int32_overflow_leaves_wraps_or_widens() {
         ),
         Some(NumberWord::Float(f64::from(max) + 1.0))
     );
-    assert_eq!(
-        concrete_arithmetic(
-            NumberWord::Int(0),
-            NumberWord::Int(-1),
-            NumberArithmetic::Multiply,
-            Domain::Int32,
-            Overflow::Exit
-        ),
-        None
-    );
+    check_staged_int32_overflow_leaves_wraps_or_widens();
     let widened = concrete_arithmetic(
         NumberWord::Int(0),
         NumberWord::Int(-1),
