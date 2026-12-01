@@ -22,6 +22,47 @@ process.exitCode = 7;
     .unwrap();
     let executable = directory.join("program");
     let report = directory.join("report.json");
+    compile_release_entry(&entry, &executable, &report);
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .arg("guest value, spaces")
+        .output()
+        .unwrap();
+    fs::remove_file(entry).unwrap();
+    let native = run_release_native(&directory, &executable);
+    assert_eq!(native.status.code(), oracle.status.code());
+    assert_eq!(native.stdout, oracle.stdout);
+    assert_eq!(native.stderr, oracle.stderr);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
+    assert_eq!(report["requested_support_profile"], "release");
+    assert_eq!(report["support_artifacts"]["rust_lto"], true);
+    assert_eq!(report["payload_minimal"], false);
+    eprintln!(
+        "release compile: sound TS values, argv and exit lifecycle matched Node; executable={}",
+        executable.display()
+    );
+}
+
+fn run_release_native(
+    directory: &std::path::PathBuf,
+    executable: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let native = Command::new(&executable)
+        .arg("guest value, spaces")
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    native
+}
+
+fn compile_release_entry(
+    entry: &std::path::PathBuf,
+    executable: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
     let compiled = Command::new(env!("CARGO_BIN_EXE_quench"))
         .arg("compile")
         .arg(&entry)
@@ -35,29 +76,6 @@ process.exitCode = 7;
         compiled.status.success(),
         "{}",
         String::from_utf8_lossy(&compiled.stderr)
-    );
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .arg("guest value, spaces")
-        .output()
-        .unwrap();
-    fs::remove_file(entry).unwrap();
-    let native = Command::new(&executable)
-        .arg("guest value, spaces")
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
-    assert_eq!(native.status.code(), oracle.status.code());
-    assert_eq!(native.stdout, oracle.stdout);
-    assert_eq!(native.stderr, oracle.stderr);
-    let report: serde_json::Value = serde_json::from_slice(&fs::read(report).unwrap()).unwrap();
-    assert_eq!(report["requested_support_profile"], "release");
-    assert_eq!(report["support_artifacts"]["rust_lto"], true);
-    assert_eq!(report["payload_minimal"], false);
-    eprintln!(
-        "release compile: sound TS values, argv and exit lifecycle matched Node; executable={}",
-        executable.display()
     );
 }
 
@@ -121,46 +139,19 @@ fn assert_jit_modes_match(entry: &std::path::PathBuf, oracle: &std::process::Out
 #[test]
 #[ignore = "explicit source-independent TypeScript ESM compile/link qualification"]
 fn compile_command_preserves_typescript_esm_after_source_removal() {
-    use std::{fs, process::Command};
+    use std::fs;
     let directory =
         std::env::temp_dir().join(format!("quench ts esm sources, {}", std::process::id()));
     let sources = directory.join("sources");
     let entry = write_typescript_esm_fixture(&sources, "mts");
-    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
-        .arg(&entry)
-        .output()
-        .unwrap();
-    assert!(
-        oracle.status.success(),
-        "{}",
-        String::from_utf8_lossy(&oracle.stderr)
-    );
+    let oracle = run_typescript_oracle(&entry);
     let sdk = directory.join("support.jsonl");
     fs::write(&sdk, pinned_support_report()).unwrap();
     let binary = directory.join("program");
     let report = directory.join("report.json");
-    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
-        .arg("compile")
-        .arg(&entry)
-        .arg("-o")
-        .arg(&binary)
-        .args(["--profile", "iteration", "--sdk-report"])
-        .arg(&sdk)
-        .arg("--report")
-        .arg(&report)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
+    compile_typescript_esm_entry(&entry, &sdk, &binary, &report);
     fs::remove_dir_all(&sources).unwrap();
-    let native = Command::new(&binary)
-        .env_clear()
-        .current_dir(&directory)
-        .output()
-        .unwrap();
+    let native = run_typescript_native(&binary, &directory);
     assert_eq!(
         native.status.code(),
         oracle.status.code(),
@@ -176,6 +167,58 @@ fn compile_command_preserves_typescript_esm_after_source_removal() {
     eprintln!(
         "TypeScript ESM type-only edges and unsound assertions matched Node after source removal: {}",
         binary.display()
+    );
+}
+
+fn run_typescript_oracle(entry: &std::path::PathBuf) -> std::process::Output {
+    use std::process::Command;
+    let oracle = Command::new(std::env::var_os("NODE_BIN").unwrap_or_else(|| "node".into()))
+        .arg(&entry)
+        .output()
+        .unwrap();
+    assert!(
+        oracle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&oracle.stderr)
+    );
+    oracle
+}
+
+fn run_typescript_native(
+    binary: &std::path::PathBuf,
+    directory: &std::path::PathBuf,
+) -> std::process::Output {
+    use std::process::Command;
+    let native = Command::new(&binary)
+        .env_clear()
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    native
+}
+
+fn compile_typescript_esm_entry(
+    entry: &std::path::PathBuf,
+    sdk: &std::path::PathBuf,
+    binary: &std::path::PathBuf,
+    report: &std::path::PathBuf,
+) {
+    use std::process::Command;
+    let compile = Command::new(env!("CARGO_BIN_EXE_quench"))
+        .arg("compile")
+        .arg(&entry)
+        .arg("-o")
+        .arg(&binary)
+        .args(["--profile", "iteration", "--sdk-report"])
+        .arg(&sdk)
+        .arg("--report")
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert!(
+        compile.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compile.stderr)
     );
 }
 
