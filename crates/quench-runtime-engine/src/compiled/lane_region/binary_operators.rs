@@ -1,7 +1,10 @@
 use super::*;
 
+#[path = "binary_operators/seeds.rs"]
+mod seeds;
 #[path = "binary_operators/unary_refusal.rs"]
 mod unary_refusal;
+use seeds::*;
 
 impl Lowering<'_, '_> {
     /// Whether a store of a loop region that its in-place arms miss leaves at its PC rather than
@@ -457,12 +460,7 @@ pub(super) fn seed_constant_entries(
     initial: &mut [Type],
 ) {
     let inside = header..=backedge;
-    let written: std::collections::BTreeSet<Register> = instructions
-        .get(inside.clone())
-        .into_iter()
-        .flatten()
-        .filter_map(|instruction| instruction.defined_register())
-        .collect();
+    let written = registers_written_in(instructions, inside.clone());
     let mut seeded = std::collections::BTreeMap::<Register, Option<Type>>::new();
     for (_, instruction) in instructions
         .iter()
@@ -475,14 +473,7 @@ pub(super) fn seed_constant_entries(
         if written.contains(&register) {
             continue;
         }
-        // A definition by a constant-table index (the staged row of a heap constant, a string, has no
-        // stage word to decode, so the instruction's layout names it); the table types it.
-        let ty = (instruction.op().immediate_role()
-            == quench_runtime::bytecode::ImmediateRole::ConstantIndex)
-            .then(|| program.constants.get(instruction.constant_index()))
-            .flatten()
-            .map(super::super::facts::constant_type)
-            .filter(|ty| super::super::facts::numberless(*ty));
+        let ty = constant_entry_type(program, instruction);
         let slot = seeded.entry(register).or_insert(ty);
         *slot = slot.zip(ty).map(|(left, right)| left.join(right));
     }
