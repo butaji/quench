@@ -23,31 +23,9 @@ pub(in crate::compile) type Members = Vec<(Box<str>, u16)>;
 /// How many named links (an alias or an interface reached by name) a member lookup may follow.
 const MAX_MEMBER_DEPTH: u8 = 8;
 
-/// What a type-level name denotes.
-#[derive(Clone, Copy)]
-pub(in crate::compile) enum Named<'a> {
-    /// A type alias, by its type annotation. An alias with type parameters is `open`: its body
-    /// depends on the arguments, so no expansion is a fact.
-    Alias {
-        annotation: &'a TSType<'a>,
-        open: bool,
-    },
-    /// An interface: an object or a function (a primitive satisfies it only structurally).
-    Interface,
-    /// A class, by its span start (the key `DeclaredField::class_start` uses): an object.
-    Class(u32),
-    /// An enum, by the language types its members hold.
-    Enum(u16),
-    /// A top-level name of the program resolved when it loaded (`TypeNames::resolved`), by its language
-    /// bits, whether it is an alias (open with type arguments), and the class's span start.
-    Resolved {
-        languages: u16,
-        alias: bool,
-        class: Option<u32>,
-    },
-    /// Denotes nothing this pass knows.
-    Unknown,
-}
+mod named;
+
+pub(in crate::compile) use named::Named;
 
 /// The type-level names of one program, by name: those its own code declares here, and the program's
 /// saved top-level names (`saved`, sorted), which a declaration here shadows.
@@ -105,6 +83,27 @@ impl<'a> TypeNames<'a> {
         })
     }
 
+    /// The language bits a name admits: an alias's expansion over these names, an interface's or a
+    /// class's object, or the open ones (`DECLARED_ANY`).
+    fn languages_of(&self, named: &Named<'a>) -> u16 {
+        match *named {
+            Named::Alias { annotation, open } => {
+                if open {
+                    super::DECLARED_ANY
+                } else {
+                    super::languages(annotation, self, 0)
+                }
+            }
+            Named::Interface => language_bit(V::Object) | language_bit(V::Function),
+            Named::Class(_) => language_bit(V::Object),
+            Named::Enum(bits)
+            | Named::Resolved {
+                languages: bits, ..
+            } => bits,
+            Named::Unknown => super::DECLARED_ANY,
+        }
+    }
+
     /// These names, as the program saves them: each name it denotes here, resolved to its language
     /// bits with these names (an alias's expansion included), over the saved names it does not
     /// redeclare. Sorted by name.
@@ -114,22 +113,7 @@ impl<'a> TypeNames<'a> {
             .iter()
             .map(|(name, named)| SavedTypeName {
                 name: Box::from(name.as_str()),
-                languages: match *named {
-                    Named::Alias { annotation, open } => {
-                        if open {
-                            super::DECLARED_ANY
-                        } else {
-                            super::languages(annotation, self, 0)
-                        }
-                    }
-                    Named::Interface => language_bit(V::Object) | language_bit(V::Function),
-                    Named::Class(_) => language_bit(V::Object),
-                    Named::Enum(bits)
-                    | Named::Resolved {
-                        languages: bits, ..
-                    } => bits,
-                    Named::Unknown => super::DECLARED_ANY,
-                },
+                languages: self.languages_of(named),
                 alias: matches!(
                     named,
                     Named::Alias { .. } | Named::Resolved { alias: true, .. }
