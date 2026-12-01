@@ -298,33 +298,7 @@ impl NativeSupport {
         // A self-contained image links glibc statically and position-dependent.
         #[cfg(target_os = "linux")]
         if inputs.is_self_contained() {
-            command.args([
-                "-C",
-                "target-feature=+crt-static",
-                "-C",
-                "relocation-model=static",
-            ]);
-            // The static C runtime's start code registers `.eh_frame` with the unwinder when
-            // these weak hooks resolve, and the first unwind then classifies every FDE (8.6M
-            // instructions in a readline REPL image). Null hooks leave the unwinder on
-            // `PT_GNU_EH_FRAME`'s sorted table, as the shipping static build does (`link_layout.rs`).
-            for hook in ["__register_frame_info", "__deregister_frame_info"] {
-                command
-                    .arg("-C")
-                    .arg(format!("link-arg=-Wl,--defsym={hook}=0"));
-            }
-            // An image aborts on panic, so nothing in it unwinds: its unwind tables and
-            // landing-pad tables (5% of a readline REPL image) are discarded at link time.
-            let mut script = executable.as_os_str().to_owned();
-            script.push(".discard-unwind.ld");
-            let script = PathBuf::from(script);
-            std::fs::write(&script, DISCARD_UNWIND_TABLES)
-                .map_err(|error| format!("{}: {error}", script.display()))?;
-            command
-                .arg("-C")
-                .arg("link-arg=-Wl,--no-eh-frame-hdr")
-                .arg("-C")
-                .arg(format!("link-arg=-Wl,-T,{}", script.display()));
+            apply_static_image(command, executable)?;
         }
         // Apple Silicon's macOS floor already supports chained fixups. Request them explicitly:
         // rustc's default deployment target otherwise selects classic relocations, dirtying every
@@ -372,21 +346,25 @@ impl NativeSupport {
                 "-C",
             ])
             .arg(format!("link-arg={}", map.display()));
-        // `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
-        // `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
-        // the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
-        // until the operations it keeps settle.
-        static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-        let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
-            .ok()
-            .and_then(|round| round.parse::<usize>().ok());
-        if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
-            .filter(|_| round.is_none_or(|round| round == link))
-        {
-            for argument in extra.to_string_lossy().split_whitespace() {
-                command.arg("-C").arg(format!("link-arg={argument}"));
-            }
+        add_extra_link_args(command);
+    }
+}
+
+/// `QUENCH_EXTRA_LINK_ARGS` (whitespace-separated linker driver arguments, such as
+/// `-Wl,--why-live=SYMBOL`) diagnoses what keeps code in an image: in every link, or in
+/// the `QUENCH_EXTRA_LINK_ROUND`th alone, counted from 1, of a compile that links again
+/// until the operations it keeps settle.
+fn add_extra_link_args(command: &mut Command) {
+    static LINKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let link = LINKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let round = std::env::var("QUENCH_EXTRA_LINK_ROUND")
+        .ok()
+        .and_then(|round| round.parse::<usize>().ok());
+    if let Some(extra) = std::env::var_os("QUENCH_EXTRA_LINK_ARGS")
+        .filter(|_| round.is_none_or(|round| round == link))
+    {
+        for argument in extra.to_string_lossy().split_whitespace() {
+            command.arg("-C").arg(format!("link-arg={argument}"));
         }
     }
 }
@@ -395,6 +373,40 @@ impl NativeSupport {
 // actual archive contents instead of inferring LTO from a profile's name.
 const LLVM_RAW_BITCODE_MAGIC: [u8; size_of::<u32>()] = *b"BC\xc0\xde";
 const LLVM_WRAPPED_BITCODE_MAGIC: [u8; size_of::<u32>()] = 0x0B17_C0DEu32.to_le_bytes();
+
+/// The link flags of a self-contained Linux image: a static C runtime, position-dependent code,
+/// and its unwind tables discarded (the script is written beside `executable`).
+#[cfg(target_os = "linux")]
+fn apply_static_image(command: &mut Command, executable: &Path) -> Result<(), String> {
+    command.args([
+        "-C",
+        "target-feature=+crt-static",
+        "-C",
+        "relocation-model=static",
+    ]);
+    // The static C runtime's start code registers `.eh_frame` with the unwinder when
+    // these weak hooks resolve, and the first unwind then classifies every FDE (8.6M
+    // instructions in a readline REPL image). Null hooks leave the unwinder on
+    // `PT_GNU_EH_FRAME`'s sorted table, as the shipping static build does (`link_layout.rs`).
+    for hook in ["__register_frame_info", "__deregister_frame_info"] {
+        command
+            .arg("-C")
+            .arg(format!("link-arg=-Wl,--defsym={hook}=0"));
+    }
+    // An image aborts on panic, so nothing in it unwinds: its unwind tables and
+    // landing-pad tables (5% of a readline REPL image) are discarded at link time.
+    let mut script = executable.as_os_str().to_owned();
+    script.push(".discard-unwind.ld");
+    let script = PathBuf::from(script);
+    std::fs::write(&script, DISCARD_UNWIND_TABLES)
+        .map_err(|error| format!("{}: {error}", script.display()))?;
+    command
+        .arg("-C")
+        .arg("link-arg=-Wl,--no-eh-frame-hdr")
+        .arg("-C")
+        .arg(format!("link-arg=-Wl,-T,{}", script.display()));
+    Ok(())
+}
 
 /// The directory a support library sits in, for its `-L dependency=` path (`what` names it in
 /// the error).
