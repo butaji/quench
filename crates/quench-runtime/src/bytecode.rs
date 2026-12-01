@@ -2246,6 +2246,20 @@ fn undefined_const_load(load: &WideInstruction, constants: &[Constant]) -> bool 
         )
 }
 
+/// The register window of a parameter form's `super(...)` construct, when it is a construct.
+fn parameter_forwarding_window(
+    construct: &WideInstruction,
+) -> Option<crate::bytecode::RegisterWindow> {
+    if construct.op() != Op::Construct {
+        return None;
+    }
+    let crate::bytecode::ConstructArguments::Registers(window) = construct.construct_arguments()
+    else {
+        return None;
+    };
+    Some(window)
+}
+
 /// Whether `loads` are exactly `count` plain local loads of the parameter slots, in order, into
 /// the registers of `window`.
 fn parameter_loads_forward(
@@ -3702,12 +3716,7 @@ impl Function {
         else {
             return false;
         };
-        if construct.op() != Op::Construct {
-            return false;
-        }
-        let crate::bytecode::ConstructArguments::Registers(window) =
-            construct.construct_arguments()
-        else {
+        let Some(window) = parameter_forwarding_window(construct) else {
             return false;
         };
         let forwards_parameters = parameter_loads_forward(loads, window, count);

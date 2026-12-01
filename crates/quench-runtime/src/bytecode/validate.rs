@@ -855,14 +855,16 @@ impl ResidualProgram {
         Ok(())
     }
 
-    fn validate_function(
+    /// The module link plan and imports of the module body `function` is, and whether it is the
+    /// root of a script or eval program (`Some` with whether it is an eval).
+    fn module_and_script_roots(
         &self,
         index: usize,
         function: &super::FunctionSlot,
-        source_end: Option<usize>,
-        selective_capture_scope_unsafe: &[bool],
-        checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
-    ) -> Result<(), String> {
+    ) -> (
+        Option<(&super::ModuleLinkPlan, &[super::ModuleImportBinding])>,
+        Option<bool>,
+    ) {
         let module_body =
             (self.kind == super::ProgramKind::Module && index == 0 && function.parent.is_none())
                 .then_some(self.module_link_plan.as_ref())
@@ -874,6 +876,18 @@ impl ResidualProgram {
         ) && index == 0
             && function.parent.is_none();
         let script_root = script_root.then_some(self.kind == super::ProgramKind::Eval);
+        (module_body, script_root)
+    }
+
+    fn validate_function(
+        &self,
+        index: usize,
+        function: &super::FunctionSlot,
+        source_end: Option<usize>,
+        selective_capture_scope_unsafe: &[bool],
+        checked_captured_names: &mut rustc_hash::FxHashSet<(usize, u16, Option<u32>)>,
+    ) -> Result<(), String> {
+        let (module_body, script_root) = self.module_and_script_roots(index, function);
         self.validate_function_shape(index, function)?;
         self.validate_function_links(index, function)?;
         self.validate_selective_capture(
