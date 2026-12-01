@@ -316,9 +316,7 @@ impl Analysis<'_> {
         Vec<Option<wasm_catch::Catch>>,
         u16,
     )> {
-        let mut states: Vec<Option<AnalysisState>> = vec![None; instructions.len()];
-        states[0] = Some(entry);
-        let mut work = vec![0usize];
+        let (mut states, mut work) = Self::seeded_states(instructions.len(), entry);
         let (catches, bound) = wasm_catch::catch_frame(function)?;
         while let Some(pc) = work.pop() {
             let instruction = instructions[pc];
@@ -327,32 +325,59 @@ impl Analysis<'_> {
                 .expect("queued instructions have a state");
             self.check_callee(index, pc, instruction, callable)?;
             wasm_catch::raise_edge(&mut states, &mut work, catches[pc], &state, bound)?;
-            if self
-                .transfer(
-                    function,
-                    instruction,
-                    &mut state,
-                    callable,
-                    (memory.0, &mut *memory.1),
-                    result,
-                )
-                .is_none()
-            {
-                let op = instruction.op();
-                self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
-                return None;
-            }
-            self.join_successors(
+            self.transfer_and_join(
                 index,
                 function,
                 pc,
                 instruction,
-                &state,
+                &mut state,
+                callable,
+                (memory.0, &mut *memory.1),
+                result,
                 &mut states,
                 &mut work,
             )?;
         }
         Some((states, catches, bound))
+    }
+
+    fn transfer_and_join(
+        &self,
+        index: usize,
+        function: &Function,
+        pc: usize,
+        instruction: WideInstruction,
+        state: &mut AnalysisState,
+        callable: &quench_runtime::bitset::BitSet,
+        memory: (Option<u16>, &mut Option<u32>),
+        result: Option<quench_runtime::WasmType>,
+        states: &mut Vec<Option<AnalysisState>>,
+        work: &mut Vec<usize>,
+    ) -> Option<()> {
+        if self
+            .transfer(
+                function,
+                instruction,
+                state,
+                callable,
+                (memory.0, &mut *memory.1),
+                result,
+            )
+            .is_none()
+        {
+            let op = instruction.op();
+            self.reject(index, || format!("unsupported-instruction:{op:?}@{pc}"));
+            return None;
+        }
+        self.join_successors(index, function, pc, instruction, state, states, work)?;
+        Some(())
+    }
+
+    /// The states of a `len`-instruction body with its entry state at pc 0, and the worklist holding that entry.
+    fn seeded_states(len: usize, entry: AnalysisState) -> (Vec<Option<AnalysisState>>, Vec<usize>) {
+        let mut states: Vec<Option<AnalysisState>> = vec![None; len];
+        states[0] = Some(entry);
+        (states, vec![0usize])
     }
 
     /// Rejects the function where the instruction at `pc` calls a callee it does not compile.
