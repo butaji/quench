@@ -86,6 +86,9 @@ fn known(test: &str) -> bool {
             .is_ok_and(|driver| driver.contains(&format!("name: \"{test}\"")))
 }
 
+/// The last lines of a failed test's stderr that its report repeats.
+const STDERR_TAIL_LINES: usize = 5;
+
 /// Whether `test` exits successfully and prints its score, reporting the outcome either way.
 fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
     let file = jetstream::fixture_path(test);
@@ -130,27 +133,33 @@ fn passes(quench: &str, prelude: &Path, jit: bool, test: &str) -> bool {
             println!("ok   {test}: score {score} in {seconds:.1}s");
             true
         }
-        (succeeded, _) => {
-            let reason = if started.elapsed() > TEST_TIMEOUT {
-                format!("timed out after {}s", TEST_TIMEOUT.as_secs())
-            } else if !succeeded {
-                format!("exited with {}", output.status)
-            } else {
-                "printed no score".into()
-            };
-            println!("FAIL {test}: {reason}");
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            for line in stderr
-                .lines()
-                .rev()
-                .take(5)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-            {
-                println!("     {line}");
-            }
+        _ => {
+            report_failure(test, &output, started);
             false
         }
+    }
+}
+
+/// Prints why `test` failed (its timeout, its exit status, or its missing score), then the last
+/// lines of its stderr.
+fn report_failure(test: &str, output: &std::process::Output, started: Instant) {
+    let reason = if started.elapsed() > TEST_TIMEOUT {
+        format!("timed out after {}s", TEST_TIMEOUT.as_secs())
+    } else if !output.status.success() {
+        format!("exited with {}", output.status)
+    } else {
+        "printed no score".into()
+    };
+    println!("FAIL {test}: {reason}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for line in stderr
+        .lines()
+        .rev()
+        .take(STDERR_TAIL_LINES)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        println!("     {line}");
     }
 }
