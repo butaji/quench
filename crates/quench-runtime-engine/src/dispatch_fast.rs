@@ -1942,22 +1942,12 @@ impl LaneStack {
             0,
             "a native's callback runs over records alone"
         );
-        // The first plain activation over the records names their count to the proved calls
-        // above it (`plain_room`), from its window up.
-        self.refresh_plain_bound(window.addr());
         self.callback_return.call.set(header.call);
         self.callback_return
             .caller_registers
             .set(header.caller_registers);
         // At depth 0, which the push need not load.
-        quench_runtime::staged::protocol::push_plain_at(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
-            self.plain_frames_word() as u64,
-            window.expose_provenance() as u64,
-            header.plain,
-            header.program,
-            0,
-        );
+        unsafe { self.push_plain_header(header, window, 0) };
     }
 
     /// Push an in-lane array step's callback of `header` over the window at `window` as a plain
@@ -1973,9 +1963,18 @@ impl LaneStack {
     #[inline(always)]
     unsafe fn push_step_header(&mut self, header: &CallbackHeader, window: *mut Value) {
         let depth = self.plain.depth.get();
-        // A first plain activation over the records names their count to the proved calls
-        // above it (`plain_room`), as `push_callback_header` does; above one, the bound already
-        // counts this window, which starts at the values' top and takes at least `CONTEXT` words.
+        unsafe { self.push_plain_header(header, window, depth) };
+    }
+
+    /// The plain push both callback headers make (`push_callback_header`, `push_step_header`) at
+    /// `depth`. A first plain activation over the records names their count to the proved calls
+    /// above it (`plain_room`), from its window up; above one, the bound already counts this
+    /// window, which starts at the values' top and takes at least `CONTEXT` words.
+    ///
+    /// # Safety
+    /// As `push_step_header`; `depth` is the plain stack's depth.
+    #[inline(always)]
+    unsafe fn push_plain_header(&mut self, header: &CallbackHeader, window: *mut Value, depth: usize) {
         if depth == 0 {
             self.refresh_plain_bound(window.addr());
         }

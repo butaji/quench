@@ -5,7 +5,9 @@ mod stage;
 #[path = "../../quench-runtime/src/staged/word_ops.rs"]
 pub(crate) mod word_ops;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-pub(crate) use stage::{Passed, Stage, StagedRecordSpace, Table, word_bytes, word_offset};
+pub(crate) use stage::{
+    Passed, Stage, StagedRecordSpace, Table, run_words_loop, word_bytes, word_offset,
+};
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) type Concrete = crate::stage::StencilStage;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]

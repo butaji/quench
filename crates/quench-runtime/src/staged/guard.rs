@@ -21,6 +21,20 @@ pub(crate) fn identity<S: Stage>(
     stage.guard(same, miss)
 }
 
+/// `same_word`: `held` is exactly the word `expected` holds (bit identity of two run-time words:
+/// a callee's identity, an iteration's remembered epoch or key).
+#[inline(always)]
+pub(crate) fn same_word<S: Stage>(
+    stage: &mut S,
+    held: S::Word,
+    expected: S::Word,
+    miss: S::Miss,
+) -> Option<()> {
+    let moved = stage.sub(held, expected);
+    let same = stage.eq_imm(moved, 0u32);
+    stage.guard(same, miss)
+}
+
 /// `live`: the code's invalidation word is zero, so none of the facts the code holds has changed
 /// where it is set (`code_dependencies::Invalidation`). The frame reads the word.
 #[inline(always)]

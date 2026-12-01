@@ -555,14 +555,7 @@ fn admit_step_header(
     header: &CallbackHeader,
     room: usize,
 ) -> Option<*mut Value> {
-    let stack = &mut unsafe { vm(cx) }.lane_stack;
-    if !admits_callback(stack, room) {
-        return None;
-    }
-    let at = stack.values.top();
-    // SAFETY: admitted above; the window starts at the values' top; the step's entry is pushed.
-    unsafe { stack.push_step_header(header, at) };
-    Some(at)
+    super::prepared_entries::admit_header::<true>(cx, header, room)
 }
 
 script_handler! {
