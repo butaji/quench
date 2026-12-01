@@ -96,41 +96,52 @@ fn stray_words(
         keep.iter()
             .any(|&(start, end)| (start..end).contains(&address))
     };
-    let mut check = |base: u64, a: &[u8], b: &[u8], kept: &dyn Fn(u64) -> bool| {
-        for (index, (x, y)) in a
-            .chunks_exact(WORD_BYTES)
-            .zip(b.chunks_exact(WORD_BYTES))
-            .enumerate()
-        {
-            if x == y || !kept(base + WORD_BYTES as u64 * index as u64) {
-                continue;
-            }
-            let word = u64::from_le_bytes(x.try_into().unwrap_or_default());
-            if let Some(found) = dump
-                .foreign
-                .iter()
-                .position(|&(start, end, _)| (start..end).contains(&word))
-            {
-                stray[found].1 += 1;
-            }
-        }
-    };
     for (a, b) in dump.runs.iter().zip(&second.runs) {
-        check(a.0, &a.1, &b.1, &|_| true);
+        count_stray_words(&dump.foreign, &mut stray, a.0, &a.1, &b.1, &|_| true);
     }
     for (a, b) in dump.statics.iter().zip(&second.statics) {
-        check(a.0, &a.1, &b.1, &|address| in_keep(address, keep_statics));
+        let kept = |address| in_keep(address, keep_statics);
+        count_stray_words(&dump.foreign, &mut stray, a.0, &a.1, &b.1, &kept);
     }
     for (a, b) in dump.tls.iter().zip(&second.tls) {
         // Offsets within the block; a kept range is distances below its end.
         let size = a.0;
-        check(0, &a.1, &b.1, &|offset| {
+        let kept = |offset| {
             keep_tls
                 .iter()
                 .any(|&(below, above)| (size - below..size - above).contains(&offset))
-        });
+        };
+        count_stray_words(&dump.foreign, &mut stray, 0, &a.1, &b.1, &kept);
     }
     stray
+}
+
+/// Counts, into `stray`, each word of `a` (at `base`) that differs from `b`, lies where `kept`
+/// says, and points into one of the `foreign` ranges.
+fn count_stray_words(
+    foreign: &[(u64, u64, String)],
+    stray: &mut [(String, usize)],
+    base: u64,
+    a: &[u8],
+    b: &[u8],
+    kept: &dyn Fn(u64) -> bool,
+) {
+    for (index, (x, y)) in a
+        .chunks_exact(WORD_BYTES)
+        .zip(b.chunks_exact(WORD_BYTES))
+        .enumerate()
+    {
+        if x == y || !kept(base + WORD_BYTES as u64 * index as u64) {
+            continue;
+        }
+        let word = u64::from_le_bytes(x.try_into().unwrap_or_default());
+        if let Some(found) = foreign
+            .iter()
+            .position(|&(start, end, _)| (start..end).contains(&word))
+        {
+            stray[found].1 += 1;
+        }
+    }
 }
 
 /// The patches of the words of `bytes`, at `base`, that the `keep` ranges name and that differ
