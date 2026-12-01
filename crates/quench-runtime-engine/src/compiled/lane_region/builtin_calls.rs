@@ -523,19 +523,7 @@ fn search_passes(
 ) -> ir::Value {
     let zero = stage.constant(0);
     // Pass 1: the first word equal to the key, or `length`.
-    let words = [key];
-    let at = scan_dense(
-        stage,
-        values,
-        zero,
-        length,
-        DenseNeedle {
-            words: &words,
-            number: None,
-            hole: None,
-        },
-        DENSE_ELEMENT_BYTES,
-    );
+    let at = search_first_word(stage, values, zero, length, key);
     let hit = stage.ult(at, length);
     // What the search answers when no double is equal: the word hit, else -1.
     let fallback = {
@@ -547,21 +535,54 @@ fn search_passes(
     stage.choose(
         ints_only,
         |_| fallback,
-        |stage| {
-            let double = scan_dense(
-                stage,
-                values,
-                zero,
-                end,
-                DenseNeedle {
-                    words: &[],
-                    number: Some(search),
-                    hole: None,
-                },
-                DENSE_ELEMENT_BYTES,
-            );
-            let none = stage.eq(double, end);
-            stage.select(none, fallback, double)
-        },
+        |stage| search_doubles(stage, values, zero, end, search, fallback),
     )
+}
+
+/// Pass 1 of an element search: the first word of the backing equal to `key` over [0, `length`), or `length`.
+fn search_first_word(
+    stage: &mut super::super::object_slots::Emit<'_, '_>,
+    values: ir::Value,
+    zero: ir::Value,
+    length: ir::Value,
+    key: ir::Value,
+) -> ir::Value {
+    let words = [key];
+    scan_dense(
+        stage,
+        values,
+        zero,
+        length,
+        DenseNeedle {
+            words: &words,
+            number: None,
+            hole: None,
+        },
+        DENSE_ELEMENT_BYTES,
+    )
+}
+
+/// Pass 2 of an element search: the first double over [0, `end`) float-equal to `search`, else `fallback`.
+fn search_doubles(
+    stage: &mut super::super::object_slots::Emit<'_, '_>,
+    values: ir::Value,
+    zero: ir::Value,
+    end: ir::Value,
+    search: ir::Value,
+    fallback: ir::Value,
+) -> ir::Value {
+    let double = scan_dense(
+        stage,
+        values,
+        zero,
+        end,
+        DenseNeedle {
+            words: &[],
+            number: Some(search),
+            hole: None,
+        },
+        DENSE_ELEMENT_BYTES,
+    );
+    let none = stage.eq(double, end);
+    stage.select(none, fallback, double)
 }
